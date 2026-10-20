@@ -21,12 +21,12 @@ export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
   return (
     <div
       className="glass glass-strong glass-lg anim-pop fixed left-3 z-50 overflow-hidden rounded-[22px]"
-      style={{ bottom: bottomOffset, width: videoCollapsed ? 'auto' : `min(${WIDTH[videoSize]}px, calc(100vw - 24px))` }}
+      style={{ bottom: bottomOffset, width: videoCollapsed ? 'min(280px, calc(100vw - 24px))' : `min(${WIDTH[videoSize]}px, calc(100vw - 24px))` }}
       aria-label="Study With Me player"
     >
       <div className="flex items-center gap-1 py-1.5 pr-1.5 pl-3">
         {videoCollapsed && <Play size={14} className="shrink-0 text-[var(--accent-text)]" />}
-        <div className={cx('min-w-0 flex-1 truncate text-[13px] font-semibold', videoCollapsed && 'max-w-[180px]')}>{video?.title || 'Study With Me'}</div>
+        <div className="min-w-0 flex-1 truncate text-[13px] font-semibold">{video?.title || 'Study With Me'}</div>
         {!videoCollapsed && (
           <GlassSegmentedControl
             size="sm"
@@ -50,8 +50,8 @@ export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
         />
         <GlassButton iconOnly size="sm" aria-label="Close player" icon={<X size={18} />} onClick={() => openVideo(null)} />
       </div>
-      {/* Kept mounted while collapsed so playback continues */}
-      <div className={cx('px-2 pb-2', videoCollapsed && 'pointer-events-none fixed -left-[9999px] h-px w-px overflow-hidden opacity-0')}>
+      {/* Kept mounted (height 0) while collapsed so audio keeps playing */}
+      <div className={cx('px-2 pb-2', videoCollapsed && 'pointer-events-none h-0 overflow-hidden p-0 opacity-0')} style={videoCollapsed ? { width: WIDTH[videoSize] } : undefined} aria-hidden={videoCollapsed}>
         {video ? (
           <YouTubePlayer videoId={video.videoId} onEnded={hasNext ? nextVideo : undefined} />
         ) : video === undefined ? (

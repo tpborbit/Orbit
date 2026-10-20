@@ -64,9 +64,7 @@ export type ToolbarItem =
   | 'select'
   | 'hand'
   | 'lasso'
-  | 'fountain'
-  | 'ballpoint'
-  | 'brush'
+  | 'pen'
   | 'pencil'
   | 'highlighter'
   | 'eraser'
@@ -422,6 +420,7 @@ export interface Playlist extends BaseRecord {
 /* ------------------------------ Settings ------------------------------ */
 
 export type ThemePref = 'light' | 'dark' | 'system'
+export type AccentName = 'blue' | 'pink' | 'lavender' | 'mint' | 'peach' | 'teal' | 'graphite'
 export type InputMode = 'pencil-only' | 'finger-draw' | 'pencil-write-finger-nav'
 
 export interface FocusPrefs {
@@ -447,5 +446,7 @@ export interface Settings {
   focus: FocusPrefs
   /** Canvas toolbar: which tools are shown, in order */
   toolbar: ToolbarItem[]
+  /** App accent colour */
+  accent: AccentName
   seeded: boolean
 }

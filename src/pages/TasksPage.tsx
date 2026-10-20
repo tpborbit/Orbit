@@ -77,7 +77,7 @@ export function TasksPage() {
             onClick={() => setParams({ view: v.v }, { replace: true })}
             className={cx(
               'glass-control flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium',
-              view === v.v ? 'border-transparent bg-[var(--accent)] text-white hover:bg-[var(--accent)]' : 'hairline bg-[var(--glass-fill)]',
+              view === v.v ? 'border-transparent bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent)]' : 'hairline bg-[var(--glass-fill)]',
             )}
           >
             {v.label}

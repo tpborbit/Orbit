@@ -54,24 +54,49 @@ test('PDF scrolls like a notebook: centred, momentum, clamped, scrollbar jumps',
   await expect(page.getByTestId('page-input')).toHaveValue('5')
 })
 
-test('toolbar: pens + colours on one row, and tools can be hidden in Settings', async ({ page }) => {
+test('toolbar: fixed sections, one Pen with type picker, editable sizes & palette, settings popover on screen', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 }) // iPad portrait: the case that hid settings before
   await freshApp(page, '/workspace')
   await page.getByRole('button', { name: 'New board' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   const bar = page.getByTestId('main-toolbar')
-  for (const n of ['Fountain pen (P)', 'Ballpoint pen (N)', 'Brush pen (R)', 'Pencil (B)', 'Highlighter (I)']) await expect(bar.getByRole('button', { name: n })).toBeVisible()
-  await expect(bar.getByTestId('tool-options')).toBeVisible() // colours are inside the same toolbar row
-  await bar.getByRole('button', { name: 'Brush pen (R)' }).click()
+
+  // Settings button is always reachable and its popover opens ON SCREEN
+  await expect(page.getByTestId('toolbar-settings-button')).toBeInViewport()
+  await page.getByTestId('toolbar-settings-button').click()
+  await expect(page.getByTestId('toolbar-settings')).toBeInViewport()
+  await page.getByRole('switch', { name: 'Show Connector' }).click()
+  await expect(bar.getByRole('button', { name: /Connector/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  // Switching tools never moves the undo/settings section
+  const before = await page.getByTestId('toolbar-settings-button').boundingBox()
+  await bar.getByRole('button', { name: 'Eraser (E)' }).click()
+  await bar.getByRole('button', { name: 'Text (T)' }).click()
+  const after = await page.getByTestId('toolbar-settings-button').boundingBox()
+  expect(after!.x).toBe(before!.x)
+
+  // One Pen button; tapping it again opens the type picker
+  await page.getByTestId('pen-button').click()
+  await expect(page.getByTestId('canvas')).toHaveAttribute('data-tool', 'fountain')
+  await page.getByTestId('pen-button').click()
+  await page.getByRole('button', { name: /Brush pen/ }).last().click()
   await expect(page.getByTestId('canvas')).toHaveAttribute('data-tool', 'brush')
 
-  await page.goto('/#/settings')
-  await page.getByRole('switch', { name: 'Show Connector' }).click()
-  await page.getByRole('button', { name: 'Move Brush pen up' }).click()
-  await page.goto('/#/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
-  await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
-  await expect(page.getByTestId('main-toolbar').getByRole('button', { name: 'Brush pen (R)' })).toBeVisible()
-  await expect(page.getByTestId('main-toolbar').getByRole('button', { name: /Connector/ })).toHaveCount(0)
-  const labels = await page.getByTestId('main-toolbar').getByRole('button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
-  expect(labels.indexOf('Brush pen (R)')).toBeLessThan(labels.indexOf('Ballpoint pen (N)'))
+  // Size slot: tap selected slot again → slider adjusts that slot
+  await page.getByTestId('size-slot-1').click()
+  await page.getByTestId('size-slot-1').click()
+  await expect(page.getByTestId('size-editor')).toBeInViewport()
+  await page.getByLabel('Adjust size 2').fill('10')
+  await expect(page.getByTestId('size-slot-1')).toHaveAttribute('aria-label', 'Size 2 (10.0)')
+  await page.keyboard.press('Escape')
+
+  // Add a colour to the palette with the in-app picker
+  const count = await page.getByTestId('palette').getByRole('button', { name: /^Colour/ }).count()
+  await page.getByTestId('add-colour').click()
+  await expect(page.getByTestId('color-editor')).toBeInViewport()
+  await page.getByLabel('Hex colour').fill('#f4a3c0')
+  await page.getByTestId('colour-save').click()
+  await expect(page.getByTestId('palette').getByRole('button', { name: /^Colour/ })).toHaveCount(count + 1)
+  await expect(page.getByRole('button', { name: 'Colour #f4a3c0' })).toHaveAttribute('aria-pressed', 'true')
 })

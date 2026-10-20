@@ -32,13 +32,27 @@ export const DEFAULT_SETTINGS: Settings = {
     notifications: false,
     preset: '25/5',
   },
-  toolbar: ['select', 'hand', 'lasso', 'fountain', 'ballpoint', 'brush', 'pencil', 'highlighter', 'eraser', 'text', 'shape', 'connector', 'insert'],
+  toolbar: ['select', 'hand', 'lasso', 'pen', 'pencil', 'highlighter', 'eraser', 'text', 'shape', 'connector', 'insert'],
+  accent: 'blue',
   seeded: false,
 }
 
+/** Fill in defaults and migrate older saved settings. */
+export function normalizeSettings(s: Partial<Settings> | undefined): Settings {
+  const merged: Settings = { ...DEFAULT_SETTINGS, ...s, focus: { ...DEFAULT_SETTINGS.focus, ...s?.focus } }
+  // v0.2: individual pen buttons became one Pen button with a type picker
+  const legacy = new Set(['fountain', 'ballpoint', 'brush'])
+  const tb: Settings['toolbar'] = []
+  for (const it of merged.toolbar as string[]) {
+    const v = (legacy.has(it) ? 'pen' : it) as Settings['toolbar'][number]
+    if (!tb.includes(v)) tb.push(v)
+  }
+  merged.toolbar = tb.length ? tb : DEFAULT_SETTINGS.toolbar
+  return merged
+}
+
 export async function getSettings(): Promise<Settings> {
-  const s = await db.settings.get('settings')
-  return { ...DEFAULT_SETTINGS, ...s, focus: { ...DEFAULT_SETTINGS.focus, ...s?.focus } }
+  return normalizeSettings(await db.settings.get('settings'))
 }
 
 export async function updateSettings(patch: Partial<Settings>) {

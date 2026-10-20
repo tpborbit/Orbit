@@ -58,7 +58,9 @@ import {
 } from 'lucide-react'
 import type { CanvasObject, InputMode, InkTool, ShapeKind, TextVariant, ToolbarItem } from '../db/types'
 import { INK_LABEL } from './ink'
-import type { EditorStore, Tool } from './store'
+import type { EditorStore, PenType, Tool } from './store'
+import { ColorEditor } from './ColorEditor'
+import { ToolbarCustomizer } from './ToolbarCustomizer'
 import { GlassButton, GlassInspector, GlassPopover, GlassSegmentedControl, GlassToolbar, ToolbarDivider } from '../components/glass'
 import { ColorSwatches } from './ColorPicker'
 import {
@@ -107,37 +109,13 @@ const TOOL_META: Record<Tool, { label: string; key: string; icon: ReactNode }> =
   connector: { label: 'Connector', key: 'C', icon: <Spline size={20} /> },
 }
 
-export const TOOLBAR_ITEM_LABEL: Record<ToolbarItem, string> = {
-  select: 'Select',
-  hand: 'Pan',
-  lasso: 'Lasso',
-  fountain: 'Fountain pen',
-  ballpoint: 'Ballpoint pen',
-  brush: 'Brush pen',
-  pencil: 'Pencil',
-  highlighter: 'Highlighter',
-  eraser: 'Eraser',
-  text: 'Text',
-  shape: 'Shapes',
-  connector: 'Connector',
-  insert: 'Insert menu (+)',
-}
-
-const INK_COLORS = ['#1d1d1f', '#ff3b30', '#0a84ff', '#34c759', '#bf5af2', '#ff9500']
-const HL_COLORS = ['#ffcc00', '#34c759', '#5ac8fa', '#ff6482', '#bf5af2', '#ff9500']
-const INK_SIZES: Record<InkTool, number[]> = {
-  fountain: [2, 3, 5],
-  pen: [2, 3, 5],
-  ballpoint: [1.5, 2.2, 3.2],
-  brush: [4, 7, 12],
-  pencil: [1.5, 2.2, 3.5],
-  highlighter: [10, 16, 24],
-}
-const isInk = (t: Tool): t is InkTool => t === 'pen' || t === 'fountain' || t === 'ballpoint' || t === 'brush' || t === 'pencil' || t === 'highlighter'
+const PEN_TYPES: PenType[] = ['fountain', 'ballpoint', 'brush']
+const isPen = (t: Tool): t is PenType => t === 'fountain' || t === 'ballpoint' || t === 'brush'
+const isInk = (t: Tool): t is InkTool => t === 'pen' || isPen(t) || t === 'pencil' || t === 'highlighter'
 
 /**
- * One-row canvas toolbar (Notability-style): the user's tools, then the active
- * tool's colours/sizes inline, then undo/redo. Scrolls sideways when it doesn't fit.
+ * Canvas toolbar with three fixed sections so nothing jumps when you switch tools:
+ *   [ tools (scrolls if needed) ] [ options for the active tool (fixed width) ] [ undo · redo · settings ]
  */
 export function MainToolbar({
   store,
@@ -155,12 +133,16 @@ export function MainToolbar({
   items: ToolbarItem[]
 }) {
   const tool = useStore(store, (s) => s.tool)
+  const penType = useStore(store, (s) => s.toolOptions.penType)
   const canUndo = useStore(store, (s) => s.undoStack.length > 0)
   const canRedo = useStore(store, (s) => s.redoStack.length > 0)
   const insertRef = useRef<HTMLButtonElement>(null)
-  const inputRef = useRef<HTMLButtonElement>(null)
+  const settingsRef = useRef<HTMLButtonElement>(null)
+  const penRef = useRef<HTMLButtonElement>(null)
   const [insertOpen, setInsertOpen] = useState(false)
-  const [inputOpen, setInputOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<'toolbar' | 'input'>('toolbar')
+  const [penOpen, setPenOpen] = useState(false)
 
   const btn = (t: Tool) => (
     <GlassButton
@@ -172,6 +154,24 @@ export function MainToolbar({
       icon={TOOL_META[t].icon}
       active={tool === t}
       onClick={() => store.getState().setTool(t)}
+    />
+  )
+
+  const penBtn = (
+    <GlassButton
+      key="pen"
+      ref={penRef}
+      iconOnly
+      size="md"
+      aria-label={`Pen: ${INK_LABEL[penType]} (tap again to change type)`}
+      title={`${INK_LABEL[penType]} — tap again to choose pen type`}
+      icon={TOOL_META[penType].icon}
+      active={isPen(tool)}
+      onClick={() => {
+        if (isPen(tool)) setPenOpen((o) => !o)
+        else store.getState().setTool(penType)
+      }}
+      data-testid="pen-button"
     />
   )
 
@@ -200,36 +200,61 @@ export function MainToolbar({
 
   return (
     <>
-      <GlassToolbar className="no-scrollbar max-w-[calc(100vw-24px)] overflow-x-auto" aria-label="Canvas tools" data-testid="main-toolbar">
-        {items.map((it) =>
-          it === 'insert' ? (
-            <GlassButton
-              key="insert"
-              ref={insertRef}
-              iconOnly
-              aria-label="Insert"
-              title="Insert"
-              icon={<Plus size={20} />}
-              active={insertOpen}
-              onClick={() => setInsertOpen((o) => !o)}
-            />
-          ) : (
-            btn(it)
-          ),
-        )}
-        <ToolOptionsInline store={store} />
+      <GlassToolbar className="w-[min(1040px,calc(100vw-24px))] gap-0 overflow-hidden" aria-label="Canvas tools" data-testid="main-toolbar">
+        {/* 1 · tools: the only part that scrolls */}
+        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" data-testid="toolbar-tools">
+          {items.map((it) =>
+            it === 'insert' ? (
+              <GlassButton key="insert" ref={insertRef} iconOnly aria-label="Insert" title="Insert" icon={<Plus size={20} />} active={insertOpen} onClick={() => setInsertOpen((o) => !o)} />
+            ) : it === 'pen' ? (
+              penBtn
+            ) : (
+              btn(it)
+            ),
+          )}
+        </div>
         <ToolbarDivider />
-        <GlassButton iconOnly aria-label="Undo" title="Undo (⌘Z)" icon={<Undo2 size={20} />} disabled={!canUndo} onClick={() => store.getState().undo()} />
-        <GlassButton iconOnly aria-label="Redo" title="Redo (⇧⌘Z)" icon={<Redo2 size={20} />} disabled={!canRedo} onClick={() => store.getState().redo()} />
-        <GlassButton
-          ref={inputRef}
-          iconOnly
-          aria-label="Input mode"
-          title="Pencil & touch input"
-          icon={<SlidersHorizontal size={19} />}
-          onClick={() => setInputOpen((o) => !o)}
-        />
+        {/* 2 · options for the active tool: fixed width so nothing shifts */}
+        <div className="flex w-[min(376px,44vw)] shrink-0 items-center overflow-hidden" data-testid="tool-options-area">
+          <ToolOptionsInline store={store} />
+        </div>
+        <ToolbarDivider />
+        {/* 3 · always reachable */}
+        <div className="flex shrink-0 items-center gap-1">
+          <GlassButton iconOnly aria-label="Undo" title="Undo (⌘Z)" icon={<Undo2 size={20} />} disabled={!canUndo} onClick={() => store.getState().undo()} />
+          <GlassButton iconOnly aria-label="Redo" title="Redo (⇧⌘Z)" icon={<Redo2 size={20} />} disabled={!canRedo} onClick={() => store.getState().redo()} />
+          <GlassButton
+            ref={settingsRef}
+            iconOnly
+            aria-label="Toolbar settings"
+            title="Customise toolbar & Pencil input"
+            icon={<SlidersHorizontal size={19} />}
+            active={settingsOpen}
+            onClick={() => setSettingsOpen((o) => !o)}
+            data-testid="toolbar-settings-button"
+          />
+        </div>
       </GlassToolbar>
+
+      <GlassPopover anchor={penRef.current} open={penOpen} onClose={() => setPenOpen(false)} className="w-60">
+        <div className="px-3 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">Pen type</div>
+        {PEN_TYPES.map((p) => (
+          <button
+            key={p}
+            onClick={() => {
+              store.getState().setTool(p)
+              setPenOpen(false)
+            }}
+            aria-pressed={tool === p}
+            className={cx('glass-control flex h-12 w-full items-center gap-3 rounded-[12px] px-3 text-left text-[14px]', tool === p && 'bg-[var(--accent-soft)] text-[var(--accent-text)]')}
+          >
+            {TOOL_META[p].icon}
+            <span className="flex-1">{INK_LABEL[p]}</span>
+            <PenPreview type={p} />
+          </button>
+        ))}
+      </GlassPopover>
+
       <GlassPopover anchor={insertRef.current} open={insertOpen} onClose={() => setInsertOpen(false)} className="w-64">
         <div className="scroll-y max-h-[65dvh]">
           {groups.map((g) => (
@@ -254,109 +279,224 @@ export function MainToolbar({
           ))}
         </div>
       </GlassPopover>
-      <GlassPopover anchor={inputRef.current} open={inputOpen} onClose={() => setInputOpen(false)} className="w-72 p-3">
-        <div className="mb-2 text-[13px] font-semibold">Pencil & touch</div>
-        {(
-          [
-            ['pencil-write-finger-nav', 'Pencil writes, finger scrolls', 'Recommended on iPad'],
-            ['pencil-only', 'Pencil only', 'Single fingers are ignored; pinch to zoom'],
-            ['finger-draw', 'Finger draws too', 'For iPads without a Pencil'],
-          ] as Array<[InputMode, string, string]>
-        ).map(([m, label, hint]) => (
-          <button
-            key={m}
-            onClick={() => onInputMode(m)}
-            className={cx('glass-control mb-1 flex w-full flex-col items-start rounded-[12px] px-3 py-2 text-left', inputMode === m && 'bg-[var(--accent-soft)]')}
-            aria-pressed={inputMode === m}
-          >
-            <span className="text-[14px] font-medium">{label}</span>
-            <span className="text-[12px] text-[var(--text-2)]">{hint}</span>
-          </button>
-        ))}
-        <p className="mt-2 text-[11px] leading-snug text-[var(--text-3)]">
-          Customise which tools appear in Settings → Toolbar. Apple Pencil double-tap isn’t available to web apps.
-        </p>
+
+      <GlassPopover anchor={settingsRef.current} open={settingsOpen} onClose={() => setSettingsOpen(false)} className="w-[340px] p-3">
+        <GlassSegmentedControl
+          className="mb-3 w-full"
+          value={settingsTab}
+          onChange={setSettingsTab}
+          options={[
+            { value: 'toolbar', label: 'Toolbar' },
+            { value: 'input', label: 'Pencil & touch' },
+          ]}
+        />
+        {settingsTab === 'toolbar' ? (
+          <div className="scroll-y max-h-[60dvh]">
+            <ToolbarCustomizer items={items} />
+          </div>
+        ) : (
+          <>
+            {(
+              [
+                ['pencil-write-finger-nav', 'Pencil writes, finger scrolls', 'Recommended on iPad'],
+                ['pencil-only', 'Pencil only', 'Single fingers are ignored; pinch to zoom'],
+                ['finger-draw', 'Finger draws too', 'For iPads without a Pencil'],
+              ] as Array<[InputMode, string, string]>
+            ).map(([m, label, hint]) => (
+              <button
+                key={m}
+                onClick={() => onInputMode(m)}
+                className={cx('glass-control mb-1 flex w-full flex-col items-start rounded-[12px] px-3 py-2 text-left', inputMode === m && 'bg-[var(--accent-soft)]')}
+                aria-pressed={inputMode === m}
+              >
+                <span className="text-[14px] font-medium">{label}</span>
+                <span className="text-[12px] text-[var(--text-2)]">{hint}</span>
+              </button>
+            ))}
+            <p className="mt-2 text-[11px] leading-snug text-[var(--text-3)]">Apple Pencil double‑tap isn’t available to web apps.</p>
+          </>
+        )}
       </GlassPopover>
     </>
   )
 }
 
-/** Options for the active tool, shown inline in the same toolbar row. */
+/** Tiny stroke sample so pen types are recognisable in the picker. */
+function PenPreview({ type }: { type: PenType }) {
+  const d =
+    type === 'brush'
+      ? 'M2 14 C 10 2, 18 2, 26 10 S 40 16, 46 6 L 46 8 C 40 18, 30 14, 26 12 S 12 6, 2 14 Z'
+      : type === 'fountain'
+        ? 'M2 12 C 10 4, 18 4, 26 10 S 40 15, 46 7 L 46 8.2 C 40 16.5, 30 13, 26 11.4 S 12 6, 2 12.8 Z'
+        : 'M2 11.4 C 10 4, 18 4, 26 10 S 40 15, 46 7 L 46 8.6 C 40 16.6, 30 12, 26 11.6 S 10 5.6, 2 12.6 Z'
+  return (
+    <svg width="48" height="18" viewBox="0 0 48 18" aria-hidden>
+      <path d={d} fill="currentColor" />
+    </svg>
+  )
+}
+
+const SLOT_SCALE = (t: InkTool) => (t === 'highlighter' ? 0.75 : t === 'brush' ? 1.4 : 2.2)
+
+/** Options for the active tool, shown in the fixed-width middle section. */
 function ToolOptionsInline({ store }: { store: EditorStore }) {
   const tool = useStore(store, (s) => s.tool)
   const opts = useStore(store, (s) => s.toolOptions)
   const set = store.getState().setToolOptions
-  const moreRef = useRef<HTMLButtonElement>(null)
-  const [more, setMore] = useState(false)
+  const anchorEls = useRef<Record<string, HTMLButtonElement | null>>({})
+  const [edit, setEdit] = useState<null | { kind: 'size'; slot: number } | { kind: 'color'; index: number } | { kind: 'add' }>(null)
+  const [draft, setDraft] = useState('#1d1d1f')
+  const shapeRef = useRef<HTMLButtonElement>(null)
+  const [shapeMore, setShapeMore] = useState(false)
 
   if (isInk(tool)) {
     const t = tool
     const o = opts.ink[t] ?? opts.ink.fountain
-    const colors = t === 'highlighter' ? HL_COLORS : INK_COLORS
-    const sizes = INK_SIZES[t]
-    const setInk = (patch: Partial<{ color: string; size: number }>) => set((x) => ({ ...x, ink: { ...x.ink, [t]: { ...(x.ink[t] ?? o), ...patch } } }))
+    const paletteKey = t === 'highlighter' ? 'highlighter' : 'ink'
+    const palette = opts.palettes[paletteKey]
+    const setInk = (patch: Partial<typeof o>) => set((x) => ({ ...x, ink: { ...x.ink, [t]: { ...(x.ink[t] ?? o), ...patch } } }))
+    const setPalette = (next: string[]) => set((x) => ({ ...x, palettes: { ...x.palettes, [paletteKey]: next } }))
+    const anchor =
+      edit?.kind === 'size' ? anchorEls.current[`s${edit.slot}`] : edit?.kind === 'color' ? anchorEls.current[`c${edit.index}`] : edit?.kind === 'add' ? anchorEls.current.add : null
+    const k = SLOT_SCALE(t)
     return (
-      <div className="flex shrink-0 items-center" data-testid="tool-options" aria-label={`${t} options`}>
-        <ToolbarDivider />
-        {colors.map((c) => (
-          <button key={c} aria-label={`Colour ${c}`} aria-pressed={o.color === c} onClick={() => setInk({ color: c })} className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full">
-            <span
-              className={cx('block h-[22px] w-[22px] rounded-full border border-black/10 transition-transform', o.color === c && 'scale-110 ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--glass-solid)]')}
-              style={{ background: c }}
-            />
-          </button>
-        ))}
-        <button ref={moreRef} aria-label="More colours and size" onClick={() => setMore((m) => !m)} className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full">
-          <span
-            className={cx('block h-[22px] w-[22px] rounded-full border border-black/10', !colors.includes(o.color) && 'ring-2 ring-[var(--accent)] ring-offset-2')}
-            style={{ background: !colors.includes(o.color) ? o.color : 'conic-gradient(red, yellow, lime, cyan, blue, magenta, red)' }}
-          />
-        </button>
-        <ToolbarDivider />
-        {sizes.map((sz) => (
-          <button
-            key={sz}
-            aria-label={`Size ${sz}`}
-            aria-pressed={o.size === sz}
-            onClick={() => setInk({ size: sz })}
-            className="glass-control flex h-10 w-9 shrink-0 items-center justify-center rounded-[12px]"
-          >
-            <span
-              className="block rounded-full"
-              style={{
-                background: o.color,
-                width: Math.min(20, Math.max(4, sz * (t === 'highlighter' ? 0.8 : t === 'brush' ? 1.6 : 2.4))),
-                height: Math.min(20, Math.max(4, sz * (t === 'highlighter' ? 0.8 : t === 'brush' ? 1.6 : 2.4))),
-                opacity: t === 'highlighter' ? 0.55 : 1,
+      <div className="flex w-full items-center" data-testid="tool-options" aria-label={`${INK_LABEL[t]} options`}>
+        {/* palette scrolls inside its own space if it grows */}
+        <div className="no-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto" data-testid="palette">
+          {palette.map((c, i) => (
+            <button
+              key={c + i}
+              ref={(el) => {
+                anchorEls.current[`c${i}`] = el
               }}
-            />
+              aria-label={`Colour ${c}`}
+              aria-pressed={o.color === c}
+              title={o.color === c ? 'Tap again to edit or remove' : c}
+              onClick={() => {
+                if (o.color === c) {
+                  setDraft(c)
+                  setEdit({ kind: 'color', index: i })
+                } else setInk({ color: c })
+              }}
+              className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full"
+            >
+              <span
+                className={cx('block h-[22px] w-[22px] rounded-full border border-black/10 transition-transform', o.color === c && 'scale-110 ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--glass-solid)]')}
+                style={{ background: c }}
+              />
+            </button>
+          ))}
+          <button
+            ref={(el) => {
+              anchorEls.current.add = el
+            }}
+            aria-label="Add colour"
+            title="Add a colour to the palette"
+            onClick={() => {
+              setDraft(o.color)
+              setEdit({ kind: 'add' })
+            }}
+            className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full"
+            data-testid="add-colour"
+          >
+            <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full" style={{ background: 'conic-gradient(red, yellow, lime, cyan, blue, magenta, red)' }}>
+              <Plus size={13} color="#fff" strokeWidth={3} />
+            </span>
           </button>
-        ))}
-        <GlassPopover anchor={moreRef.current} open={more} onClose={() => setMore(false)} className="w-[270px] p-3">
-          <div className="mb-2 text-[12px] font-semibold text-[var(--text-2)]">{INK_LABEL[t]}</div>
-          <ColorSwatches value={o.color} onChange={(c) => setInk({ color: c })} />
-          <div className="mt-3 mb-1 flex justify-between text-[12px] font-semibold text-[var(--text-2)]">
-            <span>Thickness</span>
-            <span className="tabular-nums">{o.size.toFixed(1)}</span>
-          </div>
-          <input
-            type="range"
-            aria-label="Stroke size"
-            min={t === 'highlighter' ? 4 : 0.8}
-            max={t === 'highlighter' ? 40 : t === 'brush' ? 24 : 14}
-            step={0.2}
-            value={o.size}
-            onChange={(e) => setInk({ size: Number(e.target.value) })}
-            className="w-full accent-[var(--accent)]"
-          />
+        </div>
+        <ToolbarDivider />
+        {o.sizes.map((sz, i) => {
+          const active = o.size === sz
+          return (
+            <button
+              key={i}
+              ref={(el) => {
+                anchorEls.current[`s${i}`] = el
+              }}
+              aria-label={`Size ${i + 1} (${sz.toFixed(1)})`}
+              aria-pressed={active}
+              title={active ? 'Tap again to adjust this size' : `Size ${sz.toFixed(1)}`}
+              onClick={() => (active ? setEdit({ kind: 'size', slot: i }) : setInk({ size: sz }))}
+              className={cx('glass-control flex h-10 w-9 shrink-0 items-center justify-center rounded-[12px]', active && 'bg-[var(--accent-soft)]')}
+              data-testid={`size-slot-${i}`}
+            >
+              <span
+                className="block rounded-full"
+                style={{ background: o.color, width: Math.min(22, Math.max(3, sz * k)), height: Math.min(22, Math.max(3, sz * k)), opacity: t === 'highlighter' ? 0.55 : 1 }}
+              />
+            </button>
+          )
+        })}
+
+        <GlassPopover anchor={anchor ?? null} open={!!edit && !!anchor} onClose={() => setEdit(null)} className="w-[290px] p-3">
+          {edit?.kind === 'size' && (
+            <div data-testid="size-editor">
+              <div className="mb-2 flex items-center justify-between text-[13px] font-semibold">
+                <span>Size {edit.slot + 1}</span>
+                <span className="tabular-nums text-[var(--text-2)]">{o.sizes[edit.slot].toFixed(1)}</span>
+              </div>
+              <div className="mb-3 flex h-12 items-center justify-center rounded-[12px] bg-[var(--hover)]">
+                <span className="block rounded-full" style={{ background: o.color, width: Math.max(2, o.sizes[edit.slot] * k * 1.4), height: Math.max(2, o.sizes[edit.slot] * k * 1.4), opacity: t === 'highlighter' ? 0.55 : 1 }} />
+              </div>
+              <input
+                type="range"
+                aria-label={`Adjust size ${edit.slot + 1}`}
+                min={t === 'highlighter' ? 4 : 0.6}
+                max={t === 'highlighter' ? 40 : t === 'brush' ? 24 : 14}
+                step={0.1}
+                value={o.sizes[edit.slot]}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  const sizes = [...o.sizes] as [number, number, number]
+                  sizes[edit.slot] = v
+                  setInk({ sizes, size: v })
+                }}
+                className="w-full accent-[var(--accent)]"
+              />
+            </div>
+          )}
+          {(edit?.kind === 'color' || edit?.kind === 'add') && (
+            <div>
+              <div className="mb-2 text-[13px] font-semibold">{edit.kind === 'add' ? 'Add a colour' : 'Edit colour'}</div>
+              <ColorEditor value={draft} onChange={setDraft} />
+              <div className="mt-3 flex gap-2">
+                {edit.kind === 'color' && palette.length > 1 && (
+                  <GlassButton
+                    size="sm"
+                    variant="ghost"
+                    className="text-[var(--danger)]"
+                    onClick={() => {
+                      setPalette(palette.filter((_, j) => j !== edit.index))
+                      setEdit(null)
+                    }}
+                  >
+                    Remove
+                  </GlassButton>
+                )}
+                <GlassButton
+                  size="sm"
+                  variant="primary"
+                  className="ml-auto"
+                  data-testid="colour-save"
+                  onClick={() => {
+                    if (edit.kind === 'add') setPalette([...palette, draft].slice(-16))
+                    else setPalette(palette.map((c, j) => (j === edit.index ? draft : c)))
+                    setInk({ color: draft })
+                    setEdit(null)
+                  }}
+                >
+                  {edit.kind === 'add' ? 'Add to palette' : 'Save'}
+                </GlassButton>
+              </div>
+            </div>
+          )}
         </GlassPopover>
       </div>
     )
   }
   if (tool === 'eraser') {
     return (
-      <div className="flex shrink-0 items-center gap-1" data-testid="tool-options">
-        <ToolbarDivider />
+      <div className="flex w-full items-center gap-1 px-1" data-testid="tool-options">
         <GlassSegmentedControl
           size="sm"
           label="Eraser mode"
@@ -374,7 +514,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
           max={60}
           value={opts.eraser.size}
           onChange={(e) => set((x) => ({ ...x, eraser: { ...x.eraser, size: Number(e.target.value) } }))}
-          className="mx-1 w-20 accent-[var(--accent)]"
+          className="mx-1 min-w-0 flex-1 accent-[var(--accent)]"
         />
       </div>
     )
@@ -387,38 +527,21 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
       { k: 'arrow', icon: <MoveUpRight size={19} />, label: 'Arrow' },
     ]
     return (
-      <div className="flex shrink-0 items-center" data-testid="tool-options">
-        <ToolbarDivider />
+      <div className="flex w-full items-center" data-testid="tool-options">
         {kinds.map((k) => (
-          <GlassButton
-            key={k.k}
-            iconOnly
-            size="sm"
-            aria-label={k.label}
-            title={k.label}
-            icon={k.icon}
-            active={opts.shape.kind === k.k}
-            onClick={() => set((x) => ({ ...x, shape: { ...x.shape, kind: k.k } }))}
-          />
+          <GlassButton key={k.k} iconOnly size="sm" aria-label={k.label} title={k.label} icon={k.icon} active={opts.shape.kind === k.k} onClick={() => set((x) => ({ ...x, shape: { ...x.shape, kind: k.k } }))} />
         ))}
-        <button ref={moreRef} aria-label="Shape colours" onClick={() => setMore((m) => !m)} className="flex h-10 items-center gap-1 rounded-[12px] px-2 hover:bg-[var(--hover)]">
+        <button ref={shapeRef} aria-label="Shape colours" onClick={() => setShapeMore((m) => !m)} className="flex h-10 items-center gap-1 rounded-[12px] px-2 hover:bg-[var(--hover)]">
           <span className="block h-[22px] w-[22px] rounded-full border-[3px]" style={{ borderColor: opts.shape.stroke, background: opts.shape.fill || 'transparent' }} />
           <ChevronDown size={14} />
         </button>
-        <GlassPopover anchor={moreRef.current} open={more} onClose={() => setMore(false)} className="w-[270px] p-3">
+        <GlassPopover anchor={shapeRef.current} open={shapeMore} onClose={() => setShapeMore(false)} className="w-[270px] p-3">
           <div className="mb-1 text-[12px] font-semibold text-[var(--text-2)]">Stroke</div>
           <ColorSwatches value={opts.shape.stroke} onChange={(c) => set((x) => ({ ...x, shape: { ...x.shape, stroke: c } }))} />
           <div className="mt-3 mb-1 text-[12px] font-semibold text-[var(--text-2)]">Fill</div>
           <ColorSwatches allowNone value={opts.shape.fill} onChange={(c) => set((x) => ({ ...x, shape: { ...x.shape, fill: c } }))} />
           <div className="mt-3 mb-1 text-[12px] font-semibold text-[var(--text-2)]">Line width</div>
-          <input
-            type="range"
-            min={1}
-            max={12}
-            value={opts.shape.strokeWidth}
-            onChange={(e) => set((x) => ({ ...x, shape: { ...x.shape, strokeWidth: Number(e.target.value) } }))}
-            className="w-full accent-[var(--accent)]"
-          />
+          <input type="range" min={1} max={12} value={opts.shape.strokeWidth} onChange={(e) => set((x) => ({ ...x, shape: { ...x.shape, strokeWidth: Number(e.target.value) } }))} className="w-full accent-[var(--accent)]" />
         </GlassPopover>
       </div>
     )
@@ -426,27 +549,23 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
   if (tool === 'text') {
     const variants: Array<{ value: TextVariant; label: string }> = [
       { value: 'text', label: 'Text' },
-      { value: 'heading', label: 'Heading' },
+      { value: 'heading', label: 'Head' },
       { value: 'sticky', label: 'Sticky' },
       { value: 'callout', label: 'Callout' },
-      { value: 'checklist', label: 'Checklist' },
+      { value: 'checklist', label: '☑︎' },
     ]
     return (
-      <div className="flex shrink-0 items-center" data-testid="tool-options">
-        <ToolbarDivider />
+      <div className="no-scrollbar flex w-full items-center overflow-x-auto px-1" data-testid="tool-options">
         <GlassSegmentedControl size="sm" label="Text style" value={opts.text.variant} onChange={(variant) => set((x) => ({ ...x, text: { ...x.text, variant } }))} options={variants} />
       </div>
     )
   }
-  if (tool === 'connector') {
-    return (
-      <div className="flex shrink-0 items-center" data-testid="tool-options">
-        <ToolbarDivider />
-        <span className="px-2 text-[12px] whitespace-nowrap text-[var(--text-2)]">Tap one object, then another</span>
-      </div>
-    )
-  }
-  return null
+  const hint = tool === 'connector' ? 'Tap one object, then another' : tool === 'lasso' ? 'Circle items to select them' : tool === 'hand' ? 'Drag to move around' : 'Tap to select · drag to move'
+  return (
+    <div className="flex w-full items-center px-2" data-testid="tool-options">
+      <span className="truncate text-[12px] text-[var(--text-2)]">{hint}</span>
+    </div>
+  )
 }
 
 /* --------------------------- Selection bar ---------------------------- */

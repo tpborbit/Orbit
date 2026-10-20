@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Download, HardDrive, Trash2, Upload } from 'lucide-react'
 import { updateSettings } from '../db/repo'
-import type { InputMode, PaperColor, PaperPattern, ThemePref, ToolbarItem } from '../db/types'
-import { TOOLBAR_ITEM_LABEL } from '../canvas/Toolbar'
-import { DEFAULT_SETTINGS } from '../db/repo'
-import { ArrowDown, ArrowUp, RotateCcw } from 'lucide-react'
+import type { AccentName, InputMode, PaperColor, PaperPattern, ThemePref } from '../db/types'
+import { ACCENTS } from '../lib/accent'
+import { ToolbarCustomizer } from '../canvas/ToolbarCustomizer'
+import { GlassSwitch as Toggle } from '../components/glass/Switch'
 import { Page, PageHeader, Section } from '../components/Page'
 import { GlassButton, GlassDialog, GlassPanel, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
 import { useSettings } from '../stores/settings'
 import { PAPER_COLORS, PAPER_PATTERNS } from '../canvas/paper'
 import { deleteAllData, exportBackup, importBackup } from '../lib/backup'
 import { pickFile } from '../lib/files'
-import { downloadBlob, formatBytes, toDateKey } from '../lib/util'
+import { cx, downloadBlob, formatBytes, toDateKey } from '../lib/util'
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -22,21 +22,6 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
       </div>
       <div className="shrink-0">{children}</div>
     </div>
-  )
-}
-
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className="relative h-[31px] w-[51px] rounded-full transition-colors"
-      style={{ background: checked ? 'var(--success)' : 'var(--pressed)' }}
-    >
-      <span className="absolute top-[2px] h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200" style={{ transform: `translateX(${checked ? 22 : 2}px)` }} />
-    </button>
   )
 }
 
@@ -67,6 +52,22 @@ export function SettingsPage() {
                 { value: 'system', label: 'System' },
               ]}
             />
+          </Row>
+          <Row title="Accent colour" hint="Buttons, selections and highlights across the app">
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Accent colour">
+              {(Object.keys(ACCENTS) as AccentName[]).map((k) => (
+                <button
+                  key={k}
+                  role="radio"
+                  aria-checked={s.accent === k}
+                  aria-label={ACCENTS[k].label}
+                  title={ACCENTS[k].label}
+                  onClick={() => void updateSettings({ accent: k })}
+                  className={cx('h-8 w-8 rounded-full border border-black/10 transition-transform active:scale-90', s.accent === k && 'ring-2 ring-offset-2 ring-offset-[var(--glass-solid)]')}
+                  style={{ background: ACCENTS[k].accent, ['--tw-ring-color' as string]: ACCENTS[k].accent }}
+                />
+              ))}
+            </div>
           </Row>
           <Row title="Reduce transparency" hint="Solid panels instead of frosted glass">
             <Toggle label="Reduce transparency" checked={s.reduceTransparency} onChange={(v) => void updateSettings({ reduceTransparency: v })} />
@@ -114,7 +115,7 @@ export function SettingsPage() {
       </Section>
 
       <Section title="Toolbar">
-        <ToolbarSettings items={s.toolbar} />
+        <ToolbarCustomizer items={s.toolbar} />
       </Section>
 
       <Section title="Data & privacy">
@@ -219,40 +220,3 @@ export function SettingsPage() {
   )
 }
 
-/** Choose which tools appear in the canvas toolbar and in what order. */
-function ToolbarSettings({ items }: { items: ToolbarItem[] }) {
-  const all = Object.keys(TOOLBAR_ITEM_LABEL) as ToolbarItem[]
-  const hidden = all.filter((i) => !items.includes(i))
-  const save = (next: ToolbarItem[]) => void updateSettings({ toolbar: next })
-  const move = (i: number, d: -1 | 1) => {
-    const j = i + d
-    if (j < 0 || j >= items.length) return
-    const next = [...items]
-    ;[next[i], next[j]] = [next[j], next[i]]
-    save(next)
-  }
-  return (
-    <GlassPanel className="p-2" data-testid="toolbar-settings">
-      <div className="px-2 pt-1 pb-2 text-[12px] text-[var(--text-2)]">Shown in this order. Colours and sizes for the active pen appear at the end of the same row; the row scrolls sideways if it’s too long.</div>
-      {items.map((it, i) => (
-        <div key={it} className="flex h-11 items-center gap-2 rounded-[12px] px-2 hover:bg-[var(--hover)]">
-          <span className="flex-1 text-[15px]">{TOOLBAR_ITEM_LABEL[it]}</span>
-          <GlassButton iconOnly size="sm" aria-label={`Move ${TOOLBAR_ITEM_LABEL[it]} up`} icon={<ArrowUp size={15} />} disabled={i === 0} onClick={() => move(i, -1)} />
-          <GlassButton iconOnly size="sm" aria-label={`Move ${TOOLBAR_ITEM_LABEL[it]} down`} icon={<ArrowDown size={15} />} disabled={i === items.length - 1} onClick={() => move(i, 1)} />
-          <Toggle label={`Show ${TOOLBAR_ITEM_LABEL[it]}`} checked onChange={() => items.length > 1 && save(items.filter((x) => x !== it))} />
-        </div>
-      ))}
-      {hidden.map((it) => (
-        <div key={it} className="flex h-11 items-center gap-2 rounded-[12px] px-2 opacity-70 hover:bg-[var(--hover)]">
-          <span className="flex-1 text-[15px]">{TOOLBAR_ITEM_LABEL[it]}</span>
-          <Toggle label={`Show ${TOOLBAR_ITEM_LABEL[it]}`} checked={false} onChange={() => save([...items, it])} />
-        </div>
-      ))}
-      <div className="px-2 pt-2 pb-1">
-        <GlassButton size="sm" variant="ghost" icon={<RotateCcw size={14} />} onClick={() => save(DEFAULT_SETTINGS.toolbar)}>
-          Reset to default
-        </GlassButton>
-      </div>
-    </GlassPanel>
-  )
-}

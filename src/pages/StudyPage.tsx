@@ -43,7 +43,7 @@ export function StudyPage() {
       key={key}
       onClick={onClick}
       aria-pressed={active}
-      className={cx('glass-control flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium', active ? 'border-transparent bg-[var(--accent)] text-white hover:bg-[var(--accent)]' : 'hairline bg-[var(--glass-fill)]')}
+      className={cx('glass-control flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium', active ? 'border-transparent bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent)]' : 'hairline bg-[var(--glass-fill)]')}
     >
       {label}
     </button>

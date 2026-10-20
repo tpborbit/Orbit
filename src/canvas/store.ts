@@ -15,8 +15,20 @@ export type Tool =
   | 'shape'
   | 'connector'
 
+export type PenType = 'fountain' | 'ballpoint' | 'brush'
+export interface InkOptions {
+  color: string
+  size: number
+  /** three size slots; each can be adjusted (tap the selected slot again) */
+  sizes: [number, number, number]
+}
+
 export interface ToolOptions {
-  ink: Record<InkTool, { color: string; size: number }>
+  ink: Record<InkTool, InkOptions>
+  /** user-editable colour palettes */
+  palettes: { ink: string[]; highlighter: string[] }
+  /** the pen type the single Pen button uses */
+  penType: PenType
   eraser: { mode: 'stroke' | 'partial'; size: number }
   shape: { kind: ShapeKind; stroke: string; fill: string; strokeWidth: number }
   text: { variant: TextVariant; color: string; fontSize: number }
@@ -24,13 +36,18 @@ export interface ToolOptions {
 
 export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
   ink: {
-    fountain: { color: '#1d1d1f', size: 3 },
-    pen: { color: '#1d1d1f', size: 3 },
-    ballpoint: { color: '#0a3d91', size: 2.2 },
-    brush: { color: '#1d1d1f', size: 7 },
-    pencil: { color: '#3a3a3c', size: 2.2 },
-    highlighter: { color: '#ffcc00', size: 16 },
+    fountain: { color: '#1d1d1f', size: 3, sizes: [2, 3, 5] },
+    pen: { color: '#1d1d1f', size: 3, sizes: [2, 3, 5] },
+    ballpoint: { color: '#0a3d91', size: 2.2, sizes: [1.5, 2.2, 3.2] },
+    brush: { color: '#1d1d1f', size: 7, sizes: [4, 7, 12] },
+    pencil: { color: '#3a3a3c', size: 2.2, sizes: [1.5, 2.2, 3.5] },
+    highlighter: { color: '#ffcc00', size: 16, sizes: [10, 16, 24] },
   },
+  palettes: {
+    ink: ['#1d1d1f', '#ff3b30', '#0a84ff', '#34c759', '#bf5af2', '#ff9500'],
+    highlighter: ['#ffcc00', '#34c759', '#5ac8fa', '#ff6482', '#bf5af2', '#ff9500'],
+  },
+  penType: 'fountain',
   eraser: { mode: 'stroke', size: 14 },
   shape: { kind: 'rect', stroke: '#1d1d1f', fill: '', strokeWidth: 2 },
   text: { variant: 'text', color: '#1d1d1f', fontSize: 20 },
@@ -195,7 +212,10 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
         set({ objects, loaded: true, selection: [], undoStack: [], redoStack: [] })
       },
 
-      setTool: (tool) => set({ tool, connectFrom: null, editingTextId: null, selection: tool === 'select' ? get().selection : [] }),
+      setTool: (tool) => {
+        set({ tool, connectFrom: null, editingTextId: null, selection: tool === 'select' ? get().selection : [] })
+        if ((tool === 'fountain' || tool === 'ballpoint' || tool === 'brush') && get().toolOptions.penType !== tool) get().setToolOptions((o) => ({ ...o, penType: tool }))
+      },
       setToolOptions: (fn) => {
         const toolOptions = fn(get().toolOptions)
         set({ toolOptions })
@@ -276,8 +296,15 @@ function loadToolOptions(): ToolOptions {
     const raw = localStorage.getItem('orbit-tool-options')
     if (raw) {
       const p = JSON.parse(raw) as Partial<ToolOptions>
+      const ink = { ...DEFAULT_TOOL_OPTIONS.ink }
+      for (const k of Object.keys(ink) as Array<keyof typeof ink>) {
+        const saved = p.ink?.[k] as Partial<InkOptions> | undefined
+        if (saved) ink[k] = { ...ink[k], ...saved, sizes: (saved.sizes?.length === 3 ? saved.sizes : ink[k].sizes) as [number, number, number] }
+      }
       return {
-        ink: { ...DEFAULT_TOOL_OPTIONS.ink, ...p.ink },
+        ink,
+        palettes: { ...DEFAULT_TOOL_OPTIONS.palettes, ...p.palettes },
+        penType: p.penType ?? DEFAULT_TOOL_OPTIONS.penType,
         eraser: { ...DEFAULT_TOOL_OPTIONS.eraser, ...p.eraser },
         shape: { ...DEFAULT_TOOL_OPTIONS.shape, ...p.shape },
         text: { ...DEFAULT_TOOL_OPTIONS.text, ...p.text },

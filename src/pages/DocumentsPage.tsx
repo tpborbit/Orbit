@@ -91,7 +91,7 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
       key={v}
       onClick={() => setFilter(v)}
       aria-pressed={filter === v}
-      className={cx('glass-control flex h-9 shrink-0 items-center rounded-full border px-3.5 text-[13px] font-medium', filter === v ? 'border-transparent bg-[var(--accent)] text-white hover:bg-[var(--accent)]' : 'hairline bg-[var(--glass-fill)]')}
+      className={cx('glass-control flex h-9 shrink-0 items-center rounded-full border px-3.5 text-[13px] font-medium', filter === v ? 'border-transparent bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent)]' : 'hairline bg-[var(--glass-fill)]')}
     >
       {label}
     </button>

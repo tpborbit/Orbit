@@ -12,6 +12,8 @@ import {
   Ellipsis,
   FilePlus2,
   PanelLeft,
+  Search,
+  X,
   Star,
   Trash2,
 } from 'lucide-react'
@@ -26,6 +28,7 @@ import { useViewScale } from '../canvas/context'
 import { usePdfPageBitmap } from '../canvas/media'
 import { TemplateLines } from '../canvas/nodes'
 import { pageLinks } from '../pdf/pdf'
+import { searchPdf, type SearchHit } from '../pdf/search'
 import { PageThumb } from '../pdf/PageThumb'
 import { ExportDialog } from '../pdf/ExportDialog'
 import { GlassButton, GlassDialog, GlassPanel, GlassPopover, Field, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
@@ -35,7 +38,7 @@ import { PAPER_COLORS } from '../canvas/paper'
 const PAPER_FILL: Record<string, string> = { white: '#ffffff', cream: '#fbf6e9', dark: '#1c1d21', transparent: '#ffffff' }
 
 /** Page background inside the canvas: PDF bitmap at zoom-appropriate resolution, or a template. */
-function PageBackground({ doc, page, visible }: { doc: OrbitDocument; page: DocPage; visible: boolean }) {
+function PageBackground({ doc, page, visible, highlights, current }: { doc: OrbitDocument; page: DocPage; visible: boolean; highlights?: SearchHit['rects']; current?: boolean }) {
   const scale = useViewScale()
   const isPdf = page.source.kind === 'pdf'
   const { bmp, error } = usePdfPageBitmap(doc.fileId, isPdf ? (page.source as { index: number }).index : 0, scale * (window.devicePixelRatio || 1), visible && isPdf && !!doc.fileId)
@@ -43,6 +46,9 @@ function PageBackground({ doc, page, visible }: { doc: OrbitDocument; page: DocP
     <>
       <Rect width={page.width} height={page.height} fill={isPdf ? '#ffffff' : PAPER_FILL[doc.paper]} listening={false} />
       {isPdf && bmp && <KImage image={bmp.canvas} width={page.width} height={page.height} listening={false} />}
+      {highlights?.map((r, i) => (
+        <Rect key={i} x={r.x - 1} y={r.y} width={r.width + 2} height={r.height} fill={current ? 'rgba(255,149,0,0.45)' : 'rgba(255,204,0,0.38)'} cornerRadius={2} listening={false} />
+      ))}
       {isPdf && !bmp && !error && <Text width={page.width} y={page.height / 2 - 10} align="center" text="Rendering page…" fill="#8e8e93" fontSize={16} listening={false} />}
       {error && <Text width={page.width} y={page.height / 2 - 10} align="center" text={`Could not render this page: ${error}`} fill="#ff3b30" fontSize={14} listening={false} />}
       {page.source.kind === 'template' && <TemplateLines w={page.width} h={page.height} template={page.source.template} dark={doc.paper === 'dark'} />}
@@ -81,6 +87,8 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   const [info, setInfo] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
+  const [search, setSearch] = useState<{ open: boolean; q: string; hits: SearchHit[]; active: number; busy: boolean; done: number }>({ open: false, q: '', hits: [], active: 0, busy: false, done: 0 })
+  const searchSignal = useRef({ cancelled: false })
   const menuRef = useRef<HTMLButtonElement>(null)
   const pageIndex = Math.max(0, surfaces.findIndex((s) => s.id === current))
   const currentPage = doc.pages[pageIndex]
@@ -114,6 +122,47 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     [surfaces],
   )
 
+  const pdfIndexes = useMemo(() => doc.pages.filter((p) => p.source.kind === 'pdf').map((p) => (p.source as { index: number }).index), [doc.pages])
+  const goToHit = useCallback(
+    (hit: SearchHit | undefined) => {
+      if (!hit) return
+      const i = doc.pages.findIndex((p) => p.source.kind === 'pdf' && p.source.index === hit.pageIndex)
+      if (i >= 0) goTo(i)
+    },
+    [doc.pages, goTo],
+  )
+  const runSearch = useCallback(
+    async (q: string) => {
+      searchSignal.current.cancelled = true
+      const signal = { cancelled: false }
+      searchSignal.current = signal
+      if (!q.trim() || !doc.fileId) {
+        setSearch((s) => ({ ...s, hits: [], active: 0, busy: false, done: 0 }))
+        return
+      }
+      setSearch((s) => ({ ...s, busy: true, hits: [], active: 0, done: 0 }))
+      try {
+        const hits = await searchPdf(doc.fileId, pdfIndexes, q, (done) => !signal.cancelled && setSearch((s) => ({ ...s, done })), signal)
+        if (signal.cancelled) return
+        setSearch((s) => ({ ...s, hits, active: 0, busy: false }))
+        goToHit(hits[0])
+      } catch (e) {
+        if (!signal.cancelled) {
+          setSearch((s) => ({ ...s, busy: false }))
+          toast(`Search failed: ${(e as Error).message}`, 'error')
+        }
+      }
+    },
+    [doc.fileId, pdfIndexes, goToHit],
+  )
+  const stepHit = (d: 1 | -1) =>
+    setSearch((s) => {
+      if (!s.hits.length) return s
+      const active = (s.active + d + s.hits.length) % s.hits.length
+      goToHit(s.hits[active])
+      return { ...s, active }
+    })
+
   // ?page= deep link (e.g. from a page card on a board or a task)
   const pageParam = params.get('page')
   useEffect(() => {
@@ -145,7 +194,16 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     [doc.fileId, doc.pages, goTo],
   )
 
-  const renderSurface = useCallback((s: Surface, visible: boolean) => (s.page ? <PageBackground doc={doc} page={s.page} visible={visible} /> : null), [doc])
+  const renderSurface = useCallback(
+    (s: Surface, visible: boolean) => {
+      if (!s.page) return null
+      const src = s.page.source
+      const hit = src.kind === 'pdf' ? search.hits.find((h) => h.pageIndex === src.index) : undefined
+      const cur = src.kind === 'pdf' && search.hits[search.active]?.pageIndex === src.index
+      return <PageBackground doc={doc} page={s.page} visible={visible} highlights={hit?.rects} current={cur} />
+    },
+    [doc, search.hits, search.active],
+  )
 
   /* ------------------------------ Page ops ------------------------------ */
 
@@ -211,6 +269,15 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
 
   const headerRight = (
     <>
+      <GlassButton
+        variant="glass"
+        iconOnly
+        aria-label="Search in document"
+        icon={<Search size={19} />}
+        active={search.open}
+        onClick={() => setSearch((s) => ({ ...s, open: !s.open }))}
+        data-testid="doc-search-button"
+      />
       <div className="glass glass-lg flex h-12 items-center gap-0.5 rounded-[18px] px-1" aria-label="Page navigation">
         <GlassButton iconOnly size="sm" aria-label="Previous page" icon={<ChevronLeft size={18} />} disabled={pageIndex <= 0} onClick={() => goTo(pageIndex - 1)} />
         <span className="flex items-center gap-1 text-[13px] font-medium tabular-nums">
@@ -272,7 +339,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         <span className="text-[12px] font-semibold text-[var(--text-2)]">Pages</span>
         <GlassButton iconOnly size="sm" aria-label="Add page" icon={<FilePlus2 size={16} />} onClick={() => setAddOpen(true)} />
       </div>
-      <div className="scroll-y flex-1 px-3 pb-3">
+      <div className="scroll-y min-h-0 flex-1 overscroll-contain px-3 pb-3" data-testid="page-sidebar">
         {doc.pages.map((p, i) => (
           <div key={p.id} className="group relative mb-3">
             <button onClick={() => goTo(i)} className="block w-full" aria-label={`Go to page ${i + 1}`} aria-current={i === pageIndex}>
@@ -300,7 +367,30 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         background={{ color: doc.paper, pattern: 'none' }}
         header={header}
         headerRight={headerRight}
-        sidePanel={sidePanel}
+        sidePanel={
+          <>
+            {sidePanel}
+            {search.open && (
+              <SearchPanel
+                state={search}
+                hasText={!!doc.fileId}
+                onQuery={(q) => setSearch((s) => ({ ...s, q }))}
+                onRun={(q) => void runSearch(q)}
+                onStep={stepHit}
+                onPick={(i) => {
+                  setSearch((s) => ({ ...s, active: i }))
+                  goToHit(search.hits[i])
+                }}
+                onClose={() => {
+                  searchSignal.current.cancelled = true
+                  setSearch({ open: false, q: '', hits: [], active: 0, busy: false, done: 0 })
+                }}
+                pageNumber={(h) => doc.pages.findIndex((p) => p.source.kind === 'pdf' && p.source.index === h.pageIndex) + 1}
+                total={pdfIndexes.length}
+              />
+            )}
+          </>
+        }
         renderSurface={renderSurface}
         onSurfaceTap={onSurfaceTap}
         onVisibleSurfacesChange={onVisible}
@@ -387,5 +477,84 @@ export function DocInfoDialog({ open, onClose, doc }: { open: boolean; onClose: 
         )}
       </div>
     </GlassDialog>
+  )
+}
+
+function SearchPanel({
+  state,
+  hasText,
+  onQuery,
+  onRun,
+  onStep,
+  onPick,
+  onClose,
+  pageNumber,
+  total,
+}: {
+  state: { q: string; hits: SearchHit[]; active: number; busy: boolean; done: number }
+  hasText: boolean
+  onQuery: (q: string) => void
+  onRun: (q: string) => void
+  onStep: (d: 1 | -1) => void
+  onPick: (i: number) => void
+  onClose: () => void
+  pageNumber: (h: SearchHit) => number
+  total: number
+}) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  return (
+    <GlassPanel large strong className="anim-pop absolute top-[132px] right-3 z-20 flex max-h-[calc(100dvh-220px)] w-[min(340px,calc(100vw-24px))] flex-col rounded-[22px] p-3" aria-label="Search in document">
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-3)]" />
+          <input
+            autoFocus
+            className="field h-10 w-full pl-9"
+            placeholder="Search words in this PDF"
+            value={state.q}
+            data-testid="doc-search-input"
+            onChange={(e) => {
+              onQuery(e.target.value)
+              if (timer.current) clearTimeout(timer.current)
+              const v = e.target.value
+              timer.current = setTimeout(() => onRun(v), 300)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') onStep(e.shiftKey ? -1 : 1)
+              if (e.key === 'Escape') onClose()
+            }}
+          />
+        </div>
+        <GlassButton iconOnly size="sm" aria-label="Previous match" icon={<ChevronLeft size={17} />} disabled={!state.hits.length} onClick={() => onStep(-1)} />
+        <GlassButton iconOnly size="sm" aria-label="Next match" icon={<ChevronRight size={17} />} disabled={!state.hits.length} onClick={() => onStep(1)} />
+        <GlassButton iconOnly size="sm" aria-label="Close search" icon={<X size={17} />} onClick={onClose} />
+      </div>
+      <div className="mt-2 px-1 text-[12px] text-[var(--text-2)]" data-testid="doc-search-status">
+        {!hasText
+          ? 'This notebook has no PDF text to search.'
+          : state.busy
+            ? `Searching… ${state.done}/${total} pages`
+            : state.q.trim()
+              ? state.hits.length
+                ? `Found on ${state.hits.length} page${state.hits.length === 1 ? '' : 's'}`
+                : 'No matches. Handwriting and scanned pages can’t be searched.'
+              : 'Searches the PDF’s text (not handwriting).'}
+      </div>
+      {state.hits.length > 0 && (
+        <div className="scroll-y mt-2 min-h-0 flex-1 overscroll-contain">
+          {state.hits.map((h, i) => (
+            <button
+              key={h.pageIndex}
+              onClick={() => onPick(i)}
+              className={cx('glass-control mb-1 flex w-full flex-col items-start rounded-[12px] px-3 py-2 text-left', i === state.active && 'bg-[var(--accent-soft)]')}
+              data-testid="doc-search-hit"
+            >
+              <span className="text-[12px] font-semibold">Page {pageNumber(h)}</span>
+              <span className="line-clamp-2 text-[12px] text-[var(--text-2)]">{h.snippet}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </GlassPanel>
   )
 }
