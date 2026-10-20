@@ -7,6 +7,7 @@ import { useLayoutSize } from '../lib/useMedia'
 import { cx, formatClock } from '../lib/util'
 import { MODE_LABEL, useFocus } from '../stores/focus'
 import { remaining } from '../lib/timer'
+import { StudyDock } from '../features/study/StudyDock'
 
 function OrbitMark({ size = 28 }: { size?: number }) {
   return (
@@ -171,6 +172,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {!loc.pathname.startsWith('/focus') && !immersive && <FocusPill className="absolute top-3 right-4 z-30" />}
       </main>
       {size === 'phone' && !immersive && <PhoneDock />}
+      <StudyDock bottomOffset={size === 'phone' && !immersive ? 84 : 12} />
     </div>
   )
 }

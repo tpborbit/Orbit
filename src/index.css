@@ -194,6 +194,7 @@ body {
   outline: none;
   transition: border-color 150ms ease, box-shadow 150ms ease;
   min-height: 40px;
+  min-width: 0;
 }
 .field:focus {
   border-color: var(--accent);

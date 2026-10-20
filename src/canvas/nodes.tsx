@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react'
-import { Arrow, Circle, Ellipse, Group, Image as KImage, Line, Path, Rect, Text } from 'react-konva'
+import { Arrow, Circle, Ellipse, Group, Image as KImage, Line, Rect, Shape, Text } from 'react-konva'
 import type Konva from 'konva'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { addDays, endOfMonth, format, getDay, startOfMonth } from 'date-fns'
@@ -26,19 +26,44 @@ const stop = (e: Konva.KonvaEventObject<Event>) => {
 
 /* ------------------------------- Strokes ------------------------------ */
 
+const path2dCache = new Map<string, Path2D>()
+function path2d(d: string) {
+  let p = path2dCache.get(d)
+  if (!p) {
+    p = new Path2D(d)
+    if (path2dCache.size > 6000) path2dCache.clear()
+    path2dCache.set(d, p)
+  }
+  return p
+}
+
+/** Ink is drawn with a native Path2D (fast); the hit area is a wider stroke so thin lines are easy to tap. */
 export const StrokeNode = memo(function StrokeNode({ o }: { o: Obj<'stroke'> }) {
   const d = strokePath(o.data)
+  const color = o.data.color
+  const hitW = Math.max(12, o.data.size * 2)
   return (
-    <Path
-      data={d}
-      fill={o.data.color}
+    <Shape
+      width={o.width}
+      height={o.height}
       opacity={o.data.opacity ?? INK_PRESETS[o.data.tool].opacity}
       perfectDrawEnabled={false}
-      shadowForStrokeEnabled={false}
-      // invisible hit stroke so thin lines are easy to tap
-      stroke="rgba(0,0,0,0)"
-      strokeWidth={0.01}
-      hitStrokeWidth={Math.max(12, o.data.size * 2)}
+      sceneFunc={(ctx) => {
+        const c = ctx._context
+        c.fillStyle = color
+        c.fill(path2d(d))
+      }}
+      hitFunc={(ctx, shape) => {
+        const c = ctx._context
+        const p = path2d(d)
+        c.fillStyle = shape.colorKey
+        c.strokeStyle = shape.colorKey
+        c.lineWidth = hitW
+        c.lineJoin = 'round'
+        c.lineCap = 'round'
+        c.fill(p)
+        c.stroke(p)
+      }}
     />
   )
 })

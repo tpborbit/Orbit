@@ -1,0 +1,87 @@
+import { expect, type Page } from '@playwright/test'
+
+/** Start every test from an empty local database. */
+export async function freshApp(page: Page, path = '/') {
+  await page.goto('/#/settings')
+  await page.evaluate(
+    () =>
+      new Promise<void>((res) => {
+        localStorage.clear()
+        const r = indexedDB.deleteDatabase('orbit')
+        r.onsuccess = r.onerror = r.onblocked = () => res()
+      }),
+  )
+  await page.goto('/#' + path)
+  await page.reload()
+}
+
+export async function collectErrors(page: Page) {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/youtube|ytimg|oembed|ERR_|Failed to load resource/i.test(m.text())) errors.push(m.text())
+  })
+  return errors
+}
+
+/** Install a synthetic pointer helper (lets tests use pen pressure / touch). */
+export async function installPointer(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>
+    w.__ptr = (type: string, id: number, pts: number[][]) => {
+      const els = document.querySelectorAll('[data-testid=canvas] canvas')
+      const el = els[els.length - 1]
+      const fire = (name: string, [x, y, p]: number[]) =>
+        el.dispatchEvent(
+          new PointerEvent(name, { bubbles: true, cancelable: true, pointerId: id, pointerType: type, clientX: x, clientY: y, pressure: p ?? 0.5, buttons: name === 'pointerup' ? 0 : 1, button: 0, isPrimary: true }),
+        )
+      fire('pointerdown', pts[0])
+      for (const p of pts.slice(1)) fire('pointermove', p)
+      fire('pointerup', pts[pts.length - 1])
+    }
+    // surface-local (points) → client coordinates
+    w.__toClient = (si: number, x: number, y: number) => {
+      const o = (w.__orbit as { surfaces: Array<{ x: number; y: number }>; editor: () => { getViewport: () => { x: number; y: number; scale: number } } })
+      const s = o.surfaces[si]
+      const v = o.editor().getViewport()
+      const r = document.querySelector('[data-testid=canvas]')!.getBoundingClientRect()
+      return [r.left + v.x + (s.x + x) * v.scale, r.top + v.y + (s.y + y) * v.scale]
+    }
+  })
+}
+
+export async function drawLocal(page: Page, surface: number, from: [number, number], to: [number, number], type = 'pen') {
+  const pts: number[][] = []
+  for (let i = 0; i <= 30; i++) {
+    const [cx, cy] = await page.evaluate(([si, x, y]) => (window as unknown as { __toClient: (a: number, b: number, c: number) => number[] }).__toClient(si, x, y), [
+      surface,
+      from[0] + ((to[0] - from[0]) * i) / 30,
+      from[1] + ((to[1] - from[1]) * i) / 30,
+    ] as const)
+    pts.push([cx, cy, 0.3 + 0.5 * Math.sin((i / 30) * Math.PI)])
+  }
+  await page.evaluate(([t, p]) => (window as unknown as { __ptr: (a: string, b: number, c: number[][]) => void }).__ptr(t as string, 7, p as number[][]), [type, pts] as const)
+}
+
+/** Read all rows from an IndexedDB table. */
+export async function table<T = Record<string, unknown>>(page: Page, name: string): Promise<T[]> {
+  return page.evaluate(
+    (name) =>
+      new Promise<T[]>((res) => {
+        const req = indexedDB.open('orbit')
+        req.onsuccess = () => {
+          const db = req.result
+          const t = db.transaction(name).objectStore(name).getAll()
+          t.onsuccess = () => {
+            db.close()
+            res(t.result as T[])
+          }
+        }
+      }),
+    name,
+  )
+}
+
+export async function waitSaved(page: Page) {
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 5000 })
+}

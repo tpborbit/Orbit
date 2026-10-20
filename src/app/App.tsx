@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
-import { HashRouter, Route, Routes } from 'react-router-dom'
+import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AppShell } from './AppShell'
 import { ConfirmHost, GlassButton, GlassToastHost } from '../components/glass'
 import { TaskDialogHost } from '../features/tasks/TaskDialog'
@@ -82,6 +82,12 @@ function ThemeSync() {
   return null
 }
 
+/** Error boundary that resets when you navigate to another screen. */
+function RoutedBoundary({ children }: { children: ReactNode }) {
+  const loc = useLocation()
+  return <ErrorBoundary key={loc.pathname}>{children}</ErrorBoundary>
+}
+
 const Fallback = () => <div className="flex h-full items-center justify-center text-[var(--text-2)]">Loading…</div>
 
 export function App() {
@@ -90,7 +96,7 @@ export function App() {
       <ThemeSync />
       <Boot>
         <AppShell>
-          <ErrorBoundary>
+          <RoutedBoundary>
             <Suspense fallback={<Fallback />}>
               <Routes>
                 <Route path="/" element={<HomePage />} />
@@ -109,7 +115,7 @@ export function App() {
                 <Route path="*" element={<HomePage />} />
               </Routes>
             </Suspense>
-          </ErrorBoundary>
+          </RoutedBoundary>
         </AppShell>
         <TaskDialogHost />
       </Boot>
