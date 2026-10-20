@@ -21,6 +21,8 @@ export interface TimerState {
   taskId?: string
   projectId?: string
   subject?: string
+  /** what the user said they will do (café mode "I will…") */
+  note?: string
 }
 
 export const initialTimer = (mode: FocusMode, plannedMs: number): TimerState => ({
