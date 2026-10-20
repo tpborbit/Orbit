@@ -414,6 +414,10 @@ export interface FocusSession {
   elapsedMs: number
   status: FocusSessionStatus
   date: string // local yyyy-MM-dd of startedAt
+  /** "I will…" intention (café mode) */
+  note?: string
+  /** café mode order, for fun stats */
+  cafe?: { drink: string; size: string }
 }
 
 /* -------------------------------- Notes ------------------------------- */

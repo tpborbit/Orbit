@@ -12,6 +12,9 @@ import { MODE_LABEL, modeMinutes, useFocus } from '../stores/focus'
 import { useSettings } from '../stores/settings'
 import { elapsed, remaining } from '../lib/timer'
 import { cx, formatClock, formatMinutes, fromDateKey, toDateKey } from '../lib/util'
+import { CafeMode } from '../features/cafe/CafeMode'
+
+const TAB_KEY = 'orbit-focus-tab'
 
 const MODE_COLOR: Record<FocusMode, string> = { focus: '#0a84ff', short_break: '#34c759', long_break: '#30b0c7' }
 
@@ -50,6 +53,21 @@ export function FocusPage() {
   const [day, setDay] = useState(toDateKey())
   const sessions = useLiveQuery(() => db.focusSessions.where('date').equals(day).toArray(), [day]) ?? []
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [tab, setTab] = useState<'timer' | 'cafe'>(() => {
+    try {
+      return localStorage.getItem(TAB_KEY) === 'cafe' ? 'cafe' : 'timer'
+    } catch {
+      return 'timer'
+    }
+  })
+  const pickTab = (v: 'timer' | 'cafe') => {
+    setTab(v)
+    try {
+      localStorage.setItem(TAB_KEY, v)
+    } catch {
+      /* private mode */
+    }
+  }
   const [videoPick, setVideoPick] = useState(false)
   const t = s.timer
   const rem = remaining(t, s.now)
@@ -81,7 +99,20 @@ export function FocusPage() {
           </>
         }
       />
-      <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
+      <div className="mb-4">
+        <GlassSegmentedControl
+          label="Focus style"
+          value={tab}
+          onChange={pickTab}
+          options={[
+            { value: 'timer', label: 'Timer' },
+            { value: 'cafe', label: '☕ Café' },
+          ]}
+        />
+      </div>
+      {tab === 'cafe' && <CafeMode />}
+      <div className={cx('grid gap-5', tab === 'timer' ? 'lg:grid-cols-[1fr_360px]' : 'mt-5 max-w-[720px]')}>
+        {tab === 'timer' && (
         <GlassPanel large className="flex flex-col items-center gap-5 p-6 sm:p-8">
           <GlassSegmentedControl
             label="Mode"
@@ -162,6 +193,7 @@ export function FocusPage() {
           {locked && <p className="-mt-2 text-[12px] text-[var(--text-3)]">Links are fixed for a running session so time is recorded against the right task.</p>}
           {linkedTask && <p className="text-[13px] text-[var(--text-2)]">Time from completed and interrupted focus sessions is added to “{linkedTask.title}”.</p>}
         </GlassPanel>
+        )}
 
         <div>
           <Section title="Presets">
@@ -210,7 +242,7 @@ export function FocusPage() {
                   <div key={x.id} className="flex items-center gap-3 rounded-[10px] px-2 py-1.5 text-[13px]" data-testid="session-row">
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: MODE_COLOR[x.mode] }} />
                     <span className="w-12 shrink-0 tabular-nums text-[var(--text-2)]">{format(x.startedAt, 'HH:mm')}</span>
-                    <span className="min-w-0 flex-1 truncate">{taskTitle(x.taskId) ?? MODE_LABEL[x.mode]}</span>
+                    <span className="min-w-0 flex-1 truncate">{taskTitle(x.taskId) ?? x.note ?? MODE_LABEL[x.mode]}{x.cafe ? ' ☕' : ''}</span>
                     <span className="tabular-nums">{formatMinutes(x.elapsedMs / 60000)}</span>
                     <span className={cx('text-[11px]', x.status === 'completed' ? 'text-[var(--success)]' : 'text-[var(--text-3)]')}>{x.status === 'completed' ? '✓' : 'stopped'}</span>
                   </div>

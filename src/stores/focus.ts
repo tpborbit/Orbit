@@ -16,7 +16,32 @@ export const MODE_LABEL: Record<FocusMode, string> = {
   long_break: 'Long break',
 }
 
+export type DrinkId = 'americano' | 'matcha' | 'cappuccino' | 'latte' | 'mocha' | 'blacktea'
+export type CupSize = 'tall' | 'grande' | 'venti' | 'unlimited'
+export const CUP_MINUTES: Record<CupSize, number> = { tall: 25, grande: 45, venti: 60, unlimited: 0 }
+/** "Unlimited" cups run until you finish them (capped so a forgotten session can't run for days). */
+export const UNLIMITED_MS = 4 * 60 * 60_000
+
+export interface CafeOrder {
+  drink: DrinkId
+  size: CupSize
+  name: string
+  intent: string
+  taskId?: string
+  orderNo: number
+  /** focus session this order belongs to */
+  sessionId: string
+}
+
 interface FocusStore {
+  /** Café mode: the current/last order */
+  cafe: CafeOrder | null
+  /** sessions whose "good job" screen was already shown */
+  cafeAcked: string | null
+  startCafe: (o: Omit<CafeOrder, 'sessionId' | 'orderNo'>) => void
+  /** finish the current session now, counting it as completed */
+  finishNow: () => void
+  ackCafe: (sessionId: string) => void
   timer: T.TimerState
   now: number
   /** Study With Me video (StudyVideo.id) docked alongside the session */
@@ -56,6 +81,11 @@ async function recordSession(t: T.TimerState, status: FocusSession['status'], en
     taskId: t.taskId,
     projectId: t.projectId,
     subject: t.subject,
+    note: t.note,
+    cafe: (() => {
+      const c = useFocus.getState().cafe
+      return c && c.sessionId === t.sessionId ? { drink: c.drink, size: c.size } : undefined
+    })(),
     plannedMs: t.plannedMs,
     startedAt: t.startedAt,
     endedAt,
@@ -102,6 +132,31 @@ export const useFocus = create<FocusStore>()(
       videoSize: 'm',
       videoPos: null,
       queue: [],
+      cafe: null,
+      cafeAcked: null,
+
+      startCafe: (o) => {
+        const now = Date.now()
+        const id = newId()
+        const planned = CUP_MINUTES[o.size] ? CUP_MINUTES[o.size] * 60_000 : UNLIMITED_MS
+        const prev = get().cafe
+        set((s) => ({
+          cafe: { ...o, sessionId: id, orderNo: ((prev?.orderNo ?? 400) % 999) + 1 },
+          timer: T.start({ ...T.reset(s.timer, planned), mode: 'focus', taskId: o.taskId, projectId: undefined, subject: undefined, note: o.intent.trim() || undefined }, now, id),
+          now,
+        }))
+      },
+      finishNow: () => {
+        const now = Date.now()
+        set((s) => {
+          const t = s.timer.status === 'paused' ? T.resume(s.timer, now) : s.timer
+          if (t.status !== 'running') return {}
+          // ends the session on the next tick through the normal completion path
+          return { timer: { ...t, plannedMs: Math.max(1000, T.elapsed(t, now)) } }
+        })
+        get().tick(Date.now())
+      },
+      ackCafe: (id) => set({ cafeAcked: id }),
 
       tick: (now) => {
         set({ now })
@@ -121,14 +176,16 @@ export const useFocus = create<FocusStore>()(
       reset: async () => {
         const t = get().timer
         if (t.status !== 'idle') await recordSession(t, 'interrupted', Date.now())
-        set((s) => ({ timer: T.reset(s.timer) }))
+        // back to the normal duration (a café cup may have had its own length)
+        const prefs = (await getSettings()).focus
+        set((s) => ({ timer: { ...T.reset(s.timer, modeMinutes(s.timer.mode, prefs) * 60_000), note: undefined } }))
       },
 
       setMode: async (mode) => {
         const t = get().timer
         if (t.status !== 'idle') await recordSession(t, 'interrupted', Date.now())
         const prefs = (await getSettings()).focus
-        set((s) => ({ timer: { ...T.reset(s.timer, modeMinutes(mode, prefs) * 60_000), mode } }))
+        set((s) => ({ timer: { ...T.reset(s.timer, modeMinutes(mode, prefs) * 60_000), mode, note: undefined } }))
       },
 
       setLink: (link) => set((s) => ({ timer: { ...s.timer, ...link } })),
@@ -151,7 +208,7 @@ export const useFocus = create<FocusStore>()(
     {
       name: 'orbit-focus',
       version: 1,
-      partialize: (s) => ({ timer: s.timer, videoId: s.videoId, videoOpen: s.videoOpen, videoCollapsed: s.videoCollapsed, videoSize: s.videoSize, videoPos: s.videoPos, queue: s.queue }),
+      partialize: (s) => ({ cafe: s.cafe, cafeAcked: s.cafeAcked, timer: s.timer, videoId: s.videoId, videoOpen: s.videoOpen, videoCollapsed: s.videoCollapsed, videoSize: s.videoSize, videoPos: s.videoPos, queue: s.queue }),
     },
   ),
 )
@@ -167,6 +224,7 @@ async function complete(t: T.TimerState) {
     ...T.reset(t, modeMinutes(mode, prefs) * 60_000),
     mode,
     focusCount,
+    note: undefined,
   }
   const autostart = prefs.autoStartNext && !away
   useFocus.setState({ timer: autostart ? T.start(next, Date.now(), newId()) : next })
