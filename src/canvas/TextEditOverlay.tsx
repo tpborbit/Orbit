@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CanvasObject, ChecklistItem, Viewport } from '../db/types'
 import type { EditorStore } from './store'
 import type { Surface } from './surface'
-import { FONT_FAMILY, LINE_HEIGHT, TEXT_PAD, measureTextHeight } from './text'
+import { LINE_HEIGHT, TEXT_PAD, fontStack, measureTextHeight } from './text'
 import { newId } from '../lib/util'
 
 /**
@@ -108,7 +108,8 @@ export function TextEditOverlay({
         padding: isChecklist ? `${pad * view.scale}px ${pad * view.scale}px ${pad * view.scale}px ${(pad + d.fontSize * 0.95 + 10) * view.scale}px` : pad * view.scale,
         fontSize: fs,
         lineHeight: isChecklist ? `${d.fontSize * 1.7 * view.scale}px` : LINE_HEIGHT,
-        fontFamily: FONT_FAMILY,
+        fontFamily: fontStack(d.font),
+        fontStyle: d.italic ? 'italic' : 'normal',
         fontWeight: d.bold || d.variant === 'heading' ? 700 : 400,
         color: d.color,
         textAlign: d.align,

@@ -32,7 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
     notifications: false,
     preset: '25/5',
   },
-  toolbar: ['select', 'hand', 'lasso', 'pen', 'pencil', 'highlighter', 'eraser', 'text', 'shape', 'connector', 'insert'],
+  toolbar: ['select', 'hand', 'pen', 'pencil', 'highlighter', 'eraser', 'text', 'shape', 'connector', 'insert'],
   accent: 'blue',
   seeded: false,
 }
@@ -44,7 +44,8 @@ export function normalizeSettings(s: Partial<Settings> | undefined): Settings {
   const legacy = new Set(['fountain', 'ballpoint', 'brush'])
   const tb: Settings['toolbar'] = []
   for (const it of merged.toolbar as string[]) {
-    const v = (legacy.has(it) ? 'pen' : it) as Settings['toolbar'][number]
+    // v0.3: lasso became a mode of the Select tool
+    const v = (legacy.has(it) ? 'pen' : it === 'lasso' ? 'select' : it) as Settings['toolbar'][number]
     if (!tb.includes(v)) tb.push(v)
   }
   merged.toolbar = tb.length ? tb : DEFAULT_SETTINGS.toolbar

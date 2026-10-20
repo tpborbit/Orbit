@@ -175,3 +175,42 @@ export function strokeGeometry(absPoints: number[], data: Omit<StrokeData, 'poin
 
 /** Snap a value to a grid. */
 export const snap = (v: number, grid: number) => Math.round(v / grid) * grid
+
+/** Does a circle (surface-local) touch a shape's outline (or its filled area)? */
+export function shapeHit(o: CanvasObject & { type: 'shape' }, c: Pt, r: number): boolean {
+  const b = objectBounds(o)
+  const tol = r + o.data.strokeWidth / 2 + 2
+  if (!rectsIntersect(b, { x: c.x - tol, y: c.y - tol, width: tol * 2, height: tol * 2 })) return false
+  const p = toObjectLocal(o, c)
+  const d = o.data
+  const segs = (pts: number[], closed: boolean) => {
+    const n = pts.length / 2
+    for (let i = 0; i < n - (closed ? 0 : 1); i++) {
+      const j = (i + 1) % n
+      if (distToSegment(p, { x: pts[i * 2], y: pts[i * 2 + 1] }, { x: pts[j * 2], y: pts[j * 2 + 1] }) <= tol) return true
+    }
+    return false
+  }
+  if (d.kind === 'line' || d.kind === 'arrow') return segs(d.points ?? [0, 0, o.width, o.height], false)
+  if (d.kind === 'polygon') {
+    const pts = d.points ?? []
+    if (d.fill) {
+      const poly: Pt[] = []
+      for (let i = 0; i < pts.length; i += 2) poly.push({ x: pts[i], y: pts[i + 1] })
+      if (pointInPolygon(p, poly)) return true
+    }
+    return segs(pts, true)
+  }
+  if (d.kind === 'rect') {
+    if (d.fill && p.x >= 0 && p.x <= o.width && p.y >= 0 && p.y <= o.height) return true
+    return segs([0, 0, o.width, 0, o.width, o.height, 0, o.height], true)
+  }
+  // ellipse: distance from the outline via normalised radius
+  const rx = o.width / 2
+  const ry = o.height / 2
+  const nx = (p.x - rx) / Math.max(rx, 1)
+  const ny = (p.y - ry) / Math.max(ry, 1)
+  const k = Math.hypot(nx, ny)
+  if (d.fill && k <= 1) return true
+  return Math.abs(k - 1) * Math.min(rx, ry) <= tol
+}

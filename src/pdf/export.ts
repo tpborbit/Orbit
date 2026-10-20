@@ -162,6 +162,18 @@ function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperato
     const ops: PDFOperator[] = [setLineWidth(d.strokeWidth), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round)]
     const [sr, sg, sb] = rgb(d.stroke || '#000000')
     ops.push(setStrokingRgbColor(sr, sg, sb))
+    if (d.kind === 'polygon') {
+      const p = d.points ?? []
+      const path: PDFOperator[] = []
+      for (let i = 0; i < p.length; i += 2) path.push(i ? lineTo(p[i], p[i + 1]) : moveTo(p[i], p[i + 1]))
+      path.push(closePath())
+      if (d.fill) {
+        const [fr, fg, fb] = rgb(d.fill)
+        ops.push(setFillingRgbColor(fr, fg, fb), ...path, fill())
+      }
+      if (d.stroke) ops.push(...path, stroke())
+      return ops
+    }
     if (d.kind === 'rect' || d.kind === 'ellipse') {
       const path = d.kind === 'rect' ? [moveTo(0, 0), lineTo(o.width, 0), lineTo(o.width, o.height), lineTo(0, o.height), closePath()] : ellipseOps(o.width / 2, o.height / 2, o.width / 2, o.height / 2)
       if (d.fill) {

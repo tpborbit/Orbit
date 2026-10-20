@@ -7,6 +7,7 @@ import {
   ArrowDownToLine,
   ArrowUpToLine,
   Bold,
+  Italic,
   CalendarDays,
   ChevronDown,
   ChevronUp,
@@ -34,6 +35,7 @@ import {
   NotebookText,
   PenLine,
   PenTool,
+  SquareDashedMousePointer,
   Brush,
   Pencil,
   Plus,
@@ -56,7 +58,7 @@ import {
   ZoomOut,
   Map as MapIcon,
 } from 'lucide-react'
-import type { CanvasObject, InputMode, InkTool, ShapeKind, TextVariant, ToolbarItem } from '../db/types'
+import type { CanvasObject, FontKey, InputMode, InkTool, ShapeKind, TextVariant, ToolbarItem } from '../db/types'
 import { INK_LABEL } from './ink'
 import type { EditorStore, PenType, Tool } from './store'
 import { ColorEditor } from './ColorEditor'
@@ -73,7 +75,7 @@ import {
   toggleLock,
   ungroupSelection,
 } from './actions'
-import { measureTextHeight } from './text'
+import { FONTS, fontStack, measureTextHeight } from './text'
 import { cx } from '../lib/util'
 
 export type InsertKind =
@@ -143,6 +145,9 @@ export function MainToolbar({
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<'toolbar' | 'input'>('toolbar')
   const [penOpen, setPenOpen] = useState(false)
+  const selectRef = useRef<HTMLButtonElement>(null)
+  const [selectOpen, setSelectOpen] = useState(false)
+  const selectPref = useStore(store, (s) => s.toolOptions.selectMode)
 
   const btn = (t: Tool) => (
     <GlassButton
@@ -154,6 +159,25 @@ export function MainToolbar({
       icon={TOOL_META[t].icon}
       active={tool === t}
       onClick={() => store.getState().setTool(t)}
+    />
+  )
+
+  const selectMode: 'box' | 'lasso' = tool === 'lasso' ? 'lasso' : tool === 'select' ? 'box' : selectPref
+  const selectBtn = (
+    <GlassButton
+      key="select"
+      ref={selectRef}
+      iconOnly
+      size="md"
+      aria-label={`Select: ${selectMode === 'lasso' ? 'Lasso' : 'Box'} (tap again to switch)`}
+      title={`${selectMode === 'lasso' ? 'Lasso (freehand)' : 'Box'} select — tap again to switch, drag inside a selection to move it`}
+      icon={selectMode === 'lasso' ? <Lasso size={20} /> : <SquareDashedMousePointer size={20} />}
+      active={tool === 'select' || tool === 'lasso'}
+      onClick={() => {
+        if (tool === 'select' || tool === 'lasso') setSelectOpen((o) => !o)
+        else store.getState().setTool(selectPref === 'lasso' ? 'lasso' : 'select')
+      }}
+      data-testid="select-button"
     />
   )
 
@@ -200,14 +224,16 @@ export function MainToolbar({
 
   return (
     <>
-      <GlassToolbar className="w-[min(1040px,calc(100vw-24px))] gap-0 overflow-hidden" aria-label="Canvas tools" data-testid="main-toolbar">
+      <GlassToolbar className="w-fit max-w-[calc(100vw-24px)] gap-0 overflow-hidden" aria-label="Canvas tools" data-testid="main-toolbar">
         {/* 1 · tools: the only part that scrolls */}
-        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" data-testid="toolbar-tools">
+        <div className="no-scrollbar flex min-w-0 flex-initial items-center gap-1 overflow-x-auto" data-testid="toolbar-tools">
           {items.map((it) =>
             it === 'insert' ? (
               <GlassButton key="insert" ref={insertRef} iconOnly aria-label="Insert" title="Insert" icon={<Plus size={20} />} active={insertOpen} onClick={() => setInsertOpen((o) => !o)} />
             ) : it === 'pen' ? (
               penBtn
+            ) : it === 'select' ? (
+              selectBtn
             ) : (
               btn(it)
             ),
@@ -235,6 +261,34 @@ export function MainToolbar({
           />
         </div>
       </GlassToolbar>
+
+      <GlassPopover anchor={selectRef.current} open={selectOpen} onClose={() => setSelectOpen(false)} className="w-64">
+        <div className="px-3 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">Select by</div>
+        {(
+          [
+            ['select', 'box', 'Box', 'Drag a rectangle', <SquareDashedMousePointer key="b" size={20} />],
+            ['lasso', 'lasso', 'Lasso', 'Circle items freehand', <Lasso key="l" size={20} />],
+          ] as const
+        ).map(([t, mode, label, hint, icon]) => (
+          <button
+            key={t}
+            onClick={() => {
+              store.getState().setToolOptions((o) => ({ ...o, selectMode: mode }))
+              store.getState().setTool(t)
+              setSelectOpen(false)
+            }}
+            aria-pressed={tool === t}
+            className={cx('glass-control flex h-14 w-full items-center gap-3 rounded-[12px] px-3 text-left', tool === t && 'bg-[var(--accent-soft)] text-[var(--accent-text)]')}
+          >
+            {icon}
+            <span className="flex flex-col">
+              <span className="text-[14px] font-medium">{label}</span>
+              <span className="text-[12px] text-[var(--text-2)]">{hint}</span>
+            </span>
+          </button>
+        ))}
+        <p className="px-3 pt-1 pb-1 text-[11px] text-[var(--text-3)]">Drag anywhere inside a selection to move it.</p>
+      </GlassPopover>
 
       <GlassPopover anchor={penRef.current} open={penOpen} onClose={() => setPenOpen(false)} className="w-60">
         <div className="px-3 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">Pen type</div>
@@ -554,9 +608,47 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
       { value: 'callout', label: 'Callout' },
       { value: 'checklist', label: '☑︎' },
     ]
+    const setText = (patch: Partial<typeof opts.text>) => {
+      set((x) => ({ ...x, text: { ...x.text, ...patch } }))
+      // Also restyle any selected / currently edited text boxes (Goodnotes behaviour).
+      const st = store.getState()
+      const ids = new Set([...st.selection, ...(st.editingTextId ? [st.editingTextId] : [])])
+      const updates = [...ids]
+        .map((id) => st.objects[id])
+        .filter((o): o is Extract<CanvasObject, { type: 'text' }> => o?.type === 'text')
+        .map((o) => {
+          const data = { ...o.data, ...(patch.font ? { font: patch.font } : {}), ...(patch.fontSize ? { fontSize: patch.fontSize } : {}) }
+          return { ...o, data, height: measureTextHeight(data, o.width) }
+        })
+      if (updates.length && (patch.font || patch.fontSize)) st.commit(updates)
+    }
     return (
-      <div className="no-scrollbar flex w-full items-center overflow-x-auto px-1" data-testid="tool-options">
-        <GlassSegmentedControl size="sm" label="Text style" value={opts.text.variant} onChange={(variant) => set((x) => ({ ...x, text: { ...x.text, variant } }))} options={variants} />
+      <div className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto px-1" data-testid="tool-options">
+        <select
+          aria-label="Font"
+          value={opts.text.font}
+          onChange={(e) => setText({ font: e.target.value as FontKey })}
+          className="field h-9 min-h-9 w-[120px] shrink-0 py-0 text-[13px]"
+          style={{ fontFamily: fontStack(opts.text.font) }}
+        >
+          {(Object.keys(FONTS) as FontKey[]).map((f) => (
+            <option key={f} value={f}>
+              {FONTS[f].label}
+            </option>
+          ))}
+        </select>
+        <div className="flex shrink-0 items-center rounded-[10px] bg-[var(--hover)]">
+          <button aria-label="Smaller text" className="h-9 w-8 text-[15px] font-semibold" onClick={() => setText({ fontSize: Math.max(8, opts.text.fontSize - 2) })}>
+            −
+          </button>
+          <span className="w-7 text-center text-[13px] tabular-nums" data-testid="text-size">
+            {opts.text.fontSize}
+          </span>
+          <button aria-label="Larger text" className="h-9 w-8 text-[15px] font-semibold" onClick={() => setText({ fontSize: Math.min(120, opts.text.fontSize + 2) })}>
+            +
+          </button>
+        </div>
+        <GlassSegmentedControl size="sm" label="Text style" value={opts.text.variant} onChange={(variant) => setText({ variant })} options={variants} />
       </div>
     )
   }
@@ -696,6 +788,25 @@ export function CanvasInspector({
             />,
           )}
           {section(
+            'Font',
+            <select
+              aria-label="Font"
+              className="field w-full"
+              value={first.data.font ?? 'sans'}
+              style={{ fontFamily: fontStack(first.data.font) }}
+              onChange={(e) => {
+                const font = e.target.value as FontKey
+                commit((o) => (o.type === 'text' ? { ...o, data: { ...o.data, font }, height: measureTextHeight({ ...o.data, font }, o.width) } : null))
+              }}
+            >
+              {(Object.keys(FONTS) as FontKey[]).map((f) => (
+                <option key={f} value={f}>
+                  {FONTS[f].label}
+                </option>
+              ))}
+            </select>,
+          )}
+          {section(
             'Size',
             <div className="flex items-center gap-2">
               <input
@@ -726,6 +837,14 @@ export function CanvasInspector({
                   onClick={() => commit((o) => (o.type === 'text' ? { ...o, data: { ...o.data, align: a } } : null))}
                 />
               ))}
+              <GlassButton
+                iconOnly
+                size="sm"
+                aria-label="Italic"
+                active={!!first.data.italic}
+                icon={<Italic size={16} />}
+                onClick={() => commit((o) => (o.type === 'text' ? { ...o, data: { ...o.data, italic: !o.data.italic }, height: measureTextHeight({ ...o.data, italic: !o.data.italic }, o.width) } : null))}
+              />
               <GlassButton
                 iconOnly
                 size="sm"

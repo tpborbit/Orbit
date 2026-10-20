@@ -431,6 +431,7 @@ function MenuItem({ icon, label, onClick, danger }: { icon: React.ReactNode; lab
 export function DocInfoDialog({ open, onClose, doc }: { open: boolean; onClose: () => void; doc: OrbitDocument }) {
   const projects = useLiveQuery(() => db.projects.toArray(), []) ?? []
   const workspaces = useLiveQuery(() => db.workspaces.toArray(), []) ?? []
+  const folders = useLiveQuery(() => db.folders.toArray(), []) ?? []
   const upd = (p: Partial<OrbitDocument>) => void db.documents.update(doc.id, { ...p, updatedAt: nowIso() })
   return (
     <GlassDialog open={open} onClose={onClose} title="Details & links" width={460}>
@@ -459,7 +460,14 @@ export function DocInfoDialog({ open, onClose, doc }: { open: boolean; onClose: 
           </select>
         </Field>
         <Field label="Folder">
-          <input className="field" defaultValue={doc.folder ?? ''} placeholder="e.g. Semester 1" onBlur={(e) => upd({ folder: e.target.value.trim() || undefined })} />
+          <select className="field" value={doc.folderId ?? ''} onChange={(e) => upd({ folderId: e.target.value || undefined })}>
+            <option value="">All documents (top level)</option>
+            {folders.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
         </Field>
         <label className="flex items-center gap-2 text-[14px]">
           <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={doc.isPlanner} onChange={(e) => upd({ isPlanner: e.target.checked })} />

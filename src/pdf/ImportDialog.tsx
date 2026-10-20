@@ -61,6 +61,8 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
   const [mode, setMode] = useState<Mode>('planner')
   const [workspaceId, setWorkspaceId] = useState('')
   const [projectId, setProjectId] = useState('')
+  const [folderId, setFolderId] = useState(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('folder') ?? '')
+  const folders = useLiveQuery(() => db.folders.toArray(), []) ?? []
   const [boardId, setBoardId] = useState(defaultBoardId ?? '__new')
   const [progress, setProgress] = useState(0)
   const [previewCount, setPreviewCount] = useState(12)
@@ -146,6 +148,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
         favorite: false,
         paper: 'white',
         isPlanner: mode === 'planner',
+        folderId: folderId || undefined,
         createdAt: now,
         updatedAt: now,
       }
@@ -325,6 +328,18 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
                   {boards.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {mode !== 'board' && (
+              <Field label="Folder">
+                <select className="field" value={folderId} onChange={(e) => setFolderId(e.target.value)} aria-label="Destination folder">
+                  <option value="">All documents (top level)</option>
+                  {folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
                     </option>
                   ))}
                 </select>

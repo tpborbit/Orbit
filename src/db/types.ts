@@ -10,7 +10,7 @@
  *   never as base64 inside ordinary records.
  */
 
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 export interface BaseRecord {
   id: string
@@ -63,7 +63,6 @@ export type InkTool = 'pen' | 'fountain' | 'ballpoint' | 'brush' | 'pencil' | 'h
 export type ToolbarItem =
   | 'select'
   | 'hand'
-  | 'lasso'
   | 'pen'
   | 'pencil'
   | 'highlighter'
@@ -100,10 +99,16 @@ export interface TextData {
   fill: string // background colour ('' = none)
   align: 'left' | 'center' | 'right'
   bold: boolean
+  italic?: boolean
+  /** font family key (see canvas/text.ts FONTS) */
+  font?: FontKey
   items?: ChecklistItem[]
 }
 
-export type ShapeKind = 'rect' | 'ellipse' | 'line' | 'arrow'
+export type FontKey = 'sans' | 'serif' | 'rounded' | 'mono' | 'hand' | 'marker' | 'elegant'
+
+/** polygon: closed shape from `points` (e.g. triangles from hold-to-shape) */
+export type ShapeKind = 'rect' | 'ellipse' | 'line' | 'arrow' | 'polygon'
 
 export interface ShapeData {
   kind: ShapeKind
@@ -227,7 +232,16 @@ export interface OrbitDocument extends BaseRecord {
   paper: PaperColor
   /** Imported as a standalone planner (shown in the Planner section) */
   isPlanner: boolean
+  /** @deprecated v1 free-text folder name; migrated to folderId */
   folder?: string
+  folderId?: string
+}
+
+/** Folder for documents (nestable). */
+export interface DocFolder extends BaseRecord {
+  name: string
+  parentId?: string
+  color: string
 }
 
 export interface StoredFile {
