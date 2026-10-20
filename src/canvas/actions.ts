@@ -4,8 +4,18 @@ import type { EditorStore } from './store'
 import type { Surface } from './surface'
 import { isBounded } from './surface'
 
-/** In-memory clipboard shared by all editors in this tab. */
+/** In-memory clipboard shared by all editors in this tab. Holds either items or text (latest copy wins). */
 let clipboard: CanvasObject[] = []
+let textClip: string | null = null
+
+/** Text copied inside Orbit (e.g. from a PDF). Also written to the system clipboard by the caller. */
+export function setTextClipboard(text: string) {
+  textClip = text
+  clipboard = []
+}
+export function textClipboard() {
+  return textClip
+}
 
 const sel = (store: EditorStore) => {
   const s = store.getState()
@@ -132,7 +142,10 @@ export function ungroupSelection(store: EditorStore) {
 
 export function copySelection(store: EditorStore) {
   const objs = withConnectors(store, sel(store))
-  if (objs.length) clipboard = objs.map((o) => structuredClone(o))
+  if (objs.length) {
+    clipboard = objs.map((o) => structuredClone(o))
+    textClip = null
+  }
   return objs.length
 }
 
@@ -144,24 +157,38 @@ export function hasClipboard() {
   return clipboard.length > 0
 }
 
-/** Paste into `target` surface (or each object's own surface if it exists here). */
-export function paste(store: EditorStore, surfaces: Surface[], target: Surface | null) {
+/**
+ * Paste into `target` surface (or each object's own surface if it exists here).
+ * With `at` (surface-local point on `target`), the pasted items are centred there.
+ */
+export function paste(store: EditorStore, surfaces: Surface[], target: Surface | null, at?: { x: number; y: number }) {
   if (!clipboard.length) return
   const ids = new Set(surfaces.map((s) => s.id))
   const fallback = target ?? surfaces[0]
   if (!fallback) return
-  const allSame = clipboard.every((o) => ids.has(o.ownerId))
+  const allSame = !at && clipboard.every((o) => ids.has(o.ownerId))
   const owner = (o: CanvasObject) => (allSame ? o.ownerId : fallback.id)
   const z = store.getState().nextZ(fallback.id)
-  let copies = cloneSet(clipboard, 24, 24, owner, z)
+  let dx = 24
+  let dy = 24
+  if (at) {
+    const items = clipboard.filter((o) => o.type !== 'connector')
+    const x1 = Math.min(...items.map((o) => o.x))
+    const y1 = Math.min(...items.map((o) => o.y))
+    const x2 = Math.max(...items.map((o) => o.x + o.width))
+    const y2 = Math.max(...items.map((o) => o.y + o.height))
+    dx = at.x - (x1 + x2) / 2
+    dy = at.y - (y1 + y2) / 2
+  }
+  let copies = cloneSet(clipboard, dx, dy, owner, z)
   // Keep pasted content inside bounded pages
-  if (!allSame && isBounded(fallback)) {
+  if ((!allSame || at) && isBounded(fallback)) {
     copies = copies.map((c) => ({ ...c, x: Math.min(Math.max(0, c.x), fallback.width! - 20), y: Math.min(Math.max(0, c.y), fallback.height! - 20) }) as CanvasObject)
   }
   store.getState().commit(copies)
   store.getState().select(copies.filter((c) => c.type !== 'connector').map((c) => c.id))
   // shift again for repeated pastes
-  clipboard = clipboard.map((o) => ({ ...o, x: o.x + 24, y: o.y + 24 }) as CanvasObject)
+  if (!at) clipboard = clipboard.map((o) => ({ ...o, x: o.x + 24, y: o.y + 24 }) as CanvasObject)
 }
 
 export function nudge(store: EditorStore, dx: number, dy: number) {

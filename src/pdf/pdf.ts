@@ -280,3 +280,8 @@ export async function pdfTitle(pdf: PDFDocumentProxy, fallback: string) {
   }
   return fallback.replace(/\.pdf$/i, '')
 }
+
+/** The PDF file a page's content comes from (pages pasted from another document carry their own). */
+export function pageFileId(doc: { fileId?: string }, page: { source: { kind: string; fileId?: string } }): string | undefined {
+  return page.source.kind === 'pdf' ? (page.source.fileId ?? doc.fileId) : undefined
+}

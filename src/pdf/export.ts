@@ -16,6 +16,7 @@ import {
   setLineCap,
   setLineJoin,
   setLineWidth,
+  setDashPattern,
   setStrokingRgbColor,
   stroke,
   LineCapStyle,
@@ -132,7 +133,18 @@ async function imageObjectOps(pdf: PDFDocument, page: PDFPage, o: Extract<Canvas
   if (!f) return []
   let bytes = new Uint8Array(await f.blob.arrayBuffer())
   let img
-  if (f.type === 'image/jpeg') img = await pdf.embedJpg(bytes)
+  const crop = o.data.crop
+  if (crop) {
+    // Embed only the visible (cropped) part.
+    const bmp = await createImageBitmap(f.blob)
+    const c = document.createElement('canvas')
+    c.width = Math.max(1, Math.round(crop.width))
+    c.height = Math.max(1, Math.round(crop.height))
+    c.getContext('2d')!.drawImage(bmp, crop.x, crop.y, crop.width, crop.height, 0, 0, c.width, c.height)
+    const blob = await new Promise<Blob>((res) => c.toBlob((b) => res(b!), f.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.92))
+    bytes = new Uint8Array(await blob.arrayBuffer())
+    img = f.type === 'image/jpeg' ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes)
+  } else if (f.type === 'image/jpeg') img = await pdf.embedJpg(bytes)
   else if (f.type === 'image/png') img = await pdf.embedPng(bytes)
   else {
     // Convert other formats (webp, heic, gif, svg) through a canvas.
@@ -147,7 +159,8 @@ async function imageObjectOps(pdf: PDFDocument, page: PDFPage, o: Extract<Canvas
   }
   const name = page.node.newXObject('OrbitImg', img.ref).asString().slice(1)
   // unit square (y up) → object box in y-down local space
-  return [pushGraphicsState(), concatTransformationMatrix(o.width, 0, 0, -o.height, 0, o.height), drawObject(name), popGraphicsState()]
+  const alpha = (o.data.opacity ?? 1) < 1 ? [opacityState(pdf, page, o.data.opacity!)] : []
+  return [pushGraphicsState(), ...alpha, concatTransformationMatrix(o.width, 0, 0, -o.height, 0, o.height), drawObject(name), popGraphicsState()]
 }
 
 function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperator[] {
@@ -160,6 +173,8 @@ function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperato
   if (o.type === 'shape') {
     const d = o.data
     const ops: PDFOperator[] = [setLineWidth(d.strokeWidth), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round)]
+    if ((d.opacity ?? 1) < 1) ops.push(opacityState(pdf, page, d.opacity!))
+    if (d.dash) ops.push(setDashPattern([d.strokeWidth * 3, d.strokeWidth * 2.2], 0))
     const [sr, sg, sb] = rgb(d.stroke || '#000000')
     ops.push(setStrokingRgbColor(sr, sg, sb))
     if (d.kind === 'polygon') {
@@ -278,7 +293,8 @@ const canvasToBytes = (c: HTMLCanvasElement, type: 'image/png' | 'image/jpeg', q
 
 function pageObjects(all: CanvasObject[], doc: OrbitDocument, p: DocPage) {
   const owner = `${doc.id}:${p.id}`
-  return all.filter((o) => o.ownerId === owner && o.type !== 'connector')
+  // comments are notes for you, not part of the page
+  return all.filter((o) => o.ownerId === owner && o.type !== 'connector' && o.type !== 'comment')
 }
 
 const PAPER_FILL: Record<string, string> = { white: '#ffffff', cream: '#fbf6e9', dark: '#1c1d21', transparent: '#ffffff' }
@@ -296,7 +312,8 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
       check()
       const p = doc.pages[i]
       const objs = pageObjects(all, doc, p)
-      const bg = p.source.kind === 'pdf' && doc.fileId ? await renderPage(doc.fileId, p.source.index, FLATTEN_SCALE) : null
+      const fid = p.source.kind === 'pdf' ? (p.source.fileId ?? doc.fileId) : undefined
+      const bg = p.source.kind === 'pdf' && fid ? await renderPage(fid, p.source.index, FLATTEN_SCALE) : null
       const canvas = await renderOffscreen({
         data,
         objects: objs,
@@ -326,12 +343,35 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
   } else pdf = await PDFDocument.create()
 
   // Build the final page order, keeping the original page objects (links/forms stay intact when unchanged).
+  // Pages pasted from other PDFs, and repeated copies of a page, are copied in.
   const finalPages: PDFPage[] = []
+  const used = new Set<PDFPage>()
+  const foreign = new Map<string, PDFDocument>()
   for (const p of doc.pages) {
     if (p.source.kind === 'pdf') {
+      const fid = p.source.fileId ?? doc.fileId
+      if (fid && fid !== doc.fileId) {
+        let src = foreign.get(fid)
+        if (!src) {
+          const f = await db.files.get(fid)
+          if (!f) throw new Error('A pasted page’s original PDF is missing from local storage.')
+          src = await PDFDocument.load(await f.blob.arrayBuffer(), { ignoreEncryption: true, updateMetadata: false })
+          foreign.set(fid, src)
+        }
+        if (!src.getPages()[p.source.index]) throw new Error(`Page ${p.source.index + 1} is missing from a pasted page’s PDF.`)
+        const [cp] = await pdf.copyPages(src, [p.source.index])
+        finalPages.push(cp)
+        continue
+      }
       const orig = originals[p.source.index]
       if (!orig) throw new Error(`Page ${p.source.index + 1} is missing from the original PDF.`)
-      finalPages.push(orig)
+      if (used.has(orig)) {
+        const [cp] = await pdf.copyPages(pdf, [p.source.index])
+        finalPages.push(cp)
+      } else {
+        used.add(orig)
+        finalPages.push(orig)
+      }
     } else {
       const np = pdf.addPage([p.width, p.height])
       // draw template paper & lines as vectors

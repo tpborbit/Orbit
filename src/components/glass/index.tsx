@@ -173,15 +173,21 @@ export function GlassDialog({
   dismissible?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  // Keep the latest onClose without re-running the focus effect: callers pass inline
+  // arrows, and re-running it on every keystroke stole focus (iPad keyboard closed).
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   useEffect(() => {
     if (!open) return
     const prev = document.activeElement as HTMLElement | null
     const t = setTimeout(() => {
-      const el = ref.current?.querySelector<HTMLElement>('[data-autofocus], input, textarea, select, button')
+      // querySelector picks the first match in document order, so ask for the marked field first
+      const root = ref.current
+      const el = root?.querySelector<HTMLElement>('[data-autofocus]') ?? root?.querySelector<HTMLElement>('input, textarea, select') ?? root?.querySelector<HTMLElement>('button')
       el?.focus()
     }, 30)
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && dismissible) onClose()
+      if (e.key === 'Escape' && dismissible) closeRef.current()
     }
     window.addEventListener('keydown', onKey)
     return () => {
@@ -189,7 +195,7 @@ export function GlassDialog({
       window.removeEventListener('keydown', onKey)
       prev?.focus?.()
     }
-  }, [open, onClose, dismissible])
+  }, [open, dismissible])
   if (!open) return null
   return createPortal(
     <div

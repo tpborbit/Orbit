@@ -10,14 +10,14 @@ interface Run {
   height: number
 }
 
-interface PageText {
+export interface PageText {
   text: string // lower-cased, runs joined with spaces
   runs: Array<Run & { start: number }>
 }
 
 const cache = new Map<string, Promise<PageText>>()
 
-async function pageText(fileId: string, index: number): Promise<PageText> {
+export async function pageText(fileId: string, index: number): Promise<PageText> {
   const key = `${fileId}:${index}`
   let p = cache.get(key)
   if (!p) {
@@ -48,6 +48,8 @@ async function pageText(fileId: string, index: number): Promise<PageText> {
 
 export interface SearchHit {
   pageIndex: number // index in the original PDF
+  /** the document page this hit is on (set by the caller) */
+  pageId?: string
   snippet: string
   rects: Array<{ x: number; y: number; width: number; height: number }>
 }

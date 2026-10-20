@@ -4,6 +4,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Image as KImage, Rect, Text } from 'react-konva'
 import {
   ArrowDown,
+  ClipboardPaste,
+  Files,
   ArrowUp,
   ChevronLeft,
   ChevronRight,
@@ -20,14 +22,18 @@ import {
 import { db } from '../db/db'
 import { deleteDocument, duplicateDocument } from '../db/repo'
 import type { DocPage, OrbitDocument, PageTemplate } from '../db/types'
-import { EditorWorkspace, SaveIndicator } from '../canvas/EditorWorkspace'
-import type { EditorHandle } from '../canvas/CanvasEditor'
+import { EditorWorkspace, SaveIndicator, type WorkspaceApi } from '../canvas/EditorWorkspace'
+import type { EditorHandle, LongPressInfo } from '../canvas/CanvasEditor'
+import type { MenuEntry } from '../canvas/ItemMenus'
+import { TextSelectionLayer, type TextSel } from '../pdf/TextSelection'
+import { cachedGlyphs, glyphAt, loadGlyphs, wordAt } from '../pdf/textSelect'
+import { copyPages, onPageClipboard, pageClipboard, preparePaste } from '../pdf/pageClipboard'
 import type { EditorStore } from '../canvas/store'
 import { layoutPages, type Surface } from '../canvas/surface'
 import { useViewScale } from '../canvas/context'
 import { usePdfPageBitmap } from '../canvas/media'
 import { TemplateLines } from '../canvas/nodes'
-import { pageLinks } from '../pdf/pdf'
+import { pageFileId, pageLinks } from '../pdf/pdf'
 import { searchPdf, type SearchHit } from '../pdf/search'
 import { PageThumb } from '../pdf/PageThumb'
 import { ExportDialog } from '../pdf/ExportDialog'
@@ -41,7 +47,8 @@ const PAPER_FILL: Record<string, string> = { white: '#ffffff', cream: '#fbf6e9',
 function PageBackground({ doc, page, visible, highlights, current }: { doc: OrbitDocument; page: DocPage; visible: boolean; highlights?: SearchHit['rects']; current?: boolean }) {
   const scale = useViewScale()
   const isPdf = page.source.kind === 'pdf'
-  const { bmp, error } = usePdfPageBitmap(doc.fileId, isPdf ? (page.source as { index: number }).index : 0, scale * (window.devicePixelRatio || 1), visible && isPdf && !!doc.fileId)
+  const fileId = pageFileId(doc, page)
+  const { bmp, error } = usePdfPageBitmap(fileId, isPdf ? (page.source as { index: number }).index : 0, scale * (window.devicePixelRatio || 1), visible && isPdf && !!fileId)
   return (
     <>
       <Rect width={page.width} height={page.height} fill={isPdf ? '#ffffff' : PAPER_FILL[doc.paper]} listening={false} />
@@ -105,13 +112,20 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     }
   }, [saveLast])
 
+  const pageBySurface = useCallback((sid: string) => doc.pages.find((p) => `${doc.id}:${p.id}` === sid), [doc])
   const onVisible = useCallback(
-    (_: string[], primary: string | null) => {
+    (ids: string[], primary: string | null) => {
+      // Load the text layer of visible PDF pages so press-and-hold can select words instantly.
+      for (const id of ids) {
+        const pg = pageBySurface(id)
+        const f = pg && pageFileId(doc, pg)
+        if (pg && f && pg.source.kind === 'pdf') void loadGlyphs(f, pg.source.index).catch(() => {})
+      }
       if (!primary) return
       setCurrent(primary)
       saveLast(primary.split(':')[1])
     },
-    [saveLast],
+    [saveLast, pageBySurface, doc],
   )
 
   const goTo = useCallback(
@@ -122,11 +136,78 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     [surfaces],
   )
 
-  const pdfIndexes = useMemo(() => doc.pages.filter((p) => p.source.kind === 'pdf').map((p) => (p.source as { index: number }).index), [doc.pages])
+  /* --------------------------- PDF text selection --------------------------- */
+
+  const [textSel, setTextSel] = useState<TextSel | null>(null)
+  const onLongPress = useCallback(
+    (info: LongPressInfo) => {
+      if (info.hitId || !info.surface || !info.local) return false
+      const pg = pageBySurface(info.surface.id)
+      const f = pg && pageFileId(doc, pg)
+      if (!pg || !f || pg.source.kind !== 'pdf') return false
+      const glyphs = cachedGlyphs(f, pg.source.index)
+      if (!glyphs) {
+        void loadGlyphs(f, pg.source.index).catch(() => {})
+        return false
+      }
+      const i = glyphAt(glyphs, info.local.x, info.local.y, 4)
+      if (i < 0) return false
+      const [a, b] = wordAt(glyphs, i)
+      setTextSel({ surfaceId: info.surface.id, fileId: f, index: pg.source.index, a, b })
+      return true
+    },
+    [doc, pageBySurface],
+  )
+  const overlay = useCallback((api: WorkspaceApi) => (textSel ? <TextSelectionLayer api={api} sel={textSel} onChange={setTextSel} /> : null), [textSel])
+
+  /* ----------------------------- Page clipboard ----------------------------- */
+
+  const [, bumpClip] = useState(0)
+  useEffect(() => onPageClipboard(() => bumpClip((n) => n + 1)), [])
+  const clip = pageClipboard()
+  const copyPage = useCallback(
+    (i: number) => {
+      const p = doc.pages[i]
+      if (!p) return
+      copyPages(doc, [p.id], Object.values(storeRef.current?.getState().objects ?? {}))
+      toast(`Page ${i + 1} copied — paste it here or in another document`, 'success')
+    },
+    [doc],
+  )
+  const pastePagesAfter = useCallback(
+    async (i: number) => {
+      const prep = preparePaste(doc, i)
+      if (!prep) return toast('Copy a page first.', 'info')
+      await db.documents.update(doc.id, { pages: prep.pages, updatedAt: nowIso() })
+      if (prep.objects.length) storeRef.current?.getState().commit(prep.objects)
+      toast(prep.inserted.length === 1 ? 'Page pasted' : `${prep.inserted.length} pages pasted`, 'success')
+      setTimeout(() => goTo(i + 1), 120)
+    },
+    [doc, goTo],
+  )
+  const contextItems = useCallback(
+    (info: LongPressInfo): MenuEntry[] => {
+      const i = info.surface ? doc.pages.findIndex((p) => `${doc.id}:${p.id}` === info.surface!.id) : -1
+      if (i < 0) return []
+      const out: MenuEntry[] = [{ label: `Copy page ${i + 1}`, icon: <Files size={17} />, onClick: () => copyPage(i) }]
+      if (pageClipboard()) out.push({ label: 'Paste page after this', icon: <ClipboardPaste size={17} />, onClick: () => void pastePagesAfter(i) })
+      return out
+    },
+    [doc, copyPage, pastePagesAfter],
+  )
+
+  /** PDF-backed pages with the file their content comes from (pasted pages may use another file). */
+  const pdfPages = useMemo(
+    () => doc.pages.flatMap((p) => {
+      const f = pageFileId(doc, p)
+      return f && p.source.kind === 'pdf' ? [{ id: p.id, fileId: f, index: p.source.index }] : []
+    }),
+    [doc],
+  )
   const goToHit = useCallback(
     (hit: SearchHit | undefined) => {
       if (!hit) return
-      const i = doc.pages.findIndex((p) => p.source.kind === 'pdf' && p.source.index === hit.pageIndex)
+      const i = doc.pages.findIndex((p) => p.id === hit.pageId)
       if (i >= 0) goTo(i)
     },
     [doc.pages, goTo],
@@ -136,13 +217,28 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
       searchSignal.current.cancelled = true
       const signal = { cancelled: false }
       searchSignal.current = signal
-      if (!q.trim() || !doc.fileId) {
+      if (!q.trim() || !pdfPages.length) {
         setSearch((s) => ({ ...s, hits: [], active: 0, busy: false, done: 0 }))
         return
       }
       setSearch((s) => ({ ...s, busy: true, hits: [], active: 0, done: 0 }))
       try {
-        const hits = await searchPdf(doc.fileId, pdfIndexes, q, (done) => !signal.cancelled && setSearch((s) => ({ ...s, done })), signal)
+        const files = [...new Set(pdfPages.map((p) => p.fileId))]
+        const byFile = new Map<string, SearchHit[]>()
+        let offset = 0
+        for (const f of files) {
+          const idx = [...new Set(pdfPages.filter((p) => p.fileId === f).map((p) => p.index))]
+          const base = offset
+          byFile.set(f, await searchPdf(f, idx, q, (done) => !signal.cancelled && setSearch((s) => ({ ...s, done: base + done })), signal))
+          offset += idx.length
+          if (signal.cancelled) return
+        }
+        // one hit per document page, in page order
+        const hits: SearchHit[] = []
+        for (const p of pdfPages) {
+          const h = byFile.get(p.fileId)?.find((x) => x.pageIndex === p.index)
+          if (h) hits.push({ ...h, pageId: p.id })
+        }
         if (signal.cancelled) return
         setSearch((s) => ({ ...s, hits, active: 0, busy: false }))
         goToHit(hits[0])
@@ -153,7 +249,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         }
       }
     },
-    [doc.fileId, pdfIndexes, goToHit],
+    [pdfPages, goToHit],
   )
   const stepHit = (d: 1 | -1) =>
     setSearch((s) => {
@@ -174,15 +270,15 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
 
   const onSurfaceTap = useCallback(
     (s: Surface, p: { x: number; y: number }) => {
-      if (!s.page || s.page.source.kind !== 'pdf' || !doc.fileId) return false
-      const fileId = doc.fileId
+      const fileId = s.page ? pageFileId(doc, s.page) : undefined
+      if (!s.page || s.page.source.kind !== 'pdf' || !fileId) return false
       const src = s.page.source
       // Links are resolved asynchronously; consume the tap only if a link is hit.
       void pageLinks(fileId, src.index).then((links) => {
         const hit = links.find((l) => p.x >= l.x && p.x <= l.x + l.width && p.y >= l.y && p.y <= l.y + l.height)
         if (!hit) return
         if (hit.pageIndex !== undefined) {
-          const target = doc.pages.findIndex((pg) => pg.source.kind === 'pdf' && pg.source.index === hit.pageIndex)
+          const target = doc.pages.findIndex((pg) => pg.source.kind === 'pdf' && pg.source.index === hit.pageIndex && pageFileId(doc, pg) === fileId)
           if (target >= 0) goTo(target)
           else toast('That linked page was removed from this document.', 'info')
         } else if (hit.url) {
@@ -191,15 +287,15 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
       })
       return false
     },
-    [doc.fileId, doc.pages, goTo],
+    [doc, goTo],
   )
 
   const renderSurface = useCallback(
     (s: Surface, visible: boolean) => {
       if (!s.page) return null
       const src = s.page.source
-      const hit = src.kind === 'pdf' ? search.hits.find((h) => h.pageIndex === src.index) : undefined
-      const cur = src.kind === 'pdf' && search.hits[search.active]?.pageIndex === src.index
+      const hit = src.kind === 'pdf' ? search.hits.find((h) => h.pageId === s.page!.id) : undefined
+      const cur = src.kind === 'pdf' && search.hits[search.active]?.pageId === s.page.id
       return <PageBackground doc={doc} page={s.page} visible={visible} highlights={hit?.rects} current={cur} />
     },
     [doc, search.hits, search.active],
@@ -302,6 +398,8 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
       <GlassPopover anchor={menuRef.current} open={menu} onClose={() => setMenu(false)} className="w-64">
         <MenuItem icon={<Download size={17} />} label="Export PDF…" onClick={() => (setMenu(false), setExporting(true))} />
         <MenuItem icon={<FilePlus2 size={17} />} label="Add page after this one" onClick={() => (setMenu(false), setAddOpen(true))} />
+        <MenuItem icon={<Files size={17} />} label="Copy this page" onClick={() => (setMenu(false), copyPage(pageIndex))} />
+        {clip && <MenuItem icon={<ClipboardPaste size={17} />} label={`Paste ${clip.pages.length === 1 ? 'page' : `${clip.pages.length} pages`} after this one`} onClick={() => (setMenu(false), void pastePagesAfter(pageIndex))} />}
         <MenuItem icon={<Star size={17} />} label={doc.favorite ? 'Remove from favourites' : 'Add to favourites'} onClick={() => (setMenu(false), void db.documents.update(doc.id, { favorite: !doc.favorite }))} />
         <MenuItem icon={<Ellipsis size={17} />} label="Details & links…" onClick={() => (setMenu(false), setInfo(true))} />
         <MenuItem
@@ -350,6 +448,8 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
               <div className="absolute top-1 right-1 flex flex-col gap-1">
                 <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7" aria-label="Move page up" icon={<ArrowUp size={14} />} disabled={i === 0} onClick={() => void movePage(i, -1)} />
                 <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7" aria-label="Move page down" icon={<ArrowDown size={14} />} disabled={i === doc.pages.length - 1} onClick={() => void movePage(i, 1)} />
+                <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7" aria-label="Copy page" icon={<Files size={14} />} onClick={() => copyPage(i)} />
+                {clip && <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7" aria-label="Paste page after" icon={<ClipboardPaste size={14} />} onClick={() => void pastePagesAfter(i)} />}
                 <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7 text-[var(--danger)]" aria-label="Remove page" icon={<Trash2 size={14} />} onClick={() => void removePage(i)} />
               </div>
             )}
@@ -373,7 +473,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
             {search.open && (
               <SearchPanel
                 state={search}
-                hasText={!!doc.fileId}
+                hasText={pdfPages.length > 0}
                 onQuery={(q) => setSearch((s) => ({ ...s, q }))}
                 onRun={(q) => void runSearch(q)}
                 onStep={stepHit}
@@ -385,8 +485,8 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
                   searchSignal.current.cancelled = true
                   setSearch({ open: false, q: '', hits: [], active: 0, busy: false, done: 0 })
                 }}
-                pageNumber={(h) => doc.pages.findIndex((p) => p.source.kind === 'pdf' && p.source.index === h.pageIndex) + 1}
-                total={pdfIndexes.length}
+                pageNumber={(h) => doc.pages.findIndex((p) => p.id === h.pageId) + 1}
+                total={pdfPages.length}
               />
             )}
           </>
@@ -394,6 +494,9 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         renderSurface={renderSurface}
         onSurfaceTap={onSurfaceTap}
         onVisibleSurfacesChange={onVisible}
+        onLongPress={onLongPress}
+        contextItems={contextItems}
+        overlay={overlay}
         insets={{ top: 132, left: thumbs ? 162 : 0, right: 0, bottom: 8 }}
         editorRef={editorRef}
         storeRef={storeRef}
@@ -552,7 +655,7 @@ function SearchPanel({
         <div className="scroll-y mt-2 min-h-0 flex-1 overscroll-contain">
           {state.hits.map((h, i) => (
             <button
-              key={h.pageIndex}
+              key={h.pageId ?? h.pageIndex}
               onClick={() => onPick(i)}
               className={cx('glass-control mb-1 flex w-full flex-col items-start rounded-[12px] px-3 py-2 text-left', i === state.active && 'bg-[var(--accent-soft)]')}
               data-testid="doc-search-hit"

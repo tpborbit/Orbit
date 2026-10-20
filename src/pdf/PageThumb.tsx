@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DocPage, OrbitDocument } from '../db/types'
-import { pageThumb } from './pdf'
+import { pageFileId, pageThumb } from './pdf'
 import { BlobImage } from '../components/BlobImage'
 
 const PAPER: Record<string, string> = { white: '#fff', cream: '#fbf6e9', dark: '#1c1d21', transparent: '#fff' }
@@ -19,16 +19,17 @@ export function PageThumb({ doc, page, className }: { doc: OrbitDocument; page: 
     return () => io.disconnect()
   }, [])
   useEffect(() => {
-    if (!visible || page.source.kind !== 'pdf' || !doc.fileId) return
+    const fileId = pageFileId(doc, page)
+    if (!visible || page.source.kind !== 'pdf' || !fileId) return
     let alive = true
-    pageThumb(doc.id, page.id, doc.fileId, page.source.index).then(
+    pageThumb(doc.id, page.id, fileId, page.source.index).then(
       (b) => alive && setBlob(b),
       () => alive && setFailed(true),
     )
     return () => {
       alive = false
     }
-  }, [visible, doc.id, doc.fileId, page])
+  }, [visible, doc, page])
   const bg = PAPER[doc.paper] ?? '#fff'
   const line = doc.paper === 'dark' ? 'rgba(255,255,255,0.15)' : 'rgba(30,60,120,0.18)'
   const pattern =
