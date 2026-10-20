@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Download, HardDrive, Trash2, Upload } from 'lucide-react'
 import { updateSettings } from '../db/repo'
-import type { InputMode, PaperColor, PaperPattern, ThemePref } from '../db/types'
+import type { InputMode, PaperColor, PaperPattern, ThemePref, ToolbarItem } from '../db/types'
+import { TOOLBAR_ITEM_LABEL } from '../canvas/Toolbar'
+import { DEFAULT_SETTINGS } from '../db/repo'
+import { ArrowDown, ArrowUp, RotateCcw } from 'lucide-react'
 import { Page, PageHeader, Section } from '../components/Page'
 import { GlassButton, GlassDialog, GlassPanel, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
 import { useSettings } from '../stores/settings'
@@ -110,6 +113,10 @@ export function SettingsPage() {
         </GlassPanel>
       </Section>
 
+      <Section title="Toolbar">
+        <ToolbarSettings items={s.toolbar} />
+      </Section>
+
       <Section title="Data & privacy">
         <GlassPanel>
           <Row title="Storage" hint={`Everything is stored only in this browser on this device. Nothing is uploaded and nothing syncs between devices yet.${persisted === false ? ' The browser may clear data under storage pressure — keep backups.' : ''}`}>
@@ -209,5 +216,43 @@ export function SettingsPage() {
         <input className="field w-full" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="DELETE" aria-label="Type DELETE to confirm" />
       </GlassDialog>
     </Page>
+  )
+}
+
+/** Choose which tools appear in the canvas toolbar and in what order. */
+function ToolbarSettings({ items }: { items: ToolbarItem[] }) {
+  const all = Object.keys(TOOLBAR_ITEM_LABEL) as ToolbarItem[]
+  const hidden = all.filter((i) => !items.includes(i))
+  const save = (next: ToolbarItem[]) => void updateSettings({ toolbar: next })
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d
+    if (j < 0 || j >= items.length) return
+    const next = [...items]
+    ;[next[i], next[j]] = [next[j], next[i]]
+    save(next)
+  }
+  return (
+    <GlassPanel className="p-2" data-testid="toolbar-settings">
+      <div className="px-2 pt-1 pb-2 text-[12px] text-[var(--text-2)]">Shown in this order. Colours and sizes for the active pen appear at the end of the same row; the row scrolls sideways if it’s too long.</div>
+      {items.map((it, i) => (
+        <div key={it} className="flex h-11 items-center gap-2 rounded-[12px] px-2 hover:bg-[var(--hover)]">
+          <span className="flex-1 text-[15px]">{TOOLBAR_ITEM_LABEL[it]}</span>
+          <GlassButton iconOnly size="sm" aria-label={`Move ${TOOLBAR_ITEM_LABEL[it]} up`} icon={<ArrowUp size={15} />} disabled={i === 0} onClick={() => move(i, -1)} />
+          <GlassButton iconOnly size="sm" aria-label={`Move ${TOOLBAR_ITEM_LABEL[it]} down`} icon={<ArrowDown size={15} />} disabled={i === items.length - 1} onClick={() => move(i, 1)} />
+          <Toggle label={`Show ${TOOLBAR_ITEM_LABEL[it]}`} checked onChange={() => items.length > 1 && save(items.filter((x) => x !== it))} />
+        </div>
+      ))}
+      {hidden.map((it) => (
+        <div key={it} className="flex h-11 items-center gap-2 rounded-[12px] px-2 opacity-70 hover:bg-[var(--hover)]">
+          <span className="flex-1 text-[15px]">{TOOLBAR_ITEM_LABEL[it]}</span>
+          <Toggle label={`Show ${TOOLBAR_ITEM_LABEL[it]}`} checked={false} onChange={() => save([...items, it])} />
+        </div>
+      ))}
+      <div className="px-2 pt-2 pb-1">
+        <GlassButton size="sm" variant="ghost" icon={<RotateCcw size={14} />} onClick={() => save(DEFAULT_SETTINGS.toolbar)}>
+          Reset to default
+        </GlassButton>
+      </div>
+    </GlassPanel>
   )
 }

@@ -10,7 +10,7 @@ import { CanvasDataContext, type CanvasData } from './context'
 import { useCanvasLiveData } from './useCanvasLiveData'
 import { paperStyle } from './paper'
 import { isBounded, type Surface } from './surface'
-import { CanvasInspector, MainToolbar, SelectionBar, ToolOptionsBar, ZoomControls, type InsertKind } from './Toolbar'
+import { CanvasInspector, MainToolbar, SelectionBar, ZoomControls, type InsertKind } from './Toolbar'
 import { Minimap } from './Minimap'
 import { DEFAULT_SIZES } from './nodes'
 import { DEFAULT_TEXT_WIDTH, measureTextHeight, textDefaults } from './text'
@@ -116,8 +116,15 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
   useEffect(() => {
     if (loaded && !readyFired.current && editorRef.current) {
       readyFired.current = true
-      // wait one frame so the stage has its size
-      requestAnimationFrame(() => editorRef.current && props.onReady?.(editorRef.current, store))
+      // Wait until the stage exists and has been measured, otherwise "fit page" would be a no-op.
+      let tries = 0
+      const go = () => {
+        const ed = editorRef.current
+        const st = ed?.stage()
+        if (ed && st && st.width() > 0 && st.height() > 0) props.onReady?.(ed, store)
+        else if (tries++ < 120) requestAnimationFrame(go)
+      }
+      requestAnimationFrame(go)
     }
   })
 
@@ -378,7 +385,9 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
         v: 'select',
         h: 'hand',
         l: 'lasso',
-        p: 'pen',
+        p: 'fountain',
+        n: 'ballpoint',
+        r: 'brush',
         b: 'pencil',
         i: 'highlighter',
         e: 'eraser',
@@ -519,10 +528,9 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
             </div>
           </div>
           <div className="pointer-events-auto max-w-full">
-            <MainToolbar store={store} onInsert={onInsert} kind={kind} inputMode={settings.inputMode} onInputMode={(m) => void updateSettings({ inputMode: m })} />
+            <MainToolbar store={store} onInsert={onInsert} kind={kind} inputMode={settings.inputMode} onInputMode={(m) => void updateSettings({ inputMode: m })} items={settings.toolbar} />
           </div>
           <div className="pointer-events-auto flex max-w-full flex-col items-center gap-2">
-            <ToolOptionsBar store={store} />
             <SelectionBar store={store} inspectorOpen={inspector} onInspector={() => setInspector((v) => !v)} />
           </div>
         </div>

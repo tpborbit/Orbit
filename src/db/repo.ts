@@ -32,6 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
     notifications: false,
     preset: '25/5',
   },
+  toolbar: ['select', 'hand', 'lasso', 'fountain', 'ballpoint', 'brush', 'pencil', 'highlighter', 'eraser', 'text', 'shape', 'connector', 'insert'],
   seeded: false,
 }
 

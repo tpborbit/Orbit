@@ -24,7 +24,10 @@ export interface ToolOptions {
 
 export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
   ink: {
+    fountain: { color: '#1d1d1f', size: 3 },
     pen: { color: '#1d1d1f', size: 3 },
+    ballpoint: { color: '#0a3d91', size: 2.2 },
+    brush: { color: '#1d1d1f', size: 7 },
     pencil: { color: '#3a3a3c', size: 2.2 },
     highlighter: { color: '#ffcc00', size: 16 },
   },
@@ -174,7 +177,7 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
       objects: {},
       loaded: false,
       selection: [],
-      tool: 'pen',
+      tool: 'fountain',
       toolOptions: loadToolOptions(),
       editingTextId: null,
       undoStack: [],

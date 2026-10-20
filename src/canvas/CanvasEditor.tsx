@@ -11,7 +11,7 @@ import {
 import Konva from 'konva'
 import { Group, Layer, Rect, Shape, Stage, Transformer } from 'react-konva'
 import { useStore } from 'zustand'
-import type { CanvasObject, PaperBackground, Settings, Viewport } from '../db/types'
+import type { CanvasObject, InkTool, PaperBackground, Settings, Viewport } from '../db/types'
 import type { EditorStore, Tool } from './store'
 import { makeObject } from './store'
 import { ConnectorNode, ObjectNode } from './nodes'
@@ -82,9 +82,9 @@ export interface CanvasEditorProps {
 
 type Gesture =
   | { kind: 'none' }
-  | { kind: 'draw'; id: number; surface: Surface; points: number[]; pressure: boolean; tool: 'pen' | 'pencil' | 'highlighter' }
+  | { kind: 'draw'; id: number; surface: Surface; points: number[]; pressure: boolean; tool: InkTool }
   | { kind: 'erase'; id: number; last: Pt | null }
-  | { kind: 'pan'; id: number; sx: number; sy: number; px: number; py: number; moved: boolean; t0: number }
+  | { kind: 'pan'; id: number; sx: number; sy: number; px: number; py: number; moved: boolean; t0: number; samples: Array<{ x: number; y: number; t: number }> }
   | { kind: 'pinch'; d0: number; c0: Pt; s0: number; p0: Pt }
   | { kind: 'marquee'; id: number; start: Pt; cur: Pt; additive: boolean }
   | { kind: 'lasso'; id: number; points: number[] }
@@ -92,7 +92,7 @@ type Gesture =
   | { kind: 'konva'; id: number; sx: number; sy: number; moved: boolean; t0: number; hitId: string | null }
   | { kind: 'tap'; id: number; sx: number; sy: number; moved: boolean; t0: number }
 
-const DRAW_TOOLS = new Set<Tool>(['pen', 'pencil', 'highlighter'])
+const DRAW_TOOLS = new Set<Tool>(['pen', 'fountain', 'ballpoint', 'brush', 'pencil', 'highlighter'])
 
 export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function CanvasEditor(props, ref) {
   const { store, surfaces, kind, background, appDark, settings } = props
@@ -157,17 +157,55 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     })
   }, [pushReact])
 
+  /** Document bounds (all pages) in world units, or null for boards. */
+  const docBounds = useMemo(() => {
+    if (kind !== 'document') return null
+    return unionRects(surfaces.filter(isBounded).map((s) => ({ x: s.x, y: s.y, width: s.width!, height: s.height! })))
+  }, [kind, surfaces])
+  const docBoundsRef = useRef(docBounds)
+  docBoundsRef.current = docBounds
+  const scrollbarSync = useRef<(() => void) | null>(null)
+
+  /**
+   * Documents scroll like a notebook app: pages stay centred while they fit the
+   * width, can't be dragged off into empty space, and scrolling stops at the
+   * first/last page. Boards stay unbounded.
+   */
+  const constrain = useCallback((v: Viewport): Viewport => {
+    const b = docBoundsRef.current
+    const el = containerRef.current
+    if (!b || !el) return v
+    const W = el.clientWidth
+    const H = el.clientHeight
+    const ins = propsRef.current.insets ?? { top: 16, left: 0, right: 0, bottom: 0 }
+    const availL = ins.left
+    const availW = W - ins.left - ins.right
+    const cw = b.width * v.scale
+    let x = v.x
+    if (cw <= availW - 16) x = availL + availW / 2 - (b.x + b.width / 2) * v.scale
+    else {
+      const minX = W - 24 - (b.x + b.width) * v.scale
+      const maxX = availL + 24 - b.x * v.scale
+      x = clamp(x, minX, maxX)
+    }
+    const top = ins.top - b.y * v.scale
+    const bottom = H - ins.bottom - 40 - (b.y + b.height) * v.scale
+    const y = bottom > top ? top : clamp(v.y, bottom, top)
+    return { scale: v.scale, x, y }
+  }, [])
+
   const applyViewport = useCallback(
     (v: Viewport) => {
       const st = stageRef.current
       if (!st) return
-      const scale = clamp(v.scale, MIN_SCALE, MAX_SCALE)
-      st.scale({ x: scale, y: scale })
-      st.position({ x: v.x, y: v.y })
+      const c = constrain({ ...v, scale: clamp(v.scale, MIN_SCALE, MAX_SCALE) })
+      st.scale({ x: c.scale, y: c.scale })
+      st.position({ x: c.x, y: c.y })
       st.batchDraw()
+      scrollbarSync.current?.()
       syncView()
     },
-    [syncView],
+    [syncView, constrain],
   )
 
   const zoomAround = useCallback(
@@ -223,6 +261,11 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       for (const s of ss) {
         if (!isBounded(s)) return s
         if (rectContains({ x: s.x, y: s.y, width: s.width!, height: s.height! }, w)) return s
+      }
+      // Forgiving edge: a stroke started just outside a page still lands on that page (clipped).
+      const tol = 28 / (stageRef.current?.scaleX() ?? 1)
+      for (const s of ss) {
+        if (rectContains({ x: s.x - tol, y: s.y - tol, width: s.width! + tol * 2, height: s.height! + tol * 2 }, w)) return s
       }
       return null
     },
@@ -501,6 +544,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
   const gesture = useRef<Gesture>({ kind: 'none' })
   const pointers = useRef(new Map<number, { x: number; y: number; type: string }>())
   const penActive = useRef(false)
+  const momentum = useRef<number | null>(null)
   const lastTap = useRef<{ id: string; t: number } | null>(null)
   const spaceDown = useRef(false)
 
@@ -579,12 +623,49 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       return 'ignore' // pencil-only: single fingers do nothing on the writing surface
     }
 
+    /** Flick-to-scroll: keep moving after a finger pan, slowing down smoothly. */
+    const startMomentum = (samples: Array<{ x: number; y: number; t: number }>) => {
+      stopMomentum()
+      if (samples.length < 2) return
+      const a = samples[0]
+      const b = samples[samples.length - 1]
+      const dt = b.t - a.t
+      if (dt < 8) return // not enough motion history to estimate a flick
+      if (performance.now() - b.t > 80) return // finger rested before lifting
+      const cap = (v: number) => clamp(v, -5, 5) // px/ms
+      let vx = cap((b.x - a.x) / dt)
+      let vy = cap((b.y - a.y) / dt)
+      if (Math.hypot(vx, vy) < 0.25) return
+      let last = performance.now()
+      const step = () => {
+        const now = performance.now()
+        const d = now - last
+        last = now
+        const s0 = st()
+        const want = { scale: s0.scaleX(), x: s0.x() + vx * d, y: s0.y() + vy * d }
+        applyViewport(want)
+        // stop when we hit the document's edge on the main axis
+        if (Math.abs(s0.y() - want.y) > 0.5) vy = 0
+        if (Math.abs(s0.x() - want.x) > 0.5) vx = 0
+        const f = Math.pow(0.95, d / 16)
+        vx *= f
+        vy *= f
+        momentum.current = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : null
+      }
+      momentum.current = requestAnimationFrame(step)
+    }
+    const stopMomentum = () => {
+      if (momentum.current !== null) cancelAnimationFrame(momentum.current)
+      momentum.current = null
+    }
+
     const onDown = (e: PointerEvent) => {
       if (!(e.target instanceof HTMLCanvasElement) && !(e.target as HTMLElement).closest?.('.konvajs-content')) return
+      stopMomentum()
       // Palm rejection: while the Pencil is writing, ignore touches entirely.
       if (e.pointerType === 'touch' && penActive.current) return
-      // Very large contact areas are almost always a palm.
-      if (e.pointerType === 'touch' && (e.width > 60 || e.height > 60)) return
+      // Very large contact areas are almost always a palm (fingers report ~20–50px).
+      if (e.pointerType === 'touch' && (e.width > 140 || e.height > 140)) return
       pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType })
       if (e.pointerType === 'pen') penActive.current = true
 
@@ -608,7 +689,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       const now = performance.now()
 
       if (role === 'pan') {
-        gesture.current = { kind: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, px: st().x(), py: st().y(), moved: false, t0: now }
+        gesture.current = { kind: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, px: st().x(), py: st().y(), moved: false, t0: now, samples: [{ x: e.clientX, y: e.clientY, t: now }] }
         capture(e.pointerId)
         return
       }
@@ -617,7 +698,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       if (DRAW_TOOLS.has(t)) {
         const surface = surfaceAt(world)
         if (!surface) return
-        const opts = state.toolOptions.ink[t as 'pen']
+        const opts = state.toolOptions.ink[t as InkTool]
         const hasPressure = e.pointerType === 'pen' && propsRef.current.settings.pressure
         const local = { x: world.x - surface.x, y: world.y - surface.y }
         gesture.current = {
@@ -626,12 +707,12 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           surface,
           points: [local.x, local.y, hasPressure ? e.pressure || 0.5 : 0.5],
           pressure: hasPressure,
-          tool: t as 'pen',
+          tool: t as InkTool,
         }
         const layer = liveLayerRef.current!
         liveGroup.current = new Konva.Group({ x: surface.x, y: surface.y })
         if (isBounded(surface)) liveGroup.current.clip({ x: 0, y: 0, width: surface.width!, height: surface.height! })
-        livePath.current = new Konva.Path({ fill: opts.color, opacity: INK_PRESETS[t as 'pen'].opacity, perfectDrawEnabled: false, listening: false })
+        livePath.current = new Konva.Path({ fill: opts.color, opacity: INK_PRESETS[t as InkTool].opacity, perfectDrawEnabled: false, listening: false })
         liveGroup.current.add(livePath.current)
         layer.add(liveGroup.current)
         capture(e.pointerId)
@@ -668,7 +749,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         }
         if (e.pointerType === 'touch') {
           // Touch on empty canvas in select mode navigates.
-          gesture.current = { kind: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, px: st().x(), py: st().y(), moved: false, t0: now }
+          gesture.current = { kind: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, px: st().x(), py: st().y(), moved: false, t0: now, samples: [{ x: e.clientX, y: e.clientY, t: now }] }
           capture(e.pointerId)
           return
         }
@@ -724,9 +805,10 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           const dx = e.clientX - g.sx
           const dy = e.clientY - g.sy
           if (Math.hypot(dx, dy) > 3) g.moved = true
-          st().position({ x: g.px + dx, y: g.py + dy })
-          st().batchDraw()
-          syncView()
+          const t = performance.now()
+          g.samples.push({ x: e.clientX, y: e.clientY, t })
+          while (g.samples.length > 2 && t - g.samples[0].t > 100) g.samples.shift()
+          applyViewport({ scale: st().scaleX(), x: g.px + dx, y: g.py + dy })
           break
         }
         case 'draw': {
@@ -796,6 +878,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       switch (g.kind) {
         case 'pan': {
           if (!g.moved && !cancelled && performance.now() - g.t0 < 400) handleNavTap(world, screen)
+          else if (g.moved && !cancelled) startMomentum(g.samples)
           break
         }
         case 'draw': {
@@ -1134,9 +1217,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         const k = e.deltaMode === 1 ? 16 : 1
         const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX
         const dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY
-        st().position({ x: st().x() - dx * k, y: st().y() - dy * k })
-        st().batchDraw()
-        syncView()
+        applyViewport({ scale: st().scaleX(), x: st().x() - dx * k, y: st().y() - dy * k })
       }
     }
 
@@ -1158,6 +1239,16 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       if (gesture.current.kind === 'none' && eraserCursor.current) clearLive()
     }
 
+    const onWindowUp = (e: PointerEvent) => {
+      // A pointer released outside the canvas (e.g. over the toolbar) must not leave
+      // "pen is down" or a phantom finger behind — that would block scrolling.
+      if (e.pointerType === 'pen') penActive.current = false
+      const g = gesture.current
+      if (!('id' in g) || g.id !== e.pointerId) pointers.current.delete(e.pointerId)
+      if (g.kind === 'pinch' && touchPointers().length < 2) gesture.current = { kind: 'none' }
+    }
+    window.addEventListener('pointerup', onWindowUp, true)
+    window.addEventListener('pointercancel', onWindowUp, true)
     el.addEventListener('pointerdown', onDown)
     el.addEventListener('pointermove', onMove)
     el.addEventListener('pointerup', onUp)
@@ -1172,6 +1263,9 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     el.addEventListener('touchstart', preventTouch, { passive: false })
     el.addEventListener('touchmove', preventTouch, { passive: false })
     return () => {
+      window.removeEventListener('pointerup', onWindowUp, true)
+      window.removeEventListener('pointercancel', onWindowUp, true)
+      stopMomentum()
       el.removeEventListener('pointerdown', onDown)
       el.removeEventListener('pointermove', onMove)
       el.removeEventListener('pointerup', onUp)
@@ -1247,6 +1341,8 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
   const fitRect = useCallback(
     (r: R, pad = 40, maxScale = 2) => {
+      const el = containerRef.current
+      const size = { width: el?.clientWidth ?? 0, height: el?.clientHeight ?? 0 }
       if (!size.width) return
       const ins = propsRef.current.insets ?? { top: 0, left: 0, right: 0, bottom: 0 }
       const w = Math.max(100, size.width - ins.left - ins.right - pad * 2)
@@ -1261,8 +1357,10 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
   const fitSurface = useCallback(
     (s: Surface, mode: 'fit-page' | 'fit-width' | 'top') => {
-      if (!isBounded(s) || !size.width) return
-      const st = stageRef.current!
+      const el = containerRef.current
+      const size = { width: el?.clientWidth ?? 0, height: el?.clientHeight ?? 0 }
+      if (!isBounded(s) || !size.width || !stageRef.current) return
+      const st = stageRef.current
       const ins = propsRef.current.insets ?? { top: 16, left: 0, right: 0, bottom: 0 }
       const availW = Math.max(100, size.width - ins.left - ins.right - 32)
       const availH = Math.max(100, size.height - ins.top - ins.bottom - 16)
@@ -1475,6 +1573,19 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
             </Layer>
           </Stage>
         )}
+        {kind === 'document' && docBounds && (
+          <DocScrollbar
+            bounds={docBounds}
+            surfaces={surfaces}
+            insets={props.insets ?? { top: 16, left: 0, right: 0, bottom: 0 }}
+            stage={() => stageRef.current}
+            syncRef={scrollbarSync}
+            onScrollTo={(y) => {
+              const st = stageRef.current
+              if (st) applyViewport({ scale: st.scaleX(), x: st.x(), y })
+            }}
+          />
+        )}
         {editingTextId &&
           (() => {
             const o = objects[editingTextId]
@@ -1487,3 +1598,133 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     </ViewScaleContext.Provider>
   )
 })
+
+/**
+ * Goodnotes-style scrollbar for documents: shows where you are, and the thumb can
+ * be dragged to jump through long planners. Positioned imperatively (no React
+ * re-render per frame).
+ */
+function DocScrollbar({
+  bounds,
+  surfaces,
+  insets,
+  stage,
+  syncRef,
+  onScrollTo,
+}: {
+  bounds: R
+  surfaces: Surface[]
+  insets: { top: number; left: number; right: number; bottom: number }
+  stage: () => Konva.Stage | null
+  syncRef: React.MutableRefObject<(() => void) | null>
+  onScrollTo: (stageY: number) => void
+}) {
+  const track = useRef<HTMLDivElement>(null)
+  const thumb = useRef<HTMLDivElement>(null)
+  const label = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ startY: number; startTop: number } | null>(null)
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const metrics = useCallback(() => {
+    const st = stage()
+    const tr = track.current
+    if (!st || !tr) return null
+    const s = st.scaleX()
+    const viewH = st.height() - insets.top - insets.bottom
+    const contentH = bounds.height * s
+    const trackH = tr.clientHeight
+    const thumbH = Math.max(44, Math.min(trackH, (viewH / Math.max(contentH, 1)) * trackH))
+    const topY = insets.top - bounds.y * s // stage y when at the top
+    const bottomY = st.height() - insets.bottom - 40 - (bounds.y + bounds.height) * s
+    const range = Math.max(1, topY - bottomY)
+    const frac = clamp((topY - st.y()) / range, 0, 1)
+    return { s, thumbH, trackH, topY, bottomY, range, frac, scrollable: contentH > viewH }
+  }, [stage, bounds, insets])
+
+  const pageLabel = useCallback(() => {
+    const st = stage()
+    if (!st) return ''
+    const cy = (st.height() / 2 - st.y()) / st.scaleX()
+    const i = surfaces.findIndex((p) => p.y + (p.height ?? 0) >= cy)
+    return `${Math.max(1, i + 1)} / ${surfaces.length}`
+  }, [stage, surfaces])
+
+  const show = useCallback(() => {
+    const t = track.current
+    if (!t) return
+    t.style.opacity = '1'
+    if (hideTimer.current) clearTimeout(hideTimer.current)
+    hideTimer.current = setTimeout(() => {
+      if (!drag.current && track.current) track.current.style.opacity = '0.35'
+    }, 1200)
+  }, [])
+
+  const update = useCallback(() => {
+    const m = metrics()
+    const th = thumb.current
+    if (!m || !th) return
+    th.style.height = `${m.thumbH}px`
+    th.style.transform = `translateY(${m.frac * (m.trackH - m.thumbH)}px)`
+    if (track.current) track.current.style.display = m.scrollable ? '' : 'none'
+    if (label.current) {
+      label.current.textContent = pageLabel()
+      label.current.style.transform = `translateY(${m.frac * (m.trackH - m.thumbH) + m.thumbH / 2 - 14}px)`
+    }
+    show()
+  }, [metrics, pageLabel, show])
+
+  useEffect(() => {
+    syncRef.current = update
+    const t = setTimeout(update, 50)
+    return () => {
+      clearTimeout(t)
+      if (syncRef.current === update) syncRef.current = null
+    }
+  }, [update, syncRef])
+
+  const onDown = (e: React.PointerEvent) => {
+    e.stopPropagation()
+    const m = metrics()
+    if (!m) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = { startY: e.clientY, startTop: m.frac * (m.trackH - m.thumbH) }
+    if (label.current) label.current.style.opacity = '1'
+  }
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current
+    const m = metrics()
+    if (!d || !m) return
+    const top = clamp(d.startTop + (e.clientY - d.startY), 0, m.trackH - m.thumbH)
+    const frac = top / Math.max(1, m.trackH - m.thumbH)
+    onScrollTo(m.topY - frac * m.range)
+  }
+  const onUp = () => {
+    drag.current = null
+    if (label.current) label.current.style.opacity = '0'
+    show()
+  }
+
+  return (
+    <div
+      ref={track}
+      className="absolute right-1 z-10 w-7 transition-opacity duration-300"
+      style={{ top: insets.top, bottom: insets.bottom + 64, opacity: 0.35 }}
+      aria-hidden
+    >
+      <div
+        ref={label}
+        className="glass glass-strong pointer-events-none absolute right-9 rounded-full px-3 py-1 text-[12px] font-semibold whitespace-nowrap tabular-nums opacity-0 transition-opacity"
+      />
+      <div
+        ref={thumb}
+        data-testid="doc-scrollbar"
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        className="absolute right-1 w-[6px] cursor-grab touch-none rounded-full bg-[var(--text-3)] after:absolute after:-inset-x-3 after:inset-y-0 after:content-['']"
+        style={{ height: 44 }}
+      />
+    </div>
+  )
+}
