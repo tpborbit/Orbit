@@ -24,9 +24,6 @@ import {
   rectContains,
   rectsIntersect,
   smoothInk,
-  stabilize,
-  stabilizeRadiusPx,
-  catchUp,
   rotatePt,
   shapeHit,
   snap,
@@ -121,10 +118,6 @@ type Gesture =
       shape: RecognizedShape | null
       /** browser-predicted next points (drawn live only, never stored) — hides input latency */
       predicted: number[]
-      /** stabiliser: smoothed pen position, last raw position, string length (surface units) */
-      stab: { pos: Pt; raw: Pt; r: number; v: number }
-      /** unstabilised points, for shape recognition */
-      raw: number[]
     }
   | { kind: 'erase'; id: number; last: Pt | null }
   | { kind: 'pan'; id: number; sx: number; sy: number; px: number; py: number; moved: boolean; t0: number; samples: Array<{ x: number; y: number; t: number }> }
@@ -627,6 +620,33 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     liveLayerRef.current?.batchDraw()
   }
 
+  /**
+   * Hand a finished stroke's live ink over to the saved stroke without flicker.
+   * Detaches it from the refs right away (so the next stroke gets fresh nodes and can never be
+   * deleted by this cleanup), and removes it only once the saved object is on screen.
+   */
+  const retireLive = (objId: string) => {
+    const group = liveGroup.current
+    const preview = shapePreview.current
+    livePath.current = null
+    liveGroup.current = null
+    shapePreview.current = null
+    let frames = 0
+    const check = () => {
+      const st = stageRef.current
+      const drawn = !!st?.findOne('#' + objId)
+      if (drawn || ++frames > 90) {
+        // one more frame so the content layer has painted the saved stroke
+        requestAnimationFrame(() => {
+          group?.destroy()
+          preview?.destroy()
+          liveLayerRef.current?.batchDraw()
+        })
+      } else requestAnimationFrame(check)
+    }
+    requestAnimationFrame(check)
+  }
+
   /* ----------------------------- Input engine ---------------------------- */
 
   const gesture = useRef<Gesture>({ kind: 'none' })
@@ -893,13 +913,11 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           hold: { x: e.clientX, y: e.clientY, timer: null },
           shape: null,
           predicted: [],
-          stab: { pos: local, raw: local, r: stabilizeRadiusPx(opts.stabilize ?? 0) / st().scaleX(), v: 0 },
-          raw: [local.x, local.y, hasPressure ? e.pressure || 0.5 : 0.5],
         }
         const layer = liveLayerRef.current!
         liveGroup.current = new Konva.Group({ x: surface.x, y: surface.y })
         if (isBounded(surface)) liveGroup.current.clip({ x: 0, y: 0, width: surface.width!, height: surface.height! })
-        livePath.current = new Konva.Path({ fill: opts.color, opacity: INK_PRESETS[t as InkTool].opacity, perfectDrawEnabled: false, listening: false })
+        livePath.current = new Konva.Path({ name: 'live-ink', fill: opts.color, opacity: INK_PRESETS[t as InkTool].opacity, perfectDrawEnabled: false, listening: false })
         liveGroup.current.add(livePath.current)
         layer.add(liveGroup.current)
         capture(e.pointerId)
@@ -1031,22 +1049,10 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           for (const ce of coalesced(e)) {
             const w = toWorld(ce.clientX, ce.clientY)
             const p = g.pressure ? ce.pressure || 0.5 : 0.5
-            const raw = { x: w.x - g.surface.x, y: w.y - g.surface.y }
-            const sb = g.stab
-            // speed-adaptive string: full length for slow, careful writing (where tremor shows),
-            // much shorter when the Pencil moves fast, so the ink doesn't trail behind
-            const stepPx = Math.hypot(raw.x - sb.raw.x, raw.y - sb.raw.y) * st().scaleX()
-            sb.v = sb.v * 0.7 + stepPx * 0.3
-            const at = stabilize(sb.pos, raw, sb.r / (1 + sb.v / 2))
-            sb.raw = raw
-            g.raw.push(raw.x, raw.y, p)
-            if (at === sb.pos && g.points.length > 3) continue // within the string: ink stays put
-            sb.pos = at
-            g.points.push(at.x, at.y, p)
+            g.points.push(w.x - g.surface.x, w.y - g.surface.y, p)
           }
           g.predicted = []
           const pf = (e as PointerEvent & { getPredictedEvents?: () => PointerEvent[] }).getPredictedEvents
-          // prediction would fight the stabiliser's deliberate lag, so only use it when it's off
           const pred = typeof pf === 'function' ? pf.call(e) : []
           // use at most a couple of predicted samples: enough to hide latency, not enough to overshoot
           for (const pe of pred.slice(0, 2)) {
@@ -1246,15 +1252,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       const g = gesture.current
       if (g.kind !== 'draw' || !livePath.current || g.shape) return
       const opts = S().toolOptions.ink[g.tool]
-      // Stabilised ink + a live tail to the real Pencil tip (+ predicted points), so the
-      // stroke never visibly lags; the tail is re-smoothed as the string catches up.
-      let raw = g.points
-      if (g.stab.r > 0) {
-        const pr = g.points[g.points.length - 1]
-        const tail = catchUp(g.stab.pos, g.stab.raw, Math.max(0.5, opts.size * 0.3))
-        if (tail.length) raw = raw.concat(tail.flatMap((q) => [q.x, q.y, pr]))
-      }
-      if (g.predicted.length) raw = raw.concat(g.predicted)
+      const raw = g.predicted.length ? g.points.concat(g.predicted) : g.points
       const pts = raw.length === 3 ? [...raw, raw[0] + 0.1, raw[1], raw[2]] : smoothInk(raw, inkStep(opts.size), 0.6 / st().scaleX())
       livePath.current.data(outlineToSvgPath(strokeOutline(pts, { tool: g.tool, size: opts.size, pressure: g.pressure }, false)))
       lastLiveDraw.current = performance.now()
@@ -1280,7 +1278,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
     const recognizeHeld = (g: Extract<Gesture, { kind: 'draw' }>) => {
       if (gesture.current !== g || g.shape) return
-      const rec = recognizeShape(g.raw)
+      const rec = recognizeShape(g.points)
       if (!rec) return
       if (rec.kind === 'line') {
         const anchors = shapeAnchors(g.surface.id)
@@ -1343,16 +1341,11 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         })
       } else obj = makeObject('shape', g.surface.id, z, { x: shp.x, y: shp.y, width: Math.max(2, shp.width), height: Math.max(2, shp.height) }, { ...base, kind: shp.kind })
       S().commit([obj])
-      requestAnimationFrame(() => clearLive())
+      retireLive(obj.id)
     }
 
     const finishStroke = (g: Extract<Gesture, { kind: 'draw' }>) => {
       const opts = S().toolOptions.ink[g.tool]
-      // let a stabilised stroke reach the point where the Pencil lifted
-      if (g.stab.r > 0 && g.points.length >= 3) {
-        const pr = g.points[g.points.length - 1]
-        for (const q of catchUp(g.stab.pos, g.stab.raw, Math.max(0.5, opts.size * 0.3))) g.points.push(q.x, q.y, pr)
-      }
       const pts = smoothInk(g.points, inkStep(opts.size), 0.6 / st().scaleX())
       const geom = strokeGeometry(pts, {
         tool: g.tool,
@@ -1364,7 +1357,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       const obj = makeObject('stroke', g.surface.id, S().nextZ(g.surface.id), geom, geom.data)
       S().commit([obj])
       // Remove the live path only after the committed stroke is in the scene (no flicker).
-      requestAnimationFrame(() => clearLive())
+      retireLive(obj.id)
     }
 
     const showEraser = (w: Pt) => {
