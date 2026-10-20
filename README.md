@@ -1,0 +1,129 @@
+# Orbit
+
+An iPad‑first productivity workspace: infinite handwritten canvas, PDF planner import & annotation, tasks/projects/goals, a Pomodoro focus timer, a Study With Me video library, a daily/weekly/monthly planner, notes and analytics — in an Apple‑inspired “Liquid Glass” interface.
+
+Everything runs in the browser and is stored **locally on the device** (IndexedDB). There is no account and nothing is uploaded.
+
+---
+
+## 1. Run it
+
+Requirements: Node.js 20+ (tested with 22).
+
+```bash
+npm install
+npm run dev          # http://localhost:5173
+npm run build        # production build → dist/
+npm run preview      # serve the production build (offline mode only works here, not in dev)
+```
+
+Checks:
+
+```bash
+npm run typecheck    # TypeScript (strict)
+npm test             # unit tests (Vitest)
+npx playwright install chromium   # once
+npm run test:e2e     # end-to-end acceptance tests (Playwright; starts the dev server itself)
+```
+
+## 2. Test on your iPad (no cable needed)
+
+1. Go to <https://vercel.com>, sign in with GitHub, **Add New → Project → import `PonPaul/OrbitApp`**.
+2. Keep the detected defaults (Framework: Vite, Build: `npm run build`, Output: `dist`) and press **Deploy**.
+3. Open the `https://….vercel.app` link in **Safari on the iPad**.
+4. Optional: **Share → Add to Home Screen** for a full‑screen app that also opens offline.
+
+Every `git push` to `main` redeploys automatically. Any static host works (Cloudflare Pages, Netlify, GitHub Pages) because the app uses relative paths and hash routing.
+
+> Vercel’s free “Hobby” plan is for personal / non‑commercial use. Check their current terms before a commercial launch.
+
+**Important:** data lives in the browser on that device. The iPad and your computer have separate data. Use **Settings → Back up everything** to download a `.zip`, and **Restore** to move it.
+
+## 3. What’s implemented
+
+| Area | Status |
+|---|---|
+| Liquid Glass design system | Shared tokens + `GlassToolbar/Sidebar(nav)/Panel/Button/Popover/Dialog/SegmentedControl/FloatingDock/Inspector/Toast`; light/dark/system; reduce transparency & motion; solid fallback without `backdrop-filter` |
+| Navigation | Home, My Workspace, Planner, Tasks, Projects (+Goals), Focus, Study With Me, Notebooks & Docs (+Notes), Analytics, Settings. Sidebar on iPad/desktop, floating dock on phones, full‑screen editors |
+| Infinite canvas | Pan (finger/trackpad/space‑drag), pinch & ctrl‑wheel zoom, zoom to fit / selection / 100 %, minimap, dotted/lined/grid/plain paper in white/cream/dark/glass, snap‑to‑grid or alignment guides, select / multi‑select (marquee, lasso), move / resize / rotate, group/ungroup, lock, z‑order, duplicate, copy/paste (incl. images from clipboard), delete, undo/redo (200 steps), drag‑and‑drop images, export as PNG |
+| Object types | Pen / pencil / highlighter ink, text, heading, sticky note, callout, checklist, rectangle/ellipse/line/arrow, images, connectors, and live widgets: task, project, goal, note, document link, PDF page, calendar, focus timer, habit tracker |
+| Handwriting | Pointer Events with coalesced points, Apple Pencil pressure, perfect‑freehand smoothing, three input modes (Pencil writes & finger navigates / Pencil only / finger draws), palm rejection (touches ignored while the Pencil is down, large contacts ignored), whole‑stroke and partial eraser that edit the stroke data |
+| PDF planners | Import via Files picker or drag‑drop, validation (type/size/corrupt/password), title + page count + previews, import as planner / workspace document / pages on a board, progress & cancel. Pages render on demand at zoom‑appropriate resolution; large files are range‑read from storage (not loaded fully into memory). Original size, rotation and order preserved. Annotations stored per page in page coordinates. Internal & web links work (tap with finger / select / hand tool). Thumbnails, page number jump, add template pages, reorder, remove (annotations follow their page), rename, folder, favourite, duplicate, link to project/date, delete with confirmation |
+| PDF export | **Standard**: original pages untouched + ink/highlights/shapes/images as vectors, text & widgets as ~216 dpi images. **Flattened**: each page as a 200 dpi image. The imported original is never overwritten |
+| Notebooks | Blank/lined/dotted/grid notebooks in A4, Letter, A5 or 4:3, white/cream/dark paper |
+| Tasks | Inbox, Today, Upcoming, Overdue, All, Completed, By project; search, sort, priority/tag filters; due date/time, scheduled block, estimate, actual time, project, subject, tags, subtasks, recurrence, link to a planner page |
+| Projects & goals | Status, dates, colour/icon, milestones, notes, linked boards/documents/notes; progress = done ÷ tasks. Goals measured by linked projects (average) or a number you update |
+| Focus | 25/5, 50/10 and custom presets, long break cadence, auto‑start, chime, optional notifications; task/project link; timestamp‑based timer that survives navigation, background tabs and reloads; per‑day history |
+| Study With Me | 7 default + custom categories, add by URL (watch, youtu.be, Shorts, embed, live), safe id validation, optional title lookup via YouTube oEmbed, favourites, playlists (reorder, play all), search/filter/sort, official YouTube player with error messages and an always‑visible “Open on YouTube” link, floating player that keeps playing across screens |
+| Planner | Day (schedule with events vs. scheduled task blocks, priorities, deadlines, habits, notes, focus log, linked documents, per‑day canvas), Week, Month; habits; device time zone |
+| Notes | Markdown (safe renderer), tags, favourites, search, project link, links to tasks/boards/documents, place on a board |
+| Analytics | 7/30/90‑day or custom range: tasks completed, on‑time completion, focus time, sessions, daily charts, project progress, habit consistency, estimate vs actual — each with its formula explained |
+| Data | Versioned IndexedDB schema, autosave with visible status, failed writes retried and shown, flush on app switch, backup/restore (.zip incl. original files), delete‑all with typed confirmation, offline app shell (service worker) |
+
+### Verified by automated tests
+
+`e2e/` (Playwright, Chromium) — all passing at the time of writing:
+
+- **Canvas:** create board, pen with pressure, finger does not draw in Pencil mode, text, shape, move, undo/redo, zoom/pan don’t change stored positions, reload preserves everything; whole & partial eraser; two‑finger pinch; tap‑select and lasso‑select of thin strokes.
+- **PDF:** corrupt file rejected; 5‑page import with previews; sizes & 90° rotation preserved; annotations on two pages (incl. rotated); stable after zoom; internal link jumps to page 4; persists after reload; exported PDF has 5 pages, preserved sizes/rotation, and ink rendered at the drawn positions.
+- **Focus:** start → pause → resume → navigate → reload → complete, using a controlled clock; exactly one session recorded with the correct duration and task link.
+- **Study With Me:** invalid URL rejected, two valid formats saved, favourite, playlist add/remove, playback failure shows a message and the direct YouTube link, player persists across screens.
+- **Tasks/Projects:** progress from real tasks, consistent status across views, quick add, delete needs confirmation.
+
+`src/**/*.test.ts` (Vitest): timer maths, task view filters, progress/goal/analytics formulas, YouTube URL parsing (accept/reject cases).
+
+Also checked manually by screenshots: Thai text on the canvas; iPad landscape & portrait, phone, light & dark; offline reload of the production build.
+
+## 4. Known limitations (honest list)
+
+- **Not tested on a real iPad or Apple Pencil yet.** Tests simulate pen/touch events in Chromium. Latency, palm rejection and pressure feel must be verified on your device.
+- Browser handwriting cannot match native Goodnotes latency; palm rejection is best‑effort.
+- Very large boards (thousands of strokes) pan less smoothly; ~400 strokes pans at ~60 fps in tests. No tile cache / spatial index yet.
+- PDF pages are re‑rendered as whole pages (no tiling); extremely deep zoom on huge pages is capped for memory safety.
+- Not implemented: image cropping, shape recognition, handwriting recognition/OCR, PDF form filling, password‑protected PDFs, cross‑device sync, collaboration.
+- PDF links: internal page links and web links are supported; other link actions (named actions, JavaScript) are ignored. Standard export keeps the original page tree only when pages weren’t reordered/added/removed; otherwise links in the exported file may not survive.
+- Text boxes and widgets are embedded as images in the standard export (Thai and other scripts render correctly, but are not selectable).
+- iPad Safari may not play the chime or show notifications while Orbit is in the background.
+- Some YouTube videos refuse embedding, are private, or are region/age‑restricted; Orbit shows a message and an “Open on YouTube” link. Titles are looked up via YouTube oEmbed when reachable; otherwise you type them.
+- Local storage can be cleared by the browser under storage pressure (Orbit requests persistent storage). Keep backups.
+
+## 5. Architecture
+
+```
+src/
+  app/            App shell, routes, navigation, error boundaries
+  components/     Liquid Glass components (glass/), Page layout, Picker, Markdown, BlobImage
+  db/             Dexie schema (db.ts), data model (types.ts), repository helpers (repo.ts)
+  canvas/         Canvas engine
+    store.ts        per-editor state: objects, selection, tools, undo/redo, debounced persistence
+    CanvasEditor    Konva stage, Pointer Events input engine, pan/zoom, culling, transformer
+    surface.ts      "surfaces": one unbounded board, or one bounded surface per document page
+    nodes.tsx       renderers for every object type (incl. live widgets)
+    geometry/ink    hit-testing, partial erase, resampling, perfect-freehand outlines
+    Toolbar, Inspector, Minimap, TextEditOverlay, EditorWorkspace (chrome + inserts + shortcuts)
+  pdf/            pdf.js loading (Blob range transport), rendering cache, links, import, export (pdf-lib)
+  features/       tasks (dialog, rows), notes, study (YouTube player, floating dock)
+  pages/          one file per screen
+  lib/            timer maths, metrics, YouTube parsing, backup, files, utils
+  stores/         focus timer (persisted), settings/theme
+e2e/            Playwright acceptance tests + fixtures
+sw-plugin.ts    build step that generates the offline service worker
+```
+
+Key decisions:
+
+- **Vite + React + TypeScript (strict)** instead of Next.js — the app is local‑first and fully client‑side, so a static build is simpler and hosts anywhere.
+- **Konva** for the canvas (MIT licence; tldraw requires a commercial licence key for production).
+- **One coordinate model for boards and PDFs.** Objects store coordinates local to their surface. On a PDF page that is PDF points in the page’s displayed orientation, so annotations stay aligned at any zoom, screen size or after reordering pages.
+- **High‑frequency input bypasses React.** The in‑progress stroke is drawn directly on a Konva layer; React state updates only on commit. During pan/zoom React updates are throttled and Konva’s hit graph is skipped.
+- **Canvas presentation is separate from business data.** A task card on a board stores only `{refId}`; moving it never changes the task. Completing it updates the task record everywhere.
+- **Time tracking is derived, never accumulated twice:** actual time = linked focus‑session time + manually logged minutes.
+- **Timer = absolute timestamps** (`accumulated + now − segmentStart`), so it is exact after background tabs and reloads.
+
+### Data model (IndexedDB, schema v1)
+
+`workspaces, boards, canvasObjects (ownerId = boardId or documentId:pageId), documents (pages with stable ids), files (original PDFs/images as Blobs), thumbs (cache), tasks, projects, goals, events, habits, habitLogs, dayPlans, focusSessions, notes, videoCategories, videos, playlists, settings`. Every record has `createdAt/updatedAt` for a future sync engine.
+
+## 6. Cloud sync (next phase — not built)
+
+Planned approach with Supabase: mirror each table with `user_id` + row‑level security, store PDFs/images in Supabase Storage, push local changes from a queue keyed by `updatedAt`, pull remote changes on reconnect, and resolve conflicts per record (newest `updatedAt` wins; for canvas objects per object, so two devices editing different strokes merge cleanly). Until then, use backup/restore to move data between devices.
