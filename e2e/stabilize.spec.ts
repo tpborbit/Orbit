@@ -9,7 +9,8 @@ async function shaky(page: Page, y0: number) {
     const o = (window as unknown as { __toClient: (a: number, b: number, c: number) => number[] }).__toClient
     const els = document.querySelectorAll('[data-testid=canvas] canvas')
     const el = els[els.length - 1]
-    const pts = Array.from({ length: 120 }, (_, i) => o(0, -250 + i * 4, y0 + (i % 2 ? 3 : -3)))
+    // careful, slow handwriting speed (1 unit per 4 ms sample) with ±3 units of tremor
+    const pts = Array.from({ length: 240 }, (_, i) => o(0, -250 + i, y0 + (i % 2 ? 3 : -3)))
     const t0 = performance.now()
     const f = (n: string, [x, y]: number[], k: number) =>
       el.dispatchEvent(new PointerEvent(n, { bubbles: true, cancelable: true, pointerId: 31, pointerType: 'pen', clientX: x, clientY: y, pressure: 0.5, buttons: n === 'pointerup' ? 0 : 1 }))
@@ -55,7 +56,7 @@ test('stabilisation: per-tool slider, smoother lines when stronger, end point re
   // the stabilised stroke still ends where the pen lifted
   const s = strokes[1]
   const n = s.data.points.length
-  expect(s.x + s.data.points[n - 3]).toBeCloseTo(-250 + 119 * 4, 0)
+  expect(s.x + s.data.points[n - 3]).toBeCloseTo(-250 + 239, 0)
 
   // remembered after reload; pencil has its own setting
   await page.reload()
@@ -67,3 +68,46 @@ test('stabilisation: per-tool slider, smoother lines when stronger, end point re
   await page.getByRole('button', { name: /^Pencil/ }).click()
   await expect(page.getByLabel('Pencil stabilisation')).toHaveValue('25')
 })
+
+test('stabilised ink keeps up with the Pencil tip while writing (no visible lag)', async ({ page }) => {
+  await freshApp(page, '/workspace')
+  await page.getByRole('button', { name: 'New board' }).click()
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
+  await installPointer(page)
+  await page.getByTestId('pen-button').click()
+  await page.getByLabel('Fountain pen stabilisation').fill('100')
+  await page.keyboard.press('Escape')
+  // pen down and move slowly to the right, but don't lift
+  const gap = await page.evaluate(() => {
+    const w = window as unknown as {
+      __toClient: (a: number, b: number, c: number) => number[]
+      __orbit: { editor: () => { stage: () => { find: (s: string) => Array<{ listening: () => boolean; getClientRect: () => { x: number; width: number } }> } } }
+    }
+    const els = document.querySelectorAll('[data-testid=canvas] canvas')
+    const el = els[els.length - 1]
+    const r = el.getBoundingClientRect()
+    let last = [0, 0]
+    for (let i = 0; i <= 60; i++) {
+      const [x, y] = w.__toClient(0, -200 + i * 2, 100)
+      last = [x, y]
+      el.dispatchEvent(new PointerEvent(i ? 'pointermove' : 'pointerdown', { bubbles: true, pointerId: 41, pointerType: 'pen', clientX: x, clientY: y, pressure: 0.5, buttons: 1 }))
+    }
+    ;(window as unknown as { __pen: number[]; __r: number }).__pen = last
+    ;(window as unknown as { __r: number }).__r = r.left
+  })
+  await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)))) // let it redraw
+  const gap2 = await page.evaluate(() => {
+    const w = window as unknown as {
+      __pen: number[]
+      __r: number
+      __orbit: { editor: () => { stage: () => { find: (s: string) => Array<{ listening: () => boolean; getClientRect: () => { x: number; width: number } }> } } }
+    }
+    const live = w.__orbit.editor().stage().find('Path').filter((n) => !n.listening())
+    const box = live[live.length - 1].getClientRect()
+    return w.__pen[0] - w.__r - (box.x + box.width)
+  })
+  // the live stroke reaches the pen (within the nib radius), even at maximum stabilisation
+  void gap
+  expect(Math.abs(gap2)).toBeLessThan(4)
+})
+
