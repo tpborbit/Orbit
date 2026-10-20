@@ -24,6 +24,8 @@ interface FocusStore {
   videoOpen: boolean
   videoCollapsed: boolean
   videoSize: 's' | 'm' | 'l'
+  /** where the user dragged the floating player (top-left, px); null = default corner */
+  videoPos: { x: number; y: number } | null
   /** Playlist queue (StudyVideo ids) */
   queue: string[]
   tick: (now: number) => void
@@ -39,6 +41,7 @@ interface FocusStore {
   nextVideo: () => void
   setVideoCollapsed: (c: boolean) => void
   setVideoSize: (s: 's' | 'm' | 'l') => void
+  setVideoPos: (p: { x: number; y: number } | null) => void
 }
 
 let completing: string | null = null
@@ -97,6 +100,7 @@ export const useFocus = create<FocusStore>()(
       videoOpen: false,
       videoCollapsed: false,
       videoSize: 'm',
+      videoPos: null,
       queue: [],
 
       tick: (now) => {
@@ -142,11 +146,12 @@ export const useFocus = create<FocusStore>()(
       },
       setVideoCollapsed: (c) => set({ videoCollapsed: c }),
       setVideoSize: (videoSize) => set({ videoSize }),
+      setVideoPos: (videoPos) => set({ videoPos }),
     }),
     {
       name: 'orbit-focus',
       version: 1,
-      partialize: (s) => ({ timer: s.timer, videoId: s.videoId, videoOpen: s.videoOpen, videoCollapsed: s.videoCollapsed, videoSize: s.videoSize, queue: s.queue }),
+      partialize: (s) => ({ timer: s.timer, videoId: s.videoId, videoOpen: s.videoOpen, videoCollapsed: s.videoCollapsed, videoSize: s.videoSize, videoPos: s.videoPos, queue: s.queue }),
     },
   ),
 )

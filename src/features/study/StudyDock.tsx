@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ChevronDown, ChevronUp, Play, SkipForward, X } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { ChevronDown, ChevronUp, GripVertical, Play, SkipForward, X } from 'lucide-react'
 import { db } from '../../db/db'
 import { useFocus } from '../../stores/focus'
 import { GlassButton, GlassSegmentedControl } from '../../components/glass'
@@ -13,18 +14,79 @@ const WIDTH = { s: 300, m: 420, l: 620 }
  * playing while you move between sections; collapsing hides it without unmounting.
  */
 export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
-  const { videoId, videoOpen, videoCollapsed, videoSize, queue, openVideo, setVideoCollapsed, setVideoSize, nextVideo } = useFocus()
+  const { videoId, videoOpen, videoCollapsed, videoSize, videoPos, queue, openVideo, setVideoCollapsed, setVideoSize, setVideoPos, nextVideo } = useFocus()
   const video = useLiveQuery(() => (videoId ? db.videos.get(videoId) : undefined), [videoId])
+  const boxRef = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ dx: number; dy: number; id: number } | null>(null)
+
+  // Keep the player on screen after rotation / resize.
+  useEffect(() => {
+    const fit = () => {
+      const el = boxRef.current
+      const p = useFocus.getState().videoPos
+      if (!el || !p) return
+      const x = Math.min(Math.max(8, p.x), window.innerWidth - el.offsetWidth - 8)
+      const y = Math.min(Math.max(8, p.y), window.innerHeight - el.offsetHeight - 8)
+      if (x !== p.x || y !== p.y) setVideoPos({ x, y })
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [videoCollapsed, videoSize, setVideoPos])
+
   if (!videoOpen || !videoId) return null
+
+  /** Drag the player by its title bar with a thumb, finger, Pencil or mouse. */
+  const onDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('button, [role=radiogroup]')) return
+    const r = boxRef.current!.getBoundingClientRect()
+    drag.current = { dx: e.clientX - r.left, dy: e.clientY - r.top, id: e.pointerId }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current
+    const el = boxRef.current
+    if (!d || d.id !== e.pointerId || !el) return
+    const x = Math.min(Math.max(8, e.clientX - d.dx), window.innerWidth - el.offsetWidth - 8)
+    const y = Math.min(Math.max(8, e.clientY - d.dy), window.innerHeight - el.offsetHeight - 8)
+    el.style.left = `${x}px`
+    el.style.top = `${y}px`
+    el.style.bottom = 'auto'
+  }
+  const onUp = (e: React.PointerEvent) => {
+    const el = boxRef.current
+    if (!drag.current || !el) return
+    drag.current = null
+    const r = el.getBoundingClientRect()
+    setVideoPos({ x: r.left, y: r.top })
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    } catch {
+      /* ignore */
+    }
+  }
   const idx = queue.indexOf(videoId)
   const hasNext = idx >= 0 && idx < queue.length - 1
   return (
     <div
-      className="glass glass-strong glass-lg anim-pop fixed left-3 z-50 overflow-hidden rounded-[22px]"
-      style={{ bottom: bottomOffset, width: videoCollapsed ? 'min(280px, calc(100vw - 24px))' : `min(${WIDTH[videoSize]}px, calc(100vw - 24px))` }}
+      ref={boxRef}
+      className="glass glass-strong glass-lg anim-pop fixed z-50 overflow-hidden rounded-[22px]"
+      style={{
+        ...(videoPos ? { left: videoPos.x, top: videoPos.y } : { left: 12, bottom: bottomOffset }),
+        width: videoCollapsed ? 'min(280px, calc(100vw - 24px))' : `min(${WIDTH[videoSize]}px, calc(100vw - 24px))`,
+      }}
       aria-label="Study With Me player"
     >
-      <div className="flex items-center gap-1 py-1.5 pr-1.5 pl-3">
+      <div
+        className="flex cursor-grab touch-none items-center gap-1 py-1.5 pr-1.5 pl-2 select-none active:cursor-grabbing"
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        data-testid="dock-handle"
+        title="Drag to move"
+      >
+        <GripVertical size={16} className="shrink-0 text-[var(--text-3)]" aria-hidden />
         {videoCollapsed && <Play size={14} className="shrink-0 text-[var(--accent-text)]" />}
         <div className="min-w-0 flex-1 truncate text-[13px] font-semibold">{video?.title || 'Study With Me'}</div>
         {!videoCollapsed && (

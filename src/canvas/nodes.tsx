@@ -6,7 +6,7 @@ import { addDays, endOfMonth, format, getDay, startOfMonth } from 'date-fns'
 import { db } from '../db/db'
 import type { CanvasObject, TextData } from '../db/types'
 import { strokePath, INK_PRESETS } from './ink'
-import { CHECK_ROW, FONT_FAMILY, LINE_HEIGHT, TEXT_PAD } from './text'
+import { CHECK_ROW, FONT_FAMILY, LINE_HEIGHT, TEXT_PAD, fontStack, fontStyle } from './text'
 import { tapGate, useCanvasData, useViewScale } from './context'
 import { useFileImage, usePdfPageBitmap } from './media'
 import { formatClock, toDateKey } from '../lib/util'
@@ -108,8 +108,8 @@ export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>;
           text={isEmpty ? placeholder : d.text}
           opacity={isEmpty ? 0.35 : 1}
           fontSize={d.fontSize}
-          fontFamily={FONT_FAMILY}
-          fontStyle={d.bold || d.variant === 'heading' ? 'bold' : 'normal'}
+          fontFamily={fontStack(d.font)}
+          fontStyle={fontStyle(d)}
           fill={d.color}
           align={d.align}
           lineHeight={LINE_HEIGHT}
@@ -120,7 +120,7 @@ export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>;
       {!editing &&
         d.variant === 'checklist' &&
         (isEmpty ? (
-          <Text x={pad} y={pad} text="Checklist" opacity={0.35} fontSize={d.fontSize} fontFamily={FONT_FAMILY} fill={d.color} />
+          <Text x={pad} y={pad} text="Checklist" opacity={0.35} fontSize={d.fontSize} fontFamily={fontStack(d.font)} fill={d.color} />
         ) : (
           (d.items ?? []).map((it, i) => {
             const rowH = d.fontSize * CHECK_ROW
@@ -166,7 +166,7 @@ export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>;
                   width={Math.max(10, o.width - pad * 2 - box - 10)}
                   text={it.text}
                   fontSize={d.fontSize}
-                  fontFamily={FONT_FAMILY}
+                  fontFamily={fontStack(d.font)}
                   fill={d.color}
                   opacity={it.done ? 0.5 : 1}
                   textDecoration={it.done ? 'line-through' : ''}
@@ -200,6 +200,8 @@ export const ShapeNode = memo(function ShapeNode({ o }: { o: Obj<'shape'> }) {
       return <Ellipse x={o.width / 2} y={o.height / 2} radiusX={o.width / 2} radiusY={o.height / 2} {...common} />
     case 'line':
       return <Line points={d.points ?? [0, 0, o.width, o.height]} lineCap="round" {...common} />
+    case 'polygon':
+      return <Line points={d.points ?? []} closed lineJoin="round" {...common} fillEnabled={!!d.fill} />
     case 'arrow':
       return (
         <Arrow

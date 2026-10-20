@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type {
   Board,
+  DocFolder,
   CalendarEvent,
   CanvasObject,
   DayPlan,
@@ -46,6 +47,7 @@ export class OrbitDB extends Dexie {
   videos!: EntityTable<StudyVideo, 'id'>
   playlists!: EntityTable<Playlist, 'id'>
   settings!: EntityTable<Settings, 'id'>
+  folders!: EntityTable<DocFolder, 'id'>
 
   constructor(name = 'orbit') {
     super(name)
@@ -70,6 +72,29 @@ export class OrbitDB extends Dexie {
       playlists: 'id',
       settings: 'id',
     })
+    // v2: real (nestable) document folders; migrate v1 free-text folder names.
+    this.version(2)
+      .stores({
+        documents: 'id, workspaceId, projectId, linkedDate, updatedAt, folderId',
+        folders: 'id, parentId, name',
+      })
+      .upgrade(async (tx) => {
+        const byName = new Map<string, string>()
+        const now = new Date().toISOString()
+        await tx
+          .table('documents')
+          .toCollection()
+          .modify((d: OrbitDocument) => {
+            if (!d.folder || d.folderId) return
+            let id = byName.get(d.folder)
+            if (!id) {
+              id = Math.random().toString(36).slice(2, 14)
+              byName.set(d.folder, id)
+            }
+            d.folderId = id
+          })
+        for (const [name, id] of byName) await tx.table('folders').add({ id, name, color: '#0a84ff', createdAt: now, updatedAt: now })
+      })
   }
 }
 

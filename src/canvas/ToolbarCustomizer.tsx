@@ -5,9 +5,8 @@ import { GlassButton } from '../components/glass'
 import { GlassSwitch as Toggle } from '../components/glass/Switch'
 
 export const TOOLBAR_ITEM_LABEL: Record<ToolbarItem, string> = {
-  select: 'Select',
+  select: 'Select (box / lasso)',
   hand: 'Pan',
-  lasso: 'Lasso',
   pen: 'Pen (fountain / ballpoint / brush)',
   pencil: 'Pencil',
   highlighter: 'Highlighter',

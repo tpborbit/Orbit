@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { db } from '../db/db'
-import type { CanvasObject, InkTool, ShapeKind, TextVariant } from '../db/types'
+import type { CanvasObject, FontKey, InkTool, ShapeKind, TextVariant } from '../db/types'
 import { newId, nowIso } from '../lib/util'
 
 /* -------------------------------- Tools ------------------------------- */
@@ -29,9 +29,11 @@ export interface ToolOptions {
   palettes: { ink: string[]; highlighter: string[] }
   /** the pen type the single Pen button uses */
   penType: PenType
+  /** what the single Select button does: box (marquee) or freehand lasso */
+  selectMode: 'box' | 'lasso'
   eraser: { mode: 'stroke' | 'partial'; size: number }
   shape: { kind: ShapeKind; stroke: string; fill: string; strokeWidth: number }
-  text: { variant: TextVariant; color: string; fontSize: number }
+  text: { variant: TextVariant; color: string; fontSize: number; font: FontKey }
 }
 
 export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
@@ -48,9 +50,10 @@ export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
     highlighter: ['#ffcc00', '#34c759', '#5ac8fa', '#ff6482', '#bf5af2', '#ff9500'],
   },
   penType: 'fountain',
+  selectMode: 'box',
   eraser: { mode: 'stroke', size: 14 },
   shape: { kind: 'rect', stroke: '#1d1d1f', fill: '', strokeWidth: 2 },
-  text: { variant: 'text', color: '#1d1d1f', fontSize: 20 },
+  text: { variant: 'text', color: '#1d1d1f', fontSize: 20, font: 'sans' },
 }
 
 export type SaveStatus = 'saved' | 'saving' | 'unsaved' | 'error'
@@ -305,6 +308,7 @@ function loadToolOptions(): ToolOptions {
         ink,
         palettes: { ...DEFAULT_TOOL_OPTIONS.palettes, ...p.palettes },
         penType: p.penType ?? DEFAULT_TOOL_OPTIONS.penType,
+        selectMode: p.selectMode ?? DEFAULT_TOOL_OPTIONS.selectMode,
         eraser: { ...DEFAULT_TOOL_OPTIONS.eraser, ...p.eraser },
         shape: { ...DEFAULT_TOOL_OPTIONS.shape, ...p.shape },
         text: { ...DEFAULT_TOOL_OPTIONS.text, ...p.text },

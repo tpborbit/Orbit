@@ -232,7 +232,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
         case 'callout':
         case 'checklist': {
           const o = placeAtCenter((s, at) => {
-            const d = textDefaults(k, paperStyle(props.background.color, appDark).ink, store.getState().toolOptions.text.fontSize)
+            const d = textDefaults(k, paperStyle(props.background.color, appDark).ink, store.getState().toolOptions.text.fontSize, store.getState().toolOptions.text.font)
             if (k === 'checklist') d.items = [{ id: newId(), text: 'First item', done: false }]
             const width = DEFAULT_TEXT_WIDTH[k]
             return makeObject('text', s.id, store.getState().nextZ(s.id), { x: at.x, y: at.y, width, height: measureTextHeight(d, width) }, d)

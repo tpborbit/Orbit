@@ -24,6 +24,7 @@ import {
   rectsIntersect,
   resample,
   rotatePt,
+  shapeHit,
   snap,
   splitStroke,
   strokeGeometry,
@@ -36,6 +37,7 @@ import { outlineToSvgPath, strokeOutline, INK_PRESETS } from './ink'
 import { measureTextHeight, textDefaults, DEFAULT_TEXT_WIDTH } from './text'
 import { ViewScaleContext, tapGate } from './context'
 import { TextEditOverlay } from './TextEditOverlay'
+import { recognizeShape, snapAnchors, snapPoint, type RecognizedShape } from './recognize'
 import { clamp, newId } from '../lib/util'
 
 Konva.dragDistance = 4
@@ -82,7 +84,17 @@ export interface CanvasEditorProps {
 
 type Gesture =
   | { kind: 'none' }
-  | { kind: 'draw'; id: number; surface: Surface; points: number[]; pressure: boolean; tool: InkTool }
+  | {
+      kind: 'draw'
+      id: number
+      surface: Surface
+      points: number[]
+      pressure: boolean
+      tool: InkTool
+      /** hold-to-shape: where the pen last rested, and the timer that fires if it stays */
+      hold: { x: number; y: number; timer: ReturnType<typeof setTimeout> | null }
+      shape: RecognizedShape | null
+    }
   | { kind: 'erase'; id: number; last: Pt | null }
   | { kind: 'pan'; id: number; sx: number; sy: number; px: number; py: number; moved: boolean; t0: number; samples: Array<{ x: number; y: number; t: number }> }
   | { kind: 'pinch'; d0: number; c0: Pt; s0: number; p0: Pt }
@@ -91,6 +103,7 @@ type Gesture =
   | { kind: 'shape'; id: number; surface: Surface; start: Pt; cur: Pt }
   | { kind: 'konva'; id: number; sx: number; sy: number; moved: boolean; t0: number; hitId: string | null }
   | { kind: 'tap'; id: number; sx: number; sy: number; moved: boolean; t0: number }
+  | { kind: 'movesel'; id: number; start: Pt; starts: Map<string, Pt>; moved: boolean }
 
 const DRAW_TOOLS = new Set<Tool>(['pen', 'fountain', 'ballpoint', 'brush', 'pencil', 'highlighter'])
 
@@ -592,6 +605,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       const g = gesture.current
       if (g.kind === 'draw') {
         // A finger stroke interrupted by a pinch is discarded; pen strokes are never interrupted by touch.
+        if (g.hold.timer) clearTimeout(g.hold.timer)
         clearLive()
       } else if (g.kind === 'erase') {
         S().endGesture()
@@ -708,6 +722,8 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           points: [local.x, local.y, hasPressure ? e.pressure || 0.5 : 0.5],
           pressure: hasPressure,
           tool: t as InkTool,
+          hold: { x: e.clientX, y: e.clientY, timer: null },
+          shape: null,
         }
         const layer = liveLayerRef.current!
         liveGroup.current = new Konva.Group({ x: surface.x, y: surface.y })
@@ -738,6 +754,29 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           }
           gesture.current = { kind: 'konva', id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, t0: now, hitId: hit.control ? null : hit.id }
           return
+        }
+        // Transformer handles (resize/rotate) belong to Konva.
+        const top = st().getIntersection(screen)
+        if (top && top.getParent()?.getClassName() === 'Transformer') return
+        // Drag anywhere inside the current selection to move it (Goodnotes/Notability style).
+        if (sel.length) {
+          const rects = sel
+            .map((id) => S().objects[id])
+            .filter((o) => o && !o.locked && o.type !== 'connector')
+            .map((o) => worldBounds(o!))
+            .filter((r): r is R => !!r)
+          const u = unionRects(rects)
+          const pad = 10 / st().scaleX()
+          if (u && world.x >= u.x - pad && world.x <= u.x + u.width + pad && world.y >= u.y - pad && world.y <= u.y + u.height + pad) {
+            const starts = new Map<string, Pt>()
+            for (const id of sel) {
+              const o = S().objects[id]
+              if (o && !o.locked && o.type !== 'connector') starts.set(id, { x: o.x, y: o.y })
+            }
+            gesture.current = { kind: 'movesel', id: e.pointerId, start: world, starts, moved: false }
+            capture(e.pointerId)
+            return
+          }
         }
         if (t === 'lasso') {
           gesture.current = { kind: 'lasso', id: e.pointerId, points: [world.x, world.y] }
@@ -812,10 +851,27 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           break
         }
         case 'draw': {
+          if (g.shape) {
+            // After a shape snapped in, keep adjusting a line's end point.
+            if (g.shape.kind === 'line') {
+              const w = toWorld(e.clientX, e.clientY)
+              const end = snapPoint({ x: w.x - g.surface.x, y: w.y - g.surface.y }, shapeAnchors(g.surface.id), 16 / st().scaleX())
+              g.shape = { kind: 'line', points: [g.shape.points[0], g.shape.points[1], end.x, end.y] }
+              drawRecognized(g)
+            }
+            break
+          }
           for (const ce of coalesced(e)) {
             const w = toWorld(ce.clientX, ce.clientY)
             const p = g.pressure ? ce.pressure || 0.5 : 0.5
             g.points.push(w.x - g.surface.x, w.y - g.surface.y, p)
+          }
+          // Hold-to-shape: restart the timer whenever the pen moves noticeably.
+          if (g.tool !== 'highlighter' && Math.hypot(e.clientX - g.hold.x, e.clientY - g.hold.y) > 5) {
+            g.hold.x = e.clientX
+            g.hold.y = e.clientY
+            if (g.hold.timer) clearTimeout(g.hold.timer)
+            g.hold.timer = setTimeout(() => recognizeHeld(g), 550)
           }
           scheduleLiveStroke()
           break
@@ -857,6 +913,22 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > 6) g.moved = true
           break
         }
+        case 'movesel': {
+          const w = toWorld(e.clientX, e.clientY)
+          let dx = w.x - g.start.x
+          let dy = w.y - g.start.y
+          if (!g.moved && Math.hypot(dx, dy) * st().scaleX() < 4) break
+          g.moved = true
+          if (settings.snapToGrid) {
+            const first = g.starts.values().next().value as Pt
+            dx = snap(first.x + dx, GRID) - first.x
+            dy = snap(first.y + dy, GRID) - first.y
+          }
+          for (const [id, p0] of g.starts) st().findOne('#' + id)?.position({ x: p0.x + dx, y: p0.y + dy })
+          trRef.current?.forceUpdate()
+          st().batchDraw()
+          break
+        }
       }
     }
 
@@ -884,7 +956,9 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         case 'draw': {
           if (rafDraw.current) cancelAnimationFrame(rafDraw.current)
           rafDraw.current = null
-          finishStroke(g)
+          if (g.hold.timer) clearTimeout(g.hold.timer)
+          if (g.shape) commitRecognized(g)
+          else finishStroke(g)
           break
         }
         case 'erase':
@@ -934,6 +1008,18 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           }
           break
         }
+        case 'movesel': {
+          if (!g.moved) break
+          const objs = S().objects
+          const updates: CanvasObject[] = []
+          for (const id of g.starts.keys()) {
+            const n = st().findOne('#' + id)
+            const o = objs[id]
+            if (n && o) updates.push({ ...o, x: n.x(), y: n.y() } as CanvasObject)
+          }
+          S().commit(updates)
+          break
+        }
         case 'tap': {
           if (g.moved || cancelled) break
           if (S().tool === 'text') handleTextTap(world, screen)
@@ -956,6 +1042,77 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         livePath.current.data(outlineToSvgPath(outline))
         liveLayerRef.current?.batchDraw()
       })
+    }
+
+    /** Anchor points of shapes on a surface, for connecting line ends. */
+    const shapeAnchors = (surfaceId: string) => snapAnchors(Object.values(S().objects).filter((o) => o.ownerId === surfaceId))
+
+    const recognizeHeld = (g: Extract<Gesture, { kind: 'draw' }>) => {
+      if (gesture.current !== g || g.shape) return
+      const rec = recognizeShape(g.points)
+      if (!rec) return
+      if (rec.kind === 'line') {
+        const anchors = shapeAnchors(g.surface.id)
+        const tol = 16 / st().scaleX()
+        const a = snapPoint({ x: rec.points[0], y: rec.points[1] }, anchors, tol)
+        const b = snapPoint({ x: rec.points[2], y: rec.points[3] }, anchors, tol)
+        g.shape = { kind: 'line', points: [a.x, a.y, b.x, b.y] }
+      } else g.shape = rec
+      drawRecognized(g)
+    }
+
+    const drawRecognized = (g: Extract<Gesture, { kind: 'draw' }>) => {
+      const shp = g.shape
+      if (!shp || !liveGroup.current) return
+      const opts = S().toolOptions.ink[g.tool]
+      livePath.current?.data('')
+      shapePreview.current?.destroy()
+      shapePreview.current = new Konva.Shape({
+        listening: false,
+        stroke: opts.color,
+        strokeWidth: Math.max(1, opts.size),
+        lineCap: 'round',
+        lineJoin: 'round',
+        sceneFunc: (ctx, node) => {
+          ctx.beginPath()
+          if (shp.kind === 'line') {
+            ctx.moveTo(shp.points[0], shp.points[1])
+            ctx.lineTo(shp.points[2], shp.points[3])
+          } else if (shp.kind === 'rect') ctx.rect(shp.x, shp.y, shp.width, shp.height)
+          else if (shp.kind === 'ellipse') ctx.ellipse(shp.x + shp.width / 2, shp.y + shp.height / 2, shp.width / 2, shp.height / 2, 0, 0, Math.PI * 2)
+          else if (shp.kind === 'polygon') {
+            const pts = shp.points
+            ctx.moveTo(pts[0], pts[1])
+            for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1])
+            ctx.closePath()
+          }
+          ctx.strokeShape(node)
+        },
+      })
+      liveGroup.current.add(shapePreview.current)
+      liveLayerRef.current?.batchDraw()
+    }
+
+    const commitRecognized = (g: Extract<Gesture, { kind: 'draw' }>) => {
+      const shp = g.shape!
+      const opts = S().toolOptions.ink[g.tool]
+      const base = { stroke: opts.color, fill: '', strokeWidth: Math.max(1, opts.size) }
+      const z = S().nextZ(g.surface.id)
+      let obj: CanvasObject
+      if (shp.kind === 'line' || shp.kind === 'polygon') {
+        const pts = shp.points
+        const xs = pts.filter((_, i) => i % 2 === 0)
+        const ys = pts.filter((_, i) => i % 2 === 1)
+        const x = Math.min(...xs)
+        const y = Math.min(...ys)
+        obj = makeObject('shape', g.surface.id, z, { x, y, width: Math.max(2, Math.max(...xs) - x), height: Math.max(2, Math.max(...ys) - y) }, {
+          ...base,
+          kind: shp.kind,
+          points: pts.map((v, i) => (i % 2 === 0 ? v - x : v - y)),
+        })
+      } else obj = makeObject('shape', g.surface.id, z, { x: shp.x, y: shp.y, width: Math.max(2, shp.width), height: Math.max(2, shp.height) }, { ...base, kind: shp.kind })
+      S().commit([obj])
+      requestAnimationFrame(() => clearLive())
     }
 
     const finishStroke = (g: Extract<Gesture, { kind: 'draw' }>) => {
@@ -1002,7 +1159,17 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       let objs = S().objects
       for (const p of samples) {
         for (const o of Object.values(objs)) {
-          if (o.type !== 'stroke' || o.locked) continue
+          if (o.locked) continue
+          if (o.type === 'shape') {
+            // Shapes are erased whole (in both eraser modes), plus any connectors attached to them.
+            const s = surfaceMap.get(o.ownerId)
+            if (s && shapeHit(o, { x: p.x - s.x, y: p.y - s.y }, r)) {
+              changes.push({ id: o.id, delete: true })
+              for (const c of Object.values(objs)) if (c.type === 'connector' && (c.data.fromId === o.id || c.data.toId === o.id)) changes.push({ id: c.id, delete: true })
+            }
+            continue
+          }
+          if (o.type !== 'stroke') continue
           const s = surfaceMap.get(o.ownerId)
           if (!s) continue
           const local = { x: p.x - s.x, y: p.y - s.y }
@@ -1133,7 +1300,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       const surface = surfaceAt(world)
       if (!surface) return
       const t = S().toolOptions.text
-      const data = textDefaults(t.variant, t.color, t.fontSize)
+      const data = textDefaults(t.variant, t.color, t.fontSize, t.font)
       if (t.variant === 'checklist') data.items = [{ id: newId(), text: '', done: false }]
       const width = DEFAULT_TEXT_WIDTH[t.variant]
       const obj = makeObject('text', surface.id, S().nextZ(surface.id), { x: world.x - surface.x, y: world.y - surface.y - data.fontSize * 0.7, width, height: measureTextHeight(data, width) }, data)

@@ -12,15 +12,57 @@ export interface InkPreset {
 }
 
 export const INK_PRESETS: Record<InkTool, InkPreset> = {
-  // Fountain: strong pressure response, slight tail like a lifted nib
-  fountain: { thinning: 0.65, smoothing: 0.6, streamline: 0.5, opacity: 1, taperStart: 0, taperEnd: 12 },
+  // Fountain: elegant; width follows nib direction (calligraphic) and pressure
+  fountain: { thinning: 0.72, smoothing: 0.62, streamline: 0.5, opacity: 1, taperStart: 0, taperEnd: 10 },
   pen: { thinning: 0.55, smoothing: 0.55, streamline: 0.45, opacity: 1, taperStart: 0, taperEnd: 0 },
-  // Ballpoint: nearly uniform line, light pressure response
-  ballpoint: { thinning: 0.12, smoothing: 0.5, streamline: 0.4, opacity: 1, taperStart: 0, taperEnd: 0 },
-  // Brush: very pressure-sensitive with soft tapered ends
-  brush: { thinning: 0.85, smoothing: 0.7, streamline: 0.55, opacity: 0.95, taperStart: 28, taperEnd: 48 },
+  // Ballpoint: uniform, precise line for small handwriting and equations
+  ballpoint: { thinning: 0.08, smoothing: 0.45, streamline: 0.35, opacity: 1, taperStart: 0, taperEnd: 0 },
+  // Brush: bold and dynamic — strong pressure/speed response with soft tapered ends
+  brush: { thinning: 0.9, smoothing: 0.7, streamline: 0.55, opacity: 0.96, taperStart: 30, taperEnd: 55 },
   pencil: { thinning: 0.25, smoothing: 0.4, streamline: 0.35, opacity: 0.82, taperStart: 0, taperEnd: 0 },
   highlighter: { thinning: 0, smoothing: 0.6, streamline: 0.6, opacity: 0.35, taperStart: 0, taperEnd: 0 },
+}
+
+/** Nib angle for the fountain pen (radians). Strokes along this angle are thin, across it thick. */
+const NIB = (40 * Math.PI) / 180
+
+/**
+ * Per-tool pressure shaping, so each pen behaves like its real counterpart.
+ * Returns the [x, y, pressure] input for perfect-freehand and whether to let it simulate pressure.
+ */
+function shapeInput(points: number[], data: Pick<StrokeData, 'tool' | 'pressure'>): { input: number[][]; simulate: boolean } {
+  const n = points.length / 3
+  const input: number[][] = []
+  if (data.tool === 'fountain' || data.tool === 'pen') {
+    // Direction factor, smoothed over neighbouring segments so it doesn't flicker.
+    const dir: number[] = []
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - 2)
+      const b = Math.min(n - 1, i + 2)
+      const dx = points[b * 3] - points[a * 3]
+      const dy = points[b * 3 + 1] - points[a * 3 + 1]
+      const th = Math.atan2(dy, dx)
+      dir.push(dx || dy ? Math.abs(Math.sin(th - NIB)) : 0.6)
+    }
+    for (let i = 0; i < n; i++) {
+      const base = data.pressure ? points[i * 3 + 2] : 0.6
+      const p = Math.min(1, Math.max(0.05, base * (0.5 + 0.8 * dir[i])))
+      input.push([points[i * 3], points[i * 3 + 1], data.tool === 'pen' ? points[i * 3 + 2] : p])
+    }
+    return { input, simulate: data.tool === 'pen' ? !data.pressure : false }
+  }
+  if (data.tool === 'ballpoint') {
+    // Nearly uniform: pressure only nudges the width slightly.
+    for (let i = 0; i < n; i++) input.push([points[i * 3], points[i * 3 + 1], data.pressure ? 0.45 + 0.12 * points[i * 3 + 2] : 0.5])
+    return { input, simulate: false }
+  }
+  if (data.tool === 'brush') {
+    // Exaggerate real pressure; without it, perfect-freehand varies width with speed.
+    for (let i = 0; i < n; i++) input.push([points[i * 3], points[i * 3 + 1], data.pressure ? Math.pow(points[i * 3 + 2], 0.8) : 0.5])
+    return { input, simulate: !data.pressure }
+  }
+  for (let i = 0; i < n; i++) input.push([points[i * 3], points[i * 3 + 1], points[i * 3 + 2]])
+  return { input, simulate: !data.pressure && data.tool !== 'highlighter' }
 }
 
 export const INK_LABEL: Record<InkTool, string> = {
@@ -35,14 +77,13 @@ export const INK_LABEL: Record<InkTool, string> = {
 /** Outline polygon for a stroke (flat x,y,pressure points). */
 export function strokeOutline(points: number[], data: Pick<StrokeData, 'tool' | 'size' | 'pressure'>, complete = true) {
   const p = INK_PRESETS[data.tool] ?? INK_PRESETS.pen
-  const input: number[][] = []
-  for (let i = 0; i < points.length; i += 3) input.push([points[i], points[i + 1], points[i + 2]])
+  const { input, simulate } = shapeInput(points, data)
   return getStroke(input, {
     size: data.size,
     thinning: data.tool === 'highlighter' ? 0 : p.thinning,
     smoothing: p.smoothing,
     streamline: p.streamline,
-    simulatePressure: !data.pressure && data.tool !== 'highlighter',
+    simulatePressure: simulate,
     last: complete,
     start: p.taperStart ? { taper: p.taperStart, cap: true } : { cap: true },
     end: p.taperEnd ? { taper: p.taperEnd, cap: true } : { cap: true },
