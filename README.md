@@ -87,6 +87,7 @@ Also checked manually by screenshots: Thai text on the canvas; iPad landscape & 
 - Apple Pencil double‑tap (and Pencil Pro squeeze) are not available to web apps in Safari, so pen ↔ eraser swapping by double‑tap needs a future native iPad app.
 - Very large boards (thousands of strokes) pan less smoothly; ~400 strokes pans at ~60 fps in tests. No tile cache / spatial index yet.
 - PDF pages are re‑rendered as whole pages (no tiling); extremely deep zoom on huge pages is capped for memory safety.
+- iPad Safari lacks streamed‑text support that pdf.js needs; Orbit adds it (`src/lib/polyfills.ts`), covered by `e2e/safari-gaps.spec.ts`. Testing is still in Chromium — real Safari/WebKit isn’t run in CI here.
 - PDF text selection uses the PDF’s text layer with approximate character widths, so selection edges can be a little off on some fonts; scanned PDFs have no text to select. Pasting from the system clipboard on iPad shows Safari’s own “Paste” confirmation.
 - Pasted pages are added as one undo step for their ink only — to undo a page paste, remove the page.
 - Shape recognition is heuristic: very rough or tiny drawings may stay as ink (just redraw and hold). Fonts like Noteworthy/Marker Felt/Didot exist on iPad/Mac; other devices fall back to a similar system font.
