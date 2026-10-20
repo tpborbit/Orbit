@@ -24,7 +24,6 @@ import { deleteDocument, duplicateDocument } from '../db/repo'
 import type { DocPage, OrbitDocument, PageTemplate } from '../db/types'
 import { EditorWorkspace, SaveIndicator, type WorkspaceApi } from '../canvas/EditorWorkspace'
 import type { EditorHandle, LongPressInfo } from '../canvas/CanvasEditor'
-import type { MenuEntry } from '../canvas/ItemMenus'
 import { TextSelectionLayer, type TextSel } from '../pdf/TextSelection'
 import { cachedGlyphs, glyphAt, loadGlyphs, wordAt } from '../pdf/textSelect'
 import { copyPages, onPageClipboard, pageClipboard, preparePaste } from '../pdf/pageClipboard'
@@ -140,20 +139,29 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
 
   const [textSel, setTextSel] = useState<TextSel | null>(null)
   const onLongPress = useCallback(
-    (info: LongPressInfo) => {
+    (info: LongPressInfo, api: WorkspaceApi) => {
       if (info.hitId || !info.surface || !info.local) return false
       const pg = pageBySurface(info.surface.id)
       const f = pg && pageFileId(doc, pg)
       if (!pg || !f || pg.source.kind !== 'pdf') return false
-      const glyphs = cachedGlyphs(f, pg.source.index)
-      if (!glyphs) {
-        void loadGlyphs(f, pg.source.index).catch(() => {})
-        return false
-      }
-      const i = glyphAt(glyphs, info.local.x, info.local.y, 4)
-      if (i < 0) return false
-      const [a, b] = wordAt(glyphs, i)
-      setTextSel({ surfaceId: info.surface.id, fileId: f, index: pg.source.index, a, b })
+      const surfaceId = info.surface.id
+      const at = info.local
+      const index = pg.source.index
+      // Handled here (also when the page's text is still loading); falls back to the normal menu.
+      void (async () => {
+        const glyphs = cachedGlyphs(f, index) ?? (await loadGlyphs(f, index).catch(() => null))
+        const hasText = !!glyphs?.glyphs.some((g) => g.ch.trim())
+        // A thumb covers a lot of the screen: accept text within ~22 screen px of the press.
+        const tol = 22 / api.viewStore.getState().view.scale
+        const i = glyphs && hasText ? glyphAt(glyphs, at.x, at.y, tol) : -1
+        if (glyphs && i >= 0) {
+          const [a, b] = wordAt(glyphs, i)
+          setTextSel({ surfaceId, fileId: f, index, a, b })
+          return
+        }
+        if (!hasText) toast('This page has no selectable text — its words are part of the picture (scanned or flattened PDF).', 'info')
+        api.defaultMenu(info)
+      })()
       return true
     },
     [doc, pageBySurface],
@@ -185,17 +193,6 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     },
     [doc, goTo],
   )
-  const contextItems = useCallback(
-    (info: LongPressInfo): MenuEntry[] => {
-      const i = info.surface ? doc.pages.findIndex((p) => `${doc.id}:${p.id}` === info.surface!.id) : -1
-      if (i < 0) return []
-      const out: MenuEntry[] = [{ label: `Copy page ${i + 1}`, icon: <Files size={17} />, onClick: () => copyPage(i) }]
-      if (pageClipboard()) out.push({ label: 'Paste page after this', icon: <ClipboardPaste size={17} />, onClick: () => void pastePagesAfter(i) })
-      return out
-    },
-    [doc, copyPage, pastePagesAfter],
-  )
-
   /** PDF-backed pages with the file their content comes from (pasted pages may use another file). */
   const pdfPages = useMemo(
     () => doc.pages.flatMap((p) => {
@@ -495,7 +492,6 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         onSurfaceTap={onSurfaceTap}
         onVisibleSurfacesChange={onVisible}
         onLongPress={onLongPress}
-        contextItems={contextItems}
         overlay={overlay}
         insets={{ top: 132, left: thumbs ? 162 : 0, right: 0, bottom: 8 }}
         editorRef={editorRef}
