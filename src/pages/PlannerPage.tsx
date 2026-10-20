@@ -428,7 +428,7 @@ function MonthView({ date, onPick }: { date: string; onPick: (k: string) => void
               onClick={() => onPick(k)}
               className={cx('glass-control flex min-h-20 flex-col items-start rounded-[12px] p-1.5 text-left sm:min-h-24', !isSameMonth(x, d) && 'opacity-40')}
             >
-              <span className={cx('flex h-7 w-7 items-center justify-center rounded-full text-[13px] font-semibold', k === today && 'bg-[var(--accent)] text-white')}>{format(x, 'd')}</span>
+              <span className={cx('flex h-7 w-7 items-center justify-center rounded-full text-[13px] font-semibold', k === today && 'bg-[var(--accent)] text-[var(--on-accent)]')}>{format(x, 'd')}</span>
               <span className="mt-auto flex w-full flex-wrap gap-1 text-[10px]">
                 {ev.slice(0, 2).map((e) => (
                   <span key={e.id} className="max-w-full truncate rounded px-1 text-white" style={{ background: e.color }}>

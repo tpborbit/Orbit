@@ -265,7 +265,7 @@ function GoalDialog({ goal, onClose }: { goal: Goal | null; onClose: () => void 
                     key={p.id}
                     onClick={() => setG({ ...g, projectIds: on ? g.projectIds.filter((x) => x !== p.id) : [...g.projectIds, p.id] })}
                     aria-pressed={on}
-                    className={cx('h-9 rounded-full border px-3 text-[13px]', on ? 'border-transparent bg-[var(--accent)] text-white' : 'hairline')}
+                    className={cx('h-9 rounded-full border px-3 text-[13px]', on ? 'border-transparent bg-[var(--accent)] text-[var(--on-accent)]' : 'hairline')}
                   >
                     {p.icon} {p.name}
                   </button>

@@ -74,11 +74,11 @@ export function NotesView() {
             />
           </div>
           <div className="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto">
-            <button onClick={() => setFav((f) => !f)} aria-pressed={fav} className={cx('h-7 shrink-0 rounded-full px-2.5 text-[12px] font-medium', fav ? 'bg-[var(--accent)] text-white' : 'bg-[var(--hover)]')}>
+            <button onClick={() => setFav((f) => !f)} aria-pressed={fav} className={cx('h-7 shrink-0 rounded-full px-2.5 text-[12px] font-medium', fav ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-[var(--hover)]')}>
               ★ Favourites
             </button>
             {tags.map((t) => (
-              <button key={t} onClick={() => setTag(tag === t ? null : t)} aria-pressed={tag === t} className={cx('h-7 shrink-0 rounded-full px-2.5 text-[12px] font-medium', tag === t ? 'bg-[var(--accent)] text-white' : 'bg-[var(--hover)]')}>
+              <button key={t} onClick={() => setTag(tag === t ? null : t)} aria-pressed={tag === t} className={cx('h-7 shrink-0 rounded-full px-2.5 text-[12px] font-medium', tag === t ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-[var(--hover)]')}>
                 #{t}
               </button>
             ))}

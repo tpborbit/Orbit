@@ -1,12 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
 import { db } from '../db/db'
-import { DEFAULT_SETTINGS } from '../db/repo'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../db/repo'
 import type { Settings } from '../db/types'
+import { applyAccent } from '../lib/accent'
 
 export function useSettings(): Settings {
   const s = useLiveQuery(() => db.settings.get('settings'), [])
-  return s ? { ...DEFAULT_SETTINGS, ...s, focus: { ...DEFAULT_SETTINGS.focus, ...s.focus } } : DEFAULT_SETTINGS
+  return s ? normalizeSettings(s) : DEFAULT_SETTINGS
 }
 
 function useSystemDark() {
@@ -31,7 +32,8 @@ export function useApplyTheme() {
     el.classList.toggle('reduce-motion', s.reduceMotion)
     el.classList.toggle('reduce-transparency', s.reduceTransparency)
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0b0c10' : '#eef0f5')
-  }, [dark, s.reduceMotion, s.reduceTransparency])
+    applyAccent(s.accent, dark)
+  }, [dark, s.reduceMotion, s.reduceTransparency, s.accent])
   return dark
 }
 

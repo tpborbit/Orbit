@@ -49,7 +49,7 @@ export function WorkspacePage() {
         aria-pressed={active}
         className={cx(
           'glass-control flex h-9 shrink-0 items-center gap-2 rounded-full border px-3.5 text-[13px] font-medium',
-          active ? 'border-transparent bg-[var(--accent)] text-white hover:bg-[var(--accent)]' : 'hairline bg-[var(--glass-fill)]',
+          active ? 'border-transparent bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent)]' : 'hairline bg-[var(--glass-fill)]',
         )}
       >
         {color && <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />}
