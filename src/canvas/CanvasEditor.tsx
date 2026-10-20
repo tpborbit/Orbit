@@ -40,6 +40,7 @@ import { ViewScaleContext, tapGate } from './context'
 import { TextEditOverlay } from './TextEditOverlay'
 import { recognizeShape, snapAnchors, snapPoint, type RecognizedShape } from './recognize'
 import { clamp, newId } from '../lib/util'
+import { toast } from '../components/glass'
 
 Konva.dragDistance = 4
 Konva.hitOnDragEnabled = false
@@ -599,6 +600,8 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
   const lastLiveDraw = useRef(0)
   /** Tool to return to after a finger tap selected a shape/image while writing. */
   const returnTool = useRef<Tool | null>(null)
+  /** two-finger tap = undo, three-finger tap = redo (Goodnotes/Notability convention) */
+  const multiTap = useRef<{ t0: number; max: number; moved: boolean; starts: Map<number, Pt> } | null>(null)
   const longPress = useRef<{ id: number; cx: number; cy: number; type: string; timer: ReturnType<typeof setTimeout> } | null>(null)
 
   const clearLive = () => {
@@ -810,6 +813,15 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       if (e.pointerType === 'touch' && (e.width > 140 || e.height > 140)) return
       pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType })
       if (e.pointerType === 'pen') penActive.current = true
+      if (e.pointerType === 'touch') {
+        const n = touchPointers().length
+        const mt = multiTap.current
+        if (n === 1 || !mt) multiTap.current = { t0: performance.now(), max: n, moved: false, starts: new Map([[e.pointerId, { x: e.clientX, y: e.clientY }]]) }
+        else {
+          mt.max = Math.max(mt.max, n)
+          mt.starts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+        }
+      }
 
       const state = S()
       if (state.editingTextId) {
@@ -959,6 +971,8 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
     const onMove = (e: PointerEvent) => {
       if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType })
+      const mtp = multiTap.current?.starts.get(e.pointerId)
+      if (mtp && Math.hypot(e.clientX - mtp.x, e.clientY - mtp.y) > 12) multiTap.current!.moved = true
       const lp = longPress.current
       if (lp && lp.id === e.pointerId && Math.hypot(e.clientX - lp.cx, e.clientY - lp.cy) > 8) cancelLongPress()
       const g = gesture.current
@@ -1084,8 +1098,29 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       }
     }
 
+    /** When the last finger lifts: a quick, still 2- or 3-finger tap undoes / redoes. */
+    const endMultiTap = (e: PointerEvent) => {
+      const mt = multiTap.current
+      if (!mt || e.pointerType !== 'touch' || !mt.starts.has(e.pointerId)) return
+      if (e.type === 'pointercancel') mt.moved = true
+      if (touchPointers().length > 0) return
+      multiTap.current = null
+      if (mt.max < 2 || mt.moved || performance.now() - mt.t0 > 400) return
+      const st0 = S()
+      if (mt.max === 2) {
+        if (!st0.undoStack.length) return
+        st0.undo()
+        toast('Undo', 'info')
+      } else {
+        if (!st0.redoStack.length) return
+        st0.redo()
+        toast('Redo', 'info')
+      }
+    }
+
     const onUp = (e: PointerEvent) => {
       pointers.current.delete(e.pointerId)
+      endMultiTap(e)
       if (longPress.current?.id === e.pointerId) cancelLongPress()
       if (e.pointerType === 'pen') penActive.current = false
       const g = gesture.current
