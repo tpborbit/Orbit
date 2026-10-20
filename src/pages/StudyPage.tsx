@@ -107,8 +107,8 @@ export function StudyPage() {
           >
             Play all
           </GlassButton>
-          <GlassButton variant="glass" onClick={() => setPlEdit(playlist)}>
-            Edit
+          <GlassButton variant="glass" icon={<Plus size={16} />} onClick={() => setPlEdit(playlist)} data-testid="playlist-add-videos">
+            Add / remove videos
           </GlassButton>
         </GlassPanel>
       )}
@@ -146,7 +146,7 @@ export function StudyPage() {
       <AddVideoDialog open={addOpen} onClose={() => setAddOpen(false)} defaultCategory={cat} />
       {edit && <EditVideoDialog video={edit} onClose={() => setEdit(null)} />}
       <CategoriesDialog open={catOpen} onClose={() => setCatOpen(false)} />
-      {plEdit && <PlaylistDialog playlist={plEdit === 'new' ? null : plEdit} onClose={() => setPlEdit(null)} onDeleted={() => setPlId('')} />}
+      {plEdit && <PlaylistDialog playlist={plEdit === 'new' ? null : plEdit} videos={videos} onClose={() => setPlEdit(null)} onDeleted={() => setPlId('')} onSaved={(id) => setPlId(id)} />}
     </Page>
   )
 }
@@ -260,19 +260,23 @@ function VideoCard({
             <MenuBtn onClick={() => move(1)} icon={<ArrowDown size={16} />} label="Move down in playlist" />
           </>
         )}
-        <div className="px-3 pt-2 pb-1 text-[11px] font-semibold text-[var(--text-3)] uppercase">Playlists</div>
+        <div className="px-3 pt-2 pb-1 text-[11px] font-semibold text-[var(--text-3)] uppercase">Add to playlist</div>
         {playlists.map((p) => {
           const on = p.videoIds.includes(video.id)
           return (
             <MenuBtn
               key={p.id}
-              onClick={() => void db.playlists.update(p.id, { videoIds: on ? p.videoIds.filter((x) => x !== video.id) : [...p.videoIds, video.id], updatedAt: nowIso() })}
-              icon={<span className="w-4 text-center">{on ? '✓' : ''}</span>}
-              label={p.name}
+              onClick={() => {
+                setMenu(false)
+                void db.playlists.update(p.id, { videoIds: on ? p.videoIds.filter((x) => x !== video.id) : [...p.videoIds, video.id], updatedAt: nowIso() })
+                toast(on ? `Removed from “${p.name}”` : `Added to “${p.name}”`, 'success')
+              }}
+              icon={<span aria-hidden className={cx('flex h-5 w-5 items-center justify-center rounded-full border text-[12px]', on ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]' : 'border-[var(--separator)]')}>{on ? '✓' : '+'}</span>}
+              label={on ? `In “${p.name}” — remove` : p.name}
             />
           )
         })}
-        {!playlists.length && <div className="px-3 pb-2 text-[12px] text-[var(--text-2)]">No playlists yet</div>}
+        {!playlists.length && <div className="px-3 pb-2 text-[12px] text-[var(--text-2)]">No playlists yet — tap “New playlist” at the top.</div>}
         <div className="my-1 h-px bg-[var(--separator)]" />
         <MenuBtn
           danger
@@ -540,15 +544,46 @@ function CategoriesDialog({ open, onClose }: { open: boolean; onClose: () => voi
   )
 }
 
-function PlaylistDialog({ playlist, onClose, onDeleted }: { playlist: Playlist | null; onClose: () => void; onDeleted: () => void }) {
+function PlaylistDialog({
+  playlist,
+  videos,
+  onClose,
+  onDeleted,
+  onSaved,
+}: {
+  playlist: Playlist | null
+  videos: StudyVideo[]
+  onClose: () => void
+  onDeleted: () => void
+  onSaved: (id: string) => void
+}) {
   const [name, setName] = useState(playlist?.name ?? '')
   const [favorite, setFavorite] = useState(playlist?.favorite ?? false)
+  // keeps the playlist's order; newly ticked videos go to the end
+  const [picked, setPicked] = useState<string[]>(playlist?.videoIds ?? [])
+  const [err, setErr] = useState('')
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
+  const save = async () => {
+    if (!name.trim()) return setErr('Give the playlist a name.')
+    const now = nowIso()
+    const videoIds = picked.filter((id) => videos.some((v) => v.id === id))
+    if (playlist) {
+      await db.playlists.update(playlist.id, { name: name.trim(), favorite, videoIds, updatedAt: now })
+      onSaved(playlist.id)
+    } else {
+      const id = newId()
+      await db.playlists.add({ id, name: name.trim(), videoIds, favorite, createdAt: now, updatedAt: now })
+      onSaved(id)
+    }
+    toast(`“${name.trim()}” saved with ${videoIds.length} video${videoIds.length === 1 ? '' : 's'}`, 'success')
+    onClose()
+  }
   return (
     <GlassDialog
       open
       onClose={onClose}
       title={playlist ? 'Edit playlist' : 'New playlist'}
-      width={420}
+      width={480}
       footer={
         <>
           {playlist && (
@@ -567,16 +602,7 @@ function PlaylistDialog({ playlist, onClose, onDeleted }: { playlist: Playlist |
             </GlassButton>
           )}
           <GlassButton onClick={onClose}>Cancel</GlassButton>
-          <GlassButton
-            variant="primary"
-            onClick={async () => {
-              if (!name.trim()) return
-              const now = nowIso()
-              if (playlist) await db.playlists.update(playlist.id, { name: name.trim(), favorite, updatedAt: now })
-              else await db.playlists.add({ id: newId(), name: name.trim(), videoIds: [], favorite, createdAt: now, updatedAt: now })
-              onClose()
-            }}
-          >
+          <GlassButton variant="primary" onClick={() => void save()} data-testid="playlist-save">
             Save
           </GlassButton>
         </>
@@ -584,12 +610,45 @@ function PlaylistDialog({ playlist, onClose, onDeleted }: { playlist: Playlist |
     >
       <div className="flex flex-col gap-4">
         <Field label="Name">
-          <input className="field" value={name} onChange={(e) => setName(e.target.value)} data-autofocus />
+          <input className="field" value={name} onChange={(e) => (setName(e.target.value), setErr(''))} placeholder="e.g. Lo-fi mornings" aria-label="Playlist name" data-autofocus />
+          {err && <p className="mt-1 text-[12px] text-[var(--danger)]">{err}</p>}
         </Field>
         <label className="flex items-center gap-2 text-[14px]">
           <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={favorite} onChange={(e) => setFavorite(e.target.checked)} /> Favourite playlist
         </label>
-        {!playlist && <p className="text-[12px] text-[var(--text-2)]">Add videos from each video’s ••• menu.</p>}
+        <div>
+          <div className="mb-2 flex items-center justify-between text-[13px] font-semibold text-[var(--text-2)]">
+            <span>Videos in this playlist</span>
+            <span className="tabular-nums">{picked.length} selected</span>
+          </div>
+          {!videos.length ? (
+            <p className="text-[13px] text-[var(--text-2)]">Your library is empty — add videos first, then pick them here.</p>
+          ) : (
+            <div className="flex flex-col gap-1">
+              {videos.map((v) => {
+                const on = picked.includes(v.id)
+                const n = picked.indexOf(v.id) + 1
+                return (
+                  <button
+                    key={v.id}
+                    onClick={() => toggle(v.id)}
+                    aria-pressed={on}
+                    data-testid="playlist-video"
+                    className={cx('glass-control flex min-h-14 items-center gap-3 rounded-[12px] px-2 py-1.5 text-left', on && 'bg-[var(--accent-soft)]')}
+                  >
+                    <span className={cx('flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[12px] font-semibold', on ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]' : 'border-[var(--separator)]')}>{on ? n : ''}</span>
+                    <img src={thumbUrl(v.videoId, 'mq')} alt="" className="h-10 w-16 shrink-0 rounded-[6px] bg-black/60 object-cover" />
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-2 text-[14px] leading-snug font-medium">{v.title || 'Untitled video'}</span>
+                      {v.channel && <span className="block truncate text-[12px] text-[var(--text-2)]">{v.channel}</span>}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          <p className="mt-2 text-[12px] text-[var(--text-3)]">Plays in the order you tick them. Reorder later from each video’s ••• menu.</p>
+        </div>
       </div>
     </GlassDialog>
   )

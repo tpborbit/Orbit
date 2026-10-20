@@ -21,6 +21,8 @@ export interface InkOptions {
   size: number
   /** three size slots; each can be adjusted (tap the selected slot again) */
   sizes: [number, number, number]
+  /** stroke stabilisation 0 (off) – 100 (very smooth) */
+  stabilize: number
 }
 
 export interface ToolOptions {
@@ -38,12 +40,12 @@ export interface ToolOptions {
 
 export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
   ink: {
-    fountain: { color: '#1d1d1f', size: 3, sizes: [2, 3, 5] },
-    pen: { color: '#1d1d1f', size: 3, sizes: [2, 3, 5] },
-    ballpoint: { color: '#0a3d91', size: 2.2, sizes: [1.5, 2.2, 3.2] },
-    brush: { color: '#1d1d1f', size: 7, sizes: [4, 7, 12] },
-    pencil: { color: '#3a3a3c', size: 2.2, sizes: [1.5, 2.2, 3.5] },
-    highlighter: { color: '#ffcc00', size: 16, sizes: [10, 16, 24] },
+    fountain: { color: '#1d1d1f', size: 3, sizes: [2, 3, 5], stabilize: 25 },
+    pen: { color: '#1d1d1f', size: 3, sizes: [2, 3, 5], stabilize: 25 },
+    ballpoint: { color: '#0a3d91', size: 2.2, sizes: [1.5, 2.2, 3.2], stabilize: 25 },
+    brush: { color: '#1d1d1f', size: 7, sizes: [4, 7, 12], stabilize: 25 },
+    pencil: { color: '#3a3a3c', size: 2.2, sizes: [1.5, 2.2, 3.5], stabilize: 25 },
+    highlighter: { color: '#ffcc00', size: 16, sizes: [10, 16, 24], stabilize: 0 },
   },
   palettes: {
     ink: ['#1d1d1f', '#ff3b30', '#0a84ff', '#34c759', '#bf5af2', '#ff9500'],

@@ -284,7 +284,7 @@ export function GlassPopover({
   return createPortal(
     <div
       ref={ref}
-      className={cx('glass glass-strong glass-lg anim-pop fixed z-[90] rounded-[18px] p-2', className)}
+      className={cx('glass glass-strong glass-lg anim-pop scroll-y fixed z-[90] max-h-[calc(100dvh-16px)] overscroll-contain rounded-[18px] p-2', className)}
       style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}
     >
       {children}
