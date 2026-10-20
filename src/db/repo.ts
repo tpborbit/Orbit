@@ -1,0 +1,301 @@
+import { addDays, addMonths, addWeeks, format } from 'date-fns'
+import { db } from './db'
+import type {
+  Board,
+  OrbitDocument,
+  Project,
+  Settings,
+  Task,
+  VideoCategory,
+  Workspace,
+} from './types'
+import { fromDateKey, newId, nowIso, toDateKey } from '../lib/util'
+
+/* ------------------------------ Settings ------------------------------ */
+
+export const DEFAULT_SETTINGS: Settings = {
+  id: 'settings',
+  theme: 'system',
+  inputMode: 'pencil-write-finger-nav',
+  pressure: true,
+  defaultPaper: { color: 'white', pattern: 'dotted' },
+  snapToGrid: false,
+  reduceMotion: false,
+  reduceTransparency: false,
+  focus: {
+    focusMin: 25,
+    shortBreakMin: 5,
+    longBreakMin: 15,
+    sessionsBeforeLong: 4,
+    autoStartNext: false,
+    sound: true,
+    notifications: false,
+    preset: '25/5',
+  },
+  seeded: false,
+}
+
+export async function getSettings(): Promise<Settings> {
+  const s = await db.settings.get('settings')
+  return { ...DEFAULT_SETTINGS, ...s, focus: { ...DEFAULT_SETTINGS.focus, ...s?.focus } }
+}
+
+export async function updateSettings(patch: Partial<Settings>) {
+  const cur = await getSettings()
+  await db.settings.put({ ...cur, ...patch, id: 'settings' })
+}
+
+export const DEFAULT_VIDEO_CATEGORIES = [
+  'Medical Student',
+  'Deep Focus',
+  'Rainy Day',
+  'Lo-fi',
+  'No Talking',
+  'Study With Me + Pomodoro',
+  'Night Study',
+]
+
+/** One-time first-run setup. Idempotent. */
+export async function ensureSeeded() {
+  await db.transaction('rw', db.settings, db.videoCategories, async () => {
+    const s = await getSettings()
+    if (s.seeded) return
+    const now = nowIso()
+    const cats: VideoCategory[] = DEFAULT_VIDEO_CATEGORIES.map((name) => ({
+      id: 'cat-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      name,
+      builtin: true,
+      createdAt: now,
+    }))
+    await db.videoCategories.bulkPut(cats)
+    await db.settings.put({ ...s, seeded: true })
+  })
+}
+
+/* ------------------------------ Workspaces ---------------------------- */
+
+export async function createWorkspace(name: string, color = '#0a84ff') {
+  const now = nowIso()
+  const w: Workspace = { id: newId(), name, color, createdAt: now, updatedAt: now }
+  await db.workspaces.add(w)
+  return w
+}
+
+/* -------------------------------- Boards ------------------------------ */
+
+export async function createBoard(partial: Partial<Board> = {}) {
+  const s = await getSettings()
+  const now = nowIso()
+  const b: Board = {
+    id: newId(),
+    name: 'Untitled board',
+    background: s.defaultPaper,
+    viewport: { x: 0, y: 0, scale: 1 },
+    favorite: false,
+    formatVersion: 1,
+    createdAt: now,
+    updatedAt: now,
+    ...partial,
+  }
+  await db.boards.add(b)
+  return b
+}
+
+export async function deleteBoard(id: string) {
+  await db.transaction('rw', db.boards, db.canvasObjects, db.dayPlans, async () => {
+    await db.canvasObjects.where('ownerId').equals(id).delete()
+    await db.boards.delete(id)
+    await db.dayPlans.toCollection().modify((p) => {
+      if (p.boardId === id) delete p.boardId
+    })
+  })
+}
+
+/** Get or create the planner board for a given day. */
+export async function getDayBoard(date: string) {
+  const plan = await db.dayPlans.get(date)
+  if (plan?.boardId) {
+    const b = await db.boards.get(plan.boardId)
+    if (b) return b
+  }
+  const board = await createBoard({
+    name: `Plan · ${format(fromDateKey(date), 'EEE d MMM yyyy')}`,
+    plannerDate: date,
+  })
+  await db.dayPlans.put({
+    date,
+    priorityTaskIds: plan?.priorityTaskIds ?? [],
+    notes: plan?.notes ?? '',
+    boardId: board.id,
+    updatedAt: nowIso(),
+  })
+  return board
+}
+
+/* ------------------------------ Documents ----------------------------- */
+
+export async function deleteDocument(doc: OrbitDocument) {
+  await db.transaction('rw', [db.documents, db.files, db.canvasObjects, db.thumbs], async () => {
+    for (const p of doc.pages) {
+      await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).delete()
+      await db.thumbs.delete(`${doc.id}:${p.id}`)
+    }
+    // The original file may be shared by duplicated documents — only delete if unused.
+    if (doc.fileId) {
+      const others = await db.documents.filter((d) => d.fileId === doc.fileId && d.id !== doc.id).count()
+      if (others === 0) await db.files.delete(doc.fileId)
+    }
+    // board objects referencing this document's pages are left in place but render a "missing" state
+    await db.documents.delete(doc.id)
+  })
+}
+
+export async function duplicateDocument(doc: OrbitDocument) {
+  const now = nowIso()
+  const pageMap = new Map<string, string>()
+  const pages = doc.pages.map((p) => {
+    const id = newId()
+    pageMap.set(p.id, id)
+    return { ...p, id }
+  })
+  const copy: OrbitDocument = {
+    ...doc,
+    id: newId(),
+    title: `${doc.title} (copy)`,
+    pages,
+    favorite: false,
+    lastPageId: undefined,
+    createdAt: now,
+    updatedAt: now,
+  }
+  await db.transaction('rw', db.documents, db.canvasObjects, async () => {
+    await db.documents.add(copy)
+    for (const p of doc.pages) {
+      const objs = await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()
+      await db.canvasObjects.bulkAdd(
+        objs.map((o) => ({ ...o, id: newId(), ownerId: `${copy.id}:${pageMap.get(p.id)}` })),
+      )
+    }
+  })
+  return copy
+}
+
+/* -------------------------------- Tasks ------------------------------- */
+
+export function blankTask(partial: Partial<Task> = {}): Task {
+  const now = nowIso()
+  return {
+    id: newId(),
+    title: '',
+    description: '',
+    status: 'todo',
+    priority: 'none',
+    manualMinutes: 0,
+    tags: [],
+    subtasks: [],
+    createdAt: now,
+    updatedAt: now,
+    ...partial,
+  }
+}
+
+export async function createTask(partial: Partial<Task>) {
+  const t = blankTask(partial)
+  await db.tasks.add(t)
+  return t
+}
+
+export async function updateTask(id: string, patch: Partial<Task>) {
+  await db.tasks.update(id, { ...patch, updatedAt: nowIso() })
+}
+
+function nextDue(dateKey: string, r: NonNullable<Task['recurrence']>) {
+  const d = fromDateKey(dateKey)
+  const n = Math.max(1, r.interval)
+  const next = r.freq === 'daily' ? addDays(d, n) : r.freq === 'weekly' ? addWeeks(d, n) : addMonths(d, n)
+  return toDateKey(next)
+}
+
+/**
+ * Toggle completion. Completing a recurring task creates the next occurrence once
+ * (guarded so re-completing never creates duplicates).
+ */
+export async function setTaskDone(id: string, done: boolean) {
+  await db.transaction('rw', db.tasks, async () => {
+    const t = await db.tasks.get(id)
+    if (!t) return
+    const now = nowIso()
+    if (done) {
+      await db.tasks.update(id, { status: 'done', completedAt: now, updatedAt: now })
+      if (t.recurrence) {
+        const exists = await db.tasks.filter((x) => x.recurringFromId === t.id).count()
+        if (!exists) {
+          const base = t.dueDate ?? toDateKey()
+          await db.tasks.add(
+            blankTask({
+              title: t.title,
+              description: t.description,
+              priority: t.priority,
+              dueDate: nextDue(base, t.recurrence),
+              dueTime: t.dueTime,
+              estimateMinutes: t.estimateMinutes,
+              projectId: t.projectId,
+              subject: t.subject,
+              tags: [...t.tags],
+              subtasks: t.subtasks.map((s) => ({ ...s, id: newId(), done: false })),
+              recurrence: t.recurrence,
+              recurringFromId: t.id,
+            }),
+          )
+        }
+      }
+    } else {
+      await db.tasks.update(id, { status: 'todo', completedAt: undefined, updatedAt: now })
+    }
+  })
+}
+
+export async function deleteTask(id: string) {
+  await db.transaction('rw', db.tasks, db.canvasObjects, db.dayPlans, async () => {
+    await db.tasks.delete(id)
+    await db.canvasObjects.where('type').equals('task').filter((o) => o.type === 'task' && o.data.refId === id).delete()
+    await db.dayPlans.toCollection().modify((p) => {
+      p.priorityTaskIds = p.priorityTaskIds.filter((x) => x !== id)
+    })
+  })
+}
+
+/* ------------------------------- Projects ----------------------------- */
+
+export async function createProject(partial: Partial<Project>) {
+  const now = nowIso()
+  const p: Project = {
+    id: newId(),
+    name: 'New project',
+    description: '',
+    color: '#0a84ff',
+    icon: '📁',
+    status: 'active',
+    notes: '',
+    milestones: [],
+    createdAt: now,
+    updatedAt: now,
+    ...partial,
+  }
+  await db.projects.add(p)
+  return p
+}
+
+export async function deleteProject(id: string) {
+  await db.transaction('rw', [db.projects, db.tasks, db.boards, db.documents, db.notes, db.goals], async () => {
+    await db.projects.delete(id)
+    // Detach — never delete user content just because a project is removed.
+    await db.tasks.where('projectId').equals(id).modify((t) => void delete t.projectId)
+    await db.boards.where('projectId').equals(id).modify((b) => void delete b.projectId)
+    await db.documents.where('projectId').equals(id).modify((d) => void delete d.projectId)
+    await db.notes.where('projectId').equals(id).modify((n) => void delete n.projectId)
+    await db.goals.toCollection().modify((g) => {
+      g.projectIds = g.projectIds.filter((x) => x !== id)
+    })
+  })
+}

@@ -1,0 +1,282 @@
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
+import { db } from '../db/db'
+
+// The legacy build includes polyfills needed by older iPad Safari versions.
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+
+export type { PDFDocumentProxy, PDFPageProxy }
+
+export const MAX_PDF_BYTES = 500 * 1024 * 1024
+
+/**
+ * Feeds pdf.js byte ranges straight from a Blob (IndexedDB-backed or a picked File).
+ * Only the parts pdf.js actually needs are read, so big planners are never fully
+ * loaded into memory just to view a page.
+ */
+class BlobRangeTransport extends pdfjs.PDFDataRangeTransport {
+  private blob: Blob
+  constructor(blob: Blob, initial: Uint8Array) {
+    super(blob.size, initial)
+    this.blob = blob
+  }
+  override requestDataRange(begin: number, end: number) {
+    this.blob
+      .slice(begin, end)
+      .arrayBuffer()
+      .then((buf) => this.onDataRange(begin, new Uint8Array(buf)))
+      .catch(() => this.abort())
+  }
+}
+
+export class PdfError extends Error {
+  code: 'not-pdf' | 'too-large' | 'encrypted' | 'corrupt' | 'empty' | 'unknown'
+  constructor(code: PdfError['code'], message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+export async function openPdfBlob(blob: Blob): Promise<PDFDocumentProxy> {
+  if (blob.size > MAX_PDF_BYTES) throw new PdfError('too-large', 'This PDF is larger than 500 MB.')
+  if (blob.size < 64) throw new PdfError('empty', 'This file is empty or truncated.')
+  const head = new Uint8Array(await blob.slice(0, 1024).arrayBuffer())
+  const headStr = String.fromCharCode(...head)
+  if (!headStr.includes('%PDF-')) throw new PdfError('not-pdf', 'This file is not a PDF.')
+  const initial = new Uint8Array(await blob.slice(0, Math.min(blob.size, 256 * 1024)).arrayBuffer())
+  const range = new BlobRangeTransport(blob, initial)
+  const task = pdfjs.getDocument({
+    range,
+    disableAutoFetch: true,
+    disableStream: true,
+    rangeChunkSize: 256 * 1024,
+    enableXfa: false,
+  })
+  try {
+    return await task.promise
+  } catch (e) {
+    const name = (e as { name?: string })?.name
+    if (name === 'PasswordException')
+      throw new PdfError('encrypted', 'This PDF is password-protected. Remove the password in another app and import it again.')
+    if (name === 'InvalidPDFException') throw new PdfError('corrupt', 'This PDF appears to be damaged and cannot be opened.')
+    throw new PdfError('unknown', `Could not open this PDF: ${(e as Error)?.message ?? e}`)
+  }
+}
+
+/* ----------------------------- Document cache -------------------------- */
+
+const docs = new Map<string, Promise<PDFDocumentProxy>>()
+const lru: string[] = []
+const MAX_OPEN = 3
+
+/** Open (and cache) the PDF stored under a files-table id. */
+export function getPdf(fileId: string): Promise<PDFDocumentProxy> {
+  let p = docs.get(fileId)
+  if (!p) {
+    p = (async () => {
+      const f = await db.files.get(fileId)
+      if (!f) throw new PdfError('unknown', 'The original PDF file is missing from local storage.')
+      return openPdfBlob(f.blob)
+    })()
+    docs.set(fileId, p)
+    p.catch(() => docs.delete(fileId))
+  }
+  const i = lru.indexOf(fileId)
+  if (i >= 0) lru.splice(i, 1)
+  lru.push(fileId)
+  while (lru.length > MAX_OPEN) {
+    const old = lru.shift()!
+    const op = docs.get(old)
+    docs.delete(old)
+    op?.then((d) => d.loadingTask.destroy()).catch(() => {})
+    clearRenderCache(old)
+  }
+  return p
+}
+
+/* ------------------------------ Rendering ------------------------------ */
+
+/** Max pixels for a single rendered page (keeps iPad Safari within canvas memory limits). */
+const MAX_PAGE_PIXELS = 10_000_000
+
+interface CacheEntry {
+  key: string
+  fileId: string
+  canvas: HTMLCanvasElement
+  bytes: number
+}
+const renderCache = new Map<string, CacheEntry>()
+let cacheBytes = 0
+const CACHE_LIMIT = 220 * 1024 * 1024
+
+function clearRenderCache(fileId?: string) {
+  for (const [k, e] of renderCache) {
+    if (!fileId || e.fileId === fileId) {
+      renderCache.delete(k)
+      cacheBytes -= e.bytes
+      e.canvas.width = e.canvas.height = 0 // release memory promptly on Safari
+    }
+  }
+}
+
+function cachePut(e: CacheEntry) {
+  renderCache.set(e.key, e)
+  cacheBytes += e.bytes
+  while (cacheBytes > CACHE_LIMIT && renderCache.size > 1) {
+    const [k, old] = renderCache.entries().next().value as [string, CacheEntry]
+    renderCache.delete(k)
+    cacheBytes -= old.bytes
+    old.canvas.width = old.canvas.height = 0
+  }
+}
+
+/** Quantise render scale so small zoom changes reuse an existing bitmap. */
+export function quantizeScale(s: number) {
+  const steps = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6]
+  for (const st of steps) if (s <= st) return st
+  return steps[steps.length - 1]
+}
+
+let active = 0
+const queue: Array<() => void> = []
+const CONCURRENCY = 2
+async function slot<T>(fn: () => Promise<T>): Promise<T> {
+  if (active >= CONCURRENCY) await new Promise<void>((r) => queue.push(r))
+  active++
+  try {
+    return await fn()
+  } finally {
+    active--
+    queue.shift()?.()
+  }
+}
+
+/**
+ * Render one PDF page (0-based) to a canvas at `scale` (pixels per PDF point).
+ * Returns a cached bitmap when one at this scale already exists.
+ */
+export async function renderPage(fileId: string, index: number, scale: number): Promise<HTMLCanvasElement> {
+  const key = `${fileId}:${index}:${scale}`
+  const hit = renderCache.get(key)
+  if (hit) {
+    renderCache.delete(key)
+    renderCache.set(key, hit)
+    return hit.canvas
+  }
+  return slot(async () => {
+    const again = renderCache.get(key)
+    if (again) return again.canvas
+    const pdf = await getPdf(fileId)
+    const page = await pdf.getPage(index + 1)
+    let vp = page.getViewport({ scale })
+    const px = vp.width * vp.height
+    if (px > MAX_PAGE_PIXELS) vp = page.getViewport({ scale: scale * Math.sqrt(MAX_PAGE_PIXELS / px) })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.floor(vp.width))
+    canvas.height = Math.max(1, Math.floor(vp.height))
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    await page.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: pdfjs.AnnotationMode.ENABLE }).promise
+    cachePut({ key, fileId, canvas, bytes: canvas.width * canvas.height * 4 })
+    return canvas
+  })
+}
+
+/** Small cached JPEG thumbnail of a page (stored in IndexedDB). */
+export async function pageThumb(documentId: string, pageId: string, fileId: string, index: number): Promise<Blob> {
+  const key = `${documentId}:${pageId}`
+  const hit = await db.thumbs.get(key)
+  if (hit) return hit.blob
+  const pdf = await getPdf(fileId)
+  const page = await pdf.getPage(index + 1)
+  const vp1 = page.getViewport({ scale: 1 })
+  const c = await renderPage(fileId, index, 220 / vp1.width)
+  const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('thumb'))), 'image/jpeg', 0.8))
+  await db.thumbs.put({ key, blob, createdAt: new Date().toISOString() })
+  return blob
+}
+
+/* -------------------------------- Links -------------------------------- */
+
+export interface PdfLink {
+  /** rect in display (rotated, top-left origin) page points */
+  x: number
+  y: number
+  width: number
+  height: number
+  url?: string
+  /** 0-based target page index for internal links */
+  pageIndex?: number
+}
+
+const linkCache = new Map<string, Promise<PdfLink[]>>()
+
+/** Extract link annotations of a page, converted into display coordinates. */
+export function pageLinks(fileId: string, index: number): Promise<PdfLink[]> {
+  const key = `${fileId}:${index}`
+  let p = linkCache.get(key)
+  if (!p) {
+    p = (async () => {
+      const pdf = await getPdf(fileId)
+      const page = await pdf.getPage(index + 1)
+      const vp = page.getViewport({ scale: 1 })
+      const annots = await page.getAnnotations({ intent: 'display' })
+      const out: PdfLink[] = []
+      for (const a of annots as Array<Record<string, unknown>>) {
+        if (a.subtype !== 'Link' || !Array.isArray(a.rect)) continue
+        const [x1, y1, x2, y2] = a.rect as number[]
+        const [ax, ay] = vp.convertToViewportPoint(x1, y1) as number[]
+        const [bx, by] = vp.convertToViewportPoint(x2, y2) as number[]
+        const link: PdfLink = {
+          x: Math.min(ax, bx),
+          y: Math.min(ay, by),
+          width: Math.abs(bx - ax),
+          height: Math.abs(by - ay),
+        }
+        if (typeof a.url === 'string' && /^(https?:|mailto:)/i.test(a.url)) link.url = a.url
+        else if (a.dest) {
+          try {
+            const dest = typeof a.dest === 'string' ? await pdf.getDestination(a.dest) : (a.dest as unknown[])
+            const ref = dest?.[0]
+            if (ref && typeof ref === 'object') link.pageIndex = await pdf.getPageIndex(ref as never)
+            else if (typeof ref === 'number') link.pageIndex = ref
+          } catch {
+            /* unresolved destination */
+          }
+        }
+        if (link.url || link.pageIndex !== undefined) out.push(link)
+      }
+      return out
+    })()
+    linkCache.set(key, p)
+    p.catch(() => linkCache.delete(key))
+  }
+  return p
+}
+
+/** Page sizes (display points, rotation applied) for import. */
+export async function readPageInfo(pdf: PDFDocumentProxy, onProgress?: (done: number) => void) {
+  const out: Array<{ width: number; height: number; rotation: number }> = []
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i)
+    const vp = page.getViewport({ scale: 1 })
+    out.push({ width: vp.width, height: vp.height, rotation: page.rotate })
+    page.cleanup()
+    if (i % 10 === 0) onProgress?.(i)
+  }
+  onProgress?.(pdf.numPages)
+  return out
+}
+
+export async function pdfTitle(pdf: PDFDocumentProxy, fallback: string) {
+  try {
+    const meta = await pdf.getMetadata()
+    const t = (meta.info as { Title?: string })?.Title
+    if (t && t.trim().length > 1) return t.trim()
+  } catch {
+    /* ignore */
+  }
+  return fallback.replace(/\.pdf$/i, '')
+}

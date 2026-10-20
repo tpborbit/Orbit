@@ -1,0 +1,1418 @@
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import Konva from 'konva'
+import { Group, Layer, Rect, Shape, Stage, Transformer } from 'react-konva'
+import { useStore } from 'zustand'
+import type { CanvasObject, PaperBackground, Settings, Viewport } from '../db/types'
+import type { EditorStore, Tool } from './store'
+import { makeObject } from './store'
+import { ConnectorNode, ObjectNode } from './nodes'
+import { drawPattern, paperStyle, GRID } from './paper'
+import { isBounded, type Surface } from './surface'
+import {
+  objectBounds,
+  pointInPolygon,
+  rectContains,
+  rectsIntersect,
+  resample,
+  rotatePt,
+  snap,
+  splitStroke,
+  strokeGeometry,
+  strokeHit,
+  unionRects,
+  type Pt,
+  type Rect as R,
+} from './geometry'
+import { outlineToSvgPath, strokeOutline, INK_PRESETS } from './ink'
+import { measureTextHeight, textDefaults, DEFAULT_TEXT_WIDTH } from './text'
+import { ViewScaleContext, tapGate } from './context'
+import { TextEditOverlay } from './TextEditOverlay'
+import { clamp, newId } from '../lib/util'
+
+Konva.dragDistance = 4
+Konva.hitOnDragEnabled = false
+
+export const MIN_SCALE = 0.05
+export const MAX_SCALE = 8
+
+export interface EditorHandle {
+  zoomToFit: () => void
+  zoomToSelection: () => void
+  zoomTo: (scale: number) => void
+  zoomBy: (factor: number) => void
+  /** Scroll a document page into view (fit width). */
+  showSurface: (id: string, mode?: 'fit-width' | 'top') => void
+  /** World point at the center of the screen, and the surface under it. */
+  center: () => { world: Pt; surface: Surface | null }
+  stage: () => Konva.Stage | null
+  container: () => HTMLDivElement | null
+  getViewport: () => Viewport
+  setViewport: (v: Viewport) => void
+}
+
+export interface CanvasEditorProps {
+  store: EditorStore
+  surfaces: Surface[]
+  kind: 'board' | 'document'
+  background: PaperBackground
+  appDark: boolean
+  settings: Settings
+  initialViewport?: Viewport
+  onViewportChange?: (v: Viewport) => void
+  /** Rendered under a surface's objects (PDF page bitmaps, page templates). */
+  renderSurface?: (s: Surface, visible: boolean) => ReactNode
+  /** Tap on a surface with a navigation-type gesture. Return true if handled (e.g. PDF link). */
+  onSurfaceTap?: (s: Surface, local: Pt) => boolean
+  onDoubleTapObject?: (o: CanvasObject) => void
+  onVisibleSurfacesChange?: (ids: string[], primary: string | null) => void
+  onObjectsDropped?: (files: File[], world: Pt) => void
+  children?: ReactNode
+}
+
+type Gesture =
+  | { kind: 'none' }
+  | { kind: 'draw'; id: number; surface: Surface; points: number[]; pressure: boolean; tool: 'pen' | 'pencil' | 'highlighter' }
+  | { kind: 'erase'; id: number; last: Pt | null }
+  | { kind: 'pan'; id: number; sx: number; sy: number; px: number; py: number; moved: boolean; t0: number }
+  | { kind: 'pinch'; d0: number; c0: Pt; s0: number; p0: Pt }
+  | { kind: 'marquee'; id: number; start: Pt; cur: Pt; additive: boolean }
+  | { kind: 'lasso'; id: number; points: number[] }
+  | { kind: 'shape'; id: number; surface: Surface; start: Pt; cur: Pt }
+  | { kind: 'konva'; id: number; sx: number; sy: number; moved: boolean; t0: number; hitId: string | null }
+  | { kind: 'tap'; id: number; sx: number; sy: number; moved: boolean; t0: number }
+
+const DRAW_TOOLS = new Set<Tool>(['pen', 'pencil', 'highlighter'])
+
+export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function CanvasEditor(props, ref) {
+  const { store, surfaces, kind, background, appDark, settings } = props
+  const containerRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<Konva.Stage>(null)
+  const liveLayerRef = useRef<Konva.Layer>(null)
+  const bgLayerRef = useRef<Konva.Layer>(null)
+  const trRef = useRef<Konva.Transformer>(null)
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const [view, setView] = useState<Viewport>(props.initialViewport ?? { x: 0, y: 0, scale: 1 })
+  const [scaleQ, setScaleQ] = useState(view.scale)
+
+  const objects = useStore(store, (s) => s.objects)
+  const selection = useStore(store, (s) => s.selection)
+  const tool = useStore(store, (s) => s.tool)
+  const editingTextId = useStore(store, (s) => s.editingTextId)
+  const connectFrom = useStore(store, (s) => s.connectFrom)
+
+  const propsRef = useRef(props)
+  propsRef.current = props
+
+  const paper = paperStyle(background.color, appDark)
+
+  /* ---------------------------- Viewport sync ---------------------------- */
+
+  const viewTimer = useRef<number | null>(null)
+  const scaleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const syncView = useCallback(() => {
+    if (viewTimer.current !== null) return
+    viewTimer.current = requestAnimationFrame(() => {
+      viewTimer.current = null
+      const st = stageRef.current
+      if (!st) return
+      const v = { x: st.x(), y: st.y(), scale: st.scaleX() }
+      setView(v)
+      propsRef.current.onViewportChange?.(v)
+      bgLayerRef.current?.batchDraw()
+      if (scaleTimer.current) clearTimeout(scaleTimer.current)
+      scaleTimer.current = setTimeout(() => setScaleQ(v.scale), 160)
+    })
+  }, [])
+
+  const applyViewport = useCallback(
+    (v: Viewport) => {
+      const st = stageRef.current
+      if (!st) return
+      const scale = clamp(v.scale, MIN_SCALE, MAX_SCALE)
+      st.scale({ x: scale, y: scale })
+      st.position({ x: v.x, y: v.y })
+      st.batchDraw()
+      syncView()
+    },
+    [syncView],
+  )
+
+  const zoomAround = useCallback(
+    (factor: number, screen: Pt) => {
+      const st = stageRef.current
+      if (!st) return
+      const s0 = st.scaleX()
+      const s = clamp(s0 * factor, MIN_SCALE, MAX_SCALE)
+      const wx = (screen.x - st.x()) / s0
+      const wy = (screen.y - st.y()) / s0
+      applyViewport({ scale: s, x: screen.x - wx * s, y: screen.y - wy * s })
+    },
+    [applyViewport],
+  )
+
+  // Resize: keep the world point at the screen center fixed (rotation-safe).
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    let prev: { width: number; height: number } | null = null
+    const ro = new ResizeObserver(() => {
+      const width = el.clientWidth
+      const height = el.clientHeight
+      const st = stageRef.current
+      if (prev && st && (prev.width !== width || prev.height !== height)) {
+        st.position({ x: st.x() + (width - prev.width) / 2, y: st.y() + (height - prev.height) / 2 })
+        syncView()
+      }
+      prev = { width, height }
+      setSize({ width, height })
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [syncView])
+
+  /* ------------------------------ Helpers ------------------------------- */
+
+  const toWorld = useCallback((clientX: number, clientY: number): Pt => {
+    const st = stageRef.current!
+    const r = containerRef.current!.getBoundingClientRect()
+    return { x: (clientX - r.left - st.x()) / st.scaleX(), y: (clientY - r.top - st.y()) / st.scaleX() }
+  }, [])
+  const toScreen = useCallback((clientX: number, clientY: number): Pt => {
+    const r = containerRef.current!.getBoundingClientRect()
+    return { x: clientX - r.left, y: clientY - r.top }
+  }, [])
+
+  const surfaceMap = useMemo(() => new Map(surfaces.map((s) => [s.id, s])), [surfaces])
+
+  const surfaceAt = useCallback(
+    (w: Pt): Surface | null => {
+      const ss = propsRef.current.surfaces
+      for (const s of ss) {
+        if (!isBounded(s)) return s
+        if (rectContains({ x: s.x, y: s.y, width: s.width!, height: s.height! }, w)) return s
+      }
+      return null
+    },
+    [],
+  )
+
+  const worldBounds = useCallback(
+    (o: CanvasObject): R | null => {
+      const s = surfaceMap.get(o.ownerId)
+      if (!s) return null
+      const b = objectBounds(o)
+      return { x: b.x + s.x, y: b.y + s.y, width: b.width, height: b.height }
+    },
+    [surfaceMap],
+  )
+
+  const groupOf = useCallback((id: string) => {
+    const objs = store.getState().objects
+    const g = objs[id]?.groupId
+    if (!g) return [id]
+    return Object.values(objs)
+      .filter((o) => o.groupId === g)
+      .map((o) => o.id)
+  }, [store])
+
+  /** id of the top-level object under a screen point (Konva hit graph). */
+  const hitObject = useCallback((screen: Pt): { id: string; control: boolean } | null => {
+    const st = stageRef.current
+    if (!st) return null
+    const shape = st.getIntersection(screen)
+    if (!shape) return null
+    let n: Konva.Node | null = shape
+    let control = false
+    while (n && n !== st) {
+      if (n.eventListeners?.click?.length || n.eventListeners?.tap?.length) control = true
+      if (n.name() === 'obj') return { id: n.id(), control }
+      n = n.getParent()
+    }
+    return null
+  }, [])
+
+  /* ---------------------- Visible area & culling ------------------------ */
+
+  const visibleRect = useMemo<R>(() => {
+    const w = size.width / view.scale
+    const h = size.height / view.scale
+    const x = -view.x / view.scale
+    const y = -view.y / view.scale
+    return { x: x - w * 0.5, y: y - h * 0.5, width: w * 2, height: h * 2 }
+  }, [view, size])
+
+  const screenRect = useMemo<R>(
+    () => ({ x: -view.x / view.scale, y: -view.y / view.scale, width: size.width / view.scale, height: size.height / view.scale }),
+    [view, size],
+  )
+
+  const visibleSurfaces = useMemo(() => {
+    return surfaces.filter((s) => !isBounded(s) || rectsIntersect(visibleRect, { x: s.x, y: s.y, width: s.width!, height: s.height! }))
+  }, [surfaces, visibleRect])
+
+  useEffect(() => {
+    const cb = propsRef.current.onVisibleSurfacesChange
+    if (!cb) return
+    const onScreen = surfaces.filter((s) => isBounded(s) && rectsIntersect(screenRect, { x: s.x, y: s.y, width: s.width!, height: s.height! }))
+    // primary = the page covering the vertical center of the screen (or the most visible one)
+    const cy = screenRect.y + screenRect.height / 2
+    const primary = onScreen.find((s) => cy >= s.y && cy <= s.y + s.height!) ?? onScreen[0]
+    cb(
+      onScreen.map((s) => s.id),
+      primary?.id ?? null,
+    )
+  }, [screenRect, surfaces])
+
+  const bySurface = useMemo(() => {
+    const m = new Map<string, CanvasObject[]>()
+    for (const o of Object.values(objects)) {
+      if (o.type === 'connector') continue
+      const arr = m.get(o.ownerId)
+      if (arr) arr.push(o)
+      else m.set(o.ownerId, [o])
+    }
+    for (const arr of m.values()) arr.sort((a, b) => a.z - b.z)
+    return m
+  }, [objects])
+
+  const connectors = useMemo(() => Object.values(objects).filter((o) => o.type === 'connector'), [objects])
+
+  /* ------------------------------ Transformer ---------------------------- */
+
+  const selectable = tool === 'select' || tool === 'lasso'
+
+  useEffect(() => {
+    const tr = trRef.current
+    const st = stageRef.current
+    if (!tr || !st) return
+    const nodes = selectable
+      ? selection
+          .map((id) => objects[id])
+          .filter((o) => o && !o.locked && o.type !== 'connector' && o.id !== editingTextId)
+          .map((o) => st.findOne('#' + o!.id))
+          .filter((n): n is Konva.Node => !!n)
+      : []
+    tr.nodes(nodes)
+    const single = nodes.length === 1 ? objects[nodes[0].id()] : null
+    const keepRatio = nodes.some((n) => {
+      const t = objects[n.id()]?.type
+      return t === 'image' || t === 'pdfPage' || t === 'document'
+    })
+    tr.keepRatio(keepRatio)
+    tr.enabledAnchors(
+      single?.type === 'text'
+        ? ['middle-left', 'middle-right']
+        : keepRatio
+          ? ['top-left', 'top-right', 'bottom-left', 'bottom-right']
+          : ['top-left', 'top-center', 'top-right', 'middle-right', 'middle-left', 'bottom-left', 'bottom-center', 'bottom-right'],
+    )
+    tr.getLayer()?.batchDraw()
+  }, [selection, objects, selectable, editingTextId, visibleSurfaces])
+
+  const onTransformStart = () => store.getState().beginGesture()
+  const onTransform = () => {
+    // Text reflows live: convert horizontal scale into width.
+    const tr = trRef.current!
+    const nodes = tr.nodes()
+    if (nodes.length !== 1) return
+    const n = nodes[0]
+    const o = store.getState().objects[n.id()]
+    if (o?.type !== 'text') return
+    const width = Math.max(40, o.width * n.scaleX())
+    n.scale({ x: 1, y: 1 })
+    store.getState().live([{ ...o, x: n.x(), y: n.y(), width, height: measureTextHeight(o.data, width) }])
+  }
+  const onTransformEnd = () => {
+    const tr = trRef.current!
+    const objs = store.getState().objects
+    const updates: CanvasObject[] = []
+    for (const n of tr.nodes()) {
+      const o = objs[n.id()]
+      if (!o) continue
+      const sx = n.scaleX()
+      const sy = n.scaleY()
+      n.scale({ x: 1, y: 1 })
+      const base = { ...o, x: n.x(), y: n.y(), rotation: n.rotation() } as CanvasObject
+      if (o.type === 'stroke') {
+        const pts = o.data.points.map((v, i) => (i % 3 === 0 ? v * sx : i % 3 === 1 ? v * sy : v))
+        updates.push({ ...base, width: o.width * sx, height: o.height * sy, data: { ...o.data, points: pts, size: o.data.size * Math.sqrt(Math.abs(sx * sy)) } } as CanvasObject)
+      } else if (o.type === 'shape' && o.data.points) {
+        const pts = o.data.points.map((v, i) => (i % 2 === 0 ? v * sx : v * sy))
+        updates.push({ ...base, width: o.width * sx, height: o.height * sy, data: { ...o.data, points: pts } } as CanvasObject)
+      } else if (o.type === 'text') {
+        const width = Math.max(40, o.width * sx)
+        updates.push({ ...base, width, height: measureTextHeight(o.data, width) } as CanvasObject)
+      } else {
+        updates.push({ ...base, width: Math.max(8, o.width * sx), height: Math.max(8, o.height * sy) } as CanvasObject)
+      }
+    }
+    store.getState().live(updates)
+    store.getState().endGesture()
+  }
+
+  /* ------------------------------- Dragging ------------------------------ */
+
+  const dragStart = useRef<Map<string, Pt>>(new Map())
+  const guidesRef = useRef<Konva.Group>(null)
+
+  const onDragStart = (e: Konva.KonvaEventObject<DragEvent>) => {
+    const n = e.target
+    if (n.name() !== 'obj') return
+    const m = new Map<string, Pt>()
+    for (const tn of trRef.current?.nodes() ?? [n]) m.set(tn.id(), tn.position())
+    if (!m.has(n.id())) m.set(n.id(), n.position())
+    dragStart.current = m
+  }
+
+  const onDragMove = (e: Konva.KonvaEventObject<DragEvent>) => {
+    const n = e.target
+    if (n.name() !== 'obj') return
+    const st = stageRef.current!
+    const g = guidesRef.current!
+    g.destroyChildren()
+    const o = store.getState().objects[n.id()]
+    const s = o ? surfaceMap.get(o.ownerId) : null
+    if (!o || !s) return
+    let dx = 0
+    let dy = 0
+    if (settings.snapToGrid) {
+      dx = snap(n.x(), GRID) - n.x()
+      dy = snap(n.y(), GRID) - n.y()
+    } else {
+      // Alignment guides against nearby visible objects (edges & centers)
+      const moving = new Set((trRef.current?.nodes() ?? []).map((x) => x.id()))
+      moving.add(n.id())
+      const box = n.getClientRect({ relativeTo: st as unknown as Konva.Container })
+      const xs = [box.x, box.x + box.width / 2, box.x + box.width]
+      const ys = [box.y, box.y + box.height / 2, box.y + box.height]
+      const th = 6 / st.scaleX()
+      let bestX: { d: number; line: number } | null = null
+      let bestY: { d: number; line: number } | null = null
+      for (const other of Object.values(store.getState().objects)) {
+        if (moving.has(other.id) || other.type === 'connector' || other.type === 'stroke') continue
+        const b = worldBounds(other)
+        if (!b || !rectsIntersect(b, visibleRect)) continue
+        const oxs = [b.x, b.x + b.width / 2, b.x + b.width]
+        const oys = [b.y, b.y + b.height / 2, b.y + b.height]
+        for (const a of xs)
+          for (const t of oxs) {
+            const d = t - a
+            if (Math.abs(d) < th && (!bestX || Math.abs(d) < Math.abs(bestX.d))) bestX = { d, line: t }
+          }
+        for (const a of ys)
+          for (const t of oys) {
+            const d = t - a
+            if (Math.abs(d) < th && (!bestY || Math.abs(d) < Math.abs(bestY.d))) bestY = { d, line: t }
+          }
+      }
+      const lw = 1 / st.scaleX()
+      if (bestX) {
+        dx = bestX.d
+        g.add(new Konva.Line({ points: [bestX.line, screenRect.y, bestX.line, screenRect.y + screenRect.height], stroke: '#ff2d55', strokeWidth: lw, dash: [4 * lw, 4 * lw] }))
+      }
+      if (bestY) {
+        dy = bestY.d
+        g.add(new Konva.Line({ points: [screenRect.x, bestY.line, screenRect.x + screenRect.width, bestY.line], stroke: '#ff2d55', strokeWidth: lw, dash: [4 * lw, 4 * lw] }))
+      }
+    }
+    if (dx || dy) {
+      for (const tn of new Set([n, ...(trRef.current?.nodes() ?? [])])) tn.position({ x: tn.x() + dx, y: tn.y() + dy })
+    }
+    g.getLayer()?.batchDraw()
+  }
+
+  const onDragEnd = (e: Konva.KonvaEventObject<DragEvent>) => {
+    const n = e.target
+    if (n.name() !== 'obj') return
+    guidesRef.current?.destroyChildren()
+    guidesRef.current?.getLayer()?.batchDraw()
+    const objs = store.getState().objects
+    const nodes = new Set([n, ...(trRef.current?.nodes() ?? [])])
+    const updates: CanvasObject[] = []
+    for (const tn of nodes) {
+      const o = objs[tn.id()]
+      if (!o) continue
+      if (o.x !== tn.x() || o.y !== tn.y()) updates.push({ ...o, x: tn.x(), y: tn.y() } as CanvasObject)
+    }
+    store.getState().commit(updates)
+  }
+
+  /* ------------------------------ Live layer ----------------------------- */
+
+  const livePath = useRef<Konva.Path | null>(null)
+  const liveGroup = useRef<Konva.Group | null>(null)
+  const eraserCursor = useRef<Konva.Circle | null>(null)
+  const lassoLine = useRef<Konva.Line | null>(null)
+  const marqueeRect = useRef<Konva.Rect | null>(null)
+  const shapePreview = useRef<Konva.Shape | null>(null)
+  const rafDraw = useRef<number | null>(null)
+
+  const clearLive = () => {
+    livePath.current?.destroy()
+    livePath.current = null
+    liveGroup.current?.destroy()
+    liveGroup.current = null
+    eraserCursor.current?.destroy()
+    eraserCursor.current = null
+    lassoLine.current?.destroy()
+    lassoLine.current = null
+    marqueeRect.current?.destroy()
+    marqueeRect.current = null
+    shapePreview.current?.destroy()
+    shapePreview.current = null
+    liveLayerRef.current?.batchDraw()
+  }
+
+  /* ----------------------------- Input engine ---------------------------- */
+
+  const gesture = useRef<Gesture>({ kind: 'none' })
+  const pointers = useRef(new Map<number, { x: number; y: number; type: string }>())
+  const penActive = useRef(false)
+  const lastTap = useRef<{ id: string; t: number } | null>(null)
+  const spaceDown = useRef(false)
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+
+    const st = () => stageRef.current!
+    const S = () => store.getState()
+
+    const touchPointers = () => [...pointers.current.values()].filter((p) => p.type === 'touch')
+
+    const startPinch = () => {
+      const tps = touchPointers()
+      if (tps.length < 2) return
+      const [a, b] = tps
+      cancelCurrent(true)
+      const r = el.getBoundingClientRect()
+      gesture.current = {
+        kind: 'pinch',
+        d0: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+        c0: { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top },
+        s0: st().scaleX(),
+        p0: st().position(),
+      }
+    }
+
+    /** Abort the active gesture (e.g. a second finger lands). */
+    const cancelCurrent = (forPinch: boolean) => {
+      const g = gesture.current
+      if (g.kind === 'draw') {
+        // A finger stroke interrupted by a pinch is discarded; pen strokes are never interrupted by touch.
+        clearLive()
+      } else if (g.kind === 'erase') {
+        S().endGesture()
+        clearLive()
+      } else if (g.kind === 'konva' && forPinch) {
+        st()
+          .find('.obj')
+          .forEach((n) => n.isDragging() && n.stopDrag())
+      } else if (g.kind === 'lasso' || g.kind === 'marquee' || g.kind === 'shape') {
+        clearLive()
+      }
+      gesture.current = { kind: 'none' }
+    }
+
+    const roleFor = (e: PointerEvent): 'tool' | 'pan' | 'ignore' => {
+      const t = S().tool
+      if (e.pointerType === 'mouse') {
+        if (e.button === 1 || spaceDown.current) return 'pan'
+        if (e.button !== 0) return 'ignore'
+        return t === 'hand' ? 'pan' : 'tool'
+      }
+      if (e.pointerType === 'pen') return t === 'hand' ? 'pan' : 'tool'
+      // touch
+      if (t === 'hand') return 'pan'
+      if (t === 'select' || t === 'text' || t === 'connector' || t === 'lasso') return 'tool'
+      const mode = propsRef.current.settings.inputMode
+      if (mode === 'finger-draw') return 'tool'
+      if (mode === 'pencil-write-finger-nav') return 'pan'
+      return 'ignore' // pencil-only: single fingers do nothing on the writing surface
+    }
+
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target instanceof HTMLCanvasElement) && !(e.target as HTMLElement).closest?.('.konvajs-content')) return
+      // Palm rejection: while the Pencil is writing, ignore touches entirely.
+      if (e.pointerType === 'touch' && penActive.current) return
+      // Very large contact areas are almost always a palm.
+      if (e.pointerType === 'touch' && (e.width > 60 || e.height > 60)) return
+      pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType })
+      if (e.pointerType === 'pen') penActive.current = true
+
+      const state = S()
+      if (state.editingTextId) {
+        // Tapping the canvas while editing text just finishes the edit.
+        ;(document.activeElement as HTMLElement | null)?.blur?.()
+        return
+      }
+
+      if (e.pointerType === 'touch' && touchPointers().length === 2) {
+        startPinch()
+        return
+      }
+      if (gesture.current.kind !== 'none') return
+
+      const role = roleFor(e)
+      if (role === 'ignore') return
+      const screen = toScreen(e.clientX, e.clientY)
+      const world = toWorld(e.clientX, e.clientY)
+      const now = performance.now()
+
+      if (role === 'pan') {
+        gesture.current = { kind: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, px: st().x(), py: st().y(), moved: false, t0: now }
+        el.setPointerCapture?.(e.pointerId)
+        return
+      }
+
+      const t = state.tool
+      if (DRAW_TOOLS.has(t)) {
+        const surface = surfaceAt(world)
+        if (!surface) return
+        const opts = state.toolOptions.ink[t as 'pen']
+        const hasPressure = e.pointerType === 'pen' && propsRef.current.settings.pressure
+        const local = { x: world.x - surface.x, y: world.y - surface.y }
+        gesture.current = {
+          kind: 'draw',
+          id: e.pointerId,
+          surface,
+          points: [local.x, local.y, hasPressure ? e.pressure || 0.5 : 0.5],
+          pressure: hasPressure,
+          tool: t as 'pen',
+        }
+        const layer = liveLayerRef.current!
+        liveGroup.current = new Konva.Group({ x: surface.x, y: surface.y })
+        if (isBounded(surface)) liveGroup.current.clip({ x: 0, y: 0, width: surface.width!, height: surface.height! })
+        livePath.current = new Konva.Path({ fill: opts.color, opacity: INK_PRESETS[t as 'pen'].opacity, perfectDrawEnabled: false, listening: false })
+        liveGroup.current.add(livePath.current)
+        layer.add(liveGroup.current)
+        el.setPointerCapture?.(e.pointerId)
+        scheduleLiveStroke()
+        return
+      }
+      if (t === 'eraser') {
+        S().beginGesture()
+        gesture.current = { kind: 'erase', id: e.pointerId, last: null }
+        el.setPointerCapture?.(e.pointerId)
+        eraseAt(world)
+        return
+      }
+      if (t === 'select' || t === 'lasso') {
+        const hit = hitObject(screen)
+        const sel = S().selection
+        if (hit && (t === 'select' || sel.includes(hit.id))) {
+          if (!hit.control && t === 'select') {
+            const ids = groupOf(hit.id)
+            if (e.shiftKey || e.metaKey) {
+              S().select(sel.includes(hit.id) ? sel.filter((x) => !ids.includes(x)) : [...new Set([...sel, ...ids])])
+            } else if (!sel.includes(hit.id)) S().select(ids)
+          }
+          gesture.current = { kind: 'konva', id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, t0: now, hitId: hit.control ? null : hit.id }
+          return
+        }
+        if (t === 'lasso') {
+          gesture.current = { kind: 'lasso', id: e.pointerId, points: [world.x, world.y] }
+          const lw = 1.5 / st().scaleX()
+          lassoLine.current = new Konva.Line({ points: [world.x, world.y], stroke: '#0a84ff', strokeWidth: lw, dash: [6 * lw, 4 * lw], closed: true, fill: 'rgba(10,132,255,0.06)', listening: false })
+          liveLayerRef.current!.add(lassoLine.current)
+          el.setPointerCapture?.(e.pointerId)
+          return
+        }
+        if (e.pointerType === 'touch') {
+          // Touch on empty canvas in select mode navigates.
+          gesture.current = { kind: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, px: st().x(), py: st().y(), moved: false, t0: now }
+          el.setPointerCapture?.(e.pointerId)
+          return
+        }
+        gesture.current = { kind: 'marquee', id: e.pointerId, start: world, cur: world, additive: e.shiftKey }
+        el.setPointerCapture?.(e.pointerId)
+        return
+      }
+      if (t === 'shape') {
+        const surface = surfaceAt(world)
+        if (!surface) return
+        gesture.current = { kind: 'shape', id: e.pointerId, surface, start: world, cur: world }
+        el.setPointerCapture?.(e.pointerId)
+        return
+      }
+      if (t === 'text' || t === 'connector') {
+        gesture.current = { kind: 'tap', id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, t0: now }
+        return
+      }
+    }
+
+    const coalesced = (e: PointerEvent): PointerEvent[] => {
+      const fn = (e as PointerEvent & { getCoalescedEvents?: () => PointerEvent[] }).getCoalescedEvents
+      const list = fn ? fn.call(e) : []
+      return list.length ? list : [e]
+    }
+
+    const onMove = (e: PointerEvent) => {
+      if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType })
+      const g = gesture.current
+      if (g.kind === 'pinch') {
+        const tps = touchPointers()
+        if (tps.length < 2) return
+        const [a, b] = tps
+        const r = el.getBoundingClientRect()
+        const d = Math.hypot(a.x - b.x, a.y - b.y)
+        const c = { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top }
+        const s = clamp((g.s0 * d) / g.d0, MIN_SCALE, MAX_SCALE)
+        const wx = (g.c0.x - g.p0.x) / g.s0
+        const wy = (g.c0.y - g.p0.y) / g.s0
+        applyViewport({ scale: s, x: c.x - wx * s, y: c.y - wy * s })
+        return
+      }
+      if (e.pointerType === 'pen' && S().tool === 'eraser' && g.kind === 'none') {
+        // Show eraser cursor while hovering with Pencil (supported iPads)
+        showEraser(toWorld(e.clientX, e.clientY))
+      }
+      if (!('id' in g) || g.id !== e.pointerId) {
+        if (e.pointerType === 'mouse' && S().tool === 'eraser' && g.kind === 'none') showEraser(toWorld(e.clientX, e.clientY))
+        return
+      }
+      switch (g.kind) {
+        case 'pan': {
+          const dx = e.clientX - g.sx
+          const dy = e.clientY - g.sy
+          if (Math.hypot(dx, dy) > 3) g.moved = true
+          st().position({ x: g.px + dx, y: g.py + dy })
+          st().batchDraw()
+          syncView()
+          break
+        }
+        case 'draw': {
+          for (const ce of coalesced(e)) {
+            const w = toWorld(ce.clientX, ce.clientY)
+            const p = g.pressure ? ce.pressure || 0.5 : 0.5
+            g.points.push(w.x - g.surface.x, w.y - g.surface.y, p)
+          }
+          scheduleLiveStroke()
+          break
+        }
+        case 'erase': {
+          eraseAt(toWorld(e.clientX, e.clientY))
+          break
+        }
+        case 'lasso': {
+          const w = toWorld(e.clientX, e.clientY)
+          g.points.push(w.x, w.y)
+          lassoLine.current?.points(g.points)
+          liveLayerRef.current?.batchDraw()
+          break
+        }
+        case 'marquee': {
+          g.cur = toWorld(e.clientX, e.clientY)
+          const lw = 1 / st().scaleX()
+          if (!marqueeRect.current) {
+            marqueeRect.current = new Konva.Rect({ stroke: '#0a84ff', strokeWidth: lw, fill: 'rgba(10,132,255,0.08)', listening: false })
+            liveLayerRef.current!.add(marqueeRect.current)
+          }
+          marqueeRect.current.setAttrs({
+            x: Math.min(g.start.x, g.cur.x),
+            y: Math.min(g.start.y, g.cur.y),
+            width: Math.abs(g.cur.x - g.start.x),
+            height: Math.abs(g.cur.y - g.start.y),
+          })
+          liveLayerRef.current?.batchDraw()
+          break
+        }
+        case 'shape': {
+          g.cur = toWorld(e.clientX, e.clientY)
+          drawShapePreview(g)
+          break
+        }
+        case 'konva':
+        case 'tap': {
+          if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > 6) g.moved = true
+          break
+        }
+      }
+    }
+
+    const onUp = (e: PointerEvent) => {
+      pointers.current.delete(e.pointerId)
+      if (e.pointerType === 'pen') penActive.current = false
+      const g = gesture.current
+      if (g.kind === 'pinch') {
+        if (touchPointers().length < 2) gesture.current = { kind: 'none' }
+        return
+      }
+      if (!('id' in g) || g.id !== e.pointerId) return
+      const cancelled = e.type === 'pointercancel'
+      gesture.current = { kind: 'none' }
+      el.releasePointerCapture?.(e.pointerId)
+      const world = toWorld(e.clientX, e.clientY)
+      const screen = toScreen(e.clientX, e.clientY)
+
+      switch (g.kind) {
+        case 'pan': {
+          if (!g.moved && !cancelled && performance.now() - g.t0 < 400) handleNavTap(world, screen)
+          break
+        }
+        case 'draw': {
+          if (rafDraw.current) cancelAnimationFrame(rafDraw.current)
+          rafDraw.current = null
+          finishStroke(g)
+          break
+        }
+        case 'erase':
+          S().endGesture()
+          clearLive()
+          break
+        case 'lasso':
+          finishLasso(g.points)
+          clearLive()
+          break
+        case 'marquee': {
+          const r = {
+            x: Math.min(g.start.x, g.cur.x),
+            y: Math.min(g.start.y, g.cur.y),
+            width: Math.abs(g.cur.x - g.start.x),
+            height: Math.abs(g.cur.y - g.start.y),
+          }
+          clearLive()
+          if (r.width * st().scaleX() < 4 && r.height * st().scaleX() < 4) {
+            if (!cancelled && !handleNavTap(world, screen) && !g.additive) S().select([])
+            break
+          }
+          const ids = Object.values(S().objects)
+            .filter((o) => {
+              const b = worldBounds(o)
+              return b && rectsIntersect(b, r)
+            })
+            .map((o) => o.id)
+          S().select(g.additive ? [...new Set([...S().selection, ...ids])] : ids)
+          break
+        }
+        case 'shape':
+          clearLive()
+          if (!cancelled) finishShape(g)
+          break
+        case 'konva': {
+          if (!g.moved && !cancelled) {
+            if (g.hitId) {
+              const lt = lastTap.current
+              const t = performance.now()
+              if (lt && lt.id === g.hitId && t - lt.t < 380) {
+                lastTap.current = null
+                const o = S().objects[g.hitId]
+                if (o) onDoubleTap(o)
+              } else lastTap.current = { id: g.hitId, t }
+            } else handleNavTap(world, screen)
+          }
+          break
+        }
+        case 'tap': {
+          if (g.moved || cancelled) break
+          if (S().tool === 'text') handleTextTap(world, screen)
+          else handleConnectorTap(screen)
+          break
+        }
+      }
+    }
+
+    /* ----------------------------- Tool ops ------------------------------ */
+
+    const scheduleLiveStroke = () => {
+      if (rafDraw.current !== null) return
+      rafDraw.current = requestAnimationFrame(() => {
+        rafDraw.current = null
+        const g = gesture.current
+        if (g.kind !== 'draw' || !livePath.current) return
+        const opts = S().toolOptions.ink[g.tool]
+        const outline = strokeOutline(g.points.length === 3 ? [...g.points, g.points[0] + 0.1, g.points[1], g.points[2]] : g.points, { tool: g.tool, size: opts.size, pressure: g.pressure }, false)
+        livePath.current.data(outlineToSvgPath(outline))
+        liveLayerRef.current?.batchDraw()
+      })
+    }
+
+    const finishStroke = (g: Extract<Gesture, { kind: 'draw' }>) => {
+      const opts = S().toolOptions.ink[g.tool]
+      const pts = resample(g.points, Math.max(1, opts.size * 0.5))
+      const geom = strokeGeometry(pts, {
+        tool: g.tool,
+        color: opts.color,
+        size: opts.size,
+        opacity: INK_PRESETS[g.tool].opacity,
+        pressure: g.pressure,
+      })
+      const obj = makeObject('stroke', g.surface.id, S().nextZ(g.surface.id), geom, geom.data)
+      S().commit([obj])
+      // Remove the live path only after the committed stroke is in the scene (no flicker).
+      requestAnimationFrame(() => clearLive())
+    }
+
+    const showEraser = (w: Pt) => {
+      const r = S().toolOptions.eraser.size / 2 / st().scaleX()
+      if (!eraserCursor.current) {
+        eraserCursor.current = new Konva.Circle({ stroke: 'rgba(120,120,128,0.9)', fill: 'rgba(255,255,255,0.25)', listening: false })
+        liveLayerRef.current!.add(eraserCursor.current)
+      }
+      eraserCursor.current.setAttrs({ x: w.x, y: w.y, radius: r, strokeWidth: 1 / st().scaleX() })
+      liveLayerRef.current?.batchDraw()
+    }
+
+    const eraseAt = (w: Pt) => {
+      const g = gesture.current
+      if (g.kind !== 'erase') return
+      showEraser(w)
+      const r = S().toolOptions.eraser.size / 2 / st().scaleX()
+      const mode = S().toolOptions.eraser.mode
+      // Interpolate between samples so quick swipes don't skip strokes.
+      const samples: Pt[] = []
+      if (g.last) {
+        const d = Math.hypot(w.x - g.last.x, w.y - g.last.y)
+        const n = Math.max(1, Math.ceil(d / (r * 0.6)))
+        for (let i = 1; i <= n; i++) samples.push({ x: g.last.x + ((w.x - g.last.x) * i) / n, y: g.last.y + ((w.y - g.last.y) * i) / n })
+      } else samples.push(w)
+      g.last = w
+      const changes: Array<CanvasObject | { id: string; delete: true }> = []
+      let objs = S().objects
+      for (const p of samples) {
+        for (const o of Object.values(objs)) {
+          if (o.type !== 'stroke' || o.locked) continue
+          const s = surfaceMap.get(o.ownerId)
+          if (!s) continue
+          const local = { x: p.x - s.x, y: p.y - s.y }
+          if (mode === 'stroke') {
+            if (strokeHit(o, local, r)) changes.push({ id: o.id, delete: true })
+          } else {
+            const runs = splitStroke(o, local, r)
+            if (!runs) continue
+            changes.push({ id: o.id, delete: true })
+            for (const run of runs) {
+              // runs are in the stroke's local (unrotated) frame: re-normalise and
+              // rotate the new origin back into surface space.
+              const geom = strokeGeometry(run, { ...o.data })
+              const origin = rotatePt({ x: o.x + geom.x, y: o.y + geom.y }, { x: o.x, y: o.y }, o.rotation)
+              changes.push({
+                ...o,
+                id: newId(),
+                x: origin.x,
+                y: origin.y,
+                width: geom.width,
+                height: geom.height,
+                data: geom.data,
+              } as CanvasObject)
+            }
+          }
+        }
+        if (changes.length) {
+          S().live(changes)
+          changes.length = 0
+          objs = S().objects
+        }
+      }
+    }
+
+    const finishLasso = (pts: number[]) => {
+      if (pts.length < 6) {
+        S().select([])
+        return
+      }
+      const poly: Pt[] = []
+      for (let i = 0; i < pts.length; i += 2) poly.push({ x: pts[i], y: pts[i + 1] })
+      const ids: string[] = []
+      for (const o of Object.values(S().objects)) {
+        if (o.type === 'connector') continue
+        const s = surfaceMap.get(o.ownerId)
+        if (!s) continue
+        if (o.type === 'stroke') {
+          // inside if most of its points are inside
+          const p = o.data.points
+          let inside = 0
+          let total = 0
+          for (let i = 0; i < p.length; i += 9) {
+            total++
+            if (pointInPolygon({ x: o.x + p[i] + s.x, y: o.y + p[i + 1] + s.y }, poly)) inside++
+          }
+          if (total && inside / total >= 0.5) ids.push(o.id)
+        } else {
+          const b = worldBounds(o)!
+          if (pointInPolygon({ x: b.x + b.width / 2, y: b.y + b.height / 2 }, poly)) ids.push(o.id)
+        }
+      }
+      const withGroups = new Set<string>()
+      ids.forEach((id) => groupOf(id).forEach((x) => withGroups.add(x)))
+      S().select([...withGroups])
+    }
+
+    const drawShapePreview = (g: Extract<Gesture, { kind: 'shape' }>) => {
+      const o = S().toolOptions.shape
+      const lw = o.strokeWidth
+      if (!shapePreview.current) {
+        shapePreview.current = new Konva.Shape({ listening: false, stroke: o.stroke, strokeWidth: lw, fill: o.fill || undefined })
+        liveLayerRef.current!.add(shapePreview.current)
+      }
+      const a = g.start
+      const b = g.cur
+      shapePreview.current.sceneFunc((ctx, shape) => {
+        ctx.beginPath()
+        if (o.kind === 'rect') ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y))
+        else if (o.kind === 'ellipse')
+          ctx.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2, Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2, 0, 0, Math.PI * 2)
+        else {
+          ctx.moveTo(a.x, a.y)
+          ctx.lineTo(b.x, b.y)
+        }
+        ctx.fillStrokeShape(shape)
+      })
+      liveLayerRef.current?.batchDraw()
+    }
+
+    const finishShape = (g: Extract<Gesture, { kind: 'shape' }>) => {
+      const o = S().toolOptions.shape
+      const s = g.surface
+      let a = { x: g.start.x - s.x, y: g.start.y - s.y }
+      let b = { x: g.cur.x - s.x, y: g.cur.y - s.y }
+      const tiny = Math.hypot(b.x - a.x, b.y - a.y) * st().scaleX() < 8
+      if (tiny) {
+        b = { x: a.x + (o.kind === 'line' || o.kind === 'arrow' ? 160 : 160), y: a.y + (o.kind === 'line' || o.kind === 'arrow' ? 0 : 110) }
+      }
+      if (settings.snapToGrid) {
+        a = { x: snap(a.x, GRID), y: snap(a.y, GRID) }
+        b = { x: snap(b.x, GRID), y: snap(b.y, GRID) }
+      }
+      const x = Math.min(a.x, b.x)
+      const y = Math.min(a.y, b.y)
+      const width = Math.max(2, Math.abs(b.x - a.x))
+      const height = Math.max(2, Math.abs(b.y - a.y))
+      const isLine = o.kind === 'line' || o.kind === 'arrow'
+      const obj = makeObject('shape', s.id, S().nextZ(s.id), { x, y, width, height }, {
+        kind: o.kind,
+        stroke: o.stroke,
+        fill: isLine ? '' : o.fill,
+        strokeWidth: o.strokeWidth,
+        points: isLine ? [a.x - x, a.y - y, b.x - x, b.y - y] : undefined,
+      })
+      S().commit([obj])
+    }
+
+    const handleTextTap = (world: Pt, screen: Pt) => {
+      const hit = hitObject(screen)
+      if (hit) {
+        const o = S().objects[hit.id]
+        if (o?.type === 'text' && !o.locked) {
+          S().select([o.id])
+          S().setEditingText(o.id)
+          return
+        }
+      }
+      const surface = surfaceAt(world)
+      if (!surface) return
+      const t = S().toolOptions.text
+      const data = textDefaults(t.variant, t.color, t.fontSize)
+      if (t.variant === 'checklist') data.items = [{ id: newId(), text: '', done: false }]
+      const width = DEFAULT_TEXT_WIDTH[t.variant]
+      const obj = makeObject('text', surface.id, S().nextZ(surface.id), { x: world.x - surface.x, y: world.y - surface.y - data.fontSize * 0.7, width, height: measureTextHeight(data, width) }, data)
+      S().commit([obj])
+      S().select([obj.id])
+      S().setEditingText(obj.id)
+    }
+
+    const handleConnectorTap = (screen: Pt) => {
+      const hit = hitObject(screen)
+      const from = S().connectFrom
+      if (!hit) {
+        S().setConnectFrom(null)
+        return
+      }
+      const target = S().objects[hit.id]
+      if (!target || target.type === 'connector') return
+      if (!from) {
+        S().setConnectFrom(hit.id)
+        return
+      }
+      if (from === hit.id) return
+      const a = S().objects[from]
+      if (!a || a.ownerId !== target.ownerId) {
+        S().setConnectFrom(hit.id)
+        return
+      }
+      const obj = makeObject('connector', a.ownerId, S().nextZ(a.ownerId), { x: 0, y: 0, width: 0, height: 0 }, {
+        fromId: from,
+        toId: hit.id,
+        color: S().toolOptions.shape.stroke,
+        arrow: true,
+      })
+      S().commit([obj])
+      S().setConnectFrom(null)
+    }
+
+    /** A navigation tap (pan tool / finger in nav mode / select on empty): links, widgets. */
+    const handleNavTap = (world: Pt, screen: Pt): boolean => {
+      const s = surfaceAt(world)
+      if (s && propsRef.current.onSurfaceTap?.(s, { x: world.x - s.x, y: world.y - s.y })) return true
+      // Finger taps on widget controls in navigation mode
+      const st0 = st()
+      const shape = st0.getIntersection(screen)
+      if (shape) {
+        let n: Konva.Node | null = shape
+        while (n && n !== st0) {
+          if (n.eventListeners?.tap?.length && S().tool !== 'select') {
+            tapGate.forced = true
+            try {
+              n.fire('tap', {}, false)
+            } finally {
+              tapGate.forced = false
+            }
+            return true
+          }
+          if (n.name() === 'obj') break
+          n = n.getParent()
+        }
+      }
+      return false
+    }
+
+    const onDoubleTap = (o: CanvasObject) => {
+      if (o.type === 'text' && !o.locked) {
+        S().select([o.id])
+        S().setEditingText(o.id)
+        return
+      }
+      propsRef.current.onDoubleTapObject?.(o)
+    }
+
+    /* ------------------------- Wheel & keyboard --------------------------- */
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const screen = toScreen(e.clientX, e.clientY)
+      if (e.ctrlKey || e.metaKey) {
+        zoomAround(Math.exp(-e.deltaY * 0.01), screen)
+      } else {
+        const k = e.deltaMode === 1 ? 16 : 1
+        const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX
+        const dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY
+        st().position({ x: st().x() - dx * k, y: st().y() - dy * k })
+        st().batchDraw()
+        syncView()
+      }
+    }
+
+    // Desktop Safari trackpad pinch arrives as gesture events.
+    let gScale = 1
+    const onGestureStart = (e: Event) => {
+      e.preventDefault()
+      gScale = 1
+    }
+    const onGestureChange = (e: Event) => {
+      e.preventDefault()
+      if (touchPointers().length >= 2) return // iPad: pinch handled by pointer events
+      const ge = e as Event & { scale: number; clientX: number; clientY: number }
+      zoomAround(ge.scale / gScale, toScreen(ge.clientX, ge.clientY))
+      gScale = ge.scale
+    }
+
+    const onLeave = () => {
+      if (gesture.current.kind === 'none' && eraserCursor.current) clearLive()
+    }
+
+    el.addEventListener('pointerdown', onDown)
+    el.addEventListener('pointermove', onMove)
+    el.addEventListener('pointerup', onUp)
+    el.addEventListener('pointercancel', onUp)
+    el.addEventListener('pointerleave', onLeave)
+    el.addEventListener('wheel', onWheel, { passive: false })
+    el.addEventListener('gesturestart', onGestureStart)
+    el.addEventListener('gesturechange', onGestureChange)
+    const preventTouch = (e: TouchEvent) => {
+      if (e.target instanceof HTMLCanvasElement) e.preventDefault()
+    }
+    el.addEventListener('touchstart', preventTouch, { passive: false })
+    el.addEventListener('touchmove', preventTouch, { passive: false })
+    return () => {
+      el.removeEventListener('pointerdown', onDown)
+      el.removeEventListener('pointermove', onMove)
+      el.removeEventListener('pointerup', onUp)
+      el.removeEventListener('pointercancel', onUp)
+      el.removeEventListener('pointerleave', onLeave)
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('gesturestart', onGestureStart)
+      el.removeEventListener('gesturechange', onGestureChange)
+      el.removeEventListener('touchstart', preventTouch)
+      el.removeEventListener('touchmove', preventTouch)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store, surfaceMap, worldBounds, applyViewport, zoomAround, syncView, toWorld, toScreen, surfaceAt, hitObject, groupOf, settings.snapToGrid])
+
+  // Space-to-pan on desktop
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !(e.target as HTMLElement).closest('input,textarea,[contenteditable]')) {
+        spaceDown.current = true
+        if (containerRef.current) containerRef.current.style.cursor = 'grab'
+      }
+    }
+    const up = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        spaceDown.current = false
+        if (containerRef.current) containerRef.current.style.cursor = ''
+      }
+    }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+    }
+  }, [])
+
+  // Clear live overlays when the tool changes
+  useEffect(() => {
+    clearLive()
+  }, [tool])
+
+  /* -------------------------------- Drop --------------------------------- */
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const over = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault()
+    }
+    const drop = (e: DragEvent) => {
+      const files = [...(e.dataTransfer?.files ?? [])]
+      if (!files.length) return
+      e.preventDefault()
+      propsRef.current.onObjectsDropped?.(files, toWorld(e.clientX, e.clientY))
+    }
+    el.addEventListener('dragover', over)
+    el.addEventListener('drop', drop)
+    return () => {
+      el.removeEventListener('dragover', over)
+      el.removeEventListener('drop', drop)
+    }
+  }, [toWorld])
+
+  /* ------------------------------ Imperative ----------------------------- */
+
+  const contentBounds = useCallback((): R | null => {
+    if (kind === 'document') return unionRects(surfaces.filter(isBounded).map((s) => ({ x: s.x, y: s.y, width: s.width!, height: s.height! })))
+    const rects = Object.values(store.getState().objects)
+      .map((o) => worldBounds(o))
+      .filter((r): r is R => !!r)
+    return unionRects(rects)
+  }, [kind, surfaces, store, worldBounds])
+
+  const fitRect = useCallback(
+    (r: R, pad = 60, maxScale = 2) => {
+      if (!size.width) return
+      const s = clamp(Math.min((size.width - pad * 2) / Math.max(1, r.width), (size.height - pad * 2) / Math.max(1, r.height)), MIN_SCALE, maxScale)
+      applyViewport({ scale: s, x: size.width / 2 - (r.x + r.width / 2) * s, y: size.height / 2 - (r.y + r.height / 2) * s })
+    },
+    [size, applyViewport],
+  )
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      zoomToFit: () => {
+        const r = contentBounds()
+        if (r) fitRect(r)
+        else applyViewport({ scale: 1, x: size.width / 2, y: size.height / 2 })
+      },
+      zoomToSelection: () => {
+        const rects = store
+          .getState()
+          .selection.map((id) => store.getState().objects[id])
+          .filter(Boolean)
+          .map((o) => worldBounds(o!))
+          .filter((r): r is R => !!r)
+        const r = unionRects(rects)
+        if (r) fitRect(r, 80, 4)
+      },
+      zoomTo: (scale) => zoomAround(scale / (stageRef.current?.scaleX() ?? 1), { x: size.width / 2, y: size.height / 2 }),
+      zoomBy: (f) => zoomAround(f, { x: size.width / 2, y: size.height / 2 }),
+      showSurface: (id, mode = 'fit-width') => {
+        const s = propsRef.current.surfaces.find((x) => x.id === id)
+        if (!s || !isBounded(s) || !size.width) return
+        const st = stageRef.current!
+        const scale = mode === 'fit-width' ? clamp((size.width - 32) / s.width!, MIN_SCALE, 3) : st.scaleX()
+        applyViewport({ scale, x: size.width / 2 - (s.x + s.width! / 2) * scale, y: 16 - s.y * scale })
+      },
+      center: () => {
+        const st = stageRef.current!
+        const w = { x: (size.width / 2 - st.x()) / st.scaleX(), y: (size.height / 2 - st.y()) / st.scaleX() }
+        let surface = surfaceAt(w)
+        if (!surface && kind === 'document') {
+          // nearest page
+          let best: { s: Surface; d: number } | null = null
+          for (const s of propsRef.current.surfaces) {
+            const d = Math.abs(s.y + s.height! / 2 - w.y)
+            if (!best || d < best.d) best = { s, d }
+          }
+          surface = best?.s ?? null
+        }
+        return { world: w, surface }
+      },
+      stage: () => stageRef.current,
+      container: () => containerRef.current,
+      getViewport: () => {
+        const st = stageRef.current
+        return st ? { x: st.x(), y: st.y(), scale: st.scaleX() } : view
+      },
+      setViewport: applyViewport,
+    }),
+    [contentBounds, fitRect, applyViewport, zoomAround, size, store, worldBounds, surfaceAt, kind, view],
+  )
+
+  /* -------------------------------- Render ------------------------------- */
+
+  const draggable = selectable
+  const listening = selectable || tool === 'hand' || tool === 'text' || tool === 'connector'
+  const isDraw = DRAW_TOOLS.has(tool) || tool === 'eraser'
+  const cursor = tool === 'hand' ? 'grab' : isDraw || tool === 'shape' || tool === 'lasso' ? 'crosshair' : tool === 'text' ? 'text' : 'default'
+  const bg = kind === 'board' ? paper.bg : 'transparent'
+
+  return (
+    <ViewScaleContext.Provider value={scaleQ}>
+      <div
+        ref={containerRef}
+        className="ink-surface absolute inset-0 overflow-hidden"
+        style={{ background: bg, cursor }}
+        data-testid="canvas"
+        data-tool={tool}
+      >
+        {size.width > 0 && (
+          <Stage
+            ref={stageRef}
+            width={size.width}
+            height={size.height}
+            x={props.initialViewport?.x ?? 0}
+            y={props.initialViewport?.y ?? 0}
+            scaleX={props.initialViewport?.scale ?? 1}
+            scaleY={props.initialViewport?.scale ?? 1}
+            onDragStart={onDragStart}
+            onDragMove={onDragMove}
+            onDragEnd={onDragEnd}
+          >
+            <Layer ref={bgLayerRef} listening={false}>
+              {kind === 'board' && (
+                <Shape
+                  sceneFunc={(ctx) => {
+                    const st = stageRef.current
+                    if (!st) return
+                    const s = st.scaleX()
+                    const rect = { x: -st.x() / s, y: -st.y() / s, width: st.width() / s, height: st.height() / s }
+                    drawPattern(ctx._context, background, paper, rect, s)
+                  }}
+                />
+              )}
+            </Layer>
+            <Layer>
+              {surfaces.map((s) => {
+                const visible = visibleSurfaces.includes(s)
+                if (isBounded(s) && !visible) {
+                  // Off-screen page: cheap placeholder only
+                  return <Rect key={s.id} x={s.x} y={s.y} width={s.width} height={s.height} fill={paper.bg === 'transparent' ? '#fff' : paper.bg} listening={false} />
+                }
+                const objs = bySurface.get(s.id) ?? []
+                return (
+                  <Group
+                    key={s.id}
+                    x={s.x}
+                    y={s.y}
+                    clipX={isBounded(s) ? 0 : undefined}
+                    clipY={isBounded(s) ? 0 : undefined}
+                    clipWidth={isBounded(s) ? s.width : undefined}
+                    clipHeight={isBounded(s) ? s.height : undefined}
+                  >
+                    {props.renderSurface?.(s, visible)}
+                    {objs.map((o) => {
+                      if (!isBounded(s)) {
+                        const b = objectBounds(o)
+                        if (!rectsIntersect(b, visibleRect) && !selection.includes(o.id)) return null
+                      }
+                      return (
+                        <ObjectNode
+                          key={o.id}
+                          o={o}
+                          draggable={draggable && (tool === 'select' || selection.includes(o.id))}
+                          listening={o.type === 'stroke' ? listening && !isDraw : true}
+                          editing={editingTextId === o.id}
+                        />
+                      )
+                    })}
+                    {connectors
+                      .filter((c) => c.ownerId === s.id)
+                      .map((c) => (
+                        <ConnectorNode key={c.id} o={c as Extract<CanvasObject, { type: 'connector' }>} objects={objects} listening={listening} />
+                      ))}
+                  </Group>
+                )
+              })}
+            </Layer>
+            <Layer ref={liveLayerRef} listening={false}>
+              <Group ref={guidesRef} />
+            </Layer>
+            <Layer>
+              {/* outlines for locked / connector selections & connector source */}
+              {[...selection, ...(connectFrom ? [connectFrom] : [])].map((id) => {
+                const o = objects[id]
+                if (!o) return null
+                const isConnSrc = id === connectFrom
+                if (!isConnSrc && !o.locked && o.type !== 'connector') return null
+                const b = worldBounds(o)
+                if (!b) return null
+                const lw = 1.5 / view.scale
+                return (
+                  <Rect
+                    key={'sel-' + id}
+                    x={b.x - 4 / view.scale}
+                    y={b.y - 4 / view.scale}
+                    width={b.width + 8 / view.scale}
+                    height={b.height + 8 / view.scale}
+                    stroke={isConnSrc ? '#34c759' : '#8e8e93'}
+                    strokeWidth={lw}
+                    dash={[5 * lw, 4 * lw]}
+                    listening={false}
+                    cornerRadius={6 / view.scale}
+                  />
+                )
+              })}
+              <Transformer
+                ref={trRef}
+                rotateEnabled
+                flipEnabled={false}
+                anchorSize={14}
+                anchorCornerRadius={7}
+                anchorStroke="#0a84ff"
+                anchorFill="#ffffff"
+                borderStroke="#0a84ff"
+                borderStrokeWidth={1.5}
+                rotateAnchorOffset={28}
+                padding={4}
+                ignoreStroke
+                shouldOverdrawWholeArea={false}
+                boundBoxFunc={(oldBox, newBox) => (Math.abs(newBox.width) < 12 || Math.abs(newBox.height) < 12 ? oldBox : newBox)}
+                onTransformStart={onTransformStart}
+                onTransform={onTransform}
+                onTransformEnd={onTransformEnd}
+              />
+            </Layer>
+          </Stage>
+        )}
+        {editingTextId &&
+          (() => {
+            const o = objects[editingTextId]
+            const s = o && surfaceMap.get(o.ownerId)
+            if (!o || o.type !== 'text' || !s) return null
+            return <TextEditOverlay key={o.id} store={store} object={o} surface={s} view={view} />
+          })()}
+      </div>
+      {props.children}
+    </ViewScaleContext.Provider>
+  )
+})

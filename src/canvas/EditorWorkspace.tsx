@@ -1,0 +1,586 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useStore } from 'zustand'
+import { CircleAlert, CircleCheck, Loader2 } from 'lucide-react'
+import { CanvasEditor, type EditorHandle } from './CanvasEditor'
+import { createEditorStore, makeObject, type EditorStore } from './store'
+import type { CanvasObject, PaperBackground, Viewport } from '../db/types'
+import { CanvasDataContext, type CanvasData } from './context'
+import { useCanvasLiveData } from './useCanvasLiveData'
+import { paperStyle } from './paper'
+import { isBounded, type Surface } from './surface'
+import { CanvasInspector, MainToolbar, SelectionBar, ToolOptionsBar, ZoomControls, type InsertKind } from './Toolbar'
+import { Minimap } from './Minimap'
+import { DEFAULT_SIZES } from './nodes'
+import { DEFAULT_TEXT_WIDTH, measureTextHeight, textDefaults } from './text'
+import {
+  copySelection,
+  cutSelection,
+  deleteSelection,
+  duplicateSelection,
+  groupSelection,
+  nudge,
+  paste,
+  reorder,
+  selectAll,
+  ungroupSelection,
+} from './actions'
+import { PickerDialog, type PickerItem } from '../components/Picker'
+import { toast } from '../components/glass'
+import { useSettings, useIsDark } from '../stores/settings'
+import { updateSettings, createTask, createProject, setTaskDone } from '../db/repo'
+import { db } from '../db/db'
+import { useTaskDialog } from '../features/tasks/TaskDialog'
+import { useFocus } from '../stores/focus'
+import { newId, nowIso, cx } from '../lib/util'
+import { pickFile, storeImage } from '../lib/files'
+import { FocusPill } from '../app/AppShell'
+import type { Pt } from './geometry'
+
+export interface EditorWorkspaceProps {
+  kind: 'board' | 'document'
+  surfaces: Surface[]
+  background: PaperBackground
+  initialViewport?: Viewport
+  onViewportChange?: (v: Viewport) => void
+  header: ReactNode | ((store: EditorStore) => ReactNode)
+  headerRight?: ReactNode
+  sidePanel?: ReactNode
+  renderSurface?: (s: Surface, visible: boolean) => ReactNode
+  onSurfaceTap?: (s: Surface, p: Pt) => boolean
+  onVisibleSurfacesChange?: (ids: string[], primary: string | null) => void
+  editorRef?: React.RefObject<EditorHandle | null>
+  storeRef?: React.MutableRefObject<EditorStore | null>
+  /** Called once the initial content is loaded (e.g. to zoom to fit / jump to page). */
+  onReady?: (editor: EditorHandle, store: EditorStore) => void
+}
+
+type PickerState = { kind: 'task' | 'project' | 'goal' | 'note' | 'document' | 'pdfDoc' } | { kind: 'pdfPage'; documentId: string } | null
+
+export function SaveIndicator({ store }: { store: EditorStore }) {
+  const status = useStore(store, (s) => s.saveStatus)
+  const err = useStore(store, (s) => s.saveError)
+  return (
+    <span
+      className={cx('flex items-center gap-1.5 text-[12px] font-medium', status === 'error' ? 'text-[var(--danger)]' : 'text-[var(--text-2)]')}
+      title={err ?? 'Saved on this device'}
+      data-testid="save-status"
+      data-status={status}
+      aria-live="polite"
+    >
+      {status === 'saved' && <CircleCheck size={14} className="text-[var(--success)]" />}
+      {(status === 'saving' || status === 'unsaved') && <Loader2 size={14} className="animate-spin" />}
+      {status === 'error' && <CircleAlert size={14} />}
+      {status === 'saved' ? 'Saved' : status === 'error' ? 'Save failed — retrying' : 'Saving…'}
+    </span>
+  )
+}
+
+export function EditorWorkspace(props: EditorWorkspaceProps) {
+  const { kind, surfaces } = props
+  const [store] = useState(() => createEditorStore())
+  const innerRef = useRef<EditorHandle>(null)
+  const editorRef = props.editorRef ?? innerRef
+  const settings = useSettings()
+  const appDark = useIsDark()
+  const live = useCanvasLiveData()
+  const nav = useNavigate()
+  const openTask = useTaskDialog((s) => s.open)
+  const openNewTask = useTaskDialog((s) => s.openNew)
+  const tool = useStore(store, (s) => s.tool)
+  const loaded = useStore(store, (s) => s.loaded)
+  const objects = useStore(store, (s) => s.objects)
+  const [inspector, setInspector] = useState(false)
+  const [picker, setPicker] = useState<PickerState>(null)
+  const [view, setView] = useState<Viewport>(props.initialViewport ?? { x: 0, y: 0, scale: 1 })
+  const [minimap, setMinimap] = useState(() => localStorage.getItem('orbit-minimap') === 'on')
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 })
+  const readyFired = useRef(false)
+
+  if (props.storeRef) props.storeRef.current = store
+
+  /* ------------------------------ Loading ------------------------------- */
+
+  const ownerKey = surfaces.map((s) => s.id).join('|')
+  useEffect(() => {
+    void store.getState().load(ownerKey ? ownerKey.split('|') : [])
+  }, [store, ownerKey])
+
+  useEffect(() => {
+    if (loaded && !readyFired.current && editorRef.current) {
+      readyFired.current = true
+      // wait one frame so the stage has its size
+      requestAnimationFrame(() => editorRef.current && props.onReady?.(editorRef.current, store))
+    }
+  })
+
+  // Persist on leave / app switch. Nothing is discarded silently.
+  useEffect(() => {
+    const flush = () => void store.getState().flush()
+    const onVis = () => document.visibilityState === 'hidden' && flush()
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', onVis)
+    const beforeUnload = (e: BeforeUnloadEvent) => {
+      const st = store.getState().saveStatus
+      if (st === 'unsaved' || st === 'saving' || st === 'error') {
+        flush()
+        e.preventDefault()
+      }
+    }
+    window.addEventListener('beforeunload', beforeUnload)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', onVis)
+      window.removeEventListener('beforeunload', beforeUnload)
+      flush()
+    }
+  }, [store])
+
+  /* ------------------------------ Placement ----------------------------- */
+
+  const placeAtCenter = useCallback(
+    (make: (surface: Surface, at: Pt) => CanvasObject | null) => {
+      const ed = editorRef.current
+      if (!ed) return
+      const { world, surface } = ed.center()
+      if (!surface) {
+        toast('Scroll to a page first.', 'error')
+        return
+      }
+      let at = { x: world.x - surface.x, y: world.y - surface.y }
+      if (isBounded(surface)) at = { x: Math.min(Math.max(20, at.x), surface.width! - 40), y: Math.min(Math.max(20, at.y), surface.height! - 40) }
+      const o = make(surface, at)
+      if (!o) return
+      // center the object on the point, keeping it inside bounded pages
+      let x = o.x - o.width / 2
+      let y = o.y - o.height / 2
+      if (isBounded(surface)) {
+        x = Math.min(Math.max(0, x), Math.max(0, surface.width! - o.width))
+        y = Math.min(Math.max(0, y), Math.max(0, surface.height! - o.height))
+      }
+      const placed = { ...o, x, y } as CanvasObject
+      store.getState().commit([placed])
+      store.getState().setTool('select')
+      store.getState().select([placed.id])
+      return placed
+    },
+    [editorRef, store],
+  )
+
+  const placeRef = useCallback(
+    (type: 'task' | 'project' | 'goal' | 'note' | 'document', refId: string) => {
+      placeAtCenter((s, at) => {
+        const sz = DEFAULT_SIZES[type]!
+        return makeObject(type, s.id, store.getState().nextZ(s.id), { x: at.x, y: at.y, ...sz }, { refId })
+      })
+    },
+    [placeAtCenter, store],
+  )
+
+  const insertImageFile = useCallback(
+    async (file: File, world?: Pt) => {
+      try {
+        const img = await storeImage(file)
+        const ed = editorRef.current!
+        const c = ed.center()
+        const surface = world ? (surfaces.find((s) => !isBounded(s) || (world.x >= s.x && world.x <= s.x + s.width! && world.y >= s.y && world.y <= s.y + s.height!)) ?? c.surface) : c.surface
+        if (!surface) return
+        const maxW = isBounded(surface) ? surface.width! * 0.6 : 480
+        const k = Math.min(1, maxW / img.width)
+        const w = img.width * k
+        const h = img.height * k
+        const at = world ? { x: world.x - surface.x, y: world.y - surface.y } : { x: c.world.x - surface.x, y: c.world.y - surface.y }
+        const o = makeObject('image', surface.id, store.getState().nextZ(surface.id), { x: at.x - w / 2, y: at.y - h / 2, width: w, height: h }, {
+          fileId: img.id,
+          naturalWidth: img.width,
+          naturalHeight: img.height,
+        })
+        store.getState().commit([o])
+        store.getState().setTool('select')
+        store.getState().select([o.id])
+      } catch (e) {
+        toast((e as Error).message, 'error')
+      }
+    },
+    [editorRef, store, surfaces],
+  )
+
+  const onInsert = useCallback(
+    async (k: InsertKind) => {
+      switch (k) {
+        case 'text':
+        case 'heading':
+        case 'sticky':
+        case 'callout':
+        case 'checklist': {
+          const o = placeAtCenter((s, at) => {
+            const d = textDefaults(k, paperStyle(props.background.color, appDark).ink, store.getState().toolOptions.text.fontSize)
+            if (k === 'checklist') d.items = [{ id: newId(), text: 'First item', done: false }]
+            const width = DEFAULT_TEXT_WIDTH[k]
+            return makeObject('text', s.id, store.getState().nextZ(s.id), { x: at.x, y: at.y, width, height: measureTextHeight(d, width) }, d)
+          })
+          if (o) store.getState().setEditingText(o.id)
+          break
+        }
+        case 'image': {
+          const files = await pickFile('image/*')
+          if (files[0]) await insertImageFile(files[0])
+          break
+        }
+        case 'calendar':
+        case 'focus':
+        case 'habits':
+          placeAtCenter((s, at) => makeObject(k, s.id, store.getState().nextZ(s.id), { x: at.x, y: at.y, ...DEFAULT_SIZES[k]! }, {}))
+          break
+        case 'pdfPage':
+          setPicker({ kind: 'pdfDoc' })
+          break
+        default:
+          setPicker({ kind: k })
+      }
+    },
+    [placeAtCenter, insertImageFile, store, props.background.color, appDark],
+  )
+
+  /* ----------------------------- Live actions --------------------------- */
+
+  const data: CanvasData = useMemo(
+    () => ({
+      ...live,
+      paper: paperStyle(props.background.color, appDark),
+      interactive: tool === 'select',
+      actions: {
+        toggleTask: (id) => {
+          const t = live.tasks.get(id)
+          if (t) void setTaskDone(id, t.status !== 'done')
+        },
+        openTask: (id) => openTask(id),
+        openDocument: (d, p) => nav(`/doc/${d}${p ? `?page=${p}` : ''}`),
+        openProject: (id) => nav(`/projects/${id}`),
+        openGoal: () => nav('/projects?tab=goals'),
+        openNote: (id) => nav(`/documents?tab=notes&note=${id}`),
+        openPlanner: (date) => nav(`/planner?date=${date}`),
+        toggleHabit: async (habitId, date) => {
+          const id = `${habitId}:${date}`
+          if (await db.habitLogs.get(id)) await db.habitLogs.delete(id)
+          else await db.habitLogs.put({ id, habitId, date, createdAt: nowIso() })
+        },
+        toggleFocus: () => {
+          const f = useFocus.getState()
+          if (f.timer.status === 'running') f.pause()
+          else if (f.timer.status === 'paused') f.resume()
+          else f.start()
+        },
+        toggleChecklistItem: (objectId, itemId) => {
+          const o = store.getState().objects[objectId]
+          if (o?.type !== 'text' || !o.data.items) return
+          store.getState().commit([{ ...o, data: { ...o.data, items: o.data.items.map((i) => (i.id === itemId ? { ...i, done: !i.done } : i)) } }])
+        },
+      },
+    }),
+    [live, props.background.color, appDark, tool, openTask, nav, store],
+  )
+
+  const onOpenObject = useCallback(
+    (o: CanvasObject) => {
+      switch (o.type) {
+        case 'task':
+          return openTask(o.data.refId)
+        case 'project':
+          return nav(`/projects/${o.data.refId}`)
+        case 'goal':
+          return nav('/projects?tab=goals')
+        case 'note':
+          return nav(`/documents?tab=notes&note=${o.data.refId}`)
+        case 'document':
+          return nav(`/doc/${o.data.refId}`)
+        case 'pdfPage':
+          return nav(`/doc/${o.data.documentId}?page=${o.data.pageId}`)
+        case 'calendar':
+          return nav('/planner')
+        case 'focus':
+          return nav('/focus')
+        case 'habits':
+          return nav('/planner')
+      }
+    },
+    [openTask, nav],
+  )
+
+  const createTaskFromText = useCallback(
+    async (o: Extract<CanvasObject, { type: 'text' }>) => {
+      const text = o.data.variant === 'checklist' ? (o.data.items ?? []).map((i) => i.text).join('\n') : o.data.text
+      const [first, ...rest] = text.split('\n')
+      if (!first?.trim()) {
+        toast('This text box is empty.', 'error')
+        return
+      }
+      const t = await createTask({ title: first.trim().slice(0, 200), description: rest.join('\n').trim() })
+      const sz = DEFAULT_SIZES.task!
+      const card = makeObject('task', o.ownerId, store.getState().nextZ(o.ownerId), { x: o.x + o.width + 24, y: o.y, ...sz }, { refId: t.id })
+      store.getState().commit([card])
+      toast('Task created and placed next to the text', 'success')
+    },
+    [store],
+  )
+
+  /* ------------------------------ Keyboard ------------------------------ */
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement
+      if (target.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (document.querySelector('[role="dialog"]')) return
+      const S = store.getState()
+      const mod = e.metaKey || e.ctrlKey
+      const ed = editorRef.current
+      const k = e.key.toLowerCase()
+      if (mod && k === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) S.redo()
+        else S.undo()
+        return
+      }
+      if (mod && k === 'y') return void (e.preventDefault(), S.redo())
+      if (mod && k === 'd') return void (e.preventDefault(), duplicateSelection(store))
+      if (mod && k === 'c') return void copySelection(store)
+      if (mod && k === 'x') return void cutSelection(store)
+      if (mod && k === 'a') return void (e.preventDefault(), S.setTool('select'), selectAll(store, new Set(surfaces.map((s) => s.id))))
+      if (mod && k === 'g') return void (e.preventDefault(), e.shiftKey ? ungroupSelection(store) : groupSelection(store))
+      if (mod && e.key === ']') return void (e.preventDefault(), reorder(store, e.shiftKey ? 'front' : 'forward'))
+      if (mod && e.key === '[') return void (e.preventDefault(), reorder(store, e.shiftKey ? 'back' : 'backward'))
+      if (mod && (e.key === '=' || e.key === '+')) return void (e.preventDefault(), ed?.zoomBy(1.25))
+      if (mod && e.key === '-') return void (e.preventDefault(), ed?.zoomBy(0.8))
+      if (mod && e.key === '0') return void (e.preventDefault(), ed?.zoomTo(1))
+      if (mod) return
+      if (e.shiftKey && e.code === 'Digit1') return void ed?.zoomToFit()
+      if (e.shiftKey && e.code === 'Digit2') return void ed?.zoomToSelection()
+      if (e.key === 'Delete' || e.key === 'Backspace') return void (e.preventDefault(), deleteSelection(store))
+      if (e.key === 'Escape') {
+        S.select([])
+        S.setConnectFrom(null)
+        return
+      }
+      if (e.key.startsWith('Arrow') && S.selection.length) {
+        e.preventDefault()
+        const d = e.shiftKey ? 10 : 1
+        nudge(store, e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0, e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0)
+        return
+      }
+      const map: Record<string, Parameters<typeof S.setTool>[0]> = {
+        v: 'select',
+        h: 'hand',
+        l: 'lasso',
+        p: 'pen',
+        b: 'pencil',
+        i: 'highlighter',
+        e: 'eraser',
+        t: 'text',
+        s: 'shape',
+        c: 'connector',
+      }
+      if (map[k]) S.setTool(map[k])
+    }
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement
+      if (target?.closest?.('input, textarea, [contenteditable="true"]')) return
+      if (document.querySelector('[role="dialog"]')) return
+      const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'))
+      e.preventDefault()
+      if (files.length) {
+        files.forEach((f) => void insertImageFile(f))
+        return
+      }
+      paste(store, surfaces, editorRef.current?.center().surface ?? null)
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('paste', onPaste)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('paste', onPaste)
+    }
+  }, [store, surfaces, editorRef, insertImageFile])
+
+  /* ------------------------------- Pickers ------------------------------ */
+
+  const pickerItems: PickerItem[] = useMemo(() => {
+    if (!picker) return []
+    switch (picker.kind) {
+      case 'task':
+        return live.allTasks
+          .filter((t) => t.status !== 'cancelled')
+          .sort((a, b) => (a.status === 'done' ? 1 : 0) - (b.status === 'done' ? 1 : 0) || b.updatedAt.localeCompare(a.updatedAt))
+          .map((t) => ({ id: t.id, title: t.title, subtitle: [t.status === 'done' ? 'Done' : null, t.dueDate ? `Due ${t.dueDate}` : null].filter(Boolean).join(' · ') }))
+      case 'project':
+        return [...live.projects.values()].map((p) => ({ id: p.id, title: `${p.icon} ${p.name}`, subtitle: p.status }))
+      case 'goal':
+        return [...live.goals.values()].filter((g) => !g.archived).map((g) => ({ id: g.id, title: g.title }))
+      case 'note':
+        return [...live.notes.values()].map((n) => ({ id: n.id, title: n.title || 'Untitled note', subtitle: n.body.slice(0, 60) }))
+      case 'document':
+      case 'pdfDoc':
+        return [...live.documents.values()].map((d) => ({ id: d.id, title: d.title, subtitle: `${d.kind === 'pdf' ? 'PDF' : 'Notebook'} · ${d.pages.length} pages` }))
+      case 'pdfPage': {
+        const d = live.documents.get(picker.documentId)
+        return (d?.pages ?? []).map((p, i) => ({ id: p.id, title: `Page ${i + 1}`, subtitle: p.source.kind === 'pdf' ? `PDF page ${p.source.index + 1}` : `${p.source.template} page` }))
+      }
+    }
+  }, [picker, live])
+
+  const onPick = async (id: string) => {
+    const p = picker
+    setPicker(null)
+    if (!p) return
+    if (p.kind === 'pdfDoc') return setPicker({ kind: 'pdfPage', documentId: id })
+    if (p.kind === 'pdfPage') {
+      const d = live.documents.get(p.documentId)
+      const page = d?.pages.find((x) => x.id === id)
+      if (!d || !page) return
+      const width = 420
+      const height = (page.height / page.width) * width
+      placeAtCenter((s, at) => makeObject('pdfPage', s.id, store.getState().nextZ(s.id), { x: at.x, y: at.y, width, height }, { documentId: d.id, pageId: page.id }))
+      return
+    }
+    placeRef(p.kind, id)
+  }
+
+  const onCreate = async (q: string) => {
+    const p = picker
+    setPicker(null)
+    if (!p) return
+    if (p.kind === 'task') openNewTask({ title: q }, (t) => placeRef('task', t.id))
+    if (p.kind === 'project') {
+      const pr = await createProject({ name: q || 'New project' })
+      placeRef('project', pr.id)
+    }
+    if (p.kind === 'note') {
+      const now = nowIso()
+      const n = { id: newId(), title: q || 'Untitled note', body: '', tags: [], taskIds: [], boardIds: [], documentIds: [], favorite: false, createdAt: now, updatedAt: now }
+      await db.notes.add(n)
+      placeRef('note', n.id)
+    }
+  }
+
+  const pickerTitle =
+    picker?.kind === 'pdfPage'
+      ? 'Choose a page'
+      : picker?.kind === 'pdfDoc'
+        ? 'Choose a document'
+        : picker
+          ? `Choose a ${picker.kind}`
+          : ''
+
+  /* -------------------------------- Render ------------------------------ */
+
+  return (
+    <CanvasDataContext.Provider value={data}>
+      <div className="relative h-full w-full overflow-hidden">
+        <CanvasEditor
+          ref={editorRef}
+          store={store}
+          surfaces={surfaces}
+          kind={kind}
+          background={props.background}
+          appDark={appDark}
+          settings={settings}
+          initialViewport={props.initialViewport}
+          onViewportChange={(v) => {
+            setView(v)
+            const c = editorRef.current?.container()
+            if (c && (c.clientWidth !== stageSize.width || c.clientHeight !== stageSize.height)) setStageSize({ width: c.clientWidth, height: c.clientHeight })
+            props.onViewportChange?.(v)
+          }}
+          renderSurface={props.renderSurface}
+          onSurfaceTap={props.onSurfaceTap}
+          onDoubleTapObject={onOpenObject}
+          onVisibleSurfacesChange={props.onVisibleSurfacesChange}
+          onObjectsDropped={(files, world) => {
+            const imgs = files.filter((f) => f.type.startsWith('image/'))
+            if (!imgs.length) toast('Drop images here. Import PDFs from Notebooks & Docs.', 'info')
+            imgs.forEach((f) => void insertImageFile(f, world))
+          }}
+        />
+        {!loaded && <div className="absolute inset-0 flex items-center justify-center text-[var(--text-2)]">Loading…</div>}
+
+        {/* Top chrome */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 p-3">
+          <div className="flex w-full items-start justify-between gap-2">
+            <div className="pointer-events-auto min-w-0">{typeof props.header === 'function' ? props.header(store) : props.header}</div>
+            <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+              <FocusPill />
+              {props.headerRight}
+            </div>
+          </div>
+          <div className="pointer-events-auto max-w-full">
+            <MainToolbar store={store} onInsert={onInsert} kind={kind} inputMode={settings.inputMode} onInputMode={(m) => void updateSettings({ inputMode: m })} />
+          </div>
+          <div className="pointer-events-auto flex max-w-full flex-col items-center gap-2">
+            <ToolOptionsBar store={store} />
+            <SelectionBar store={store} inspectorOpen={inspector} onInspector={() => setInspector((v) => !v)} />
+          </div>
+        </div>
+
+        {props.sidePanel}
+
+        {inspector && (
+          <div className="absolute top-36 right-3 z-20">
+            <CanvasInspector store={store} onClose={() => setInspector(false)} onOpen={onOpenObject} onCreateTaskFromText={createTaskFromText} />
+          </div>
+        )}
+
+        <div className="safe-bottom pointer-events-none absolute right-3 bottom-3 z-10 flex flex-col items-end gap-2">
+          {minimap && kind === 'board' && (
+            <div className="pointer-events-auto">
+              <Minimap
+                objects={objects}
+                view={view}
+                size={stageSize}
+                dark={appDark || props.background.color === 'dark'}
+                onNavigate={(w) => {
+                  const ed = editorRef.current
+                  if (!ed) return
+                  const v = ed.getViewport()
+                  ed.setViewport({ scale: v.scale, x: stageSize.width / 2 - w.x * v.scale, y: stageSize.height / 2 - w.y * v.scale })
+                }}
+              />
+            </div>
+          )}
+          <div className="pointer-events-auto">
+            <ZoomControls
+              scale={view.scale}
+              onZoomIn={() => editorRef.current?.zoomBy(1.25)}
+              onZoomOut={() => editorRef.current?.zoomBy(0.8)}
+              onReset={() => editorRef.current?.zoomTo(1)}
+              onFit={() => editorRef.current?.zoomToFit()}
+              onSelection={() => editorRef.current?.zoomToSelection()}
+              minimapOn={minimap}
+              onMinimap={
+                kind === 'board'
+                  ? () => {
+                      setMinimap((m) => {
+                        localStorage.setItem('orbit-minimap', m ? 'off' : 'on')
+                        return !m
+                      })
+                      const c = editorRef.current?.container()
+                      if (c) setStageSize({ width: c.clientWidth, height: c.clientHeight })
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        </div>
+      </div>
+      <PickerDialog
+        open={!!picker}
+        title={pickerTitle}
+        items={pickerItems}
+        onPick={onPick}
+        onClose={() => setPicker(null)}
+        createLabel="New"
+        onCreate={picker && ['task', 'project', 'note'].includes(picker.kind) ? onCreate : undefined}
+        emptyText={picker?.kind === 'goal' ? 'No goals yet — create them in Projects → Goals.' : 'Nothing here yet.'}
+      />
+    </CanvasDataContext.Provider>
+  )
+}
+
