@@ -149,12 +149,22 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
       const index = pg.source.index
       // Handled here (also when the page's text is still loading); falls back to the normal menu.
       void (async () => {
-        const glyphs = cachedGlyphs(f, index) ?? (await loadGlyphs(f, index).catch(() => null))
-        const hasText = !!glyphs?.glyphs.some((g) => g.ch.trim())
+        let glyphs = cachedGlyphs(f, index) ?? null
+        if (!glyphs) {
+          try {
+            glyphs = await loadGlyphs(f, index)
+          } catch (e) {
+            // Reading failed — say so; never pretend the page has no text.
+            toast(`Couldn’t read this page’s text: ${(e as Error).message}`, 'error')
+            api.defaultMenu(info)
+            return
+          }
+        }
+        const hasText = glyphs.glyphs.some((g) => g.ch.trim())
         // A thumb covers a lot of the screen: accept text within ~22 screen px of the press.
         const tol = 22 / api.viewStore.getState().view.scale
-        const i = glyphs && hasText ? glyphAt(glyphs, at.x, at.y, tol) : -1
-        if (glyphs && i >= 0) {
+        const i = hasText ? glyphAt(glyphs, at.x, at.y, tol) : -1
+        if (i >= 0) {
           const [a, b] = wordAt(glyphs, i)
           setTextSel({ surfaceId, fileId: f, index, a, b })
           return
