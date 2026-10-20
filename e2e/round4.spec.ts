@@ -217,9 +217,12 @@ test('PDF text: hold to select a word, drag the handle, copy, paste as text; hig
   const errors = await collectErrors(page)
   await freshApp(page, '/documents')
   await importPlanner(page)
-  await page.waitForTimeout(600) // text layer of visible pages loads in the background
-  // "Planner page 1" baseline y=90, 28pt, starts x=60
-  await longPress(page, 85, 80)
+  // Thumb press right away (text layer may still be loading), a little below the word:
+  // "Planner page 1" occupies y≈62–94, x 60–250
+  const [, y0] = await toClient(page, 85, 94)
+  const [, y1] = await toClient(page, 85, 95 + 12 / ((await toClient(page, 0, 1))[1] - (await toClient(page, 0, 0))[1]))
+  expect(y1 - y0).toBeGreaterThan(10) // ≈12 screen px below the text
+  await longPress(page, 85, 95 + 12 / ((await toClient(page, 0, 1))[1] - (await toClient(page, 0, 0))[1]))
   await expect(page.getByTestId('text-sel-menu')).toBeVisible()
   // extend the end handle to the end of "page"
   const hb = (await page.getByTestId('text-handle-b').boundingBox())!
@@ -234,6 +237,7 @@ test('PDF text: hold to select a word, drag the handle, copy, paste as text; hig
 
   // paste on the page (empty area) → text box with the copied words
   await longPress(page, 300, 500)
+  await expect(page.getByTestId('context-menu').getByRole('menuitem')).toHaveText(['Paste', 'Add comment']) // no page items here
   await page.getByTestId('context-menu').getByRole('menuitem', { name: 'Paste' }).click()
   await waitSaved(page)
   const t = (await table<Obj>(page, 'canvasObjects')).find((o) => o.type === 'text')!

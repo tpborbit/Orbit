@@ -20,6 +20,7 @@ import { isBounded, type Surface } from './surface'
 import {
   objectBounds,
   pointInPolygon,
+  toObjectLocal,
   rectContains,
   rectsIntersect,
   smoothInk,
@@ -334,16 +335,36 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     const st = stageRef.current
     if (!st) return null
     const shape = st.getIntersection(screen)
-    if (!shape) return null
-    let n: Konva.Node | null = shape
-    let control = false
-    while (n && n !== st) {
-      if (n.eventListeners?.click?.length || n.eventListeners?.tap?.length) control = true
-      if (n.name() === 'obj') return { id: n.id(), control }
-      n = n.getParent()
+    if (shape) {
+      let n: Konva.Node | null = shape
+      let control = false
+      while (n && n !== st) {
+        if (n.eventListeners?.click?.length || n.eventListeners?.tap?.length) control = true
+        if (n.name() === 'obj') return { id: n.id(), control }
+        n = n.getParent()
+      }
+    }
+    // Geometric fallback: the hit layer is skipped while the page moves (and refreshes a frame
+    // late after edits), so a quick tap right after scrolling could miss. Ink is excluded.
+    const k = st.scaleX()
+    const w = { x: (screen.x - st.x()) / k, y: (screen.y - st.y()) / k }
+    const surf = surfaceAt(w)
+    if (!surf) return null
+    const p = { x: w.x - surf.x, y: w.y - surf.y }
+    const r = 8 / k
+    const cands = Object.values(store.getState().objects)
+      .filter((o) => o.ownerId === surf.id && o.type !== 'stroke' && o.type !== 'connector')
+      .sort((a, b) => b.z - a.z)
+    for (const o of cands) {
+      if (o.type === 'shape') {
+        if (shapeHit(o, p, r)) return { id: o.id, control: false }
+        continue
+      }
+      const q = toObjectLocal(o, p)
+      if (q.x >= -r && q.y >= -r && q.x <= o.width + r && q.y <= o.height + r) return { id: o.id, control: false }
     }
     return null
-  }, [])
+  }, [surfaceAt, store])
 
   /* ---------------------- Visible area & culling ------------------------ */
 

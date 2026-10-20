@@ -79,6 +79,8 @@ export interface WorkspaceApi {
   newLink: (make: (link: NonNullable<CanvasObject['link']>) => CanvasObject[]) => void
   /** open the context menu at a client point */
   showMenu: (at: Pt, items: MenuEntry[], title?: string) => void
+  /** the standard press-and-hold menu (when a page decides not to handle the press itself) */
+  defaultMenu: (info: LongPressInfo) => void
 }
 
 type PickerState = { kind: 'task' | 'project' | 'goal' | 'note' | 'document' | 'pdfDoc' } | { kind: 'pdfPage'; documentId: string } | null
@@ -343,9 +345,11 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
       newComment: (surfaceId, at, quote) => setComment({ ownerId: surfaceId, at, quote }),
       newLink: (make) => setLinkFor({ make }),
       showMenu: (at, items, title) => setCtxMenu({ at, items, title }),
+      defaultMenu: (info) => defaultMenuRef.current(info),
     }),
     [store, editorRef, viewStore, surfaces],
   )
+  const defaultMenuRef = useRef<(info: LongPressInfo) => void>(() => {})
 
   const openLink = useCallback(
     async (o: CanvasObject) => {
@@ -394,9 +398,8 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
     [store, surfaces, pasteTextAt],
   )
 
-  const onLongPress = useCallback(
+  const defaultMenu = useCallback(
     (info: LongPressInfo) => {
-      if (props.onLongPress?.(info, api)) return
       const st = store.getState()
       const items: MenuEntry[] = []
       const o = info.hitId ? st.objects[info.hitId] : undefined
@@ -439,6 +442,14 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
       if (items.length) setCtxMenu({ at: info.client, items })
     },
     [props, api, store, openLink, pasteAt],
+  )
+  defaultMenuRef.current = defaultMenu
+  const onLongPress = useCallback(
+    (info: LongPressInfo) => {
+      if (props.onLongPress?.(info, api)) return
+      defaultMenu(info)
+    },
+    [props, api, defaultMenu],
   )
 
   const cropObj = cropId ? objects[cropId] : undefined
