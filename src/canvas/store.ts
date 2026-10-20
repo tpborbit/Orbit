@@ -184,6 +184,8 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
       connectFrom: null,
 
       load: async (ownerIds) => {
+        // Never drop pending edits when the set of surfaces changes (e.g. a page was added).
+        await flush()
         const list = ownerIds.length ? await db.canvasObjects.where('ownerId').anyOf(ownerIds).toArray() : []
         const objects: Record<string, CanvasObject> = {}
         for (const o of list) objects[o.id] = o

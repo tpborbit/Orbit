@@ -1,0 +1,384 @@
+import {
+  PDFDocument,
+  PDFPage,
+  type PDFOperator,
+  appendBezierCurve,
+  closePath,
+  concatTransformationMatrix,
+  drawObject,
+  fill,
+  lineTo,
+  moveTo,
+  popGraphicsState,
+  pushGraphicsState,
+  setFillingRgbColor,
+  setGraphicsState,
+  setLineCap,
+  setLineJoin,
+  setLineWidth,
+  setStrokingRgbColor,
+  stroke,
+  LineCapStyle,
+  LineJoinStyle,
+} from 'pdf-lib'
+import { createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Layer, Stage, Image as KImage, Rect } from 'react-konva'
+import type Konva from 'konva'
+import { db } from '../db/db'
+import type { CanvasObject, DocPage, OrbitDocument } from '../db/types'
+import { strokeOutline } from '../canvas/ink'
+import { CanvasDataContext, ViewScaleContext, type CanvasData } from '../canvas/context'
+import { ObjectNode, TemplateLines } from '../canvas/nodes'
+import { objectBounds, unionRects } from '../canvas/geometry'
+import { renderPage } from './pdf'
+
+/** Object types drawn as true vectors in the standard export. Everything else is embedded as a high-res image. */
+const VECTOR_TYPES = new Set<CanvasObject['type']>(['stroke', 'shape', 'image'])
+
+export interface ExportOptions {
+  mode: 'vector' | 'flatten'
+  onProgress?: (done: number, total: number) => void
+  signal?: { cancelled: boolean }
+}
+
+const RASTER_SCALE = 3 // ~216 dpi for text/widgets
+const FLATTEN_SCALE = 200 / 72
+
+function rgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  if (!m) return [0, 0, 0]
+  const n = parseInt(m[1], 16)
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
+}
+
+/**
+ * Matrix mapping display coordinates (top-left origin, y down, page rotation applied —
+ * the space annotations are stored in) to the page's PDF user space.
+ */
+export function displayToUserMatrix(page: PDFPage): [number, number, number, number, number, number] {
+  const box = page.getCropBox()
+  const { x: x0, y: y0, width: W, height: H } = box
+  const r = ((page.getRotation().angle % 360) + 360) % 360
+  switch (r) {
+    case 90:
+      return [0, 1, 1, 0, x0, y0]
+    case 180:
+      return [-1, 0, 0, 1, x0 + W, y0]
+    case 270:
+      return [0, -1, -1, 0, x0 + W, y0 + H]
+    default:
+      return [1, 0, 0, -1, x0, y0 + H]
+  }
+}
+
+/** Translate + rotate (degrees, clockwise in y-down space) for an object's local frame. */
+function objectMatrix(o: CanvasObject): [number, number, number, number, number, number] {
+  const r = (o.rotation * Math.PI) / 180
+  const c = Math.cos(r)
+  const s = Math.sin(r)
+  return [c, s, -s, c, o.x, o.y]
+}
+
+/** Quadratic-smoothed outline (same curve as the on-screen SVG path) as PDF operators. */
+function outlineOps(pts: number[][]): PDFOperator[] {
+  const ops: PDFOperator[] = []
+  if (pts.length < 3) return ops
+  const mid = (a: number[], b: number[]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  const quad = (s: number[], q: number[], e: number[]) =>
+    appendBezierCurve(s[0] + (2 / 3) * (q[0] - s[0]), s[1] + (2 / 3) * (q[1] - s[1]), e[0] + (2 / 3) * (q[0] - e[0]), e[1] + (2 / 3) * (q[1] - e[1]), e[0], e[1])
+  ops.push(moveTo(pts[0][0], pts[0][1]))
+  let cur = pts[0]
+  let end = mid(pts[1], pts[2])
+  ops.push(quad(cur, pts[1], end))
+  cur = end
+  for (let i = 2; i < pts.length - 1; i++) {
+    end = mid(pts[i], pts[i + 1])
+    ops.push(quad(cur, pts[i], end))
+    cur = end
+  }
+  ops.push(closePath(), fill())
+  return ops
+}
+
+function ellipseOps(cx: number, cy: number, rx: number, ry: number): PDFOperator[] {
+  const k = 0.5522847498
+  return [
+    moveTo(cx + rx, cy),
+    appendBezierCurve(cx + rx, cy + ry * k, cx + rx * k, cy + ry, cx, cy + ry),
+    appendBezierCurve(cx - rx * k, cy + ry, cx - rx, cy + ry * k, cx - rx, cy),
+    appendBezierCurve(cx - rx, cy - ry * k, cx - rx * k, cy - ry, cx, cy - ry),
+    appendBezierCurve(cx + rx * k, cy - ry, cx + rx, cy - ry * k, cx + rx, cy),
+    closePath(),
+  ]
+}
+
+const gsCache = new WeakMap<PDFPage, Map<number, string>>()
+function opacityState(pdf: PDFDocument, page: PDFPage, alpha: number) {
+  const a = Math.round(alpha * 100) / 100
+  let m = gsCache.get(page)
+  if (!m) gsCache.set(page, (m = new Map()))
+  let name = m.get(a)
+  if (!name) {
+    const dict = pdf.context.obj({ Type: 'ExtGState', ca: a, CA: a })
+    name = page.node.newExtGState('OrbitGS', dict).asString().slice(1)
+    m.set(a, name)
+  }
+  return setGraphicsState(name)
+}
+
+async function imageObjectOps(pdf: PDFDocument, page: PDFPage, o: Extract<CanvasObject, { type: 'image' }>): Promise<PDFOperator[]> {
+  const f = await db.files.get(o.data.fileId)
+  if (!f) return []
+  let bytes = new Uint8Array(await f.blob.arrayBuffer())
+  let img
+  if (f.type === 'image/jpeg') img = await pdf.embedJpg(bytes)
+  else if (f.type === 'image/png') img = await pdf.embedPng(bytes)
+  else {
+    // Convert other formats (webp, heic, gif, svg) through a canvas.
+    const bmp = await createImageBitmap(f.blob)
+    const c = document.createElement('canvas')
+    c.width = bmp.width
+    c.height = bmp.height
+    c.getContext('2d')!.drawImage(bmp, 0, 0)
+    const blob = await new Promise<Blob>((res) => c.toBlob((b) => res(b!), 'image/png'))
+    bytes = new Uint8Array(await blob.arrayBuffer())
+    img = await pdf.embedPng(bytes)
+  }
+  const name = page.node.newXObject('OrbitImg', img.ref).asString().slice(1)
+  // unit square (y up) → object box in y-down local space
+  return [pushGraphicsState(), concatTransformationMatrix(o.width, 0, 0, -o.height, 0, o.height), drawObject(name), popGraphicsState()]
+}
+
+function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperator[] {
+  if (o.type === 'stroke') {
+    const pts = o.data.points.length === 3 ? [...o.data.points, o.data.points[0] + 0.1, o.data.points[1] + 0.1, o.data.points[2]] : o.data.points
+    const outline = strokeOutline(pts, o.data, true)
+    const [r, g, b] = rgb(o.data.color)
+    return [opacityState(pdf, page, o.data.opacity), setFillingRgbColor(r, g, b), ...outlineOps(outline)]
+  }
+  if (o.type === 'shape') {
+    const d = o.data
+    const ops: PDFOperator[] = [setLineWidth(d.strokeWidth), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round)]
+    const [sr, sg, sb] = rgb(d.stroke || '#000000')
+    ops.push(setStrokingRgbColor(sr, sg, sb))
+    if (d.kind === 'rect' || d.kind === 'ellipse') {
+      const path = d.kind === 'rect' ? [moveTo(0, 0), lineTo(o.width, 0), lineTo(o.width, o.height), lineTo(0, o.height), closePath()] : ellipseOps(o.width / 2, o.height / 2, o.width / 2, o.height / 2)
+      if (d.fill) {
+        const [fr, fg, fb] = rgb(d.fill)
+        ops.push(setFillingRgbColor(fr, fg, fb), ...path, fill())
+      }
+      if (d.stroke) ops.push(...path, stroke())
+      return ops
+    }
+    const p = d.points ?? [0, 0, o.width, o.height]
+    ops.push(moveTo(p[0], p[1]), lineTo(p[2], p[3]), stroke())
+    if (d.kind === 'arrow') {
+      const ang = Math.atan2(p[3] - p[1], p[2] - p[0])
+      const len = 8 + d.strokeWidth * 2
+      const w = len / 2
+      const bx = p[2] - Math.cos(ang) * len
+      const by = p[3] - Math.sin(ang) * len
+      ops.push(
+        setFillingRgbColor(sr, sg, sb),
+        moveTo(p[2], p[3]),
+        lineTo(bx + Math.sin(ang) * w, by - Math.cos(ang) * w),
+        lineTo(bx - Math.sin(ang) * w, by + Math.cos(ang) * w),
+        closePath(),
+        fill(),
+      )
+    }
+    return ops
+  }
+  return []
+}
+
+/* ------------------------- Offscreen Konva render ------------------------- */
+
+/**
+ * Render a set of objects (and optionally the page background) with the same
+ * components the editor uses, in a hidden Konva stage. Returns a canvas.
+ */
+async function renderOffscreen(opts: {
+  data: CanvasData
+  objects: CanvasObject[]
+  region: { x: number; y: number; width: number; height: number }
+  scale: number
+  background?: HTMLCanvasElement | null
+  template?: { template: string; w: number; h: number; paper: string; dark: boolean }
+}): Promise<HTMLCanvasElement> {
+  const host = document.createElement('div')
+  host.style.cssText = 'position:fixed;left:-100000px;top:0;pointer-events:none;'
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  let stage: Konva.Stage | null = null
+  const { region } = opts
+  const sorted = [...opts.objects].sort((a, b) => a.z - b.z)
+  root.render(
+    createElement(
+      CanvasDataContext.Provider,
+      { value: { ...opts.data, interactive: false } },
+      createElement(
+        ViewScaleContext.Provider,
+        { value: opts.scale },
+        createElement(
+          Stage,
+          { width: region.width, height: region.height, ref: (s: Konva.Stage | null) => { stage = s } },
+          createElement(
+            Layer,
+            { x: -region.x, y: -region.y },
+            opts.template && createElement(Rect, { width: opts.template.w, height: opts.template.h, fill: opts.template.paper }),
+            opts.template && createElement(TemplateLines, { w: opts.template.w, h: opts.template.h, template: opts.template.template, dark: opts.template.dark }),
+            opts.background && createElement(KImage, { image: opts.background, width: region.width, height: region.height }),
+            ...sorted.map((o) => createElement(ObjectNode, { key: o.id, o, draggable: false, listening: false, editing: false })),
+          ),
+        ),
+      ),
+    ),
+  )
+  // Let images, fonts and nested PDF bitmaps load.
+  await new Promise((r) => setTimeout(r, 120))
+  await document.fonts?.ready
+  await new Promise((r) => setTimeout(r, 380))
+  const st = stage as Konva.Stage | null
+  if (!st) {
+    root.unmount()
+    host.remove()
+    throw new Error('Offscreen render failed')
+  }
+  st.draw()
+  const canvas = st.toCanvas({ pixelRatio: opts.scale })
+  root.unmount()
+  host.remove()
+  return canvas
+}
+
+const canvasToBytes = (c: HTMLCanvasElement, type: 'image/png' | 'image/jpeg', q = 0.9) =>
+  new Promise<Uint8Array>((res, rej) =>
+    c.toBlob(
+      (b) => (b ? b.arrayBuffer().then((a) => res(new Uint8Array(a))) : rej(new Error('encode failed'))),
+      type,
+      q,
+    ),
+  )
+
+/* ---------------------------------- Export -------------------------------- */
+
+function pageObjects(all: CanvasObject[], doc: OrbitDocument, p: DocPage) {
+  const owner = `${doc.id}:${p.id}`
+  return all.filter((o) => o.ownerId === owner && o.type !== 'connector')
+}
+
+const PAPER_FILL: Record<string, string> = { white: '#ffffff', cream: '#fbf6e9', dark: '#1c1d21', transparent: '#ffffff' }
+
+export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, opts: ExportOptions): Promise<Uint8Array> {
+  const all = (await db.canvasObjects.where('ownerId').startsWith(`${doc.id}:`).toArray()) as CanvasObject[]
+  const total = doc.pages.length
+  const check = () => {
+    if (opts.signal?.cancelled) throw new Error('Export cancelled')
+  }
+
+  if (opts.mode === 'flatten') {
+    const out = await PDFDocument.create()
+    for (let i = 0; i < doc.pages.length; i++) {
+      check()
+      const p = doc.pages[i]
+      const objs = pageObjects(all, doc, p)
+      const bg = p.source.kind === 'pdf' && doc.fileId ? await renderPage(doc.fileId, p.source.index, FLATTEN_SCALE) : null
+      const canvas = await renderOffscreen({
+        data,
+        objects: objs,
+        region: { x: 0, y: 0, width: p.width, height: p.height },
+        scale: FLATTEN_SCALE,
+        background: bg,
+        template: p.source.kind === 'template' ? { template: p.source.template, w: p.width, h: p.height, paper: PAPER_FILL[doc.paper], dark: doc.paper === 'dark' } : undefined,
+      })
+      const jpg = await out.embedJpg(await canvasToBytes(canvas, 'image/jpeg', 0.88))
+      const page = out.addPage([p.width, p.height])
+      page.drawImage(jpg, { x: 0, y: 0, width: p.width, height: p.height })
+      opts.onProgress?.(i + 1, total)
+    }
+    out.setTitle(doc.title)
+    out.setProducer('Orbit')
+    return out.save()
+  }
+
+  // Standard export: original page content untouched + annotations drawn on top.
+  let pdf: PDFDocument
+  let originals: PDFPage[] = []
+  if (doc.fileId) {
+    const f = await db.files.get(doc.fileId)
+    if (!f) throw new Error('The original PDF is missing from local storage.')
+    pdf = await PDFDocument.load(await f.blob.arrayBuffer(), { ignoreEncryption: true, updateMetadata: false })
+    originals = pdf.getPages()
+  } else pdf = await PDFDocument.create()
+
+  // Build the final page order, keeping the original page objects (links/forms stay intact when unchanged).
+  const finalPages: PDFPage[] = []
+  for (const p of doc.pages) {
+    if (p.source.kind === 'pdf') {
+      const orig = originals[p.source.index]
+      if (!orig) throw new Error(`Page ${p.source.index + 1} is missing from the original PDF.`)
+      finalPages.push(orig)
+    } else {
+      const np = pdf.addPage([p.width, p.height])
+      // draw template paper & lines as vectors
+      const [r, g, b] = rgb(PAPER_FILL[doc.paper])
+      const ops: PDFOperator[] = [pushGraphicsState(), concatTransformationMatrix(...displayToUserMatrix(np)), setFillingRgbColor(r, g, b), moveTo(0, 0), lineTo(p.width, 0), lineTo(p.width, p.height), lineTo(0, p.height), closePath(), fill()]
+      const [lr, lg, lb] = doc.paper === 'dark' ? [0.35, 0.35, 0.38] : [0.75, 0.8, 0.88]
+      ops.push(setStrokingRgbColor(lr, lg, lb), setLineWidth(0.6), setFillingRgbColor(lr, lg, lb))
+      if (p.source.template === 'lined') for (let y = 72; y < p.height - 24; y += 24) ops.push(moveTo(36, y), lineTo(p.width - 36, y), stroke())
+      if (p.source.template === 'grid') {
+        for (let y = 24; y < p.height; y += 24) ops.push(moveTo(0, y), lineTo(p.width, y), stroke())
+        for (let x = 24; x < p.width; x += 24) ops.push(moveTo(x, 0), lineTo(x, p.height), stroke())
+      }
+      if (p.source.template === 'dotted') for (let x = 24; x < p.width; x += 24) for (let y = 24; y < p.height; y += 24) ops.push(...ellipseOps(x, y, 0.9, 0.9), fill())
+      ops.push(popGraphicsState())
+      np.pushOperators(...ops)
+      finalPages.push(np)
+    }
+  }
+  // Re-order the page tree only when needed.
+  const current = pdf.getPages()
+  const same = current.length === finalPages.length && current.every((p, i) => p === finalPages[i])
+  if (!same) {
+    for (let i = current.length - 1; i >= 0; i--) pdf.removePage(i)
+    finalPages.forEach((p, i) => pdf.insertPage(i, p))
+  }
+
+  for (let i = 0; i < doc.pages.length; i++) {
+    check()
+    const p = doc.pages[i]
+    const page = finalPages[i]
+    const objs = pageObjects(all, doc, p).sort((a, b) => a.z - b.z)
+    if (!objs.length) {
+      opts.onProgress?.(i + 1, total)
+      continue
+    }
+    const ops: PDFOperator[] = [pushGraphicsState(), concatTransformationMatrix(...displayToUserMatrix(page))]
+    const raster = objs.filter((o) => !VECTOR_TYPES.has(o.type))
+    // Vector objects in z-order; raster objects are composited on top as one image
+    for (const o of objs) {
+      if (!VECTOR_TYPES.has(o.type)) continue
+      ops.push(pushGraphicsState(), concatTransformationMatrix(...objectMatrix(o)))
+      if (o.type === 'image') ops.push(...(await imageObjectOps(pdf, page, o)))
+      else ops.push(...vectorOps(pdf, page, o))
+      ops.push(popGraphicsState())
+    }
+    if (raster.length) {
+      const region = unionRects(raster.map(objectBounds))!
+      const pad = 4
+      const r = { x: Math.floor(region.x - pad), y: Math.floor(region.y - pad), width: Math.ceil(region.width + pad * 2), height: Math.ceil(region.height + pad * 2) }
+      const canvas = await renderOffscreen({ data, objects: raster, region: r, scale: RASTER_SCALE })
+      const png = await pdf.embedPng(await canvasToBytes(canvas, 'image/png'))
+      const name = page.node.newXObject('OrbitRaster', png.ref).asString().slice(1)
+      ops.push(pushGraphicsState(), concatTransformationMatrix(r.width, 0, 0, -r.height, r.x, r.y + r.height), drawObject(name), popGraphicsState())
+    }
+    ops.push(popGraphicsState())
+    page.pushOperators(...ops)
+    opts.onProgress?.(i + 1, total)
+  }
+  pdf.setTitle(doc.title)
+  pdf.setProducer('Orbit')
+  return pdf.save()
+}

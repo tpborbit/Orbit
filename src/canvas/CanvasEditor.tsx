@@ -50,7 +50,7 @@ export interface EditorHandle {
   zoomTo: (scale: number) => void
   zoomBy: (factor: number) => void
   /** Scroll a document page into view (fit width). */
-  showSurface: (id: string, mode?: 'fit-width' | 'top') => void
+  showSurface: (id: string, mode?: 'fit-page' | 'fit-width' | 'top') => void
   /** World point at the center of the screen, and the surface under it. */
   center: () => { world: Pt; surface: Surface | null }
   stage: () => Konva.Stage | null
@@ -75,6 +75,8 @@ export interface CanvasEditorProps {
   onDoubleTapObject?: (o: CanvasObject) => void
   onVisibleSurfacesChange?: (ids: string[], primary: string | null) => void
   onObjectsDropped?: (files: File[], world: Pt) => void
+  /** Screen space covered by floating chrome; used when fitting pages. */
+  insets?: { top: number; left: number; right: number; bottom: number }
   children?: ReactNode
 }
 
@@ -486,6 +488,21 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
     const st = () => stageRef.current!
     const S = () => store.getState()
+    // Pointer capture can throw for pointers the browser no longer tracks; never let that abort a stroke.
+    const capture = (id: number) => {
+      try {
+        el.setPointerCapture(id)
+      } catch {
+        /* ignore */
+      }
+    }
+    const release = (id: number) => {
+      try {
+        if (el.hasPointerCapture(id)) el.releasePointerCapture(id)
+      } catch {
+        /* ignore */
+      }
+    }
 
     const touchPointers = () => [...pointers.current.values()].filter((p) => p.type === 'touch')
 
@@ -570,7 +587,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
       if (role === 'pan') {
         gesture.current = { kind: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, px: st().x(), py: st().y(), moved: false, t0: now }
-        el.setPointerCapture?.(e.pointerId)
+        capture(e.pointerId)
         return
       }
 
@@ -595,14 +612,14 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         livePath.current = new Konva.Path({ fill: opts.color, opacity: INK_PRESETS[t as 'pen'].opacity, perfectDrawEnabled: false, listening: false })
         liveGroup.current.add(livePath.current)
         layer.add(liveGroup.current)
-        el.setPointerCapture?.(e.pointerId)
+        capture(e.pointerId)
         scheduleLiveStroke()
         return
       }
       if (t === 'eraser') {
         S().beginGesture()
         gesture.current = { kind: 'erase', id: e.pointerId, last: null }
-        el.setPointerCapture?.(e.pointerId)
+        capture(e.pointerId)
         eraseAt(world)
         return
       }
@@ -624,24 +641,24 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           const lw = 1.5 / st().scaleX()
           lassoLine.current = new Konva.Line({ points: [world.x, world.y], stroke: '#0a84ff', strokeWidth: lw, dash: [6 * lw, 4 * lw], closed: true, fill: 'rgba(10,132,255,0.06)', listening: false })
           liveLayerRef.current!.add(lassoLine.current)
-          el.setPointerCapture?.(e.pointerId)
+          capture(e.pointerId)
           return
         }
         if (e.pointerType === 'touch') {
           // Touch on empty canvas in select mode navigates.
           gesture.current = { kind: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, px: st().x(), py: st().y(), moved: false, t0: now }
-          el.setPointerCapture?.(e.pointerId)
+          capture(e.pointerId)
           return
         }
         gesture.current = { kind: 'marquee', id: e.pointerId, start: world, cur: world, additive: e.shiftKey }
-        el.setPointerCapture?.(e.pointerId)
+        capture(e.pointerId)
         return
       }
       if (t === 'shape') {
         const surface = surfaceAt(world)
         if (!surface) return
         gesture.current = { kind: 'shape', id: e.pointerId, surface, start: world, cur: world }
-        el.setPointerCapture?.(e.pointerId)
+        capture(e.pointerId)
         return
       }
       if (t === 'text' || t === 'connector') {
@@ -750,7 +767,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       if (!('id' in g) || g.id !== e.pointerId) return
       const cancelled = e.type === 'pointercancel'
       gesture.current = { kind: 'none' }
-      el.releasePointerCapture?.(e.pointerId)
+      release(e.pointerId)
       const world = toWorld(e.clientX, e.clientY)
       const screen = toScreen(e.clientX, e.clientY)
 
@@ -1090,7 +1107,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       e.preventDefault()
       const screen = toScreen(e.clientX, e.clientY)
       if (e.ctrlKey || e.metaKey) {
-        zoomAround(Math.exp(-e.deltaY * 0.01), screen)
+        zoomAround(Math.exp(-clamp(e.deltaY, -60, 60) * 0.01), screen)
       } else {
         const k = e.deltaMode === 1 ? 16 : 1
         const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX
@@ -1215,10 +1232,40 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     [size, applyViewport],
   )
 
+  const fitSurface = useCallback(
+    (s: Surface, mode: 'fit-page' | 'fit-width' | 'top') => {
+      if (!isBounded(s) || !size.width) return
+      const st = stageRef.current!
+      const ins = propsRef.current.insets ?? { top: 16, left: 0, right: 0, bottom: 0 }
+      const availW = Math.max(100, size.width - ins.left - ins.right - 32)
+      const availH = Math.max(100, size.height - ins.top - ins.bottom - 16)
+      const scale =
+        mode === 'top' ? st.scaleX() : mode === 'fit-width' ? clamp(availW / s.width!, MIN_SCALE, 3) : clamp(Math.min(availW / s.width!, availH / s.height!), MIN_SCALE, 3)
+      const cx = ins.left + 16 + availW / 2
+      applyViewport({ scale, x: cx - (s.x + s.width! / 2) * scale, y: ins.top - s.y * scale })
+    },
+    [size, applyViewport],
+  )
+
   useImperativeHandle(
     ref,
     () => ({
       zoomToFit: () => {
+        if (kind === 'document') {
+          const st = stageRef.current!
+          const w = { x: (size.width / 2 - st.x()) / st.scaleX(), y: (size.height / 2 - st.y()) / st.scaleX() }
+          let best: Surface | null = null
+          let bd = Infinity
+          for (const s of propsRef.current.surfaces) {
+            const d = Math.abs(s.y + s.height! / 2 - w.y)
+            if (d < bd) {
+              bd = d
+              best = s
+            }
+          }
+          if (best) fitSurface(best, 'fit-page')
+          return
+        }
         const r = contentBounds()
         if (r) fitRect(r)
         else applyViewport({ scale: 1, x: size.width / 2, y: size.height / 2 })
@@ -1235,12 +1282,9 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       },
       zoomTo: (scale) => zoomAround(scale / (stageRef.current?.scaleX() ?? 1), { x: size.width / 2, y: size.height / 2 }),
       zoomBy: (f) => zoomAround(f, { x: size.width / 2, y: size.height / 2 }),
-      showSurface: (id, mode = 'fit-width') => {
+      showSurface: (id, mode = 'fit-page') => {
         const s = propsRef.current.surfaces.find((x) => x.id === id)
-        if (!s || !isBounded(s) || !size.width) return
-        const st = stageRef.current!
-        const scale = mode === 'fit-width' ? clamp((size.width - 32) / s.width!, MIN_SCALE, 3) : st.scaleX()
-        applyViewport({ scale, x: size.width / 2 - (s.x + s.width! / 2) * scale, y: 16 - s.y * scale })
+        if (s) fitSurface(s, mode)
       },
       center: () => {
         const st = stageRef.current!
@@ -1265,7 +1309,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       },
       setViewport: applyViewport,
     }),
-    [contentBounds, fitRect, applyViewport, zoomAround, size, store, worldBounds, surfaceAt, kind, view],
+    [contentBounds, fitRect, fitSurface, applyViewport, zoomAround, size, store, worldBounds, surfaceAt, kind, view],
   )
 
   /* -------------------------------- Render ------------------------------- */
