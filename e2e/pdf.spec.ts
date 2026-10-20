@@ -27,6 +27,7 @@ test('PDF planner: import, preview, annotate pages, zoom alignment, links, persi
   await expect(page.getByTestId('page-count')).toHaveText('5')
   await expect(page.locator('[role=dialog] canvas')).toHaveCount(5)
   await page.getByTestId('import-confirm').click()
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await expect(page.locator('[data-testid=canvas] canvas').first()).toBeVisible()
   await page.waitForTimeout(800)
   await installPointer(page)

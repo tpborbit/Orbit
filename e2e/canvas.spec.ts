@@ -7,6 +7,7 @@ test('infinite canvas: create, draw, text, shape, move, zoom, undo/redo, persist
   const errors = await collectErrors(page)
   await freshApp(page, '/workspace')
   await page.getByRole('button', { name: 'New board' }).click()
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await expect(page.locator('[data-testid=canvas] canvas').first()).toBeVisible()
   await page.waitForTimeout(400)
   await installPointer(page)
@@ -82,6 +83,7 @@ test('infinite canvas: create, draw, text, shape, move, zoom, undo/redo, persist
 test('eraser: whole-stroke and partial erase edit the stroke model (not white paint)', async ({ page }) => {
   await freshApp(page, '/workspace')
   await page.getByRole('button', { name: 'New board' }).click()
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.waitForTimeout(500)
   await installPointer(page)
   await drawLocal(page, 0, [-200, 0], [200, 0])
@@ -101,6 +103,7 @@ test('eraser: whole-stroke and partial erase edit the stroke model (not white pa
 test('pinch zoom with two fingers', async ({ page }) => {
   await freshApp(page, '/workspace')
   await page.getByRole('button', { name: 'New board' }).click()
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.waitForTimeout(500)
   await page.evaluate(() => {
     const els = document.querySelectorAll('[data-testid=canvas] canvas')
@@ -121,6 +124,7 @@ test('pinch zoom with two fingers', async ({ page }) => {
 test('strokes can be selected by tap and by lasso, then deleted', async ({ page }) => {
   await freshApp(page, '/workspace')
   await page.getByRole('button', { name: 'New board' }).click()
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.waitForTimeout(500)
   await installPointer(page)
   await drawLocal(page, 0, [-200, 100], [200, 100])
