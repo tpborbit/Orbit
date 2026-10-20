@@ -157,9 +157,13 @@ export async function deleteDocument(doc: OrbitDocument) {
       await db.thumbs.delete(`${doc.id}:${p.id}`)
     }
     // The original file may be shared by duplicated documents — only delete if unused.
-    if (doc.fileId) {
-      const others = await db.documents.filter((d) => d.fileId === doc.fileId && d.id !== doc.id).count()
-      if (others === 0) await db.files.delete(doc.fileId)
+    // Pages pasted into other documents can also reference it.
+    const fids = new Set<string>()
+    if (doc.fileId) fids.add(doc.fileId)
+    for (const p of doc.pages) if (p.source.kind === 'pdf' && p.source.fileId) fids.add(p.source.fileId)
+    for (const fid of fids) {
+      const others = await db.documents.filter((d) => d.id !== doc.id && (d.fileId === fid || d.pages.some((p) => p.source.kind === 'pdf' && p.source.fileId === fid))).count()
+      if (others === 0) await db.files.delete(fid)
     }
     // board objects referencing this document's pages are left in place but render a "missing" state
     await db.documents.delete(doc.id)

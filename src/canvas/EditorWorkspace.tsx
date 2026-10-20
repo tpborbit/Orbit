@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useNavigate } from 'react-router-dom'
 import { useStore, type StoreApi } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import { CircleAlert, CircleCheck, Loader2 } from 'lucide-react'
-import { CanvasEditor, type EditorHandle } from './CanvasEditor'
+import { CircleAlert, CircleCheck, ClipboardPaste, Copy, CopyPlus, ExternalLink, Link2, Loader2, MessageSquarePlus, Scissors, Trash2 } from 'lucide-react'
+import { CanvasEditor, type EditorHandle, type LongPressInfo } from './CanvasEditor'
+import { ContextMenu, CommentDialog, CropDialog, LinkDialog, StyleBar, applyCrop, type MenuEntry } from './ItemMenus'
+import { confirmDialog } from '../components/glass'
 import { createEditorStore, makeObject, type EditorStore } from './store'
 import type { CanvasObject, PaperBackground, Viewport } from '../db/types'
 import { CanvasDataContext, type CanvasData } from './context'
@@ -22,6 +24,8 @@ import {
   groupSelection,
   nudge,
   paste,
+  hasClipboard,
+  textClipboard,
   reorder,
   selectAll,
   ungroupSelection,
@@ -55,6 +59,26 @@ export interface EditorWorkspaceProps {
   /** Called once the initial content is loaded (e.g. to zoom to fit / jump to page). */
   onReady?: (editor: EditorHandle, store: EditorStore) => void
   insets?: { top: number; left: number; right: number; bottom: number }
+  /** Handle a long-press first (e.g. selecting PDF text). Return true if handled. */
+  onLongPress?: (info: LongPressInfo, api: WorkspaceApi) => boolean
+  /** Extra long-press menu entries for empty space (e.g. page copy/paste). */
+  contextItems?: (info: LongPressInfo, api: WorkspaceApi) => MenuEntry[]
+  /** Extra layer over the canvas (positioned like the canvas). */
+  overlay?: (api: WorkspaceApi) => ReactNode
+}
+
+/** What pages/overlays can ask the workspace to do. */
+export interface WorkspaceApi {
+  store: EditorStore
+  editor: EditorHandle | null
+  viewStore: StoreApi<{ view: Viewport; size: { width: number; height: number } }>
+  surfaces: Surface[]
+  /** open the comment editor for a new comment at a surface-local point */
+  newComment: (surfaceId: string, at: Pt, quote?: string) => void
+  /** ask for a link; `make` builds the items that get the link when saved */
+  newLink: (make: (link: NonNullable<CanvasObject['link']>) => CanvasObject[]) => void
+  /** open the context menu at a client point */
+  showMenu: (at: Pt, items: MenuEntry[], title?: string) => void
 }
 
 type PickerState = { kind: 'task' | 'project' | 'goal' | 'note' | 'document' | 'pdfDoc' } | { kind: 'pdfPage'; documentId: string } | null
@@ -299,9 +323,148 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
     [live, props.background.color, appDark, tool, openTask, nav, store],
   )
 
+  /* ------------------------ Long-press, links, comments ------------------------ */
+
+  const [ctxMenu, setCtxMenu] = useState<{ at: Pt; items: MenuEntry[]; title?: string } | null>(null)
+  const [linkFor, setLinkFor] = useState<{ ids: string[] } | { make: (link: NonNullable<CanvasObject['link']>) => CanvasObject[] } | null>(null)
+  const [comment, setComment] = useState<{ id: string } | { ownerId: string; at: Pt; quote?: string } | null>(null)
+  const [cropId, setCropId] = useState<string | null>(null)
+
+  const linkPages = useMemo(() => surfaces.filter((s) => s.page).map((s, i) => ({ id: s.page!.id, label: `Page ${i + 1}` })), [surfaces])
+
+  const api: WorkspaceApi = useMemo(
+    () => ({
+      store,
+      get editor() {
+        return editorRef.current
+      },
+      viewStore,
+      surfaces,
+      newComment: (surfaceId, at, quote) => setComment({ ownerId: surfaceId, at, quote }),
+      newLink: (make) => setLinkFor({ make }),
+      showMenu: (at, items, title) => setCtxMenu({ at, items, title }),
+    }),
+    [store, editorRef, viewStore, surfaces],
+  )
+
+  const openLink = useCallback(
+    async (o: CanvasObject) => {
+      const l = o.link
+      if (!l) return
+      if (l.pageId) {
+        const s = surfaces.find((x) => x.page?.id === l.pageId)
+        if (s) editorRef.current?.showSurface(s.id, 'fit-page')
+        else toast('That page was removed from this document.', 'info')
+        return
+      }
+      if (l.url && (await confirmDialog({ title: 'Open link?', body: l.url, confirmLabel: 'Open' }))) window.open(l.url, '_blank', 'noopener,noreferrer')
+    },
+    [surfaces, editorRef],
+  )
+
+  const pasteTextAt = useCallback(
+    (surface: Surface, at: Pt, text: string) => {
+      const t = store.getState().toolOptions.text
+      const data = { ...textDefaults('text', t.color, t.fontSize, t.font), text }
+      const width = Math.min(DEFAULT_TEXT_WIDTH.text * 1.6, isBounded(surface) ? surface.width! * 0.8 : 440)
+      const o = makeObject('text', surface.id, store.getState().nextZ(surface.id), { x: at.x - width / 2, y: at.y, width, height: measureTextHeight(data, width) }, data)
+      store.getState().commit([o])
+      store.getState().setTool('select')
+      store.getState().select([o.id])
+    },
+    [store],
+  )
+
+  const pasteAt = useCallback(
+    async (info: LongPressInfo) => {
+      const surface = info.surface
+      if (!surface || !info.local) return
+      if (hasClipboard()) return paste(store, surfaces, surface, info.local)
+      let text = textClipboard()
+      if (!text) {
+        try {
+          text = await navigator.clipboard.readText()
+        } catch {
+          text = null
+        }
+      }
+      if (text?.trim()) pasteTextAt(surface, info.local, text.trim())
+      else toast('Nothing to paste yet — copy something first.', 'info')
+    },
+    [store, surfaces, pasteTextAt],
+  )
+
+  const onLongPress = useCallback(
+    (info: LongPressInfo) => {
+      if (props.onLongPress?.(info, api)) return
+      const st = store.getState()
+      const items: MenuEntry[] = []
+      const o = info.hitId ? st.objects[info.hitId] : undefined
+      if (o) {
+        if (!st.selection.includes(o.id)) {
+          const ids = o.groupId ? Object.values(st.objects).filter((x) => x.groupId === o.groupId).map((x) => x.id) : [o.id]
+          st.select(ids)
+        }
+        const ids = store.getState().selection
+        if (o.type === 'comment') items.push({ label: 'Open comment', icon: <MessageSquarePlus size={17} />, onClick: () => setComment({ id: o.id }) })
+        if (o.link) items.push({ label: 'Open link', icon: <ExternalLink size={17} />, onClick: () => void openLink(o) })
+        items.push(
+          { label: 'Cut', icon: <Scissors size={17} />, onClick: () => cutSelection(store), divider: items.length > 0 },
+          { label: 'Copy', icon: <Copy size={17} />, onClick: () => void copySelection(store) },
+          { label: 'Duplicate', icon: <CopyPlus size={17} />, onClick: () => duplicateSelection(store) },
+        )
+        if (o.type !== 'comment') {
+          items.push({ label: o.link ? 'Edit link…' : 'Add link…', icon: <Link2 size={17} />, onClick: () => setLinkFor({ ids }), divider: true })
+          items.push({
+            label: 'Comment',
+            icon: <MessageSquarePlus size={17} />,
+            onClick: () => setComment({ ownerId: o.ownerId, at: { x: o.x + o.width + 6, y: o.y } }),
+          })
+        }
+        items.push({ label: 'Delete', icon: <Trash2 size={17} />, danger: true, divider: true, onClick: () => deleteSelection(store) })
+        setCtxMenu({ at: info.client, items })
+        return
+      }
+      if (st.selection.length) st.select([])
+      if (info.surface && info.local) {
+        const local = info.local
+        const sid = info.surface.id
+        items.push(
+          { label: 'Paste', icon: <ClipboardPaste size={17} />, onClick: () => void pasteAt(info) },
+          { label: 'Add comment', icon: <MessageSquarePlus size={17} />, onClick: () => setComment({ ownerId: sid, at: { x: local.x, y: local.y - 30 } }) },
+        )
+      }
+      const extra = props.contextItems?.(info, api) ?? []
+      extra.forEach((e, i) => items.push(i === 0 && items.length ? { ...e, divider: true } : e))
+      if (items.length) setCtxMenu({ at: info.client, items })
+    },
+    [props, api, store, openLink, pasteAt],
+  )
+
+  const cropObj = cropId ? objects[cropId] : undefined
+  const commentObj = comment && 'id' in comment ? objects[comment.id] : undefined
+  const linkInitial = linkFor && 'ids' in linkFor ? objects[linkFor.ids[0]]?.link : undefined
+
+  const replaceImage = useCallback(
+    async (o: Extract<CanvasObject, { type: 'image' }>) => {
+      const files = await pickFile('image/*')
+      if (!files[0]) return
+      try {
+        const img = await storeImage(files[0])
+        // keep the width, follow the new picture's proportions
+        store.getState().commit([{ ...o, height: (o.width * img.height) / img.width, data: { ...o.data, fileId: img.id, naturalWidth: img.width, naturalHeight: img.height, crop: undefined } }])
+      } catch (e) {
+        toast((e as Error).message, 'error')
+      }
+    },
+    [store],
+  )
+
   const onOpenObject = useCallback(
     (o: CanvasObject) => {
       switch (o.type) {
+        case 'comment':
+          return setComment({ id: o.id })
         case 'task':
           return openTask(o.data.refId)
         case 'project':
@@ -513,6 +676,9 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           insets={props.insets ?? { top: 124, left: 0, right: 0, bottom: 56 }}
           onSurfaceTap={props.onSurfaceTap}
           onDoubleTapObject={onOpenObject}
+          onLongPress={onLongPress}
+          onOpenLink={(o) => void openLink(o)}
+          onOpenComment={(o) => setComment({ id: o.id })}
           onVisibleSurfacesChange={props.onVisibleSurfacesChange}
           onObjectsDropped={(files, world) => {
             const imgs = files.filter((f) => f.type.startsWith('image/'))
@@ -536,8 +702,16 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           </div>
           <div className="pointer-events-auto flex max-w-full flex-col items-center gap-2">
             <SelectionBar store={store} inspectorOpen={inspector} onInspector={() => setInspector((v) => !v)} />
+            <StyleBar
+              store={store}
+              onCrop={(o) => setCropId(o.id)}
+              onReplace={(o) => void replaceImage(o)}
+              onLink={() => setLinkFor({ ids: store.getState().selection })}
+            />
           </div>
         </div>
+
+        {props.overlay?.(api)}
 
         {props.sidePanel}
 
@@ -562,6 +736,56 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           }
         />
       </div>
+      {ctxMenu && <ContextMenu at={ctxMenu.at} items={ctxMenu.items} title={ctxMenu.title} onClose={() => setCtxMenu(null)} />}
+      <LinkDialog
+        open={!!linkFor}
+        initial={linkInitial}
+        pages={kind === 'document' ? linkPages : []}
+        onClose={() => setLinkFor(null)}
+        onSave={(link) => {
+          const lf = linkFor
+          setLinkFor(null)
+          if (!lf) return
+          if ('make' in lf) {
+            if (link) store.getState().commit(lf.make(link))
+            return
+          }
+          const st = store.getState()
+          st.commit(lf.ids.map((id) => st.objects[id]).filter(Boolean).map((o) => ({ ...o!, link })) as CanvasObject[])
+          toast(link ? 'Link added — tap it with your finger to open' : 'Link removed', 'success')
+        }}
+      />
+      <CommentDialog
+        open={!!comment && (!('id' in comment) || !!commentObj)}
+        text={commentObj?.type === 'comment' ? commentObj.data.text : ''}
+        quote={commentObj?.type === 'comment' ? commentObj.data.quote : comment && !('id' in comment) ? comment.quote : undefined}
+        onClose={() => setComment(null)}
+        onDelete={() => {
+          if (commentObj) store.getState().commit([{ id: commentObj.id, delete: true }])
+          setComment(null)
+        }}
+        onSave={(text) => {
+          const c = comment
+          setComment(null)
+          if (!c) return
+          if ('id' in c) {
+            if (commentObj?.type === 'comment') store.getState().commit([{ ...commentObj, data: { ...commentObj.data, text } }])
+            return
+          }
+          if (!text.trim() && !c.quote) return
+          const o = makeObject('comment', c.ownerId, store.getState().nextZ(c.ownerId), { x: c.at.x, y: c.at.y, width: 30, height: 30 }, { text, quote: c.quote, color: '#ffcc00' })
+          store.getState().commit([o])
+        }}
+      />
+      <CropDialog
+        open={!!cropObj && cropObj.type === 'image'}
+        o={cropObj?.type === 'image' ? cropObj : null}
+        onClose={() => setCropId(null)}
+        onSave={(crop) => {
+          setCropId(null)
+          if (cropObj?.type === 'image') store.getState().commit([applyCrop(cropObj, crop)])
+        }}
+      />
       <PickerDialog
         open={!!picker}
         title={pickerTitle}

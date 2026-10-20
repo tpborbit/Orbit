@@ -117,12 +117,34 @@ export interface ShapeData {
   strokeWidth: number
   /** for line/arrow: flat points relative to x/y */
   points?: number[]
+  /** 0–1, default 1 */
+  opacity?: number
+  dash?: boolean
 }
 
 export interface ImageData {
   fileId: string
   naturalWidth: number
   naturalHeight: number
+  /** visible part of the image, in natural pixels (undefined = whole image) */
+  crop?: { x: number; y: number; width: number; height: number }
+  /** 0–1, default 1 */
+  opacity?: number
+}
+
+/** A comment pin on a board or page. */
+export interface CommentData {
+  text: string
+  /** PDF text the comment was made on, if any */
+  quote?: string
+  color: string
+}
+
+/** Where tapping an item takes you. */
+export interface ObjectLink {
+  url?: string
+  /** a page of the same document */
+  pageId?: string
 }
 
 export interface ConnectorData {
@@ -157,6 +179,7 @@ export type CanvasObjectType =
   | 'calendar'
   | 'focus'
   | 'habits'
+  | 'comment'
 
 export interface CanvasObjectDataMap {
   stroke: StrokeData
@@ -173,6 +196,7 @@ export interface CanvasObjectDataMap {
   calendar: Record<string, never>
   focus: Record<string, never>
   habits: Record<string, never>
+  comment: CommentData
 }
 
 export interface CanvasObjectBase<T extends CanvasObjectType = CanvasObjectType> {
@@ -188,6 +212,7 @@ export interface CanvasObjectBase<T extends CanvasObjectType = CanvasObjectType>
   z: number
   groupId?: string
   locked: boolean
+  link?: ObjectLink
   data: CanvasObjectDataMap[T]
   createdAt: string
   updatedAt: string
@@ -202,7 +227,9 @@ export type CanvasObject = {
 export type PageTemplate = 'blank' | 'lined' | 'dotted' | 'grid'
 
 export type PageSource =
-  | { kind: 'pdf'; index: number } // 0-based index in the original PDF
+  // 0-based index in the original PDF. `fileId` is set when the page was pasted from another
+  // document's PDF; otherwise the document's own file is used.
+  | { kind: 'pdf'; index: number; fileId?: string }
   | { kind: 'template'; template: PageTemplate }
 
 export interface DocPage {

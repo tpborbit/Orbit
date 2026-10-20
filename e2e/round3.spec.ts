@@ -135,6 +135,7 @@ test('folders: create, move a document in, browse with breadcrumb', async ({ pag
   await page.getByRole('button', { name: 'New notebook' }).click()
   await page.getByPlaceholder('e.g. Physics notes').fill('Biology')
   await page.getByRole('button', { name: 'Create' }).click()
+  await expect(page).toHaveURL(/#\/doc\//)
   await page.goto('/#/documents')
   await page.getByTestId('new-folder').click()
   await page.getByLabel('Folder name').fill('Semester 1')

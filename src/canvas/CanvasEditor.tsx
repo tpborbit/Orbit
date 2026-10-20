@@ -22,7 +22,7 @@ import {
   pointInPolygon,
   rectContains,
   rectsIntersect,
-  resample,
+  smoothInk,
   rotatePt,
   shapeHit,
   snap,
@@ -77,9 +77,29 @@ export interface CanvasEditorProps {
   onDoubleTapObject?: (o: CanvasObject) => void
   onVisibleSurfacesChange?: (ids: string[], primary: string | null) => void
   onObjectsDropped?: (files: File[], world: Pt) => void
+  /** Press-and-hold (finger, Pencil in select mode) or right-click. */
+  onLongPress?: (info: LongPressInfo) => void
+  /** Navigation tap on an item that has a link. */
+  onOpenLink?: (o: CanvasObject) => void
+  /** Tap on a comment pin. */
+  onOpenComment?: (o: CanvasObject) => void
   /** Screen space covered by floating chrome; used when fitting pages. */
   insets?: { top: number; left: number; right: number; bottom: number }
   children?: ReactNode
+}
+
+export interface LongPressInfo {
+  /** viewport (client) coordinates */
+  client: Pt
+  /** coordinates relative to the editor container */
+  screen: Pt
+  world: Pt
+  surface: Surface | null
+  /** surface-local point */
+  local: Pt | null
+  /** item under the finger (top-level object id), if any */
+  hitId: string | null
+  pointerType: string
 }
 
 type Gesture =
@@ -94,6 +114,8 @@ type Gesture =
       /** hold-to-shape: where the pen last rested, and the timer that fires if it stays */
       hold: { x: number; y: number; timer: ReturnType<typeof setTimeout> | null }
       shape: RecognizedShape | null
+      /** browser-predicted next points (drawn live only, never stored) — hides input latency */
+      predicted: number[]
     }
   | { kind: 'erase'; id: number; last: Pt | null }
   | { kind: 'pan'; id: number; sx: number; sy: number; px: number; py: number; moved: boolean; t0: number; samples: Array<{ x: number; y: number; t: number }> }
@@ -105,7 +127,10 @@ type Gesture =
   | { kind: 'tap'; id: number; sx: number; sy: number; moved: boolean; t0: number }
   | { kind: 'movesel'; id: number; start: Pt; starts: Map<string, Pt>; moved: boolean }
 
+const LONG_PRESS_MS = 500
 const DRAW_TOOLS = new Set<Tool>(['pen', 'fountain', 'ballpoint', 'brush', 'pencil', 'highlighter'])
+/** Spacing of smoothed ink samples (surface units): dense enough for round curves, small enough to store. */
+const inkStep = (size: number) => Math.min(2.5, Math.max(0.6, size * 0.3))
 
 export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function CanvasEditor(props, ref) {
   const { store, surfaces, kind, background, appDark, settings } = props
@@ -370,6 +395,17 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
   const selectable = tool === 'select' || tool === 'lasso'
 
+  // Quick-select ends when the selection is cleared (back to the pen) or another tool is picked.
+  useEffect(() => {
+    const back = returnTool.current
+    if (!back) return
+    if (tool !== 'select') returnTool.current = null
+    else if (!selection.length) {
+      returnTool.current = null
+      store.getState().setTool(back)
+    }
+  }, [selection, tool, store])
+
   useEffect(() => {
     const tr = trRef.current
     const st = stageRef.current
@@ -388,8 +424,12 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       return t === 'image' || t === 'pdfPage' || t === 'document'
     })
     tr.keepRatio(keepRatio)
+    const pins = nodes.length > 0 && nodes.every((n) => objects[n.id()]?.type === 'comment')
+    tr.rotateEnabled(!pins)
     tr.enabledAnchors(
-      single?.type === 'text'
+      pins
+        ? []
+        : single?.type === 'text'
         ? ['middle-left', 'middle-right']
         : keepRatio
           ? ['top-left', 'top-right', 'bottom-left', 'bottom-right']
@@ -535,6 +575,10 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
   const marqueeRect = useRef<Konva.Rect | null>(null)
   const shapePreview = useRef<Konva.Shape | null>(null)
   const rafDraw = useRef<number | null>(null)
+  const lastLiveDraw = useRef(0)
+  /** Tool to return to after a finger tap selected a shape/image while writing. */
+  const returnTool = useRef<Tool | null>(null)
+  const longPress = useRef<{ id: number; cx: number; cy: number; type: string; timer: ReturnType<typeof setTimeout> } | null>(null)
 
   const clearLive = () => {
     livePath.current?.destroy()
@@ -673,6 +717,69 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       momentum.current = null
     }
 
+    const onTransformer = (screen: Pt) => {
+      const top = st().getIntersection(screen)
+      return !!top && top.getParent()?.getClassName() === 'Transformer'
+    }
+    const selectionContains = (world: Pt) => {
+      const rects = S()
+        .selection.map((id) => S().objects[id])
+        .filter((o) => o && !o.locked && o.type !== 'connector')
+        .map((o) => worldBounds(o!))
+        .filter((r): r is R => !!r)
+      const u = unionRects(rects)
+      const pad = 10 / st().scaleX()
+      return !!u && world.x >= u.x - pad && world.x <= u.x + u.width + pad && world.y >= u.y - pad && world.y <= u.y + u.height + pad
+    }
+    /** Finger tap on a shape, image or text box while writing → select it (handles + style bar). */
+    const quickSelect = (screen: Pt): boolean => {
+      const t = S().tool
+      if (t === 'select' || t === 'lasso') return false
+      const hit = hitObject(screen)
+      if (!hit || hit.control) return false
+      const o = S().objects[hit.id]
+      if (!o || o.locked || !(o.type === 'shape' || o.type === 'image' || o.type === 'text')) return false
+      returnTool.current = t
+      S().setTool('select')
+      S().select(groupOf(hit.id))
+      return true
+    }
+
+    const cancelLongPress = () => {
+      if (longPress.current) clearTimeout(longPress.current.timer)
+      longPress.current = null
+    }
+    const fireLongPress = (forced?: { cx: number; cy: number; type: string }) => {
+      const lp = forced ?? longPress.current
+      longPress.current = null
+      if (!lp) return
+      const g = gesture.current
+      if (g.kind === 'konva') st().find('.obj').forEach((n) => n.isDragging() && n.stopDrag())
+      if (g.kind !== 'none' && g.kind !== 'pinch') {
+        if ('id' in g) release(g.id)
+        cancelCurrent(false)
+      }
+      const world = toWorld(lp.cx, lp.cy)
+      const screen = toScreen(lp.cx, lp.cy)
+      const hit = hitObject(screen)
+      const surface = surfaceAt(world)
+      propsRef.current.onLongPress?.({
+        client: { x: lp.cx, y: lp.cy },
+        screen,
+        world,
+        surface,
+        local: surface ? { x: world.x - surface.x, y: world.y - surface.y } : null,
+        hitId: hit && !hit.control ? hit.id : null,
+        pointerType: lp.type,
+      })
+    }
+    const onContextMenu = (e: MouseEvent) => {
+      if (!(e.target instanceof HTMLCanvasElement)) return
+      e.preventDefault()
+      cancelLongPress()
+      fireLongPress({ cx: e.clientX, cy: e.clientY, type: 'mouse' })
+    }
+
     const onDown = (e: PointerEvent) => {
       if (!(e.target instanceof HTMLCanvasElement) && !(e.target as HTMLElement).closest?.('.konvajs-content')) return
       stopMomentum()
@@ -691,10 +798,31 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       }
 
       if (e.pointerType === 'touch' && touchPointers().length === 2) {
+        cancelLongPress()
         startPinch()
         return
       }
       if (gesture.current.kind !== 'none') return
+      cancelLongPress()
+      {
+        const tl = S().tool
+        if (e.pointerType === 'touch' || (e.pointerType === 'pen' && (tl === 'select' || tl === 'lasso' || tl === 'hand'))) {
+          const lp = { id: e.pointerId, cx: e.clientX, cy: e.clientY, type: e.pointerType, timer: setTimeout(() => fireLongPress(), LONG_PRESS_MS) }
+          longPress.current = lp
+        }
+      }
+
+      // In quick-select, the Pencil going down away from the selection goes straight back to writing.
+      if (returnTool.current && e.pointerType === 'pen' && state.tool === 'select') {
+        const sc = toScreen(e.clientX, e.clientY)
+        const hit = hitObject(sc)
+        if (!(hit && state.selection.includes(hit.id)) && !onTransformer(sc) && !selectionContains(toWorld(e.clientX, e.clientY))) {
+          const back = returnTool.current
+          returnTool.current = null
+          state.select([])
+          state.setTool(back)
+        }
+      }
 
       const role = roleFor(e)
       if (role === 'ignore') return
@@ -708,7 +836,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         return
       }
 
-      const t = state.tool
+      const t = S().tool
       if (DRAW_TOOLS.has(t)) {
         const surface = surfaceAt(world)
         if (!surface) return
@@ -724,6 +852,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           tool: t as InkTool,
           hold: { x: e.clientX, y: e.clientY, timer: null },
           shape: null,
+          predicted: [],
         }
         const layer = liveLayerRef.current!
         liveGroup.current = new Konva.Group({ x: surface.x, y: surface.y })
@@ -756,18 +885,10 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           return
         }
         // Transformer handles (resize/rotate) belong to Konva.
-        const top = st().getIntersection(screen)
-        if (top && top.getParent()?.getClassName() === 'Transformer') return
+        if (onTransformer(screen)) return
         // Drag anywhere inside the current selection to move it (Goodnotes/Notability style).
         if (sel.length) {
-          const rects = sel
-            .map((id) => S().objects[id])
-            .filter((o) => o && !o.locked && o.type !== 'connector')
-            .map((o) => worldBounds(o!))
-            .filter((r): r is R => !!r)
-          const u = unionRects(rects)
-          const pad = 10 / st().scaleX()
-          if (u && world.x >= u.x - pad && world.x <= u.x + u.width + pad && world.y >= u.y - pad && world.y <= u.y + u.height + pad) {
+          if (selectionContains(world)) {
             const starts = new Map<string, Pt>()
             for (const id of sel) {
               const o = S().objects[id]
@@ -817,6 +938,8 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
     const onMove = (e: PointerEvent) => {
       if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType })
+      const lp = longPress.current
+      if (lp && lp.id === e.pointerId && Math.hypot(e.clientX - lp.cx, e.clientY - lp.cy) > 8) cancelLongPress()
       const g = gesture.current
       if (g.kind === 'pinch') {
         const tps = touchPointers()
@@ -865,6 +988,14 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
             const w = toWorld(ce.clientX, ce.clientY)
             const p = g.pressure ? ce.pressure || 0.5 : 0.5
             g.points.push(w.x - g.surface.x, w.y - g.surface.y, p)
+          }
+          g.predicted = []
+          const pf = (e as PointerEvent & { getPredictedEvents?: () => PointerEvent[] }).getPredictedEvents
+          const pred = pf ? pf.call(e) : []
+          // use at most a couple of predicted samples: enough to hide latency, not enough to overshoot
+          for (const pe of pred.slice(0, 2)) {
+            const w = toWorld(pe.clientX, pe.clientY)
+            g.predicted.push(w.x - g.surface.x, w.y - g.surface.y, g.points[g.points.length - 1])
           }
           // Hold-to-shape: restart the timer whenever the pen moves noticeably.
           if (g.tool !== 'highlighter' && Math.hypot(e.clientX - g.hold.x, e.clientY - g.hold.y) > 5) {
@@ -934,6 +1065,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
     const onUp = (e: PointerEvent) => {
       pointers.current.delete(e.pointerId)
+      if (longPress.current?.id === e.pointerId) cancelLongPress()
       if (e.pointerType === 'pen') penActive.current = false
       const g = gesture.current
       if (g.kind === 'pinch') {
@@ -949,7 +1081,9 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
       switch (g.kind) {
         case 'pan': {
-          if (!g.moved && !cancelled && performance.now() - g.t0 < 400) handleNavTap(world, screen)
+          if (!g.moved && !cancelled && performance.now() - g.t0 < 400) {
+            if (!handleNavTap(world, screen)) quickSelect(screen)
+          }
           else if (g.moved && !cancelled) startMomentum(g.samples)
           break
         }
@@ -1031,16 +1165,28 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
     /* ----------------------------- Tool ops ------------------------------ */
 
+    const renderLiveStroke = () => {
+      const g = gesture.current
+      if (g.kind !== 'draw' || !livePath.current || g.shape) return
+      const opts = S().toolOptions.ink[g.tool]
+      const raw = g.predicted.length ? g.points.concat(g.predicted) : g.points
+      const pts = raw.length === 3 ? [...raw, raw[0] + 0.1, raw[1], raw[2]] : smoothInk(raw, inkStep(opts.size), 0.6 / st().scaleX())
+      livePath.current.data(outlineToSvgPath(strokeOutline(pts, { tool: g.tool, size: opts.size, pressure: g.pressure }, false)))
+      lastLiveDraw.current = performance.now()
+      // draw now rather than on the next frame: one frame less between Pencil and ink
+      liveLayerRef.current?.draw()
+    }
     const scheduleLiveStroke = () => {
+      if (performance.now() - lastLiveDraw.current > 6) {
+        if (rafDraw.current !== null) cancelAnimationFrame(rafDraw.current)
+        rafDraw.current = null
+        renderLiveStroke()
+        return
+      }
       if (rafDraw.current !== null) return
       rafDraw.current = requestAnimationFrame(() => {
         rafDraw.current = null
-        const g = gesture.current
-        if (g.kind !== 'draw' || !livePath.current) return
-        const opts = S().toolOptions.ink[g.tool]
-        const outline = strokeOutline(g.points.length === 3 ? [...g.points, g.points[0] + 0.1, g.points[1], g.points[2]] : g.points, { tool: g.tool, size: opts.size, pressure: g.pressure }, false)
-        livePath.current.data(outlineToSvgPath(outline))
-        liveLayerRef.current?.batchDraw()
+        renderLiveStroke()
       })
     }
 
@@ -1117,7 +1263,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
     const finishStroke = (g: Extract<Gesture, { kind: 'draw' }>) => {
       const opts = S().toolOptions.ink[g.tool]
-      const pts = resample(g.points, Math.max(1, opts.size * 0.5))
+      const pts = smoothInk(g.points, inkStep(opts.size), 0.6 / st().scaleX())
       const geom = strokeGeometry(pts, {
         tool: g.tool,
         color: opts.color,
@@ -1340,6 +1486,16 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
     /** A navigation tap (pan tool / finger in nav mode / select on empty): links, widgets. */
     const handleNavTap = (world: Pt, screen: Pt): boolean => {
+      const ht = hitObject(screen)
+      const ho = ht ? S().objects[ht.id] : undefined
+      if (ho?.type === 'comment' && propsRef.current.onOpenComment) {
+        propsRef.current.onOpenComment(ho)
+        return true
+      }
+      if (ho?.link && (ho.link.url || ho.link.pageId) && propsRef.current.onOpenLink) {
+        propsRef.current.onOpenLink(ho)
+        return true
+      }
       const s = surfaceAt(world)
       if (s && propsRef.current.onSurfaceTap?.(s, { x: world.x - s.x, y: world.y - s.y })) return true
       // Finger taps on widget controls in navigation mode
@@ -1417,6 +1573,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     window.addEventListener('pointerup', onWindowUp, true)
     window.addEventListener('pointercancel', onWindowUp, true)
     el.addEventListener('pointerdown', onDown)
+    el.addEventListener('contextmenu', onContextMenu)
     el.addEventListener('pointermove', onMove)
     el.addEventListener('pointerup', onUp)
     el.addEventListener('pointercancel', onUp)
@@ -1434,7 +1591,9 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       window.removeEventListener('pointercancel', onWindowUp, true)
       stopMomentum()
       el.removeEventListener('pointerdown', onDown)
+      el.removeEventListener('contextmenu', onContextMenu)
       el.removeEventListener('pointermove', onMove)
+      cancelLongPress()
       el.removeEventListener('pointerup', onUp)
       el.removeEventListener('pointercancel', onUp)
       el.removeEventListener('pointerleave', onLeave)

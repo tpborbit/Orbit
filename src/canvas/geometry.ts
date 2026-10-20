@@ -214,3 +214,51 @@ export function shapeHit(o: CanvasObject & { type: 'shape' }, c: Pt, r: number):
   if (d.fill && k <= 1) return true
   return Math.abs(k - 1) * Math.min(rx, ry) <= tol
 }
+
+/**
+ * Smooth, dense ink points: drops jitter closer than `minDist`, then fills gaps with a
+ * centripetal Catmull–Rom spline (no straight segments → round curves stay round).
+ * Flat [x, y, pressure, …] in and out.
+ */
+export function smoothInk(points: number[], step: number, minDist = 0.4): number[] {
+  const n0 = points.length / 3
+  if (n0 < 2) return points.slice()
+  // 1. de-jitter
+  const P: number[][] = [[points[0], points[1], points[2]]]
+  for (let i = 1; i < n0; i++) {
+    const q = [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]]
+    const l = P[P.length - 1]
+    if (Math.hypot(q[0] - l[0], q[1] - l[1]) >= minDist || i === n0 - 1) P.push(q)
+    else l[2] = Math.max(l[2], q[2])
+  }
+  if (P.length < 3) return resample(P.flat(), step)
+  // 2. centripetal Catmull–Rom through every kept point
+  const out: number[] = [P[0][0], P[0][1], P[0][2]]
+  const tj = (a: number[], b: number[]) => Math.sqrt(Math.max(1e-6, Math.hypot(b[0] - a[0], b[1] - a[1])))
+  for (let i = 0; i < P.length - 1; i++) {
+    const p1 = P[i]
+    const p2 = P[i + 1]
+    // phantom points mirrored past the ends keep the end segments curved too
+    const p0 = i > 0 ? P[i - 1] : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1], p1[2]]
+    const p3 = i + 2 < P.length ? P[i + 2] : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1], p2[2]]
+    const d = Math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+    const segs = Math.max(1, Math.ceil(d / step))
+    const t1 = tj(p0, p1)
+    const t2 = t1 + tj(p1, p2)
+    const t3 = t2 + tj(p2, p3)
+    for (let k = 1; k <= segs; k++) {
+      const t = t1 + ((t2 - t1) * k) / segs
+      const pt = [0, 1].map((c) => {
+        const A1 = ((t1 - t) / t1) * p0[c] + (t / t1) * p1[c]
+        const A2 = ((t2 - t) / (t2 - t1)) * p1[c] + ((t - t1) / (t2 - t1)) * p2[c]
+        const A3 = ((t3 - t) / (t3 - t2)) * p2[c] + ((t - t2) / (t3 - t2)) * p3[c]
+        const B1 = ((t2 - t) / t2) * A1 + (t / t2) * A2
+        const B2 = ((t3 - t) / (t3 - t1)) * A2 + ((t - t1) / (t3 - t1)) * A3
+        return ((t2 - t) / (t2 - t1)) * B1 + ((t - t1) / (t2 - t1)) * B2
+      })
+      const pr = p1[2] + ((p2[2] - p1[2]) * k) / segs
+      out.push(Number.isFinite(pt[0]) ? pt[0] : p2[0], Number.isFinite(pt[1]) ? pt[1] : p2[1], pr)
+    }
+  }
+  return out
+}

@@ -192,6 +192,8 @@ export const ShapeNode = memo(function ShapeNode({ o }: { o: Obj<'shape'> }) {
     fill: d.fill || undefined,
     perfectDrawEnabled: false,
     hitStrokeWidth: Math.max(14, d.strokeWidth * 3),
+    opacity: d.opacity ?? 1,
+    dash: d.dash ? [d.strokeWidth * 3, d.strokeWidth * 2.2] : undefined,
   }
   switch (d.kind) {
     case 'rect':
@@ -228,8 +230,48 @@ export const ImageNode = memo(function ImageNode({ o }: { o: Obj<'image'> }) {
         <Text width={o.width} height={o.height} align="center" verticalAlign="middle" text={error ? 'Image missing' : 'Loading…'} fill="#8e8e93" fontSize={14} />
       </>
     )
-  return <KImage image={img} width={o.width} height={o.height} cornerRadius={4} perfectDrawEnabled={false} />
+  const c = o.data.crop
+  return (
+    <KImage
+      image={img}
+      width={o.width}
+      height={o.height}
+      crop={c ? { x: c.x, y: c.y, width: c.width, height: c.height } : undefined}
+      opacity={o.data.opacity ?? 1}
+      cornerRadius={4}
+      perfectDrawEnabled={false}
+    />
+  )
 })
+
+/* ------------------------------ Comments ------------------------------ */
+
+export const COMMENT_SIZE = 30
+
+export const CommentNode = memo(function CommentNode({ o }: { o: Obj<'comment'> }) {
+  const s = COMMENT_SIZE
+  return (
+    <Group>
+      <Rect width={s} height={s} cornerRadius={[s / 2, s / 2, s / 2, 4]} fill={o.data.color} shadowColor="#000" shadowOpacity={0.25} shadowBlur={6} shadowOffsetY={2} />
+      <Rect x={8} y={9} width={14} height={2.2} cornerRadius={1} fill="#fff" listening={false} />
+      <Rect x={8} y={14} width={14} height={2.2} cornerRadius={1} fill="#fff" listening={false} />
+      <Rect x={8} y={19} width={9} height={2.2} cornerRadius={1} fill="#fff" listening={false} />
+    </Group>
+  )
+})
+
+/** Small link badge drawn on items that have a link. */
+function LinkBadge({ o }: { o: CanvasObject }) {
+  const x = Math.max(0, o.width - 10)
+  return (
+    <Group x={x} y={-10} listening={false} name="link-badge">
+      <Circle radius={10} fill="#0a84ff" stroke="#fff" strokeWidth={1.5} />
+      <Line points={[-4, 2, -1, -1]} stroke="#fff" strokeWidth={2} lineCap="round" />
+      <Line points={[1, 1, 4, -2]} stroke="#fff" strokeWidth={2} lineCap="round" />
+      <Line points={[-2.5, 2.5, 2.5, -2.5]} stroke="#fff" strokeWidth={1.4} lineCap="round" />
+    </Group>
+  )
+}
 
 /* ------------------------------ Card base ----------------------------- */
 
@@ -702,6 +744,7 @@ export const DEFAULT_SIZES: Partial<Record<CanvasObject['type'], { width: number
   calendar: { width: 320, height: 300 },
   focus: { width: 280, height: 140 },
   habits: { width: 300, height: 220 },
+  comment: { width: 30, height: 30 },
 }
 
 export const ObjectNode = memo(function ObjectNode({
@@ -756,12 +799,16 @@ export const ObjectNode = memo(function ObjectNode({
     case 'habits':
       inner = <HabitsWidget o={o} />
       break
+    case 'comment':
+      inner = <CommentNode o={o} />
+      break
     case 'connector':
       return null
   }
   return (
     <Group id={o.id} name="obj" x={o.x} y={o.y} rotation={o.rotation} draggable={draggable && !o.locked} listening={listening}>
       {inner}
+      {o.link && (o.link.url || o.link.pageId) && <LinkBadge o={o} />}
     </Group>
   )
 })
