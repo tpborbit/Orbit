@@ -15,6 +15,7 @@ test('PDF scrolls like a notebook: centred, momentum, clamped, scrollbar jumps',
   await page.getByTestId('choose-pdf').click()
   await (await fc).setFiles('e2e/fixtures/planner.pdf')
   await page.getByTestId('import-confirm').click()
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await expect.poll(async () => (await vp(page)).scale).toBeLessThan(1.5)
   await expect.poll(async () => (await vp(page)).scale).toBeGreaterThan(0.5)
   const start = await vp(page)
@@ -56,6 +57,7 @@ test('PDF scrolls like a notebook: centred, momentum, clamped, scrollbar jumps',
 test('toolbar: pens + colours on one row, and tools can be hidden in Settings', async ({ page }) => {
   await freshApp(page, '/workspace')
   await page.getByRole('button', { name: 'New board' }).click()
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   const bar = page.getByTestId('main-toolbar')
   for (const n of ['Fountain pen (P)', 'Ballpoint pen (N)', 'Brush pen (R)', 'Pencil (B)', 'Highlighter (I)']) await expect(bar.getByRole('button', { name: n })).toBeVisible()
   await expect(bar.getByTestId('tool-options')).toBeVisible() // colours are inside the same toolbar row
@@ -67,6 +69,7 @@ test('toolbar: pens + colours on one row, and tools can be hidden in Settings', 
   await page.getByRole('button', { name: 'Move Brush pen up' }).click()
   await page.goto('/#/workspace')
   await page.getByRole('button', { name: 'New board' }).click()
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await expect(page.getByTestId('main-toolbar').getByRole('button', { name: 'Brush pen (R)' })).toBeVisible()
   await expect(page.getByTestId('main-toolbar').getByRole('button', { name: /Connector/ })).toHaveCount(0)
   const labels = await page.getByTestId('main-toolbar').getByRole('button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))

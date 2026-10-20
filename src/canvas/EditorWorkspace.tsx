@@ -98,6 +98,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
   const [viewStore] = useState(() => createStore<{ view: Viewport; size: { width: number; height: number } }>(() => ({ view: props.initialViewport ?? { x: 0, y: 0, scale: 1 }, size: { width: 0, height: 0 } })))
   const [minimap, setMinimap] = useState(() => localStorage.getItem('orbit-minimap') === 'on')
   const readyFired = useRef(false)
+  const [ready, setReady] = useState(false)
 
   if (props.storeRef) props.storeRef.current = store
   // Test hook (development builds only)
@@ -121,7 +122,10 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
       const go = () => {
         const ed = editorRef.current
         const st = ed?.stage()
-        if (ed && st && st.width() > 0 && st.height() > 0) props.onReady?.(ed, store)
+        if (ed && st && st.width() > 0 && st.height() > 0) {
+          props.onReady?.(ed, store)
+          setReady(true)
+        }
         else if (tries++ < 120) requestAnimationFrame(go)
       }
       requestAnimationFrame(go)
@@ -490,7 +494,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
 
   return (
     <CanvasDataContext.Provider value={data}>
-      <div className="relative h-full w-full overflow-hidden">
+      <div className="relative h-full w-full overflow-hidden" data-testid="editor" data-ready={ready}>
         <CanvasEditor
           ref={editorRef}
           store={store}
