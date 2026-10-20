@@ -56,7 +56,24 @@ export interface Board extends BaseRecord {
 
 /* --------------------------- Canvas objects --------------------------- */
 
-export type InkTool = 'pen' | 'pencil' | 'highlighter'
+/** 'pen' is the legacy name of the fountain pen (strokes saved before pen types existed). */
+export type InkTool = 'pen' | 'fountain' | 'ballpoint' | 'brush' | 'pencil' | 'highlighter'
+
+/** Items that can appear in the canvas toolbar, in the user's chosen order. */
+export type ToolbarItem =
+  | 'select'
+  | 'hand'
+  | 'lasso'
+  | 'fountain'
+  | 'ballpoint'
+  | 'brush'
+  | 'pencil'
+  | 'highlighter'
+  | 'eraser'
+  | 'text'
+  | 'shape'
+  | 'connector'
+  | 'insert'
 
 export interface StrokeData {
   tool: InkTool
@@ -428,5 +445,7 @@ export interface Settings {
   reduceMotion: boolean
   reduceTransparency: boolean
   focus: FocusPrefs
+  /** Canvas toolbar: which tools are shown, in order */
+  toolbar: ToolbarItem[]
   seeded: boolean
 }

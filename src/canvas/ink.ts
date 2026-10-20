@@ -6,17 +6,35 @@ export interface InkPreset {
   smoothing: number
   streamline: number
   opacity: number
+  /** taper length at the start/end of a stroke (0 = round cap) */
+  taperStart: number
+  taperEnd: number
 }
 
 export const INK_PRESETS: Record<InkTool, InkPreset> = {
-  pen: { thinning: 0.55, smoothing: 0.55, streamline: 0.45, opacity: 1 },
-  pencil: { thinning: 0.25, smoothing: 0.4, streamline: 0.35, opacity: 0.82 },
-  highlighter: { thinning: 0, smoothing: 0.6, streamline: 0.6, opacity: 0.35 },
+  // Fountain: strong pressure response, slight tail like a lifted nib
+  fountain: { thinning: 0.65, smoothing: 0.6, streamline: 0.5, opacity: 1, taperStart: 0, taperEnd: 12 },
+  pen: { thinning: 0.55, smoothing: 0.55, streamline: 0.45, opacity: 1, taperStart: 0, taperEnd: 0 },
+  // Ballpoint: nearly uniform line, light pressure response
+  ballpoint: { thinning: 0.12, smoothing: 0.5, streamline: 0.4, opacity: 1, taperStart: 0, taperEnd: 0 },
+  // Brush: very pressure-sensitive with soft tapered ends
+  brush: { thinning: 0.85, smoothing: 0.7, streamline: 0.55, opacity: 0.95, taperStart: 28, taperEnd: 48 },
+  pencil: { thinning: 0.25, smoothing: 0.4, streamline: 0.35, opacity: 0.82, taperStart: 0, taperEnd: 0 },
+  highlighter: { thinning: 0, smoothing: 0.6, streamline: 0.6, opacity: 0.35, taperStart: 0, taperEnd: 0 },
+}
+
+export const INK_LABEL: Record<InkTool, string> = {
+  fountain: 'Fountain pen',
+  pen: 'Pen',
+  ballpoint: 'Ballpoint pen',
+  brush: 'Brush pen',
+  pencil: 'Pencil',
+  highlighter: 'Highlighter',
 }
 
 /** Outline polygon for a stroke (flat x,y,pressure points). */
 export function strokeOutline(points: number[], data: Pick<StrokeData, 'tool' | 'size' | 'pressure'>, complete = true) {
-  const p = INK_PRESETS[data.tool]
+  const p = INK_PRESETS[data.tool] ?? INK_PRESETS.pen
   const input: number[][] = []
   for (let i = 0; i < points.length; i += 3) input.push([points[i], points[i + 1], points[i + 2]])
   return getStroke(input, {
@@ -26,8 +44,8 @@ export function strokeOutline(points: number[], data: Pick<StrokeData, 'tool' | 
     streamline: p.streamline,
     simulatePressure: !data.pressure && data.tool !== 'highlighter',
     last: complete,
-    start: { cap: true },
-    end: { cap: true },
+    start: p.taperStart ? { taper: p.taperStart, cap: true } : { cap: true },
+    end: p.taperEnd ? { taper: p.taperEnd, cap: true } : { cap: true },
   })
 }
 
