@@ -1,10 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useRef } from 'react'
-import { ChevronDown, ChevronUp, GripVertical, Play, SkipForward, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronUp, GripVertical, Pause, Play, SkipForward, X } from 'lucide-react'
 import { db } from '../../db/db'
 import { useFocus } from '../../stores/focus'
-import { GlassButton, GlassSegmentedControl } from '../../components/glass'
-import { YouTubePlayer } from './YouTubePlayer'
+import { GlassButton, GlassSegmentedControl, toast } from '../../components/glass'
+import { YouTubePlayer, type PlayerControl } from './YouTubePlayer'
 import { cx } from '../../lib/util'
 
 const WIDTH = { s: 300, m: 420, l: 620 }
@@ -18,6 +18,10 @@ export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
   const video = useLiveQuery(() => (videoId ? db.videos.get(videoId) : undefined), [videoId])
   const boxRef = useRef<HTMLDivElement>(null)
   const drag = useRef<{ dx: number; dy: number; id: number } | null>(null)
+  const control = useRef<PlayerControl | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const playingRef = useRef(false)
+  playingRef.current = playing
 
   // Keep the player on screen after rotation / resize.
   useEffect(() => {
@@ -65,6 +69,23 @@ export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
       /* ignore */
     }
   }
+  const togglePlay = () => {
+    const c = control.current
+    if (!c) {
+      setVideoCollapsed(false)
+      toast('The video is still loading — try again in a moment.', 'info')
+      return
+    }
+    if (playing) return c.pause()
+    c.play()
+    // iPad Safari only lets a video start from a tap on the video itself the first time.
+    setTimeout(() => {
+      if (!playingRef.current && useFocus.getState().videoCollapsed) {
+        setVideoCollapsed(false)
+        toast('Tap ▶ on the video once — after that, play/pause works from the small player too.', 'info', { duration: 6000 })
+      }
+    }, 1500)
+  }
   const idx = queue.indexOf(videoId)
   const hasNext = idx >= 0 && idx < queue.length - 1
   return (
@@ -87,7 +108,16 @@ export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
         title="Drag to move"
       >
         <GripVertical size={16} className="shrink-0 text-[var(--text-3)]" aria-hidden />
-        {videoCollapsed && <Play size={14} className="shrink-0 text-[var(--accent-text)]" />}
+        {video && (
+          <GlassButton
+            iconOnly
+            size="sm"
+            aria-label={playing ? 'Pause video' : 'Play video'}
+            icon={playing ? <Pause size={17} /> : <Play size={17} />}
+            onClick={togglePlay}
+            data-testid="dock-play"
+          />
+        )}
         <div className="min-w-0 flex-1 truncate text-[13px] font-semibold">{video?.title || 'Study With Me'}</div>
         {!videoCollapsed && (
           <GlassSegmentedControl
@@ -115,7 +145,7 @@ export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
       {/* Kept mounted (height 0) while collapsed so audio keeps playing */}
       <div className={cx('px-2 pb-2', videoCollapsed && 'pointer-events-none h-0 overflow-hidden p-0 opacity-0')} style={videoCollapsed ? { width: WIDTH[videoSize] } : undefined} aria-hidden={videoCollapsed}>
         {video ? (
-          <YouTubePlayer videoId={video.videoId} onEnded={hasNext ? nextVideo : undefined} />
+          <YouTubePlayer videoId={video.videoId} onEnded={hasNext ? nextVideo : undefined} controlRef={control} onPlayingChange={setPlaying} />
         ) : video === undefined ? (
           <div className="aspect-video" />
         ) : (
