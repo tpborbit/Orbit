@@ -145,8 +145,6 @@ export function MainToolbar({
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<'toolbar' | 'input'>('toolbar')
   const [penOpen, setPenOpen] = useState(false)
-  const pencilRef = useRef<HTMLButtonElement>(null)
-  const [pencilOpen, setPencilOpen] = useState(false)
   const selectRef = useRef<HTMLButtonElement>(null)
   const [selectOpen, setSelectOpen] = useState(false)
   const selectPref = useStore(store, (s) => s.toolOptions.selectMode)
@@ -154,18 +152,13 @@ export function MainToolbar({
   const btn = (t: Tool) => (
     <GlassButton
       key={t}
-      ref={t === 'pencil' ? pencilRef : undefined}
       iconOnly
       size="md"
       aria-label={`${TOOL_META[t].label}${TOOL_META[t].key ? ` (${TOOL_META[t].key})` : ''}`}
       title={`${TOOL_META[t].label}${TOOL_META[t].key ? ` (${TOOL_META[t].key})` : ''}`}
       icon={TOOL_META[t].icon}
       active={tool === t}
-      onClick={() => {
-        // tap the active pencil again for its settings (stabilisation)
-        if (t === 'pencil' && tool === 'pencil') setPencilOpen((o) => !o)
-        else store.getState().setTool(t)
-      }}
+      onClick={() => store.getState().setTool(t)}
     />
   )
 
@@ -314,13 +307,6 @@ export function MainToolbar({
             <PenPreview type={p} />
           </button>
         ))}
-        <div className="my-1 h-px bg-[var(--separator)]" />
-        <StabilizeControl store={store} tool={isPen(tool) ? tool : penType} />
-      </GlassPopover>
-
-      <GlassPopover anchor={pencilRef.current} open={pencilOpen} onClose={() => setPencilOpen(false)} className="w-60">
-        <div className="px-3 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">Pencil</div>
-        <StabilizeControl store={store} tool="pencil" />
       </GlassPopover>
 
       <GlassPopover anchor={insertRef.current} open={insertOpen} onClose={() => setInsertOpen(false)} className="w-64">
@@ -997,23 +983,5 @@ export function ZoomControls({
       {onSelection && <GlassButton iconOnly size="sm" aria-label="Zoom to selection" title="Zoom to selection (⇧2)" icon={<Scan size={16} />} onClick={onSelection} />}
       {onMinimap && <GlassButton iconOnly size="sm" aria-label="Minimap" title="Minimap" icon={<MapIcon size={16} />} active={minimapOn} onClick={onMinimap} />}
     </GlassToolbar>
-  )
-}
-
-/** Stroke stabilisation slider for one ink tool (0 off – 100 very smooth). */
-function StabilizeControl({ store, tool }: { store: EditorStore; tool: InkTool }) {
-  const v = useStore(store, (s) => s.toolOptions.ink[tool].stabilize ?? 0)
-  const set = (n: number) => store.getState().setToolOptions((o) => ({ ...o, ink: { ...o.ink, [tool]: { ...o.ink[tool], stabilize: n } } }))
-  return (
-    <div className="px-3 pt-1 pb-2" data-testid="stabilize-control">
-      <div className="flex items-center justify-between text-[13px]">
-        <span className="font-medium">Stabilisation</span>
-        <span className="tabular-nums text-[var(--text-2)]" data-testid="stabilize-value">
-          {v === 0 ? 'Off' : v}
-        </span>
-      </div>
-      <input type="range" min={0} max={100} step={5} value={v} onChange={(e) => set(Number(e.target.value))} aria-label={`${INK_LABEL[tool]} stabilisation`} className="mt-1 w-full accent-[var(--accent)]" />
-      <p className="text-[11px] leading-snug text-[var(--text-3)]">Smooths shaky lines. Higher = smoother but the ink trails the Pencil a little.</p>
-    </div>
   )
 }

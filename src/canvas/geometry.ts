@@ -262,35 +262,3 @@ export function smoothInk(points: number[], step: number, minDist = 0.4): number
   }
   return out
 }
-
-/**
- * Stroke stabiliser ("lazy string"): the ink is pulled along behind the Pencil on an invisible
- * string of length `radius`; movements shorter than the string (hand tremor) don't move the ink.
- * Purely distance-based, so it behaves the same at any input rate or timing.
- */
-export function stabilize(prev: Pt, raw: Pt, radius: number): Pt {
-  if (radius <= 0) return raw
-  const dx = raw.x - prev.x
-  const dy = raw.y - prev.y
-  const d = Math.hypot(dx, dy)
-  if (d <= radius) return prev
-  const k = (d - radius) / d
-  return { x: prev.x + dx * k, y: prev.y + dy * k }
-}
-
-/** String length in screen pixels for a 0–100 strength setting. */
-export const stabilizeRadiusPx = (strength: number) => (Math.max(0, Math.min(100, strength)) / 100) * 14
-
-/** Points that let a stabilised stroke catch up to where the Pencil actually lifted. */
-export function catchUp(from: Pt, to: Pt, step: number): Pt[] {
-  const d = Math.hypot(to.x - from.x, to.y - from.y)
-  if (d < 0.01) return []
-  const n = Math.max(1, Math.ceil(d / Math.max(0.5, step)))
-  const out: Pt[] = []
-  // ease-out so the tail lands softly instead of snapping
-  for (let i = 1; i <= n; i++) {
-    const t = 1 - Math.pow(1 - i / n, 2)
-    out.push({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t })
-  }
-  return out
-}
