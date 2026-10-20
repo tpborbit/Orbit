@@ -24,6 +24,9 @@ import {
   rectContains,
   rectsIntersect,
   smoothInk,
+  stabilize,
+  stabilizeRadiusPx,
+  catchUp,
   rotatePt,
   shapeHit,
   snap,
@@ -118,6 +121,10 @@ type Gesture =
       shape: RecognizedShape | null
       /** browser-predicted next points (drawn live only, never stored) — hides input latency */
       predicted: number[]
+      /** stabiliser: smoothed pen position, last raw position, string length (surface units) */
+      stab: { pos: Pt; raw: Pt; r: number }
+      /** unstabilised points, for shape recognition */
+      raw: number[]
     }
   | { kind: 'erase'; id: number; last: Pt | null }
   | { kind: 'pan'; id: number; sx: number; sy: number; px: number; py: number; moved: boolean; t0: number; samples: Array<{ x: number; y: number; t: number }> }
@@ -886,6 +893,8 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           hold: { x: e.clientX, y: e.clientY, timer: null },
           shape: null,
           predicted: [],
+          stab: { pos: local, raw: local, r: stabilizeRadiusPx(opts.stabilize ?? 0) / st().scaleX() },
+          raw: [local.x, local.y, hasPressure ? e.pressure || 0.5 : 0.5],
         }
         const layer = liveLayerRef.current!
         liveGroup.current = new Konva.Group({ x: surface.x, y: surface.y })
@@ -1022,11 +1031,19 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           for (const ce of coalesced(e)) {
             const w = toWorld(ce.clientX, ce.clientY)
             const p = g.pressure ? ce.pressure || 0.5 : 0.5
-            g.points.push(w.x - g.surface.x, w.y - g.surface.y, p)
+            const raw = { x: w.x - g.surface.x, y: w.y - g.surface.y }
+            const sb = g.stab
+            const at = stabilize(sb.pos, raw, sb.r)
+            sb.raw = raw
+            g.raw.push(raw.x, raw.y, p)
+            if (at === sb.pos && g.points.length > 3) continue // within the string: ink stays put
+            sb.pos = at
+            g.points.push(at.x, at.y, p)
           }
           g.predicted = []
           const pf = (e as PointerEvent & { getPredictedEvents?: () => PointerEvent[] }).getPredictedEvents
-          const pred = pf ? pf.call(e) : []
+          // prediction would fight the stabiliser's deliberate lag, so only use it when it's off
+          const pred = !g.stab.r && typeof pf === 'function' ? pf.call(e) : []
           // use at most a couple of predicted samples: enough to hide latency, not enough to overshoot
           for (const pe of pred.slice(0, 2)) {
             const w = toWorld(pe.clientX, pe.clientY)
@@ -1251,7 +1268,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
     const recognizeHeld = (g: Extract<Gesture, { kind: 'draw' }>) => {
       if (gesture.current !== g || g.shape) return
-      const rec = recognizeShape(g.points)
+      const rec = recognizeShape(g.raw)
       if (!rec) return
       if (rec.kind === 'line') {
         const anchors = shapeAnchors(g.surface.id)
@@ -1319,6 +1336,11 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
     const finishStroke = (g: Extract<Gesture, { kind: 'draw' }>) => {
       const opts = S().toolOptions.ink[g.tool]
+      // let a stabilised stroke reach the point where the Pencil lifted
+      if (g.stab.r > 0 && g.points.length >= 3) {
+        const pr = g.points[g.points.length - 1]
+        for (const q of catchUp(g.stab.pos, g.stab.raw, Math.max(0.5, opts.size * 0.3))) g.points.push(q.x, q.y, pr)
+      }
       const pts = smoothInk(g.points, inkStep(opts.size), 0.6 / st().scaleX())
       const geom = strokeGeometry(pts, {
         tool: g.tool,

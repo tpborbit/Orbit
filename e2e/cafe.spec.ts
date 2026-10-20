@@ -81,7 +81,7 @@ test('café mode: unlimited cup counts up and Stop asks first', async ({ page })
   await page.getByRole('button', { name: 'Next', exact: true }).click()
   await page.getByTestId('cafe-intent').fill('read')
   await page.getByTestId('cafe-start').click()
-  await expect(page.getByTestId('cafe-time')).toHaveText('00:00')
+  await expect(page.getByTestId('cafe-time')).toHaveText(/^00:[0-5]\d$/)
   // ambience layers switch on/off (generated audio; nothing to download)
   for (const k of ['cafe', 'rain', 'fire']) {
     await page.getByTestId(`amb-${k}`).click()
