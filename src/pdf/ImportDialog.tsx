@@ -1,0 +1,358 @@
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { FileUp, LayoutGrid, NotebookPen, FolderOpen, CircleAlert } from 'lucide-react'
+import { db } from '../db/db'
+import { createBoard } from '../db/repo'
+import type { DocPage, OrbitDocument } from '../db/types'
+import { GlassButton, GlassDialog, Field, ProgressBar, toast } from '../components/glass'
+import { openPdfBlob, pdfTitle, readPageInfo, PdfError, MAX_PDF_BYTES, type PDFDocumentProxy } from './pdf'
+import { makeObject } from '../canvas/store'
+import { cx, formatBytes, newId, nowIso } from '../lib/util'
+import { pickFile } from '../lib/files'
+
+type Mode = 'planner' | 'document' | 'board'
+type Step = 'pick' | 'reading' | 'review' | 'importing' | 'error'
+
+function Preview({ pdf, index }: { pdf: PDFDocumentProxy; index: number }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const [ratio, setRatio] = useState(1.3)
+  useEffect(() => {
+    let alive = true
+    let task: { cancel: () => void } | null = null
+    ;(async () => {
+      try {
+        const page = await pdf.getPage(index + 1)
+        const vp1 = page.getViewport({ scale: 1 })
+        if (!alive) return
+        setRatio(vp1.height / vp1.width)
+        const vp = page.getViewport({ scale: 180 / vp1.width })
+        const c = ref.current
+        if (!c) return
+        c.width = vp.width
+        c.height = vp.height
+        const t = page.render({ canvas: c, canvasContext: c.getContext('2d')!, viewport: vp })
+        task = t
+        await t.promise
+      } catch {
+        /* cancelled */
+      }
+    })()
+    return () => {
+      alive = false
+      task?.cancel()
+    }
+  }, [pdf, index])
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <canvas ref={ref} className="w-full rounded-md border border-black/10 bg-white shadow-sm" style={{ aspectRatio: `1 / ${ratio}` }} />
+      <span className="text-[11px] text-[var(--text-2)]">{index + 1}</span>
+    </div>
+  )
+}
+
+export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: { open: boolean; onClose: () => void; initialFile?: File | null; defaultBoardId?: string }) {
+  const nav = useNavigate()
+  const [step, setStep] = useState<Step>('pick')
+  const [file, setFile] = useState<File | null>(null)
+  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
+  const [title, setTitle] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [mode, setMode] = useState<Mode>('planner')
+  const [workspaceId, setWorkspaceId] = useState('')
+  const [projectId, setProjectId] = useState('')
+  const [boardId, setBoardId] = useState(defaultBoardId ?? '__new')
+  const [progress, setProgress] = useState(0)
+  const [previewCount, setPreviewCount] = useState(12)
+  const cancelled = useRef(false)
+  const workspaces = useLiveQuery(() => db.workspaces.toArray(), []) ?? []
+  const projects = useLiveQuery(() => db.projects.toArray(), []) ?? []
+  const boards = useLiveQuery(() => db.boards.filter((b) => !b.plannerDate).toArray(), []) ?? []
+
+  const reset = () => {
+    void pdf?.loadingTask.destroy()
+    setPdf(null)
+    setFile(null)
+    setStep('pick')
+    setError(null)
+    setProgress(0)
+    setPreviewCount(12)
+    cancelled.current = false
+  }
+
+  const close = () => {
+    cancelled.current = true
+    reset()
+    onClose()
+  }
+
+  const load = async (f: File) => {
+    setFile(f)
+    setError(null)
+    if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') {
+      setError('Please choose a PDF file.')
+      setStep('error')
+      return
+    }
+    if (f.size > MAX_PDF_BYTES) {
+      setError(`This PDF is ${formatBytes(f.size)}. The limit is ${formatBytes(MAX_PDF_BYTES)}.`)
+      setStep('error')
+      return
+    }
+    setStep('reading')
+    try {
+      const p = await openPdfBlob(f)
+      if (p.numPages < 1) throw new PdfError('empty', 'This PDF has no pages.')
+      setPdf(p)
+      setTitle(await pdfTitle(p, f.name))
+      setStep('review')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      setStep('error')
+    }
+  }
+
+  useEffect(() => {
+    if (open && initialFile) void load(initialFile)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialFile])
+
+  const choose = async () => {
+    const [f] = await pickFile('application/pdf,.pdf')
+    if (f) await load(f)
+  }
+
+  const doImport = async () => {
+    if (!pdf || !file) return
+    cancelled.current = false
+    setStep('importing')
+    setProgress(0)
+    try {
+      const info = await readPageInfo(pdf, (n) => setProgress((n / pdf.numPages) * 0.8))
+      if (cancelled.current) return
+      const pages: DocPage[] = info.map((pi, index) => ({ id: newId(), source: { kind: 'pdf', index }, width: pi.width, height: pi.height, rotation: pi.rotation }))
+      const fileId = newId()
+      const now = nowIso()
+      const doc: OrbitDocument = {
+        id: newId(),
+        title: title.trim() || file.name.replace(/\.pdf$/i, ''),
+        kind: 'pdf',
+        fileId,
+        fileName: file.name,
+        fileSize: file.size,
+        pages,
+        workspaceId: mode === 'document' && workspaceId ? workspaceId : undefined,
+        projectId: projectId || undefined,
+        favorite: false,
+        paper: 'white',
+        isPlanner: mode === 'planner',
+        createdAt: now,
+        updatedAt: now,
+      }
+      // The original file is stored once, as a Blob (never base64), and never modified.
+      await db.transaction('rw', db.files, db.documents, async () => {
+        await db.files.add({ id: fileId, name: file.name, type: 'application/pdf', size: file.size, blob: file, createdAt: now })
+        await db.documents.add(doc)
+      })
+      setProgress(0.9)
+      if (mode === 'board') {
+        const board = boardId === '__new' ? await createBoard({ name: doc.title }) : await db.boards.get(boardId)
+        if (!board) throw new Error('Board not found')
+        const existing = await db.canvasObjects.where('ownerId').equals(board.id).toArray()
+        let z = existing.reduce((m, o) => Math.max(m, o.z), 0)
+        const maxY = existing.reduce((m, o) => Math.max(m, o.y + o.height), -Infinity)
+        const y0 = existing.length ? maxY + 80 : 0
+        const cols = 4
+        const width = 420
+        const gap = 40
+        let rowH = 0
+        let y = y0
+        const objs = pages.map((p, i) => {
+          const h = (p.height / p.width) * width
+          if (i % cols === 0 && i) {
+            y += rowH + gap
+            rowH = 0
+          }
+          rowH = Math.max(rowH, h)
+          return makeObject('pdfPage', board.id, ++z, { x: (i % cols) * (width + gap), y, width, height: h }, { documentId: doc.id, pageId: p.id })
+        })
+        await db.canvasObjects.bulkAdd(objs)
+        await db.boards.update(board.id, { updatedAt: nowIso(), viewport: { x: 0, y: 0, scale: 1 } })
+        toast(`Placed ${pages.length} page${pages.length === 1 ? '' : 's'} on “${board.name}”`, 'success')
+        close()
+        nav(`/board/${board.id}`)
+        return
+      }
+      toast(`Imported “${doc.title}” (${pages.length} pages)`, 'success')
+      close()
+      nav(`/doc/${doc.id}`)
+    } catch (e) {
+      setError(`Import failed: ${e instanceof Error ? e.message : String(e)}`)
+      setStep('error')
+    }
+  }
+
+  const modes: Array<{ m: Mode; title: string; body: string; icon: React.ReactNode }> = [
+    { m: 'planner', title: 'Planner notebook', body: 'A standalone planner, shown in Planner and Notebooks.', icon: <NotebookPen size={20} /> },
+    { m: 'document', title: 'Document in a workspace', body: 'Keep it with related boards and notes.', icon: <FolderOpen size={20} /> },
+    { m: 'board', title: 'Pages on a board', body: 'Place every page on an infinite canvas.', icon: <LayoutGrid size={20} /> },
+  ]
+
+  return (
+    <GlassDialog
+      open={open}
+      onClose={step === 'importing' ? () => (cancelled.current = true) : close}
+      title="Import a PDF"
+      width={720}
+      dismissible={step !== 'importing'}
+      footer={
+        step === 'review' ? (
+          <>
+            <GlassButton variant="ghost" className="mr-auto" onClick={reset}>
+              Choose another
+            </GlassButton>
+            <GlassButton onClick={close}>Cancel</GlassButton>
+            <GlassButton variant="primary" onClick={doImport} data-testid="import-confirm">
+              Import
+            </GlassButton>
+          </>
+        ) : step === 'importing' ? (
+          <GlassButton onClick={() => (cancelled.current = true)}>Cancel</GlassButton>
+        ) : step === 'error' ? (
+          <>
+            <GlassButton onClick={close}>Close</GlassButton>
+            <GlassButton variant="primary" onClick={() => (reset(), void choose())}>
+              Choose another file
+            </GlassButton>
+          </>
+        ) : undefined
+      }
+    >
+      {step === 'pick' && (
+        <div
+          className="flex flex-col items-center gap-4 rounded-[22px] border-2 border-dashed border-[var(--separator)] px-6 py-12 text-center"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault()
+            const f = e.dataTransfer.files[0]
+            if (f) void load(f)
+          }}
+        >
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent-text)]">
+            <FileUp size={26} />
+          </div>
+          <div>
+            <div className="text-[17px] font-semibold">Choose a PDF planner or document</div>
+            <div className="mt-1 text-[14px] text-[var(--text-2)]">On iPad this opens the Files app. On a computer you can also drop a file here.</div>
+          </div>
+          <GlassButton variant="primary" onClick={choose} data-testid="choose-pdf">
+            Choose PDF…
+          </GlassButton>
+          <div className="text-[12px] text-[var(--text-3)]">The file stays on this device. Up to {formatBytes(MAX_PDF_BYTES)}.</div>
+        </div>
+      )}
+      {step === 'reading' && <div className="py-16 text-center text-[var(--text-2)]">Reading “{file?.name}”…</div>}
+      {step === 'error' && (
+        <div className="flex flex-col items-center gap-3 py-12 text-center" role="alert">
+          <CircleAlert size={32} className="text-[var(--danger)]" />
+          <div className="max-w-md text-[15px]">{error}</div>
+          {file && <div className="text-[12px] text-[var(--text-3)]">{file.name}</div>}
+        </div>
+      )}
+      {step === 'review' && pdf && file && (
+        <div className="flex flex-col gap-5">
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+            <Field label="Title">
+              <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} data-autofocus />
+            </Field>
+            <div className="flex items-end gap-4 pb-2 text-[13px] text-[var(--text-2)]">
+              <span>
+                <b className="text-[var(--text)]" data-testid="page-count">
+                  {pdf.numPages}
+                </b>{' '}
+                pages
+              </span>
+              <span>{formatBytes(file.size)}</span>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+            {Array.from({ length: Math.min(previewCount, pdf.numPages) }, (_, i) => (
+              <Preview key={i} pdf={pdf} index={i} />
+            ))}
+          </div>
+          {pdf.numPages > previewCount && (
+            <GlassButton variant="glass" size="sm" className="self-center" onClick={() => setPreviewCount((c) => c + 24)}>
+              Show more pages ({pdf.numPages - previewCount} more)
+            </GlassButton>
+          )}
+          <div>
+            <div className="mb-2 text-[13px] font-medium text-[var(--text-2)]">Import as</div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {modes.map((m) => (
+                <button
+                  key={m.m}
+                  onClick={() => setMode(m.m)}
+                  aria-pressed={mode === m.m}
+                  className={cx(
+                    'glass-control flex flex-col items-start gap-1.5 rounded-[16px] border p-3 text-left',
+                    mode === m.m ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'hairline',
+                  )}
+                >
+                  <span className={mode === m.m ? 'text-[var(--accent-text)]' : 'text-[var(--text-2)]'}>{m.icon}</span>
+                  <span className="text-[14px] font-semibold">{m.title}</span>
+                  <span className="text-[12px] text-[var(--text-2)]">{m.body}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {mode === 'document' && (
+              <Field label="Workspace">
+                <select className="field" value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)}>
+                  <option value="">No workspace</option>
+                  {workspaces.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {mode === 'board' && (
+              <Field label="Board">
+                <select className="field" value={boardId} onChange={(e) => setBoardId(e.target.value)}>
+                  <option value="__new">New board</option>
+                  {boards.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field label="Project (optional)">
+              <select className="field" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                <option value="">None</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.icon} {p.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          {mode === 'board' && pdf.numPages > 40 && (
+            <p className="text-[12px] text-[var(--text-2)]">Large documents work better as a planner notebook; you can still place individual pages on boards later.</p>
+          )}
+        </div>
+      )}
+      {step === 'importing' && (
+        <div className="flex flex-col gap-3 py-12">
+          <div className="text-center text-[15px]">Importing “{title}”…</div>
+          <ProgressBar value={progress} />
+          <div className="text-center text-[12px] text-[var(--text-2)]">{Math.round(progress * 100)}%</div>
+        </div>
+      )}
+    </GlassDialog>
+  )
+}

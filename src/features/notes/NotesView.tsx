@@ -1,0 +1,280 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { formatDistanceToNow } from 'date-fns'
+import { ChevronLeft, LayoutGrid, NotebookText, Plus, Star, Trash2, X } from 'lucide-react'
+import { db } from '../../db/db'
+import type { Note } from '../../db/types'
+import { EmptyState, GlassButton, GlassPanel, GlassSegmentedControl, Badge, confirmDialog, toast } from '../../components/glass'
+import { Markdown } from '../../components/Markdown'
+import { PickerDialog } from '../../components/Picker'
+import { makeObject } from '../../canvas/store'
+import { DEFAULT_SIZES } from '../../canvas/nodes'
+import { cx, debounce, newId, nowIso } from '../../lib/util'
+import { useLayoutSize } from '../../lib/useMedia'
+
+export async function createNote(partial: Partial<Note> = {}) {
+  const now = nowIso()
+  const n: Note = { id: newId(), title: '', body: '', tags: [], taskIds: [], boardIds: [], documentIds: [], favorite: false, createdAt: now, updatedAt: now, ...partial }
+  await db.notes.add(n)
+  return n
+}
+
+/** Put a note card onto a board (below existing content). */
+export async function placeNoteOnBoard(noteId: string, boardId: string) {
+  const objs = await db.canvasObjects.where('ownerId').equals(boardId).toArray()
+  const z = objs.reduce((m, o) => Math.max(m, o.z), 0) + 1
+  const y = objs.length ? objs.reduce((m, o) => Math.max(m, o.y + o.height), -Infinity) + 60 : 0
+  await db.canvasObjects.add(makeObject('note', boardId, z, { x: 0, y, ...DEFAULT_SIZES.note! }, { refId: noteId }))
+  const n = await db.notes.get(noteId)
+  if (n && !n.boardIds.includes(boardId)) await db.notes.update(noteId, { boardIds: [...n.boardIds, boardId] })
+}
+
+export function NotesView() {
+  const [params, setParams] = useSearchParams()
+  const notes = useLiveQuery(() => db.notes.toArray(), []) ?? []
+  const [q, setQ] = useState('')
+  const [fav, setFav] = useState(false)
+  const [tag, setTag] = useState<string | null>(null)
+  const selectedId = params.get('note')
+  const size = useLayoutSize()
+  const select = (id: string | null) => {
+    const p = new URLSearchParams(params)
+    if (id) p.set('note', id)
+    else p.delete('note')
+    setParams(p, { replace: true })
+  }
+  const tags = useMemo(() => [...new Set(notes.flatMap((n) => n.tags))].sort(), [notes])
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    return notes
+      .filter((n) => (!fav || n.favorite) && (!tag || n.tags.includes(tag)) && (!s || (n.title + ' ' + n.body + ' ' + n.tags.join(' ')).toLowerCase().includes(s)))
+      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.updatedAt.localeCompare(a.updatedAt))
+  }, [notes, q, fav, tag])
+  const selected = notes.find((n) => n.id === selectedId) ?? null
+  const showList = size !== 'phone' || !selected
+  const showEditor = size !== 'phone' || !!selected
+
+  return (
+    <div className="grid gap-4 md:grid-cols-[300px_1fr]">
+      {showList && (
+        <GlassPanel className="flex max-h-[calc(100dvh-220px)] min-h-[420px] flex-col p-3">
+          <div className="mb-2 flex gap-2">
+            <input className="field h-9 min-h-9 flex-1 py-1 text-[14px]" placeholder="Search notes" value={q} onChange={(e) => setQ(e.target.value)} />
+            <GlassButton
+              variant="primary"
+              size="sm"
+              iconOnly
+              aria-label="New note"
+              icon={<Plus size={18} />}
+              onClick={async () => {
+                const n = await createNote({ tags: tag ? [tag] : [] })
+                select(n.id)
+              }}
+            />
+          </div>
+          <div className="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto">
+            <button onClick={() => setFav((f) => !f)} aria-pressed={fav} className={cx('h-7 shrink-0 rounded-full px-2.5 text-[12px] font-medium', fav ? 'bg-[var(--accent)] text-white' : 'bg-[var(--hover)]')}>
+              ★ Favourites
+            </button>
+            {tags.map((t) => (
+              <button key={t} onClick={() => setTag(tag === t ? null : t)} aria-pressed={tag === t} className={cx('h-7 shrink-0 rounded-full px-2.5 text-[12px] font-medium', tag === t ? 'bg-[var(--accent)] text-white' : 'bg-[var(--hover)]')}>
+                #{t}
+              </button>
+            ))}
+          </div>
+          <div className="scroll-y -mx-1 flex-1 px-1">
+            {!list.length && <div className="py-10 text-center text-[13px] text-[var(--text-2)]">{notes.length ? 'No matching notes' : 'No notes yet'}</div>}
+            {list.map((n) => (
+              <button
+                key={n.id}
+                onClick={() => select(n.id)}
+                className={cx('glass-control mb-1 flex w-full flex-col items-start rounded-[12px] px-3 py-2 text-left', n.id === selectedId && 'bg-[var(--accent-soft)]')}
+              >
+                <span className="flex w-full items-center gap-1.5 text-[14px] font-semibold">
+                  {n.favorite && <Star size={12} fill="#ffcc00" color="#ffb800" />}
+                  <span className="truncate">{n.title || 'Untitled note'}</span>
+                </span>
+                <span className="line-clamp-2 text-[12px] text-[var(--text-2)]">{n.body.replace(/[#*_`>]/g, '').slice(0, 120) || 'Empty'}</span>
+                <span className="mt-0.5 text-[11px] text-[var(--text-3)]">{formatDistanceToNow(new Date(n.updatedAt), { addSuffix: true })}</span>
+              </button>
+            ))}
+          </div>
+        </GlassPanel>
+      )}
+      {showEditor &&
+        (selected ? (
+          <NoteEditor key={selected.id} note={selected} onClose={() => select(null)} showBack={size === 'phone'} />
+        ) : (
+          <GlassPanel className="hidden md:block">
+            <EmptyState icon={<NotebookText size={26} />} title="Select or create a note" body="Typed notes support Markdown, tags, and links to projects, tasks, boards and documents." />
+          </GlassPanel>
+        ))}
+    </div>
+  )
+}
+
+function NoteEditor({ note, onClose, showBack }: { note: Note; onClose: () => void; showBack: boolean }) {
+  const nav = useNavigate()
+  const [title, setTitle] = useState(note.title)
+  const [body, setBody] = useState(note.body)
+  const [tagText, setTagText] = useState(note.tags.join(', '))
+  const [view, setView] = useState<'edit' | 'preview'>(note.body ? 'preview' : 'edit')
+  const [picker, setPicker] = useState<null | 'task' | 'board' | 'document' | 'place'>(null)
+  const projects = useLiveQuery(() => db.projects.toArray(), []) ?? []
+  const tasks = useLiveQuery(() => db.tasks.toArray(), []) ?? []
+  const boards = useLiveQuery(() => db.boards.toArray(), []) ?? []
+  const docs = useLiveQuery(() => db.documents.toArray(), []) ?? []
+  const save = useMemo(() => debounce((patch: Partial<Note>) => void db.notes.update(note.id, { ...patch, updatedAt: nowIso() }), 400), [note.id])
+  const latest = useRef({ title, body })
+  latest.current = { title, body }
+  useEffect(() => () => save.flush(), [save])
+
+  const link = (kind: 'task' | 'board' | 'document', id: string) => {
+    const key = kind === 'task' ? 'taskIds' : kind === 'board' ? 'boardIds' : 'documentIds'
+    if (!note[key].includes(id)) void db.notes.update(note.id, { [key]: [...note[key], id], updatedAt: nowIso() } as Partial<Note>)
+  }
+  const unlink = (key: 'taskIds' | 'boardIds' | 'documentIds', id: string) => void db.notes.update(note.id, { [key]: note[key].filter((x) => x !== id), updatedAt: nowIso() } as Partial<Note>)
+
+  const chips = [
+    ...note.taskIds.map((id) => ({ key: 'taskIds' as const, id, label: tasks.find((t) => t.id === id)?.title ?? 'Deleted task', open: () => nav('/tasks') })),
+    ...note.boardIds.map((id) => ({ key: 'boardIds' as const, id, label: boards.find((b) => b.id === id)?.name ?? 'Deleted board', open: () => nav(`/board/${id}`) })),
+    ...note.documentIds.map((id) => ({ key: 'documentIds' as const, id, label: docs.find((d) => d.id === id)?.title ?? 'Deleted document', open: () => nav(`/doc/${id}`) })),
+  ]
+
+  return (
+    <GlassPanel className="flex min-h-[420px] flex-col p-4">
+      <div className="mb-3 flex items-center gap-2">
+        {showBack && <GlassButton iconOnly size="sm" aria-label="Back to notes" icon={<ChevronLeft size={20} />} onClick={onClose} />}
+        <input
+          className="min-w-0 flex-1 bg-transparent text-[22px] font-bold outline-none"
+          placeholder="Untitled note"
+          value={title}
+          onChange={(e) => {
+            setTitle(e.target.value)
+            save({ title: e.target.value, body: latest.current.body })
+          }}
+          aria-label="Note title"
+        />
+        <GlassButton
+          iconOnly
+          size="sm"
+          aria-label={note.favorite ? 'Unfavourite' : 'Favourite'}
+          icon={<Star size={18} fill={note.favorite ? '#ffcc00' : 'none'} color={note.favorite ? '#ffb800' : 'currentColor'} />}
+          onClick={() => void db.notes.update(note.id, { favorite: !note.favorite })}
+        />
+        <GlassButton iconOnly size="sm" aria-label="Place on a board" title="Place on a board" icon={<LayoutGrid size={18} />} onClick={() => setPicker('place')} />
+        <GlassButton
+          iconOnly
+          size="sm"
+          aria-label="Delete note"
+          icon={<Trash2 size={18} className="text-[var(--danger)]" />}
+          onClick={async () => {
+            if (await confirmDialog({ title: 'Delete this note?', confirmLabel: 'Delete', danger: true })) {
+              save.cancel()
+              await db.notes.delete(note.id)
+              onClose()
+            }
+          }}
+        />
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <GlassSegmentedControl size="sm" value={view} onChange={setView} options={[{ value: 'edit', label: 'Write' }, { value: 'preview', label: 'Preview' }]} />
+        <select
+          className="field h-8 min-h-8 py-0 text-[13px]"
+          value={note.projectId ?? ''}
+          onChange={(e) => void db.notes.update(note.id, { projectId: e.target.value || undefined, updatedAt: nowIso() })}
+          aria-label="Project"
+        >
+          <option value="">No project</option>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.icon} {p.name}
+            </option>
+          ))}
+        </select>
+        <input
+          className="field h-8 min-h-8 min-w-40 flex-1 py-0 text-[13px]"
+          placeholder="Tags, comma separated"
+          value={tagText}
+          onChange={(e) => setTagText(e.target.value)}
+          onBlur={() =>
+            void db.notes.update(note.id, {
+              tags: [
+                ...new Set(
+                  tagText
+                    .split(',')
+                    .map((t) => t.trim().replace(/^#/, ''))
+                    .filter(Boolean),
+                ),
+              ],
+              updatedAt: nowIso(),
+            })
+          }
+          aria-label="Tags"
+        />
+      </div>
+      {view === 'edit' ? (
+        <textarea
+          className="field min-h-[300px] flex-1 resize-y font-[ui-monospace,SFMono-Regular,Menlo,monospace] text-[14px] leading-relaxed"
+          value={body}
+          placeholder={'# Heading\n- bullet\n- [ ] checkbox\n**bold** _italic_ `code`'}
+          onChange={(e) => {
+            setBody(e.target.value)
+            save({ title: latest.current.title, body: e.target.value })
+          }}
+          aria-label="Note body (Markdown)"
+        />
+      ) : (
+        <div className="min-h-[300px] flex-1 rounded-[12px] px-1 text-[15px]" onDoubleClick={() => setView('edit')}>
+          {body.trim() ? <Markdown source={body} /> : <p className="text-[var(--text-3)]">Empty note — switch to Write.</p>}
+        </div>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <span className="text-[12px] font-semibold text-[var(--text-2)]">Links</span>
+        {chips.map((c) => (
+          <span key={c.key + c.id} className="flex items-center gap-1 rounded-full bg-[var(--hover)] py-0.5 pr-1 pl-2.5 text-[12px]">
+            <button onClick={c.open} className="max-w-48 truncate hover:underline">
+              {c.label}
+            </button>
+            <button aria-label="Remove link" onClick={() => unlink(c.key, c.id)} className="rounded-full p-0.5 hover:bg-[var(--pressed)]">
+              <X size={12} />
+            </button>
+          </span>
+        ))}
+        <GlassButton size="sm" variant="ghost" onClick={() => setPicker('task')}>
+          + Task
+        </GlassButton>
+        <GlassButton size="sm" variant="ghost" onClick={() => setPicker('board')}>
+          + Board
+        </GlassButton>
+        <GlassButton size="sm" variant="ghost" onClick={() => setPicker('document')}>
+          + Document
+        </GlassButton>
+        {note.tags.map((t) => (
+          <Badge key={t}>#{t}</Badge>
+        ))}
+      </div>
+      <PickerDialog
+        open={!!picker}
+        title={picker === 'place' ? 'Place note on which board?' : `Link a ${picker}`}
+        items={
+          picker === 'task'
+            ? tasks.map((t) => ({ id: t.id, title: t.title, subtitle: t.status }))
+            : picker === 'document'
+              ? docs.map((d) => ({ id: d.id, title: d.title }))
+              : boards.map((b) => ({ id: b.id, title: b.name }))
+        }
+        onClose={() => setPicker(null)}
+        onPick={async (id) => {
+          const p = picker
+          setPicker(null)
+          if (p === 'place') {
+            await placeNoteOnBoard(note.id, id)
+            toast('Note placed on the board', 'success', { action: { label: 'Open', run: () => nav(`/board/${id}`) } })
+          } else if (p) link(p, id)
+        }}
+      />
+    </GlassPanel>
+  )
+}

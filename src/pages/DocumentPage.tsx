@@ -1,8 +1,391 @@
-import { Page, PageHeader } from '../components/Page'
-export function DocumentPage() {
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { Image as KImage, Rect, Text } from 'react-konva'
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  Ellipsis,
+  FilePlus2,
+  PanelLeft,
+  Star,
+  Trash2,
+} from 'lucide-react'
+import { db } from '../db/db'
+import { deleteDocument, duplicateDocument } from '../db/repo'
+import type { DocPage, OrbitDocument, PageTemplate } from '../db/types'
+import { EditorWorkspace, SaveIndicator } from '../canvas/EditorWorkspace'
+import type { EditorHandle } from '../canvas/CanvasEditor'
+import type { EditorStore } from '../canvas/store'
+import { layoutPages, type Surface } from '../canvas/surface'
+import { useViewScale } from '../canvas/context'
+import { usePdfPageBitmap } from '../canvas/media'
+import { TemplateLines } from '../canvas/nodes'
+import { pageLinks } from '../pdf/pdf'
+import { PageThumb } from '../pdf/PageThumb'
+import { ExportDialog } from '../pdf/ExportDialog'
+import { GlassButton, GlassDialog, GlassPanel, GlassPopover, Field, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
+import { cx, debounce, newId, nowIso } from '../lib/util'
+import { PAPER_COLORS } from '../canvas/paper'
+
+const PAPER_FILL: Record<string, string> = { white: '#ffffff', cream: '#fbf6e9', dark: '#1c1d21', transparent: '#ffffff' }
+
+/** Page background inside the canvas: PDF bitmap at zoom-appropriate resolution, or a template. */
+function PageBackground({ doc, page, visible }: { doc: OrbitDocument; page: DocPage; visible: boolean }) {
+  const scale = useViewScale()
+  const isPdf = page.source.kind === 'pdf'
+  const { bmp, error } = usePdfPageBitmap(doc.fileId, isPdf ? (page.source as { index: number }).index : 0, scale * (window.devicePixelRatio || 1), visible && isPdf && !!doc.fileId)
   return (
-    <Page>
-      <PageHeader title="Document" />
-    </Page>
+    <>
+      <Rect width={page.width} height={page.height} fill={isPdf ? '#ffffff' : PAPER_FILL[doc.paper]} listening={false} />
+      {isPdf && bmp && <KImage image={bmp.canvas} width={page.width} height={page.height} listening={false} />}
+      {isPdf && !bmp && !error && <Text width={page.width} y={page.height / 2 - 10} align="center" text="Rendering page…" fill="#8e8e93" fontSize={16} listening={false} />}
+      {error && <Text width={page.width} y={page.height / 2 - 10} align="center" text={`Could not render this page: ${error}`} fill="#ff3b30" fontSize={14} listening={false} />}
+      {page.source.kind === 'template' && <TemplateLines w={page.width} h={page.height} template={page.source.template} dark={doc.paper === 'dark'} />}
+      <Rect width={page.width} height={page.height} stroke="rgba(0,0,0,0.12)" strokeWidth={1} listening={false} />
+    </>
+  )
+}
+
+export function DocumentPage() {
+  const { id = '' } = useParams()
+  const doc = useLiveQuery(() => db.documents.get(id), [id])
+  const nav = useNavigate()
+  if (doc === undefined) return <div className="flex h-full items-center justify-center text-[var(--text-2)]">Loading…</div>
+  if (!doc)
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3">
+        <div className="text-[17px] font-semibold">This document no longer exists.</div>
+        <GlassButton variant="primary" onClick={() => nav('/documents')}>
+          Back to Notebooks & Docs
+        </GlassButton>
+      </div>
+    )
+  return <DocumentEditor key={doc.id} doc={doc} />
+}
+
+function DocumentEditor({ doc }: { doc: OrbitDocument }) {
+  const nav = useNavigate()
+  const [params] = useSearchParams()
+  const editorRef = useRef<EditorHandle>(null)
+  const storeRef = useRef<EditorStore | null>(null)
+  const surfaces = useMemo(() => layoutPages(doc.id, doc.pages), [doc.id, doc.pages])
+  const [current, setCurrent] = useState<string | null>(null)
+  const [thumbs, setThumbs] = useState(() => window.innerWidth >= 1000 && localStorage.getItem('orbit-thumbs') !== 'off')
+  const [title, setTitle] = useState(doc.title)
+  const [menu, setMenu] = useState(false)
+  const [info, setInfo] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)
+  const menuRef = useRef<HTMLButtonElement>(null)
+  const pageIndex = Math.max(0, surfaces.findIndex((s) => s.id === current))
+  const currentPage = doc.pages[pageIndex]
+
+  const saveLast = useMemo(() => debounce((pageId: string) => void db.documents.update(doc.id, { lastPageId: pageId }), 1000), [doc.id])
+  useEffect(() => {
+    const f = () => saveLast.flush()
+    window.addEventListener('pagehide', f)
+    document.addEventListener('visibilitychange', f)
+    return () => {
+      window.removeEventListener('pagehide', f)
+      document.removeEventListener('visibilitychange', f)
+      f()
+    }
+  }, [saveLast])
+
+  const onVisible = useCallback(
+    (_: string[], primary: string | null) => {
+      if (!primary) return
+      setCurrent(primary)
+      saveLast(primary.split(':')[1])
+    },
+    [saveLast],
+  )
+
+  const goTo = useCallback(
+    (index: number) => {
+      const s = surfaces[Math.max(0, Math.min(surfaces.length - 1, index))]
+      if (s) editorRef.current?.showSurface(s.id, 'fit-page')
+    },
+    [surfaces],
+  )
+
+  // ?page= deep link (e.g. from a page card on a board or a task)
+  const pageParam = params.get('page')
+  useEffect(() => {
+    if (!pageParam) return
+    const i = doc.pages.findIndex((p) => p.id === pageParam)
+    if (i >= 0) setTimeout(() => goTo(i), 50)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageParam])
+
+  const onSurfaceTap = useCallback(
+    (s: Surface, p: { x: number; y: number }) => {
+      if (!s.page || s.page.source.kind !== 'pdf' || !doc.fileId) return false
+      const fileId = doc.fileId
+      const src = s.page.source
+      // Links are resolved asynchronously; consume the tap only if a link is hit.
+      void pageLinks(fileId, src.index).then((links) => {
+        const hit = links.find((l) => p.x >= l.x && p.x <= l.x + l.width && p.y >= l.y && p.y <= l.y + l.height)
+        if (!hit) return
+        if (hit.pageIndex !== undefined) {
+          const target = doc.pages.findIndex((pg) => pg.source.kind === 'pdf' && pg.source.index === hit.pageIndex)
+          if (target >= 0) goTo(target)
+          else toast('That linked page was removed from this document.', 'info')
+        } else if (hit.url) {
+          void confirmDialog({ title: 'Open link?', body: hit.url, confirmLabel: 'Open' }).then((ok) => ok && window.open(hit.url, '_blank', 'noopener,noreferrer'))
+        }
+      })
+      return false
+    },
+    [doc.fileId, doc.pages, goTo],
+  )
+
+  const renderSurface = useCallback((s: Surface, visible: boolean) => (s.page ? <PageBackground doc={doc} page={s.page} visible={visible} /> : null), [doc])
+
+  /* ------------------------------ Page ops ------------------------------ */
+
+  const updatePages = async (pages: DocPage[]) => {
+    await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
+  }
+  const addPage = async (template: PageTemplate) => {
+    const ref = currentPage ?? doc.pages[doc.pages.length - 1]
+    const page: DocPage = { id: newId(), source: { kind: 'template', template }, width: ref?.width ?? 595, height: ref?.height ?? 842, rotation: 0 }
+    const pages = [...doc.pages]
+    pages.splice(pageIndex + 1, 0, page)
+    await updatePages(pages)
+    setAddOpen(false)
+    setTimeout(() => goTo(pageIndex + 1), 80)
+  }
+  const movePage = async (i: number, dir: -1 | 1) => {
+    const j = i + dir
+    if (j < 0 || j >= doc.pages.length) return
+    const pages = [...doc.pages]
+    ;[pages[i], pages[j]] = [pages[j], pages[i]]
+    // Annotations are keyed by page id, so they move with their page.
+    await updatePages(pages)
+  }
+  const removePage = async (i: number) => {
+    if (doc.pages.length <= 1) return toast('A document needs at least one page.', 'error')
+    const p = doc.pages[i]
+    const n = await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).count()
+    const ok = await confirmDialog({
+      title: `Remove page ${i + 1}?`,
+      body: `${n ? `Its ${n} annotation${n === 1 ? '' : 's'} will be deleted. ` : ''}The original PDF file is not changed.`,
+      confirmLabel: 'Remove page',
+      danger: true,
+    })
+    if (!ok) return
+    await db.transaction('rw', db.documents, db.canvasObjects, db.thumbs, async () => {
+      await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).delete()
+      await db.thumbs.delete(`${doc.id}:${p.id}`)
+      await db.documents.update(doc.id, { pages: doc.pages.filter((x) => x.id !== p.id), updatedAt: nowIso() })
+    })
+  }
+
+  const rename = (v: string) => {
+    const t = v.trim() || 'Untitled'
+    setTitle(t)
+    void db.documents.update(doc.id, { title: t, updatedAt: nowIso() })
+  }
+
+  const header = (store: EditorStore) => (
+    <div className="glass glass-lg flex h-12 max-w-[min(440px,calc(100vw-150px))] items-center gap-1 rounded-[18px] pr-3 pl-1">
+      <GlassButton iconOnly size="sm" aria-label="Back" icon={<ChevronLeft size={22} />} onClick={() => nav(doc.isPlanner ? '/planner' : '/documents')} />
+      <GlassButton iconOnly size="sm" aria-label="Page thumbnails" icon={<PanelLeft size={18} />} active={thumbs} onClick={() => (setThumbs((t) => !t), localStorage.setItem('orbit-thumbs', thumbs ? 'off' : 'on'))} />
+      <input
+        className="min-w-0 flex-1 truncate bg-transparent text-[15px] font-semibold outline-none"
+        value={title}
+        aria-label="Document title"
+        onChange={(e) => setTitle(e.target.value)}
+        onBlur={(e) => rename(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      />
+      <SaveIndicator store={store} />
+    </div>
+  )
+
+  const headerRight = (
+    <>
+      <div className="glass glass-lg flex h-12 items-center gap-0.5 rounded-[18px] px-1" aria-label="Page navigation">
+        <GlassButton iconOnly size="sm" aria-label="Previous page" icon={<ChevronLeft size={18} />} disabled={pageIndex <= 0} onClick={() => goTo(pageIndex - 1)} />
+        <span className="flex items-center gap-1 text-[13px] font-medium tabular-nums">
+          <input
+            aria-label="Page number"
+            className="w-9 rounded-md bg-[var(--hover)] py-0.5 text-center outline-none"
+            key={pageIndex}
+            defaultValue={pageIndex + 1}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                goTo(Number((e.target as HTMLInputElement).value) - 1)
+                ;(e.target as HTMLInputElement).blur()
+              }
+            }}
+            data-testid="page-input"
+          />
+          <span className="text-[var(--text-2)]">/ {doc.pages.length}</span>
+        </span>
+        <GlassButton iconOnly size="sm" aria-label="Next page" icon={<ChevronRight size={18} />} disabled={pageIndex >= doc.pages.length - 1} onClick={() => goTo(pageIndex + 1)} />
+      </div>
+      <GlassButton ref={menuRef} variant="glass" iconOnly aria-label="Document options" icon={<Ellipsis size={20} />} onClick={() => setMenu((m) => !m)} />
+      <GlassPopover anchor={menuRef.current} open={menu} onClose={() => setMenu(false)} className="w-64">
+        <MenuItem icon={<Download size={17} />} label="Export PDF…" onClick={() => (setMenu(false), setExporting(true))} />
+        <MenuItem icon={<FilePlus2 size={17} />} label="Add page after this one" onClick={() => (setMenu(false), setAddOpen(true))} />
+        <MenuItem icon={<Star size={17} />} label={doc.favorite ? 'Remove from favourites' : 'Add to favourites'} onClick={() => (setMenu(false), void db.documents.update(doc.id, { favorite: !doc.favorite }))} />
+        <MenuItem icon={<Ellipsis size={17} />} label="Details & links…" onClick={() => (setMenu(false), setInfo(true))} />
+        <MenuItem
+          icon={<Copy size={17} />}
+          label="Duplicate"
+          onClick={async () => {
+            setMenu(false)
+            await storeRef.current?.getState().flush()
+            const c = await duplicateDocument(doc)
+            toast('Duplicated', 'success')
+            nav(`/doc/${c.id}`)
+          }}
+        />
+        <div className="my-1 h-px bg-[var(--separator)]" />
+        <MenuItem
+          danger
+          icon={<Trash2 size={17} />}
+          label="Delete document"
+          onClick={async () => {
+            setMenu(false)
+            if (await confirmDialog({ title: `Delete “${doc.title}”?`, body: 'The document, its original file and all annotations will be removed from this device.', confirmLabel: 'Delete', danger: true })) {
+              await deleteDocument(doc)
+              toast('Document deleted')
+              nav('/documents')
+            }
+          }}
+        />
+      </GlassPopover>
+    </>
+  )
+
+  const sidePanel = thumbs ? (
+    <GlassPanel large strong className="absolute top-[132px] bottom-3 left-3 z-10 flex w-[150px] flex-col overflow-hidden rounded-[22px]" aria-label="Pages">
+      <div className="flex items-center justify-between px-3 pt-2 pb-1">
+        <span className="text-[12px] font-semibold text-[var(--text-2)]">Pages</span>
+        <GlassButton iconOnly size="sm" aria-label="Add page" icon={<FilePlus2 size={16} />} onClick={() => setAddOpen(true)} />
+      </div>
+      <div className="scroll-y flex-1 px-3 pb-3">
+        {doc.pages.map((p, i) => (
+          <div key={p.id} className="group relative mb-3">
+            <button onClick={() => goTo(i)} className="block w-full" aria-label={`Go to page ${i + 1}`} aria-current={i === pageIndex}>
+              <PageThumb doc={doc} page={p} className={cx('w-full overflow-hidden rounded-md border shadow-sm', i === pageIndex ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-black/10')} />
+              <span className="mt-1 block text-center text-[11px] text-[var(--text-2)]">{i + 1}</span>
+            </button>
+            {i === pageIndex && (
+              <div className="absolute top-1 right-1 flex flex-col gap-1">
+                <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7" aria-label="Move page up" icon={<ArrowUp size={14} />} disabled={i === 0} onClick={() => void movePage(i, -1)} />
+                <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7" aria-label="Move page down" icon={<ArrowDown size={14} />} disabled={i === doc.pages.length - 1} onClick={() => void movePage(i, 1)} />
+                <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7 text-[var(--danger)]" aria-label="Remove page" icon={<Trash2 size={14} />} onClick={() => void removePage(i)} />
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </GlassPanel>
+  ) : null
+
+  return (
+    <>
+      <EditorWorkspace
+        kind="document"
+        surfaces={surfaces}
+        background={{ color: doc.paper, pattern: 'none' }}
+        header={header}
+        headerRight={headerRight}
+        sidePanel={sidePanel}
+        renderSurface={renderSurface}
+        onSurfaceTap={onSurfaceTap}
+        onVisibleSurfacesChange={onVisible}
+        insets={{ top: 132, left: thumbs ? 162 : 0, right: 0, bottom: 8 }}
+        editorRef={editorRef}
+        storeRef={storeRef}
+        onReady={(ed) => {
+          const want = pageParam ?? doc.lastPageId
+          const i = Math.max(0, doc.pages.findIndex((p) => p.id === want))
+          ed.showSurface(surfaces[i]?.id ?? surfaces[0]?.id, 'fit-page')
+        }}
+      />
+      <GlassDialog open={addOpen} onClose={() => setAddOpen(false)} title="Add a page" width={420}>
+        <p className="mb-3 text-[14px] text-[var(--text-2)]">Inserted after page {pageIndex + 1}, same size. The original PDF is not modified.</p>
+        <div className="grid grid-cols-2 gap-2">
+          {(['blank', 'lined', 'dotted', 'grid'] as PageTemplate[]).map((t) => (
+            <GlassButton key={t} variant="glass" className="h-14 capitalize" onClick={() => void addPage(t)}>
+              {t}
+            </GlassButton>
+          ))}
+        </div>
+      </GlassDialog>
+      <DocInfoDialog open={info} onClose={() => setInfo(false)} doc={doc} />
+      <ExportDialog open={exporting} onClose={() => setExporting(false)} doc={doc} beforeExport={() => storeRef.current?.getState().flush()} />
+    </>
+  )
+}
+
+function MenuItem({ icon, label, onClick, danger }: { icon: React.ReactNode; label: string; onClick: () => void; danger?: boolean }) {
+  return (
+    <button className={cx('glass-control flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-[14px]', danger && 'text-[var(--danger)]')} onClick={onClick}>
+      {icon}
+      {label}
+    </button>
+  )
+}
+
+export function DocInfoDialog({ open, onClose, doc }: { open: boolean; onClose: () => void; doc: OrbitDocument }) {
+  const projects = useLiveQuery(() => db.projects.toArray(), []) ?? []
+  const workspaces = useLiveQuery(() => db.workspaces.toArray(), []) ?? []
+  const upd = (p: Partial<OrbitDocument>) => void db.documents.update(doc.id, { ...p, updatedAt: nowIso() })
+  return (
+    <GlassDialog open={open} onClose={onClose} title="Details & links" width={460}>
+      <div className="flex flex-col gap-4">
+        <Field label="Project">
+          <select className="field" value={doc.projectId ?? ''} onChange={(e) => upd({ projectId: e.target.value || undefined })}>
+            <option value="">None</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.icon} {p.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Linked date" hint="Shows this document on that day in the Planner">
+          <input type="date" className="field" value={doc.linkedDate ?? ''} onChange={(e) => upd({ linkedDate: e.target.value || undefined })} />
+        </Field>
+        <Field label="Workspace">
+          <select className="field" value={doc.workspaceId ?? ''} onChange={(e) => upd({ workspaceId: e.target.value || undefined })}>
+            <option value="">None</option>
+            {workspaces.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Folder">
+          <input className="field" defaultValue={doc.folder ?? ''} placeholder="e.g. Semester 1" onBlur={(e) => upd({ folder: e.target.value.trim() || undefined })} />
+        </Field>
+        <label className="flex items-center gap-2 text-[14px]">
+          <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={doc.isPlanner} onChange={(e) => upd({ isPlanner: e.target.checked })} />
+          Show in Planner as a planner notebook
+        </label>
+        {doc.kind === 'notebook' && (
+          <Field label="Paper colour">
+            <GlassSegmentedControl size="sm" value={doc.paper} onChange={(paper) => upd({ paper })} options={PAPER_COLORS.filter((c) => c.value !== 'transparent').map((c) => ({ value: c.value, label: c.label }))} />
+          </Field>
+        )}
+        {doc.fileName && (
+          <p className="text-[12px] text-[var(--text-3)]">
+            Original file: {doc.fileName} · {doc.pages.length} pages · stored on this device only
+          </p>
+        )}
+      </div>
+    </GlassDialog>
   )
 }

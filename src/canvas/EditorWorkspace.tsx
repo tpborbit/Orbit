@@ -53,6 +53,7 @@ export interface EditorWorkspaceProps {
   storeRef?: React.MutableRefObject<EditorStore | null>
   /** Called once the initial content is loaded (e.g. to zoom to fit / jump to page). */
   onReady?: (editor: EditorHandle, store: EditorStore) => void
+  insets?: { top: number; left: number; right: number; bottom: number }
 }
 
 type PickerState = { kind: 'task' | 'project' | 'goal' | 'note' | 'document' | 'pdfDoc' } | { kind: 'pdfPage'; documentId: string } | null
@@ -98,6 +99,11 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
   const readyFired = useRef(false)
 
   if (props.storeRef) props.storeRef.current = store
+  // Test hook (development builds only)
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    ;(window as unknown as { __orbit?: unknown }).__orbit = { editor: () => editorRef.current, store, surfaces }
+  })
 
   /* ------------------------------ Loading ------------------------------- */
 
@@ -491,6 +497,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
             props.onViewportChange?.(v)
           }}
           renderSurface={props.renderSurface}
+          insets={props.insets}
           onSurfaceTap={props.onSurfaceTap}
           onDoubleTapObject={onOpenObject}
           onVisibleSurfacesChange={props.onVisibleSurfacesChange}
