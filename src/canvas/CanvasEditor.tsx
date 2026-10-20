@@ -122,7 +122,7 @@ type Gesture =
       /** browser-predicted next points (drawn live only, never stored) — hides input latency */
       predicted: number[]
       /** stabiliser: smoothed pen position, last raw position, string length (surface units) */
-      stab: { pos: Pt; raw: Pt; r: number }
+      stab: { pos: Pt; raw: Pt; r: number; v: number }
       /** unstabilised points, for shape recognition */
       raw: number[]
     }
@@ -893,7 +893,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           hold: { x: e.clientX, y: e.clientY, timer: null },
           shape: null,
           predicted: [],
-          stab: { pos: local, raw: local, r: stabilizeRadiusPx(opts.stabilize ?? 0) / st().scaleX() },
+          stab: { pos: local, raw: local, r: stabilizeRadiusPx(opts.stabilize ?? 0) / st().scaleX(), v: 0 },
           raw: [local.x, local.y, hasPressure ? e.pressure || 0.5 : 0.5],
         }
         const layer = liveLayerRef.current!
@@ -1033,7 +1033,11 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
             const p = g.pressure ? ce.pressure || 0.5 : 0.5
             const raw = { x: w.x - g.surface.x, y: w.y - g.surface.y }
             const sb = g.stab
-            const at = stabilize(sb.pos, raw, sb.r)
+            // speed-adaptive string: full length for slow, careful writing (where tremor shows),
+            // much shorter when the Pencil moves fast, so the ink doesn't trail behind
+            const stepPx = Math.hypot(raw.x - sb.raw.x, raw.y - sb.raw.y) * st().scaleX()
+            sb.v = sb.v * 0.7 + stepPx * 0.3
+            const at = stabilize(sb.pos, raw, sb.r / (1 + sb.v / 2))
             sb.raw = raw
             g.raw.push(raw.x, raw.y, p)
             if (at === sb.pos && g.points.length > 3) continue // within the string: ink stays put
@@ -1043,7 +1047,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           g.predicted = []
           const pf = (e as PointerEvent & { getPredictedEvents?: () => PointerEvent[] }).getPredictedEvents
           // prediction would fight the stabiliser's deliberate lag, so only use it when it's off
-          const pred = !g.stab.r && typeof pf === 'function' ? pf.call(e) : []
+          const pred = typeof pf === 'function' ? pf.call(e) : []
           // use at most a couple of predicted samples: enough to hide latency, not enough to overshoot
           for (const pe of pred.slice(0, 2)) {
             const w = toWorld(pe.clientX, pe.clientY)
@@ -1242,7 +1246,15 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       const g = gesture.current
       if (g.kind !== 'draw' || !livePath.current || g.shape) return
       const opts = S().toolOptions.ink[g.tool]
-      const raw = g.predicted.length ? g.points.concat(g.predicted) : g.points
+      // Stabilised ink + a live tail to the real Pencil tip (+ predicted points), so the
+      // stroke never visibly lags; the tail is re-smoothed as the string catches up.
+      let raw = g.points
+      if (g.stab.r > 0) {
+        const pr = g.points[g.points.length - 1]
+        const tail = catchUp(g.stab.pos, g.stab.raw, Math.max(0.5, opts.size * 0.3))
+        if (tail.length) raw = raw.concat(tail.flatMap((q) => [q.x, q.y, pr]))
+      }
+      if (g.predicted.length) raw = raw.concat(g.predicted)
       const pts = raw.length === 3 ? [...raw, raw[0] + 0.1, raw[1], raw[2]] : smoothInk(raw, inkStep(opts.size), 0.6 / st().scaleX())
       livePath.current.data(outlineToSvgPath(strokeOutline(pts, { tool: g.tool, size: opts.size, pressure: g.pressure }, false)))
       lastLiveDraw.current = performance.now()
