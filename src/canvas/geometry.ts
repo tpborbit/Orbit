@@ -1,0 +1,177 @@
+import type { CanvasObject, StrokeData } from '../db/types'
+
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+export interface Pt {
+  x: number
+  y: number
+}
+
+export const rectsIntersect = (a: Rect, b: Rect) =>
+  a.x <= b.x + b.width && a.x + a.width >= b.x && a.y <= b.y + b.height && a.y + a.height >= b.y
+
+export const rectContains = (r: Rect, p: Pt) => p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height
+
+export function unionRects(rects: Rect[]): Rect | null {
+  if (!rects.length) return null
+  let x1 = Infinity
+  let y1 = Infinity
+  let x2 = -Infinity
+  let y2 = -Infinity
+  for (const r of rects) {
+    x1 = Math.min(x1, r.x)
+    y1 = Math.min(y1, r.y)
+    x2 = Math.max(x2, r.x + r.width)
+    y2 = Math.max(y2, r.y + r.height)
+  }
+  return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 }
+}
+
+/** Rotate p around origin o by deg degrees (clockwise in screen coords, like Konva). */
+export function rotatePt(p: Pt, o: Pt, deg: number): Pt {
+  if (!deg) return p
+  const r = (deg * Math.PI) / 180
+  const c = Math.cos(r)
+  const s = Math.sin(r)
+  const dx = p.x - o.x
+  const dy = p.y - o.y
+  return { x: o.x + dx * c - dy * s, y: o.y + dx * s + dy * c }
+}
+
+/** Axis-aligned bounds (surface-local) of an object including rotation around its x/y origin. */
+export function objectBounds(o: CanvasObject): Rect {
+  const corners = [
+    { x: o.x, y: o.y },
+    { x: o.x + o.width, y: o.y },
+    { x: o.x + o.width, y: o.y + o.height },
+    { x: o.x, y: o.y + o.height },
+  ].map((p) => rotatePt(p, { x: o.x, y: o.y }, o.rotation))
+  return unionRects(corners.map((p) => ({ ...p, width: 0, height: 0 })))!
+}
+
+/** Convert a surface-local point into the object's un-rotated local frame. */
+export function toObjectLocal(o: CanvasObject, p: Pt): Pt {
+  const q = rotatePt(p, { x: o.x, y: o.y }, -o.rotation)
+  return { x: q.x - o.x, y: q.y - o.y }
+}
+
+export function pointInPolygon(p: Pt, poly: Pt[]) {
+  let inside = false
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x
+    const yi = poly[i].y
+    const xj = poly[j].x
+    const yj = poly[j].y
+    if (yi > p.y !== yj > p.y && p.x < ((xj - xi) * (p.y - yi)) / (yj - yi + 1e-12) + xi) inside = !inside
+  }
+  return inside
+}
+
+export function distToSegment(p: Pt, a: Pt, b: Pt) {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const l2 = dx * dx + dy * dy
+  let t = l2 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2 : 0
+  t = Math.max(0, Math.min(1, t))
+  const x = a.x + t * dx
+  const y = a.y + t * dy
+  return Math.hypot(p.x - x, p.y - y)
+}
+
+/* ------------------------------ Strokes ------------------------------- */
+
+/**
+ * Resample a flat [x,y,p,...] list so consecutive points are at most `step` apart.
+ * Keeps hit-testing and partial erasing accurate for fast strokes.
+ */
+export function resample(points: number[], step: number): number[] {
+  if (points.length < 6) return points.slice()
+  const out = [points[0], points[1], points[2]]
+  for (let i = 3; i < points.length; i += 3) {
+    const x0 = out[out.length - 3]
+    const y0 = out[out.length - 2]
+    const p0 = out[out.length - 1]
+    const x1 = points[i]
+    const y1 = points[i + 1]
+    const p1 = points[i + 2]
+    const d = Math.hypot(x1 - x0, y1 - y0)
+    if (d > step) {
+      const n = Math.ceil(d / step)
+      for (let k = 1; k < n; k++) {
+        const t = k / n
+        out.push(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, p0 + (p1 - p0) * t)
+      }
+    }
+    out.push(x1, y1, p1)
+  }
+  return out
+}
+
+/** Bounding box of flat points, padded. */
+export function pointsBounds(points: number[], pad: number): Rect {
+  let x1 = Infinity
+  let y1 = Infinity
+  let x2 = -Infinity
+  let y2 = -Infinity
+  for (let i = 0; i < points.length; i += 3) {
+    x1 = Math.min(x1, points[i])
+    y1 = Math.min(y1, points[i + 1])
+    x2 = Math.max(x2, points[i])
+    y2 = Math.max(y2, points[i + 1])
+  }
+  return { x: x1 - pad, y: y1 - pad, width: x2 - x1 + pad * 2, height: y2 - y1 + pad * 2 }
+}
+
+/** Does a circle (surface-local) touch a stroke object? */
+export function strokeHit(o: CanvasObject & { type: 'stroke' }, c: Pt, r: number): boolean {
+  const b = objectBounds(o)
+  if (!rectsIntersect(b, { x: c.x - r, y: c.y - r, width: r * 2, height: r * 2 })) return false
+  const p = toObjectLocal(o, c)
+  const pts = o.data.points
+  const tol = r + o.data.size / 2
+  if (pts.length === 3) return Math.hypot(p.x - pts[0], p.y - pts[1]) <= tol
+  for (let i = 3; i < pts.length; i += 3) {
+    if (distToSegment(p, { x: pts[i - 3], y: pts[i - 2] }, { x: pts[i], y: pts[i + 1] }) <= tol) return true
+  }
+  return false
+}
+
+/**
+ * Partial erase: remove the parts of a stroke inside the circle.
+ * Returns the remaining runs (in the stroke's local frame), or null if untouched.
+ */
+export function splitStroke(o: CanvasObject & { type: 'stroke' }, c: Pt, r: number): number[][] | null {
+  if (!strokeHit(o, c, r)) return null
+  const p = toObjectLocal(o, c)
+  const pts = o.data.points
+  const tol = r + o.data.size * 0.35
+  const runs: number[][] = []
+  let cur: number[] = []
+  let removed = false
+  for (let i = 0; i < pts.length; i += 3) {
+    if (Math.hypot(pts[i] - p.x, pts[i + 1] - p.y) <= tol) {
+      removed = true
+      if (cur.length) runs.push(cur)
+      cur = []
+    } else cur.push(pts[i], pts[i + 1], pts[i + 2])
+  }
+  if (cur.length) runs.push(cur)
+  if (!removed) return null
+  return runs.filter((run) => run.length >= 6)
+}
+
+/** Build a stroke object geometry from surface-local absolute points. */
+export function strokeGeometry(absPoints: number[], data: Omit<StrokeData, 'points'>) {
+  const pad = data.size
+  const b = pointsBounds(absPoints, pad)
+  const rel: number[] = []
+  for (let i = 0; i < absPoints.length; i += 3) rel.push(absPoints[i] - b.x, absPoints[i + 1] - b.y, absPoints[i + 2])
+  return { x: b.x, y: b.y, width: b.width, height: b.height, data: { ...data, points: rel } }
+}
+
+/** Snap a value to a grid. */
+export const snap = (v: number, grid: number) => Math.round(v / grid) * grid

@@ -1,0 +1,308 @@
+import { createStore, type StoreApi } from 'zustand/vanilla'
+import { db } from '../db/db'
+import type { CanvasObject, InkTool, ShapeKind, TextVariant } from '../db/types'
+import { newId, nowIso } from '../lib/util'
+
+/* -------------------------------- Tools ------------------------------- */
+
+export type Tool =
+  | 'select'
+  | 'hand'
+  | 'lasso'
+  | InkTool
+  | 'eraser'
+  | 'text'
+  | 'shape'
+  | 'connector'
+
+export interface ToolOptions {
+  ink: Record<InkTool, { color: string; size: number }>
+  eraser: { mode: 'stroke' | 'partial'; size: number }
+  shape: { kind: ShapeKind; stroke: string; fill: string; strokeWidth: number }
+  text: { variant: TextVariant; color: string; fontSize: number }
+}
+
+export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
+  ink: {
+    pen: { color: '#1d1d1f', size: 3 },
+    pencil: { color: '#3a3a3c', size: 2.2 },
+    highlighter: { color: '#ffcc00', size: 16 },
+  },
+  eraser: { mode: 'stroke', size: 14 },
+  shape: { kind: 'rect', stroke: '#1d1d1f', fill: '', strokeWidth: 2 },
+  text: { variant: 'text', color: '#1d1d1f', fontSize: 20 },
+}
+
+export type SaveStatus = 'saved' | 'saving' | 'unsaved' | 'error'
+
+/** One undoable step: the state of each touched object before and after. */
+interface HistoryEntry {
+  before: Map<string, CanvasObject | null>
+  after: Map<string, CanvasObject | null>
+}
+
+export interface EditorState {
+  objects: Record<string, CanvasObject>
+  loaded: boolean
+  selection: string[]
+  tool: Tool
+  toolOptions: ToolOptions
+  editingTextId: string | null
+  undoStack: HistoryEntry[]
+  redoStack: HistoryEntry[]
+  saveStatus: SaveStatus
+  saveError: string | null
+  /** Connector tool: first endpoint chosen */
+  connectFrom: string | null
+}
+
+export interface EditorActions {
+  load: (ownerIds: string[]) => Promise<void>
+  setTool: (t: Tool) => void
+  setToolOptions: (fn: (o: ToolOptions) => ToolOptions) => void
+  select: (ids: string[]) => void
+  /** Apply final states for a set of objects as one undoable step (null = delete). */
+  commit: (after: Array<CanvasObject | { id: string; delete: true }>) => void
+  /** Live (non-history) updates during a gesture. Call beginGesture first. */
+  beginGesture: () => void
+  live: (after: Array<CanvasObject | { id: string; delete: true }>) => void
+  endGesture: () => void
+  cancelGesture: () => void
+  undo: () => void
+  redo: () => void
+  flush: () => Promise<void>
+  setEditingText: (id: string | null) => void
+  setConnectFrom: (id: string | null) => void
+  nextZ: (ownerId: string) => number
+}
+
+export type EditorStore = StoreApi<EditorState & EditorActions>
+
+const HISTORY_LIMIT = 200
+const SAVE_DELAY = 450
+
+export function createEditorStore(onSaved?: () => void): EditorStore {
+  // Pending persistence work, keyed by object id.
+  const dirty = new Set<string>()
+  let saveTimer: ReturnType<typeof setTimeout> | undefined
+  let saving: Promise<void> | null = null
+  let gestureBefore: Map<string, CanvasObject | null> | null = null
+
+  const store = createStore<EditorState & EditorActions>()((set, get) => {
+    const scheduleSave = () => {
+      set({ saveStatus: 'unsaved' })
+      if (saveTimer) clearTimeout(saveTimer)
+      saveTimer = setTimeout(() => void flush(), SAVE_DELAY)
+    }
+
+    const flush = async (): Promise<void> => {
+      if (saveTimer) clearTimeout(saveTimer)
+      saveTimer = undefined
+      if (saving) await saving
+      if (!dirty.size) return
+      const ids = [...dirty]
+      dirty.clear()
+      const objs = get().objects
+      const puts = ids.map((id) => objs[id]).filter(Boolean) as CanvasObject[]
+      const dels = ids.filter((id) => !objs[id])
+      set({ saveStatus: 'saving' })
+      saving = (async () => {
+        try {
+          await db.transaction('rw', db.canvasObjects, async () => {
+            if (puts.length) await db.canvasObjects.bulkPut(puts)
+            if (dels.length) await db.canvasObjects.bulkDelete(dels)
+          })
+          set({ saveStatus: dirty.size ? 'unsaved' : 'saved', saveError: null })
+          onSaved?.()
+        } catch (e) {
+          // Keep the work queued so nothing is silently discarded; retry shortly.
+          ids.forEach((id) => dirty.add(id))
+          set({ saveStatus: 'error', saveError: e instanceof Error ? e.message : String(e) })
+          saveTimer = setTimeout(() => void flush(), 4000)
+        } finally {
+          saving = null
+        }
+      })()
+      await saving
+      if (dirty.size && !saveTimer) await flush()
+    }
+
+    const apply = (after: Array<CanvasObject | { id: string; delete: true }>) => {
+      const objects = { ...get().objects }
+      const before = new Map<string, CanvasObject | null>()
+      const afterMap = new Map<string, CanvasObject | null>()
+      const now = nowIso()
+      for (const a of after) {
+        before.set(a.id, objects[a.id] ?? null)
+        if ('delete' in a) {
+          delete objects[a.id]
+          afterMap.set(a.id, null)
+        } else {
+          const o = { ...a, updatedAt: now } as CanvasObject
+          objects[a.id] = o
+          afterMap.set(a.id, o)
+        }
+        dirty.add(a.id)
+      }
+      const selection = get().selection.filter((id) => objects[id])
+      set({ objects, selection })
+      scheduleSave()
+      return { before, after: afterMap }
+    }
+
+    const restore = (m: Map<string, CanvasObject | null>) => {
+      const objects = { ...get().objects }
+      for (const [id, o] of m) {
+        if (o) objects[id] = o
+        else delete objects[id]
+        dirty.add(id)
+      }
+      set({ objects, selection: get().selection.filter((id) => objects[id]), editingTextId: null })
+      scheduleSave()
+    }
+
+    const pushHistory = (e: HistoryEntry) => {
+      // Drop no-op entries
+      let changed = false
+      for (const [id, b] of e.before) if (b !== e.after.get(id)) changed = true
+      if (!changed) return
+      const undoStack = [...get().undoStack, e].slice(-HISTORY_LIMIT)
+      set({ undoStack, redoStack: [] })
+    }
+
+    return {
+      objects: {},
+      loaded: false,
+      selection: [],
+      tool: 'pen',
+      toolOptions: loadToolOptions(),
+      editingTextId: null,
+      undoStack: [],
+      redoStack: [],
+      saveStatus: 'saved',
+      saveError: null,
+      connectFrom: null,
+
+      load: async (ownerIds) => {
+        const list = ownerIds.length ? await db.canvasObjects.where('ownerId').anyOf(ownerIds).toArray() : []
+        const objects: Record<string, CanvasObject> = {}
+        for (const o of list) objects[o.id] = o
+        set({ objects, loaded: true, selection: [], undoStack: [], redoStack: [] })
+      },
+
+      setTool: (tool) => set({ tool, connectFrom: null, editingTextId: null, selection: tool === 'select' ? get().selection : [] }),
+      setToolOptions: (fn) => {
+        const toolOptions = fn(get().toolOptions)
+        set({ toolOptions })
+        try {
+          localStorage.setItem('orbit-tool-options', JSON.stringify(toolOptions))
+        } catch {
+          /* ignore */
+        }
+      },
+      select: (ids) => set({ selection: ids }),
+
+      commit: (after) => {
+        if (!after.length) return
+        const e = apply(after)
+        pushHistory(e)
+      },
+
+      beginGesture: () => {
+        gestureBefore = new Map()
+      },
+      live: (after) => {
+        const objects = { ...get().objects }
+        for (const a of after) {
+          if (gestureBefore && !gestureBefore.has(a.id)) gestureBefore.set(a.id, objects[a.id] ?? null)
+          if ('delete' in a) delete objects[a.id]
+          else objects[a.id] = { ...a, updatedAt: nowIso() } as CanvasObject
+          dirty.add(a.id)
+        }
+        set({ objects })
+      },
+      endGesture: () => {
+        if (!gestureBefore) return
+        const before = gestureBefore
+        gestureBefore = null
+        const objs = get().objects
+        const after = new Map<string, CanvasObject | null>()
+        for (const id of before.keys()) after.set(id, objs[id] ?? null)
+        pushHistory({ before, after })
+        set({ selection: get().selection.filter((id) => objs[id]) })
+        scheduleSave()
+      },
+      cancelGesture: () => {
+        if (!gestureBefore) return
+        restore(gestureBefore)
+        gestureBefore = null
+      },
+
+      undo: () => {
+        const u = get().undoStack
+        const e = u[u.length - 1]
+        if (!e) return
+        restore(e.before)
+        set({ undoStack: u.slice(0, -1), redoStack: [...get().redoStack, e] })
+      },
+      redo: () => {
+        const r = get().redoStack
+        const e = r[r.length - 1]
+        if (!e) return
+        restore(e.after)
+        set({ redoStack: r.slice(0, -1), undoStack: [...get().undoStack, e] })
+      },
+
+      flush,
+      setEditingText: (id) => set({ editingTextId: id }),
+      setConnectFrom: (id) => set({ connectFrom: id }),
+      nextZ: (ownerId) => {
+        let z = 0
+        for (const o of Object.values(get().objects)) if (o.ownerId === ownerId && o.z > z) z = o.z
+        return z + 1
+      },
+    }
+  })
+  return store
+}
+
+function loadToolOptions(): ToolOptions {
+  try {
+    const raw = localStorage.getItem('orbit-tool-options')
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<ToolOptions>
+      return {
+        ink: { ...DEFAULT_TOOL_OPTIONS.ink, ...p.ink },
+        eraser: { ...DEFAULT_TOOL_OPTIONS.eraser, ...p.eraser },
+        shape: { ...DEFAULT_TOOL_OPTIONS.shape, ...p.shape },
+        text: { ...DEFAULT_TOOL_OPTIONS.text, ...p.text },
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_TOOL_OPTIONS
+}
+
+/** Create a new object record with defaults. */
+export function makeObject<T extends CanvasObject['type']>(
+  type: T,
+  ownerId: string,
+  z: number,
+  geom: { x: number; y: number; width: number; height: number; rotation?: number },
+  data: Extract<CanvasObject, { type: T }>['data'],
+): Extract<CanvasObject, { type: T }> {
+  const now = nowIso()
+  return {
+    id: newId(),
+    ownerId,
+    type,
+    rotation: 0,
+    z,
+    locked: false,
+    ...geom,
+    data,
+    createdAt: now,
+    updatedAt: now,
+  } as unknown as Extract<CanvasObject, { type: T }>
+}

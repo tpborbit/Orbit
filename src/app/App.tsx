@@ -1,0 +1,120 @@
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { HashRouter, Route, Routes } from 'react-router-dom'
+import { AppShell } from './AppShell'
+import { ConfirmHost, GlassButton, GlassToastHost } from '../components/glass'
+import { TaskDialogHost } from '../features/tasks/TaskDialog'
+import { ensureSeeded, getSettings } from '../db/repo'
+import { useApplyTheme, useSettings } from '../stores/settings'
+import { startFocusTicker, useFocus } from '../stores/focus'
+import { HomePage } from '../pages/HomePage'
+
+const WorkspacePage = lazy(() => import('../pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })))
+const BoardPage = lazy(() => import('../pages/BoardPage').then((m) => ({ default: m.BoardPage })))
+const DocumentsPage = lazy(() => import('../pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })))
+const DocumentPage = lazy(() => import('../pages/DocumentPage').then((m) => ({ default: m.DocumentPage })))
+const PlannerPage = lazy(() => import('../pages/PlannerPage').then((m) => ({ default: m.PlannerPage })))
+const TasksPage = lazy(() => import('../pages/TasksPage').then((m) => ({ default: m.TasksPage })))
+const ProjectsPage = lazy(() => import('../pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })))
+const ProjectDetailPage = lazy(() => import('../pages/ProjectsPage').then((m) => ({ default: m.ProjectDetailPage })))
+const FocusPage = lazy(() => import('../pages/FocusPage').then((m) => ({ default: m.FocusPage })))
+const StudyPage = lazy(() => import('../pages/StudyPage').then((m) => ({ default: m.StudyPage })))
+const AnalyticsPage = lazy(() => import('../pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })))
+const SettingsPage = lazy(() => import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null }
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
+        <div className="text-[19px] font-semibold">Something went wrong on this screen.</div>
+        <div className="max-w-md text-[14px] text-[var(--text-2)]">
+          Your saved work is stored on this device and is not affected. Error: {this.state.error.message}
+        </div>
+        <GlassButton variant="primary" onClick={() => location.reload()}>
+          Reload Orbit
+        </GlassButton>
+      </div>
+    )
+  }
+}
+
+function Boot({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => {
+    ;(async () => {
+      try {
+        await ensureSeeded()
+        // Ask the browser to keep IndexedDB data even under storage pressure.
+        await navigator.storage?.persist?.().catch(() => false)
+        const s = await getSettings()
+        useFocus.getState().applyPrefs(s.focus)
+        startFocusTicker()
+        setReady(true)
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : String(e))
+      }
+    })()
+  }, [])
+  if (err)
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+        <div className="text-[19px] font-semibold">Orbit could not open its local database.</div>
+        <div className="max-w-md text-[14px] text-[var(--text-2)]">
+          This can happen in private browsing or if site storage is blocked. ({err})
+        </div>
+      </div>
+    )
+  if (!ready) return <div className="flex h-full items-center justify-center text-[var(--text-2)]">Loading Orbit…</div>
+  return <>{children}</>
+}
+
+function ThemeSync() {
+  useApplyTheme()
+  const s = useSettings()
+  useEffect(() => {
+    useFocus.getState().applyPrefs(s.focus)
+  }, [s.focus])
+  return null
+}
+
+const Fallback = () => <div className="flex h-full items-center justify-center text-[var(--text-2)]">Loading…</div>
+
+export function App() {
+  return (
+    <HashRouter>
+      <ThemeSync />
+      <Boot>
+        <AppShell>
+          <ErrorBoundary>
+            <Suspense fallback={<Fallback />}>
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/workspace" element={<WorkspacePage />} />
+                <Route path="/board/:id" element={<BoardPage />} />
+                <Route path="/planner" element={<PlannerPage />} />
+                <Route path="/tasks" element={<TasksPage />} />
+                <Route path="/projects" element={<ProjectsPage />} />
+                <Route path="/projects/:id" element={<ProjectDetailPage />} />
+                <Route path="/focus" element={<FocusPage />} />
+                <Route path="/study" element={<StudyPage />} />
+                <Route path="/documents" element={<DocumentsPage />} />
+                <Route path="/doc/:id" element={<DocumentPage />} />
+                <Route path="/analytics" element={<AnalyticsPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="*" element={<HomePage />} />
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
+        </AppShell>
+        <TaskDialogHost />
+      </Boot>
+      <ConfirmHost />
+      <GlassToastHost />
+    </HashRouter>
+  )
+}

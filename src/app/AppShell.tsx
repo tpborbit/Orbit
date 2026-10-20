@@ -1,0 +1,176 @@
+import { useRef, useState, type ReactNode } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Ellipsis, PanelLeftClose, PanelLeftOpen, Timer } from 'lucide-react'
+import { NAV } from './nav'
+import { GlassFloatingDock, GlassPopover } from '../components/glass'
+import { useLayoutSize } from '../lib/useMedia'
+import { cx, formatClock } from '../lib/util'
+import { MODE_LABEL, useFocus } from '../stores/focus'
+import { remaining } from '../lib/timer'
+
+function OrbitMark({ size = 28 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
+      <defs>
+        <linearGradient id="om" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#5ac8fa" />
+          <stop offset="1" stopColor="#5e5ce6" />
+        </linearGradient>
+      </defs>
+      <circle cx="16" cy="16" r="7" fill="url(#om)" />
+      <ellipse cx="16" cy="16" rx="14" ry="6" fill="none" stroke="url(#om)" strokeWidth="1.8" transform="rotate(-25 16 16)" opacity="0.8" />
+    </svg>
+  )
+}
+
+function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+  return (
+    <aside
+      className={cx(
+        'glass glass-lg z-30 m-3 mr-0 flex shrink-0 flex-col rounded-[26px] py-3 transition-[width] duration-300 ease-[var(--spring)]',
+        expanded ? 'w-[232px]' : 'w-[68px]',
+      )}
+      aria-label="Primary"
+    >
+      <div className={cx('mb-3 flex items-center gap-2 px-4', !expanded && 'justify-center px-0')}>
+        <OrbitMark />
+        {expanded && <span className="text-[19px] font-semibold tracking-tight">Orbit</span>}
+      </div>
+      <nav className="scroll-y no-scrollbar flex flex-1 flex-col gap-0.5 px-2">
+        {NAV.map((n) => (
+          <NavLink
+            key={n.to}
+            to={n.to}
+            end={n.to === '/'}
+            title={expanded ? undefined : n.label}
+            className={({ isActive }) =>
+              cx(
+                'glass-control flex h-11 items-center gap-3 rounded-[12px] text-[15px] font-medium',
+                expanded ? 'px-3' : 'justify-center',
+                isActive ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'text-[var(--text-2)]',
+              )
+            }
+          >
+            {n.icon(20)}
+            {expanded && <span className="truncate">{n.label}</span>}
+          </NavLink>
+        ))}
+      </nav>
+      <button
+        onClick={onToggle}
+        className={cx('glass-control mx-2 mt-2 flex h-10 items-center gap-3 rounded-[12px] text-[var(--text-3)]', expanded ? 'px-3' : 'justify-center')}
+        aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
+      >
+        {expanded ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+        {expanded && <span className="text-[13px]">Collapse</span>}
+      </button>
+    </aside>
+  )
+}
+
+function PhoneDock() {
+  const [more, setMore] = useState(false)
+  const moreRef = useRef<HTMLButtonElement>(null)
+  const nav = useNavigate()
+  const loc = useLocation()
+  const docked = NAV.filter((n) => n.dock)
+  const rest = NAV.filter((n) => !n.dock)
+  return (
+    <div className="safe-bottom pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-2">
+      <GlassFloatingDock className="pointer-events-auto mx-auto max-w-md" aria-label="Primary">
+        {docked.map((n) => (
+          <NavLink
+            key={n.to}
+            to={n.to}
+            end={n.to === '/'}
+            className={({ isActive }) =>
+              cx(
+                'glass-control flex h-12 flex-1 flex-col items-center justify-center rounded-[18px] text-[10px] font-medium',
+                isActive ? 'text-[var(--accent-text)]' : 'text-[var(--text-2)]',
+              )
+            }
+          >
+            {n.icon(21)}
+            <span>{n.label.replace('My ', '')}</span>
+          </NavLink>
+        ))}
+        <button
+          ref={moreRef}
+          onClick={() => setMore((m) => !m)}
+          className={cx(
+            'glass-control flex h-12 flex-1 flex-col items-center justify-center rounded-[18px] text-[10px] font-medium',
+            rest.some((r) => loc.pathname.startsWith(r.to)) ? 'text-[var(--accent-text)]' : 'text-[var(--text-2)]',
+          )}
+          aria-expanded={more}
+        >
+          <Ellipsis size={21} />
+          <span>More</span>
+        </button>
+      </GlassFloatingDock>
+      <GlassPopover anchor={moreRef.current} open={more} onClose={() => setMore(false)} placement="top" className="w-56">
+        {rest.map((n) => (
+          <button
+            key={n.to}
+            onClick={() => {
+              setMore(false)
+              nav(n.to)
+            }}
+            className="glass-control flex h-11 w-full items-center gap-3 rounded-[12px] px-3 text-[15px]"
+          >
+            {n.icon(19)}
+            {n.label}
+          </button>
+        ))}
+      </GlassPopover>
+    </div>
+  )
+}
+
+/** Floating pill showing a running focus session anywhere in the app. */
+export function FocusPill({ className }: { className?: string }) {
+  const timer = useFocus((s) => s.timer)
+  const now = useFocus((s) => s.now)
+  const nav = useNavigate()
+  if (timer.status === 'idle') return null
+  return (
+    <button
+      onClick={() => nav('/focus')}
+      className={cx(
+        'glass glass-lg glass-control anim-pop flex h-10 items-center gap-2 rounded-full px-4 text-[14px] font-semibold tabular-nums',
+        className,
+      )}
+      aria-label="Open focus timer"
+    >
+      <Timer size={16} className={timer.mode === 'focus' ? 'text-[var(--accent-text)]' : 'text-[var(--success)]'} />
+      {formatClock(remaining(timer, now))}
+      <span className="text-[12px] font-medium text-[var(--text-2)]">
+        {timer.status === 'paused' ? 'Paused' : MODE_LABEL[timer.mode]}
+      </span>
+    </button>
+  )
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const size = useLayoutSize()
+  const [expanded, setExpanded] = useState(() => localStorage.getItem('orbit-sidebar') !== 'collapsed')
+  const loc = useLocation()
+  // Editors (boards & documents) take the full screen; they render their own back button.
+  const immersive = /^\/(board|doc)\//.test(loc.pathname)
+  const toggle = () => {
+    const next = !expanded
+    setExpanded(next)
+    localStorage.setItem('orbit-sidebar', next ? 'expanded' : 'collapsed')
+  }
+  return (
+    <div className="flex h-dvh overflow-hidden">
+      {size !== 'phone' && !immersive && <Sidebar expanded={expanded} onToggle={toggle} />}
+      <main className={cx('relative min-w-0 flex-1 overflow-hidden', size === 'phone' && !immersive && 'pb-[76px]')}>
+        <div key={loc.pathname.split('/')[1]} className="page-enter h-full">
+          {children}
+        </div>
+        {!loc.pathname.startsWith('/focus') && !immersive && <FocusPill className="absolute top-3 right-4 z-30" />}
+      </main>
+      {size === 'phone' && !immersive && <PhoneDock />}
+    </div>
+  )
+}
