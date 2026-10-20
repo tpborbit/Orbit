@@ -19,10 +19,13 @@ export const MODE_LABEL: Record<FocusMode, string> = {
 interface FocusStore {
   timer: T.TimerState
   now: number
-  /** Study With Me video docked alongside the session */
+  /** Study With Me video (StudyVideo.id) docked alongside the session */
   videoId: string | null
   videoOpen: boolean
   videoCollapsed: boolean
+  videoSize: 's' | 'm' | 'l'
+  /** Playlist queue (StudyVideo ids) */
+  queue: string[]
   tick: (now: number) => void
   start: () => void
   pause: () => void
@@ -32,8 +35,10 @@ interface FocusStore {
   setMode: (mode: FocusMode) => Promise<void>
   setLink: (link: { taskId?: string; projectId?: string; subject?: string }) => void
   applyPrefs: (p: FocusPrefs) => void
-  openVideo: (id: string | null) => void
+  openVideo: (id: string | null, queue?: string[]) => void
+  nextVideo: () => void
   setVideoCollapsed: (c: boolean) => void
+  setVideoSize: (s: 's' | 'm' | 'l') => void
 }
 
 let completing: string | null = null
@@ -91,6 +96,8 @@ export const useFocus = create<FocusStore>()(
       videoId: null,
       videoOpen: false,
       videoCollapsed: false,
+      videoSize: 'm',
+      queue: [],
 
       tick: (now) => {
         set({ now })
@@ -127,13 +134,19 @@ export const useFocus = create<FocusStore>()(
         if (t.status === 'idle') set({ timer: { ...t, plannedMs: modeMinutes(t.mode, p) * 60_000 } })
       },
 
-      openVideo: (id) => set({ videoId: id, videoOpen: !!id, videoCollapsed: false }),
+      openVideo: (id, queue) => set({ videoId: id, videoOpen: !!id, videoCollapsed: false, queue: queue ?? [] }),
+      nextVideo: () => {
+        const { queue, videoId } = get()
+        const i = queue.indexOf(videoId ?? '')
+        if (i >= 0 && i < queue.length - 1) set({ videoId: queue[i + 1] })
+      },
       setVideoCollapsed: (c) => set({ videoCollapsed: c }),
+      setVideoSize: (videoSize) => set({ videoSize }),
     }),
     {
       name: 'orbit-focus',
       version: 1,
-      partialize: (s) => ({ timer: s.timer, videoId: s.videoId, videoOpen: s.videoOpen, videoCollapsed: s.videoCollapsed }),
+      partialize: (s) => ({ timer: s.timer, videoId: s.videoId, videoOpen: s.videoOpen, videoCollapsed: s.videoCollapsed, videoSize: s.videoSize, queue: s.queue }),
     },
   ),
 )

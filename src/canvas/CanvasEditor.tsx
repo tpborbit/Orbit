@@ -120,20 +120,42 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
   const viewTimer = useRef<number | null>(null)
   const scaleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const reactTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastReact = useRef(0)
+  const contentLayerRef = useRef<Konva.Layer>(null)
+
+  /** Push the viewport into React (culling, zoom label, persistence). Throttled during motion. */
+  const pushReact = useCallback(() => {
+    const st = stageRef.current
+    if (!st) return
+    lastReact.current = performance.now()
+    const v = { x: st.x(), y: st.y(), scale: st.scaleX() }
+    setView(v)
+    propsRef.current.onViewportChange?.(v)
+    if (scaleTimer.current) clearTimeout(scaleTimer.current)
+    scaleTimer.current = setTimeout(() => setScaleQ(v.scale), 160)
+  }, [])
+
   const syncView = useCallback(() => {
     if (viewTimer.current !== null) return
     viewTimer.current = requestAnimationFrame(() => {
       viewTimer.current = null
-      const st = stageRef.current
-      if (!st) return
-      const v = { x: st.x(), y: st.y(), scale: st.scaleX() }
-      setView(v)
-      propsRef.current.onViewportChange?.(v)
+      if (!stageRef.current) return
       bgLayerRef.current?.batchDraw()
-      if (scaleTimer.current) clearTimeout(scaleTimer.current)
-      scaleTimer.current = setTimeout(() => setScaleQ(v.scale), 160)
+      // While the view is moving, skip Konva's hit-graph redraw (expensive with many objects).
+      const layer = contentLayerRef.current
+      if (layer?.listening()) layer.listening(false)
+      if (idleTimer.current) clearTimeout(idleTimer.current)
+      idleTimer.current = setTimeout(() => {
+        layer?.listening(true)
+        layer?.batchDraw()
+      }, 180)
+      if (reactTimer.current) clearTimeout(reactTimer.current)
+      if (performance.now() - lastReact.current > 120) pushReact()
+      else reactTimer.current = setTimeout(pushReact, 130)
     })
-  }, [])
+  }, [pushReact])
 
   const applyViewport = useCallback(
     (v: Viewport) => {
@@ -1224,10 +1246,15 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
   }, [kind, surfaces, store, worldBounds])
 
   const fitRect = useCallback(
-    (r: R, pad = 60, maxScale = 2) => {
+    (r: R, pad = 40, maxScale = 2) => {
       if (!size.width) return
-      const s = clamp(Math.min((size.width - pad * 2) / Math.max(1, r.width), (size.height - pad * 2) / Math.max(1, r.height)), MIN_SCALE, maxScale)
-      applyViewport({ scale: s, x: size.width / 2 - (r.x + r.width / 2) * s, y: size.height / 2 - (r.y + r.height / 2) * s })
+      const ins = propsRef.current.insets ?? { top: 0, left: 0, right: 0, bottom: 0 }
+      const w = Math.max(100, size.width - ins.left - ins.right - pad * 2)
+      const h = Math.max(100, size.height - ins.top - ins.bottom - pad * 2)
+      const s = clamp(Math.min(w / Math.max(1, r.width), h / Math.max(1, r.height)), MIN_SCALE, maxScale)
+      const cx = ins.left + pad + w / 2
+      const cy = ins.top + pad + h / 2
+      applyViewport({ scale: s, x: cx - (r.x + r.width / 2) * s, y: cy - (r.y + r.height / 2) * s })
     },
     [size, applyViewport],
   )
@@ -1355,7 +1382,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
                 />
               )}
             </Layer>
-            <Layer>
+            <Layer ref={contentLayerRef}>
               {surfaces.map((s) => {
                 const visible = visibleSurfaces.includes(s)
                 if (isBounded(s) && !visible) {

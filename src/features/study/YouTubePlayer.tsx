@@ -1,0 +1,115 @@
+import { useEffect, useRef, useState } from 'react'
+import { CircleAlert, ExternalLink } from 'lucide-react'
+import { YT_ERRORS, watchUrl } from '../../lib/youtube'
+
+interface YTPlayer {
+  destroy: () => void
+  loadVideoById?: (id: string) => void
+}
+interface YTNamespace {
+  Player: new (
+    el: HTMLElement,
+    opts: {
+      videoId: string
+      host?: string
+      playerVars: Record<string, string | number>
+      events: { onError?: (e: { data: number }) => void; onStateChange?: (e: { data: number }) => void; onReady?: () => void }
+    },
+  ) => YTPlayer
+}
+
+let apiPromise: Promise<YTNamespace> | null = null
+
+/** Load the official YouTube IFrame Player API once. */
+function loadApi(): Promise<YTNamespace> {
+  const w = window as unknown as { YT?: YTNamespace & { loaded?: number }; onYouTubeIframeAPIReady?: () => void }
+  if (w.YT?.Player) return Promise.resolve(w.YT)
+  if (apiPromise) return apiPromise
+  apiPromise = new Promise((resolve, reject) => {
+    const prev = w.onYouTubeIframeAPIReady
+    w.onYouTubeIframeAPIReady = () => {
+      prev?.()
+      resolve(w.YT!)
+    }
+    const s = document.createElement('script')
+    s.src = 'https://www.youtube.com/iframe_api'
+    s.async = true
+    s.onerror = () => {
+      apiPromise = null
+      reject(new Error('network'))
+    }
+    document.head.appendChild(s)
+    setTimeout(() => !w.YT?.Player && reject(new Error('timeout')), 12000)
+  })
+  return apiPromise
+}
+
+/**
+ * Official YouTube embed. Never autoplays with sound. Errors (embedding disabled,
+ * private, removed, region/age restricted, network) show a message and the
+ * direct "Open on YouTube" link, which is always visible.
+ */
+export function YouTubePlayer({ videoId, onEnded, className }: { videoId: string; onEnded?: () => void; className?: string }) {
+  const host = useRef<HTMLDivElement>(null)
+  const [error, setError] = useState<string | null>(null)
+  const endRef = useRef(onEnded)
+  endRef.current = onEnded
+
+  useEffect(() => {
+    setError(null)
+    let player: YTPlayer | null = null
+    let alive = true
+    const mount = document.createElement('div')
+    mount.style.cssText = 'width:100%;height:100%'
+    host.current?.appendChild(mount)
+    if (!navigator.onLine) setError('You appear to be offline. Videos need an internet connection.')
+    loadApi()
+      .then((YT) => {
+        if (!alive) return
+        player = new YT.Player(mount, {
+          videoId,
+          host: 'https://www.youtube-nocookie.com',
+          playerVars: { autoplay: 0, playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
+          events: {
+            onError: (e) => alive && setError(YT_ERRORS[e.data] ?? `YouTube could not play this video (code ${e.data}).`),
+            onStateChange: (e) => e.data === 0 && endRef.current?.(),
+          },
+        })
+      })
+      .catch(() => alive && setError('Could not reach YouTube. Check your connection, or open the video on YouTube.'))
+    return () => {
+      alive = false
+      try {
+        player?.destroy()
+      } catch {
+        /* ignore */
+      }
+      mount.remove()
+    }
+  }, [videoId])
+
+  return (
+    <div className={className}>
+      <div className="relative aspect-video w-full overflow-hidden rounded-[14px] bg-black">
+        <div ref={host} className="absolute inset-0" />
+        {error && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/85 p-4 text-center text-white" role="alert">
+            <CircleAlert size={26} />
+            <div className="max-w-sm text-[14px]">{error}</div>
+            <a href={watchUrl(videoId)} target="_blank" rel="noopener noreferrer" className="rounded-full bg-white px-4 py-2 text-[13px] font-semibold text-black">
+              Open on YouTube
+            </a>
+          </div>
+        )}
+      </div>
+      <a
+        href={watchUrl(videoId)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-1.5 inline-flex items-center gap-1 text-[12px] font-medium text-[var(--accent-text)] hover:underline"
+      >
+        <ExternalLink size={13} /> Open on YouTube
+      </a>
+    </div>
+  )
+}

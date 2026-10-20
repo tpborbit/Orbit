@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useStore } from 'zustand'
+import { useStore, type StoreApi } from 'zustand'
+import { createStore } from 'zustand/vanilla'
 import { CircleAlert, CircleCheck, Loader2 } from 'lucide-react'
 import { CanvasEditor, type EditorHandle } from './CanvasEditor'
 import { createEditorStore, makeObject, type EditorStore } from './store'
@@ -93,9 +94,9 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
   const objects = useStore(store, (s) => s.objects)
   const [inspector, setInspector] = useState(false)
   const [picker, setPicker] = useState<PickerState>(null)
-  const [view, setView] = useState<Viewport>(props.initialViewport ?? { x: 0, y: 0, scale: 1 })
+  // Viewport lives in a small store so only the zoom label / minimap re-render while panning.
+  const [viewStore] = useState(() => createStore<{ view: Viewport; size: { width: number; height: number } }>(() => ({ view: props.initialViewport ?? { x: 0, y: 0, scale: 1 }, size: { width: 0, height: 0 } })))
   const [minimap, setMinimap] = useState(() => localStorage.getItem('orbit-minimap') === 'on')
-  const [stageSize, setStageSize] = useState({ width: 0, height: 0 })
   const readyFired = useRef(false)
 
   if (props.storeRef) props.storeRef.current = store
@@ -491,13 +492,12 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           settings={settings}
           initialViewport={props.initialViewport}
           onViewportChange={(v) => {
-            setView(v)
             const c = editorRef.current?.container()
-            if (c && (c.clientWidth !== stageSize.width || c.clientHeight !== stageSize.height)) setStageSize({ width: c.clientWidth, height: c.clientHeight })
+            viewStore.setState({ view: v, size: c ? { width: c.clientWidth, height: c.clientHeight } : viewStore.getState().size })
             props.onViewportChange?.(v)
           }}
           renderSurface={props.renderSurface}
-          insets={props.insets}
+          insets={props.insets ?? { top: 124, left: 0, right: 0, bottom: 56 }}
           onSurfaceTap={props.onSurfaceTap}
           onDoubleTapObject={onOpenObject}
           onVisibleSurfacesChange={props.onVisibleSurfacesChange}
@@ -535,47 +535,20 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           </div>
         )}
 
-        <div className="safe-bottom pointer-events-none absolute right-3 bottom-3 z-10 flex flex-col items-end gap-2">
-          {minimap && kind === 'board' && (
-            <div className="pointer-events-auto">
-              <Minimap
-                objects={objects}
-                view={view}
-                size={stageSize}
-                dark={appDark || props.background.color === 'dark'}
-                onNavigate={(w) => {
-                  const ed = editorRef.current
-                  if (!ed) return
-                  const v = ed.getViewport()
-                  ed.setViewport({ scale: v.scale, x: stageSize.width / 2 - w.x * v.scale, y: stageSize.height / 2 - w.y * v.scale })
-                }}
-              />
-            </div>
-          )}
-          <div className="pointer-events-auto">
-            <ZoomControls
-              scale={view.scale}
-              onZoomIn={() => editorRef.current?.zoomBy(1.25)}
-              onZoomOut={() => editorRef.current?.zoomBy(0.8)}
-              onReset={() => editorRef.current?.zoomTo(1)}
-              onFit={() => editorRef.current?.zoomToFit()}
-              onSelection={() => editorRef.current?.zoomToSelection()}
-              minimapOn={minimap}
-              onMinimap={
-                kind === 'board'
-                  ? () => {
-                      setMinimap((m) => {
-                        localStorage.setItem('orbit-minimap', m ? 'off' : 'on')
-                        return !m
-                      })
-                      const c = editorRef.current?.container()
-                      if (c) setStageSize({ width: c.clientWidth, height: c.clientHeight })
-                    }
-                  : undefined
-              }
-            />
-          </div>
-        </div>
+        <ViewChrome
+          viewStore={viewStore}
+          editorRef={editorRef}
+          objects={objects}
+          kind={kind}
+          dark={appDark || props.background.color === 'dark'}
+          minimap={minimap}
+          onToggleMinimap={() =>
+            setMinimap((m) => {
+              localStorage.setItem('orbit-minimap', m ? 'off' : 'on')
+              return !m
+            })
+          }
+        />
       </div>
       <PickerDialog
         open={!!picker}
@@ -591,3 +564,56 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
   )
 }
 
+
+function ViewChrome({
+  viewStore,
+  editorRef,
+  objects,
+  kind,
+  dark,
+  minimap,
+  onToggleMinimap,
+}: {
+  viewStore: StoreApi<{ view: Viewport; size: { width: number; height: number } }>
+  editorRef: React.RefObject<EditorHandle | null>
+  objects: Record<string, CanvasObject>
+  kind: 'board' | 'document'
+  dark: boolean
+  minimap: boolean
+  onToggleMinimap: () => void
+}) {
+  const view = useStore(viewStore, (s) => s.view)
+  const size = useStore(viewStore, (s) => s.size)
+  return (
+    <div className="safe-bottom pointer-events-none absolute right-3 bottom-3 z-10 flex flex-col items-end gap-2">
+      {minimap && kind === 'board' && (
+        <div className="pointer-events-auto">
+          <Minimap
+            objects={objects}
+            view={view}
+            size={size}
+            dark={dark}
+            onNavigate={(w) => {
+              const ed = editorRef.current
+              if (!ed) return
+              const v = ed.getViewport()
+              ed.setViewport({ scale: v.scale, x: size.width / 2 - w.x * v.scale, y: size.height / 2 - w.y * v.scale })
+            }}
+          />
+        </div>
+      )}
+      <div className="pointer-events-auto">
+        <ZoomControls
+          scale={view.scale}
+          onZoomIn={() => editorRef.current?.zoomBy(1.25)}
+          onZoomOut={() => editorRef.current?.zoomBy(0.8)}
+          onReset={() => editorRef.current?.zoomTo(1)}
+          onFit={() => editorRef.current?.zoomToFit()}
+          onSelection={() => editorRef.current?.zoomToSelection()}
+          minimapOn={minimap}
+          onMinimap={kind === 'board' ? onToggleMinimap : undefined}
+        />
+      </div>
+    </div>
+  )
+}

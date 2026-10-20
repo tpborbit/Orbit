@@ -1,0 +1,50 @@
+import { expect, test } from '@playwright/test'
+import { freshApp, table } from './helpers'
+
+type Session = { mode: string; status: string; elapsedMs: number; taskId?: string }
+
+test('focus timer: start, pause, resume, navigate, reload, complete, history', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-10-20T09:00:00') })
+  await freshApp(page, '/tasks')
+  // a task to link
+  await page.getByLabel('Quick add task').fill('Read chapter 4')
+  await page.getByLabel('Quick add task').press('Enter')
+  await page.goto('/#/focus')
+  await page.getByLabel('Working on').selectOption({ label: 'Read chapter 4' })
+  const display = page.getByTestId('timer-display')
+  await expect(display).toHaveText('25:00')
+
+  await page.getByTestId('start').click()
+  await page.clock.runFor(60_000)
+  await expect(display).toHaveText('24:00')
+
+  await page.getByTestId('pause').click()
+  await page.clock.runFor(5 * 60_000) // paused time doesn't count
+  await expect(display).toHaveText('24:00')
+  await page.getByTestId('resume').click()
+  await page.clock.runFor(60_000)
+  await expect(display).toHaveText('23:00')
+
+  // Navigate away and back: session keeps running
+  await page.getByRole('link', { name: 'Tasks' }).click()
+  await page.clock.runFor(60_000)
+  await expect(page.getByRole('button', { name: 'Open focus timer' })).toContainText('22:00')
+  await page.getByRole('link', { name: 'Focus' }).click()
+  await expect(display).toHaveText('22:00')
+
+  // Reload: remaining time is recalculated from timestamps (no double start, no false completion)
+  await page.reload()
+  await page.clock.runFor(1000)
+  await expect(display).toHaveText(/^2[01]:\d\d$|^22:00$/)
+  expect(await table(page, 'focusSessions')).toHaveLength(0)
+
+  // Complete
+  await page.clock.runFor(22 * 60_000)
+  await expect(display).toHaveText('05:00') // switched to short break
+  const sessions = await table<Session>(page, 'focusSessions')
+  expect(sessions).toHaveLength(1)
+  expect(sessions[0]).toMatchObject({ mode: 'focus', status: 'completed', elapsedMs: 25 * 60_000 })
+  expect(sessions[0].taskId).toBeTruthy()
+  await expect(page.getByTestId('session-row')).toHaveCount(1)
+  await expect(page.getByTestId('focus-today')).toHaveText('25m')
+})
