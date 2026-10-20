@@ -3,10 +3,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Image as KImage, Rect, Text } from 'react-konva'
 import {
-  ArrowDown,
   ClipboardPaste,
   Files,
-  ArrowUp,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -34,7 +32,7 @@ import { usePdfPageBitmap } from '../canvas/media'
 import { TemplateLines } from '../canvas/nodes'
 import { pageFileId, pageLinks } from '../pdf/pdf'
 import { searchPdf, type SearchHit } from '../pdf/search'
-import { PageThumb } from '../pdf/PageThumb'
+import { PageSidebar } from '../pdf/PageSidebar'
 import { ExportDialog } from '../pdf/ExportDialog'
 import { GlassButton, GlassDialog, GlassPanel, GlassPopover, Field, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
 import { cx, debounce, newId, nowIso } from '../lib/util'
@@ -322,13 +320,15 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     setAddOpen(false)
     setTimeout(() => goTo(pageIndex + 1), 80)
   }
-  const movePage = async (i: number, dir: -1 | 1) => {
-    const j = i + dir
-    if (j < 0 || j >= doc.pages.length) return
+  /** Move a page to a new position (annotations are keyed by page id, so they move with it). */
+  const movePageTo = async (from: number, to: number) => {
+    if (from === to || to < 0 || to >= doc.pages.length) return
     const pages = [...doc.pages]
-    ;[pages[i], pages[j]] = [pages[j], pages[i]]
-    // Annotations are keyed by page id, so they move with their page.
+    const [p] = pages.splice(from, 1)
+    pages.splice(to, 0, p)
     await updatePages(pages)
+    // keep looking at the page that was moved
+    setTimeout(() => goTo(to), 80)
   }
   const removePage = async (i: number) => {
     if (doc.pages.length <= 1) return toast('A document needs at least one page.', 'error')
@@ -439,31 +439,16 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   )
 
   const sidePanel = thumbs ? (
-    <GlassPanel large strong className="absolute top-[132px] bottom-3 left-3 z-10 flex w-[150px] flex-col overflow-hidden rounded-[22px]" aria-label="Pages">
-      <div className="flex items-center justify-between px-3 pt-2 pb-1">
-        <span className="text-[12px] font-semibold text-[var(--text-2)]">Pages</span>
-        <GlassButton iconOnly size="sm" aria-label="Add page" icon={<FilePlus2 size={16} />} onClick={() => setAddOpen(true)} />
-      </div>
-      <div className="scroll-y min-h-0 flex-1 overscroll-contain px-3 pb-3" data-testid="page-sidebar">
-        {doc.pages.map((p, i) => (
-          <div key={p.id} className="group relative mb-3">
-            <button onClick={() => goTo(i)} className="block w-full" aria-label={`Go to page ${i + 1}`} aria-current={i === pageIndex}>
-              <PageThumb doc={doc} page={p} className={cx('w-full overflow-hidden rounded-md border shadow-sm', i === pageIndex ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-black/10')} />
-              <span className="mt-1 block text-center text-[11px] text-[var(--text-2)]">{i + 1}</span>
-            </button>
-            {i === pageIndex && (
-              <div className="absolute top-1 right-1 flex flex-col gap-1">
-                <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7" aria-label="Move page up" icon={<ArrowUp size={14} />} disabled={i === 0} onClick={() => void movePage(i, -1)} />
-                <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7" aria-label="Move page down" icon={<ArrowDown size={14} />} disabled={i === doc.pages.length - 1} onClick={() => void movePage(i, 1)} />
-                <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7" aria-label="Copy page" icon={<Files size={14} />} onClick={() => copyPage(i)} />
-                {clip && <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7" aria-label="Paste page after" icon={<ClipboardPaste size={14} />} onClick={() => void pastePagesAfter(i)} />}
-                <GlassButton variant="glass" iconOnly size="sm" className="h-7 w-7 text-[var(--danger)]" aria-label="Remove page" icon={<Trash2 size={14} />} onClick={() => void removePage(i)} />
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-    </GlassPanel>
+    <PageSidebar
+      doc={doc}
+      current={pageIndex}
+      onGo={goTo}
+      onAdd={() => setAddOpen(true)}
+      onMove={(from, to) => void movePageTo(from, to)}
+      onCopy={copyPage}
+      onPaste={clip ? (i) => void pastePagesAfter(i) : null}
+      onRemove={(i) => void removePage(i)}
+    />
   ) : null
 
   return (

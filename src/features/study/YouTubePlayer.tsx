@@ -5,6 +5,14 @@ import { YT_ERRORS, watchUrl } from '../../lib/youtube'
 interface YTPlayer {
   destroy: () => void
   loadVideoById?: (id: string) => void
+  playVideo?: () => void
+  pauseVideo?: () => void
+}
+
+/** Remote control for a mounted player (used by the minimised dock). */
+export interface PlayerControl {
+  play: () => void
+  pause: () => void
 }
 interface YTNamespace {
   Player: new (
@@ -49,11 +57,26 @@ function loadApi(): Promise<YTNamespace> {
  * private, removed, region/age restricted, network) show a message and the
  * direct "Open on YouTube" link, which is always visible.
  */
-export function YouTubePlayer({ videoId, onEnded, className }: { videoId: string; onEnded?: () => void; className?: string }) {
+export function YouTubePlayer({
+  videoId,
+  onEnded,
+  className,
+  controlRef,
+  onPlayingChange,
+}: {
+  videoId: string
+  onEnded?: () => void
+  className?: string
+  controlRef?: React.MutableRefObject<PlayerControl | null>
+  /** playing = currently playing; YouTube states: 1 playing, 2 paused, 3 buffering, 0 ended */
+  onPlayingChange?: (playing: boolean) => void
+}) {
   const host = useRef<HTMLDivElement>(null)
   const [error, setError] = useState<string | null>(null)
   const endRef = useRef(onEnded)
   endRef.current = onEnded
+  const playRef = useRef(onPlayingChange)
+  playRef.current = onPlayingChange
 
   useEffect(() => {
     setError(null)
@@ -72,13 +95,22 @@ export function YouTubePlayer({ videoId, onEnded, className }: { videoId: string
           playerVars: { autoplay: 0, playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
           events: {
             onError: (e) => alive && setError(YT_ERRORS[e.data] ?? `YouTube could not play this video (code ${e.data}).`),
-            onStateChange: (e) => e.data === 0 && endRef.current?.(),
+            onStateChange: (e) => {
+              if (e.data === 0) endRef.current?.()
+              if (e.data === 1 || e.data === 3) playRef.current?.(true)
+              if (e.data === 0 || e.data === 2) playRef.current?.(false)
+            },
+            onReady: () => {
+              if (alive && controlRef) controlRef.current = { play: () => player?.playVideo?.(), pause: () => player?.pauseVideo?.() }
+            },
           },
         })
       })
       .catch(() => alive && setError('Could not reach YouTube. Check your connection, or open the video on YouTube.'))
     return () => {
       alive = false
+      if (controlRef) controlRef.current = null
+      playRef.current?.(false)
       try {
         player?.destroy()
       } catch {
