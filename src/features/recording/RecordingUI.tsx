@@ -60,6 +60,11 @@ export function RecordButton({ recordKey, recordTitle }: { recordKey: string; re
         onClick={() => setOpen((o) => !o)}
         data-testid="record-button"
       />
+      {recordings.length > 0 && (
+        <span className="pointer-events-none -ml-3 -translate-y-3 rounded-full bg-[#ff3b30] px-1.5 text-[10px] leading-4 font-bold text-white tabular-nums" aria-label={`${recordings.length} recordings`} data-testid="record-count">
+          {recordings.length}
+        </span>
+      )}
       <GlassPopover anchor={ref.current} open={open} onClose={() => setOpen(false)} className="w-72">
         <div className="p-1">
           <GlassButton

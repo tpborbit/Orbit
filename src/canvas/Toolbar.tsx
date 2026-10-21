@@ -571,6 +571,23 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
       </div>
     )
   }
+  if (tool === 'laser') {
+    return (
+      <div className="flex w-full items-center gap-2 px-1" data-testid="tool-options">
+        <GlassSegmentedControl
+          size="sm"
+          label="Laser trail"
+          value={opts.laser.mode}
+          onChange={(mode) => set((x) => ({ ...x, laser: { mode } }))}
+          options={[
+            { value: 'fade', label: 'Fade' },
+            { value: 'stay', label: 'Stay' },
+          ]}
+        />
+        <span className="min-w-0 truncate text-[12px] text-[var(--text-2)]">{opts.laser.mode === 'stay' ? 'Stays while you keep pointing' : 'Fades as you go'} · Pencil only</span>
+      </div>
+    )
+  }
   if (tool === 'eraser') {
     return (
       <div className="flex w-full items-center gap-1 px-1" data-testid="tool-options">

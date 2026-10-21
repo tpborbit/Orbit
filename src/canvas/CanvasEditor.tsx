@@ -138,6 +138,8 @@ type Gesture =
 
 const LONG_PRESS_MS = 500
 const LASER_MS = 700
+/** "Stay" laser: how long the trail remains after the Pencil was last used */
+const LASER_STAY_MS = 2000
 const DRAW_TOOLS = new Set<Tool>(['pen', 'fountain', 'ballpoint', 'brush', 'pencil', 'highlighter'])
 /** Spacing of smoothed ink samples (surface units): dense enough for round curves, small enough to store. */
 const inkStep = (size: number) => Math.min(2.5, Math.max(0.6, size * 0.3))
@@ -608,7 +610,9 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
   const lastLiveDraw = useRef(0)
   /** Tool to return to after a finger tap selected a shape/image while writing. */
   const returnTool = useRef<Tool | null>(null)
-  const laserPts = useRef<Array<{ x: number; y: number; t: number }>>([])
+  const laserPts = useRef<Array<{ x: number; y: number; t: number; s: number }>>([])
+  const laserStroke = useRef(0)
+  const laserLast = useRef(0)
   const laserDown = useRef(false)
   const laserRaf = useRef<number | null>(null)
   const laserGroup = useRef<Konva.Group | null>(null)
@@ -737,7 +741,9 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       if (e.pointerType === 'pen') return t === 'hand' ? 'pan' : 'tool'
       // touch
       if (t === 'hand') return 'pan'
-      if (t === 'select' || t === 'text' || t === 'connector' || t === 'lasso' || t === 'laser') return 'tool'
+      // laser is Pencil-only: a finger scrolls the page
+      if (t === 'laser') return 'pan'
+      if (t === 'select' || t === 'text' || t === 'connector' || t === 'lasso') return 'tool'
       const mode = propsRef.current.settings.inputMode
       if (mode === 'finger-draw') return 'tool'
       if (mode === 'pencil-write-finger-nav') return 'pan'
@@ -781,16 +787,32 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     }
 
     /** Laser pointer: a glowing trail that fades within ~0.7 s; never saved. */
-    const laserAdd = (w: Pt) => {
-      laserPts.current.push({ x: w.x, y: w.y, t: performance.now() })
+    const laserAdd = (w: Pt, newStroke = false) => {
+      const now = performance.now()
+      if (newStroke) laserStroke.current++
+      laserPts.current.push({ x: w.x, y: w.y, t: now, s: laserStroke.current })
       laserDown.current = true
+      laserLast.current = now
       if (laserRaf.current === null) laserRaf.current = requestAnimationFrame(laserFrame)
     }
     const laserFrame = () => {
       const layer = liveLayerRef.current
       const now = performance.now()
-      const pts = laserPts.current.filter((p) => now - p.t < LASER_MS)
-      laserPts.current = pts
+      const stay = S().toolOptions.laser.mode === 'stay'
+      let pts: typeof laserPts.current
+      let fadeAll = 1
+      if (stay) {
+        // "Stay": everything remains while you keep using the Pencil, then fades out together
+        const idle = laserDown.current ? 0 : now - laserLast.current
+        fadeAll = idle <= LASER_STAY_MS ? 1 : Math.max(0, 1 - (idle - LASER_STAY_MS) / 450)
+        pts = fadeAll > 0 ? laserPts.current : []
+        // keep it each point's age-independent: render all at full strength
+        pts = pts.map((p) => ({ ...p, t: now }))
+        if (!fadeAll) laserPts.current = []
+      } else {
+        pts = laserPts.current.filter((p) => now - p.t < LASER_MS)
+        laserPts.current = pts
+      }
       if (!layer) return
       const k = st().scaleX()
       if (!laserGroup.current) {
@@ -801,8 +823,9 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       g.destroyChildren()
       // draw the trail in short segments that get thinner and fainter with age
       for (let i = 1; i < pts.length; i++) {
+        if (pts[i].s !== pts[i - 1].s) continue // separate Pencil strokes aren't joined
         const age = (now - pts[i].t) / LASER_MS
-        const a = Math.max(0, 1 - age)
+        const a = Math.max(0, 1 - age) * fadeAll
         g.add(new Konva.Line({ points: [pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y], stroke: '#ff2d55', strokeWidth: (2 + 4 * a) / k, lineCap: 'round', opacity: a, shadowColor: '#ff2d55', shadowBlur: 12 * a, shadowOpacity: 0.9, perfectDrawEnabled: false }))
       }
       const head = laserDown.current ? laserPts.current[laserPts.current.length - 1] : null
@@ -978,7 +1001,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       if (t === 'laser') {
         gesture.current = { kind: 'laser', id: e.pointerId }
         capture(e.pointerId)
-        laserAdd(world)
+        laserAdd(world, true)
         return
       }
       if (t === 'eraser') {
@@ -1241,6 +1264,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         }
         case 'laser':
           laserDown.current = false
+          laserLast.current = performance.now()
           break
         case 'erase':
           S().endGesture()
