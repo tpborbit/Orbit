@@ -23,6 +23,7 @@ test('infinite canvas: create, draw, text, shape, move, zoom, undo/redo, persist
 
   // Text
   await page.keyboard.press('t')
+  await expect(page.getByTestId('canvas')).toHaveAttribute('data-tool', 'text')
   const [tx, ty] = await page.evaluate(() => (window as unknown as { __toClient: (a: number, b: number, c: number) => number[] }).__toClient(0, -200, 220))
   await page.mouse.click(tx, ty)
   await page.getByTestId('text-editor').fill('Brainstorm ideas')
