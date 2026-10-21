@@ -265,7 +265,7 @@ export const ImageNode = memo(function ImageNode({ o }: { o: Obj<'image'> }) {
       height={o.height}
       crop={c ? { x: c.x * k, y: c.y * k, width: c.width * k, height: c.height * k } : undefined}
       opacity={o.data.opacity ?? 1}
-      cornerRadius={o.data.clip ? 0 : 4}
+      // no rounded corners: a rounded clip around a photo on every redraw is costly on iPadOS 27
       perfectDrawEnabled={false}
     />
   )
@@ -597,9 +597,23 @@ export function TemplateLines({ w, h, template, k = 1, dark }: { w: number; h: n
   }
   return (
     <Group scaleX={k} scaleY={k} listening={false}>
-      {lines.map((p, i) => (
-        <Line key={i} points={p} stroke={color} strokeWidth={0.75} perfectDrawEnabled={false} />
-      ))}
+      {/* every rule in ONE path and ONE stroke (see DotGrid) */}
+      <Rect
+        width={w}
+        height={h}
+        listening={false}
+        perfectDrawEnabled={false}
+        sceneFunc={(ctx) => {
+          ctx.beginPath()
+          for (const [x1, y1, x2, y2] of lines) {
+            ctx.moveTo(x1, y1)
+            ctx.lineTo(x2, y2)
+          }
+          ctx.strokeStyle = color
+          ctx.lineWidth = 0.75
+          ctx.stroke()
+        }}
+      />
     </Group>
   )
 }
@@ -610,14 +624,18 @@ function DotGrid({ w, h, color }: { w: number; h: number; color: string }) {
       width={w}
       height={h}
       listening={false}
+      perfectDrawEnabled={false}
       sceneFunc={(ctx) => {
-        ctx.fillStyle = color
+        // all dots in ONE path and ONE fill: hundreds of separate fills per page made every
+        // redraw (selecting/moving an item) stall on iPadOS 27 Safari
+        ctx.beginPath()
         for (let x = 24; x < w; x += 24)
           for (let y = 24; y < h; y += 24) {
-            ctx.beginPath()
+            ctx.moveTo(x + 0.9, y)
             ctx.arc(x, y, 0.9, 0, Math.PI * 2)
-            ctx.fill()
           }
+        ctx.fillStyle = color
+        ctx.fill()
       }}
     />
   )
