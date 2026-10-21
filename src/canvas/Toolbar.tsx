@@ -64,6 +64,7 @@ import type { EditorStore, PenType, Tool } from './store'
 import { ColorEditor } from './ColorEditor'
 import { ToolbarCustomizer } from './ToolbarCustomizer'
 import { GlassButton, GlassInspector, GlassPopover, GlassSegmentedControl, GlassToolbar, ToolbarDivider } from '../components/glass'
+import { RecordButton } from '../features/recording/RecordingUI'
 import { ColorSwatches } from './ColorPicker'
 import {
   copySelection,
@@ -95,6 +96,18 @@ export type InsertKind =
   | 'focus'
   | 'habits'
 
+/** Laser pointer icon: a pen with a glowing red tip. */
+function LaserIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M14 10 L20 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <path d="M12.5 11.5 L19 5" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" opacity="0.25" />
+      <circle cx="9" cy="15" r="5" fill="#ff2d55" opacity="0.25" />
+      <circle cx="9" cy="15" r="2.6" fill="#ff2d55" />
+    </svg>
+  )
+}
+
 const TOOL_META: Record<Tool, { label: string; key: string; icon: ReactNode }> = {
   select: { label: 'Select', key: 'V', icon: <MousePointer2 size={20} /> },
   hand: { label: 'Pan', key: 'H', icon: <Hand size={20} /> },
@@ -109,6 +122,7 @@ const TOOL_META: Record<Tool, { label: string; key: string; icon: ReactNode }> =
   text: { label: 'Text', key: 'T', icon: <Type size={20} /> },
   shape: { label: 'Shapes', key: 'S', icon: <Shapes size={20} /> },
   connector: { label: 'Connector', key: 'C', icon: <Spline size={20} /> },
+  laser: { label: 'Laser pointer', key: 'K', icon: <LaserIcon /> },
 }
 
 const PEN_TYPES: PenType[] = ['fountain', 'ballpoint', 'brush']
@@ -126,6 +140,8 @@ export function MainToolbar({
   inputMode,
   onInputMode,
   items,
+  recordKey,
+  recordTitle,
 }: {
   store: EditorStore
   onInsert: (k: InsertKind) => void
@@ -133,6 +149,9 @@ export function MainToolbar({
   inputMode: InputMode
   onInputMode: (m: InputMode) => void
   items: ToolbarItem[]
+  /** board/document id for audio recordings */
+  recordKey?: string
+  recordTitle?: string
 }) {
   const tool = useStore(store, (s) => s.tool)
   const penType = useStore(store, (s) => s.toolOptions.penType)
@@ -234,6 +253,10 @@ export function MainToolbar({
               penBtn
             ) : it === 'select' ? (
               selectBtn
+            ) : it === 'record' ? (
+              recordKey ? <RecordButton key="record" recordKey={recordKey} recordTitle={recordTitle ?? ''} /> : null
+            ) : it === 'image' ? (
+              <GlassButton key="image" iconOnly size="md" aria-label="Add image" title="Add image (photo or file)" icon={<ImagePlus size={20} />} onClick={() => onInsert('image')} data-testid="image-button" />
             ) : (
               btn(it)
             ),
@@ -973,15 +996,15 @@ export function ZoomControls({
   minimapOn?: boolean
 }) {
   return (
-    <GlassToolbar aria-label="Zoom" className="gap-0.5 p-1">
+    <div className="glass glass-lg flex h-12 items-center gap-0.5 rounded-[18px] px-1" aria-label="Zoom" role="toolbar" data-testid="zoom-controls">
       <GlassButton iconOnly size="sm" aria-label="Zoom out" icon={<ZoomOut size={17} />} onClick={onZoomOut} />
-      <button onClick={onReset} className="glass-control h-9 min-w-14 rounded-[10px] px-1 text-[12px] font-semibold tabular-nums" title="Reset to 100%">
+      <button onClick={onReset} className="glass-control h-9 min-w-12 rounded-[10px] px-1 text-[12px] font-semibold tabular-nums" title="Reset to 100%">
         {Math.round(scale * 100)}%
       </button>
       <GlassButton iconOnly size="sm" aria-label="Zoom in" icon={<ZoomIn size={17} />} onClick={onZoomIn} />
       <GlassButton iconOnly size="sm" aria-label="Zoom to fit" title="Zoom to fit (⇧1)" icon={<Maximize size={16} />} onClick={onFit} />
       {onSelection && <GlassButton iconOnly size="sm" aria-label="Zoom to selection" title="Zoom to selection (⇧2)" icon={<Scan size={16} />} onClick={onSelection} />}
       {onMinimap && <GlassButton iconOnly size="sm" aria-label="Minimap" title="Minimap" icon={<MapIcon size={16} />} active={minimapOn} onClick={onMinimap} />}
-    </GlassToolbar>
+    </div>
   )
 }

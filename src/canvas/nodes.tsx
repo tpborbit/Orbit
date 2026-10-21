@@ -7,7 +7,7 @@ import { db } from '../db/db'
 import type { CanvasObject, TextData } from '../db/types'
 import { strokePath, INK_PRESETS } from './ink'
 import { CHECK_ROW, FONT_FAMILY, LINE_HEIGHT, TEXT_PAD, fontStack, fontStyle } from './text'
-import { tapGate, useCanvasData, useViewScale } from './context'
+import { invertColor, tapGate, useCanvasData, useInvert, useViewScale } from './context'
 import { useFileImage, usePdfPageBitmap } from './media'
 import { formatClock, toDateKey } from '../lib/util'
 import { goalProgress, projectProgress } from '../lib/metrics'
@@ -40,7 +40,9 @@ function path2d(d: string) {
 /** Ink is drawn with a native Path2D (fast); the hit area is a wider stroke so thin lines are easy to tap. */
 export const StrokeNode = memo(function StrokeNode({ o }: { o: Obj<'stroke'> }) {
   const d = strokePath(o.data)
-  const color = o.data.color
+  const inv = useInvert()
+  // highlighter stays as is: it is translucent and must remain visible on either background
+  const color = inv && o.data.tool !== 'highlighter' ? invertColor(o.data.color) : o.data.color
   const hitW = Math.max(12, o.data.size * 2)
   return (
     <Shape
@@ -74,6 +76,9 @@ export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>;
   const d = o.data
   const pad = TEXT_PAD[d.variant]
   const data = useCanvasData()
+  const inv = useInvert()
+  // text on its own background (sticky / callout / filled) keeps its colours; plain text follows the page
+  const ink = inv && d.variant !== 'sticky' && d.variant !== 'callout' && !d.fill ? invertColor(d.color) : d.color
   const isEmpty = !d.text && !(d.items && d.items.length)
   const placeholder = d.variant === 'checklist' ? 'Checklist' : 'Text'
   return (
@@ -110,7 +115,7 @@ export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>;
           fontSize={d.fontSize}
           fontFamily={fontStack(d.font)}
           fontStyle={fontStyle(d)}
-          fill={d.color}
+          fill={ink}
           align={d.align}
           lineHeight={LINE_HEIGHT}
           wrap="word"
@@ -120,7 +125,7 @@ export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>;
       {!editing &&
         d.variant === 'checklist' &&
         (isEmpty ? (
-          <Text x={pad} y={pad} text="Checklist" opacity={0.35} fontSize={d.fontSize} fontFamily={fontStack(d.font)} fill={d.color} />
+          <Text x={pad} y={pad} text="Checklist" opacity={0.35} fontSize={d.fontSize} fontFamily={fontStack(d.font)} fill={ink} />
         ) : (
           (d.items ?? []).map((it, i) => {
             const rowH = d.fontSize * CHECK_ROW
@@ -134,7 +139,7 @@ export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>;
                   width={box}
                   height={box}
                   cornerRadius={box * 0.28}
-                  stroke={it.done ? '#34c759' : d.color}
+                  stroke={it.done ? '#34c759' : ink}
                   opacity={it.done ? 1 : 0.6}
                   strokeWidth={1.6}
                   fill={it.done ? '#34c759' : 'rgba(0,0,0,0)'}
@@ -167,7 +172,7 @@ export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>;
                   text={it.text}
                   fontSize={d.fontSize}
                   fontFamily={fontStack(d.font)}
-                  fill={d.color}
+                  fill={ink}
                   opacity={it.done ? 0.5 : 1}
                   textDecoration={it.done ? 'line-through' : ''}
                   wrap="none"
@@ -186,10 +191,13 @@ export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>;
 
 export const ShapeNode = memo(function ShapeNode({ o }: { o: Obj<'shape'> }) {
   const d = o.data
+  // translucent shapes (highlights) keep their colour; solid shapes follow the inverted page
+  const inv = useInvert() && (d.opacity ?? 1) > 0.6
+  const stroke = d.stroke && inv ? invertColor(d.stroke) : d.stroke
   const common = {
-    stroke: d.stroke || undefined,
+    stroke: stroke || undefined,
     strokeWidth: d.strokeWidth,
-    fill: d.fill || undefined,
+    fill: (d.fill && inv ? invertColor(d.fill) : d.fill) || undefined,
     perfectDrawEnabled: false,
     hitStrokeWidth: Math.max(14, d.strokeWidth * 3),
     opacity: d.opacity ?? 1,
@@ -213,7 +221,7 @@ export const ShapeNode = memo(function ShapeNode({ o }: { o: Obj<'shape'> }) {
           pointerLength={8 + d.strokeWidth * 2}
           pointerWidth={8 + d.strokeWidth * 2}
           {...common}
-          fill={d.stroke}
+          fill={stroke}
         />
       )
   }
@@ -752,10 +760,13 @@ export const ObjectNode = memo(function ObjectNode({
   draggable,
   listening,
   editing,
+  dim,
 }: {
   o: CanvasObject
   draggable: boolean
   listening: boolean
+  /** faded: written later in a recording than the current playback position */
+  dim?: boolean
   editing: boolean
 }) {
   let inner: React.ReactNode = null
@@ -806,7 +817,7 @@ export const ObjectNode = memo(function ObjectNode({
       return null
   }
   return (
-    <Group id={o.id} name="obj" x={o.x} y={o.y} rotation={o.rotation} draggable={draggable && !o.locked} listening={listening}>
+    <Group id={o.id} name="obj" x={o.x} y={o.y} rotation={o.rotation} draggable={draggable && !o.locked} listening={listening} opacity={dim ? 0.15 : 1}>
       {inner}
       {o.link && (o.link.url || o.link.pageId) && <LinkBadge o={o} />}
     </Group>

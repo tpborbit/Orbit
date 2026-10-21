@@ -21,6 +21,7 @@ const TABLES = [
   'playlists',
   'settings',
   'folders',
+  'recordings',
 ] as const
 
 /** Full backup: records as JSON + original files (PDFs, images) as raw bytes, in one .zip. */

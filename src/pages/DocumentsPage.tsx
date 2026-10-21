@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Breadcrumb, FolderPickerDialog, createFolder, deleteFolder, descendants } from '../features/folders/folders'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
-import { Ellipsis, FileUp, FolderPlus, NotebookPen, Plus, Star } from 'lucide-react'
+import { CheckSquare, Ellipsis, Flag, FileUp, FolderInput, FolderPlus, ListTodo, NotebookPen, Plus, Star, Trash2 } from 'lucide-react'
 import { db } from '../db/db'
 import { deleteDocument, duplicateDocument } from '../db/repo'
 import type { DocFolder, OrbitDocument, PageTemplate, PaperColor } from '../db/types'
@@ -14,6 +14,7 @@ import { PageThumb } from '../pdf/PageThumb'
 import { DocInfoDialog } from './DocumentPage'
 import { NotesView } from '../features/notes/NotesView'
 import { PROJECT_COLORS, cx, formatBytes, newId, nowIso } from '../lib/util'
+import { LinkToTaskDialog } from '../features/tasks/LinkToTask'
 
 const SIZES = {
   a4: { label: 'A4', w: 595.28, h: 841.89 },
@@ -83,6 +84,16 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
   const [q, setQ] = useState('')
   const [newFolder, setNewFolder] = useState(false)
   const [folderName, setFolderName] = useState('')
+  // multi-select
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState<string[]>([])
+  const [moveMany, setMoveMany] = useState(false)
+  const [linkMany, setLinkMany] = useState(false)
+  const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
+  const endSelect = () => {
+    setSelecting(false)
+    setPicked([])
+  }
   const openFolder = (id?: string) => {
     const p = new URLSearchParams(params)
     if (id) p.set('folder', id)
@@ -121,17 +132,25 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
         {chip('planners', 'Planners')}
         {chip('pdf', 'PDFs')}
         {chip('notebooks', 'Notebooks')}
+        {chip('flagged', '⚑ Flagged pages')}
         <input className="field ml-auto h-9 min-h-9 w-44 shrink-0 py-1 text-[14px]" placeholder="Search all" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {browsing && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <Breadcrumb folders={folders} current={current} onOpen={openFolder} />
-          <GlassButton size="sm" variant="glass" icon={<FolderPlus size={16} />} onClick={() => setNewFolder(true)} data-testid="new-folder">
-            New folder
-          </GlassButton>
+          <div className="flex gap-2">
+            <GlassButton size="sm" variant="glass" icon={<FolderPlus size={16} />} onClick={() => setNewFolder(true)} data-testid="new-folder">
+              New folder
+            </GlassButton>
+            <GlassButton size="sm" variant={selecting ? 'primary' : 'glass'} icon={<CheckSquare size={16} />} onClick={() => (selecting ? endSelect() : setSelecting(true))} data-testid="select-docs">
+              {selecting ? 'Done' : 'Select'}
+            </GlassButton>
+          </div>
         </div>
       )}
-      {!shown.length && !shownFolders.length ? (
+      {filter === 'flagged' ? (
+        <FlaggedPages docs={docs} q={q} />
+      ) : !shown.length && !shownFolders.length ? (
         <GlassPanel>
           <EmptyState
             icon={<FileUp size={26} />}
@@ -150,10 +169,68 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
             <FolderCard key={f.id} folder={f} folders={folders} count={docs.filter((d) => d.folderId === f.id).length + folders.filter((x) => x.parentId === f.id).length} onOpen={() => openFolder(f.id)} />
           ))}
           {shown.map((d) => (
-            <DocCard key={d.id} doc={d} />
+            <DocCard key={d.id} doc={d} selecting={selecting} picked={picked.includes(d.id)} onToggle={() => togglePick(d.id)} />
           ))}
         </div>
       )}
+      {selecting && (
+        <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center px-3">
+          <div className="glass glass-strong glass-lg anim-pop flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[20px] p-1.5" data-testid="doc-select-bar">
+            <span className="px-2 text-[13px] font-semibold tabular-nums">{picked.length} selected</span>
+            <GlassButton size="sm" variant="glass" onClick={() => setPicked(picked.length === shown.length ? [] : shown.map((d) => d.id))}>
+              {picked.length === shown.length && shown.length ? 'Select none' : 'Select all'}
+            </GlassButton>
+            <GlassButton size="sm" variant="glass" icon={<FolderInput size={16} />} disabled={!picked.length} onClick={() => setMoveMany(true)}>
+              Move
+            </GlassButton>
+            <GlassButton
+              size="sm"
+              variant="glass"
+              icon={<Star size={16} />}
+              disabled={!picked.length}
+              onClick={async () => {
+                const allFav = picked.every((id) => docs.find((d) => d.id === id)?.favorite)
+                await db.documents.where('id').anyOf(picked).modify({ favorite: !allFav })
+                toast(allFav ? 'Removed from favourites' : 'Added to favourites', 'success')
+              }}
+            >
+              Favourite
+            </GlassButton>
+            <GlassButton size="sm" variant="glass" icon={<ListTodo size={16} />} disabled={!picked.length} onClick={() => setLinkMany(true)}>
+              Link to task
+            </GlassButton>
+            <GlassButton
+              size="sm"
+              variant="glass"
+              className="text-[var(--danger)]"
+              icon={<Trash2 size={16} />}
+              disabled={!picked.length}
+              onClick={async () => {
+                const list = docs.filter((d) => picked.includes(d.id))
+                if (!(await confirmDialog({ title: `Delete ${list.length} document${list.length === 1 ? '' : 's'}?`, body: 'Original files and all annotations will be removed from this device.', confirmLabel: 'Delete', danger: true }))) return
+                for (const d of list) await deleteDocument(d)
+                toast(`${list.length} deleted`)
+                endSelect()
+              }}
+            >
+              Delete
+            </GlassButton>
+          </div>
+        </div>
+      )}
+      <FolderPickerDialog
+        open={moveMany}
+        title={`Move ${picked.length} document${picked.length === 1 ? '' : 's'} to…`}
+        current={undefined}
+        onClose={() => setMoveMany(false)}
+        onPick={async (id) => {
+          setMoveMany(false)
+          await db.documents.where('id').anyOf(picked).modify({ folderId: id, updatedAt: nowIso() })
+          toast(id ? 'Moved to folder' : 'Moved to top level', 'success')
+          endSelect()
+        }}
+      />
+      <LinkToTaskDialog open={linkMany} links={picked.map((documentId) => ({ documentId }))} onClose={() => setLinkMany(false)} onDone={endSelect} />
       <GlassDialog
         open={newFolder}
         onClose={() => setNewFolder(false)}
@@ -260,7 +337,7 @@ function FolderCard({ folder, folders, count, onOpen }: { folder: DocFolder; fol
   )
 }
 
-function DocCard({ doc }: { doc: OrbitDocument }) {
+function DocCard({ doc, selecting, picked, onToggle }: { doc: OrbitDocument; selecting?: boolean; picked?: boolean; onToggle?: () => void }) {
   const nav = useNavigate()
   const ref = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState(false)
@@ -270,7 +347,18 @@ function DocCard({ doc }: { doc: OrbitDocument }) {
   const first = doc.pages[0]
   return (
     <div className="relative">
-      <button onClick={() => nav(`/doc/${doc.id}`)} className="group block w-full text-left" data-testid="doc-card">
+      <button
+        onClick={() => (selecting ? onToggle?.() : nav(`/doc/${doc.id}`))}
+        className={cx('group relative block w-full rounded-[16px] text-left', selecting && picked && 'ring-2 ring-[var(--accent)]')}
+        data-testid="doc-card"
+        aria-label={selecting ? `Select ${doc.title}` : `Open ${doc.title}`}
+        aria-pressed={selecting ? !!picked : undefined}
+      >
+        {selecting && (
+          <span className={cx('absolute top-3 right-3 z-10 flex h-7 w-7 items-center justify-center rounded-full border-2 text-[14px] font-bold shadow', picked ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]' : 'border-white bg-black/20')} aria-hidden>
+            {picked ? '✓' : ''}
+          </span>
+        )}
         <div className="flex aspect-[3/4] items-end justify-center rounded-[14px] p-2 transition-transform group-hover:-translate-y-1">
           {first ? (
             <PageThumb doc={doc} page={first} className="max-h-full w-full overflow-hidden rounded-[6px] border border-black/10 shadow-[0_8px_24px_rgba(0,0,0,0.14)]" />
@@ -420,5 +508,50 @@ function NewNotebookDialog({ open, onClose }: { open: boolean; onClose: () => vo
         </div>
       </div>
     </GlassDialog>
+  )
+}
+
+/** Every flagged page across documents (newest documents first). */
+function FlaggedPages({ docs, q }: { docs: OrbitDocument[]; q: string }) {
+  const nav = useNavigate()
+  const s = q.trim().toLowerCase()
+  const items = docs
+    .filter((d) => !s || d.title.toLowerCase().includes(s))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .flatMap((d) => d.pages.map((p, i) => ({ d, p, i })).filter((x) => x.p.flagged))
+  if (!items.length)
+    return (
+      <GlassPanel>
+        <EmptyState icon={<Flag size={26} />} title="No flagged pages" body="Flag a page from its ••• menu in the page sidebar (or select several pages and tap the flag)." />
+      </GlassPanel>
+    )
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-5" data-testid="flagged-pages">
+      {items.map(({ d, p, i }) => (
+        <div key={d.id + p.id} className="relative">
+          <button onClick={() => nav(`/doc/${d.id}?page=${p.id}`)} className="group block w-full text-left" aria-label={`Open ${d.title} page ${i + 1}`} data-testid="flagged-page">
+            <div className="relative flex aspect-[3/4] items-end justify-center rounded-[14px] p-2 transition-transform group-hover:-translate-y-1">
+              <PageThumb doc={d} page={p} className="max-h-full w-full overflow-hidden rounded-[6px] border border-black/10 shadow-[0_8px_24px_rgba(0,0,0,0.14)]" />
+              <span className="absolute top-3 left-3 flex h-6 w-6 items-center justify-center rounded-full bg-[#ff9500] text-white shadow">
+                <Flag size={13} fill="currentColor" />
+              </span>
+            </div>
+          </button>
+          <div className="mt-1.5 flex items-start gap-1 px-1">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[14px] font-semibold">{d.title}</div>
+              <div className="text-[12px] text-[var(--text-2)]">Page {i + 1}</div>
+            </div>
+            <GlassButton
+              iconOnly
+              size="sm"
+              aria-label="Unflag page"
+              icon={<Flag size={16} />}
+              onClick={() => void db.documents.update(d.id, { pages: d.pages.map((x) => (x.id === p.id ? { ...x, flagged: undefined } : x)), updatedAt: nowIso() })}
+            />
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }

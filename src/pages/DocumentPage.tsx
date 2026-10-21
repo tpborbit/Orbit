@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Image as KImage, Rect, Text } from 'react-konva'
 import {
   ClipboardPaste,
+  Contrast,
   Files,
   ChevronLeft,
   ChevronRight,
@@ -33,10 +34,12 @@ import { TemplateLines } from '../canvas/nodes'
 import { pageFileId, pageLinks } from '../pdf/pdf'
 import { searchPdf, type SearchHit } from '../pdf/search'
 import { PageSidebar } from '../pdf/PageSidebar'
+import { useOpenDocs } from '../features/docs/openDocs'
 import { ExportDialog } from '../pdf/ExportDialog'
 import { GlassButton, GlassDialog, GlassPanel, GlassPopover, Field, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
 import { cx, debounce, newId, nowIso } from '../lib/util'
 import { PAPER_COLORS } from '../canvas/paper'
+import { invertColor } from '../canvas/context'
 
 const PAPER_FILL: Record<string, string> = { white: '#ffffff', cream: '#fbf6e9', dark: '#1c1d21', transparent: '#ffffff' }
 
@@ -45,17 +48,19 @@ function PageBackground({ doc, page, visible, highlights, current }: { doc: Orbi
   const scale = useViewScale()
   const isPdf = page.source.kind === 'pdf'
   const fileId = pageFileId(doc, page)
-  const { bmp, error } = usePdfPageBitmap(fileId, isPdf ? (page.source as { index: number }).index : 0, scale * (window.devicePixelRatio || 1), visible && isPdf && !!fileId)
+  const inv = !!doc.invert
+  const { bmp, error } = usePdfPageBitmap(fileId, isPdf ? (page.source as { index: number }).index : 0, scale * (window.devicePixelRatio || 1), visible && isPdf && !!fileId, inv)
+  const paper = isPdf ? '#ffffff' : PAPER_FILL[doc.paper]
   return (
     <>
-      <Rect width={page.width} height={page.height} fill={isPdf ? '#ffffff' : PAPER_FILL[doc.paper]} listening={false} />
+      <Rect width={page.width} height={page.height} fill={inv ? invertColor(paper) : paper} listening={false} />
       {isPdf && bmp && <KImage image={bmp.canvas} width={page.width} height={page.height} listening={false} />}
       {highlights?.map((r, i) => (
         <Rect key={i} x={r.x - 1} y={r.y} width={r.width + 2} height={r.height} fill={current ? 'rgba(255,149,0,0.45)' : 'rgba(255,204,0,0.38)'} cornerRadius={2} listening={false} />
       ))}
       {isPdf && !bmp && !error && <Text width={page.width} y={page.height / 2 - 10} align="center" text="Rendering page…" fill="#8e8e93" fontSize={16} listening={false} />}
       {error && <Text width={page.width} y={page.height / 2 - 10} align="center" text={`Could not render this page: ${error}`} fill="#ff3b30" fontSize={14} listening={false} />}
-      {page.source.kind === 'template' && <TemplateLines w={page.width} h={page.height} template={page.source.template} dark={doc.paper === 'dark'} />}
+      {page.source.kind === 'template' && <TemplateLines w={page.width} h={page.height} template={page.source.template} dark={inv ? doc.paper !== 'dark' : doc.paper === 'dark'} />}
       <Rect width={page.width} height={page.height} stroke="rgba(0,0,0,0.12)" strokeWidth={1} listening={false} />
     </>
   )
@@ -84,12 +89,15 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   const editorRef = useRef<EditorHandle>(null)
   const storeRef = useRef<EditorStore | null>(null)
   const surfaces = useMemo(() => layoutPages(doc.id, doc.pages), [doc.id, doc.pages])
+  useEffect(() => useOpenDocs.getState().open(doc.id), [doc.id])
   const [current, setCurrent] = useState<string | null>(null)
   const [thumbs, setThumbs] = useState(() => window.innerWidth >= 1000 && localStorage.getItem('orbit-thumbs') !== 'off')
   const [title, setTitle] = useState(doc.title)
   const [menu, setMenu] = useState(false)
   const [info, setInfo] = useState(false)
   const [exporting, setExporting] = useState(false)
+  /** export only these pages (null = whole document) */
+  const [exportPages, setExportPages] = useState<string[] | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [search, setSearch] = useState<{ open: boolean; q: string; hits: SearchHit[]; active: number; busy: boolean; done: number }>({ open: false, q: '', hits: [], active: 0, busy: false, done: 0 })
   const searchSignal = useRef({ cancelled: false })
@@ -355,7 +363,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   }
 
   const header = (store: EditorStore) => (
-    <div className="glass glass-lg flex h-12 max-w-[min(440px,calc(100vw-150px))] items-center gap-1 rounded-[18px] pr-3 pl-1">
+    <div className="glass glass-lg flex h-12 max-w-[min(440px,calc(100vw-530px))] min-w-[180px] items-center gap-1 rounded-[18px] pr-3 pl-1">
       <GlassButton iconOnly size="sm" aria-label="Back" icon={<ChevronLeft size={22} />} onClick={() => nav(doc.isPlanner ? '/planner' : '/documents')} />
       <GlassButton iconOnly size="sm" aria-label="Page thumbnails" icon={<PanelLeft size={18} />} active={thumbs} onClick={() => (setThumbs((t) => !t), localStorage.setItem('orbit-thumbs', thumbs ? 'off' : 'on'))} />
       <input
@@ -407,6 +415,11 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         <MenuItem icon={<FilePlus2 size={17} />} label="Add page after this one" onClick={() => (setMenu(false), setAddOpen(true))} />
         <MenuItem icon={<Files size={17} />} label="Copy this page" onClick={() => (setMenu(false), copyPage(pageIndex))} />
         {clip && <MenuItem icon={<ClipboardPaste size={17} />} label={`Paste ${clip.pages.length === 1 ? 'page' : `${clip.pages.length} pages`} after this one`} onClick={() => (setMenu(false), void pastePagesAfter(pageIndex))} />}
+        <MenuItem
+          icon={<Contrast size={17} />}
+          label={doc.invert ? 'Normal colours' : 'Invert colours'}
+          onClick={() => (setMenu(false), void db.documents.update(doc.id, { invert: !doc.invert }))}
+        />
         <MenuItem icon={<Star size={17} />} label={doc.favorite ? 'Remove from favourites' : 'Add to favourites'} onClick={() => (setMenu(false), void db.documents.update(doc.id, { favorite: !doc.favorite }))} />
         <MenuItem icon={<Ellipsis size={17} />} label="Details & links…" onClick={() => (setMenu(false), setInfo(true))} />
         <MenuItem
@@ -448,6 +461,35 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
       onCopy={copyPage}
       onPaste={clip ? (i) => void pastePagesAfter(i) : null}
       onRemove={(i) => void removePage(i)}
+      onFlag={(ids, flagged) => {
+        void updatePages(doc.pages.map((p) => (ids.includes(p.id) ? { ...p, flagged: flagged || undefined } : p)))
+        toast(flagged ? `${ids.length === 1 ? 'Page' : `${ids.length} pages`} flagged` : 'Flag removed', 'success')
+      }}
+      onCopyMany={(ids) => {
+        copyPages(doc, ids, Object.values(storeRef.current?.getState().objects ?? {}))
+        toast(`${ids.length} page${ids.length === 1 ? '' : 's'} copied — paste them here or in another document`, 'success')
+      }}
+      onExportMany={(ids) => {
+        setExportPages(ids)
+        setExporting(true)
+      }}
+      onRemoveMany={async (ids) => {
+        if (ids.length >= doc.pages.length) {
+          toast('A document needs at least one page.', 'error')
+          return false
+        }
+        const ok = await confirmDialog({ title: `Remove ${ids.length} page${ids.length === 1 ? '' : 's'}?`, body: 'Their annotations are deleted too. The original PDF file is not changed.', confirmLabel: 'Remove', danger: true })
+        if (!ok) return false
+        await db.transaction('rw', db.documents, db.canvasObjects, db.thumbs, async () => {
+          for (const id of ids) {
+            await db.canvasObjects.where('ownerId').equals(`${doc.id}:${id}`).delete()
+            await db.thumbs.delete(`${doc.id}:${id}`)
+          }
+          await db.documents.update(doc.id, { pages: doc.pages.filter((p) => !ids.includes(p.id)), updatedAt: nowIso() })
+        })
+        toast(`${ids.length} page${ids.length === 1 ? '' : 's'} removed`)
+        return true
+      }}
     />
   ) : null
 
@@ -455,6 +497,9 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     <>
       <EditorWorkspace
         kind="document"
+        invert={!!doc.invert}
+        recordKey={doc.id}
+        recordTitle={doc.title}
         surfaces={surfaces}
         background={{ color: doc.paper, pattern: 'none' }}
         header={header}
@@ -508,7 +553,12 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         </div>
       </GlassDialog>
       <DocInfoDialog open={info} onClose={() => setInfo(false)} doc={doc} />
-      <ExportDialog open={exporting} onClose={() => setExporting(false)} doc={doc} beforeExport={() => storeRef.current?.getState().flush()} />
+      <ExportDialog
+        open={exporting}
+        onClose={() => (setExporting(false), setExportPages(null))}
+        doc={exportPages ? { ...doc, title: `${doc.title} (${exportPages.length} page${exportPages.length === 1 ? '' : 's'})`, pages: doc.pages.filter((p) => exportPages.includes(p.id)) } : doc}
+        beforeExport={() => storeRef.current?.getState().flush()}
+      />
     </>
   )
 }
@@ -605,7 +655,7 @@ function SearchPanel({
 }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   return (
-    <GlassPanel large strong className="anim-pop absolute top-[132px] right-3 z-20 flex max-h-[calc(100dvh-220px)] w-[min(340px,calc(100vw-24px))] flex-col rounded-[22px] p-3" aria-label="Search in document">
+    <GlassPanel large strong className="anim-pop absolute top-[132px] right-[64px] z-20 flex max-h-[calc(100dvh-220px)] w-[min(340px,calc(100vw-88px))] flex-col rounded-[22px] p-3" aria-label="Search in document">
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-3)]" />

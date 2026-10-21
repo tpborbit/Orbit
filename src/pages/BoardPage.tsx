@@ -107,7 +107,7 @@ function BoardEditor({ board }: { board: Board }) {
   const back = () => nav(board.plannerDate ? `/planner?date=${board.plannerDate}` : '/workspace')
 
   const header = (store: EditorStore) => (
-    <div className="glass glass-lg flex h-12 max-w-[min(440px,calc(100vw-140px))] items-center gap-1 rounded-[18px] pr-3 pl-1">
+    <div className="glass glass-lg flex h-12 max-w-[min(440px,calc(100vw-400px))] min-w-[180px] items-center gap-1 rounded-[18px] pr-3 pl-1">
       <GlassButton iconOnly size="sm" aria-label="Back" icon={<ChevronLeft size={22} />} onClick={back} />
       <input
         className="min-w-0 flex-1 truncate bg-transparent text-[15px] font-semibold outline-none"
@@ -185,6 +185,8 @@ function BoardEditor({ board }: { board: Board }) {
   return (
     <EditorWorkspace
       kind="board"
+      recordKey={board.id}
+      recordTitle={board.name}
       surfaces={surfaces}
       background={board.background}
       initialViewport={hasSavedViewport ? initial : undefined}

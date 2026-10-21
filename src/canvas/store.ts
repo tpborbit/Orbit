@@ -14,6 +14,7 @@ export type Tool =
   | 'text'
   | 'shape'
   | 'connector'
+  | 'laser'
 
 export type PenType = 'fountain' | 'ballpoint' | 'brush'
 export interface InkOptions {

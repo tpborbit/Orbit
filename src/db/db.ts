@@ -2,6 +2,7 @@ import Dexie, { type EntityTable } from 'dexie'
 import type {
   Board,
   DocFolder,
+  Recording,
   CalendarEvent,
   CanvasObject,
   DayPlan,
@@ -48,6 +49,7 @@ export class OrbitDB extends Dexie {
   playlists!: EntityTable<Playlist, 'id'>
   settings!: EntityTable<Settings, 'id'>
   folders!: EntityTable<DocFolder, 'id'>
+  recordings!: EntityTable<Recording, 'id'>
 
   constructor(name = 'orbit') {
     super(name)
@@ -95,6 +97,8 @@ export class OrbitDB extends Dexie {
           })
         for (const [name, id] of byName) await tx.table('folders').add({ id, name, color: '#0a84ff', createdAt: now, updatedAt: now })
       })
+    // v3: audio recordings synced with ink
+    this.version(3).stores({ recordings: 'id, ownerKey, createdAt' })
   }
 }
 

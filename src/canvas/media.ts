@@ -45,7 +45,7 @@ export function useFileImage(fileId: string | undefined) {
  * Keeps showing the previous bitmap while a sharper one renders.
  * `pxPerPoint` = device pixels per PDF point at the current zoom.
  */
-export function usePdfPageBitmap(fileId: string | undefined, index: number, pxPerPoint: number, enabled = true) {
+export function usePdfPageBitmap(fileId: string | undefined, index: number, pxPerPoint: number, enabled = true, invert = false) {
   const [bmp, setBmp] = useState<{ canvas: HTMLCanvasElement; scale: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const q = quantizeScale(Math.max(0.2, pxPerPoint))
@@ -53,15 +53,15 @@ export function usePdfPageBitmap(fileId: string | undefined, index: number, pxPe
     if (!fileId || !enabled) return
     let alive = true
     // Render a fast low-resolution pass first if we have nothing yet.
-    const first = !bmp && q > 0.5 ? renderPage(fileId, index, 0.5).then((c) => alive && setBmp((b) => b ?? { canvas: c, scale: 0.5 })) : Promise.resolve()
+    const first = !bmp && q > 0.5 ? renderPage(fileId, index, 0.5, invert).then((c) => alive && setBmp((b) => b ?? { canvas: c, scale: 0.5 })) : Promise.resolve()
     first
-      .then(() => renderPage(fileId, index, q))
+      .then(() => renderPage(fileId, index, q, invert))
       .then((c) => alive && setBmp({ canvas: c, scale: q }))
       .catch((e) => alive && setError(e instanceof Error ? e.message : String(e)))
     return () => {
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileId, index, q, enabled])
+  }, [fileId, index, q, enabled, invert])
   return { bmp, error }
 }

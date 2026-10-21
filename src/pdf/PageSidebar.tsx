@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ClipboardPaste, Ellipsis, FilePlus2, Files, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Flag, CheckSquare, ClipboardPaste, Download, Ellipsis, FilePlus2, Files, ListTodo, Trash2 } from 'lucide-react'
+import { LinkToTaskDialog } from '../features/tasks/LinkToTask'
+import { OpenDocsList } from '../features/docs/OpenDocsList'
+import { useOpenDocs } from '../features/docs/openDocs'
 import type { OrbitDocument } from '../db/types'
 import { GlassButton, GlassPanel, GlassPopover } from '../components/glass'
 import { cx } from '../lib/util'
@@ -17,6 +20,12 @@ interface Props {
   /** null when there is nothing to paste */
   onPaste: ((i: number) => void) | null
   onRemove: (i: number) => void
+  /** several pages at once (page ids) */
+  onCopyMany: (ids: string[]) => void
+  onRemoveMany: (ids: string[]) => Promise<boolean>
+  onExportMany: (ids: string[]) => void
+  /** flag / unflag pages (page ids) */
+  onFlag: (ids: string[], flagged: boolean) => void
 }
 
 /**
@@ -24,7 +33,19 @@ interface Props {
  * (the list scrolls while you drag near its edges). Page actions live in one ••• menu
  * so they never spill over the next thumbnail.
  */
-export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste, onRemove }: Props) {
+export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste, onRemove, onCopyMany, onRemoveMany, onExportMany, onFlag }: Props) {
+  const [tab, setTab] = useState<'pages' | 'open'>('pages')
+  const openCount = useOpenDocs((s) => s.ids.length)
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState<string[]>([])
+  const [linking, setLinking] = useState(false)
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
+  const endSelect = () => {
+    setSelecting(false)
+    setPicked([])
+  }
+  // keep the picked list in page order
+  const pickedInOrder = doc.pages.filter((p) => picked.includes(p.id)).map((p) => p.id)
   const listRef = useRef<HTMLDivElement>(null)
   const items = useRef<Array<HTMLDivElement | null>>([])
   const hold = useRef<{ timer: ReturnType<typeof setTimeout>; id: number; sx: number; sy: number; i: number; el: HTMLElement } | null>(null)
@@ -84,7 +105,7 @@ export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste
   }
 
   const onDown = (i: number) => (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button > 0 || (e.target as HTMLElement).closest('[data-page-menu]')) return
+    if (selecting || e.button > 0 || (e.target as HTMLElement).closest('[data-page-menu]')) return
     cancelHold()
     const el = e.currentTarget
     const sx = e.clientX
@@ -134,9 +155,33 @@ export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste
 
   return (
     <GlassPanel large strong className="absolute top-[132px] bottom-3 left-3 z-10 flex w-[150px] flex-col overflow-hidden rounded-[22px]" aria-label="Pages">
+      <div className="flex gap-0.5 px-2 pt-2" role="tablist" aria-label="Side panel">
+        {(['pages', 'open'] as const).map((t) => (
+          <button
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            onClick={() => (setTab(t), endSelect())}
+            className={cx('flex-1 rounded-[9px] py-1 text-[12px] font-semibold', tab === t ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'text-[var(--text-2)]')}
+            data-testid={`side-tab-${t}`}
+          >
+            {t === 'pages' ? 'Pages' : `Open${openCount > 1 ? ` ${openCount}` : ''}`}
+          </button>
+        ))}
+      </div>
+      {tab === 'open' && (
+        <div className="scroll-y min-h-0 flex-1 px-1.5 pt-2 pb-3">
+          <OpenDocsList currentId={doc.id} compact />
+        </div>
+      )}
+      {tab === 'pages' && (
+      <>
       <div className="flex items-center justify-between px-3 pt-2 pb-1">
-        <span className="text-[12px] font-semibold text-[var(--text-2)]">Pages</span>
-        <GlassButton iconOnly size="sm" aria-label="Add page" icon={<FilePlus2 size={16} />} onClick={onAdd} />
+        <span className="text-[12px] font-semibold text-[var(--text-2)]">{selecting ? `${picked.length} selected` : 'Pages'}</span>
+        <div className="flex">
+          <GlassButton iconOnly size="sm" aria-label={selecting ? 'Done selecting' : 'Select pages'} icon={<CheckSquare size={16} />} active={selecting} onClick={() => (selecting ? endSelect() : setSelecting(true))} data-testid="select-pages" />
+          {!selecting && <GlassButton iconOnly size="sm" aria-label="Add page" icon={<FilePlus2 size={16} />} onClick={onAdd} />}
+        </div>
       </div>
       <div ref={listRef} className="scroll-y min-h-0 flex-1 overscroll-contain px-3 pt-1 pb-3" data-testid="page-sidebar">
         {doc.pages.map((p, i) => (
@@ -155,16 +200,27 @@ export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste
               data-testid="page-thumb"
             >
               <button
-                onClick={() => !suppressClick.current && onGo(i)}
-                className="block w-full"
+                onClick={() => (selecting ? toggle(p.id) : !suppressClick.current && onGo(i))}
+                aria-pressed={selecting ? picked.includes(p.id) : undefined}
+                className="relative block w-full"
                 aria-label={`Go to page ${i + 1}`}
                 aria-current={i === current}
                 draggable={false}
               >
                 <PageThumb doc={doc} page={p} className={cx('pointer-events-none w-full overflow-hidden rounded-md border shadow-sm', i === current ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-black/10')} />
                 <span className="mt-1 block text-center text-[11px] text-[var(--text-2)]">{i + 1}</span>
+                {p.flagged && (
+                  <span className="absolute top-1.5 left-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[#ff9500] text-white shadow" aria-label="Flagged" data-testid="page-flag">
+                    <Flag size={13} fill="currentColor" />
+                  </span>
+                )}
+                {selecting && (
+                  <span className={cx('absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full border-2 text-[12px] font-bold shadow', picked.includes(p.id) ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]' : 'border-white bg-black/25')} aria-hidden>
+                    {picked.includes(p.id) ? '✓' : ''}
+                  </span>
+                )}
               </button>
-              {i === current && (
+              {i === current && !selecting && (
                 <div className="absolute top-1 right-1" data-page-menu>
                   <GlassButton
                     ref={menuBtn}
@@ -182,8 +238,42 @@ export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste
           </div>
         ))}
         {indicator(n)}
-        <p className="px-1 text-center text-[10px] leading-tight text-[var(--text-3)]">Hold a page and drag to reorder</p>
+        {!selecting && <p className="px-1 text-center text-[10px] leading-tight text-[var(--text-3)]">Hold a page and drag to reorder</p>}
       </div>
+      {selecting && (
+        <div className="grid grid-cols-3 gap-1 border-t hairline p-1.5" data-testid="page-select-bar">
+          <GlassButton
+            iconOnly
+            size="sm"
+            aria-label="Flag selected pages"
+            title="Flag"
+            icon={<Flag size={16} />}
+            disabled={!picked.length}
+            onClick={() => {
+              const all = doc.pages.filter((p) => picked.includes(p.id)).every((p) => p.flagged)
+              onFlag(pickedInOrder, !all)
+              endSelect()
+            }}
+          />
+          <GlassButton iconOnly size="sm" aria-label="Copy selected pages" title="Copy" icon={<Files size={16} />} disabled={!picked.length} onClick={() => (onCopyMany(pickedInOrder), endSelect())} />
+          <GlassButton iconOnly size="sm" aria-label="Export selected pages" title="Export as PDF" icon={<Download size={16} />} disabled={!picked.length} onClick={() => onExportMany(pickedInOrder)} />
+          <GlassButton iconOnly size="sm" aria-label="Link selected pages to a task" title="Link to task" icon={<ListTodo size={16} />} disabled={!picked.length} onClick={() => setLinking(true)} />
+          <GlassButton
+            iconOnly
+            size="sm"
+            aria-label="Delete selected pages"
+            title="Delete"
+            icon={<Trash2 size={16} className="text-[var(--danger)]" />}
+            disabled={!picked.length}
+            onClick={async () => {
+              if (await onRemoveMany(pickedInOrder)) endSelect()
+            }}
+          />
+        </div>
+      )}
+      </>
+      )}
+      <LinkToTaskDialog open={linking} links={pickedInOrder.map((pageId) => ({ documentId: doc.id, pageId }))} onClose={() => setLinking(false)} onDone={endSelect} />
       {drag && (
         <div
           className="pointer-events-none fixed z-[80] rotate-[-2deg] opacity-90 shadow-[0_16px_40px_rgba(0,0,0,0.3)]"
@@ -199,6 +289,7 @@ export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste
             [
               { label: 'Move up', icon: <ArrowUp size={16} />, on: () => onMove(menuFor, menuFor - 1), off: menuFor === 0 },
               { label: 'Move down', icon: <ArrowDown size={16} />, on: () => onMove(menuFor, menuFor + 1), off: menuFor === n - 1 },
+              { label: doc.pages[menuFor]?.flagged ? 'Unflag page' : 'Flag page', icon: <Flag size={16} />, on: () => onFlag([doc.pages[menuFor].id], !doc.pages[menuFor]?.flagged) },
               { label: 'Copy page', icon: <Files size={16} />, on: () => onCopy(menuFor) },
               ...(onPaste ? [{ label: 'Paste page after', icon: <ClipboardPaste size={16} />, on: () => onPaste(menuFor) }] : []),
               { label: 'Remove page', icon: <Trash2 size={16} />, on: () => onRemove(menuFor), danger: true },

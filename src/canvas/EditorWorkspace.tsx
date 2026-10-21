@@ -7,9 +7,11 @@ import { CanvasEditor, type EditorHandle, type LongPressInfo } from './CanvasEdi
 import { ContextMenu, CommentDialog, CropDialog, LinkDialog, StyleBar, applyCrop, type MenuEntry } from './ItemMenus'
 import { confirmDialog } from '../components/glass'
 import { openLookUp } from '../features/lookup/LookUp'
+import { PlaybackBar } from '../features/recording/RecordingUI'
+import { usePlayback, useActiveRecordKey } from '../features/recording/recorder'
 import { createEditorStore, makeObject, type EditorStore } from './store'
 import type { CanvasObject, PaperBackground, Viewport } from '../db/types'
-import { CanvasDataContext, type CanvasData } from './context'
+import { CanvasDataContext, InvertContext, type CanvasData } from './context'
 import { useCanvasLiveData } from './useCanvasLiveData'
 import { paperStyle } from './paper'
 import { isBounded, type Surface } from './surface'
@@ -66,6 +68,11 @@ export interface EditorWorkspaceProps {
   contextItems?: (info: LongPressInfo, api: WorkspaceApi) => MenuEntry[]
   /** Extra layer over the canvas (positioned like the canvas). */
   overlay?: (api: WorkspaceApi) => ReactNode
+  /** show inverted colours (documents) */
+  invert?: boolean
+  /** id + name used for audio recordings made in this editor */
+  recordKey?: string
+  recordTitle?: string
 }
 
 /** What pages/overlays can ask the workspace to do. */
@@ -333,6 +340,16 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
   const [comment, setComment] = useState<{ id: string } | { ownerId: string; at: Pt; quote?: string } | null>(null)
   const [cropId, setCropId] = useState<string | null>(null)
 
+  // Recording playback for this editor (position quantised to 1/4 s so the canvas re-renders gently)
+  const pbRec = usePlayback((s) => (s.rec && s.rec.ownerKey === props.recordKey ? s.rec : null))
+  const pbQ = usePlayback((s) => (s.rec && s.rec.ownerKey === props.recordKey ? Math.floor(s.at / 250) : -1))
+  const playbackView = useMemo(() => (pbRec ? { from: pbRec.startedAt, to: pbRec.startedAt + pbRec.durationMs, at: pbRec.startedAt + pbQ * 250 } : null), [pbRec, pbQ])
+  useEffect(() => {
+    if (!props.recordKey) return
+    useActiveRecordKey.setState({ key: props.recordKey })
+    return () => useActiveRecordKey.setState({ key: null })
+  }, [props.recordKey])
+
   const linkPages = useMemo(() => surfaces.filter((s) => s.page).map((s, i) => ({ id: s.page!.id, label: `Page ${i + 1}` })), [surfaces])
 
   const api: WorkspaceApi = useMemo(
@@ -573,6 +590,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
         r: 'brush',
         b: 'pencil',
         i: 'highlighter',
+        k: 'laser',
         e: 'eraser',
         t: 'text',
         s: 'shape',
@@ -674,7 +692,9 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
   return (
     <CanvasDataContext.Provider value={data}>
       <div className="relative h-full w-full overflow-hidden" data-testid="editor" data-ready={ready}>
+        <InvertContext.Provider value={!!props.invert}>
         <CanvasEditor
+          invert={!!props.invert}
           ref={editorRef}
           store={store}
           surfaces={surfaces}
@@ -695,6 +715,14 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           onLongPress={onLongPress}
           onOpenLink={(o) => void openLink(o)}
           onOpenComment={(o) => setComment({ id: o.id })}
+          playback={playbackView}
+          onPlaybackTap={(o) => {
+            const pb = usePlayback.getState()
+            if (!pb.rec) return false
+            pb.seek(Date.parse(o.createdAt) - pb.rec.startedAt - 1500) // a moment before it was written
+            if (!pb.playing) pb.toggle()
+            return true
+          }}
           onVisibleSurfacesChange={props.onVisibleSurfacesChange}
           onObjectsDropped={(files, world) => {
             const imgs = files.filter((f) => f.type.startsWith('image/'))
@@ -702,6 +730,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
             imgs.forEach((f) => void insertImageFile(f, world))
           }}
         />
+        </InvertContext.Provider>
         {!loaded && <div className="absolute inset-0 flex items-center justify-center text-[var(--text-2)]">Loading…</div>}
 
         {/* Top chrome */}
@@ -710,11 +739,26 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
             <div className="pointer-events-auto min-w-0">{typeof props.header === 'function' ? props.header(store) : props.header}</div>
             <div className="pointer-events-auto flex shrink-0 items-center gap-2">
               <FocusPill />
+              <HeaderZoom viewStore={viewStore} editorRef={editorRef} kind={kind} minimap={minimap} onToggleMinimap={() =>
+                setMinimap((m) => {
+                  localStorage.setItem('orbit-minimap', m ? 'off' : 'on')
+                  return !m
+                })
+              } />
               {props.headerRight}
             </div>
           </div>
           <div className="pointer-events-auto max-w-full">
-            <MainToolbar store={store} onInsert={onInsert} kind={kind} inputMode={settings.inputMode} onInputMode={(m) => void updateSettings({ inputMode: m })} items={settings.toolbar} />
+            <MainToolbar
+              store={store}
+              onInsert={onInsert}
+              kind={kind}
+              inputMode={settings.inputMode}
+              onInputMode={(m) => void updateSettings({ inputMode: m })}
+              items={settings.toolbar}
+              recordKey={props.recordKey}
+              recordTitle={props.recordTitle}
+            />
           </div>
           <div className="pointer-events-auto flex max-w-full flex-col items-center gap-2">
             <SelectionBar store={store} inspectorOpen={inspector} onInspector={() => setInspector((v) => !v)} />
@@ -732,8 +776,16 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
         {props.sidePanel}
 
         {inspector && (
-          <div className="absolute top-36 right-3 z-20">
+          <div className="absolute top-[132px] right-[64px] z-20">
             <CanvasInspector store={store} onClose={() => setInspector(false)} onOpen={onOpenObject} onCreateTaskFromText={createTaskFromText} />
+          </div>
+        )}
+
+        {props.recordKey && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-3">
+            <div className="pointer-events-auto">
+              <PlaybackBar recordKey={props.recordKey} />
+            </div>
           </div>
         )}
 
@@ -744,12 +796,6 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           kind={kind}
           dark={appDark || props.background.color === 'dark'}
           minimap={minimap}
-          onToggleMinimap={() =>
-            setMinimap((m) => {
-              localStorage.setItem('orbit-minimap', m ? 'off' : 'on')
-              return !m
-            })
-          }
         />
       </div>
       {ctxMenu && <ContextMenu at={ctxMenu.at} items={ctxMenu.items} title={ctxMenu.title} onClose={() => setCtxMenu(null)} />}
@@ -824,7 +870,6 @@ function ViewChrome({
   kind,
   dark,
   minimap,
-  onToggleMinimap,
 }: {
   viewStore: StoreApi<{ view: Viewport; size: { width: number; height: number } }>
   editorRef: React.RefObject<EditorHandle | null>
@@ -832,12 +877,11 @@ function ViewChrome({
   kind: 'board' | 'document'
   dark: boolean
   minimap: boolean
-  onToggleMinimap: () => void
 }) {
   const view = useStore(viewStore, (s) => s.view)
   const size = useStore(viewStore, (s) => s.size)
   return (
-    <div className="safe-bottom pointer-events-none absolute right-3 bottom-3 z-10 flex flex-col items-end gap-2">
+    <div className="safe-bottom pointer-events-none absolute right-3 bottom-3 z-10 flex flex-col items-end gap-2" data-testid="view-chrome">
       {minimap && kind === 'board' && (
         <div className="pointer-events-auto">
           <Minimap
@@ -854,18 +898,34 @@ function ViewChrome({
           />
         </div>
       )}
-      <div className="pointer-events-auto">
-        <ZoomControls
-          scale={view.scale}
-          onZoomIn={() => editorRef.current?.zoomBy(1.25)}
-          onZoomOut={() => editorRef.current?.zoomBy(0.8)}
-          onReset={() => editorRef.current?.zoomTo(1)}
-          onFit={() => editorRef.current?.zoomToFit()}
-          onSelection={() => editorRef.current?.zoomToSelection()}
-          minimapOn={minimap}
-          onMinimap={kind === 'board' ? onToggleMinimap : undefined}
-        />
-      </div>
     </div>
+  )
+}
+
+/** Zoom controls in the top row, next to the page counter and the other header buttons. */
+function HeaderZoom({
+  viewStore,
+  editorRef,
+  kind,
+  minimap,
+  onToggleMinimap,
+}: {
+  viewStore: StoreApi<{ view: Viewport; size: { width: number; height: number } }>
+  editorRef: React.RefObject<EditorHandle | null>
+  kind: 'board' | 'document'
+  minimap: boolean
+  onToggleMinimap: () => void
+}) {
+  const scale = useStore(viewStore, (s) => s.view.scale)
+  return (
+    <ZoomControls
+      scale={scale}
+      onZoomIn={() => editorRef.current?.zoomBy(1.25)}
+      onZoomOut={() => editorRef.current?.zoomBy(0.8)}
+      onReset={() => editorRef.current?.zoomTo(1)}
+      onFit={() => editorRef.current?.zoomToFit()}
+      minimapOn={minimap}
+      onMinimap={kind === 'board' ? onToggleMinimap : undefined}
+    />
   )
 }
