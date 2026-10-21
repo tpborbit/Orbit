@@ -74,9 +74,10 @@ test('PDF planner: import, preview, annotate pages, zoom alignment, links, persi
 
   // Export (standard) contains original pages + annotations
   await page.getByRole('button', { name: 'Document options' }).click()
-  await page.getByRole('button', { name: 'Export PDF…' }).click()
-  const dl = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export, share or print…' }).click()
   await page.getByTestId('export-run').click()
+  const dl = page.waitForEvent('download')
+  await page.getByTestId('export-download').click()
   const file = await (await dl).path()
   const out = await PDFDocument.load(fs.readFileSync(file!))
   expect(out.getPageCount()).toBe(5)

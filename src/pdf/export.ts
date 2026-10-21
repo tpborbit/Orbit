@@ -39,6 +39,10 @@ const VECTOR_TYPES = new Set<CanvasObject['type']>(['stroke', 'shape', 'image'])
 
 export interface ExportOptions {
   mode: 'vector' | 'flatten'
+  /** include handwriting, shapes, text… (default true) */
+  annotations?: boolean
+  /** include the PDF page / paper template (default true); off = annotations on plain white */
+  background?: boolean
   onProgress?: (done: number, total: number) => void
   signal?: { cancelled: boolean }
 }
@@ -318,6 +322,8 @@ const PAPER_FILL: Record<string, string> = { white: '#ffffff', cream: '#fbf6e9',
 export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, opts: ExportOptions): Promise<Uint8Array> {
   const all = (await db.canvasObjects.where('ownerId').startsWith(`${doc.id}:`).toArray()) as CanvasObject[]
   const total = doc.pages.length
+  const withAnn = opts.annotations !== false
+  const withBg = opts.background !== false
   const check = () => {
     if (opts.signal?.cancelled) throw new Error('Export cancelled')
   }
@@ -327,17 +333,7 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
     for (let i = 0; i < doc.pages.length; i++) {
       check()
       const p = doc.pages[i]
-      const objs = pageObjects(all, doc, p)
-      const fid = p.source.kind === 'pdf' ? (p.source.fileId ?? doc.fileId) : undefined
-      const bg = p.source.kind === 'pdf' && fid ? await renderPage(fid, p.source.index, FLATTEN_SCALE) : null
-      const canvas = await renderOffscreen({
-        data,
-        objects: objs,
-        region: { x: 0, y: 0, width: p.width, height: p.height },
-        scale: FLATTEN_SCALE,
-        background: bg,
-        template: p.source.kind === 'template' ? { template: p.source.template, w: p.width, h: p.height, paper: PAPER_FILL[doc.paper], dark: doc.paper === 'dark' } : undefined,
-      })
+      const canvas = await renderPageImage(doc, p, data, FLATTEN_SCALE, { annotations: withAnn, background: withBg }, all)
       const jpg = await out.embedJpg(await canvasToBytes(canvas, 'image/jpeg', 0.88))
       const page = out.addPage([p.width, p.height])
       page.drawImage(jpg, { x: 0, y: 0, width: p.width, height: p.height })
@@ -351,7 +347,7 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
   // Standard export: original page content untouched + annotations drawn on top.
   let pdf: PDFDocument
   let originals: PDFPage[] = []
-  if (doc.fileId) {
+  if (doc.fileId && withBg) {
     const f = await db.files.get(doc.fileId)
     if (!f) throw new Error('The original PDF is missing from local storage.')
     pdf = await PDFDocument.load(await f.blob.arrayBuffer(), { ignoreEncryption: true, updateMetadata: false })
@@ -364,6 +360,11 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
   const used = new Set<PDFPage>()
   const foreign = new Map<string, PDFDocument>()
   for (const p of doc.pages) {
+    if (!withBg) {
+      // annotations only: a plain white page of the same size
+      finalPages.push(pdf.addPage([p.width, p.height]))
+      continue
+    }
     if (p.source.kind === 'pdf') {
       const fid = p.source.fileId ?? doc.fileId
       if (fid && fid !== doc.fileId) {
@@ -418,7 +419,7 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
     check()
     const p = doc.pages[i]
     const page = finalPages[i]
-    const objs = pageObjects(all, doc, p).sort((a, b) => a.z - b.z)
+    const objs = withAnn ? pageObjects(all, doc, p).sort((a, b) => a.z - b.z) : []
     if (!objs.length) {
       opts.onProgress?.(i + 1, total)
       continue
@@ -446,7 +447,45 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
     page.pushOperators(...ops)
     opts.onProgress?.(i + 1, total)
   }
+  // exporting only some pages: copy them into a fresh file so unused pages don't add to its size
+  if (originals.length && pdf.getPageCount() < originals.length) {
+    const out = await PDFDocument.create()
+    const copied = await out.copyPages(pdf, pdf.getPageIndices())
+    copied.forEach((pg) => out.addPage(pg))
+    out.setTitle(doc.title)
+    out.setProducer('Orbit')
+    return out.save()
+  }
   pdf.setTitle(doc.title)
   pdf.setProducer('Orbit')
   return pdf.save()
 }
+
+/** One page as an image (for flattened PDFs, PNG export and presenting). */
+export async function renderPageImage(
+  doc: OrbitDocument,
+  p: DocPage,
+  data: CanvasData,
+  scale: number,
+  opts: { annotations?: boolean; background?: boolean } = {},
+  all?: CanvasObject[],
+): Promise<HTMLCanvasElement> {
+  const withAnn = opts.annotations !== false
+  const withBg = opts.background !== false
+  const objs = withAnn ? pageObjects(all ?? ((await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()) as CanvasObject[]), doc, p) : []
+  const fid = p.source.kind === 'pdf' ? (p.source.fileId ?? doc.fileId) : undefined
+  const bg = withBg && p.source.kind === 'pdf' && fid ? await renderPage(fid, p.source.index, scale) : null
+  return renderOffscreen({
+    data,
+    objects: objs,
+    region: { x: 0, y: 0, width: p.width, height: p.height },
+    scale,
+    background: bg,
+    template:
+      p.source.kind === 'template' || !withBg
+        ? { template: withBg && p.source.kind === 'template' ? p.source.template : 'blank', w: p.width, h: p.height, paper: withBg ? PAPER_FILL[doc.paper] : '#ffffff', dark: withBg && doc.paper === 'dark' }
+        : undefined,
+  })
+}
+
+export { canvasToBytes }

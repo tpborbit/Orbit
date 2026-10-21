@@ -18,10 +18,11 @@ import {
   X,
   Star,
   Trash2,
+  MonitorPlay,
 } from 'lucide-react'
 import { db } from '../db/db'
 import { deleteDocument, duplicateDocument } from '../db/repo'
-import type { DocPage, OrbitDocument, PageTemplate } from '../db/types'
+import type { DocPage, OrbitDocument } from '../db/types'
 import { EditorWorkspace, SaveIndicator, type WorkspaceApi } from '../canvas/EditorWorkspace'
 import type { EditorHandle, LongPressInfo } from '../canvas/CanvasEditor'
 import { TextSelectionLayer, type TextSel } from '../pdf/TextSelection'
@@ -36,9 +37,11 @@ import { pageFileId, pageLinks } from '../pdf/pdf'
 import { searchPdf, type SearchHit } from '../pdf/search'
 import { PageSidebar } from '../pdf/PageSidebar'
 import { useOpenDocs } from '../features/docs/openDocs'
-import { ExportDialog } from '../pdf/ExportDialog'
+import { ExportDialog, type PresentOptions } from '../pdf/ExportDialog'
+import { PresentMode } from '../pdf/PresentMode'
+import { AddPageDialog, type NewPagesPlan } from '../pdf/AddPageDialog'
 import { GlassButton, GlassDialog, GlassPanel, GlassPopover, Field, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
-import { cx, debounce, newId, nowIso } from '../lib/util'
+import { cx, debounce, nowIso } from '../lib/util'
 import { PAPER_COLORS } from '../canvas/paper'
 import { invertColor } from '../canvas/context'
 
@@ -99,6 +102,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   const [exporting, setExporting] = useState(false)
   /** export only these pages (null = whole document) */
   const [exportPages, setExportPages] = useState<string[] | null>(null)
+  const [presenting, setPresenting] = useState<PresentOptions | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [search, setSearch] = useState<{ open: boolean; q: string; hits: SearchHit[]; active: number; busy: boolean; done: number }>({ open: false, q: '', hits: [], active: 0, busy: false, done: 0 })
   const searchSignal = useRef({ cancelled: false })
@@ -320,14 +324,13 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   const updatePages = async (pages: DocPage[]) => {
     await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
   }
-  const addPage = async (template: PageTemplate) => {
-    const ref = currentPage ?? doc.pages[doc.pages.length - 1]
-    const page: DocPage = { id: newId(), source: { kind: 'template', template }, width: ref?.width ?? 595, height: ref?.height ?? 842, rotation: 0 }
+  const addPages = async ({ pages: added, at }: NewPagesPlan) => {
     const pages = [...doc.pages]
-    pages.splice(pageIndex + 1, 0, page)
+    pages.splice(at, 0, ...added)
     await updatePages(pages)
     setAddOpen(false)
-    setTimeout(() => goTo(pageIndex + 1), 80)
+    toast(`${added.length} page${added.length === 1 ? '' : 's'} added`, 'success')
+    setTimeout(() => goTo(at), 80)
   }
   /** Move a page to a new position (annotations are keyed by page id, so they move with it). */
   const movePageTo = async (from: number, to: number) => {
@@ -412,8 +415,17 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
       </div>
       <GlassButton ref={menuRef} variant="glass" iconOnly aria-label="Document options" icon={<Ellipsis size={20} />} onClick={() => setMenu((m) => !m)} />
       <GlassPopover anchor={menuRef.current} open={menu} onClose={() => setMenu(false)} className="w-64">
-        <MenuItem icon={<Download size={17} />} label="Export PDF…" onClick={() => (setMenu(false), setExporting(true))} />
-        <MenuItem icon={<FilePlus2 size={17} />} label="Add page after this one" onClick={() => (setMenu(false), setAddOpen(true))} />
+        <MenuItem icon={<Download size={17} />} label="Export, share or print…" onClick={() => (setMenu(false), setExporting(true))} />
+        <MenuItem
+          icon={<MonitorPlay size={17} />}
+          label="Present"
+          onClick={() => {
+            setMenu(false)
+            void storeRef.current?.getState().flush()
+            setPresenting({ pageIds: doc.pages.map((p) => p.id), annotations: true, background: true, start: pageIndex })
+          }}
+        />
+        <MenuItem icon={<FilePlus2 size={17} />} label="Add pages…" onClick={() => (setMenu(false), setAddOpen(true))} />
         <MenuItem icon={<Files size={17} />} label="Copy this page" onClick={() => (setMenu(false), copyPage(pageIndex))} />
         {clip && <MenuItem icon={<ClipboardPaste size={17} />} label={`Paste ${clip.pages.length === 1 ? 'page' : `${clip.pages.length} pages`} after this one`} onClick={() => (setMenu(false), void pastePagesAfter(pageIndex))} />}
         <MenuItem
@@ -543,23 +555,23 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
           ed.showSurface(surfaces[i]?.id ?? surfaces[0]?.id, 'fit-page')
         }}
       />
-      <GlassDialog open={addOpen} onClose={() => setAddOpen(false)} title="Add a page" width={420}>
-        <p className="mb-3 text-[14px] text-[var(--text-2)]">Inserted after page {pageIndex + 1}, same size. The original PDF is not modified.</p>
-        <div className="grid grid-cols-2 gap-2">
-          {(['blank', 'lined', 'dotted', 'grid'] as PageTemplate[]).map((t) => (
-            <GlassButton key={t} variant="glass" className="h-14 capitalize" onClick={() => void addPage(t)}>
-              {t}
-            </GlassButton>
-          ))}
-        </div>
-      </GlassDialog>
+      <AddPageDialog open={addOpen} onClose={() => setAddOpen(false)} doc={doc} index={pageIndex} onAdd={(plan) => void addPages(plan)} />
       <DocInfoDialog open={info} onClose={() => setInfo(false)} doc={doc} />
       <ExportDialog
         open={exporting}
         onClose={() => (setExporting(false), setExportPages(null))}
-        doc={exportPages ? { ...doc, title: `${doc.title} (${exportPages.length} page${exportPages.length === 1 ? '' : 's'})`, pages: doc.pages.filter((p) => exportPages.includes(p.id)) } : doc}
+        doc={doc}
+        currentIndex={currentPage ? pageIndex : 0}
+        selectedIds={exportPages}
         beforeExport={() => storeRef.current?.getState().flush()}
+        onPresent={(o) => {
+          void storeRef.current?.getState().flush()
+          setExporting(false)
+          setExportPages(null)
+          setPresenting(o)
+        }}
       />
+      {presenting && <PresentMode doc={doc} opts={presenting} onClose={() => setPresenting(null)} />}
     </>
   )
 }
