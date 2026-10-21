@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useNavigate } from 'react-router-dom'
 import { useStore, type StoreApi } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import { BookOpen, CircleAlert, CircleCheck, ClipboardPaste, Copy, CopyPlus, ExternalLink, Link2, Loader2, MessageSquarePlus, Scissors, Trash2 } from 'lucide-react'
+import { BookOpen, Sticker as StickerIcon, CircleAlert, CircleCheck, ClipboardPaste, Copy, CopyPlus, ExternalLink, Link2, Loader2, MessageSquarePlus, Scissors, Trash2 } from 'lucide-react'
 import { CanvasEditor, type EditorHandle, type LongPressInfo } from './CanvasEditor'
 import { ContextMenu, CommentDialog, CropDialog, LinkDialog, StyleBar, applyCrop, type MenuEntry } from './ItemMenus'
 import { confirmDialog } from '../components/glass'
 import { openLookUp } from '../features/lookup/LookUp'
 import { PlaybackBar } from '../features/recording/RecordingUI'
+import { StickerPanel, addToMyStickers } from '../features/stickers/StickerPanel'
 import { usePlayback, useActiveRecordKey } from '../features/recording/recorder'
 import { createEditorStore, makeObject, type EditorStore } from './store'
 import type { CanvasObject, PaperBackground, Viewport } from '../db/types'
@@ -279,6 +280,9 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           if (files[0]) await insertImageFile(files[0])
           break
         }
+        case 'sticker':
+          setStickers(true)
+          break
         case 'calendar':
         case 'focus':
         case 'habits':
@@ -339,6 +343,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
   const [linkFor, setLinkFor] = useState<{ ids: string[] } | { make: (link: NonNullable<CanvasObject['link']>) => CanvasObject[] } | null>(null)
   const [comment, setComment] = useState<{ id: string } | { ownerId: string; at: Pt; quote?: string } | null>(null)
   const [cropId, setCropId] = useState<string | null>(null)
+  const [stickers, setStickers] = useState(false)
 
   // Recording playback for this editor (position quantised to 1/4 s so the canvas re-renders gently)
   const pbRec = usePlayback((s) => (s.rec && s.rec.ownerKey === props.recordKey ? s.rec : null))
@@ -429,6 +434,19 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
         const ids = store.getState().selection
         if (o.type === 'comment') items.push({ label: 'Open comment', icon: <MessageSquarePlus size={17} />, onClick: () => setComment({ id: o.id }) })
         if (o.link) items.push({ label: 'Open link', icon: <ExternalLink size={17} />, onClick: () => void openLink(o) })
+        if (o.type === 'image') {
+          const fid = o.data.fileId
+          items.push({
+            label: 'Save to My stickers',
+            icon: <StickerIcon size={17} />,
+            onClick: async () => {
+              const f = await db.files.get(fid)
+              if (!f) return toast('This image’s file is missing.', 'error')
+              await addToMyStickers([f.blob], 'mine', 'Sticker')
+              toast('Saved to My stickers', 'success')
+            },
+          })
+        }
         if (o.type === 'text') {
           const txt = o.data.variant === 'checklist' ? (o.data.items ?? []).map((i) => i.text).join(' ') : o.data.text
           if (txt.trim()) items.push({ label: 'Look Up', icon: <BookOpen size={17} />, onClick: () => openLookUp(txt) })
@@ -838,6 +856,17 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           const o = makeObject('comment', c.ownerId, store.getState().nextZ(c.ownerId), { x: c.at.x, y: c.at.y, width: 30, height: 30 }, { text, quote: c.quote, color: '#ffcc00' })
           store.getState().commit([o])
         }}
+      />
+      <StickerPanel
+        open={stickers}
+        onClose={() => setStickers(false)}
+        onPlace={(fileId, w, h, natural) =>
+          placeAtCenter((s, at) => {
+            // a little smaller on small pages
+            const k = isBounded(s) ? Math.min(1, (s.width! * 0.4) / Math.max(w, 1)) : 1
+            return makeObject('image', s.id, store.getState().nextZ(s.id), { x: at.x, y: at.y, width: w * k, height: h * k }, { fileId, naturalWidth: natural.w, naturalHeight: natural.h })
+          })
+        }
       />
       <CropDialog
         open={!!cropObj && cropObj.type === 'image'}

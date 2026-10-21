@@ -10,7 +10,7 @@
  *   never as base64 inside ordinary records.
  */
 
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 4
 
 export interface BaseRecord {
   id: string
@@ -73,6 +73,7 @@ export type ToolbarItem =
   | 'laser'
   | 'record'
   | 'image'
+  | 'sticker'
   | 'insert'
 
 export interface StrokeData {
@@ -276,6 +277,14 @@ export interface DocFolder extends BaseRecord {
   name: string
   parentId?: string
   color: string
+}
+
+/** A sticker saved in "My stickers" (imported image/GIF, or a GIF kept from search). */
+export interface Sticker extends BaseRecord {
+  fileId: string
+  name: string
+  animated: boolean
+  source: 'mine' | 'giphy'
 }
 
 /** An audio recording made while writing; ink created during it can be replayed in sync. */
@@ -512,6 +521,8 @@ export interface Settings {
   focus: FocusPrefs
   /** Canvas toolbar: which tools are shown, in order */
   toolbar: ToolbarItem[]
+  /** GIPHY API key for GIF search (the user's own free key) */
+  giphyKey?: string
   /** toolbar items the user has already been offered (so newly added tools appear once) */
   toolbarSeen?: ToolbarItem[]
   /** App accent colour */

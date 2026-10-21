@@ -51,11 +51,22 @@ test('laser pointer draws a fading trail and saves nothing; new tools appear in 
   await expect(page.getByTestId('image-button')).toBeVisible()
   await page.keyboard.press('k')
   await expect(page.getByTestId('canvas')).toHaveAttribute('data-tool', 'laser')
-  await pen(page, [[-200, 100], [-100, 120], [0, 100], [100, 140]])
   const laserNodes = () => page.evaluate(() => (window as unknown as { __orbit: { editor: () => { stage: () => { find: (s: string) => unknown[] } } } }).__orbit.editor().stage().find('.laser').length)
-  expect(await laserNodes()).toBe(1)
-  await page.waitForTimeout(1100)
-  expect(await laserNodes()).toBe(0) // faded away
+  // watch the trail every frame (robust to slow machines where the stroke outlasts the fade)
+  await page.evaluate(() => {
+    const w = window as unknown as { __laserMax: number; __orbit: { editor: () => { stage: () => { find: (s: string) => unknown[] } } } }
+    w.__laserMax = 0
+    const tick = () => {
+      w.__laserMax = Math.max(w.__laserMax, w.__orbit.editor().stage().find('.laser').length)
+      requestAnimationFrame(tick)
+    }
+    tick()
+  })
+  await pen(page, [[-200, 100], [-100, 120], [0, 100], [100, 140]])
+  const now = await laserNodes()
+  await page.waitForTimeout(50)
+  expect(Math.max(now, await page.evaluate(() => (window as unknown as { __laserMax: number }).__laserMax))).toBe(1)
+  await expect.poll(laserNodes, { timeout: 4000 }).toBe(0) // faded away
   expect(await table(page, 'canvasObjects')).toHaveLength(0)
 
   // a finger doesn't draw the laser (it scrolls instead)

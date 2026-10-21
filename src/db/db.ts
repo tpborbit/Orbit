@@ -3,6 +3,7 @@ import type {
   Board,
   DocFolder,
   Recording,
+  Sticker,
   CalendarEvent,
   CanvasObject,
   DayPlan,
@@ -50,6 +51,7 @@ export class OrbitDB extends Dexie {
   settings!: EntityTable<Settings, 'id'>
   folders!: EntityTable<DocFolder, 'id'>
   recordings!: EntityTable<Recording, 'id'>
+  stickers!: EntityTable<Sticker, 'id'>
 
   constructor(name = 'orbit') {
     super(name)
@@ -99,6 +101,8 @@ export class OrbitDB extends Dexie {
       })
     // v3: audio recordings synced with ink
     this.version(3).stores({ recordings: 'id, ownerKey, createdAt' })
+    // v4: sticker library
+    this.version(4).stores({ stickers: 'id, createdAt' })
   }
 }
 
