@@ -55,7 +55,7 @@ export const GlassButton = forwardRef<HTMLButtonElement, GlassButtonProps>(funct
     ghost: 'glass-control text-[var(--text-2)]',
     glass: 'glass glass-control text-[var(--text)]',
     primary:
-      'bg-[var(--accent)] text-[var(--on-accent)] shadow-[0_4px_14px_rgba(10,132,255,0.35)] hover:brightness-110 active:scale-[0.97] transition',
+      'bg-[var(--accent)] text-[var(--on-accent)] shadow-[0_4px_14px_color-mix(in_srgb,var(--accent)_38%,transparent)] hover:brightness-110 active:scale-[0.97] transition',
     danger: 'bg-[var(--danger)] text-white hover:brightness-110 active:scale-[0.97] transition',
   }
   return (
@@ -64,7 +64,7 @@ export const GlassButton = forwardRef<HTMLButtonElement, GlassButtonProps>(funct
       type={type}
       aria-pressed={active === undefined ? undefined : active}
       className={cx(
-        'inline-flex shrink-0 select-none items-center justify-center gap-2 rounded-[12px] font-medium disabled:pointer-events-none disabled:opacity-40',
+        'glass-btn inline-flex shrink-0 select-none items-center justify-center gap-2 rounded-[12px] font-medium disabled:pointer-events-none disabled:opacity-40',
         sizes,
         variants[variant],
         className,
@@ -125,7 +125,7 @@ export function GlassSegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={cx('inline-flex rounded-[12px] bg-[var(--hover)] p-0.5', className)}
+      className={cx('glass-seg inline-flex rounded-[12px] bg-[var(--hover)] p-0.5', className)}
     >
       {options.map((o) => {
         const sel = o.value === value
@@ -138,7 +138,7 @@ export function GlassSegmentedControl<T extends string>({
             title={o.title}
             onClick={() => onChange(o.value)}
             className={cx(
-              'rounded-[10px] font-medium transition-all duration-200',
+              'glass-seg-item rounded-[10px] font-medium transition-all duration-200',
               size === 'sm' ? 'h-8 px-2.5 text-[12px]' : 'h-9 px-3.5 text-[13px]',
               sel
                 ? 'bg-[var(--glass-fill-strong)] text-[var(--text)] shadow-[0_1px_4px_rgba(0,0,0,0.12)]'
