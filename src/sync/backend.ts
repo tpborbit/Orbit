@@ -1,0 +1,95 @@
+/* The cloud side of sync, behind a small interface so the engine can be tested against an
+ * in-memory server. The real implementation uses Supabase (Postgres `records` table + Storage). */
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+
+export interface RemoteRow {
+  tbl: string
+  key: string
+  /** the record (without file bytes); null when deleted */
+  data: unknown
+  deleted: boolean
+  /** server revision (increasing); set by the server */
+  rev?: number
+}
+
+export interface SyncUser {
+  id: string
+  email: string | null
+}
+
+export interface SyncBackend {
+  user(): Promise<SyncUser | null>
+  push(rows: RemoteRow[]): Promise<void>
+  /** rows with rev > since, oldest first */
+  pull(since: number, limit: number): Promise<RemoteRow[]>
+  uploadFile(id: string, blob: Blob): Promise<void>
+  downloadFile(id: string): Promise<Blob>
+}
+
+const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined
+const KEY = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY) as string | undefined
+
+/** true when this build has a Supabase project configured (Vercel env vars) */
+const supabaseConfigured = !!(URL_ && KEY)
+/** sync is available (Supabase configured, or a test server installed) */
+export const cloudConfigured = supabaseConfigured || !!(window as unknown as { __orbitSyncBackend?: unknown }).__orbitSyncBackend
+
+let client: SupabaseClient | null = null
+export function supabase(): SupabaseClient | null {
+  if (!supabaseConfigured) return null
+  if (!client)
+    client = createClient(URL_!, KEY!, {
+      // PKCE puts the sign-in result in `?code=` — compatible with the app's #/hash routes
+      auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    })
+  return client
+}
+
+const BUCKET = 'files'
+
+class SupabaseBackend implements SyncBackend {
+  private sb: SupabaseClient
+  constructor(sb: SupabaseClient) {
+    this.sb = sb
+  }
+  async user() {
+    const { data } = await this.sb.auth.getSession()
+    const u = data.session?.user
+    return u ? { id: u.id, email: u.email ?? null } : null
+  }
+  async push(rows: RemoteRow[]) {
+    const u = await this.user()
+    if (!u) throw new Error('Not signed in')
+    const { error } = await this.sb.from('records').upsert(
+      rows.map((r) => ({ user_id: u.id, tbl: r.tbl, key: r.key, data: r.data, deleted: r.deleted })),
+      { onConflict: 'user_id,tbl,key' },
+    )
+    if (error) throw new Error(error.message)
+  }
+  async pull(since: number, limit: number) {
+    const { data, error } = await this.sb.from('records').select('tbl,key,data,deleted,rev').gt('rev', since).order('rev', { ascending: true }).limit(limit)
+    if (error) throw new Error(error.message)
+    return (data ?? []) as RemoteRow[]
+  }
+  async uploadFile(id: string, blob: Blob) {
+    const u = await this.user()
+    if (!u) throw new Error('Not signed in')
+    const { error } = await this.sb.storage.from(BUCKET).upload(`${u.id}/${id}`, blob, { upsert: true, contentType: blob.type || 'application/octet-stream' })
+    if (error) throw new Error(error.message)
+  }
+  async downloadFile(id: string) {
+    const u = await this.user()
+    if (!u) throw new Error('Not signed in')
+    const { data, error } = await this.sb.storage.from(BUCKET).download(`${u.id}/${id}`)
+    if (error || !data) throw new Error(error?.message ?? 'download failed')
+    return data
+  }
+}
+
+/** Tests can install their own backend on window before the app starts. */
+export function getBackend(): SyncBackend | null {
+  const test = (window as unknown as { __orbitSyncBackend?: SyncBackend }).__orbitSyncBackend
+  if (test) return test
+  const sb = supabase()
+  return sb ? new SupabaseBackend(sb) : null
+}

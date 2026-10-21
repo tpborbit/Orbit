@@ -155,3 +155,24 @@ Key decisions:
 ## 6. Cloud sync (next phase — not built)
 
 Planned approach with Supabase: mirror each table with `user_id` + row‑level security, store PDFs/images in Supabase Storage, push local changes from a queue keyed by `updatedAt`, pull remote changes on reconnect, and resolve conflicts per record (newest `updatedAt` wins; for canvas objects per object, so two devices editing different strokes merge cleanly). Until then, use backup/restore to move data between devices.
+
+## Cloud sync (Supabase)
+
+Orbit is local‑first: the device's IndexedDB is the source of truth and the app never waits for the network. When signed in, changes sync across devices.
+
+**How it works** (`src/sync/`)
+- Every local create/update/delete is noted in a change log (`syncOutbox`, Dexie hooks, one entry per record).
+- **Push** uploads the current version of each changed record to `public.records` (files: bytes to the private `files` Storage bucket first). **Pull** downloads rows with `rev` greater than the device's cursor.
+- Runs after changes (2 s debounce), on launch, when the app returns to the foreground, when the network returns, and every 30 s.
+- Conflicts: last upload wins per record. A pending local change is never overwritten by a download.
+- First sign‑in on a device downloads the account first, then uploads only what the device has that the account doesn't (a new device never overwrites your settings). Signing in with a *different* account on a device that has notebooks asks: add them to this account, or start empty on this device.
+- Files over 50 MB (free plan limit) stay on their device; a file that can't be downloaded is skipped — neither blocks the rest.
+- Signing out keeps everything on the device.
+
+**Set up a project**
+1. Create a Supabase project and run `supabase/migrations/20261021_orbit_sync.sql` (table, revision trigger, Row Level Security, private `files` bucket).
+2. In Vercel → Settings → Environment Variables add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (see `.env.example`), then redeploy.
+3. Supabase → Authentication → URL Configuration: set **Site URL** to the production Vercel URL and add it to **Redirect URLs**.
+4. Sign‑in methods: Email + password and email links work out of the box (the built‑in email sender is rate‑limited — add your own SMTP before launch). **Google** needs an OAuth client (Google Cloud Console) entered under Authentication → Providers. **Sign in with Apple** needs an Apple Developer account (Services ID + key).
+
+Without the two environment variables the app runs fully on‑device and Settings → Account says sync isn't switched on.

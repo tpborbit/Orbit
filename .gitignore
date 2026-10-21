@@ -27,3 +27,8 @@ dist-ssr
 .scratch/
 test-results/
 playwright-report/
+
+# local secrets
+.env
+.env.local
+.env.*.local

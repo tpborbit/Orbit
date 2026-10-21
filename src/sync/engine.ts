@@ -1,0 +1,301 @@
+/* Local-first cloud sync.
+ *
+ * - The device's IndexedDB stays the source of truth; the app never waits for the network.
+ * - Every local create/update/delete is noted (Dexie hooks) in `syncOutbox`, one entry per record.
+ * - push: upload the current version of each noted record (files: bytes to Storage first).
+ * - pull: download records changed on other devices since our last cursor and apply them —
+ *   unless this device has a newer unsent change to the same record (it'll be uploaded and win).
+ * - Runs after local changes (debounced), on open, when the app comes back to the foreground,
+ *   when the network returns, and every 30 s while signed in. Last upload wins on conflicts.
+ */
+import type { Transaction } from 'dexie'
+import { create } from 'zustand'
+import { db } from '../db/db'
+import { getBackend, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
+
+/** everything the user owns; `thumbs` is a rebuildable cache, the sync tables are local */
+export const SYNCED_TABLES = [
+  'workspaces',
+  'boards',
+  'canvasObjects',
+  'documents',
+  'files',
+  'tasks',
+  'projects',
+  'goals',
+  'events',
+  'habits',
+  'habitLogs',
+  'dayPlans',
+  'focusSessions',
+  'notes',
+  'videoCategories',
+  'videos',
+  'playlists',
+  'settings',
+  'folders',
+  'recordings',
+  'stickers',
+] as const
+
+export type SyncState = 'off' | 'idle' | 'syncing' | 'offline' | 'error' | 'choose'
+export const useSync = create<{ state: SyncState; user: SyncUser | null; pending: number; lastSync: number | null; error: string | null; notice: string | null }>(() => ({
+  notice: null,
+  state: 'off',
+  user: null,
+  pending: 0,
+  lastSync: null,
+  error: null,
+}))
+
+/* ------------------------------ change tracking ------------------------------ */
+
+const remoteTx = new WeakSet<Transaction>()
+let stamp = Date.now()
+const pendingNotes = new Map<string, { table: string; key: string; op: 'put' | 'delete' }>()
+let flushTimer = 0
+
+function note(tx: Transaction | undefined, table: string, key: unknown, op: 'put' | 'delete') {
+  if (key === undefined || key === null) return
+  if (tx && remoteTx.has(tx)) return // applying a download — not a local change
+  const k = `${table}:${String(key)}`
+  pendingNotes.set(k, { table, key: String(key), op })
+  // write the note once the app's own transaction has finished (it may not include our table)
+  window.clearTimeout(flushTimer)
+  flushTimer = window.setTimeout(() => void flushNotes(), 0)
+}
+
+async function flushNotes() {
+  if (!pendingNotes.size) return
+  const entries = [...pendingNotes.entries()].map(([k, v]) => ({ k, ...v, at: ++stamp }))
+  pendingNotes.clear()
+  await db.syncOutbox.bulkPut(entries)
+  useSync.setState({ pending: await db.syncOutbox.count() })
+  schedule(2000)
+}
+
+let hooked = false
+function installHooks() {
+  if (hooked) return
+  hooked = true
+  for (const t of SYNCED_TABLES) {
+    const table = db.table(t)
+    const keyOf = (obj: Record<string, unknown>) => (t === 'dayPlans' ? obj.date : obj.id)
+    table.hook('creating', function (pk, obj, tx) {
+      note(tx, t, pk ?? keyOf(obj as Record<string, unknown>), 'put')
+    })
+    table.hook('updating', function (_mods, pk, _obj, tx) {
+      note(tx, t, pk, 'put')
+    })
+    table.hook('deleting', function (pk, _obj, tx) {
+      note(tx, t, pk, 'delete')
+    })
+  }
+  // don't lose notes if the app is closed right after a change
+  const flush = () => void flushNotes()
+  window.addEventListener('pagehide', flush)
+  document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? flush() : schedule(300)))
+  window.addEventListener('online', () => schedule(300))
+}
+
+/* ---------------------------------- running ---------------------------------- */
+
+let backend: SyncBackend | null = null
+let timer = 0
+let interval = 0
+let running: Promise<void> | null = null
+let again = false
+
+function schedule(ms: number) {
+  if (!backend || !useSync.getState().user) return
+  window.clearTimeout(timer)
+  timer = window.setTimeout(() => void syncNow(), ms)
+}
+
+const meta = async <T,>(key: string, fallback: T) => ((await db.syncMeta.get(key))?.value as T | undefined) ?? fallback
+const setMeta = (key: string, value: unknown) => db.syncMeta.put({ key, value })
+
+/** Start (or restart after sign-in/out). Safe to call repeatedly.
+ *  `choice` answers the 'choose' state (another account's notebooks are on this device). */
+export async function startSync(choice?: 'upload' | 'fresh') {
+  installHooks()
+  backend = getBackend()
+  if (!backend) return useSync.setState({ state: 'off', user: null })
+  const user = await backend.user()
+  useSync.setState({ user, state: user ? 'idle' : 'off', pending: await db.syncOutbox.count() })
+  window.clearInterval(interval)
+  if (!user) return
+  // first sign-in on this device: upload everything already here.
+  // A different account than before: ask first — never mix someone else's notebooks into it.
+  const linked = await meta<string | null>('linkedUser', null)
+  if (linked !== user.id) {
+    if (linked && !choice && (await hasLocalData())) return void useSync.setState({ state: 'choose' })
+    if (choice === 'fresh') await clearLocal()
+    // download the account first (so a new device never overwrites it with its defaults),
+    // then upload only what this device has that the account doesn't
+    await setMeta('cursor', 0)
+    try {
+      useSync.setState({ state: 'syncing' })
+      const seen = await pull()
+      await enqueueAll(seen)
+      await setMeta('linkedUser', user.id)
+    } catch (e) {
+      return void useSync.setState({ state: navigator.onLine ? 'error' : 'offline', error: (e as Error).message })
+    }
+  }
+  interval = window.setInterval(() => document.visibilityState === 'visible' && void syncNow(), 30_000)
+  await syncNow()
+}
+
+export function stopSync() {
+  window.clearInterval(interval)
+  window.clearTimeout(timer)
+  useSync.setState({ state: 'off', user: null })
+}
+
+async function hasLocalData() {
+  for (const t of ['documents', 'boards', 'tasks', 'notes'] as const) if ((await db.table(t).count()) > 0) return true
+  return false
+}
+
+/** wipe this device's copy (not the cloud) — used when another account takes over the device */
+async function clearLocal() {
+  await db.transaction('rw', [...SYNCED_TABLES.map(tableOf), db.syncOutbox, db.thumbs], async (tx) => {
+    remoteTx.add(tx as unknown as Transaction)
+    for (const t of SYNCED_TABLES) await tableOf(t).clear()
+    await db.syncOutbox.clear()
+    await db.thumbs.clear()
+  })
+}
+
+async function enqueueAll(skip = new Set<string>()) {
+  for (const t of SYNCED_TABLES) {
+    const keys = ((await db.table(t).toCollection().primaryKeys()) as unknown[]).filter((key) => !skip.has(`${t}:${String(key)}`))
+    await db.syncOutbox.bulkPut(keys.map((key) => ({ k: `${t}:${String(key)}`, table: t, key: String(key), op: 'put' as const, at: ++stamp })))
+  }
+}
+
+export function syncNow(): Promise<void> {
+  if (running) {
+    again = true
+    return running
+  }
+  running = (async () => {
+    try {
+      do {
+        again = false
+        await runOnce()
+      } while (again)
+    } finally {
+      running = null
+    }
+  })()
+  return running
+}
+
+async function runOnce() {
+  if (!backend || !useSync.getState().user) return
+  if (!navigator.onLine) return void useSync.setState({ state: 'offline' })
+  useSync.setState({ state: 'syncing', error: null })
+  try {
+    await flushNotes()
+    await push()
+    await pull()
+    useSync.setState({ state: 'idle', lastSync: Date.now(), pending: await db.syncOutbox.count(), notice: fileNotes() })
+  } catch (e) {
+    useSync.setState({ state: navigator.onLine ? 'error' : 'offline', error: (e as Error).message, pending: await db.syncOutbox.count() })
+  }
+}
+
+const tableOf = (t: string) => db.table(t)
+/** Supabase free plan: 50 MB per file */
+export const MAX_FILE_BYTES = 50 * 1024 * 1024
+const tooBig = new Set<string>()
+const missing = new Set<string>()
+const fileNotes = () => {
+  const out: string[] = []
+  if (tooBig.size) out.push(`${tooBig.size} file${tooBig.size === 1 ? ' is' : 's are'} over 50 MB and stay${tooBig.size === 1 ? 's' : ''} on this device only`)
+  if (missing.size) out.push(`${missing.size} file${missing.size === 1 ? '' : 's'} couldn’t be downloaded yet`)
+  return out.length ? out.join(' · ') : null
+}
+
+async function push() {
+  for (;;) {
+    const batch = await db.syncOutbox.orderBy('at').limit(200).toArray()
+    if (!batch.length) return
+    const rows: RemoteRow[] = []
+    for (const e of batch) {
+      const rec = e.op === 'put' ? ((await tableOf(e.table).get(e.key)) as Record<string, unknown> | undefined) : undefined
+      if (!rec) {
+        rows.push({ tbl: e.table, key: e.key, data: null, deleted: true })
+        continue
+      }
+      if (e.table === 'files') {
+        const { blob, ...metaOnly } = rec as { blob: Blob }
+        if (blob && blob.size > MAX_FILE_BYTES) {
+          // too big for cloud storage: stays on this device only, everything else keeps syncing
+          tooBig.add(e.key)
+          continue
+        }
+        if (blob) await backend!.uploadFile(e.key, blob)
+        rows.push({ tbl: e.table, key: e.key, data: metaOnly, deleted: false })
+      } else rows.push({ tbl: e.table, key: e.key, data: rec, deleted: false })
+    }
+    if (rows.length) await backend!.push(rows)
+    // clear what was sent — unless it changed again while uploading
+    await db.transaction('rw', db.syncOutbox, async () => {
+      for (const e of batch) {
+        const cur = await db.syncOutbox.get(e.k)
+        if (cur && cur.at === e.at) await db.syncOutbox.delete(e.k)
+      }
+    })
+    useSync.setState({ pending: await db.syncOutbox.count() })
+  }
+}
+
+/** apply changes from other devices; returns the records the server sent */
+async function pull(): Promise<Set<string>> {
+  const seen = new Set<string>()
+  let cursor = await meta<number>('cursor', 0)
+  for (;;) {
+    const rows = await backend!.pull(cursor, 300)
+    if (!rows.length) return seen
+    rows.forEach((r) => seen.add(`${r.tbl}:${r.key}`))
+    // fetch file bytes before opening the write transaction
+    const blobs = new Map<string, Blob>()
+    for (const r of rows) {
+      if (r.tbl === 'files' && !r.deleted && !(await db.files.get(r.key))) {
+        try {
+          blobs.set(r.key, await backend!.downloadFile(r.key))
+        } catch {
+          missing.add(r.key) // skip it; never let one file block the rest
+        }
+      }
+    }
+    const tables = [...new Set(rows.map((r) => r.tbl).filter((t) => (SYNCED_TABLES as readonly string[]).includes(t)))]
+    await db.transaction('rw', [...tables.map(tableOf), db.syncOutbox], async (tx) => {
+      remoteTx.add(tx as unknown as Transaction)
+      for (const r of rows) {
+        if (!tables.includes(r.tbl)) continue
+        // a newer local change to this record is waiting to upload: keep it
+        if (await db.syncOutbox.get(`${r.tbl}:${r.key}`)) continue
+        const table = tableOf(r.tbl)
+        if (r.deleted) await table.delete(r.key)
+        else if (r.tbl === 'files') {
+          const blob = blobs.get(r.key)
+          if (blob) {
+            await table.put({ ...(r.data as object), blob })
+            missing.delete(r.key)
+          }
+          else {
+            const cur = await table.get(r.key)
+            if (cur) await table.put({ ...(r.data as object), blob: (cur as { blob: Blob }).blob })
+          }
+        } else await table.put(r.data)
+      }
+    })
+    cursor = Math.max(cursor, ...rows.map((r) => r.rev ?? 0))
+    await setMeta('cursor', cursor)
+    if (rows.length < 300) return seen
+  }
+}

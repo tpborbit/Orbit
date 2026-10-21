@@ -10,7 +10,7 @@
  *   never as base64 inside ordinary records.
  */
 
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 
 export interface BaseRecord {
   id: string
@@ -545,4 +545,14 @@ export interface Settings {
   /** replaced app icons: "nav:/tasks", "tool:pen" … */
   customIcons?: Record<string, IconChoice>
   seeded: boolean
+}
+
+/** A local change waiting to be uploaded (cloud sync). `k` = `${table}:${key}`. */
+export interface SyncOutboxEntry {
+  k: string
+  table: string
+  key: string
+  op: 'put' | 'delete'
+  /** increasing local stamp; an entry is cleared after upload only if it wasn't changed meanwhile */
+  at: number
 }
