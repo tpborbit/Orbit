@@ -6,13 +6,9 @@ import { ACCENTS, CUTE_ACCENTS } from '../lib/accent'
 import { TOOLBAR_ITEM_LABEL, ToolbarCustomizer } from '../canvas/ToolbarCustomizer'
 import { TOOLBAR_ICON } from '../canvas/Toolbar'
 import { NAV } from '../app/nav'
-import { PetSprite } from '../features/pets/PetArt'
+import { BREEDS, PetSprite } from '../features/pets/PetArt'
 
-const PET_OPTIONS = [
-  { k: 'cat', label: 'Cat' },
-  { k: 'dog', label: 'Dog' },
-  { k: 'goose', label: 'Goose' },
-] as const
+
 import { IconPickerDialog, IconView, setCustomIcon } from '../features/icons/customIcons'
 import { GlassSwitch as Toggle } from '../components/glass/Switch'
 import { Page, PageHeader, Section } from '../components/Page'
@@ -88,27 +84,34 @@ export function SettingsPage() {
             </Row>
           ) : null}
           {s.cute && (
-            <Row title="Desk pets" hint="They wander around the screen. Tap one, or hold and drag it anywhere. Your Pencil writes straight through them.">
-              <div className="flex gap-2" role="group" aria-label="Desk pets">
-                {PET_OPTIONS.map((p) => {
-                  const on = !!s.pets?.includes(p.k)
-                  return (
-                    <button
-                      key={p.k}
-                      aria-pressed={on}
-                      aria-label={`${p.label} pet`}
-                      onClick={() => void updateSettings({ pets: on ? (s.pets ?? []).filter((x) => x !== p.k) : [...(s.pets ?? []), p.k] })}
-                      className={cx('glass-control flex h-16 w-16 flex-col items-center justify-center gap-0.5 rounded-[16px] border text-[11px] font-semibold', on ? 'border-transparent bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'hairline')}
-                    >
-                      <span className="h-8 w-10">
-                        <PetSprite kind={p.k} face={on ? 'happy' : 'open'} />
-                      </span>
-                      {p.label}
-                    </button>
-                  )
-                })}
-              </div>
-            </Row>
+            <div className="border-b hairline px-4 py-3" data-testid="desk-pets">
+              <div className="text-[15px] font-medium">Desk pets</div>
+              <div className="text-[12px] text-[var(--text-2)]">Pick as many as you like. They wander around the screen — tap one, or hold and drag it anywhere. Your Pencil writes straight through them.</div>
+              {(['cat', 'dog', 'other'] as const).map((g) => (
+                <div key={g} className="mt-3">
+                  <div className="mb-1.5 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">{g === 'cat' ? 'Cats' : g === 'dog' ? 'Dogs' : 'Others'}</div>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label={g === 'cat' ? 'Cats' : g === 'dog' ? 'Dogs' : 'Other pets'}>
+                    {BREEDS.filter((b) => (g === 'other' ? b.species === 'goose' || b.species === 'penguin' : b.species === g)).map((p) => {
+                      const on = !!s.pets?.includes(p.id)
+                      return (
+                        <button
+                          key={p.id}
+                          aria-pressed={on}
+                          aria-label={`${p.label} pet`}
+                          onClick={() => void updateSettings({ pets: on ? (s.pets ?? []).filter((x) => x !== p.id) : [...(s.pets ?? []), p.id] })}
+                          className={cx('glass-control flex h-[76px] w-[76px] flex-col items-center justify-center gap-0.5 rounded-[16px] border text-[11px] font-semibold', on ? 'border-transparent bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'hairline')}
+                        >
+                          <span className="h-10 w-12">
+                            <PetSprite kind={p.id} face={on ? 'happy' : 'open'} />
+                          </span>
+                          {p.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
           {s.cute ? null : (
           <Row title="Accent colour" hint="Buttons, selections and highlights across the app">

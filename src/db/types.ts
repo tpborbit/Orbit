@@ -539,7 +539,7 @@ export interface Settings {
   cute?: boolean
   cuteAccent?: CuteAccentName
   /** desk pets shown in Cute mode */
-  pets?: Array<'cat' | 'dog' | 'goose'>
+  pets?: string[]
   /** replaced app icons: "nav:/tasks", "tool:pen" … */
   customIcons?: Record<string, IconChoice>
   seeded: boolean

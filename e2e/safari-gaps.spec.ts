@@ -25,17 +25,20 @@ test('Safari-like browser: PDF text can be selected and searched', async ({ page
   await installPointer(page)
 
   const [x, y] = await toClient(page, 85, 80)
-  await page.evaluate(([x, y]) => {
-    const els = document.querySelectorAll('[data-testid=canvas] canvas')
-    const el = els[els.length - 1]
-    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 3, pointerType: 'touch', clientX: x, clientY: y, buttons: 1 }))
-  }, [x, y] as const)
-  await page.waitForTimeout(700)
-  await page.evaluate(([x, y]) => {
-    const els = document.querySelectorAll('[data-testid=canvas] canvas')
-    els[els.length - 1].dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 3, pointerType: 'touch', clientX: x, clientY: y }))
-  }, [x, y] as const)
-  await expect(page.getByTestId('text-sel-menu')).toBeVisible()
+  // the page's text loads in the background: hold again until it can be selected
+  await expect(async () => {
+    await page.evaluate(([x, y]) => {
+      const els = document.querySelectorAll('[data-testid=canvas] canvas')
+      const el = els[els.length - 1]
+      el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 3, pointerType: 'touch', clientX: x, clientY: y, buttons: 1 }))
+    }, [x, y] as const)
+    await page.waitForTimeout(700)
+    await page.evaluate(([x, y]) => {
+      const els = document.querySelectorAll('[data-testid=canvas] canvas')
+      els[els.length - 1].dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 3, pointerType: 'touch', clientX: x, clientY: y }))
+    }, [x, y] as const)
+    await expect(page.getByTestId('text-sel-menu')).toBeVisible({ timeout: 1500 })
+  }).toPass({ timeout: 20_000 })
   await expect(page.getByText(/no selectable text/)).toHaveCount(0)
 
   await page.keyboard.press('Escape')

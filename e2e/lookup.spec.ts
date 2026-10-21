@@ -38,7 +38,11 @@ test('PDF text: Look Up shows a definition, a Wikipedia summary, and search/tran
     r.fulfill({ json: { type: 'standard', title: 'Planner', extract: 'A planner is a book used to organise time and tasks.', content_urls: { mobile: { page: 'https://en.m.wikipedia.org/wiki/Planner' } } } }),
   )
   await openPlanner(page)
-  await holdWord(page, 85, 80) // "Planner"
+  // the page's text loads in the background: hold again until the word can be selected
+  await expect(async () => {
+    await holdWord(page, 85, 80) // "Planner"
+    await expect(page.getByTestId('text-sel-menu')).toBeVisible({ timeout: 1500 })
+  }).toPass({ timeout: 20_000 })
   await page.getByTestId('text-sel-menu').getByRole('menuitem', { name: 'Look Up' }).click()
   const box = page.getByTestId('lookup')
   await expect(box).toContainText('Planner')
@@ -54,7 +58,10 @@ test('PDF text: Look Up shows a definition, a Wikipedia summary, and search/tran
 test('Look Up with nothing found (or offline) still offers web search', async ({ page }) => {
   await page.route(/wiktionary\.org|wikipedia\.org/, (r) => r.fulfill({ status: 404, body: '' }))
   await openPlanner(page)
-  await holdWord(page, 85, 80)
+  await expect(async () => {
+    await holdWord(page, 85, 80)
+    await expect(page.getByTestId('text-sel-menu')).toBeVisible({ timeout: 1500 })
+  }).toPass({ timeout: 20_000 })
   await page.getByTestId('text-sel-menu').getByRole('menuitem', { name: 'Look Up' }).click()
   await expect(page.getByTestId('lookup')).toContainText('No dictionary or encyclopedia entry found')
   await expect(page.getByTestId('lookup').getByRole('link', { name: 'Search the web' })).toBeVisible()

@@ -3,7 +3,7 @@ import { freshApp, table, waitSaved } from './helpers'
 
 async function enablePets(page: Page) {
   await page.getByRole('switch', { name: 'Cute mode' }).click()
-  for (const p of ['Cat', 'Dog', 'Goose']) await page.getByRole('button', { name: `${p} pet` }).click()
+  for (const p of ['Ginger', 'Shiba', 'Goose']) await page.getByRole('button', { name: `${p} pet` }).click()
   await expect(page.getByTestId('pet-goose')).toBeVisible()
 }
 const petX = (page: Page, k: string) => page.getByTestId(`pet-${k}`).evaluate((e) => e.getBoundingClientRect().x)
@@ -18,7 +18,7 @@ const fire = (page: Page, type: string, x: number, y: number, pointerType: strin
 
 test('pets: only in Cute mode, they walk, react to a tap, and can be carried anywhere', async ({ page }) => {
   await freshApp(page, '/settings')
-  await expect(page.getByRole('group', { name: 'Desk pets' })).toHaveCount(0) // option lives under Cute mode
+  await expect(page.getByTestId('desk-pets')).toHaveCount(0) // option lives under Cute mode
   await enablePets(page)
   // walking: someone moves within a few seconds
   const x0 = await Promise.all(['cat', 'dog', 'goose'].map((k) => petX(page, k)))
@@ -41,8 +41,7 @@ test('pets: only in Cute mode, they walk, react to a tap, and can be carried any
   await expect(goose.getByTestId('pet-bubble')).toBeVisible()
   await fire(page, 'pointerup', b.x + 118, b.y + 30 - 480, 'touch')
   await expect(goose).toHaveAttribute('data-mode', 'happy')
-  const top = (await goose.boundingBox())!.y
-  expect(top).toBeLessThan(b.y - 400)
+  await expect.poll(async () => (await goose.boundingBox())!.y).toBeLessThan(b.y - 400)
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit-pets') ?? '{}'))
   expect(saved.goose.bottom).toBeGreaterThan(400)
   // survives a reload at the new height
@@ -59,7 +58,7 @@ test('pets: the Pencil writes straight through a pet onto the page', async ({ pa
   await freshApp(page, '/settings')
   await page.evaluate(() => localStorage.setItem('orbit-pets', JSON.stringify({ cat: { x: 560, bottom: 330 } })))
   await page.getByRole('switch', { name: 'Cute mode' }).click()
-  await page.getByRole('button', { name: 'Cat pet' }).click()
+  await page.getByRole('button', { name: 'Ginger pet' }).click()
   await page.goto('/#/workspace')
   await page.getByRole('button', { name: 'New board' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
