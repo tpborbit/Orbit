@@ -30,7 +30,10 @@ export function PalettePanel({
   onAddColor,
   onSwitchSet,
   onSetsChange,
+  editing,
 }: {
+  /** opened by tapping the selected colour: edit or remove that colour */
+  editing?: { color: string; onReplace: (hex: string) => void; onRemove?: () => void }
   palette: string[]
   sets: PaletteSet[]
   activeId: string
@@ -42,7 +45,7 @@ export function PalettePanel({
   onSwitchSet: (id: string) => void
   onSetsChange: (sets: PaletteSet[], activeId: string) => void
 }) {
-  const [draft, setDraft] = useState(current)
+  const [draft, setDraft] = useState(editing?.color ?? current)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [name, setName] = useState('')
 
@@ -65,6 +68,20 @@ export function PalettePanel({
 
   return (
     <div className="max-h-[min(70vh,560px)] overflow-y-auto pr-1" data-testid="palette-panel">
+      {editing && (
+        <div className="mb-3 flex items-center gap-2 rounded-[12px] bg-[var(--hover)] p-2" data-testid="editing-colour">
+          <span className="block h-7 w-7 shrink-0 rounded-full border border-black/15" style={{ background: draft }} />
+          <span className="min-w-0 flex-1 text-[13px]">
+            <span className="block font-semibold">Edit colour</span>
+            <span className="block text-[12px] text-[var(--text-2)]">Change it below, or pick from your palettes</span>
+          </span>
+          {editing.onRemove && (
+            <GlassButton size="sm" variant="ghost" className="text-[var(--danger)]" onClick={editing.onRemove}>
+              Remove
+            </GlassButton>
+          )}
+        </div>
+      )}
       <Section title="Palette sets">
         <div className="flex flex-col gap-1">
           {sets.map((s) => {
@@ -161,9 +178,20 @@ export function PalettePanel({
 
       <Section title="Custom">
         <ColorEditor value={draft} onChange={setDraft} />
-        <GlassButton size="sm" variant="primary" className="mt-3 w-full" data-testid="colour-save" onClick={() => onAddColor(draft, true)}>
-          Add to palette
-        </GlassButton>
+        {editing ? (
+          <div className="mt-3 flex gap-2">
+            <GlassButton size="sm" className="flex-1" data-testid="colour-add-new" onClick={() => onAddColor(draft, true)}>
+              Add as new
+            </GlassButton>
+            <GlassButton size="sm" variant="primary" className="flex-1" data-testid="colour-save" onClick={() => editing.onReplace(draft)}>
+              Save
+            </GlassButton>
+          </div>
+        ) : (
+          <GlassButton size="sm" variant="primary" className="mt-3 w-full" data-testid="colour-save" onClick={() => onAddColor(draft, true)}>
+            Add to palette
+          </GlassButton>
+        )}
       </Section>
     </div>
   )
