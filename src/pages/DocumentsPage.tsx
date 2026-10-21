@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Breadcrumb, FolderPickerDialog, createFolder, deleteFolder, descendants } from '../features/folders/folders'
+import { Breadcrumb, FolderPickerDialog, FolderSelect, createFolder, currentLibraryFolder, deleteFolder, descendants, folderPath } from '../features/folders/folders'
+import { DocDragGhost, consumeDragClick, startDocDrag, useDocDrag } from '../features/folders/docDrag'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
 import { CheckSquare, Ellipsis, Flag, FileUp, FolderInput, FolderPlus, ListTodo, NotebookPen, Plus, Star, Trash2 } from 'lucide-react'
@@ -94,6 +95,14 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
     setSelecting(false)
     setPicked([])
   }
+  const moveDocs = async (ids: string[], target: string) => {
+    const moving = docs.filter((d) => ids.includes(d.id) && (d.folderId ?? '') !== target)
+    if (!moving.length) return
+    await db.documents.where('id').anyOf(moving.map((d) => d.id)).modify({ folderId: target || undefined, updatedAt: nowIso() })
+    const name = target ? folderPath(folders, target).map((f) => f.name).join(' / ') : 'All documents'
+    toast(`${moving.length === 1 ? `“${moving[0].title}”` : `${moving.length} documents`} moved to ${name}`, 'success')
+    if (selecting) endSelect()
+  }
   const openFolder = (id?: string) => {
     const p = new URLSearchParams(params)
     if (id) p.set('folder', id)
@@ -169,10 +178,23 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
             <FolderCard key={f.id} folder={f} folders={folders} count={docs.filter((d) => d.folderId === f.id).length + folders.filter((x) => x.parentId === f.id).length} onOpen={() => openFolder(f.id)} />
           ))}
           {shown.map((d) => (
-            <DocCard key={d.id} doc={d} selecting={selecting} picked={picked.includes(d.id)} onToggle={() => togglePick(d.id)} />
+            <DocCard
+              key={d.id}
+              doc={d}
+              selecting={selecting}
+              picked={picked.includes(d.id)}
+              onToggle={() => togglePick(d.id)}
+              onHold={(e) => {
+                // in Select mode, dragging a picked card moves every picked document
+                const ids = selecting && picked.includes(d.id) ? picked : [d.id]
+                const label = ids.length > 1 ? `${ids.length} documents` : d.title
+                startDocDrag(e, label, (target) => void moveDocs(ids, target))
+              }}
+            />
           ))}
         </div>
       )}
+      <DocDragGhost />
       {selecting && (
         <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center px-3">
           <div className="glass glass-strong glass-lg anim-pop flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[20px] p-1.5" data-testid="doc-select-bar">
@@ -268,8 +290,9 @@ function FolderCard({ folder, folders, count, onOpen }: { folder: DocFolder; fol
   const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [moving, setMoving] = useState(false)
+  const over = useDocDrag((x) => x.active && x.over === folder.id)
   return (
-    <div className="relative" data-testid="folder-card">
+    <div className={cx('relative rounded-[16px] transition-transform', over && 'scale-[1.04] ring-2 ring-[var(--accent)] ring-offset-4 ring-offset-transparent')} data-testid="folder-card" data-drop-folder={folder.id}>
       <button onClick={onOpen} className="group block w-full text-left" aria-label={`Open folder ${folder.name}`}>
         <div className="flex aspect-[3/4] items-center justify-center rounded-[18px] p-3 transition-transform group-hover:-translate-y-1">
           <div className="relative h-[70%] w-full">
@@ -337,7 +360,7 @@ function FolderCard({ folder, folders, count, onOpen }: { folder: DocFolder; fol
   )
 }
 
-function DocCard({ doc, selecting, picked, onToggle }: { doc: OrbitDocument; selecting?: boolean; picked?: boolean; onToggle?: () => void }) {
+function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocument; selecting?: boolean; picked?: boolean; onToggle?: () => void; onHold?: (e: React.PointerEvent) => void }) {
   const nav = useNavigate()
   const ref = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState(false)
@@ -348,8 +371,15 @@ function DocCard({ doc, selecting, picked, onToggle }: { doc: OrbitDocument; sel
   return (
     <div className="relative">
       <button
-        onClick={() => (selecting ? onToggle?.() : nav(`/doc/${doc.id}`))}
-        className={cx('group relative block w-full rounded-[16px] text-left', selecting && picked && 'ring-2 ring-[var(--accent)]')}
+        onPointerDown={onHold}
+        onContextMenu={(e) => e.preventDefault()}
+        onClick={() => {
+          if (consumeDragClick()) return
+          if (selecting) onToggle?.()
+          else nav(`/doc/${doc.id}`)
+        }}
+        title="Hold and drag onto a folder to move it"
+        className={cx('group relative block w-full rounded-[16px] text-left select-none [-webkit-touch-callout:none]', selecting && picked && 'ring-2 ring-[var(--accent)]')}
         data-testid="doc-card"
         aria-label={selecting ? `Select ${doc.title}` : `Open ${doc.title}`}
         aria-pressed={selecting ? !!picked : undefined}
@@ -448,6 +478,13 @@ function NewNotebookDialog({ open, onClose }: { open: boolean; onClose: () => vo
   const [size, setSize] = useState<keyof typeof SIZES>('a4')
   const [paper, setPaper] = useState<PaperColor>('white')
   const [count, setCount] = useState(10)
+  // starts in the folder you're browsing; can be changed before creating
+  const [folderId, setFolderId] = useState(currentLibraryFolder)
+  useEffect(() => {
+    if (!open) return
+    setFolderId(currentLibraryFolder())
+    setTitle('')
+  }, [open])
   const create = async () => {
     const s = SIZES[size]
     const now = nowIso()
@@ -459,7 +496,7 @@ function NewNotebookDialog({ open, onClose }: { open: boolean; onClose: () => vo
       favorite: false,
       paper,
       isPlanner: false,
-      folderId: new URLSearchParams(location.hash.split('?')[1] ?? '').get('folder') ?? undefined,
+      folderId: folderId || undefined,
       createdAt: now,
       updatedAt: now,
     }
@@ -506,6 +543,9 @@ function NewNotebookDialog({ open, onClose }: { open: boolean; onClose: () => vo
             <input type="number" min={1} max={200} className="field" value={count} onChange={(e) => setCount(Number(e.target.value) || 1)} />
           </Field>
         </div>
+        <Field label="Folder">
+          <FolderSelect value={folderId} onChange={setFolderId} />
+        </Field>
       </div>
     </GlassDialog>
   )
