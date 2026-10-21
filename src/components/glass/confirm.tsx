@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { create } from 'zustand'
 import { GlassButton, GlassDialog } from './index'
 
@@ -25,6 +26,11 @@ export function ConfirmHost() {
     req?.resolve(ok)
     set(null)
   }
+  // lets an open popover (e.g. the colour panel) stay open behind the confirmation
+  useEffect(() => {
+    if (req) document.body.dataset.confirmOpen = '1'
+    else delete document.body.dataset.confirmOpen
+  }, [req])
   return (
     <GlassDialog
       open={!!req}

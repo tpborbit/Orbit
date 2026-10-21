@@ -98,5 +98,5 @@ test('toolbar: fixed sections, one Pen with type picker, editable sizes & palett
   await page.getByLabel('Hex colour').fill('#f4a3c0')
   await page.getByTestId('colour-save').click()
   await expect(page.getByTestId('palette').getByRole('button', { name: /^Colour/ })).toHaveCount(count + 1)
-  await expect(page.getByRole('button', { name: 'Colour #f4a3c0' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Colour #f4a3c0', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })

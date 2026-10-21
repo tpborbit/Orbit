@@ -270,6 +270,7 @@ export function GlassPopover({
     if (!open) return
     const onDown = (e: PointerEvent) => {
       if (ref.current?.contains(e.target as Node) || anchor?.contains(e.target as Node)) return
+      if (document.body.dataset.confirmOpen) return // a confirmation opened from inside this popover
       onClose()
     }
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
