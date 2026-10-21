@@ -503,7 +503,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
       try {
         const img = await storeImage(files[0])
         // keep the width, follow the new picture's proportions
-        store.getState().commit([{ ...o, height: (o.width * img.height) / img.width, data: { ...o.data, fileId: img.id, naturalWidth: img.width, naturalHeight: img.height, crop: undefined } }])
+        store.getState().commit([{ ...o, height: (o.width * img.height) / img.width, data: { ...o.data, fileId: img.id, naturalWidth: img.width, naturalHeight: img.height, crop: undefined, clip: undefined } }])
       } catch (e) {
         toast((e as Error).message, 'error')
       }
@@ -872,9 +872,9 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
         open={!!cropObj && cropObj.type === 'image'}
         o={cropObj?.type === 'image' ? cropObj : null}
         onClose={() => setCropId(null)}
-        onSave={(crop) => {
+        onSave={(crop, clip) => {
           setCropId(null)
-          if (cropObj?.type === 'image') store.getState().commit([applyCrop(cropObj, crop)])
+          if (cropObj?.type === 'image') store.getState().commit([applyCrop(cropObj, crop, clip)])
         }}
       />
       <PickerDialog

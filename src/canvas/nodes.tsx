@@ -254,7 +254,7 @@ export const ImageNode = memo(function ImageNode({ o }: { o: Obj<'image'> }) {
       </>
     )
   const c = o.data.crop
-  return (
+  const node = (
     <KImage
       ref={kref}
       image={gif ? gif.canvas : img}
@@ -262,9 +262,32 @@ export const ImageNode = memo(function ImageNode({ o }: { o: Obj<'image'> }) {
       height={o.height}
       crop={c ? { x: c.x, y: c.y, width: c.width, height: c.height } : undefined}
       opacity={o.data.opacity ?? 1}
-      cornerRadius={4}
+      cornerRadius={o.data.clip ? 0 : 4}
       perfectDrawEnabled={false}
     />
+  )
+  const clip = o.data.clip
+  if (!clip || clip.length < 6) return node
+  // freehand crop: clip to the traced shape (natural px → object space)
+  const cx = c?.x ?? 0
+  const cy = c?.y ?? 0
+  const sx = o.width / (c?.width ?? o.data.naturalWidth)
+  const sy = o.height / (c?.height ?? o.data.naturalHeight)
+  return (
+    <Group
+      clipFunc={(ctx) => {
+        ctx.beginPath()
+        for (let i = 0; i < clip.length; i += 2) {
+          const x = (clip[i] - cx) * sx
+          const y = (clip[i + 1] - cy) * sy
+          if (i === 0) ctx.moveTo(x, y)
+          else ctx.lineTo(x, y)
+        }
+        ctx.closePath()
+      }}
+    >
+      {node}
+    </Group>
   )
 })
 

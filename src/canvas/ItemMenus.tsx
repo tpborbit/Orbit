@@ -242,17 +242,36 @@ export function CommentDialog({
 
 type CropRect = { x: number; y: number; width: number; height: number }
 
-export function CropDialog({ open, o, onSave, onClose }: { open: boolean; o: Extract<CanvasObject, { type: 'image' }> | null; onSave: (crop: CropRect | undefined) => void; onClose: () => void }) {
+export function CropDialog({
+  open,
+  o,
+  onSave,
+  onClose,
+}: {
+  open: boolean
+  o: Extract<CanvasObject, { type: 'image' }> | null
+  onSave: (crop: CropRect | undefined, clip?: number[]) => void
+  onClose: () => void
+}) {
   const { img } = useFileImage(open && o ? o.data.fileId : undefined)
   const nw = o?.data.naturalWidth ?? 1
   const nh = o?.data.naturalHeight ?? 1
+  const [mode, setMode] = useState<'rect' | 'free'>('rect')
   const [crop, setCrop] = useState<CropRect>({ x: 0, y: 0, width: nw, height: nh })
+  /** freehand outline in natural pixels; `tracing` while the finger is down */
+  const [path, setPath] = useState<number[]>([])
+  const [tracing, setTracing] = useState(false)
   useEffect(() => {
-    if (open && o) setCrop(o.data.crop ?? { x: 0, y: 0, width: nw, height: nh })
+    if (!open || !o) return
+    setCrop(o.data.crop ?? { x: 0, y: 0, width: nw, height: nh })
+    setPath(o.data.clip ?? [])
+    setMode(o.data.clip ? 'free' : 'rect')
+    setTracing(false)
   }, [open, o, nw, nh])
   const box = 380
   const k = Math.min(box / nw, box / nh)
   const drag = useRef<{ kind: string; sx: number; sy: number; c0: CropRect } | null>(null)
+  const area = useRef<HTMLDivElement>(null)
   const min = Math.max(8, Math.min(nw, nh) * 0.04)
   const onDown = (kind: string) => (e: React.PointerEvent) => {
     e.preventDefault()
@@ -260,7 +279,28 @@ export function CropDialog({ open, o, onSave, onClose }: { open: boolean; o: Ext
     ;(e.target as Element).setPointerCapture?.(e.pointerId)
     drag.current = { kind, sx: e.clientX, sy: e.clientY, c0: crop }
   }
+  const toNatural = (e: React.PointerEvent) => {
+    const r = area.current!.getBoundingClientRect()
+    return [Math.max(0, Math.min(nw, (e.clientX - r.left) / k)), Math.max(0, Math.min(nh, (e.clientY - r.top) / k))]
+  }
+  const onFreeDown = (e: React.PointerEvent) => {
+    e.preventDefault()
+    ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
+    setTracing(true)
+    setPath(toNatural(e))
+  }
   const onMove = (e: React.PointerEvent) => {
+    if (mode === 'free') {
+      if (!tracing) return
+      const [x, y] = toNatural(e)
+      setPath((p) => {
+        const lx = p[p.length - 2]
+        const ly = p[p.length - 1]
+        // skip points closer than ~2 screen px
+        return Math.hypot((x - lx) * k, (y - ly) * k) < 2 ? p : [...p, x, y]
+      })
+      return
+    }
     const d = drag.current
     if (!d) return
     const dx = (e.clientX - d.sx) / k
@@ -285,8 +325,31 @@ export function CropDialog({ open, o, onSave, onClose }: { open: boolean; o: Ext
     }
     setCrop({ x, y, width, height })
   }
-  const onUp = () => (drag.current = null)
+  const onUp = () => {
+    drag.current = null
+    if (tracing) {
+      setTracing(false)
+      // too small to be a shape → start again
+      if (path.length < 6 || polyArea(path) * k * k < 200) setPath([])
+    }
+  }
   const full = crop.x <= 0.5 && crop.y <= 0.5 && Math.abs(crop.width - nw) < 1 && Math.abs(crop.height - nh) < 1
+  const shape = path.length >= 6 && !tracing
+  const pts = (p: number[]) => p.map((v) => (v * k).toFixed(1)).join(' ')
+  const save = () => {
+    if (mode === 'free') {
+      if (!shape) return onSave(undefined)
+      // crop to the shape's bounds; the shape itself hides everything outside it
+      const xs = path.filter((_, i) => i % 2 === 0)
+      const ys = path.filter((_, i) => i % 2 === 1)
+      const x0 = Math.max(0, Math.floor(Math.min(...xs)))
+      const y0 = Math.max(0, Math.floor(Math.min(...ys)))
+      const x1 = Math.min(nw, Math.ceil(Math.max(...xs)))
+      const y1 = Math.min(nh, Math.ceil(Math.max(...ys)))
+      return onSave({ x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) }, path.map((v) => Math.round(v * 10) / 10))
+    }
+    onSave(full ? undefined : crop)
+  }
   const handle = (kind: string, style: React.CSSProperties) => (
     <div
       key={kind}
@@ -305,39 +368,111 @@ export function CropDialog({ open, o, onSave, onClose }: { open: boolean; o: Ext
       width={460}
       footer={
         <>
-          <GlassButton className="mr-auto" onClick={() => setCrop({ x: 0, y: 0, width: nw, height: nh })}>
+          <GlassButton
+            className="mr-auto"
+            onClick={() => {
+              setCrop({ x: 0, y: 0, width: nw, height: nh })
+              setPath([])
+            }}
+          >
             Reset
           </GlassButton>
           <GlassButton onClick={onClose}>Cancel</GlassButton>
-          <GlassButton variant="primary" onClick={() => onSave(full ? undefined : crop)} data-testid="save-crop">
+          <GlassButton variant="primary" onClick={save} disabled={mode === 'free' && tracing} data-testid="save-crop">
             Done
           </GlassButton>
         </>
       }
     >
+      <div className="mb-3 flex justify-center">
+        <GlassSegmentedControl
+          size="sm"
+          label="Crop shape"
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'rect', label: 'Rectangle' },
+            { value: 'free', label: 'Freehand' },
+          ]}
+        />
+      </div>
       <div className="flex justify-center">
-        <div className="relative touch-none select-none" style={{ width: nw * k, height: nh * k }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} data-testid="crop-area">
+        <div
+          ref={area}
+          className="relative touch-none select-none"
+          style={{ width: nw * k, height: nh * k, cursor: mode === 'free' ? 'crosshair' : undefined }}
+          onPointerDown={mode === 'free' ? onFreeDown : undefined}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+          data-testid="crop-area"
+        >
           {img && <img src={img.src} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full" />}
-          {/* dim outside */}
-          <div className="pointer-events-none absolute inset-0 bg-black/45" style={{ clipPath: `polygon(0 0,100% 0,100% 100%,0 100%,0 0, ${crop.x * k}px ${crop.y * k}px, ${crop.x * k}px ${(crop.y + crop.height) * k}px, ${(crop.x + crop.width) * k}px ${(crop.y + crop.height) * k}px, ${(crop.x + crop.width) * k}px ${crop.y * k}px, ${crop.x * k}px ${crop.y * k}px)` }} />
-          <div
-            onPointerDown={onDown('move')}
-            className="absolute touch-none border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.3)]"
-            style={{ left: crop.x * k, top: crop.y * k, width: crop.width * k, height: crop.height * k, cursor: 'move' }}
-          />
-          {handle('tl', { left: crop.x * k, top: crop.y * k })}
-          {handle('tr', { left: (crop.x + crop.width) * k, top: crop.y * k })}
-          {handle('bl', { left: crop.x * k, top: (crop.y + crop.height) * k })}
-          {handle('br', { left: (crop.x + crop.width) * k, top: (crop.y + crop.height) * k })}
+          {mode === 'rect' ? (
+            <>
+              {/* dim outside */}
+              <div className="pointer-events-none absolute inset-0 bg-black/45" style={{ clipPath: `polygon(0 0,100% 0,100% 100%,0 100%,0 0, ${crop.x * k}px ${crop.y * k}px, ${crop.x * k}px ${(crop.y + crop.height) * k}px, ${(crop.x + crop.width) * k}px ${(crop.y + crop.height) * k}px, ${(crop.x + crop.width) * k}px ${crop.y * k}px, ${crop.x * k}px ${crop.y * k}px)` }} />
+              <div
+                onPointerDown={onDown('move')}
+                className="absolute touch-none border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.3)]"
+                style={{ left: crop.x * k, top: crop.y * k, width: crop.width * k, height: crop.height * k, cursor: 'move' }}
+              />
+              {handle('tl', { left: crop.x * k, top: crop.y * k })}
+              {handle('tr', { left: (crop.x + crop.width) * k, top: crop.y * k })}
+              {handle('bl', { left: crop.x * k, top: (crop.y + crop.height) * k })}
+              {handle('br', { left: (crop.x + crop.width) * k, top: (crop.y + crop.height) * k })}
+            </>
+          ) : (
+            <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" data-testid="free-crop">
+              {shape && <path d={`M0 0 H${nw * k} V${nh * k} H0 Z ${polyD(path, k)}`} fill="rgba(0,0,0,0.45)" fillRule="evenodd" />}
+              {path.length >= 4 && (
+                <>
+                  {/* marching-ants dashed outline: white under, dark dashes on top */}
+                  {shape ? (
+                    <polygon points={pts(path)} fill="none" stroke="#fff" strokeWidth={2.5} strokeLinejoin="round" />
+                  ) : (
+                    <polyline points={pts(path)} fill="none" stroke="#fff" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
+                  )}
+                  {shape ? (
+                    <polygon points={pts(path)} fill="none" stroke="#1d1d1f" strokeWidth={2} strokeDasharray="6 5" strokeLinejoin="round" className="crop-ants" data-testid="crop-dash" />
+                  ) : (
+                    <polyline points={pts(path)} fill="none" stroke="#1d1d1f" strokeWidth={2} strokeDasharray="6 5" strokeLinejoin="round" className="crop-ants" data-testid="crop-dash" />
+                  )}
+                </>
+              )}
+            </svg>
+          )}
         </div>
       </div>
-      <p className="mt-3 text-center text-[12px] text-[var(--text-2)]">Drag the corners to crop, or drag inside to move the frame. The original image is kept, so you can undo the crop later.</p>
+      <p className="mt-3 text-center text-[12px] text-[var(--text-2)]">
+        {mode === 'free'
+          ? shape
+            ? 'Draw again to redo the outline. Everything outside the dashed line is hidden.'
+            : 'Draw around the part you want to keep — let go to close the shape.'
+          : 'Drag the corners to crop, or drag inside to move the frame.'}{' '}
+        The original image is kept, so you can undo the crop later.
+      </p>
     </GlassDialog>
   )
 }
 
+function polyD(p: number[], k: number) {
+  let d = ''
+  for (let i = 0; i < p.length; i += 2) d += `${i ? 'L' : 'M'}${(p[i] * k).toFixed(1)} ${(p[i + 1] * k).toFixed(1)} `
+  return d + 'Z'
+}
+
+function polyArea(p: number[]) {
+  let a = 0
+  for (let i = 0; i < p.length; i += 2) {
+    const j = (i + 2) % p.length
+    a += p[i] * p[j + 1] - p[j] * p[i + 1]
+  }
+  return Math.abs(a) / 2
+}
+
 /** Apply a new crop, keeping the image's on-screen scale. */
-export function applyCrop(o: Extract<CanvasObject, { type: 'image' }>, crop: CropRect | undefined): Extract<CanvasObject, { type: 'image' }> {
+export function applyCrop(o: Extract<CanvasObject, { type: 'image' }>, crop: CropRect | undefined, clip?: number[]): Extract<CanvasObject, { type: 'image' }> {
   const cur = o.data.crop ?? { x: 0, y: 0, width: o.data.naturalWidth, height: o.data.naturalHeight }
   const next = crop ?? { x: 0, y: 0, width: o.data.naturalWidth, height: o.data.naturalHeight }
   const sx = o.width / cur.width
@@ -349,7 +484,7 @@ export function applyCrop(o: Extract<CanvasObject, { type: 'image' }>, crop: Cro
     y: o.y + (next.y - cur.y) * sy,
     width: next.width * sx,
     height: next.height * sy,
-    data: { ...o.data, crop },
+    data: { ...o.data, crop, clip: crop ? clip : undefined },
   }
 }
 

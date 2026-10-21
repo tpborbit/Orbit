@@ -941,7 +941,15 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       {
         const tl = S().tool
         if (e.pointerType === 'touch' || (e.pointerType === 'pen' && (tl === 'select' || tl === 'lasso' || tl === 'hand'))) {
-          const lp = { id: e.pointerId, cx: e.clientX, cy: e.clientY, type: e.pointerType, timer: setTimeout(() => fireLongPress(), LONG_PRESS_MS) }
+          const lp = {
+            id: e.pointerId,
+            cx: e.clientX,
+            cy: e.clientY,
+            type: e.pointerType,
+            // on a busy device the finger may already be up with its event still queued:
+            // wait one frame (queued input runs first) and only fire if this press is still active
+            timer: setTimeout(() => requestAnimationFrame(() => longPress.current === lp && fireLongPress()), LONG_PRESS_MS),
+          }
           longPress.current = lp
         }
       }

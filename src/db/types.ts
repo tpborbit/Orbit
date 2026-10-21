@@ -132,6 +132,8 @@ export interface ImageData {
   naturalHeight: number
   /** visible part of the image, in natural pixels (undefined = whole image) */
   crop?: { x: number; y: number; width: number; height: number }
+  /** freehand crop: polygon [x0,y0,x1,y1,…] in natural pixels; outside is hidden */
+  clip?: number[]
   /** 0–1, default 1 */
   opacity?: number
 }

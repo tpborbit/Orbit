@@ -134,16 +134,32 @@ async function imageObjectOps(pdf: PDFDocument, page: PDFPage, o: Extract<Canvas
   let bytes = new Uint8Array(await f.blob.arrayBuffer())
   let img
   const crop = o.data.crop
+  const clip = o.data.clip && o.data.clip.length >= 6 ? o.data.clip : undefined
   if (crop) {
-    // Embed only the visible (cropped) part.
+    // Embed only the visible (cropped) part; a freehand crop becomes a transparent cut-out.
     const bmp = await createImageBitmap(f.blob)
     const c = document.createElement('canvas')
     c.width = Math.max(1, Math.round(crop.width))
     c.height = Math.max(1, Math.round(crop.height))
-    c.getContext('2d')!.drawImage(bmp, crop.x, crop.y, crop.width, crop.height, 0, 0, c.width, c.height)
-    const blob = await new Promise<Blob>((res) => c.toBlob((b) => res(b!), f.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.92))
+    const ctx = c.getContext('2d')!
+    if (clip) {
+      const kx = c.width / crop.width
+      const ky = c.height / crop.height
+      ctx.beginPath()
+      for (let i = 0; i < clip.length; i += 2) {
+        const x = (clip[i] - crop.x) * kx
+        const y = (clip[i + 1] - crop.y) * ky
+        if (i === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
+      }
+      ctx.closePath()
+      ctx.clip()
+    }
+    ctx.drawImage(bmp, crop.x, crop.y, crop.width, crop.height, 0, 0, c.width, c.height)
+    const jpg = f.type === 'image/jpeg' && !clip
+    const blob = await new Promise<Blob>((res) => c.toBlob((b) => res(b!), jpg ? 'image/jpeg' : 'image/png', 0.92))
     bytes = new Uint8Array(await blob.arrayBuffer())
-    img = f.type === 'image/jpeg' ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes)
+    img = jpg ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes)
   } else if (f.type === 'image/jpeg') img = await pdf.embedJpg(bytes)
   else if (f.type === 'image/png') img = await pdf.embedPng(bytes)
   else {
