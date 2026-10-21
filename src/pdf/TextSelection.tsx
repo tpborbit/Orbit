@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useStore } from 'zustand'
-import { Copy, Highlighter, Link2, MessageSquarePlus } from 'lucide-react'
+import { BookOpen, Copy, Highlighter, Link2, MessageSquarePlus } from 'lucide-react'
+import { openLookUp } from '../features/lookup/LookUp'
 import type { WorkspaceApi } from '../canvas/EditorWorkspace'
 import { makeObject } from '../canvas/store'
 import { setTextClipboard } from '../canvas/actions'
@@ -123,6 +124,10 @@ export function TextSelectionLayer({ api, sel, onChange }: { api: WorkspaceApi; 
     api.newLink((l) => groupRects('#0a84ff', 0.14, l))
     onChange(null)
   }
+  const lookUp = () => {
+    openLookUp(text)
+    onChange(null)
+  }
   const comment = () => {
     const last = rects[rects.length - 1]
     api.newComment(surface.id, { x: last.x + last.width + 4, y: last.y - 30 }, text.length > 280 ? text.slice(0, 280) + '…' : text)
@@ -157,11 +162,12 @@ export function TextSelectionLayer({ api, sel, onChange }: { api: WorkspaceApi; 
       })}
       <div
         className="glass glass-strong glass-lg pointer-events-auto absolute flex -translate-x-1/2 items-center gap-0.5 rounded-[14px] p-1"
-        style={{ left: Math.max(150, Math.min(midX, (ref.current?.clientWidth ?? 1000) - 150)), top: Math.max(8, menuTop) }}
+        style={{ left: Math.max(250, Math.min(midX, (ref.current?.clientWidth ?? 1000) - 250)), top: Math.max(8, menuTop) }}
         role="menu"
         data-testid="text-sel-menu"
       >
         {[
+          { label: 'Look Up', icon: <BookOpen size={16} />, fn: lookUp },
           { label: 'Copy', icon: <Copy size={16} />, fn: copy },
           { label: 'Highlight', icon: <Highlighter size={16} />, fn: highlight },
           { label: 'Link', icon: <Link2 size={16} />, fn: link },

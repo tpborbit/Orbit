@@ -2,6 +2,7 @@ import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from '
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AppShell } from './AppShell'
 import { ConfirmHost, GlassButton, GlassToastHost } from '../components/glass'
+import { LookUpHost } from '../features/lookup/LookUp'
 import { TaskDialogHost } from '../features/tasks/TaskDialog'
 import { ensureSeeded, getSettings } from '../db/repo'
 import { useApplyTheme, useSettings } from '../stores/settings'
@@ -120,6 +121,7 @@ export function App() {
         <TaskDialogHost />
       </Boot>
       <ConfirmHost />
+      <LookUpHost />
       <GlassToastHost />
     </HashRouter>
   )
