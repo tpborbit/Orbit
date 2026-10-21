@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { PalettePanel } from './PalettePanel'
+import { PRESET_COLORS, PalettePanel } from './PalettePanel'
 import { useStore } from 'zustand'
 import {
   AlignCenter,
@@ -727,7 +727,8 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
                 color: palette[edit.index] ?? o.color,
                 onReplace: (hex) => {
                   setPalette(palette.map((c, j) => (j === edit.index ? hex : c)))
-                  set((x) => ({ ...x, recentColors: [hex, ...x.recentColors.filter((c) => c.toLowerCase() !== hex.toLowerCase())].slice(0, 24) }))
+                  if (!PRESET_COLORS.some((p) => p.toLowerCase() === hex.toLowerCase()))
+                    set((x) => ({ ...x, recentColors: [hex, ...x.recentColors.filter((c) => c.toLowerCase() !== hex.toLowerCase())].slice(0, 24) }))
                   setInk({ color: hex })
                   setEdit(null)
                 },

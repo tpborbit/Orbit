@@ -1,3 +1,4 @@
+import { noteRoute } from '../lib/backTarget'
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AppShell } from './AppShell'
@@ -86,6 +87,7 @@ function ThemeSync() {
 /** Error boundary that resets when you navigate to another screen. */
 function RoutedBoundary({ children }: { children: ReactNode }) {
   const loc = useLocation()
+  useEffect(() => noteRoute(loc.pathname, loc.search), [loc.pathname, loc.search])
   return <ErrorBoundary key={loc.pathname}>{children}</ErrorBoundary>
 }
 

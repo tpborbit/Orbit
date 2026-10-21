@@ -46,21 +46,30 @@ export function PalettePanel({
   onSetsChange: (sets: PaletteSet[], activeId: string) => void
 }) {
   const [draft, setDraft] = useState(editing?.color ?? current)
+  // bumps when a swatch sets the draft, so the picker re-syncs to it
+  const [pickKey, setPickKey] = useState(0)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [name, setName] = useState('')
 
   const swatch = (c: string, key: string, testid: string) => {
-    const inPalette = palette.some((p) => same(p, c))
+    // editing a colour: swatches choose its new value (nothing is added); otherwise they add/use
+    const marked = editing ? same(draft, c) : palette.some((p) => same(p, c))
     return (
       <button
         key={key}
-        aria-label={`${inPalette ? 'Use' : 'Add'} colour ${c}`}
+        aria-label={editing ? `Change to ${c}` : `${marked ? 'Use' : 'Add'} colour ${c}`}
+        aria-pressed={editing ? marked : undefined}
         data-testid={testid}
-        onClick={() => onAddColor(c, false)}
+        onClick={() => {
+          if (editing) {
+            setDraft(c)
+            setPickKey((k) => k + 1)
+          } else onAddColor(c, false)
+        }}
         className="flex h-8 w-8 items-center justify-center rounded-full"
       >
-        <span className="flex h-[24px] w-[24px] items-center justify-center rounded-full border border-black/15" style={{ background: c }}>
-          {inPalette && <Check size={13} strokeWidth={3} color={isLight(c) ? '#1d1d1f' : '#fff'} />}
+        <span className={cx('flex h-[24px] w-[24px] items-center justify-center rounded-full border border-black/15', editing && marked && 'ring-2 ring-[var(--accent)] ring-offset-1')} style={{ background: c }}>
+          {marked && <Check size={13} strokeWidth={3} color={isLight(c) ? '#1d1d1f' : '#fff'} />}
         </span>
       </button>
     )
@@ -73,7 +82,7 @@ export function PalettePanel({
           <span className="block h-7 w-7 shrink-0 rounded-full border border-black/15" style={{ background: draft }} />
           <span className="min-w-0 flex-1 text-[13px]">
             <span className="block font-semibold">Edit colour</span>
-            <span className="block text-[12px] text-[var(--text-2)]">Change it below, or pick from your palettes</span>
+            <span className="block text-[12px] text-[var(--text-2)]">Pick a new colour below, then Save</span>
           </span>
           {editing.onRemove && (
             <GlassButton size="sm" variant="ghost" className="text-[var(--danger)]" onClick={editing.onRemove}>
@@ -177,16 +186,11 @@ export function PalettePanel({
       )}
 
       <Section title="Custom">
-        <ColorEditor value={draft} onChange={setDraft} />
+        <ColorEditor key={pickKey} value={draft} onChange={setDraft} />
         {editing ? (
-          <div className="mt-3 flex gap-2">
-            <GlassButton size="sm" className="flex-1" data-testid="colour-add-new" onClick={() => onAddColor(draft, true)}>
-              Add as new
-            </GlassButton>
-            <GlassButton size="sm" variant="primary" className="flex-1" data-testid="colour-save" onClick={() => editing.onReplace(draft)}>
-              Save
-            </GlassButton>
-          </div>
+          <GlassButton size="sm" variant="primary" className="mt-3 w-full" data-testid="colour-save" onClick={() => editing.onReplace(draft)}>
+            Save
+          </GlassButton>
         ) : (
           <GlassButton size="sm" variant="primary" className="mt-3 w-full" data-testid="colour-save" onClick={() => onAddColor(draft, true)}>
             Add to palette

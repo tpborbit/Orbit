@@ -20,7 +20,7 @@ export interface Surface {
 export const isBounded = (s: Surface) => s.width !== undefined && s.height !== undefined
 
 /** space between pages in a document (page units); kept tight like Goodnotes */
-export const PAGE_GAP = 10
+export const PAGE_GAP = 5
 
 export function layoutPages(documentId: string, pages: DocPage[]): Surface[] {
   let y = 0
