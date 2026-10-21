@@ -1,4 +1,5 @@
 import { noteRoute } from '../lib/backTarget'
+import { Pets } from '../features/pets/Pets'
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AppShell } from './AppShell'
@@ -125,6 +126,7 @@ export function App() {
       <ConfirmHost />
       <LookUpHost />
       <GlassToastHost />
+      <Pets />
     </HashRouter>
   )
 }

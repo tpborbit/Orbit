@@ -6,6 +6,13 @@ import { ACCENTS, CUTE_ACCENTS } from '../lib/accent'
 import { TOOLBAR_ITEM_LABEL, ToolbarCustomizer } from '../canvas/ToolbarCustomizer'
 import { TOOLBAR_ICON } from '../canvas/Toolbar'
 import { NAV } from '../app/nav'
+import { PetSprite } from '../features/pets/PetArt'
+
+const PET_OPTIONS = [
+  { k: 'cat', label: 'Cat' },
+  { k: 'dog', label: 'Dog' },
+  { k: 'goose', label: 'Goose' },
+] as const
 import { IconPickerDialog, IconView, setCustomIcon } from '../features/icons/customIcons'
 import { GlassSwitch as Toggle } from '../components/glass/Switch'
 import { Page, PageHeader, Section } from '../components/Page'
@@ -79,7 +86,31 @@ export function SettingsPage() {
                 })}
               </div>
             </Row>
-          ) : (
+          ) : null}
+          {s.cute && (
+            <Row title="Desk pets" hint="They wander around the screen. Tap one, or hold and drag it anywhere. Your Pencil writes straight through them.">
+              <div className="flex gap-2" role="group" aria-label="Desk pets">
+                {PET_OPTIONS.map((p) => {
+                  const on = !!s.pets?.includes(p.k)
+                  return (
+                    <button
+                      key={p.k}
+                      aria-pressed={on}
+                      aria-label={`${p.label} pet`}
+                      onClick={() => void updateSettings({ pets: on ? (s.pets ?? []).filter((x) => x !== p.k) : [...(s.pets ?? []), p.k] })}
+                      className={cx('glass-control flex h-16 w-16 flex-col items-center justify-center gap-0.5 rounded-[16px] border text-[11px] font-semibold', on ? 'border-transparent bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'hairline')}
+                    >
+                      <span className="h-8 w-10">
+                        <PetSprite kind={p.k} face={on ? 'happy' : 'open'} />
+                      </span>
+                      {p.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </Row>
+          )}
+          {s.cute ? null : (
           <Row title="Accent colour" hint="Buttons, selections and highlights across the app">
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Accent colour">
               {(Object.keys(ACCENTS) as AccentName[]).map((k) => (
