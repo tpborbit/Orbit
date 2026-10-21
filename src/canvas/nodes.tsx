@@ -8,7 +8,7 @@ import type { CanvasObject, TextData } from '../db/types'
 import { strokePath, INK_PRESETS } from './ink'
 import { CHECK_ROW, FONT_FAMILY, LINE_HEIGHT, TEXT_PAD, fontStack, fontStyle } from './text'
 import { invertColor, tapGate, useCanvasData, useInvert, useViewScale } from './context'
-import { useFileImage, usePdfPageBitmap } from './media'
+import { useDisplayImage, usePdfPageBitmap } from './media'
 import { animateGif, loadGif, type GifPlayer } from './gif'
 import { formatClock, toDateKey } from '../lib/util'
 import { goalProgress, projectProgress } from '../lib/metrics'
@@ -231,7 +231,8 @@ export const ShapeNode = memo(function ShapeNode({ o }: { o: Obj<'shape'> }) {
 /* ------------------------------- Images ------------------------------- */
 
 export const ImageNode = memo(function ImageNode({ o }: { o: Obj<'image'> }) {
-  const { img, error } = useFileImage(o.data.fileId)
+  const { display, error } = useDisplayImage(o.data.fileId)
+  const img = display?.source
   // animated GIFs play on the canvas (first frame until decoded, and in exports)
   const [gif, setGif] = useState<GifPlayer | null>(null)
   const kref = useRef<Konva.Image>(null)
@@ -254,13 +255,15 @@ export const ImageNode = memo(function ImageNode({ o }: { o: Obj<'image'> }) {
       </>
     )
   const c = o.data.crop
+  // crop is in original pixels; the display copy may be smaller (GIF frames are full size)
+  const k = gif ? gif.width / o.data.naturalWidth || 1 : (display?.scale ?? 1)
   const node = (
     <KImage
       ref={kref}
       image={gif ? gif.canvas : img}
       width={o.width}
       height={o.height}
-      crop={c ? { x: c.x, y: c.y, width: c.width, height: c.height } : undefined}
+      crop={c ? { x: c.x * k, y: c.y * k, width: c.width * k, height: c.height * k } : undefined}
       opacity={o.data.opacity ?? 1}
       cornerRadius={o.data.clip ? 0 : 4}
       perfectDrawEnabled={false}

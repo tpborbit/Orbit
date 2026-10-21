@@ -278,12 +278,8 @@ function Dog({ kind, face }: { kind: string; face: Face }) {
           </>
         )
       case 'flop':
-        return (
-          <>
-            <ellipse cx={70} cy={50} rx={8} ry={15} fill={ec} transform="rotate(14 70 50)" />
-            <ellipse cx={107} cy={46} rx={6} ry={12} fill={ec} transform="rotate(-18 107 46)" />
-          </>
-        )
+        // near ear hangs from the top of the head, behind the eye
+        return <path d="M74 27 Q62 30 62 48 Q62 63 71 65 Q79 62 79 47 Q80 32 74 27 Z" fill={ec} />
       case 'fold':
         return (
           <>
@@ -333,6 +329,8 @@ function Dog({ kind, face }: { kind: string; face: Face }) {
       {l.coat !== 'long' && <ellipse cx={66} cy={76} rx={25} ry={8} fill={l.white} />}
       <g className="pet-head">
         {earsBehind && ears}
+        {/* far floppy ear peeks out from behind the head */}
+        {l.ears === 'flop' && <path d="M96 26 Q106 22 110 32 Q112 44 106 48 Q100 44 99 36 Z" fill={l.shade} />}
         {l.outline && <circle cx={88} cy={46} r={25} fill={l.outline} />}
         <circle cx={88} cy={46} r={l.coat === 'pom' ? 21 : 23} fill={l.body} />
         {l.coat === 'pom' && <Fluff fill={l.body} r={8} pts={[[68, 52], [70, 64], [80, 70], [94, 70], [106, 62], [110, 50], [72, 36]]} />}

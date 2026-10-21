@@ -4,6 +4,7 @@ import { useStore, type StoreApi } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import { BookOpen, Sticker as StickerIcon, CircleAlert, CircleCheck, ClipboardPaste, Copy, CopyPlus, ExternalLink, Link2, Loader2, MessageSquarePlus, Scissors, Trash2 } from 'lucide-react'
 import { CanvasEditor, type EditorHandle, type LongPressInfo } from './CanvasEditor'
+import { EyedropperOverlay } from './Eyedropper'
 import { ContextMenu, CommentDialog, CropDialog, LinkDialog, StyleBar, applyCrop, type MenuEntry } from './ItemMenus'
 import { confirmDialog } from '../components/glass'
 import { openLookUp } from '../features/lookup/LookUp'
@@ -710,6 +711,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
   return (
     <CanvasDataContext.Provider value={data}>
       <div className="relative h-full w-full overflow-hidden" data-testid="editor" data-ready={ready}>
+        <EyedropperOverlay stage={() => editorRef.current?.stage() ?? null} />
         <InvertContext.Provider value={!!props.invert}>
         <CanvasEditor
           invert={!!props.invert}
