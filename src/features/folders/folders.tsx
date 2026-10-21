@@ -5,6 +5,7 @@ import { db } from '../../db/db'
 import type { DocFolder } from '../../db/types'
 import { GlassButton, GlassDialog, Field } from '../../components/glass'
 import { cx, newId, nowIso, PROJECT_COLORS } from '../../lib/util'
+import { useDocDrag } from './docDrag'
 
 export async function createFolder(name: string, parentId?: string, color = PROJECT_COLORS[0]) {
   const now = nowIso()
@@ -47,6 +48,29 @@ export function folderPath(folders: DocFolder[], id?: string): DocFolder[] {
   }
   return path
 }
+
+/** Folder dropdown with full paths ("Year 1 / Physics"); '' = top level. */
+export function FolderSelect({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const folders = useLiveQuery(() => db.folders.toArray(), []) ?? []
+  const options = folders
+    .map((f) => ({ id: f.id, label: folderPath(folders, f.id).map((x) => x.name).join(' / ') }))
+    .sort((a, b) => a.label.localeCompare(b.label))
+  return (
+    <select className="field" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Destination folder" data-testid="folder-select">
+      <option value="">All documents (top level)</option>
+      {options.map((o) => (
+        <option key={o.id} value={o.id}>
+          {o.label}
+        </option>
+      ))}
+      {/* the folder may still be loading: keep the chosen value valid */}
+      {value && !options.some((o) => o.id === value) && <option value={value}>…</option>}
+    </select>
+  )
+}
+
+/** The folder open in the Documents library right now ('' = top level). */
+export const currentLibraryFolder = () => new URLSearchParams(location.hash.split('?')[1] ?? '').get('folder') ?? ''
 
 /** Folder tree for choosing a destination. */
 export function FolderPickerDialog({
@@ -134,15 +158,16 @@ export function FolderPickerDialog({
 
 export function Breadcrumb({ folders, current, onOpen }: { folders: DocFolder[]; current?: string; onOpen: (id?: string) => void }) {
   const path = folderPath(folders, current)
+  const over = useDocDrag((x) => (x.active ? x.over : null))
   return (
     <nav aria-label="Folder path" className="flex min-w-0 flex-wrap items-center gap-1 text-[15px]">
-      <button className={cx('rounded-lg px-2 py-1 hover:bg-[var(--hover)]', !current && 'font-semibold')} onClick={() => onOpen(undefined)}>
+      <button data-drop-folder="" className={cx('rounded-lg px-2 py-1 hover:bg-[var(--hover)]', !current && 'font-semibold', over === '' && 'bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]')} onClick={() => onOpen(undefined)}>
         All documents
       </button>
       {path.map((f, i) => (
         <span key={f.id} className="flex items-center gap-1">
           <ChevronRight size={15} className="text-[var(--text-3)]" />
-          <button className={cx('max-w-48 truncate rounded-lg px-2 py-1 hover:bg-[var(--hover)]', i === path.length - 1 && 'font-semibold')} onClick={() => onOpen(f.id)}>
+          <button data-drop-folder={f.id} className={cx('max-w-48 truncate rounded-lg px-2 py-1 hover:bg-[var(--hover)]', i === path.length - 1 && 'font-semibold', over === f.id && 'bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]')} onClick={() => onOpen(f.id)}>
             {f.name}
           </button>
         </span>

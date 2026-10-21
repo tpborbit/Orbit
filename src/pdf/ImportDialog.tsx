@@ -10,6 +10,7 @@ import { openPdfBlob, pdfTitle, readPageInfo, PdfError, MAX_PDF_BYTES, type PDFD
 import { makeObject } from '../canvas/store'
 import { cx, formatBytes, newId, nowIso } from '../lib/util'
 import { pickFile } from '../lib/files'
+import { FolderSelect, currentLibraryFolder } from '../features/folders/folders'
 
 type Mode = 'planner' | 'document' | 'board'
 type Step = 'pick' | 'reading' | 'review' | 'importing' | 'error'
@@ -61,8 +62,11 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
   const [mode, setMode] = useState<Mode>('planner')
   const [workspaceId, setWorkspaceId] = useState('')
   const [projectId, setProjectId] = useState('')
-  const [folderId, setFolderId] = useState(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('folder') ?? '')
-  const folders = useLiveQuery(() => db.folders.toArray(), []) ?? []
+  // defaults to the folder that's open in the library each time the dialog opens; can be changed below
+  const [folderId, setFolderId] = useState(currentLibraryFolder)
+  useEffect(() => {
+    if (open) setFolderId(currentLibraryFolder())
+  }, [open])
   const [boardId, setBoardId] = useState(defaultBoardId ?? '__new')
   const [progress, setProgress] = useState(0)
   const [previewCount, setPreviewCount] = useState(12)
@@ -335,14 +339,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
             )}
             {mode !== 'board' && (
               <Field label="Folder">
-                <select className="field" value={folderId} onChange={(e) => setFolderId(e.target.value)} aria-label="Destination folder">
-                  <option value="">All documents (top level)</option>
-                  {folders.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
+                <FolderSelect value={folderId} onChange={setFolderId} />
               </Field>
             )}
             <Field label="Project (optional)">
