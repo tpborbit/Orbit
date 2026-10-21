@@ -496,6 +496,7 @@ export interface Playlist extends BaseRecord {
 
 export type ThemePref = 'light' | 'dark' | 'system'
 export type AccentName = 'blue' | 'pink' | 'lavender' | 'mint' | 'peach' | 'teal' | 'graphite'
+export type CuteAccentName = 'pink' | 'lilac' | 'mint' | 'peach' | 'sky' | 'lemon'
 export type InputMode = 'pencil-only' | 'finger-draw' | 'pencil-write-finger-nav'
 
 export interface FocusPrefs {
@@ -527,5 +528,8 @@ export interface Settings {
   toolbarSeen?: ToolbarItem[]
   /** App accent colour */
   accent: AccentName
+  /** Cute mode: rounder icons, rounded font, pill buttons, pastel accent */
+  cute?: boolean
+  cuteAccent?: CuteAccentName
   seeded: boolean
 }

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Download, HardDrive, Trash2, Upload } from 'lucide-react'
 import { updateSettings } from '../db/repo'
-import type { AccentName, InputMode, PaperColor, PaperPattern, ThemePref } from '../db/types'
-import { ACCENTS } from '../lib/accent'
+import type { AccentName, CuteAccentName, InputMode, PaperColor, PaperPattern, ThemePref } from '../db/types'
+import { ACCENTS, CUTE_ACCENTS } from '../lib/accent'
 import { ToolbarCustomizer } from '../canvas/ToolbarCustomizer'
 import { GlassSwitch as Toggle } from '../components/glass/Switch'
 import { Page, PageHeader, Section } from '../components/Page'
@@ -53,6 +53,30 @@ export function SettingsPage() {
               ]}
             />
           </Row>
+          <Row title="Cute mode" hint="Rounder, chunkier icons, a rounded font, pill-shaped buttons and soft pastel colours">
+            <Toggle label="Cute mode" checked={!!s.cute} onChange={(v) => void updateSettings({ cute: v })} />
+          </Row>
+          {s.cute ? (
+            <Row title="Cute colour" hint="Pastel accent used while Cute mode is on (your normal accent comes back when you turn it off)">
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Cute colour">
+                {(Object.keys(CUTE_ACCENTS) as CuteAccentName[]).map((k) => {
+                  const on = (s.cuteAccent ?? 'pink') === k
+                  return (
+                    <button
+                      key={k}
+                      role="radio"
+                      aria-checked={on}
+                      aria-label={CUTE_ACCENTS[k].label}
+                      title={CUTE_ACCENTS[k].label}
+                      onClick={() => void updateSettings({ cuteAccent: k })}
+                      className={cx('h-9 w-9 rounded-full border-2 border-white shadow-[0_2px_8px_rgba(0,0,0,0.12)] transition-transform active:scale-90', on && 'scale-110 ring-2 ring-offset-2 ring-offset-[var(--glass-solid)]')}
+                      style={{ background: CUTE_ACCENTS[k].accent, ['--tw-ring-color' as string]: CUTE_ACCENTS[k].accent }}
+                    />
+                  )
+                })}
+              </div>
+            </Row>
+          ) : (
           <Row title="Accent colour" hint="Buttons, selections and highlights across the app">
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Accent colour">
               {(Object.keys(ACCENTS) as AccentName[]).map((k) => (
@@ -69,6 +93,7 @@ export function SettingsPage() {
               ))}
             </div>
           </Row>
+          )}
           <Row title="Reduce transparency" hint="Solid panels instead of frosted glass">
             <Toggle label="Reduce transparency" checked={s.reduceTransparency} onChange={(v) => void updateSettings({ reduceTransparency: v })} />
           </Row>

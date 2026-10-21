@@ -382,3 +382,65 @@ select.field {
   padding-left: 10px;
   color: var(--text-2);
 }
+
+/* ---------------------------------------------------------------------------
+   Cute mode (Settings → Appearance): rounded font, chunky round icons,
+   pill buttons and controls, rounder cards. Colours come from the pastel accent.
+--------------------------------------------------------------------------- */
+html.cute {
+  /* SF Pro Rounded on iPad/Mac; Nunito (bundled, works offline) elsewhere; Thai falls back as usual */
+  --font-sans: ui-rounded, 'SF Pro Rounded', 'Nunito Variable', Nunito, -apple-system, system-ui, 'Noto Sans Thai', 'Helvetica Neue', Arial, sans-serif;
+  --radius-sm: 16px;
+  --radius: 24px;
+  --radius-lg: 32px;
+  --bg-tint-2: rgba(255, 170, 210, 0.3);
+  --bg-tint-3: rgba(170, 225, 255, 0.28);
+}
+html.cute body {
+  font-family: var(--font-sans);
+  letter-spacing: 0.005em;
+}
+
+/* icons: thicker strokes with round ends and joins read as soft and rounded */
+html.cute svg.lucide {
+  stroke-width: 2.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+html.cute svg.lucide rect {
+  rx: 4px;
+}
+
+/* buttons, segmented controls and fields become pills */
+html.cute .glass-btn.glass-btn,
+html.cute .glass-seg.glass-seg,
+html.cute .glass-seg-item.glass-seg-item {
+  border-radius: 9999px;
+}
+html.cute .glass-btn:active {
+  transform: scale(0.94);
+}
+html.cute .field {
+  border-radius: 18px;
+}
+html.cute select.field,
+html.cute input.field:not([type='number']) {
+  border-radius: 9999px;
+  padding-left: 16px;
+}
+
+/* everything else drawn with fixed corner sizes gets rounder */
+html.cute .rounded-\[6px\] { border-radius: 10px; }
+html.cute .rounded-\[9px\] { border-radius: 14px; }
+html.cute .rounded-\[10px\] { border-radius: 16px; }
+html.cute .rounded-\[12px\] { border-radius: 18px; }
+html.cute .rounded-\[14px\] { border-radius: 22px; }
+html.cute .rounded-\[16px\] { border-radius: 24px; }
+html.cute .rounded-\[18px\] { border-radius: 26px; }
+html.cute .rounded-\[20px\] { border-radius: 28px; }
+html.cute .rounded-\[22px\] { border-radius: 30px; }
+html.cute .rounded-\[26px\],
+html.cute .rounded-\[28px\] { border-radius: 34px; }
+html.cute .glass-switch[aria-checked='true'] {
+  background: var(--accent) !important;
+}

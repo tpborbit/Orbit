@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { db } from '../db/db'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../db/repo'
 import type { Settings } from '../db/types'
-import { applyAccent } from '../lib/accent'
+import { CUTE_ACCENTS, applyAccent } from '../lib/accent'
 
 export function useSettings(): Settings {
   const s = useLiveQuery(() => db.settings.get('settings'), [])
@@ -31,9 +31,11 @@ export function useApplyTheme() {
     el.classList.toggle('dark', dark)
     el.classList.toggle('reduce-motion', s.reduceMotion)
     el.classList.toggle('reduce-transparency', s.reduceTransparency)
+    el.classList.toggle('cute', !!s.cute)
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0b0c10' : '#eef0f5')
-    applyAccent(s.accent, dark)
-  }, [dark, s.reduceMotion, s.reduceTransparency, s.accent])
+    // Cute mode uses its own pastel accent, so switching it off brings your usual accent back
+    applyAccent(s.accent, dark, s.cute ? CUTE_ACCENTS[s.cuteAccent ?? 'pink'] : undefined)
+  }, [dark, s.reduceMotion, s.reduceTransparency, s.accent, s.cute, s.cuteAccent])
   return dark
 }
 

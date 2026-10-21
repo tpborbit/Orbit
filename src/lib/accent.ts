@@ -1,4 +1,4 @@
-import type { AccentName } from '../db/types'
+import type { AccentName, CuteAccentName } from '../db/types'
 
 export interface AccentDef {
   label: string
@@ -20,9 +20,19 @@ export const ACCENTS: Record<AccentName, AccentDef> = {
   graphite: { label: 'Graphite', accent: '#636366', on: '#ffffff', textLight: '#3a3a3c', textDark: '#d1d1d6' },
 }
 
+/** Soft pastels offered while Cute mode is on (text colours keep contrast on light/dark). */
+export const CUTE_ACCENTS: Record<CuteAccentName, AccentDef> = {
+  pink: { label: 'Bubblegum pink', accent: '#ff9ec7', on: '#4a0f2a', textLight: '#c2306f', textDark: '#ffb3d4' },
+  lilac: { label: 'Lilac', accent: '#c3a6ff', on: '#24104f', textLight: '#7048d8', textDark: '#d3bfff' },
+  mint: { label: 'Mint', accent: '#8ee0c0', on: '#08341f', textLight: '#14855b', textDark: '#9eebcd' },
+  peach: { label: 'Peach', accent: '#ffb38a', on: '#401a04', textLight: '#b8571a', textDark: '#ffc4a4' },
+  sky: { label: 'Sky', accent: '#8ccbff', on: '#06284a', textLight: '#1f6fbf', textDark: '#a6d6ff' },
+  lemon: { label: 'Lemon', accent: '#ffd86b', on: '#3d2c00', textLight: '#8f6700', textDark: '#ffe08f' },
+}
+
 /** Apply an accent to the document as CSS variables (used by every glass component). */
-export function applyAccent(name: AccentName, dark: boolean) {
-  const a = ACCENTS[name] ?? ACCENTS.blue
+export function applyAccent(name: AccentName, dark: boolean, def?: AccentDef) {
+  const a = def ?? ACCENTS[name] ?? ACCENTS.blue
   const st = document.documentElement.style
   st.setProperty('--accent', a.accent)
   st.setProperty('--on-accent', a.on)
