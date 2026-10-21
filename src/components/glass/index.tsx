@@ -116,7 +116,7 @@ export function GlassSegmentedControl<T extends string>({
 }: {
   value: T
   onChange: (v: T) => void
-  options: Array<{ value: T; label: ReactNode; title?: string }>
+  options: Array<{ value: T; label: ReactNode; title?: string; disabled?: boolean }>
   className?: string
   size?: 'sm' | 'md'
   label?: string
@@ -136,9 +136,10 @@ export function GlassSegmentedControl<T extends string>({
             role="radio"
             aria-checked={sel}
             title={o.title}
+            disabled={o.disabled}
             onClick={() => onChange(o.value)}
             className={cx(
-              'glass-seg-item rounded-[10px] font-medium transition-all duration-200',
+              'glass-seg-item rounded-[10px] font-medium transition-all duration-200 disabled:opacity-40',
               size === 'sm' ? 'h-8 px-2.5 text-[12px]' : 'h-9 px-3.5 text-[13px]',
               sel
                 ? 'bg-[var(--glass-fill-strong)] text-[var(--text)] shadow-[0_1px_4px_rgba(0,0,0,0.12)]'

@@ -288,9 +288,10 @@ test('pages: copy a PDF page with its ink and paste it into another notebook; ex
 
   // export the notebook: 4 pages, page 2 is the PDF page (595×842)
   await page.getByRole('button', { name: 'Document options' }).click()
-  await page.getByRole('button', { name: 'Export PDF…' }).click()
-  const dl = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export, share or print…' }).click()
   await page.getByTestId('export-run').click()
+  const dl = page.waitForEvent('download')
+  await page.getByTestId('export-download').click()
   const out = await PDFDocument.load(fs.readFileSync((await (await dl).path())!))
   expect(out.getPageCount()).toBe(4)
   expect(Math.round(out.getPage(1).getHeight())).toBe(842)
