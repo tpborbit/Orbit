@@ -10,7 +10,7 @@
  *   never as base64 inside ordinary records.
  */
 
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 export interface BaseRecord {
   id: string
@@ -70,6 +70,9 @@ export type ToolbarItem =
   | 'text'
   | 'shape'
   | 'connector'
+  | 'laser'
+  | 'record'
+  | 'image'
   | 'insert'
 
 export interface StrokeData {
@@ -236,6 +239,8 @@ export interface DocPage {
   /** Stable page id; annotations are keyed by it, so reordering never loses them */
   id: string
   source: PageSource
+  /** flagged by the user (listed under "Flagged pages" in the library) */
+  flagged?: boolean
   /** Page size in PDF points (1/72 in), already accounting for page rotation */
   width: number
   height: number
@@ -244,6 +249,8 @@ export interface DocPage {
 
 export interface OrbitDocument extends BaseRecord {
   title: string
+  /** view the document with inverted colours (dark page, light ink); pictures keep their colours */
+  invert?: boolean
   kind: 'pdf' | 'notebook'
   /** files table id of the original PDF (never modified) */
   fileId?: string
@@ -269,6 +276,18 @@ export interface DocFolder extends BaseRecord {
   name: string
   parentId?: string
   color: string
+}
+
+/** An audio recording made while writing; ink created during it can be replayed in sync. */
+export interface Recording extends BaseRecord {
+  /** board id or document id it was recorded in */
+  ownerKey: string
+  /** audio blob in the files table */
+  fileId: string
+  title: string
+  /** epoch ms when recording started (ink createdAt is compared against this) */
+  startedAt: number
+  durationMs: number
 }
 
 export interface StoredFile {
@@ -324,6 +343,8 @@ export interface Task extends BaseRecord {
   /** planner page link */
   documentId?: string
   pageId?: string
+  /** linked documents / pages (several allowed) */
+  links?: Array<{ documentId: string; pageId?: string }>
   /** id of the recurring task this one was generated from */
   recurringFromId?: string
 }
@@ -491,6 +512,8 @@ export interface Settings {
   focus: FocusPrefs
   /** Canvas toolbar: which tools are shown, in order */
   toolbar: ToolbarItem[]
+  /** toolbar items the user has already been offered (so newly added tools appear once) */
+  toolbarSeen?: ToolbarItem[]
   /** App accent colour */
   accent: AccentName
   seeded: boolean

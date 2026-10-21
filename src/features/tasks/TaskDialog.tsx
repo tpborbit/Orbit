@@ -292,6 +292,33 @@ export function TaskDialogHost() {
             Open linked page
           </GlassButton>
         )}
+        {(t.links ?? []).length > 0 && (
+          <div data-testid="task-links">
+            <div className="mb-1 text-[13px] font-semibold text-[var(--text-2)]">Linked pages & documents</div>
+            <div className="flex flex-col gap-1">
+              {(t.links ?? []).map((l) => {
+                const d = documents.find((x) => x.id === l.documentId)
+                const pi = d && l.pageId ? d.pages.findIndex((p) => p.id === l.pageId) : -1
+                return (
+                  <div key={l.documentId + (l.pageId ?? '')} className="flex items-center gap-2 rounded-[10px] bg-[var(--hover)] px-2 py-1.5 text-[13px]">
+                    <span className="min-w-0 flex-1 truncate">
+                      {d ? d.title : 'Removed document'}
+                      {l.pageId && (pi >= 0 ? ` · page ${pi + 1}` : ' · removed page')}
+                    </span>
+                    {d && (
+                      <GlassButton size="sm" variant="glass" onClick={() => (close(), nav(`/doc/${d.id}${l.pageId ? `?page=${l.pageId}` : ''}`))}>
+                        Open
+                      </GlassButton>
+                    )}
+                    <GlassButton size="sm" variant="ghost" aria-label="Remove link" onClick={() => patch({ links: (t.links ?? []).filter((x) => x !== l) })}>
+                      ✕
+                    </GlassButton>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Manually logged (minutes)" hint="Added to focus-session time">
             <input type="number" min={0} className="field" value={t.manualMinutes} onChange={(e) => patch({ manualMinutes: Math.max(0, Number(e.target.value) || 0) })} />

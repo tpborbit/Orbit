@@ -8,6 +8,10 @@ import { cx, formatClock } from '../lib/util'
 import { MODE_LABEL, useFocus } from '../stores/focus'
 import { remaining } from '../lib/timer'
 import { StudyDock } from '../features/study/StudyDock'
+import { RecordingPill } from '../features/recording/RecordingUI'
+import { OpenDocsList } from '../features/docs/OpenDocsList'
+import { useOpenDocs } from '../features/docs/openDocs'
+import { useActiveRecordKey } from '../features/recording/recorder'
 
 function OrbitMark({ size = 28 }: { size?: number }) {
   return (
@@ -25,6 +29,7 @@ function OrbitMark({ size = 28 }: { size?: number }) {
 }
 
 function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+  const openCount = useOpenDocs((s) => s.ids.length)
   return (
     <aside
       className={cx(
@@ -56,6 +61,12 @@ function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => vo
             {expanded && <span className="truncate">{n.label}</span>}
           </NavLink>
         ))}
+        {expanded && openCount > 0 && (
+          <div className="mt-3 border-t hairline pt-2">
+            <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">Open</div>
+            <OpenDocsList />
+          </div>
+        )}
       </nav>
       <button
         onClick={onToggle}
@@ -155,6 +166,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const size = useLayoutSize()
   const [expanded, setExpanded] = useState(() => localStorage.getItem('orbit-sidebar') !== 'collapsed')
   const loc = useLocation()
+  const activeRecordKey = useActiveRecordKey((s) => s.key)
   // Editors (boards & documents) take the full screen; they render their own back button.
   const immersive = /^\/(board|doc)\//.test(loc.pathname)
   const toggle = () => {
@@ -173,6 +185,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </main>
       {size === 'phone' && !immersive && <PhoneDock />}
       <StudyDock bottomOffset={size === 'phone' && !immersive ? 84 : 12} />
+      <RecordingPill hiddenFor={activeRecordKey} />
     </div>
   )
 }

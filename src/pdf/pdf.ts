@@ -157,7 +157,8 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
  * Render one PDF page (0-based) to a canvas at `scale` (pixels per PDF point).
  * Returns a cached bitmap when one at this scale already exists.
  */
-export async function renderPage(fileId: string, index: number, scale: number): Promise<HTMLCanvasElement> {
+export async function renderPage(fileId: string, index: number, scale: number, invert = false): Promise<HTMLCanvasElement> {
+  if (invert) return renderInverted(fileId, index, scale)
   const key = `${fileId}:${index}:${scale}`
   const hit = renderCache.get(key)
   if (hit) {
@@ -285,4 +286,112 @@ export async function pdfTitle(pdf: PDFDocumentProxy, fallback: string) {
 /** The PDF file a page's content comes from (pages pasted from another document carry their own). */
 export function pageFileId(doc: { fileId?: string }, page: { source: { kind: string; fileId?: string } }): string | undefined {
   return page.source.kind === 'pdf' ? (page.source.fileId ?? doc.fileId) : undefined
+}
+
+/* ------------------------------ Colour inversion ------------------------------ */
+
+/**
+ * Lightness inversion that keeps the hue: black ↔ white, dark blue → light blue, red stays red.
+ * c' = c + (255 − max − min) for each channel.
+ */
+export function invertRgb(r: number, g: number, b: number): [number, number, number] {
+  const k = 255 - Math.max(r, g, b) - Math.min(r, g, b)
+  return [r + k, g + k, b + k]
+}
+
+const imageRectCache = new Map<string, Promise<number[][]>>()
+
+/**
+ * Where a page draws pictures (photos, scans, illustrations), as quads in PDF user space.
+ * Tracked from the page's drawing operations, so inverted pages can keep pictures in their real colours.
+ */
+function pageImageQuads(fileId: string, index: number): Promise<number[][]> {
+  const key = `${fileId}:${index}`
+  let p = imageRectCache.get(key)
+  if (!p) {
+    p = (async () => {
+      const pdf = await getPdf(fileId)
+      const page = await pdf.getPage(index + 1)
+      const ops = await page.getOperatorList()
+      const O = pdfjs.OPS
+      const mul = (m: number[], n: number[]) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]
+      let ctm = [1, 0, 0, 1, 0, 0]
+      const stack: number[][] = []
+      const quads: number[][] = []
+      for (let i = 0; i < ops.fnArray.length; i++) {
+        const fn = ops.fnArray[i]
+        const args = ops.argsArray[i] as unknown[]
+        if (fn === O.save) stack.push(ctm)
+        else if (fn === O.restore) ctm = stack.pop() ?? ctm
+        else if (fn === O.transform) ctm = mul(ctm, args as number[])
+        else if (fn === O.paintFormXObjectBegin) {
+          stack.push(ctm)
+          const m = args[0] as number[] | null
+          if (m && m.length === 6) ctm = mul(ctm, m)
+        } else if (fn === O.paintFormXObjectEnd) ctm = stack.pop() ?? ctm
+        else if (fn === O.paintImageXObject || fn === O.paintInlineImageXObject || fn === O.paintImageXObjectRepeat || fn === O.paintInlineImageXObjectGroup) {
+          // image space is the unit square
+          const pts = [
+            [0, 0],
+            [1, 0],
+            [0, 1],
+            [1, 1],
+          ].map(([x, y]) => [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]])
+          quads.push(pts.flat())
+        }
+      }
+      return quads
+    })()
+    imageRectCache.set(key, p)
+    p.catch(() => imageRectCache.delete(key))
+  }
+  return p
+}
+
+async function renderInverted(fileId: string, index: number, scale: number): Promise<HTMLCanvasElement> {
+  const key = `${fileId}:${index}:${scale}:inv`
+  const hit = renderCache.get(key)
+  if (hit) return hit.canvas
+  const src = await renderPage(fileId, index, scale)
+  const quads = await pageImageQuads(fileId, index).catch(() => [] as number[][])
+  const pdf = await getPdf(fileId)
+  const page = await pdf.getPage(index + 1)
+  // same viewport the bitmap was rendered with (it may have been capped in size)
+  const vp = page.getViewport({ scale: src.width / page.getViewport({ scale: 1 }).width })
+  const out = document.createElement('canvas')
+  out.width = src.width
+  out.height = src.height
+  const ctx = out.getContext('2d', { willReadFrequently: true })!
+  ctx.drawImage(src, 0, 0)
+  const img = ctx.getImageData(0, 0, out.width, out.height)
+  const d = img.data
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i]
+    const g = d[i + 1]
+    const b = d[i + 2]
+    const k = 255 - (r > g ? (r > b ? r : b) : g > b ? g : b) - (r < g ? (r < b ? r : b) : g < b ? g : b)
+    d[i] = r + k
+    d[i + 1] = g + k
+    d[i + 2] = b + k
+  }
+  ctx.putImageData(img, 0, 0)
+  // put pictures back in their original colours
+  const t = vp.transform
+  for (const q of quads) {
+    const xs: number[] = []
+    const ys: number[] = []
+    for (let k = 0; k < 8; k += 2) {
+      xs.push(t[0] * q[k] + t[2] * q[k + 1] + t[4])
+      ys.push(t[1] * q[k] + t[3] * q[k + 1] + t[5])
+    }
+    const x = Math.max(0, Math.floor(Math.min(...xs)))
+    const y = Math.max(0, Math.floor(Math.min(...ys)))
+    const w = Math.min(out.width, Math.ceil(Math.max(...xs))) - x
+    const h = Math.min(out.height, Math.ceil(Math.max(...ys))) - y
+    // tiny images are usually icons/bullets that should follow the text colour
+    if (w < 24 || h < 24) continue
+    ctx.drawImage(src, x, y, w, h, x, y, w, h)
+  }
+  cachePut({ key, fileId, canvas: out, bytes: out.width * out.height * 4 })
+  return out
 }

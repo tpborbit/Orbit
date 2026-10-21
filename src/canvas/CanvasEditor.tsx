@@ -36,7 +36,7 @@ import {
 } from './geometry'
 import { outlineToSvgPath, strokeOutline, INK_PRESETS } from './ink'
 import { measureTextHeight, textDefaults, DEFAULT_TEXT_WIDTH } from './text'
-import { ViewScaleContext, tapGate } from './context'
+import { ViewScaleContext, invertColor, tapGate } from './context'
 import { TextEditOverlay } from './TextEditOverlay'
 import { recognizeShape, snapAnchors, snapPoint, type RecognizedShape } from './recognize'
 import { clamp, newId } from '../lib/util'
@@ -85,6 +85,12 @@ export interface CanvasEditorProps {
   onOpenLink?: (o: CanvasObject) => void
   /** Tap on a comment pin. */
   onOpenComment?: (o: CanvasObject) => void
+  /** Inverted colours view: live ink is drawn in its inverted colour too */
+  invert?: boolean
+  /** Recording playback: items created between `from` and `to` (epoch ms) after `at` are faded. */
+  playback?: { from: number; to: number; at: number } | null
+  /** Finger tap on ink/items during playback (to jump the audio there). Return true if handled. */
+  onPlaybackTap?: (o: CanvasObject) => boolean
   /** Screen space covered by floating chrome; used when fitting pages. */
   insets?: { top: number; left: number; right: number; bottom: number }
   children?: ReactNode
@@ -120,6 +126,7 @@ type Gesture =
       predicted: number[]
     }
   | { kind: 'erase'; id: number; last: Pt | null }
+  | { kind: 'laser'; id: number }
   | { kind: 'pan'; id: number; sx: number; sy: number; px: number; py: number; moved: boolean; t0: number; samples: Array<{ x: number; y: number; t: number }> }
   | { kind: 'pinch'; d0: number; c0: Pt; s0: number; p0: Pt }
   | { kind: 'marquee'; id: number; start: Pt; cur: Pt; additive: boolean }
@@ -130,12 +137,13 @@ type Gesture =
   | { kind: 'movesel'; id: number; start: Pt; starts: Map<string, Pt>; moved: boolean }
 
 const LONG_PRESS_MS = 500
+const LASER_MS = 700
 const DRAW_TOOLS = new Set<Tool>(['pen', 'fountain', 'ballpoint', 'brush', 'pencil', 'highlighter'])
 /** Spacing of smoothed ink samples (surface units): dense enough for round curves, small enough to store. */
 const inkStep = (size: number) => Math.min(2.5, Math.max(0.6, size * 0.3))
 
 export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function CanvasEditor(props, ref) {
-  const { store, surfaces, kind, background, appDark, settings } = props
+  const { store, surfaces, kind, background, appDark, settings, playback } = props
   const containerRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<Konva.Stage>(null)
   const liveLayerRef = useRef<Konva.Layer>(null)
@@ -600,6 +608,10 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
   const lastLiveDraw = useRef(0)
   /** Tool to return to after a finger tap selected a shape/image while writing. */
   const returnTool = useRef<Tool | null>(null)
+  const laserPts = useRef<Array<{ x: number; y: number; t: number }>>([])
+  const laserDown = useRef(false)
+  const laserRaf = useRef<number | null>(null)
+  const laserGroup = useRef<Konva.Group | null>(null)
   /** two-finger tap = undo, three-finger tap = redo (Goodnotes/Notability convention) */
   const multiTap = useRef<{ t0: number; max: number; moved: boolean; starts: Map<number, Pt> } | null>(null)
   const longPress = useRef<{ id: number; cx: number; cy: number; type: string; timer: ReturnType<typeof setTimeout> } | null>(null)
@@ -725,7 +737,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       if (e.pointerType === 'pen') return t === 'hand' ? 'pan' : 'tool'
       // touch
       if (t === 'hand') return 'pan'
-      if (t === 'select' || t === 'text' || t === 'connector' || t === 'lasso') return 'tool'
+      if (t === 'select' || t === 'text' || t === 'connector' || t === 'lasso' || t === 'laser') return 'tool'
       const mode = propsRef.current.settings.inputMode
       if (mode === 'finger-draw') return 'tool'
       if (mode === 'pencil-write-finger-nav') return 'pan'
@@ -766,6 +778,45 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     const stopMomentum = () => {
       if (momentum.current !== null) cancelAnimationFrame(momentum.current)
       momentum.current = null
+    }
+
+    /** Laser pointer: a glowing trail that fades within ~0.7 s; never saved. */
+    const laserAdd = (w: Pt) => {
+      laserPts.current.push({ x: w.x, y: w.y, t: performance.now() })
+      laserDown.current = true
+      if (laserRaf.current === null) laserRaf.current = requestAnimationFrame(laserFrame)
+    }
+    const laserFrame = () => {
+      const layer = liveLayerRef.current
+      const now = performance.now()
+      const pts = laserPts.current.filter((p) => now - p.t < LASER_MS)
+      laserPts.current = pts
+      if (!layer) return
+      const k = st().scaleX()
+      if (!laserGroup.current) {
+        laserGroup.current = new Konva.Group({ listening: false, name: 'laser' })
+        layer.add(laserGroup.current)
+      }
+      const g = laserGroup.current
+      g.destroyChildren()
+      // draw the trail in short segments that get thinner and fainter with age
+      for (let i = 1; i < pts.length; i++) {
+        const age = (now - pts[i].t) / LASER_MS
+        const a = Math.max(0, 1 - age)
+        g.add(new Konva.Line({ points: [pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y], stroke: '#ff2d55', strokeWidth: (2 + 4 * a) / k, lineCap: 'round', opacity: a, shadowColor: '#ff2d55', shadowBlur: 12 * a, shadowOpacity: 0.9, perfectDrawEnabled: false }))
+      }
+      const head = laserDown.current ? laserPts.current[laserPts.current.length - 1] : null
+      if (head) {
+        g.add(new Konva.Circle({ x: head.x, y: head.y, radius: 9 / k, fill: '#ff2d55', opacity: 0.35, perfectDrawEnabled: false }))
+        g.add(new Konva.Circle({ x: head.x, y: head.y, radius: 4 / k, fill: '#ff2d55', shadowColor: '#ff2d55', shadowBlur: 14, shadowOpacity: 1, perfectDrawEnabled: false }))
+      }
+      layer.batchDraw()
+      laserRaf.current = pts.length || laserDown.current ? requestAnimationFrame(laserFrame) : null
+      if (laserRaf.current === null) {
+        g.destroy()
+        laserGroup.current = null
+        layer.batchDraw()
+      }
     }
 
     const onTransformer = (screen: Pt) => {
@@ -917,11 +968,17 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         const layer = liveLayerRef.current!
         liveGroup.current = new Konva.Group({ x: surface.x, y: surface.y })
         if (isBounded(surface)) liveGroup.current.clip({ x: 0, y: 0, width: surface.width!, height: surface.height! })
-        livePath.current = new Konva.Path({ name: 'live-ink', fill: opts.color, opacity: INK_PRESETS[t as InkTool].opacity, perfectDrawEnabled: false, listening: false })
+        livePath.current = new Konva.Path({ name: 'live-ink', fill: propsRef.current.invert && t !== 'highlighter' ? invertColor(opts.color) : opts.color, opacity: INK_PRESETS[t as InkTool].opacity, perfectDrawEnabled: false, listening: false })
         liveGroup.current.add(livePath.current)
         layer.add(liveGroup.current)
         capture(e.pointerId)
         scheduleLiveStroke()
+        return
+      }
+      if (t === 'laser') {
+        gesture.current = { kind: 'laser', id: e.pointerId }
+        capture(e.pointerId)
+        laserAdd(world)
         return
       }
       if (t === 'eraser') {
@@ -1060,13 +1117,17 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
             g.predicted.push(w.x - g.surface.x, w.y - g.surface.y, g.points[g.points.length - 1])
           }
           // Hold-to-shape: restart the timer whenever the pen moves noticeably.
-          if (g.tool !== 'highlighter' && Math.hypot(e.clientX - g.hold.x, e.clientY - g.hold.y) > 5) {
+          if (Math.hypot(e.clientX - g.hold.x, e.clientY - g.hold.y) > 5) {
             g.hold.x = e.clientX
             g.hold.y = e.clientY
             if (g.hold.timer) clearTimeout(g.hold.timer)
             g.hold.timer = setTimeout(() => recognizeHeld(g), 550)
           }
           scheduleLiveStroke()
+          break
+        }
+        case 'laser': {
+          for (const ce of coalesced(e)) laserAdd(toWorld(ce.clientX, ce.clientY))
           break
         }
         case 'erase': {
@@ -1178,6 +1239,9 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           else finishStroke(g)
           break
         }
+        case 'laser':
+          laserDown.current = false
+          break
         case 'erase':
           S().endGesture()
           clearLive()
@@ -1296,11 +1360,13 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       const opts = S().toolOptions.ink[g.tool]
       livePath.current?.data('')
       shapePreview.current?.destroy()
+      const hl = g.tool === 'highlighter'
       shapePreview.current = new Konva.Shape({
         listening: false,
         stroke: opts.color,
         strokeWidth: Math.max(1, opts.size),
-        lineCap: 'round',
+        opacity: hl ? INK_PRESETS.highlighter.opacity : 1,
+        lineCap: hl ? 'butt' : 'round',
         lineJoin: 'round',
         sceneFunc: (ctx, node) => {
           ctx.beginPath()
@@ -1325,7 +1391,8 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     const commitRecognized = (g: Extract<Gesture, { kind: 'draw' }>) => {
       const shp = g.shape!
       const opts = S().toolOptions.ink[g.tool]
-      const base = { stroke: opts.color, fill: '', strokeWidth: Math.max(1, opts.size) }
+      // highlighter shapes stay see-through so the text underneath remains readable
+      const base = { stroke: opts.color, fill: '', strokeWidth: Math.max(1, opts.size), ...(g.tool === 'highlighter' ? { opacity: INK_PRESETS.highlighter.opacity } : {}) }
       const z = S().nextZ(g.surface.id)
       let obj: CanvasObject
       if (shp.kind === 'line' || shp.kind === 'polygon') {
@@ -1568,7 +1635,31 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     }
 
     /** A navigation tap (pan tool / finger in nav mode / select on empty): links, widgets. */
+    /** During recording playback, a tap on ink written in that recording jumps the audio there. */
+    const playbackTap = (world: Pt): boolean => {
+      const pb = propsRef.current.playback
+      const fn = propsRef.current.onPlaybackTap
+      if (!pb || !fn) return false
+      const surf = surfaceAt(world)
+      if (!surf) return false
+      const p = { x: world.x - surf.x, y: world.y - surf.y }
+      const r = 10 / st().scaleX()
+      const hit = Object.values(S().objects)
+        .filter((o) => o.ownerId === surf.id)
+        .filter((o) => {
+          const c = Date.parse(o.createdAt)
+          return c >= pb.from && c <= pb.to
+        })
+        .sort((a, b) => b.z - a.z)
+        .find((o) => (o.type === 'stroke' ? strokeHit(o, p, r) : o.type === 'shape' ? shapeHit(o, p, r) : (() => {
+          const q = toObjectLocal(o, p)
+          return q.x >= 0 && q.y >= 0 && q.x <= o.width && q.y <= o.height
+        })()))
+      return hit ? fn(hit) : false
+    }
+
     const handleNavTap = (world: Pt, screen: Pt): boolean => {
+      if (playbackTap(world)) return true
       const ht = hitObject(screen)
       const ho = ht ? S().objects[ht.id] : undefined
       if (ho?.type === 'comment' && propsRef.current.onOpenComment) {
@@ -1851,7 +1942,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
   const draggable = selectable
   const listening = selectable || tool === 'hand' || tool === 'text' || tool === 'connector'
   const isDraw = DRAW_TOOLS.has(tool) || tool === 'eraser'
-  const cursor = tool === 'hand' ? 'grab' : isDraw || tool === 'shape' || tool === 'lasso' ? 'crosshair' : tool === 'text' ? 'text' : 'default'
+  const cursor = tool === 'hand' ? 'grab' : isDraw || tool === 'shape' || tool === 'lasso' || tool === 'laser' ? 'crosshair' : tool === 'text' ? 'text' : 'default'
   const bg = kind === 'board' ? paper.bg : 'transparent'
 
   return (
@@ -1920,6 +2011,10 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
                           draggable={draggable && (tool === 'select' || selection.includes(o.id))}
                           listening={o.type === 'stroke' ? listening && !isDraw : true}
                           editing={editingTextId === o.id}
+                          dim={!!playback && (() => {
+                            const c = Date.parse(o.createdAt)
+                            return c >= playback.from && c <= playback.to && c > playback.at
+                          })()}
                         />
                       )
                     })}

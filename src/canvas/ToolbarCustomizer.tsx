@@ -14,6 +14,9 @@ export const TOOLBAR_ITEM_LABEL: Record<ToolbarItem, string> = {
   text: 'Text',
   shape: 'Shapes',
   connector: 'Connector',
+  image: 'Image',
+  laser: 'Laser pointer',
+  record: 'Audio recording',
   insert: 'Insert menu (+)',
 }
 

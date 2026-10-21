@@ -32,7 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
     notifications: false,
     preset: '25/5',
   },
-  toolbar: ['select', 'hand', 'pen', 'pencil', 'highlighter', 'eraser', 'text', 'shape', 'connector', 'insert'],
+  toolbar: ['select', 'hand', 'pen', 'pencil', 'highlighter', 'eraser', 'text', 'shape', 'image', 'laser', 'record', 'connector', 'insert'],
   accent: 'blue',
   seeded: false,
 }
@@ -49,6 +49,16 @@ export function normalizeSettings(s: Partial<Settings> | undefined): Settings {
     if (!tb.includes(v)) tb.push(v)
   }
   merged.toolbar = tb.length ? tb : DEFAULT_SETTINGS.toolbar
+  // v0.5: tools added later (laser, record) show up once in an existing toolbar
+  const ALL = DEFAULT_SETTINGS.toolbar
+  const OLD = ['select', 'hand', 'pen', 'pencil', 'highlighter', 'eraser', 'text', 'shape', 'connector', 'insert']
+  const seen = new Set<string>(merged.toolbarSeen ?? OLD)
+  for (const it of ALL) {
+    if (seen.has(it) || merged.toolbar.includes(it)) continue
+    const at = merged.toolbar.indexOf('insert')
+    merged.toolbar = at >= 0 ? [...merged.toolbar.slice(0, at), it, ...merged.toolbar.slice(at)] : [...merged.toolbar, it]
+  }
+  merged.toolbarSeen = [...ALL]
   return merged
 }
 
