@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { PRESET_COLORS, PalettePanel } from './PalettePanel'
+import { CustomIcon } from '../features/icons/customIcons'
 import { useStore } from 'zustand'
 import {
   AlignCenter,
@@ -59,6 +60,7 @@ import {
   ZoomIn,
   ZoomOut,
   Map as MapIcon,
+  Mic,
 } from 'lucide-react'
 import type { CanvasObject, FontKey, InputMode, InkTool, ShapeKind, TextVariant, ToolbarItem } from '../db/types'
 import { INK_LABEL } from './ink'
@@ -127,6 +129,24 @@ const TOOL_META: Record<Tool, { label: string; key: string; icon: ReactNode }> =
   laser: { label: 'Laser pointer', key: 'K', icon: <LaserIcon /> },
 }
 
+/** default icon of each toolbar item (shown in icon settings) */
+export const TOOLBAR_ICON: Record<ToolbarItem, ReactNode> = {
+  select: <SquareDashedMousePointer size={20} />,
+  hand: TOOL_META.hand.icon,
+  pen: TOOL_META.pen.icon,
+  pencil: TOOL_META.pencil.icon,
+  highlighter: TOOL_META.highlighter.icon,
+  eraser: TOOL_META.eraser.icon,
+  text: TOOL_META.text.icon,
+  shape: TOOL_META.shape.icon,
+  connector: TOOL_META.connector.icon,
+  image: <ImagePlus size={20} />,
+  sticker: <Sticker size={20} />,
+  laser: TOOL_META.laser.icon,
+  record: <Mic size={20} />,
+  insert: <Plus size={20} />,
+}
+
 const PEN_TYPES: PenType[] = ['fountain', 'ballpoint', 'brush']
 const isPen = (t: Tool): t is PenType => t === 'fountain' || t === 'ballpoint' || t === 'brush'
 const isInk = (t: Tool): t is InkTool => t === 'pen' || isPen(t) || t === 'pencil' || t === 'highlighter'
@@ -177,7 +197,7 @@ export function MainToolbar({
       size="md"
       aria-label={`${TOOL_META[t].label}${TOOL_META[t].key ? ` (${TOOL_META[t].key})` : ''}`}
       title={`${TOOL_META[t].label}${TOOL_META[t].key ? ` (${TOOL_META[t].key})` : ''}`}
-      icon={TOOL_META[t].icon}
+      icon={<CustomIcon k={`tool:${t}`} size={20} fallback={TOOL_META[t].icon} />}
       active={tool === t}
       onClick={() => store.getState().setTool(t)}
     />
@@ -192,7 +212,7 @@ export function MainToolbar({
       size="md"
       aria-label={`Select: ${selectMode === 'lasso' ? 'Lasso' : 'Box'} (tap again to switch)`}
       title={`${selectMode === 'lasso' ? 'Lasso (freehand)' : 'Box'} select — tap again to switch, drag inside a selection to move it`}
-      icon={selectMode === 'lasso' ? <Lasso size={20} /> : <SquareDashedMousePointer size={20} />}
+      icon={<CustomIcon k="tool:select" size={20} fallback={selectMode === 'lasso' ? <Lasso size={20} /> : <SquareDashedMousePointer size={20} />} />}
       active={tool === 'select' || tool === 'lasso'}
       onClick={() => {
         if (tool === 'select' || tool === 'lasso') setSelectOpen((o) => !o)
@@ -210,7 +230,7 @@ export function MainToolbar({
       size="md"
       aria-label={`Pen: ${INK_LABEL[penType]} (tap again to change type)`}
       title={`${INK_LABEL[penType]} — tap again to choose pen type`}
-      icon={TOOL_META[penType].icon}
+      icon={<CustomIcon k="tool:pen" size={20} fallback={TOOL_META[penType].icon} />}
       active={isPen(tool)}
       onClick={() => {
         if (isPen(tool)) setPenOpen((o) => !o)
@@ -251,7 +271,7 @@ export function MainToolbar({
         <div className="no-scrollbar flex min-w-0 flex-initial items-center gap-1 overflow-x-auto" data-testid="toolbar-tools">
           {items.map((it) =>
             it === 'insert' ? (
-              <GlassButton key="insert" ref={insertRef} iconOnly aria-label="Insert" title="Insert" icon={<Plus size={20} />} active={insertOpen} onClick={() => setInsertOpen((o) => !o)} />
+              <GlassButton key="insert" ref={insertRef} iconOnly aria-label="Insert" title="Insert" icon={<CustomIcon k="tool:insert" size={20} fallback={<Plus size={20} />} />} active={insertOpen} onClick={() => setInsertOpen((o) => !o)} />
             ) : it === 'pen' ? (
               penBtn
             ) : it === 'select' ? (
@@ -259,9 +279,9 @@ export function MainToolbar({
             ) : it === 'record' ? (
               recordKey ? <RecordButton key="record" recordKey={recordKey} recordTitle={recordTitle ?? ''} /> : null
             ) : it === 'sticker' ? (
-              <GlassButton key="sticker" iconOnly size="md" aria-label="Stickers & GIFs" title="Stickers & GIFs" icon={<Sticker size={20} />} onClick={() => onInsert('sticker')} data-testid="sticker-button" />
+              <GlassButton key="sticker" iconOnly size="md" aria-label="Stickers & GIFs" title="Stickers & GIFs" icon={<CustomIcon k="tool:sticker" size={20} fallback={<Sticker size={20} />} />} onClick={() => onInsert('sticker')} data-testid="sticker-button" />
             ) : it === 'image' ? (
-              <GlassButton key="image" iconOnly size="md" aria-label="Add image" title="Add image (photo or file)" icon={<ImagePlus size={20} />} onClick={() => onInsert('image')} data-testid="image-button" />
+              <GlassButton key="image" iconOnly size="md" aria-label="Add image" title="Add image (photo or file)" icon={<CustomIcon k="tool:image" size={20} fallback={<ImagePlus size={20} />} />} onClick={() => onInsert('image')} data-testid="image-button" />
             ) : (
               btn(it)
             ),

@@ -4,6 +4,7 @@ import { Mic, Pause, Play, Square, Trash2, X } from 'lucide-react'
 import { db } from '../../db/db'
 import { GlassButton, GlassPopover, confirmDialog } from '../../components/glass'
 import { cx } from '../../lib/util'
+import { CustomIcon } from '../icons/customIcons'
 import { deleteRecording, formatTime, usePlayback, useRecorder } from './recorder'
 
 /** Ticks once a second while mounted (for the elapsed-time label). */
@@ -55,7 +56,7 @@ export function RecordButton({ recordKey, recordTitle }: { recordKey: string; re
         size="md"
         aria-label="Audio recordings"
         title="Record audio"
-        icon={<Mic size={20} />}
+        icon={<CustomIcon k="tool:record" size={20} fallback={<Mic size={20} />} />}
         active={open || !!(playback.rec && playback.rec.ownerKey === recordKey)}
         onClick={() => setOpen((o) => !o)}
         data-testid="record-button"

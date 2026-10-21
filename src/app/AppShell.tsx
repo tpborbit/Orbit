@@ -1,3 +1,4 @@
+import { CustomIcon } from '../features/icons/customIcons'
 import { useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Ellipsis, PanelLeftClose, PanelLeftOpen, Timer } from 'lucide-react'
@@ -57,7 +58,7 @@ function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => vo
               )
             }
           >
-            {n.icon(20)}
+            <CustomIcon k={`nav:${n.to}`} size={20} fallback={n.icon(20)} />
             {expanded && <span className="truncate">{n.label}</span>}
           </NavLink>
         ))}
@@ -102,7 +103,7 @@ function PhoneDock() {
               )
             }
           >
-            {n.icon(21)}
+            <CustomIcon k={`nav:${n.to}`} size={21} fallback={n.icon(21)} />
             <span>{n.label.replace('My ', '')}</span>
           </NavLink>
         ))}
@@ -129,7 +130,7 @@ function PhoneDock() {
             }}
             className="glass-control flex h-11 w-full items-center gap-3 rounded-[12px] px-3 text-[15px]"
           >
-            {n.icon(19)}
+            <CustomIcon k={`nav:${n.to}`} size={19} fallback={n.icon(19)} />
             {n.label}
           </button>
         ))}

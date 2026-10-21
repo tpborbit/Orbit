@@ -270,13 +270,20 @@ export interface OrbitDocument extends BaseRecord {
   /** @deprecated v1 free-text folder name; migrated to folderId */
   folder?: string
   folderId?: string
+  /** custom cover shown in the library instead of the first page */
+  cover?: IconChoice
 }
+
+/** A user-chosen icon: one of Orbit's built-in icons/emoji, or an imported image (files table). */
+export type IconChoice = { kind: 'builtin'; id: string } | { kind: 'image'; fileId: string }
 
 /** Folder for documents (nestable). */
 export interface DocFolder extends BaseRecord {
   name: string
   parentId?: string
   color: string
+  /** custom icon shown on the folder */
+  icon?: IconChoice
 }
 
 /** A sticker saved in "My stickers" (imported image/GIF, or a GIF kept from search). */
@@ -531,5 +538,7 @@ export interface Settings {
   /** Cute mode: rounder icons, rounded font, pill buttons, pastel accent */
   cute?: boolean
   cuteAccent?: CuteAccentName
+  /** replaced app icons: "nav:/tasks", "tool:pen" … */
+  customIcons?: Record<string, IconChoice>
   seeded: boolean
 }
