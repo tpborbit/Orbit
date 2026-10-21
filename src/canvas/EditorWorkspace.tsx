@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useNavigate } from 'react-router-dom'
 import { useStore, type StoreApi } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import { CircleAlert, CircleCheck, ClipboardPaste, Copy, CopyPlus, ExternalLink, Link2, Loader2, MessageSquarePlus, Scissors, Trash2 } from 'lucide-react'
+import { BookOpen, CircleAlert, CircleCheck, ClipboardPaste, Copy, CopyPlus, ExternalLink, Link2, Loader2, MessageSquarePlus, Scissors, Trash2 } from 'lucide-react'
 import { CanvasEditor, type EditorHandle, type LongPressInfo } from './CanvasEditor'
 import { ContextMenu, CommentDialog, CropDialog, LinkDialog, StyleBar, applyCrop, type MenuEntry } from './ItemMenus'
 import { confirmDialog } from '../components/glass'
+import { openLookUp } from '../features/lookup/LookUp'
 import { createEditorStore, makeObject, type EditorStore } from './store'
 import type { CanvasObject, PaperBackground, Viewport } from '../db/types'
 import { CanvasDataContext, type CanvasData } from './context'
@@ -411,6 +412,10 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
         const ids = store.getState().selection
         if (o.type === 'comment') items.push({ label: 'Open comment', icon: <MessageSquarePlus size={17} />, onClick: () => setComment({ id: o.id }) })
         if (o.link) items.push({ label: 'Open link', icon: <ExternalLink size={17} />, onClick: () => void openLink(o) })
+        if (o.type === 'text') {
+          const txt = o.data.variant === 'checklist' ? (o.data.items ?? []).map((i) => i.text).join(' ') : o.data.text
+          if (txt.trim()) items.push({ label: 'Look Up', icon: <BookOpen size={17} />, onClick: () => openLookUp(txt) })
+        }
         items.push(
           { label: 'Cut', icon: <Scissors size={17} />, onClick: () => cutSelection(store), divider: items.length > 0 },
           { label: 'Copy', icon: <Copy size={17} />, onClick: () => void copySelection(store) },
