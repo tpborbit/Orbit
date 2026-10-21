@@ -114,6 +114,13 @@ test('tapping the selected colour shows the full panel: edit, remove, palettes a
   await page.getByLabel('Hex colour').fill('#123456')
   await page.getByTestId('colour-save').click()
   expect(await colours(page)).toEqual([before[0], '#123456', ...before.slice(2)])
+  // editing with a preset swatch changes the selected colour instead of adding one
+  await sw.nth(1).click()
+  await page.getByRole('button', { name: 'Change to #00c7be' }).click()
+  expect(await colours(page)).toHaveLength(before.length) // nothing added yet
+  await expect(page.getByLabel('Hex colour')).toHaveValue(/00c7be/i)
+  await page.getByTestId('colour-save').click()
+  expect(await colours(page)).toEqual([before[0], '#00c7be', ...before.slice(2)])
   await expect(sw.nth(1)).toHaveAttribute('aria-pressed', 'true')
   // remove from the same panel
   await sw.nth(1).click()

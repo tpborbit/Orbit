@@ -1,3 +1,4 @@
+import { backTarget } from '../lib/backTarget'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -364,7 +365,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
 
   const header = (store: EditorStore) => (
     <div className="glass glass-lg flex h-12 max-w-[min(440px,calc(100vw-530px))] min-w-[180px] items-center gap-1 rounded-[18px] pr-3 pl-1">
-      <GlassButton iconOnly size="sm" aria-label="Back" icon={<ChevronLeft size={22} />} onClick={() => nav(doc.isPlanner ? '/planner' : '/documents')} />
+      <GlassButton iconOnly size="sm" aria-label="Back" icon={<ChevronLeft size={22} />} onClick={() => nav(backTarget(doc.folderId ? `/documents?folder=${doc.folderId}` : '/documents'))} />
       <GlassButton iconOnly size="sm" aria-label="Page thumbnails" icon={<PanelLeft size={18} />} active={thumbs} onClick={() => (setThumbs((t) => !t), localStorage.setItem('orbit-thumbs', thumbs ? 'off' : 'on'))} />
       <input
         className="min-w-0 flex-1 truncate bg-transparent text-[15px] font-semibold outline-none"
