@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Download, HardDrive, Trash2, Upload } from 'lucide-react'
 import { updateSettings } from '../db/repo'
-import type { AccentName, CuteAccentName, InputMode, PaperColor, PaperPattern, ThemePref } from '../db/types'
+import type { AccentName, CuteAccentName, InputMode, ToolbarItem, PaperColor, PaperPattern, ThemePref } from '../db/types'
 import { ACCENTS, CUTE_ACCENTS } from '../lib/accent'
-import { ToolbarCustomizer } from '../canvas/ToolbarCustomizer'
+import { TOOLBAR_ITEM_LABEL, ToolbarCustomizer } from '../canvas/ToolbarCustomizer'
+import { TOOLBAR_ICON } from '../canvas/Toolbar'
+import { NAV } from '../app/nav'
+import { IconPickerDialog, IconView, setCustomIcon } from '../features/icons/customIcons'
 import { GlassSwitch as Toggle } from '../components/glass/Switch'
 import { Page, PageHeader, Section } from '../components/Page'
 import { GlassButton, GlassDialog, GlassPanel, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
@@ -101,6 +104,10 @@ export function SettingsPage() {
             <Toggle label="Reduce motion" checked={s.reduceMotion} onChange={(v) => void updateSettings({ reduceMotion: v })} />
           </Row>
         </GlassPanel>
+      </Section>
+
+      <Section title="Icons">
+        <AppIcons />
       </Section>
 
       <Section title="Writing & canvas">
@@ -245,3 +252,59 @@ export function SettingsPage() {
   )
 }
 
+
+/** Replace sidebar and toolbar icons with built-in icons or your own images. */
+function AppIcons() {
+  const s = useSettings()
+  const [editing, setEditing] = useState<null | { k: string; label: string }>(null)
+  const groups: Array<{ title: string; items: Array<{ k: string; label: string; icon: React.ReactNode }> }> = [
+    { title: 'Sidebar', items: NAV.map((n) => ({ k: `nav:${n.to}`, label: n.label, icon: n.icon(20) })) },
+    { title: 'Toolbar tools', items: (Object.keys(TOOLBAR_ITEM_LABEL) as ToolbarItem[]).map((t) => ({ k: `tool:${t}`, label: TOOLBAR_ITEM_LABEL[t], icon: TOOLBAR_ICON[t] })) },
+  ]
+  const custom = s.customIcons ?? {}
+  return (
+    <GlassPanel>
+      <div className="px-4 pt-3 pb-1 text-[12px] text-[var(--text-2)]">Tap an icon to swap it for one of Orbit’s icons, an emoji, or your own picture.</div>
+      {groups.map((g) => (
+        <div key={g.title} className="px-2 pb-2">
+          <div className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">{g.title}</div>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1">
+            {g.items.map((it) => (
+              <button
+                key={it.k}
+                onClick={() => setEditing({ k: it.k, label: it.label })}
+                className="glass-control flex h-12 items-center gap-2.5 rounded-[12px] px-2.5 text-left"
+                aria-label={`Change icon for ${it.label}`}
+                data-testid="app-icon-row"
+              >
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center">{custom[it.k] ? <IconView choice={custom[it.k]} size={24} /> : it.icon}</span>
+                <span className="min-w-0 flex-1 truncate text-[13px]">{it.label}</span>
+                {custom[it.k] && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" aria-label="customised" />}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      {Object.keys(custom).length > 0 && (
+        <div className="px-4 pb-3">
+          <GlassButton
+            size="sm"
+            variant="ghost"
+            onClick={async () => {
+              if (await confirmDialog({ title: 'Reset all icons?', body: 'Every sidebar and toolbar icon goes back to the default.', confirmLabel: 'Reset' })) await updateSettings({ customIcons: {} })
+            }}
+          >
+            Reset all icons
+          </GlassButton>
+        </div>
+      )}
+      <IconPickerDialog
+        open={!!editing}
+        title={editing ? `Icon for ${editing.label}` : ''}
+        current={editing ? custom[editing.k] : undefined}
+        onPick={(c) => editing && void setCustomIcon(editing.k, c)}
+        onClose={() => setEditing(null)}
+      />
+    </GlassPanel>
+  )
+}

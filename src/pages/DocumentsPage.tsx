@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Breadcrumb, FolderPickerDialog, FolderSelect, createFolder, currentLibraryFolder, deleteFolder, descendants, folderPath } from '../features/folders/folders'
+import { IconPickerDialog, IconView } from '../features/icons/customIcons'
 import { DocDragGhost, consumeDragClick, startDocDrag, useDocDrag } from '../features/folders/docDrag'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
@@ -290,6 +291,7 @@ function FolderCard({ folder, folders, count, onOpen }: { folder: DocFolder; fol
   const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [moving, setMoving] = useState(false)
+  const [iconPick, setIconPick] = useState(false)
   const over = useDocDrag((x) => x.active && x.over === folder.id)
   return (
     <div className={cx('relative rounded-[16px] transition-transform', over && 'scale-[1.04] ring-2 ring-[var(--accent)] ring-offset-4 ring-offset-transparent')} data-testid="folder-card" data-drop-folder={folder.id}>
@@ -298,6 +300,11 @@ function FolderCard({ folder, folders, count, onOpen }: { folder: DocFolder; fol
           <div className="relative h-[70%] w-full">
             <div className="absolute top-0 left-0 h-[18%] w-[45%] rounded-t-[12px]" style={{ background: folder.color, opacity: 0.85 }} />
             <div className="absolute inset-x-0 top-[12%] bottom-0 rounded-[14px] shadow-[0_10px_24px_rgba(0,0,0,0.16)]" style={{ background: `linear-gradient(160deg, ${folder.color}, ${folder.color}cc)` }} />
+            {folder.icon && (
+              <div className="absolute inset-x-0 top-[22%] bottom-[30%] flex items-center justify-center" data-testid="folder-icon">
+                <IconView choice={folder.icon} size="62%" fit="cover" className="drop-shadow-[0_3px_6px_rgba(0,0,0,0.18)]" />
+              </div>
+            )}
             <div className="absolute inset-x-[10%] bottom-[12%] text-center text-[12px] font-semibold text-white/90">{count} item{count === 1 ? '' : 's'}</div>
           </div>
         </div>
@@ -329,6 +336,9 @@ function FolderCard({ folder, folders, count, onOpen }: { folder: DocFolder; fol
         <button className="glass-control flex h-10 w-full items-center rounded-[10px] px-3 text-[14px]" onClick={() => (setMenu(false), setMoving(true))}>
           Move to…
         </button>
+        <button className="glass-control flex h-10 w-full items-center rounded-[10px] px-3 text-[14px]" onClick={() => (setMenu(false), setIconPick(true))}>
+          Change icon…
+        </button>
         <div className="flex gap-1.5 px-3 py-2">
           {PROJECT_COLORS.map((c) => (
             <button key={c} aria-label={`Folder colour ${c}`} onClick={() => void db.folders.update(folder.id, { color: c })} className={cx('h-6 w-6 rounded-full', folder.color === c && 'ring-2 ring-[var(--accent)] ring-offset-2')} style={{ background: c }} />
@@ -345,6 +355,14 @@ function FolderCard({ folder, folders, count, onOpen }: { folder: DocFolder; fol
           Delete folder
         </button>
       </GlassPopover>
+      <IconPickerDialog
+        open={iconPick}
+        title={`Icon for “${folder.name}”`}
+        current={folder.icon}
+        resetLabel="No icon"
+        onPick={(icon) => void db.folders.update(folder.id, { icon, updatedAt: nowIso() })}
+        onClose={() => setIconPick(false)}
+      />
       <FolderPickerDialog
         open={moving}
         title={`Move “${folder.name}” to…`}
@@ -360,6 +378,22 @@ function FolderCard({ folder, folders, count, onOpen }: { folder: DocFolder; fol
   )
 }
 
+/** Custom cover: a picture fills the cover; a built-in icon sits on a soft card. */
+function DocCover({ doc }: { doc: OrbitDocument }) {
+  const c = doc.cover!
+  if (c.kind === 'image')
+    return (
+      <div className="h-full w-full overflow-hidden rounded-[10px] border border-black/10 shadow-[0_8px_24px_rgba(0,0,0,0.14)]" data-testid="doc-cover">
+        <IconView choice={c} size="100%" fit="cover" className="!rounded-none" />
+      </div>
+    )
+  return (
+    <div className="flex h-full w-full items-center justify-center rounded-[10px] border border-black/10 bg-[var(--glass-solid)] shadow-[0_8px_24px_rgba(0,0,0,0.14)]" style={{ background: 'linear-gradient(160deg, var(--glass-solid), var(--accent-soft))' }} data-testid="doc-cover">
+      <IconView choice={c} size="48%" />
+    </div>
+  )
+}
+
 function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocument; selecting?: boolean; picked?: boolean; onToggle?: () => void; onHold?: (e: React.PointerEvent) => void }) {
   const nav = useNavigate()
   const ref = useRef<HTMLButtonElement>(null)
@@ -367,6 +401,7 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
   const [info, setInfo] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [moving, setMoving] = useState(false)
+  const [coverPick, setCoverPick] = useState(false)
   const first = doc.pages[0]
   return (
     <div className="relative">
@@ -390,7 +425,9 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
           </span>
         )}
         <div className="flex aspect-[3/4] items-end justify-center rounded-[14px] p-2 transition-transform group-hover:-translate-y-1">
-          {first ? (
+          {doc.cover ? (
+            <DocCover doc={doc} />
+          ) : first ? (
             <PageThumb doc={doc} page={first} className="max-h-full w-full overflow-hidden rounded-[6px] border border-black/10 shadow-[0_8px_24px_rgba(0,0,0,0.14)]" />
           ) : (
             <div className="h-full w-full rounded-md bg-white" />
@@ -428,6 +465,7 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
           ['Rename', () => setRenaming(true)],
           [doc.favorite ? 'Remove from favourites' : 'Add to favourites', () => void db.documents.update(doc.id, { favorite: !doc.favorite })],
           ['Move to folder…', () => setMoving(true)],
+          [doc.cover ? 'Change cover…' : 'Set cover…', () => setCoverPick(true)],
           ['Details & links…', () => setInfo(true)],
           [
             'Duplicate',
@@ -456,6 +494,14 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
         </button>
       </GlassPopover>
       <DocInfoDialog open={info} onClose={() => setInfo(false)} doc={doc} />
+      <IconPickerDialog
+        open={coverPick}
+        title={`Cover for “${doc.title}”`}
+        current={doc.cover}
+        resetLabel="Show first page"
+        onPick={(cover) => void db.documents.update(doc.id, { cover, updatedAt: nowIso() })}
+        onClose={() => setCoverPick(false)}
+      />
       <FolderPickerDialog
         open={moving}
         title={`Move “${doc.title}” to…`}
