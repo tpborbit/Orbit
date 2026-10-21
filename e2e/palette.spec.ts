@@ -80,8 +80,18 @@ test('hold a palette colour and drag it to a new place', async ({ page }) => {
   const y = a.y + a.height / 2
   await fire('pointerdown', a.x + a.width / 2, y)
   await page.waitForTimeout(500) // hold
+  // the toolbar stays still while dragging, even if something tries to scroll it
+  const tools0 = await page.getByTestId('toolbar-tools').evaluate((e) => e.scrollLeft)
+  const pal = await page.getByTestId('palette').evaluate((e) => [getComputedStyle(e).overflowX, e.scrollLeft] as const)
+  expect(pal[0]).toBe('hidden')
+  await page.getByTestId('toolbar-tools').evaluate((e) => (e.scrollLeft += 40))
+  await page.getByTestId('palette').evaluate((e) => (e.scrollLeft += 40))
+  await page.waitForTimeout(50)
+  expect(await page.getByTestId('toolbar-tools').evaluate((e) => e.scrollLeft)).toBe(tools0)
+  expect(await page.getByTestId('palette').evaluate((e) => e.scrollLeft)).toBe(pal[1])
   for (let x = a.x + a.width / 2; x <= b.x + b.width / 2; x += 8) await fire('pointermove', x, y)
   await fire('pointerup', b.x + b.width / 2, y)
+  expect(await page.getByTestId('palette').evaluate((e) => getComputedStyle(e).overflowX)).toBe('auto') // unlocked again
   const after = await colours(page)
   expect(after).toEqual([before[1], before[2], before[3], before[0], ...before.slice(4)])
   // the drop doesn't count as a tap (no editor opened, colour not changed)
@@ -90,4 +100,23 @@ test('hold a palette colour and drag it to a new place', async ({ page }) => {
   await sw.nth(2).click()
   await expect(sw.nth(2)).toHaveAttribute('aria-pressed', 'true')
   expect((await saved(page)).paletteSets.ink[0].colors).toEqual(after)
+})
+
+test('tapping the selected colour shows the full panel: edit, remove, palettes and presets', async ({ page }) => {
+  await newBoard(page)
+  const before = await colours(page)
+  const sw = page.getByTestId('palette').getByTestId('palette-colour')
+  await sw.nth(1).click() // select
+  await sw.nth(1).click() // tap again → panel
+  await expect(page.getByTestId('editing-colour')).toBeVisible()
+  await expect(page.getByTestId('palette-set')).toHaveCount(1)
+  await expect(page.getByTestId('preset-colour').first()).toBeVisible()
+  await page.getByLabel('Hex colour').fill('#123456')
+  await page.getByTestId('colour-save').click()
+  expect(await colours(page)).toEqual([before[0], '#123456', ...before.slice(2)])
+  await expect(sw.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  // remove from the same panel
+  await sw.nth(1).click()
+  await page.getByTestId('editing-colour').getByRole('button', { name: 'Remove' }).click()
+  expect(await colours(page)).toEqual([before[0], ...before.slice(2)])
 })

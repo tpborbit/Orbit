@@ -63,7 +63,6 @@ import {
 import type { CanvasObject, FontKey, InputMode, InkTool, ShapeKind, TextVariant, ToolbarItem } from '../db/types'
 import { INK_LABEL } from './ink'
 import type { EditorStore, PenType, Tool } from './store'
-import { ColorEditor } from './ColorEditor'
 import { ToolbarCustomizer } from './ToolbarCustomizer'
 import { GlassButton, GlassInspector, GlassPopover, GlassSegmentedControl, GlassToolbar, ToolbarDivider } from '../components/glass'
 import { RecordButton } from '../features/recording/RecordingUI'
@@ -458,8 +457,43 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
       })
       return best
     }
+    // keep the palette row, the toolbar and the page perfectly still while a colour is dragged
+    let unlock = () => {}
+    const lockScroll = () => {
+      const els: HTMLElement[] = []
+      for (let n: HTMLElement | null = paletteRef.current; n; n = n.parentElement) els.push(n)
+      // plus every scrolling row inside the toolbar (tool row, options row…)
+      let root: HTMLElement | null = paletteRef.current
+      while (root && !root.querySelector('[data-testid=toolbar-tools]')) root = root.parentElement
+      root?.querySelectorAll<HTMLElement>('*').forEach((n) => {
+        const ox = getComputedStyle(n).overflowX
+        if ((ox === 'auto' || ox === 'scroll') && !els.includes(n)) els.push(n)
+      })
+      if (document.scrollingElement) els.push(document.scrollingElement as HTMLElement)
+      const saved = els.map((n) => ({ n, left: n.scrollLeft, top: n.scrollTop, overflow: n.style.overflow, touch: n.style.touchAction }))
+      for (const v of saved) {
+        v.n.style.overflow = 'hidden'
+        v.n.style.touchAction = 'none'
+      }
+      const hold = () => {
+        for (const v of saved) {
+          if (v.n.scrollLeft !== v.left) v.n.scrollLeft = v.left
+          if (v.n.scrollTop !== v.top) v.n.scrollTop = v.top
+        }
+      }
+      window.addEventListener('scroll', hold, true)
+      unlock = () => {
+        window.removeEventListener('scroll', hold, true)
+        for (const v of saved) {
+          v.n.style.overflow = v.overflow
+          v.n.style.touchAction = v.touch
+        }
+        unlock = () => {}
+      }
+    }
     const timer = window.setTimeout(() => {
       started = true
+      lockScroll()
       dragRef.current = { from: index, over: index }
       setDrag(dragRef.current)
       suppressClick.current = true
@@ -500,6 +534,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)
       window.removeEventListener('touchmove', noScroll)
+      unlock()
       dragRef.current = null
       setDrag(null)
       if (!started) suppressClick.current = false
@@ -509,7 +544,6 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
     window.addEventListener('pointercancel', up)
     window.addEventListener('touchmove', noScroll, { passive: false })
   }
-  const [draft, setDraft] = useState('#1d1d1f')
   const shapeRef = useRef<HTMLButtonElement>(null)
   const [shapeMore, setShapeMore] = useState(false)
 
@@ -575,7 +609,6 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
                   return
                 }
                 if (o.color === c) {
-                  setDraft(c)
                   setEdit({ kind: 'color', index: i })
                 } else setInk({ color: c })
               }}
@@ -600,7 +633,6 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
             aria-label="Add colour"
             title="Colours, presets and palette sets"
             onClick={() => {
-              setDraft(o.color)
               setEdit({ kind: 'add' })
             }}
             className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full"
@@ -635,7 +667,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
           )
         })}
 
-        <GlassPopover anchor={anchor ?? null} open={!!edit && !!anchor} onClose={() => setEdit(null)} className={edit?.kind === 'add' ? 'w-[340px] p-3' : 'w-[290px] p-3'}>
+        <GlassPopover anchor={anchor ?? null} open={!!edit && !!anchor} onClose={() => setEdit(null)} className={edit?.kind === 'add' || edit?.kind === 'color' ? 'w-[340px] p-3' : 'w-[290px] p-3'}>
           {edit?.kind === 'size' && (
             <div data-testid="size-editor">
               <div className="mb-2 flex items-center justify-between text-[13px] font-semibold">
@@ -675,38 +707,39 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
             />
           )}
           {edit?.kind === 'color' && (
-            <div>
-              <div className="mb-2 text-[13px] font-semibold">Edit colour</div>
-              <ColorEditor value={draft} onChange={setDraft} />
-              <div className="mt-3 flex gap-2">
-                {palette.length > 1 && (
-                  <GlassButton
-                    size="sm"
-                    variant="ghost"
-                    className="text-[var(--danger)]"
-                    onClick={() => {
-                      setPalette(palette.filter((_, j) => j !== edit.index))
-                      setEdit(null)
-                    }}
-                  >
-                    Remove
-                  </GlassButton>
-                )}
-                <GlassButton
-                  size="sm"
-                  variant="primary"
-                  className="ml-auto"
-                  data-testid="colour-save"
-                  onClick={() => {
-                    setPalette(palette.map((c, j) => (j === edit.index ? draft : c)))
-                    setInk({ color: draft })
-                    setEdit(null)
-                  }}
-                >
-                  Save
-                </GlassButton>
-              </div>
-            </div>
+            <PalettePanel
+              key={`edit-${edit.index}`}
+              palette={palette}
+              sets={opts.paletteSets[paletteKey]}
+              activeId={opts.activeSet[paletteKey]}
+              recent={opts.recentColors}
+              current={o.color}
+              onAddColor={addColor}
+              onSwitchSet={(id) => {
+                switchSet(id)
+                setEdit(null)
+              }}
+              onSetsChange={(sets, id) => {
+                switchSet(id, sets)
+                setEdit(null)
+              }}
+              editing={{
+                color: palette[edit.index] ?? o.color,
+                onReplace: (hex) => {
+                  setPalette(palette.map((c, j) => (j === edit.index ? hex : c)))
+                  set((x) => ({ ...x, recentColors: [hex, ...x.recentColors.filter((c) => c.toLowerCase() !== hex.toLowerCase())].slice(0, 24) }))
+                  setInk({ color: hex })
+                  setEdit(null)
+                },
+                onRemove:
+                  palette.length > 1
+                    ? () => {
+                        setPalette(palette.filter((_, j) => j !== edit.index))
+                        setEdit(null)
+                      }
+                    : undefined,
+              }}
+            />
           )}
         </GlassPopover>
       </div>
