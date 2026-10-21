@@ -23,6 +23,7 @@ import {
   Heading,
   Highlighter,
   ImagePlus,
+  Sticker,
   Lasso,
   ListChecks,
   Lock,
@@ -86,6 +87,7 @@ export type InsertKind =
   | 'callout'
   | 'checklist'
   | 'image'
+  | 'sticker'
   | 'task'
   | 'project'
   | 'goal'
@@ -225,6 +227,7 @@ export function MainToolbar({
     { k: 'callout', label: 'Callout', icon: <MessageSquareQuote size={18} />, group: 'Text' },
     { k: 'checklist', label: 'Checklist', icon: <ListChecks size={18} />, group: 'Text' },
     { k: 'image', label: 'Image…', icon: <ImagePlus size={18} />, group: 'Media' },
+    { k: 'sticker', label: 'Stickers & GIFs…', icon: <Sticker size={18} />, group: 'Media' },
     { k: 'task', label: 'Task card', icon: <SquareCheckBig size={18} />, group: 'Productivity' },
     { k: 'project', label: 'Project card', icon: <FolderKanban size={18} />, group: 'Productivity' },
     { k: 'goal', label: 'Goal card', icon: <Target size={18} />, group: 'Productivity' },
@@ -255,6 +258,8 @@ export function MainToolbar({
               selectBtn
             ) : it === 'record' ? (
               recordKey ? <RecordButton key="record" recordKey={recordKey} recordTitle={recordTitle ?? ''} /> : null
+            ) : it === 'sticker' ? (
+              <GlassButton key="sticker" iconOnly size="md" aria-label="Stickers & GIFs" title="Stickers & GIFs" icon={<Sticker size={20} />} onClick={() => onInsert('sticker')} data-testid="sticker-button" />
             ) : it === 'image' ? (
               <GlassButton key="image" iconOnly size="md" aria-label="Add image" title="Add image (photo or file)" icon={<ImagePlus size={20} />} onClick={() => onInsert('image')} data-testid="image-button" />
             ) : (

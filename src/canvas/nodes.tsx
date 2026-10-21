@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Arrow, Circle, Ellipse, Group, Image as KImage, Line, Rect, Shape, Text } from 'react-konva'
 import type Konva from 'konva'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -9,6 +9,7 @@ import { strokePath, INK_PRESETS } from './ink'
 import { CHECK_ROW, FONT_FAMILY, LINE_HEIGHT, TEXT_PAD, fontStack, fontStyle } from './text'
 import { invertColor, tapGate, useCanvasData, useInvert, useViewScale } from './context'
 import { useFileImage, usePdfPageBitmap } from './media'
+import { animateGif, loadGif, type GifPlayer } from './gif'
 import { formatClock, toDateKey } from '../lib/util'
 import { goalProgress, projectProgress } from '../lib/metrics'
 import { useFocus, MODE_LABEL } from '../stores/focus'
@@ -231,6 +232,20 @@ export const ShapeNode = memo(function ShapeNode({ o }: { o: Obj<'shape'> }) {
 
 export const ImageNode = memo(function ImageNode({ o }: { o: Obj<'image'> }) {
   const { img, error } = useFileImage(o.data.fileId)
+  // animated GIFs play on the canvas (first frame until decoded, and in exports)
+  const [gif, setGif] = useState<GifPlayer | null>(null)
+  const kref = useRef<Konva.Image>(null)
+  useEffect(() => {
+    let alive = true
+    void loadGif(o.data.fileId).then((g) => alive && setGif(g))
+    return () => {
+      alive = false
+    }
+  }, [o.data.fileId])
+  useEffect(() => {
+    if (!gif || !kref.current) return
+    return animateGif(kref.current, gif)
+  }, [gif, img])
   if (!img)
     return (
       <>
@@ -241,7 +256,8 @@ export const ImageNode = memo(function ImageNode({ o }: { o: Obj<'image'> }) {
   const c = o.data.crop
   return (
     <KImage
-      image={img}
+      ref={kref}
+      image={gif ? gif.canvas : img}
       width={o.width}
       height={o.height}
       crop={c ? { x: c.x, y: c.y, width: c.width, height: c.height } : undefined}
