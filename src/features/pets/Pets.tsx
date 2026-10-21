@@ -4,17 +4,17 @@
  * - Apple Pencil goes straight through them to whatever is underneath, so they never block writing */
 import { useEffect, useRef, useState } from 'react'
 import { useSettings } from '../../stores/settings'
-import { PetSprite, type Face, type PetKind } from './PetArt'
+import { BREEDS, PetSprite, breedOf, type Face, type PetKind, type Species } from './PetArt'
 
 type Mode = 'walk' | 'idle' | 'sleep' | 'held' | 'happy'
 
-const W = 76
-const H = 62
-const SPEED: Record<PetKind, number> = { cat: 26, dog: 38, goose: 32 }
-const LINES: Record<PetKind, { held: string[]; drop: string[]; tap: string[] }> = {
+const BASE_W = 76
+const BASE_H = 62
+const LINES: Record<Species, { held: string[]; drop: string[]; tap: string[] }> = {
   cat: { held: ['nya?!', 'mrrp~ ♥', '(=^･ω･^=)'], drop: ['purr~ ♥', 'mew ♥'], tap: ['meow!', 'mrrrow ♥'] },
   dog: { held: ['wheee! ♥', 'up up!', 'woof?!'], drop: ['again! again!', 'wag wag ♥'], tap: ['woof!', 'bork ♥'] },
   goose: { held: ['HONK?!', 'put me down!!', 'hjonk >:('], drop: ['…fine. ♥', 'honk.'], tap: ['HONK!', 'honk honk'] },
+  penguin: { held: ['flap flap!', 'wheee~ ♥', 'brrr?!'], drop: ['waddle waddle ♥', 'squawk ♥'], tap: ['squawk!', 'pip pip ♥'] },
 }
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]
 const STORE = 'orbit-pets'
@@ -40,10 +40,11 @@ const reducedMotion = () => document.documentElement.classList.contains('reduce-
 
 export function Pets() {
   const s = useSettings()
-  if (!s.cute || !s.pets?.length) return null
+  const pets = (s.pets ?? []).filter((k): k is PetKind => BREEDS.some((b) => b.id === k))
+  if (!s.cute || !pets.length) return null
   return (
     <>
-      {s.pets.map((k, i) => (
+      {pets.map((k, i) => (
         <Pet key={k} kind={k} index={i} />
       ))}
     </>
@@ -51,6 +52,9 @@ export function Pets() {
 }
 
 function Pet({ kind, index }: { kind: PetKind; index: number }) {
+  const breed = breedOf(kind)
+  const W = Math.round(BASE_W * breed.scale)
+  const H = Math.round(BASE_H * breed.scale)
   const el = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const [mode, setMode] = useState<Mode>('walk')
@@ -60,7 +64,7 @@ function Pet({ kind, index }: { kind: PetKind; index: number }) {
     (() => {
       const saved = loadSaved()[kind]
       return {
-        x: saved?.x ?? window.innerWidth * (0.22 + 0.24 * index),
+        x: saved?.x ?? window.innerWidth * (0.12 + ((0.19 * index) % 0.78)),
         bottom: saved?.bottom ?? 8,
         dir: index % 2 ? -1 : 1,
         mode: 'walk' as Mode,
@@ -93,13 +97,13 @@ function Pet({ kind, index }: { kind: PetKind; index: number }) {
       const maxB = Math.max(0, window.innerHeight - H - 4)
       if (p.mode !== 'held') {
         if (p.mode === 'walk' && !reducedMotion()) {
-          p.x += p.dir * SPEED[kind] * dt
+          p.x += p.dir * breed.speed * dt
           if (p.x <= 0 || p.x >= maxX) p.dir = p.x <= 0 ? 1 : -1
         }
         if (now > p.until) {
           // next mood: mostly wander, sometimes pause, the cat naps the most
           const r = Math.random()
-          const nap = kind === 'cat' ? 0.25 : kind === 'dog' ? 0.12 : 0.06
+          const nap = breed.species === 'cat' ? 0.25 : breed.species === 'dog' ? 0.12 : 0.06
           if (reducedMotion()) setM(r < 0.5 ? 'idle' : 'sleep', 8000)
           else if (r < nap) setM('sleep', 6000 + Math.random() * 6000)
           else if (r < nap + 0.25) setM('idle', 1500 + Math.random() * 2500)
@@ -185,7 +189,7 @@ function Pet({ kind, index }: { kind: PetKind; index: number }) {
       if (!held && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 6) {
         held = true
         setM('held', 1e9)
-        say(pick(LINES[kind].held), 1e9)
+        say(pick(LINES[breed.species].held), 1e9)
       }
       if (!held) return
       p.x = ev.clientX - off.x
@@ -194,6 +198,8 @@ function Pet({ kind, index }: { kind: PetKind; index: number }) {
       p.swing = Math.max(-28, Math.min(28, p.swing * 0.6 + (ev.clientX - lastX) * 1.6))
       if (Math.abs(ev.clientX - lastX) > 1) p.dir = ev.clientX > lastX ? 1 : -1
       lastX = ev.clientX
+      // follow the finger right away (don't wait for the next animation frame)
+      if (el.current) el.current.style.transform = `translate3d(${p.x}px, ${-p.bottom}px, 0)`
     }
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId) return
@@ -203,9 +209,9 @@ function Pet({ kind, index }: { kind: PetKind; index: number }) {
       setM('happy', 1800)
       setHearts((h) => h + 1)
       if (held) {
-        say(pick(LINES[kind].drop))
+        say(pick(LINES[breed.species].drop))
         savePos(kind, p.x, p.bottom)
-      } else say(pick(LINES[kind].tap))
+      } else say(pick(LINES[breed.species].tap))
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -216,12 +222,12 @@ function Pet({ kind, index }: { kind: PetKind; index: number }) {
   return (
     <div
       ref={el}
-      className={`pet pet-${kind} pet-${mode} fixed bottom-0 left-0 z-[58] touch-none select-none`}
+      className={`pet pet-${breed.species} pet-${mode} fixed bottom-0 left-0 z-[58] touch-none select-none`}
       style={{ width: W, height: H, cursor: mode === 'held' ? 'grabbing' : 'grab' }}
       onPointerDown={onPointerDown}
       onContextMenu={(e) => e.preventDefault()}
       role="img"
-      aria-label={`${kind === 'cat' ? 'Cat' : kind === 'dog' ? 'Dog' : 'Goose'} pet — drag to move`}
+      aria-label={`${breed.label} pet — drag to move`}
       data-testid={`pet-${kind}`}
       data-mode={mode}
     >

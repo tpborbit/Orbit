@@ -491,6 +491,25 @@ html.cute .glass-switch[aria-checked='true'] {
   transform-origin: 80% 50%;
   animation: pet-flap 0.18s ease-in-out infinite alternate;
 }
+.pet-penguin .pet-wing {
+  transform-origin: 50% 10%;
+}
+.pet-penguin.pet-held .pet-wing,
+.pet-penguin.pet-happy .pet-wing {
+  animation: pet-flipper 0.16s ease-in-out infinite alternate;
+}
+.pet-penguin.pet-walk .pet-bob {
+  transform-origin: 50% 100%;
+  animation: pet-waddle 0.5s ease-in-out infinite alternate;
+}
+.pet-penguin.pet-walk .pet-leg-a,
+.pet-penguin.pet-walk .pet-leg-b {
+  animation-name: pet-shuffle;
+  animation-duration: 0.5s;
+}
+@keyframes pet-flipper { from { transform: rotate(0deg); } to { transform: rotate(32deg); } }
+@keyframes pet-waddle { from { transform: rotate(-6deg); } to { transform: rotate(6deg); } }
+@keyframes pet-shuffle { from { transform: translateY(0); } to { transform: translateY(-3px); } }
 .pet-happy .pet-bob {
   animation: pet-hop 0.45s ease-out 3;
 }

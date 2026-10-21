@@ -30,13 +30,13 @@ test('café mode: order → sip (cup drains) → done → task ticked, session l
   await expect(time).toHaveText('25:00')
   const fill = async () => Number(await page.getByTestId('cafe-cup').getAttribute('data-fill'))
   expect(await fill()).toBeCloseTo(1, 2)
-  await page.clock.runFor(10 * 60_000)
+  await page.clock.fastForward(10 * 60_000)
   await expect(time).toHaveText('15:00')
   expect(await fill()).toBeCloseTo(0.6, 2) // 15 of 25 minutes left
 
   // pause holds the cup level
   await page.getByTestId('cafe-pause').click()
-  await page.clock.runFor(5 * 60_000)
+  await page.clock.fastForward(5 * 60_000)
   await expect(time).toHaveText('15:00')
   await page.getByTestId('cafe-resume').click()
 
@@ -89,7 +89,7 @@ test('café mode: unlimited cup counts up and Stop asks first', async ({ page })
   }
   await page.getByTestId('amb-rain').click()
   await expect(page.getByTestId('amb-rain')).toHaveAttribute('aria-pressed', 'false')
-  await page.clock.runFor(3 * 60_000)
+  await page.clock.fastForward(3 * 60_000)
   await expect(page.getByTestId('cafe-time')).toHaveText(/^0[3-5]:\d\d$/) // test clock keeps moving in real time
   await page.getByRole('button', { name: 'Stop' }).click()
   await page.getByRole('button', { name: 'Leave', exact: true }).click()
