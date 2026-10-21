@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
@@ -136,7 +136,7 @@ function DayView({ date, onEditEvent }: { date: string; onEditEvent: (e: Calenda
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div>
-        <Section title="Schedule" action={<span className="text-[12px] text-[var(--text-2)]">Events · scheduled task blocks</span>}>
+        <Section title="Schedule" action={<span className="text-[12px] text-[var(--text-2)]">Hold a box to move it · hold its edge to change the time</span>}>
           <GlassPanel className="relative overflow-hidden p-0">
             {events.filter((e) => e.allDay).map((e) => (
               <button key={e.id} onClick={() => onEditEvent(e)} className="m-2 mb-0 block w-[calc(100%-16px)] rounded-[10px] px-3 py-1.5 text-left text-[13px] font-medium text-white" style={{ background: e.color }}>
@@ -162,28 +162,18 @@ function DayView({ date, onEditEvent }: { date: string; onEditEvent: (e: Calenda
                   onClick: () => open(t.id),
                   done: t.status === 'done',
                 })),
-              ].map((b) => {
-                const top = ((b.s - start) / 3_600_000 - HOURS[0]) * HOUR_PX
-                const h = Math.max(22, ((b.e - b.s) / 3_600_000) * HOUR_PX - 2)
-                if (top + h < 0 || top > HOURS.length * HOUR_PX) return null
-                return (
-                  <button
-                    key={b.kind + b.id}
-                    onClick={b.onClick}
-                    className={cx('absolute right-2 left-2 overflow-hidden rounded-[10px] px-2.5 py-1 text-left text-[12px] font-medium', b.kind === 'event' ? 'text-white' : 'border-2 border-dashed')}
-                    style={{ top: Math.max(0, top), height: h, background: b.kind === 'event' ? b.color : `${b.color}1f`, borderColor: b.kind === 'task' ? b.color : undefined }}
-                  >
-                    <span className={cx('block truncate', 'done' in b && b.done && 'line-through opacity-60')}>
-                      {b.kind === 'task' ? '☐ ' : ''}
-                      {b.title}
-                    </span>
-                    <span className="block opacity-75">
-                      {format(b.s, 'HH:mm')}–{format(b.e, 'HH:mm')}
-                      {b.kind === 'task' ? ' · scheduled task' : ''}
-                    </span>
-                  </button>
-                )
-              })}
+              ].map((b) => (
+                <ScheduleBlock
+                  key={b.kind + b.id}
+                  block={b}
+                  dayStart={start}
+                  onCommit={async (s, e) => {
+                    if (b.kind === 'event') await db.events.update(b.id, { start: s, end: e, updatedAt: nowIso() })
+                    else await db.tasks.update(b.id, { scheduledStart: s, estimateMinutes: Math.round((e - s) / 60000), updatedAt: nowIso() })
+                    toast(`${b.title}: ${format(s, 'HH:mm')}–${format(e, 'HH:mm')}`, 'success')
+                  }}
+                />
+              ))}
             </div>
           </GlassPanel>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -325,6 +315,155 @@ function DayView({ date, onEditEvent }: { date: string; onEditEvent: (e: Calenda
       />
       <HabitsDialog open={habitsOpen} onClose={() => setHabitsOpen(false)} />
     </div>
+  )
+}
+
+/* ----------------------------- Schedule blocks ----------------------------- */
+
+const SNAP_MIN = 15
+const MIN_LEN = 15 * 60_000
+const HOLD_MS = 350
+
+type Block = { id: string; kind: 'event' | 'task'; title: string; s: number; e: number; color: string; onClick: () => void; done?: boolean }
+
+/**
+ * A box on the day schedule. Tap to open it. Press and hold, then drag to move it;
+ * hold the top or bottom edge and drag to change the start or end (15-minute steps).
+ */
+function ScheduleBlock({ block: b, dayStart, onCommit }: { block: Block; dayStart: number; onCommit: (s: number, e: number) => Promise<void> }) {
+  const [live, setLive] = useState<{ s: number; e: number } | null>(null)
+  const liveRef = useRef(live)
+  liveRef.current = live
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; sx: number; sy: number; id: number } | null>(null)
+  const drag = useRef<{ mode: 'move' | 'start' | 'end'; y0: number; s0: number; e0: number; scroll0: number; scroller: HTMLElement | null } | null>(null)
+  const suppress = useRef(false)
+  const el = useRef<HTMLButtonElement>(null)
+
+  // while dragging, the page must not scroll under the finger
+  useEffect(() => {
+    const node = el.current
+    if (!node) return
+    const block = (e: TouchEvent) => drag.current && e.preventDefault()
+    node.addEventListener('touchmove', block, { passive: false })
+    return () => node.removeEventListener('touchmove', block)
+  }, [])
+
+  const s = live?.s ?? b.s
+  const e = live?.e ?? b.e
+  const top = ((s - dayStart) / 3_600_000 - HOURS[0]) * HOUR_PX
+  const h = Math.max(22, ((e - s) / 3_600_000) * HOUR_PX - 2)
+  if (top + h < 0 || top > HOURS.length * HOUR_PX) return null
+
+  const minT = dayStart + HOURS[0] * 3_600_000
+  const maxT = dayStart + (HOURS[HOURS.length - 1] + 1) * 3_600_000
+  const snap = (t: number) => dayStart + Math.round((t - dayStart) / (SNAP_MIN * 60_000)) * SNAP_MIN * 60_000
+  const scrollerOf = (n: HTMLElement | null): HTMLElement | null => {
+    for (let p = n?.parentElement ?? null; p; p = p.parentElement) {
+      const oy = getComputedStyle(p).overflowY
+      if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p
+    }
+    return (document.scrollingElement as HTMLElement | null) ?? null
+  }
+
+  const onDown = (ev: React.PointerEvent<HTMLButtonElement>) => {
+    if (ev.button > 0) return
+    const r = ev.currentTarget.getBoundingClientRect()
+    const edge = Math.min(14, r.height / 4)
+    const mode: 'move' | 'start' | 'end' = ev.clientY - r.top < edge ? 'start' : r.bottom - ev.clientY < edge ? 'end' : 'move'
+    const id = ev.pointerId
+    const target = ev.currentTarget
+    const y0 = ev.clientY
+    hold.current = {
+      id,
+      sx: ev.clientX,
+      sy: ev.clientY,
+      timer: setTimeout(() => {
+        hold.current = null
+        const scroller = scrollerOf(target)
+        drag.current = { mode, y0, s0: b.s, e0: b.e, scroll0: scroller?.scrollTop ?? 0, scroller }
+        try {
+          target.setPointerCapture(id)
+        } catch {
+          /* ignore */
+        }
+        navigator.vibrate?.(10)
+        setLive({ s: b.s, e: b.e })
+      }, HOLD_MS),
+    }
+  }
+  const onMove = (ev: React.PointerEvent) => {
+    const hd = hold.current
+    if (hd && Math.hypot(ev.clientX - hd.sx, ev.clientY - hd.sy) > 8) {
+      clearTimeout(hd.timer) // moved before the hold finished: it's a scroll
+      hold.current = null
+    }
+    const d = drag.current
+    if (!d) return
+    // keep scrolling when dragging near the top/bottom of the screen
+    const vh = window.innerHeight
+    if (d.scroller) {
+      if (ev.clientY < 90) d.scroller.scrollTop -= 12
+      else if (ev.clientY > vh - 90) d.scroller.scrollTop += 12
+    }
+    const dy = ev.clientY - d.y0 + ((d.scroller?.scrollTop ?? 0) - d.scroll0)
+    const dt = (dy / HOUR_PX) * 3_600_000
+    let ns = d.s0
+    let ne = d.e0
+    if (d.mode === 'move') {
+      const len = d.e0 - d.s0
+      ns = Math.min(Math.max(minT, snap(d.s0 + dt)), maxT - len)
+      ne = ns + len
+    } else if (d.mode === 'start') ns = Math.min(Math.max(minT, snap(d.s0 + dt)), d.e0 - MIN_LEN)
+    else ne = Math.max(Math.min(maxT, snap(d.e0 + dt)), d.s0 + MIN_LEN)
+    const cur = liveRef.current
+    if (!cur || cur.s !== ns || cur.e !== ne) setLive({ s: ns, e: ne })
+  }
+  const onUp = () => {
+    if (hold.current) {
+      clearTimeout(hold.current.timer)
+      hold.current = null
+    }
+    const d = drag.current
+    if (!d) return
+    drag.current = null
+    suppress.current = true
+    setTimeout(() => (suppress.current = false), 60)
+    const l = liveRef.current
+    if (l && (l.s !== b.s || l.e !== b.e)) void onCommit(l.s, l.e).finally(() => setLive(null))
+    else setLive(null)
+  }
+
+  const dragging = !!live
+  return (
+    <button
+      ref={el}
+      onClick={() => !suppress.current && b.onClick()}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onContextMenu={(ev) => ev.preventDefault()}
+      data-testid="schedule-block"
+      aria-label={`${b.title}, ${format(s, 'HH:mm')} to ${format(e, 'HH:mm')}. Hold and drag to change the time.`}
+      className={cx(
+        'group absolute right-2 left-2 overflow-hidden rounded-[10px] px-2.5 py-1 text-left text-[12px] font-medium select-none [-webkit-touch-callout:none]',
+        b.kind === 'event' ? 'text-white' : 'border-2 border-dashed',
+        dragging ? 'z-20 scale-[1.02] shadow-[0_12px_30px_rgba(0,0,0,0.25)] ring-2 ring-[var(--accent)]' : 'transition-[top,height] duration-150',
+      )}
+      style={{ top: Math.max(0, top), height: h, background: b.kind === 'event' ? b.color : `${b.color}1f`, borderColor: b.kind === 'task' ? b.color : undefined }}
+    >
+      <span className={cx('block truncate', b.done && 'line-through opacity-60')}>
+        {b.kind === 'task' ? '☐ ' : ''}
+        {b.title}
+      </span>
+      <span className={cx('block opacity-75', dragging && 'font-semibold opacity-100')} data-testid="schedule-block-time">
+        {format(s, 'HH:mm')}–{format(e, 'HH:mm')}
+        {b.kind === 'task' && !dragging ? ' · scheduled task' : ''}
+      </span>
+      {/* resize grips (visible on hover / while dragging) */}
+      <span className={cx('pointer-events-none absolute inset-x-0 top-0.5 mx-auto h-1 w-8 rounded-full bg-current opacity-0', dragging ? 'opacity-50' : 'group-hover:opacity-30')} />
+      <span className={cx('pointer-events-none absolute inset-x-0 bottom-0.5 mx-auto h-1 w-8 rounded-full bg-current opacity-0', dragging ? 'opacity-50' : 'group-hover:opacity-30')} />
+    </button>
   )
 }
 
