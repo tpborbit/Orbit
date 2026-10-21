@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { PRESET_COLORS, PalettePanel } from './PalettePanel'
 import { CustomIcon } from '../features/icons/customIcons'
+import { requestEyedropper } from './Eyedropper'
 import { useStore } from 'zustand'
 import {
   AlignCenter,
@@ -724,6 +725,10 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               onAddColor={addColor}
               onSwitchSet={(id) => switchSet(id)}
               onSetsChange={(sets, id) => switchSet(id, sets)}
+              onEyedropper={() => {
+                setEdit(null)
+                requestEyedropper((hex) => addColor(hex, true))
+              }}
             />
           )}
           {edit?.kind === 'color' && (
@@ -742,6 +747,15 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               onSetsChange={(sets, id) => {
                 switchSet(id, sets)
                 setEdit(null)
+              }}
+              onEyedropper={() => {
+                const at = edit.index
+                setEdit(null)
+                requestEyedropper((hex) => {
+                  setPalette(palette.map((c, j) => (j === at ? hex : c)))
+                  set((x) => ({ ...x, recentColors: [hex, ...x.recentColors.filter((c) => c.toLowerCase() !== hex.toLowerCase())].slice(0, 24) }))
+                  setInk({ color: hex })
+                })
               }}
               editing={{
                 color: palette[edit.index] ?? o.color,

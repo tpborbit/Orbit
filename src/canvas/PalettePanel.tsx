@@ -2,7 +2,7 @@
  * saved palette sets (switch / new / rename / delete), preset swatches,
  * custom colours added before, and a custom picker. Palettes have no size limit. */
 import { useState } from 'react'
-import { Check, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Check, Pencil, Pipette, Plus, Trash2 } from 'lucide-react'
 import { GlassButton, confirmDialog } from '../components/glass'
 import { cx, newId } from '../lib/util'
 import { ColorEditor } from './ColorEditor'
@@ -31,7 +31,10 @@ export function PalettePanel({
   onSwitchSet,
   onSetsChange,
   editing,
+  onEyedropper,
 }: {
+  /** pick a colour from the page */
+  onEyedropper?: () => void
   /** opened by tapping the selected colour: edit or remove that colour */
   editing?: { color: string; onReplace: (hex: string) => void; onRemove?: () => void }
   palette: string[]
@@ -187,6 +190,11 @@ export function PalettePanel({
 
       <Section title="Custom">
         <ColorEditor key={pickKey} value={draft} onChange={setDraft} />
+        {onEyedropper && (
+          <GlassButton size="sm" variant="glass" className="mt-3 w-full" icon={<Pipette size={15} />} onClick={onEyedropper} data-testid="eyedropper-button">
+            {editing ? 'Pick the new colour from the page' : 'Pick a colour from the page'}
+          </GlassButton>
+        )}
         {editing ? (
           <GlassButton size="sm" variant="primary" className="mt-3 w-full" data-testid="colour-save" onClick={() => editing.onReplace(draft)}>
             Save
