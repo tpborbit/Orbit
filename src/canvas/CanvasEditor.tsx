@@ -1085,6 +1085,11 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     }
 
     const onMove = (e: PointerEvent) => {
+      // Pencil reported hovering (no contact) while a stroke is still open: the lift was missed — finish it
+      if (e.pointerType === 'pen' && e.buttons === 0) {
+        const g = gesture.current
+        if ('id' in g && g.id === e.pointerId) return onUp(e)
+      }
       if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType })
       const mtp = multiTap.current?.starts.get(e.pointerId)
       if (mtp && Math.hypot(e.clientX - mtp.x, e.clientY - mtp.y) > 12) multiTap.current!.moved = true
@@ -1775,6 +1780,15 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       const g = gesture.current
       if (!('id' in g) || g.id !== e.pointerId) pointers.current.delete(e.pointerId)
       if (g.kind === 'pinch' && touchPointers().length < 2) gesture.current = { kind: 'none' }
+      // iPadOS sometimes delivers the lift somewhere else (toolbar, a pet, the page behind) or after
+      // the canvas lost its pointer capture. If the canvas didn't handle it, finish the stroke here,
+      // otherwise the ink would stay frozen on screen until the next stroke.
+      if ('id' in g && g.id === e.pointerId) {
+        setTimeout(() => {
+          const cur = gesture.current
+          if ('id' in cur && cur.id === e.pointerId) onUp(e)
+        }, 0)
+      }
     }
     window.addEventListener('pointerup', onWindowUp, true)
     window.addEventListener('pointercancel', onWindowUp, true)
