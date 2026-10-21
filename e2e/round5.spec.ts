@@ -57,6 +57,35 @@ test('laser pointer draws a fading trail and saves nothing; new tools appear in 
   await page.waitForTimeout(1100)
   expect(await laserNodes()).toBe(0) // faded away
   expect(await table(page, 'canvasObjects')).toHaveLength(0)
+
+  // a finger doesn't draw the laser (it scrolls instead)
+  const v0 = await page.evaluate(() => (window as unknown as { __orbit: { editor: () => { getViewport: () => { y: number } } } }).__orbit.editor().getViewport().y)
+  await pen(page, [[-200, 100], [-200, 160], [-200, 220]], 0, 'touch')
+  expect(await laserNodes()).toBe(0)
+  const v1 = await page.evaluate(() => (window as unknown as { __orbit: { editor: () => { getViewport: () => { y: number } } } }).__orbit.editor().getViewport().y)
+  expect(v1).not.toBe(v0)
+})
+
+test('laser "Stay": the trail remains while the Pencil keeps pointing, then fades together', async ({ page }) => {
+  await newBoard(page)
+  await page.keyboard.press('k')
+  await page.getByRole('radio', { name: 'Stay' }).click()
+  const segs = () =>
+    page.evaluate(() => {
+      const st = (window as unknown as { __orbit: { editor: () => { stage: () => { find: (s: string) => Array<{ getChildren: () => Array<{ getClassName: () => string; opacity: () => number }> }> } } } }).__orbit.editor().stage()
+      const g = st.find('.laser')[0]
+      return g ? g.getChildren().filter((c) => c.getClassName() === 'Line' && c.opacity() > 0.5).length : 0
+    })
+  await pen(page, [[-200, 100], [-150, 110], [-100, 100]])
+  await page.waitForTimeout(900) // a Fade trail would be gone by now
+  const first = await segs()
+  expect(first).toBeGreaterThan(1)
+  await pen(page, [[-200, 200], [-150, 210], [-100, 200]]) // tap again
+  await page.waitForTimeout(900)
+  expect(await segs()).toBeGreaterThan(first) // both strokes still showing
+  await page.waitForTimeout(2200)
+  expect(await segs()).toBe(0) // ~2 s after the last use it's gone
+  expect(await table(page, 'canvasObjects')).toHaveLength(0)
 })
 
 test('highlighter: hold at the end of a stroke to straighten it', async ({ page }) => {
