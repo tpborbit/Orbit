@@ -6,6 +6,7 @@ import { ACCENTS, CUTE_ACCENTS } from '../lib/accent'
 import { TOOLBAR_ITEM_LABEL, ToolbarCustomizer } from '../canvas/ToolbarCustomizer'
 import { TOOLBAR_ICON } from '../canvas/Toolbar'
 import { NAV } from '../app/nav'
+import { AccountSection } from '../sync/AccountSection'
 import { BREEDS, PetSprite } from '../features/pets/PetArt'
 
 
@@ -46,6 +47,10 @@ export function SettingsPage() {
   return (
     <Page>
       <PageHeader title="Settings" />
+      <Section title="Account & sync">
+        <AccountSection />
+      </Section>
+
       <Section title="Appearance">
         <GlassPanel>
           <Row title="Theme">

@@ -1,3 +1,4 @@
+import { initCloud } from '../sync/auth'
 import { noteRoute } from '../lib/backTarget'
 import { Pets } from '../features/pets/Pets'
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
@@ -58,6 +59,7 @@ function Boot({ children }: { children: ReactNode }) {
         useFocus.getState().applyPrefs(s.focus)
         startFocusTicker()
         setReady(true)
+        initCloud() // cloud sync (no-op until signed in / configured)
       } catch (e) {
         setErr(e instanceof Error ? e.message : String(e))
       }

@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type {
+  SyncOutboxEntry,
   Board,
   DocFolder,
   Recording,
@@ -52,6 +53,8 @@ export class OrbitDB extends Dexie {
   folders!: EntityTable<DocFolder, 'id'>
   recordings!: EntityTable<Recording, 'id'>
   stickers!: EntityTable<Sticker, 'id'>
+  syncOutbox!: EntityTable<SyncOutboxEntry, 'k'>
+  syncMeta!: EntityTable<{ key: string; value: unknown }, 'key'>
 
   constructor(name = 'orbit') {
     super(name)
@@ -103,6 +106,8 @@ export class OrbitDB extends Dexie {
     this.version(3).stores({ recordings: 'id, ownerKey, createdAt' })
     // v4: sticker library
     this.version(4).stores({ stickers: 'id, createdAt' })
+    // v5: cloud sync — local change log (one entry per changed record) and sync state
+    this.version(5).stores({ syncOutbox: '&k, at', syncMeta: 'key' })
   }
 }
 
