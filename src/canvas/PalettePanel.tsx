@@ -1,0 +1,187 @@
+/* Colour panel opened from the toolbar palette's "+" button:
+ * saved palette sets (switch / new / rename / delete), preset swatches,
+ * custom colours added before, and a custom picker. Palettes have no size limit. */
+import { useState } from 'react'
+import { Check, Pencil, Plus, Trash2 } from 'lucide-react'
+import { GlassButton, confirmDialog } from '../components/glass'
+import { cx, newId } from '../lib/util'
+import { ColorEditor } from './ColorEditor'
+import type { PaletteSet } from './store'
+
+export const PRESET_COLORS = [
+  // neutrals
+  '#1d1d1f', '#48484a', '#8e8e93', '#c7c7cc', '#ffffff', '#7a5230',
+  // strong
+  '#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#0a84ff', '#5e5ce6', '#bf5af2', '#ff2d55',
+  // deep
+  '#a3123f', '#b3261e', '#c4651a', '#8a5a00', '#2f8a3a', '#0b6b78', '#1f4fa8', '#3a2d8a', '#6a1b9a',
+  // pastel
+  '#ffadad', '#ffd6a5', '#fdffb6', '#caffbf', '#9bf6ff', '#a0c4ff', '#bdb2ff', '#ffc6ff', '#e4c1f9',
+]
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+export function PalettePanel({
+  palette,
+  sets,
+  activeId,
+  recent,
+  current,
+  onAddColor,
+  onSwitchSet,
+  onSetsChange,
+}: {
+  palette: string[]
+  sets: PaletteSet[]
+  activeId: string
+  recent: string[]
+  /** the tool's current colour (starting point for the custom picker) */
+  current: string
+  /** add a colour to the active palette (if missing) and select it; custom=true also remembers it as a custom colour */
+  onAddColor: (hex: string, custom: boolean) => void
+  onSwitchSet: (id: string) => void
+  onSetsChange: (sets: PaletteSet[], activeId: string) => void
+}) {
+  const [draft, setDraft] = useState(current)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [name, setName] = useState('')
+
+  const swatch = (c: string, key: string, testid: string) => {
+    const inPalette = palette.some((p) => same(p, c))
+    return (
+      <button
+        key={key}
+        aria-label={`${inPalette ? 'Use' : 'Add'} colour ${c}`}
+        data-testid={testid}
+        onClick={() => onAddColor(c, false)}
+        className="flex h-8 w-8 items-center justify-center rounded-full"
+      >
+        <span className="flex h-[24px] w-[24px] items-center justify-center rounded-full border border-black/15" style={{ background: c }}>
+          {inPalette && <Check size={13} strokeWidth={3} color={isLight(c) ? '#1d1d1f' : '#fff'} />}
+        </span>
+      </button>
+    )
+  }
+
+  return (
+    <div className="max-h-[min(70vh,560px)] overflow-y-auto pr-1" data-testid="palette-panel">
+      <Section title="Palette sets">
+        <div className="flex flex-col gap-1">
+          {sets.map((s) => {
+            const active = s.id === activeId
+            return (
+              <div key={s.id} className={cx('flex items-center gap-1 rounded-[12px] pr-1', active && 'bg-[var(--accent-soft)]')} data-testid="palette-set">
+                {renaming === s.id ? (
+                  <form
+                    className="flex min-w-0 flex-1 items-center gap-1 p-1"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      const n = name.trim() || s.name
+                      onSetsChange(sets.map((x) => (x.id === s.id ? { ...x, name: n } : x)), activeId)
+                      setRenaming(null)
+                    }}
+                  >
+                    <input autoFocus value={name} onChange={(e) => setName(e.target.value)} aria-label="Palette set name" className="glass-control h-9 min-w-0 flex-1 rounded-[10px] px-2 text-[14px]" />
+                    <GlassButton size="sm" variant="primary" type="submit">
+                      Done
+                    </GlassButton>
+                  </form>
+                ) : (
+                  <>
+                    <button className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-2 text-left" aria-pressed={active} aria-label={`Use palette set ${s.name}`} onClick={() => onSwitchSet(s.id)}>
+                      <span className="flex w-4 shrink-0 justify-center">{active && <Check size={15} className="text-[var(--accent-text)]" />}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[14px] font-medium">{s.name}</span>
+                        <span className="mt-0.5 flex gap-0.5">
+                          {s.colors.slice(0, 12).map((c, i) => (
+                            <span key={c + i} className="block h-3 w-3 rounded-full border border-black/10" style={{ background: c }} />
+                          ))}
+                          {s.colors.length > 12 && <span className="text-[10px] leading-3 text-[var(--text-2)]">+{s.colors.length - 12}</span>}
+                        </span>
+                      </span>
+                    </button>
+                    <GlassButton
+                      iconOnly
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Rename ${s.name}`}
+                      icon={<Pencil size={14} />}
+                      onClick={() => {
+                        setName(s.name)
+                        setRenaming(s.id)
+                      }}
+                    />
+                    {sets.length > 1 && (
+                      <GlassButton
+                        iconOnly
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Delete ${s.name}`}
+                        icon={<Trash2 size={14} className="text-[var(--danger)]" />}
+                        onClick={async () => {
+                          if (!(await confirmDialog({ title: `Delete “${s.name}”?`, body: 'Ink already on your pages keeps its colour.', confirmLabel: 'Delete', danger: true }))) return
+                          const rest = sets.filter((x) => x.id !== s.id)
+                          onSetsChange(rest, active ? rest[0].id : activeId)
+                        }}
+                      />
+                    )}
+                  </>
+                )}
+              </div>
+            )
+          })}
+          <GlassButton
+            size="sm"
+            variant="ghost"
+            className="self-start"
+            icon={<Plus size={15} />}
+            data-testid="new-palette-set"
+            onClick={() => {
+              // starts as a copy of the current palette, ready to edit
+              const s: PaletteSet = { id: newId(), name: `Palette ${sets.length + 1}`, colors: [...palette] }
+              onSetsChange([...sets, s], s.id)
+              setName(s.name)
+              setRenaming(s.id)
+            }}
+          >
+            New set
+          </GlassButton>
+        </div>
+      </Section>
+
+      <Section title="Presets">
+        <div className="flex flex-wrap">{PRESET_COLORS.map((c) => swatch(c, c, 'preset-colour'))}</div>
+      </Section>
+
+      {recent.length > 0 && (
+        <Section title="Your custom colours">
+          <div className="flex flex-wrap">{recent.map((c) => swatch(c, c, 'recent-colour'))}</div>
+        </Section>
+      )}
+
+      <Section title="Custom">
+        <ColorEditor value={draft} onChange={setDraft} />
+        <GlassButton size="sm" variant="primary" className="mt-3 w-full" data-testid="colour-save" onClick={() => onAddColor(draft, true)}>
+          Add to palette
+        </GlassButton>
+      </Section>
+    </div>
+  )
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="mb-3">
+      <div className="mb-1.5 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">{title}</div>
+      {children}
+    </div>
+  )
+}
+
+function isLight(hex: string) {
+  const n = parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16)
+  const r = (n >> 16) & 255
+  const g = (n >> 8) & 255
+  const b = n & 255
+  return 0.299 * r + 0.587 * g + 0.114 * b > 170
+}

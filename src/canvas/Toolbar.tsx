@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
+import { PalettePanel } from './PalettePanel'
 import { useStore } from 'zustand'
 import {
   AlignCenter,
@@ -427,6 +428,87 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
   const set = store.getState().setToolOptions
   const anchorEls = useRef<Record<string, HTMLButtonElement | null>>({})
   const [edit, setEdit] = useState<null | { kind: 'size'; slot: number } | { kind: 'color'; index: number } | { kind: 'add' }>(null)
+
+  /* ---- hold a palette colour, then drag to move it ---- */
+  const paletteRef = useRef<HTMLDivElement>(null)
+  const [drag, setDrag] = useState<null | { from: number; over: number }>(null)
+  const dragRef = useRef<null | { from: number; over: number }>(null)
+  const suppressClick = useRef(false)
+  const commitOrder = useRef<(from: number, to: number) => void>(() => {})
+  const holdStart = (e: React.PointerEvent<HTMLButtonElement>, index: number) => {
+    if (e.button !== 0) return
+    const el = e.currentTarget
+    const id = e.pointerId
+    const x0 = e.clientX
+    const y0 = e.clientY
+    let started = false
+    const slotAt = (clientX: number) => {
+      const box = paletteRef.current
+      if (!box) return index
+      const kids = box.querySelectorAll<HTMLElement>('[data-testid=palette-colour]')
+      let best = index
+      let bestD = Infinity
+      kids.forEach((k, i) => {
+        const r = k.getBoundingClientRect()
+        const d = Math.abs(clientX - (r.left + r.width / 2))
+        if (d < bestD) {
+          bestD = d
+          best = i
+        }
+      })
+      return best
+    }
+    const timer = window.setTimeout(() => {
+      started = true
+      dragRef.current = { from: index, over: index }
+      setDrag(dragRef.current)
+      suppressClick.current = true
+      try {
+        el.setPointerCapture(id)
+      } catch {
+        /* ignore */
+      }
+      navigator.vibrate?.(10)
+    }, 380)
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      if (!started) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) end()
+        return
+      }
+      const over = slotAt(ev.clientX)
+      if (dragRef.current && over !== dragRef.current.over) {
+        dragRef.current = { ...dragRef.current, over }
+        setDrag(dragRef.current)
+      }
+    }
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      if (started && dragRef.current) {
+        const { from, over } = dragRef.current
+        if (from !== over) commitOrder.current(from, over)
+      }
+      end()
+    }
+    // while dragging, stop the palette row from scrolling instead (iOS)
+    const noScroll = (ev: TouchEvent) => {
+      if (started) ev.preventDefault()
+    }
+    const end = () => {
+      clearTimeout(timer)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      window.removeEventListener('touchmove', noScroll)
+      dragRef.current = null
+      setDrag(null)
+      if (!started) suppressClick.current = false
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+    window.addEventListener('touchmove', noScroll, { passive: false })
+  }
   const [draft, setDraft] = useState('#1d1d1f')
   const shapeRef = useRef<HTMLButtonElement>(null)
   const [shapeMore, setShapeMore] = useState(false)
@@ -437,33 +519,76 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
     const paletteKey = t === 'highlighter' ? 'highlighter' : 'ink'
     const palette = opts.palettes[paletteKey]
     const setInk = (patch: Partial<typeof o>) => set((x) => ({ ...x, ink: { ...x.ink, [t]: { ...(x.ink[t] ?? o), ...patch } } }))
-    const setPalette = (next: string[]) => set((x) => ({ ...x, palettes: { ...x.palettes, [paletteKey]: next } }))
+    // the toolbar palette is the active set's colours: keep both in step
+    const setPalette = (next: string[]) =>
+      set((x) => ({
+        ...x,
+        palettes: { ...x.palettes, [paletteKey]: next },
+        paletteSets: { ...x.paletteSets, [paletteKey]: x.paletteSets[paletteKey].map((ps) => (ps.id === x.activeSet[paletteKey] ? { ...ps, colors: next } : ps)) },
+      }))
+    const addColor = (hex: string, custom: boolean) => {
+      const has = palette.some((c) => c.toLowerCase() === hex.toLowerCase())
+      set((x) => {
+        const next = has ? x.palettes[paletteKey] : [...x.palettes[paletteKey], hex]
+        return {
+          ...x,
+          palettes: { ...x.palettes, [paletteKey]: next },
+          paletteSets: { ...x.paletteSets, [paletteKey]: x.paletteSets[paletteKey].map((ps) => (ps.id === x.activeSet[paletteKey] ? { ...ps, colors: next } : ps)) },
+          recentColors: custom ? [hex, ...x.recentColors.filter((c) => c.toLowerCase() !== hex.toLowerCase())].slice(0, 24) : x.recentColors,
+        }
+      })
+      setInk({ color: hex })
+    }
+    const switchSet = (id: string, sets = opts.paletteSets[paletteKey]) => {
+      const target = sets.find((ps) => ps.id === id)
+      if (!target) return
+      set((x) => ({
+        ...x,
+        paletteSets: { ...x.paletteSets, [paletteKey]: sets },
+        activeSet: { ...x.activeSet, [paletteKey]: id },
+        palettes: { ...x.palettes, [paletteKey]: target.colors },
+      }))
+      if (target.colors.length && !target.colors.includes(o.color)) setInk({ color: target.colors[0] })
+    }
+    commitOrder.current = (from, to) => setPalette(moveItem(palette, from, to))
+    const shown = drag ? moveItem(palette, drag.from, drag.over) : palette
     const anchor =
       edit?.kind === 'size' ? anchorEls.current[`s${edit.slot}`] : edit?.kind === 'color' ? anchorEls.current[`c${edit.index}`] : edit?.kind === 'add' ? anchorEls.current.add : null
     const k = SLOT_SCALE(t)
     return (
       <div className="flex w-full items-center" data-testid="tool-options" aria-label={`${INK_LABEL[t]} options`}>
         {/* palette scrolls inside its own space if it grows */}
-        <div className="no-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto" data-testid="palette">
-          {palette.map((c, i) => (
+        <div ref={paletteRef} className="no-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto" data-testid="palette">
+          {shown.map((c, i) => (
             <button
-              key={c + i}
+              key={drag ? `d${i}` : c + i}
               ref={(el) => {
                 anchorEls.current[`c${i}`] = el
               }}
               aria-label={`Colour ${c}`}
               aria-pressed={o.color === c}
-              title={o.color === c ? 'Tap again to edit or remove' : c}
+              title={o.color === c ? 'Tap again to edit or remove · hold to move' : `${c} · hold to move`}
+              onPointerDown={(e) => holdStart(e, i)}
               onClick={() => {
+                if (suppressClick.current) {
+                  suppressClick.current = false
+                  return
+                }
                 if (o.color === c) {
                   setDraft(c)
                   setEdit({ kind: 'color', index: i })
                 } else setInk({ color: c })
               }}
-              className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full"
+              onContextMenu={(e) => e.preventDefault()}
+              className="flex h-10 w-8 shrink-0 touch-manipulation items-center justify-center rounded-full select-none [-webkit-touch-callout:none]"
+              data-testid="palette-colour"
             >
               <span
-                className={cx('block h-[22px] w-[22px] rounded-full border border-black/10 transition-transform', o.color === c && 'scale-110 ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--glass-solid)]')}
+                className={cx(
+                  'block h-[22px] w-[22px] rounded-full border border-black/10 transition-transform',
+                  o.color === c && 'scale-110 ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--glass-solid)]',
+                  drag && drag.over === i && 'scale-[1.35] shadow-lg',
+                )}
                 style={{ background: c }}
               />
             </button>
@@ -473,7 +598,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               anchorEls.current.add = el
             }}
             aria-label="Add colour"
-            title="Add a colour to the palette"
+            title="Colours, presets and palette sets"
             onClick={() => {
               setDraft(o.color)
               setEdit({ kind: 'add' })
@@ -510,7 +635,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
           )
         })}
 
-        <GlassPopover anchor={anchor ?? null} open={!!edit && !!anchor} onClose={() => setEdit(null)} className="w-[290px] p-3">
+        <GlassPopover anchor={anchor ?? null} open={!!edit && !!anchor} onClose={() => setEdit(null)} className={edit?.kind === 'add' ? 'w-[340px] p-3' : 'w-[290px] p-3'}>
           {edit?.kind === 'size' && (
             <div data-testid="size-editor">
               <div className="mb-2 flex items-center justify-between text-[13px] font-semibold">
@@ -537,12 +662,24 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               />
             </div>
           )}
-          {(edit?.kind === 'color' || edit?.kind === 'add') && (
+          {edit?.kind === 'add' && (
+            <PalettePanel
+              palette={palette}
+              sets={opts.paletteSets[paletteKey]}
+              activeId={opts.activeSet[paletteKey]}
+              recent={opts.recentColors}
+              current={o.color}
+              onAddColor={addColor}
+              onSwitchSet={(id) => switchSet(id)}
+              onSetsChange={(sets, id) => switchSet(id, sets)}
+            />
+          )}
+          {edit?.kind === 'color' && (
             <div>
-              <div className="mb-2 text-[13px] font-semibold">{edit.kind === 'add' ? 'Add a colour' : 'Edit colour'}</div>
+              <div className="mb-2 text-[13px] font-semibold">Edit colour</div>
               <ColorEditor value={draft} onChange={setDraft} />
               <div className="mt-3 flex gap-2">
-                {edit.kind === 'color' && palette.length > 1 && (
+                {palette.length > 1 && (
                   <GlassButton
                     size="sm"
                     variant="ghost"
@@ -561,13 +698,12 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
                   className="ml-auto"
                   data-testid="colour-save"
                   onClick={() => {
-                    if (edit.kind === 'add') setPalette([...palette, draft].slice(-16))
-                    else setPalette(palette.map((c, j) => (j === edit.index ? draft : c)))
+                    setPalette(palette.map((c, j) => (j === edit.index ? draft : c)))
                     setInk({ color: draft })
                     setEdit(null)
                   }}
                 >
-                  {edit.kind === 'add' ? 'Add to palette' : 'Save'}
+                  Save
                 </GlassButton>
               </div>
             </div>
@@ -1029,4 +1165,11 @@ export function ZoomControls({
       {onMinimap && <GlassButton iconOnly size="sm" aria-label="Minimap" title="Minimap" icon={<MapIcon size={16} />} active={minimapOn} onClick={onMinimap} />}
     </div>
   )
+}
+
+function moveItem<T>(list: T[], from: number, to: number): T[] {
+  const next = [...list]
+  const [it] = next.splice(from, 1)
+  next.splice(to, 0, it)
+  return next
 }

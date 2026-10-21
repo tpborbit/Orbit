@@ -24,10 +24,21 @@ export interface InkOptions {
   sizes: [number, number, number]
 }
 
+export interface PaletteSet {
+  id: string
+  name: string
+  colors: string[]
+}
+
 export interface ToolOptions {
   ink: Record<InkTool, InkOptions>
-  /** user-editable colour palettes */
+  /** user-editable colour palettes (the live toolbar palette = the active set's colours) */
   palettes: { ink: string[]; highlighter: string[] }
+  /** saved palette sets the toolbar can switch between */
+  paletteSets: { ink: PaletteSet[]; highlighter: PaletteSet[] }
+  activeSet: { ink: string; highlighter: string }
+  /** custom colours the user has added before (newest first) */
+  recentColors: string[]
   /** the pen type the single Pen button uses */
   penType: PenType
   /** what the single Select button does: box (marquee) or freehand lasso */
@@ -52,6 +63,12 @@ export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
     ink: ['#1d1d1f', '#ff3b30', '#0a84ff', '#34c759', '#bf5af2', '#ff9500'],
     highlighter: ['#ffcc00', '#34c759', '#5ac8fa', '#ff6482', '#bf5af2', '#ff9500'],
   },
+  paletteSets: {
+    ink: [{ id: 'default', name: 'My palette', colors: ['#1d1d1f', '#ff3b30', '#0a84ff', '#34c759', '#bf5af2', '#ff9500'] }],
+    highlighter: [{ id: 'default', name: 'My palette', colors: ['#ffcc00', '#34c759', '#5ac8fa', '#ff6482', '#bf5af2', '#ff9500'] }],
+  },
+  activeSet: { ink: 'default', highlighter: 'default' },
+  recentColors: [],
   penType: 'fountain',
   selectMode: 'box',
   eraser: { mode: 'stroke', size: 14 },
@@ -308,9 +325,23 @@ function loadToolOptions(): ToolOptions {
         const saved = p.ink?.[k] as Partial<InkOptions> | undefined
         if (saved) ink[k] = { ...ink[k], ...saved, sizes: (saved.sizes?.length === 3 ? saved.sizes : ink[k].sizes) as [number, number, number] }
       }
+      const palettes = { ...DEFAULT_TOOL_OPTIONS.palettes, ...p.palettes }
+      // older saves had one palette per tool: it becomes the first saved set
+      const sets = (k: 'ink' | 'highlighter') => {
+        const saved = p.paletteSets?.[k]
+        return saved?.length ? saved : [{ id: 'default', name: 'My palette', colors: palettes[k] }]
+      }
+      const paletteSets = { ink: sets('ink'), highlighter: sets('highlighter') }
+      const active = (k: 'ink' | 'highlighter') => {
+        const id = p.activeSet?.[k]
+        return id && paletteSets[k].some((x) => x.id === id) ? id : paletteSets[k][0].id
+      }
       return {
         ink,
-        palettes: { ...DEFAULT_TOOL_OPTIONS.palettes, ...p.palettes },
+        palettes,
+        paletteSets,
+        activeSet: { ink: active('ink'), highlighter: active('highlighter') },
+        recentColors: Array.isArray(p.recentColors) ? p.recentColors : [],
         penType: p.penType ?? DEFAULT_TOOL_OPTIONS.penType,
         selectMode: p.selectMode ?? DEFAULT_TOOL_OPTIONS.selectMode,
         eraser: { ...DEFAULT_TOOL_OPTIONS.eraser, ...p.eraser },
