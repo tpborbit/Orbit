@@ -1,6 +1,7 @@
 /* Custom icons: users can replace sidebar icons, toolbar tool icons, folder icons and
  * document covers with a built-in icon (Orbit's study icons / emoji) or an imported image. */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { IconCropper } from './IconCropper'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ImagePlus, RotateCcw } from 'lucide-react'
 import { db } from '../../db/db'
@@ -34,7 +35,8 @@ export function IconView({ choice, size, className, fit = 'contain' }: { choice:
       )
     return <img src={svgDataUrl(b.svg!)} alt="" style={box} className={cx('object-contain', className)} draggable={false} />
   }
-  return <BlobImage blob={file?.blob} alt="" style={box} className={cx(fit === 'cover' ? 'object-cover' : 'object-contain', 'rounded-[22%]', className)} />
+  // icons cropped to a shape already have it baked in; older imports get rounded corners
+  return <BlobImage blob={file?.blob} alt="" style={box} className={cx(fit === 'cover' && !choice.shape ? 'object-cover' : 'object-contain', !choice.shape && 'rounded-[22%]', className)} />
 }
 
 /** An app icon (sidebar item, toolbar tool) the user may have customised. */
@@ -53,9 +55,16 @@ export async function setCustomIcon(k: string, choice: IconChoice | undefined) {
   await updateSettings({ customIcons: next })
 }
 
-/** Pick an image and store a small copy for use as an icon (GIFs keep their animation). */
-export async function importIconImage(): Promise<IconChoice | null> {
+/** Pick an image file for an icon. GIFs are used as they are (keeping their animation);
+ *  everything else goes to the shape cropper first. */
+async function pickIconFile(): Promise<File | null> {
   const [f] = await pickFile('image/png,image/jpeg,image/gif,image/webp,image/heic,image/svg+xml')
+  return f ?? null
+}
+
+/** Pick an image and store a small copy for use as an icon (GIFs keep their animation). */
+export async function importIconImage(file?: File): Promise<IconChoice | null> {
+  const f = file ?? (await pickIconFile())
   if (!f) return null
   try {
     const blob = f.type === 'image/gif' || f.type === 'image/svg+xml' ? f : await downscale(f, 512)
@@ -93,6 +102,7 @@ export function IconPickerDialog({
   onPick,
   onClose,
   resetLabel = 'Use default',
+  shapes = true,
 }: {
   open: boolean
   title: string
@@ -100,15 +110,38 @@ export function IconPickerDialog({
   onPick: (choice: IconChoice | undefined) => void
   onClose: () => void
   resetLabel?: string
+  /** offer to crop an imported image to a shape (icons); covers keep the whole picture */
+  shapes?: boolean
 }) {
   const [pack, setPack] = useState(ICON_PACKS[0].id)
+  /** an imported image being cropped to a shape */
+  const [cropping, setCropping] = useState<File | null>(null)
+  useEffect(() => {
+    if (!open) setCropping(null)
+  }, [open])
   const p = ICON_PACKS.find((x) => x.id === pack)!
   const pick = (c: IconChoice | undefined) => {
     onPick(c)
     onClose()
   }
   return (
-    <GlassDialog open={open} onClose={onClose} title={title} width={520}>
+    <GlassDialog open={open} onClose={onClose} title={cropping ? 'Crop your icon' : title} width={520}>
+      {cropping ? (
+        <IconCropper
+          blob={cropping}
+          onCancel={() => setCropping(null)}
+          onDone={async (png, shape) => {
+            try {
+              const img = await storeImage(png, cropping.name || 'icon')
+              setCropping(null)
+              pick({ kind: 'image', fileId: img.id, shape })
+            } catch (e) {
+              toast(e instanceof Error ? e.message : 'Couldn’t use that image.', 'error')
+            }
+          }}
+        />
+      ) : (
+      <>
       <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="icon-picker">
         <GlassButton
           variant="primary"
@@ -116,8 +149,12 @@ export function IconPickerDialog({
           icon={<ImagePlus size={16} />}
           data-testid="icon-import"
           onClick={async () => {
-            const c = await importIconImage()
-            if (c) pick(c)
+            const f = await pickIconFile()
+            if (!f) return
+            if (f.type === 'image/gif' || !shapes) {
+              const c = await importIconImage(f) // keep the animation
+              if (c) pick(c)
+            } else setCropping(f)
           }}
         >
           Import image…
@@ -160,6 +197,8 @@ export function IconPickerDialog({
           )
         })}
       </div>
+      </>
+      )}
     </GlassDialog>
   )
 }
