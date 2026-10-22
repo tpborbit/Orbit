@@ -102,6 +102,29 @@ test.describe('iPad', () => {
     await expect(page.getByRole('radio', { name: 'Partial' })).toHaveAttribute('aria-checked', 'true')
   })
 
+  test('left/right on a short screen: tools scroll on their own; colours, sizes and undo stay visible', async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 820 })
+    await newNotebook(page)
+    await page.getByTestId('toolbar-grip').click()
+    await page.getByRole('menuitemradio', { name: 'Left' }).click()
+    const bar = page.getByTestId('main-toolbar')
+    const tools = bar.getByTestId('toolbar-tools')
+    await expect(tools).toHaveAttribute('data-scrollable', 'true')
+    // whole bar does not need scrolling: the last controls are on screen
+    for (const el of [bar.getByRole('button', { name: 'Undo' }), bar.getByTestId('toolbar-settings-button'), bar.getByTestId('size-slot-2'), bar.getByTestId('add-colour')]) {
+      const b = (await el.boundingBox())!
+      expect(b.y + b.height).toBeLessThanOrEqual(820)
+      await expect(el).toBeInViewport()
+    }
+    expect(await bar.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1)
+    // the tools segment scrolls by itself to the last tool
+    const last = tools.locator('button').last()
+    await expect(last).not.toBeInViewport({ ratio: 0.9 })
+    await tools.evaluate((e) => (e.scrollTop = e.scrollHeight))
+    await expect(last).toBeInViewport()
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/tb-ipad-short-left.png` })
+  })
+
   test('Settings → Toolbar position', async ({ page }) => {
     await freshApp(page, '/settings')
     await page.getByRole('radiogroup', { name: 'Toolbar position' }).getByRole('radio', { name: 'Bottom' }).click()
