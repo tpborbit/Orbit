@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { nearestSide, SIDE_LABEL, useToolbarSide, type ToolbarSide } from './toolbarPosition'
 import { PRESET_COLORS, PalettePanel } from './PalettePanel'
@@ -282,6 +282,25 @@ export function MainToolbar({
   const hasPopOptions = tool === 'laser' || tool === 'eraser' || tool === 'shape' || tool === 'text'
   const optionsRef = useRef<HTMLButtonElement>(null)
   const [optionsOpen, setOptionsOpen] = useState(false)
+  // vertical bar: is the tools segment scrolled (more tools above / below)? — fades the cut-off edge
+  const toolsRef = useRef<HTMLDivElement>(null)
+  const [toolsMore, setToolsMore] = useState({ start: false, end: false })
+  const checkToolsMore = () => {
+    const el = toolsRef.current
+    if (!el || !vertical) return setToolsMore((m) => (m.start || m.end ? { start: false, end: false } : m))
+    const start = el.scrollTop > 2
+    const end = el.scrollTop + el.clientHeight < el.scrollHeight - 2
+    setToolsMore((m) => (m.start === start && m.end === end ? m : { start, end }))
+  }
+  useEffect(() => {
+    checkToolsMore()
+    const el = toolsRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => checkToolsMore())
+    ro.observe(el)
+    return () => ro.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vertical, items.length])
 
   return (
     <ToolbarAxisContext.Provider value={vertical ? 'y' : 'x'}>
@@ -292,7 +311,7 @@ export function MainToolbar({
         className={cx(
           'gap-0',
           vertical
-            ? 'no-scrollbar max-h-full flex-col overflow-y-auto overscroll-contain'
+            ? 'no-scrollbar max-h-full flex-col overflow-y-auto overscroll-contain' /* bar scrolls only on very short screens */
             : 'w-fit max-w-[calc(100vw-24px)] overflow-hidden max-[699px]:w-[calc(100vw-24px)] max-[699px]:flex-wrap max-[699px]:gap-y-1',
         )}
         aria-label="Canvas tools"
@@ -303,8 +322,18 @@ export function MainToolbar({
         <ToolbarGrip vertical={vertical} />
         {/* 1 · tools: the only part that scrolls */}
         <div
-          className={cx('no-scrollbar flex min-w-0 items-center gap-1', vertical ? 'shrink-0 flex-col' : 'flex-initial overflow-x-auto max-[699px]:basis-[calc(100%-28px)]')}
+          ref={toolsRef}
+          className={cx(
+            'no-scrollbar flex min-w-0 items-center gap-1',
+            // left/right: the tools give up space first and scroll on their own, so colours, sizes and undo stay in view
+            vertical ? 'min-h-[100px] shrink-[60] flex-col overflow-y-auto overscroll-contain' : 'flex-initial overflow-x-auto max-[699px]:basis-[calc(100%-28px)]',
+            vertical && toolsMore.end && '[mask-image:linear-gradient(to_bottom,black_80%,transparent)]',
+            vertical && toolsMore.start && !toolsMore.end && '[mask-image:linear-gradient(to_top,black_80%,transparent)]',
+            vertical && toolsMore.start && toolsMore.end && '[mask-image:linear-gradient(to_bottom,transparent,black_20%,black_80%,transparent)]',
+          )}
+          onScroll={checkToolsMore}
           data-testid="toolbar-tools"
+          data-scrollable={vertical && (toolsMore.start || toolsMore.end) ? 'true' : undefined}
         >
           {items.map((it) =>
             it === 'insert' ? (
@@ -329,7 +358,7 @@ export function MainToolbar({
         </div>
         {/* 2 · options for the active tool: fixed width so nothing shifts */}
         {vertical ? (
-          <div className="flex shrink-0 flex-col items-center" data-testid="tool-options-area">
+          <div className="flex min-h-0 shrink flex-col items-center" data-testid="tool-options-area">
             {isInk(tool) ? (
               <ToolOptionsInline store={store} />
             ) : hasPopOptions ? (
@@ -795,11 +824,11 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
       edit?.kind === 'size' ? anchorEls.current[`s${edit.slot}`] : edit?.kind === 'color' ? anchorEls.current[`c${edit.index}`] : edit?.kind === 'add' ? anchorEls.current.add : null
     const k = SLOT_SCALE(t)
     return (
-      <div className={cx('flex items-center', v ? 'flex-col' : 'w-full')} data-testid="tool-options" aria-label={`${INK_LABEL[t]} options`}>
+      <div className={cx('flex items-center', v ? 'min-h-0 flex-col' : 'w-full')} data-testid="tool-options" aria-label={`${INK_LABEL[t]} options`}>
         {/* palette scrolls inside its own space if it grows */}
         <div
           ref={paletteRef}
-          className={cx('no-scrollbar flex items-center', v ? 'max-h-[min(34vh,264px)] flex-col overflow-y-auto overscroll-contain' : 'min-w-0 flex-1 overflow-x-auto')}
+          className={cx('no-scrollbar flex items-center', v ? 'max-h-[min(34vh,264px)] min-h-[72px] shrink flex-col overflow-y-auto overscroll-contain' : 'min-w-0 flex-1 overflow-x-auto')}
           data-testid="palette"
         >
           {shown.map((c, i) => (
