@@ -555,3 +555,25 @@ html.reduce-motion .pet {
     stroke-dashoffset: -11;
   }
 }
+
+/* Phones: the editor's top bar + toolbar can be made smaller (Settings → Phone toolbar size).
+ * zoom scales the layout too, so the bars get shorter and narrower, not just drawn smaller. */
+:root {
+  --phone-ui: 1;
+}
+@media (max-width: 699px), (max-height: 500px) {
+  :root,
+  :root[data-phone-ui='medium'] {
+    --phone-ui: 0.88;
+  }
+  :root[data-phone-ui='small'] {
+    --phone-ui: 0.76;
+  }
+  :root[data-phone-ui='large'] {
+    --phone-ui: 1;
+  }
+}
+.phone-chrome {
+  zoom: var(--phone-ui);
+}
+

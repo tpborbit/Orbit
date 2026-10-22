@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Download, HardDrive, Trash2, Upload } from 'lucide-react'
 import { updateSettings } from '../db/repo'
-import type { AccentName, CuteAccentName, InputMode, ToolbarItem, PaperColor, PaperPattern, ThemePref } from '../db/types'
+import type { AccentName, CuteAccentName, InputMode, PhoneUiSize, ToolbarItem, PaperColor, PaperPattern, ThemePref } from '../db/types'
 import { ACCENTS, CUTE_ACCENTS } from '../lib/accent'
 import { TOOLBAR_ITEM_LABEL, ToolbarCustomizer } from '../canvas/ToolbarCustomizer'
 import { TOOLBAR_ICON } from '../canvas/Toolbar'
@@ -153,6 +153,19 @@ export function SettingsPage() {
 
       <Section title="Writing & canvas">
         <GlassPanel>
+          <Row title="Phone toolbar size" hint="Size of the top bar and tools in notes on phones">
+            <GlassSegmentedControl
+              size="sm"
+              label="Phone toolbar size"
+              value={s.phoneUiSize ?? 'medium'}
+              onChange={(v) => void updateSettings({ phoneUiSize: v as PhoneUiSize })}
+              options={[
+                { value: 'small', label: 'Small' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'large', label: 'Large' },
+              ]}
+            />
+          </Row>
           <Row title="Pencil & touch" hint="How fingers behave on the writing surface">
             <select className="field" value={s.inputMode} onChange={(e) => void updateSettings({ inputMode: e.target.value as InputMode })}>
               <option value="pencil-write-finger-nav">Pencil writes, finger navigates</option>

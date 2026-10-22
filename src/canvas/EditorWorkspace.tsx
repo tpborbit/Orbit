@@ -755,7 +755,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
         {!loaded && <div className="absolute inset-0 flex items-center justify-center text-[var(--text-2)]">Loading…</div>}
 
         {/* Top chrome */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 p-3">
+        <div className="phone-chrome pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 p-3" data-testid="editor-chrome">
           <div className="flex w-full items-start justify-between gap-2">
             <div className="pointer-events-auto min-w-0 max-[699px]:flex-1">{typeof props.header === 'function' ? props.header(store) : props.header}</div>
             <div className="pointer-events-auto flex shrink-0 items-center gap-2">
