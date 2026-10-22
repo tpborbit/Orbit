@@ -122,7 +122,7 @@ export function SignInForm({ bare }: { bare?: boolean }) {
             if (mode === 'signin') await signInWithPassword(email, password)
             else {
               const needsConfirm = await signUp(email, password)
-              if (needsConfirm) setMsg({ ok: true, text: `Almost done — confirm your email from the message we sent to ${email.trim()}, then sign in.` })
+              if (needsConfirm) setMsg({ ok: true, text: `Almost done — confirm your email from the message we sent to ${email.trim()}, then sign in. Orbit is invite-only: you can start once the admin approves your account.` })
               else toast('Account created — syncing now.', 'success')
             }
           })
@@ -156,6 +156,11 @@ export function SignInForm({ bare }: { bare?: boolean }) {
             { value: 'link', label: 'Email me a link' },
           ]}
         />
+        {mode === 'signup' && (
+          <p className="text-[12px] text-[var(--text-2)]" data-testid="invite-note">
+            Orbit is invite-only. After you create an account, the admin gets a request and you can start once it’s approved.
+          </p>
+        )}
         <input className="field" type="email" autoComplete="email" placeholder="you@example.com" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
         {mode !== 'link' && (
           <input

@@ -11,7 +11,7 @@
 import type { Transaction } from 'dexie'
 import { create } from 'zustand'
 import { db } from '../db/db'
-import { getBackend, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
+import { getBackend, type AccessStatus, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
 
 /** everything the user owns; `thumbs` is a rebuildable cache, the sync tables are local */
 export const SYNCED_TABLES = [
@@ -48,7 +48,10 @@ export const useSync = create<{
   notice: string | null
   /** the first sign-in check has finished (gate can decide) */
   authChecked: boolean
+  /** has the admin let this account in? (null when signed out) */
+  access: AccessStatus | null
 }>(() => ({
+  access: null,
   notice: null,
   authChecked: false,
   state: 'off',
@@ -132,7 +135,27 @@ export async function startSync(choice?: 'upload' | 'fresh') {
   backend = getBackend()
   if (!backend) return useSync.setState({ state: 'off', user: null, authChecked: true })
   const user = await backend.user()
-  useSync.setState({ user, state: user ? 'idle' : 'off', pending: await db.syncOutbox.count(), authChecked: true })
+  // invite-only: an account syncs and opens Orbit only after the admin approves it
+  let access: AccessStatus | null = null
+  if (user) {
+    try {
+      access = backend.access ? await backend.access() : 'approved'
+    } catch (e) {
+      // can't reach the server (e.g. offline): trust the last approved sign-in on this device
+      access = lastSignedInUser()?.id === user.id ? 'approved' : 'pending'
+      if (access !== 'approved') useSync.setState({ error: (e as Error).message })
+    }
+  }
+  if (user && access !== 'approved') {
+    window.clearInterval(interval)
+    try {
+      localStorage.removeItem(LAST_USER)
+    } catch {
+      /* ignore */
+    }
+    return void useSync.setState({ user, access, state: 'off', authChecked: true })
+  }
+  useSync.setState({ user, access, state: user ? 'idle' : 'off', pending: await db.syncOutbox.count(), authChecked: true })
   // remembered so a signed-in person can still open Orbit offline (sign-in can't be refreshed then)
   try {
     if (user) localStorage.setItem(LAST_USER, JSON.stringify(user))
@@ -166,7 +189,7 @@ export async function startSync(choice?: 'upload' | 'fresh') {
 export function stopSync() {
   window.clearInterval(interval)
   window.clearTimeout(timer)
-  useSync.setState({ state: 'off', user: null })
+  useSync.setState({ state: 'off', user: null, access: null })
   try {
     localStorage.removeItem(LAST_USER)
   } catch {
@@ -225,7 +248,7 @@ export function syncNow(): Promise<void> {
 }
 
 async function runOnce() {
-  if (!backend || !useSync.getState().user) return
+  if (!backend || !useSync.getState().user || useSync.getState().access !== 'approved') return
   if (!navigator.onLine) return void useSync.setState({ state: 'offline' })
   useSync.setState({ state: 'syncing', error: null })
   try {

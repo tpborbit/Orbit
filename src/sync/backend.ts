@@ -17,8 +17,24 @@ export interface SyncUser {
   email: string | null
 }
 
+export type AccessStatus = 'approved' | 'pending' | 'denied'
+
+export interface AccessRequest {
+  email: string | null
+  status: AccessStatus
+  token: string
+  requested_at: string
+  decided_at: string | null
+}
+
 export interface SyncBackend {
   user(): Promise<SyncUser | null>
+  /** whether the admin has let this account in (backends without it treat everyone as approved) */
+  access?(): Promise<AccessStatus>
+  /** admin only: everyone who asked to join (null when this account isn't the admin) */
+  accessRequests?(): Promise<AccessRequest[] | null>
+  /** admin only */
+  reviewAccess?(token: string, approve: boolean): Promise<AccessStatus>
   push(rows: RemoteRow[]): Promise<void>
   /** rows with rev > since, oldest first */
   pull(since: number, limit: number): Promise<RemoteRow[]>
@@ -61,6 +77,26 @@ class SupabaseBackend implements SyncBackend {
     const { data } = await this.sb.auth.getSession()
     const u = data.session?.user
     return u ? { id: u.id, email: u.email ?? null } : null
+  }
+  async access(): Promise<AccessStatus> {
+    const u = await this.user()
+    if (!u) return 'pending'
+    const { data, error } = await this.sb.from('access').select('status').eq('user_id', u.id).maybeSingle()
+    if (error) throw new Error(error.message)
+    return ((data?.status as AccessStatus | undefined) ?? 'pending')
+  }
+  async accessRequests() {
+    const { data: admin, error: e1 } = await this.sb.rpc('is_admin')
+    if (e1) throw new Error(e1.message)
+    if (!admin) return null
+    const { data, error } = await this.sb.rpc('access_requests')
+    if (error) throw new Error(error.message)
+    return (data ?? []) as AccessRequest[]
+  }
+  async reviewAccess(token: string, approve: boolean) {
+    const { data, error } = await this.sb.rpc('review_access', { t: token, approve })
+    if (error) throw new Error(/not found/i.test(error.message) ? 'This request no longer exists.' : /only the orbit admin/i.test(error.message) ? 'Only the Orbit admin can do this. Sign in with the admin account.' : error.message)
+    return data as AccessStatus
   }
   async push(rows: RemoteRow[]) {
     const u = await this.user()

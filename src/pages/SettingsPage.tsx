@@ -7,6 +7,7 @@ import { TOOLBAR_ITEM_LABEL, ToolbarCustomizer } from '../canvas/ToolbarCustomiz
 import { TOOLBAR_ICON } from '../canvas/Toolbar'
 import { NAV } from '../app/nav'
 import { AccountSection } from '../sync/AccountSection'
+import { AccessRequestsSection } from '../sync/Access'
 import { BREEDS, PetSprite } from '../features/pets/PetArt'
 
 
@@ -49,6 +50,7 @@ export function SettingsPage() {
       <PageHeader title="Settings" />
       <Section title="Account & sync">
         <AccountSection />
+        <AccessRequestsSection />
       </Section>
 
       <Section title="Appearance">

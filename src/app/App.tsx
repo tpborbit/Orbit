@@ -1,4 +1,5 @@
 import { AuthGate } from '../sync/AuthGate'
+import { ApprovePage } from '../sync/Access'
 import { initCloud } from '../sync/auth'
 import { noteRoute } from '../lib/backTarget'
 import { Pets } from '../features/pets/Pets'
@@ -120,6 +121,7 @@ export function App() {
                 <Route path="/doc/:id" element={<DocumentPage />} />
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/approve" element={<ApprovePage />} />
                 <Route path="*" element={<HomePage />} />
               </Routes>
             </Suspense>
