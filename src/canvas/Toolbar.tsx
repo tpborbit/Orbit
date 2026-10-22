@@ -267,9 +267,11 @@ export function MainToolbar({
 
   return (
     <>
-      <GlassToolbar className="w-fit max-w-[calc(100vw-24px)] gap-0 overflow-hidden" aria-label="Canvas tools" data-testid="main-toolbar">
+      {/* Phones / narrow windows (< 700 px): two rows — tools on top (full width, scrolls),
+          colours/sizes + undo/redo/settings below. Wider: one row. */}
+      <GlassToolbar className="w-fit max-w-[calc(100vw-24px)] gap-0 overflow-hidden max-[699px]:w-[calc(100vw-24px)] max-[699px]:flex-wrap max-[699px]:gap-y-1" aria-label="Canvas tools" data-testid="main-toolbar">
         {/* 1 · tools: the only part that scrolls */}
-        <div className="no-scrollbar flex min-w-0 flex-initial items-center gap-1 overflow-x-auto" data-testid="toolbar-tools">
+        <div className="no-scrollbar flex min-w-0 flex-initial items-center gap-1 overflow-x-auto max-[699px]:basis-full" data-testid="toolbar-tools">
           {items.map((it) =>
             it === 'insert' ? (
               <GlassButton key="insert" ref={insertRef} iconOnly aria-label="Insert" title="Insert" icon={<CustomIcon k="tool:insert" size={20} fallback={<Plus size={20} />} />} active={insertOpen} onClick={() => setInsertOpen((o) => !o)} />
@@ -288,9 +290,11 @@ export function MainToolbar({
             ),
           )}
         </div>
-        <ToolbarDivider />
+        <div className="contents max-[699px]:hidden">
+          <ToolbarDivider />
+        </div>
         {/* 2 · options for the active tool: fixed width so nothing shifts */}
-        <div className="flex w-[min(376px,44vw)] shrink-0 items-center overflow-hidden" data-testid="tool-options-area">
+        <div className="flex w-[min(376px,44vw)] shrink-0 items-center overflow-hidden max-[699px]:w-auto max-[699px]:min-w-0 max-[699px]:flex-1 max-[699px]:shrink" data-testid="tool-options-area">
           <ToolOptionsInline store={store} />
         </div>
         <ToolbarDivider />

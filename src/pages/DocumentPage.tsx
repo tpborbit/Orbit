@@ -41,7 +41,7 @@ import { ExportDialog, type PresentOptions } from '../pdf/ExportDialog'
 import { PresentMode } from '../pdf/PresentMode'
 import { AddPageDialog, type NewPagesPlan } from '../pdf/AddPageDialog'
 import { GlassButton, GlassDialog, GlassPanel, GlassPopover, Field, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
-import { cx, debounce, nowIso } from '../lib/util'
+import { cx, debounce, nowIso, useNarrow } from '../lib/util'
 import { PAPER_COLORS } from '../canvas/paper'
 import { invertColor } from '../canvas/context'
 
@@ -95,6 +95,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   const surfaces = useMemo(() => layoutPages(doc.id, doc.pages), [doc.id, doc.pages])
   useEffect(() => useOpenDocs.getState().open(doc.id), [doc.id])
   const [current, setCurrent] = useState<string | null>(null)
+  const narrow = useNarrow() // phones: two-row toolbar, so pages start lower
   const [thumbs, setThumbs] = useState(() => window.innerWidth >= 1000 && localStorage.getItem('orbit-thumbs') !== 'off')
   const [title, setTitle] = useState(doc.title)
   const [menu, setMenu] = useState(false)
@@ -367,7 +368,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   }
 
   const header = (store: EditorStore) => (
-    <div className="glass glass-lg flex h-12 max-w-[min(440px,calc(100vw-530px))] min-w-[180px] items-center gap-1 rounded-[18px] pr-3 pl-1">
+    <div className="glass glass-lg flex h-12 max-w-[min(440px,calc(100vw-530px))] min-w-[180px] items-center gap-1 rounded-[18px] pr-3 pl-1 max-[699px]:max-w-none max-[699px]:min-w-0">
       <GlassButton iconOnly size="sm" aria-label="Back" icon={<ChevronLeft size={22} />} onClick={() => nav(backTarget(doc.folderId ? `/documents?folder=${doc.folderId}` : '/documents'))} />
       <GlassButton iconOnly size="sm" aria-label="Page thumbnails" icon={<PanelLeft size={18} />} active={thumbs} onClick={() => (setThumbs((t) => !t), localStorage.setItem('orbit-thumbs', thumbs ? 'off' : 'on'))} />
       <input
@@ -394,7 +395,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         data-testid="doc-search-button"
       />
       <div className="glass glass-lg flex h-12 items-center gap-0.5 rounded-[18px] px-1" aria-label="Page navigation">
-        <GlassButton iconOnly size="sm" aria-label="Previous page" icon={<ChevronLeft size={18} />} disabled={pageIndex <= 0} onClick={() => goTo(pageIndex - 1)} />
+        <GlassButton iconOnly size="sm" className="max-[699px]:hidden" aria-label="Previous page" icon={<ChevronLeft size={18} />} disabled={pageIndex <= 0} onClick={() => goTo(pageIndex - 1)} />
         <span className="flex items-center gap-1 text-[13px] font-medium tabular-nums">
           <input
             aria-label="Page number"
@@ -411,7 +412,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
           />
           <span className="text-[var(--text-2)]">/ {doc.pages.length}</span>
         </span>
-        <GlassButton iconOnly size="sm" aria-label="Next page" icon={<ChevronRight size={18} />} disabled={pageIndex >= doc.pages.length - 1} onClick={() => goTo(pageIndex + 1)} />
+        <GlassButton iconOnly size="sm" className="max-[699px]:hidden" aria-label="Next page" icon={<ChevronRight size={18} />} disabled={pageIndex >= doc.pages.length - 1} onClick={() => goTo(pageIndex + 1)} />
       </div>
       <GlassButton ref={menuRef} variant="glass" iconOnly aria-label="Document options" icon={<Ellipsis size={20} />} onClick={() => setMenu((m) => !m)} />
       <GlassPopover anchor={menuRef.current} open={menu} onClose={() => setMenu(false)} className="w-64">
@@ -546,13 +547,14 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         onVisibleSurfacesChange={onVisible}
         onLongPress={onLongPress}
         overlay={overlay}
-        insets={{ top: 132, left: thumbs ? 162 : 0, right: 0, bottom: 8 }}
+        insets={{ top: narrow ? 188 : 132, left: thumbs ? 162 : 0, right: 0, bottom: 8 }}
         editorRef={editorRef}
         storeRef={storeRef}
         onReady={(ed) => {
           const want = pageParam ?? doc.lastPageId
           const i = Math.max(0, doc.pages.findIndex((p) => p.id === want))
-          ed.showSurface(surfaces[i]?.id ?? surfaces[0]?.id, 'fit-page')
+          // short screens (phones in landscape): a whole page would be tiny — fit the width instead
+          ed.showSurface(surfaces[i]?.id ?? surfaces[0]?.id, window.innerHeight < 560 ? 'fit-width' : 'fit-page')
         }}
       />
       <AddPageDialog open={addOpen} onClose={() => setAddOpen(false)} doc={doc} index={pageIndex} onAdd={(plan) => void addPages(plan)} />
