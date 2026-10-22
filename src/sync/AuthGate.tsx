@@ -11,6 +11,7 @@ import { cloudConfigured } from './backend'
 import { lastSignedInUser, startSync, useSync } from './engine'
 import { setNewPassword, signOut, useRecovery } from './auth'
 import { AccountChoice, SignInForm } from './AccountSection'
+import { ResumeApproveLink, WaitingForApproval, rememberApproveLink } from './Access'
 
 function useOnline() {
   const [on, setOn] = useState(navigator.onLine)
@@ -43,6 +44,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
     )
   if (!s.authChecked) return <Screen>{null}</Screen>
   if (s.user) {
+    if (s.access && s.access !== 'approved')
+      return (
+        <Screen>
+          <WaitingForApproval status={s.access} />
+        </Screen>
+      )
     if (s.state === 'choose')
       return (
         <Screen>
@@ -55,10 +62,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
           </div>
         </Screen>
       )
-    return <>{children}</>
+    return (
+      <>
+        <ResumeApproveLink />
+        {children}
+      </>
+    )
   }
   // offline: let the person who was signed in here keep working
   if (!online && lastSignedInUser()) return <>{children}</>
+  rememberApproveLink() // admin opened a request link while signed out: continue there after sign-in
   return (
     <Screen>
       {!online && <p className="px-5 pt-4 text-[13px] text-[var(--danger)]">You’re offline. Connect to the internet to sign in.</p>}
