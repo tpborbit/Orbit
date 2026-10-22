@@ -154,7 +154,13 @@ export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste
   const indicator = (k: number) => drag && drag.slot === k && drag.slot !== drag.from && drag.slot !== drag.from + 1 && <div className="-mt-1.5 mb-1.5 h-[3px] rounded-full bg-[var(--accent)]" data-testid="drop-indicator" />
 
   return (
-    <GlassPanel large strong className="absolute top-[132px] bottom-3 left-3 z-10 flex w-[150px] flex-col overflow-hidden rounded-[22px]" aria-label="Pages">
+    <GlassPanel
+      large
+      strong
+      className="absolute z-10 flex w-[150px] flex-col overflow-hidden rounded-[22px]"
+      style={{ top: 'var(--chrome-top, 132px)', bottom: 'calc(12px + var(--chrome-bottom, 0px))', left: 'calc(12px + var(--chrome-left, 0px))' }}
+      aria-label="Pages"
+    >
       <div className="flex gap-0.5 px-2 pt-2" role="tablist" aria-label="Side panel">
         {(['pages', 'open'] as const).map((t) => (
           <button
