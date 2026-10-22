@@ -12,6 +12,8 @@ import {
   startOfDay,
   startOfMonth,
   startOfWeek,
+  isSameDay,
+  isSameWeek,
 } from 'date-fns'
 import { CalendarPlus, ChevronLeft, ChevronRight, LayoutGrid, NotebookPen, Pin, PinOff, Plus, Repeat, Trash2 } from 'lucide-react'
 import { db } from '../db/db'
@@ -37,6 +39,29 @@ export function PlannerPage() {
   const set = (p: { date?: string; view?: View }) => setParams({ date: p.date ?? date, view: p.view ?? view }, { replace: true })
   const d = fromDateKey(date)
   const step = (n: number) => set({ date: toDateKey(view === 'day' ? addDays(d, n) : view === 'week' ? addWeeks(d, n) : addMonths(d, n)) })
+  // middle button: names the day/week/month you're looking at; tap to jump back to today
+  const now = new Date()
+  const isCurrent = view === 'day' ? isSameDay(d, now) : view === 'week' ? isSameWeek(d, now, { weekStartsOn: 1 }) : isSameMonth(d, now)
+  const jumpLabel =
+    view === 'day'
+      ? isCurrent
+        ? 'Today'
+        : isSameDay(d, addDays(now, 1))
+          ? 'Tomorrow'
+          : isSameDay(d, addDays(now, -1))
+            ? 'Yesterday'
+            : format(d, d.getFullYear() === now.getFullYear() ? 'EEE d MMM' : 'd MMM yyyy')
+      : view === 'week'
+        ? isCurrent
+          ? 'This week'
+          : isSameWeek(d, addWeeks(now, 1), { weekStartsOn: 1 })
+            ? 'Next week'
+            : isSameWeek(d, addWeeks(now, -1), { weekStartsOn: 1 })
+              ? 'Last week'
+              : `Week of ${format(startOfWeek(d, { weekStartsOn: 1 }), 'd MMM')}`
+        : isCurrent
+          ? 'This month'
+          : format(d, d.getFullYear() === now.getFullYear() ? 'MMMM' : 'MMM yyyy')
   const title = view === 'day' ? format(d, 'EEEE d MMMM yyyy') : view === 'week' ? `Week of ${format(startOfWeek(d, { weekStartsOn: 1 }), 'd MMM yyyy')}` : format(d, 'MMMM yyyy')
   const planners = useLiveQuery(() => db.documents.filter((x) => x.isPlanner).toArray(), []) ?? []
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -59,8 +84,16 @@ export function PlannerPage() {
         <GlassSegmentedControl value={view} onChange={(v) => set({ view: v })} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
         <div className="flex items-center gap-1">
           <GlassButton iconOnly size="sm" variant="glass" aria-label="Previous" icon={<ChevronLeft size={18} />} onClick={() => step(-1)} />
-          <GlassButton size="sm" variant="glass" onClick={() => set({ date: toDateKey() })}>
-            Today
+          <GlassButton
+            size="sm"
+            variant="glass"
+            className="min-w-[96px]"
+            title={isCurrent ? undefined : 'Back to today'}
+            aria-label={isCurrent ? jumpLabel : `${jumpLabel} — back to today`}
+            onClick={() => set({ date: toDateKey() })}
+            data-testid="planner-current"
+          >
+            {jumpLabel}
           </GlassButton>
           <GlassButton iconOnly size="sm" variant="glass" aria-label="Next" icon={<ChevronRight size={18} />} onClick={() => step(1)} />
         </div>

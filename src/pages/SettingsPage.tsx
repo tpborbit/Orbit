@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Download, HardDrive, Trash2, Upload } from 'lucide-react'
-import { updateSettings } from '../db/repo'
+import { updateSettings, updateSettingsWith } from '../db/repo'
 import type { AccentName, CuteAccentName, InputMode, PhoneUiSize, ToolbarItem, PaperColor, PaperPattern, ThemePref } from '../db/types'
 import { ACCENTS, CUTE_ACCENTS } from '../lib/accent'
 import { TOOLBAR_ITEM_LABEL, ToolbarCustomizer } from '../canvas/ToolbarCustomizer'
 import { TOOLBAR_ICON } from '../canvas/Toolbar'
 import { NAV } from '../app/nav'
+import { NavCustomizer } from '../app/NavCustomizer'
 import { AccountSection } from '../sync/AccountSection'
 import { AccessRequestsSection } from '../sync/Access'
 import { useToolbarSide, type ToolbarSide } from '../canvas/toolbarPosition'
@@ -107,7 +108,12 @@ export function SettingsPage() {
                           key={p.id}
                           aria-pressed={on}
                           aria-label={`${p.label} pet`}
-                          onClick={() => void updateSettings({ pets: on ? (s.pets ?? []).filter((x) => x !== p.id) : [...(s.pets ?? []), p.id] })}
+                          onClick={() =>
+                            void updateSettingsWith((cur) => {
+                              const has = !!cur.pets?.includes(p.id)
+                              return { pets: has ? (cur.pets ?? []).filter((x) => x !== p.id) : [...(cur.pets ?? []), p.id] }
+                            })
+                          }
                           className={cx('glass-control flex h-[76px] w-[76px] flex-col items-center justify-center gap-0.5 rounded-[16px] border text-[11px] font-semibold', on ? 'border-transparent bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'hairline')}
                         >
                           <span className="h-10 w-12">
@@ -200,6 +206,10 @@ export function SettingsPage() {
             </div>
           </Row>
         </GlassPanel>
+      </Section>
+
+      <Section title="Sidebar menu">
+        <NavCustomizer />
       </Section>
 
       <Section title="Toolbar">

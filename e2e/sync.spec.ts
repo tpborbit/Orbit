@@ -27,6 +27,7 @@ async function device(browser: Browser, srv: ReturnType<typeof fakeServer>, user
   const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 }, acceptDownloads: true })
   const page = await ctx.newPage()
   await page.exposeFunction('__srv', (u: string, op: string, a: unknown, b: unknown) => srv.handle(u, op, a, b))
+  await page.addInitScript(() => ((window as unknown as Record<string, unknown>).__orbitFirstRunDefaults = { cute: false, pets: [] }))
   await page.addInitScript(
     ([user0, email0]) => {
       // a test can switch this device to another account with localStorage.__testUser = 'id|email'

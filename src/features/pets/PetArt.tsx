@@ -1,6 +1,6 @@
 /* Original chibi-style desk pets drawn in SVG (viewBox 122×100, ground ≈ y 94). All face right;
  * the parent flips them. Expressions: open (blinks), happy (^ ^), held (> < with blush), sleep (︶). */
-export type Face = 'open' | 'happy' | 'held' | 'sleep'
+export type Face = 'open' | 'happy' | 'held' | 'sleep' | 'determined'
 export type Species = 'cat' | 'dog' | 'goose' | 'penguin'
 /** 'cat', 'dog' and 'goose' are the original ginger cat, shiba and goose (kept for saved settings) */
 export type PetKind =
@@ -62,6 +62,10 @@ function Eye({ x, y, face, side, iris, line = INK, big = 1 }: { x: number; y: nu
     )
   return (
     <g className="pet-eye">
+      {/* determined: little slanted brows (break's over — let's go!) */}
+      {face === 'determined' && (
+        <path d={side === 'l' ? `M${x - 5} ${y - 9} L${x + 3} ${y - 6}` : `M${x + 5} ${y - 9} L${x - 3} ${y - 6}`} stroke={line} strokeWidth={2.4} strokeLinecap="round" />
+      )}
       {iris && <ellipse cx={x} cy={y} rx={4.2 * big} ry={5 * big} fill={iris} />}
       <ellipse cx={x} cy={y} rx={(iris ? 2.3 : 3.4) * big} ry={(iris ? 3.4 : 4.2) * big} fill={INK} />
       <circle cx={x + 1.2 * big} cy={y - 1.6 * big} r={1.2 * big} fill="#fff" />

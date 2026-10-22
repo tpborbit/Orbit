@@ -541,6 +541,8 @@ export interface Settings {
   accent: AccentName
   /** Cute mode: rounder icons, rounded font, pill buttons, pastel accent */
   cute?: boolean
+  /** sidebar menu order (route paths); missing = default order */
+  navOrder?: string[]
   /** size of the editor's top bar + toolbar on phones (narrow or short screens) */
   phoneUiSize?: PhoneUiSize
   cuteAccent?: CuteAccentName

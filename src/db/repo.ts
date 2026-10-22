@@ -71,6 +71,14 @@ export async function updateSettings(patch: Partial<Settings>) {
   await db.settings.put({ ...cur, ...patch, id: 'settings' })
 }
 
+/** change settings based on their latest saved value (safe for quick repeated taps) */
+export async function updateSettingsWith(fn: (cur: Settings) => Partial<Settings>) {
+  await db.transaction('rw', db.settings, async () => {
+    const cur = await getSettings()
+    await db.settings.put({ ...cur, ...fn(cur), id: 'settings' })
+  })
+}
+
 export const DEFAULT_VIDEO_CATEGORIES = [
   'Medical Student',
   'Deep Focus',
@@ -94,7 +102,10 @@ export async function ensureSeeded() {
       createdAt: now,
     }))
     await db.videoCategories.bulkPut(cats)
-    await db.settings.put({ ...s, seeded: true })
+    // first time in Orbit: Cute mode with a ginger cat wandering about (easy to turn off in Settings).
+    // A device that then signs in to an existing account takes that account's settings instead.
+    const firstRun = (window as unknown as { __orbitFirstRunDefaults?: Partial<Settings> | null }).__orbitFirstRunDefaults ?? { cute: true, pets: ['cat'] }
+    await db.settings.put({ ...s, ...firstRun, seeded: true })
   })
 }
 

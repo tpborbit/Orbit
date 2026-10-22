@@ -513,6 +513,37 @@ html.cute .glass-switch[aria-checked='true'] {
 .pet-happy .pet-bob {
   animation: pet-hop 0.45s ease-out 3;
 }
+/* focus timer: proud jump with confetti, and an encouraging pump */
+.pet-proud .pet-bob {
+  animation: pet-hop 0.5s ease-out infinite;
+}
+.pet-dog.pet-proud .pet-tail,
+.pet-dog.pet-cheer .pet-tail {
+  animation-duration: 0.18s;
+}
+.pet-goose.pet-proud .pet-wing,
+.pet-goose.pet-cheer .pet-wing {
+  transform-origin: 80% 50%;
+  animation: pet-flap 0.18s ease-in-out infinite alternate;
+}
+.pet-penguin.pet-proud .pet-wing,
+.pet-penguin.pet-cheer .pet-wing {
+  animation: pet-flipper 0.16s ease-in-out infinite alternate;
+}
+.pet-cheer .pet-bob {
+  transform-origin: 50% 100%;
+  animation: pet-pump 0.6s ease-in-out infinite;
+}
+.pet-confetti {
+  display: inline-block;
+  animation: pet-confetti 1.1s ease-out infinite;
+}
+.pet-fist {
+  animation: pet-fist 0.6s ease-in-out infinite;
+}
+@keyframes pet-pump { 0%, 100% { transform: translateY(0) rotate(0deg); } 30% { transform: translateY(-5px) rotate(-5deg); } 60% { transform: translateY(0) rotate(4deg); } }
+@keyframes pet-confetti { 0% { transform: translateY(6px) scale(0.5) rotate(0deg); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(-26px) scale(1.15) rotate(160deg); opacity: 0; } }
+@keyframes pet-fist { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-5px) rotate(-12deg); } }
 .pet-sleep .pet-bob {
   animation: pet-breathe 2.4s ease-in-out infinite;
   transform-origin: 50% 100%;
