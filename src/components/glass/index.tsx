@@ -1,5 +1,7 @@
 import {
+  createContext,
   forwardRef,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -89,8 +91,12 @@ export function GlassToolbar({ className, ...rest }: HTMLAttributes<HTMLDivEleme
   )
 }
 
+/** 'y' inside a vertical toolbar (left/right side): dividers become horizontal lines */
+export const ToolbarAxisContext = createContext<'x' | 'y'>('x')
+
 export function ToolbarDivider() {
-  return <div className="mx-1 h-6 w-px shrink-0 bg-[var(--separator)]" />
+  const axis = useContext(ToolbarAxisContext)
+  return axis === 'y' ? <div className="my-1 h-px w-6 shrink-0 self-center bg-[var(--separator)]" /> : <div className="mx-1 h-6 w-px shrink-0 bg-[var(--separator)]" />
 }
 
 /* --------------------------- Floating dock ---------------------------- */
@@ -263,6 +269,9 @@ export function GlassPopover({
       top = a.top + a.height / 2 - p.height / 2
     }
     if (placement === 'bottom' && top + p.height > window.innerHeight - 8) top = a.top - p.height - gap
+    if (placement === 'top' && top < 8) top = a.bottom + gap
+    if (placement === 'left' && left < 8) left = a.right + gap
+    if (placement === 'right' && left + p.width > window.innerWidth - 8) left = a.left - p.width - gap
     left = Math.max(8, Math.min(left, window.innerWidth - p.width - 8))
     top = Math.max(8, Math.min(top, window.innerHeight - p.height - 8))
     setPos({ left, top })

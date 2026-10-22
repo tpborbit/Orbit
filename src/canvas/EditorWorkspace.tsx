@@ -42,7 +42,8 @@ import { updateSettings, createTask, createProject, setTaskDone } from '../db/re
 import { db } from '../db/db'
 import { useTaskDialog } from '../features/tasks/TaskDialog'
 import { useFocus } from '../stores/focus'
-import { newId, nowIso, cx } from '../lib/util'
+import { newId, nowIso, cx, PHONE_QUERY, PHONE_UI_SCALE, useMedia, useNarrow, usePhoneUiSize } from '../lib/util'
+import { useToolbarSide } from './toolbarPosition'
 import { pickFile, storeImage } from '../lib/files'
 import { FocusPill } from '../app/AppShell'
 import type { Pt } from './geometry'
@@ -709,9 +710,71 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
 
   /* -------------------------------- Render ------------------------------ */
 
+  // Toolbar on any side: the space the chrome takes on each edge (screen px), used for page insets and panels.
+  // Insets passed in by pages assume the toolbar on top.
+  const tbSide = useToolbarSide((x) => x.side)
+  const narrowScreen = useNarrow()
+  const phoneScreen = useMedia(PHONE_QUERY)
+  const phoneSize = usePhoneUiSize()
+  const sc = phoneScreen ? PHONE_UI_SCALE[phoneSize] : 1
+  const topWithBar = Math.round((narrowScreen ? 188 : 132) * sc) // header + toolbar (+ gaps)
+  const headerOnly = Math.round(76 * sc)
+  const barThick = Math.round((narrowScreen ? 124 : 68) * sc) // toolbar + its outer gap
+  const chrome = {
+    top: tbSide === 'top' ? topWithBar : headerOnly,
+    left: tbSide === 'left' ? Math.round(72 * sc) : 0,
+    right: tbSide === 'right' ? Math.round(72 * sc) : 0,
+    bottom: tbSide === 'bottom' ? barThick : 0,
+  }
+  const baseInsets = props.insets ?? { top: 124, left: 0, right: 0, bottom: 56 }
+  const insets = {
+    top: Math.max(8, baseInsets.top - topWithBar + chrome.top),
+    left: baseInsets.left + chrome.left,
+    right: baseInsets.right + chrome.right,
+    bottom: baseInsets.bottom + chrome.bottom,
+  }
+  // moving the toolbar: re-fit the page you're on so it clears the toolbar's new place
+  const prevSide = useRef(tbSide)
+  useEffect(() => {
+    if (prevSide.current === tbSide) return
+    prevSide.current = tbSide
+    if (kind !== 'document') return
+    const id = requestAnimationFrame(() => {
+      const ed = editorRef.current
+      const s = ed?.center().surface
+      if (ed && s) ed.showSurface(s.id, window.innerHeight < 560 ? 'fit-width' : 'fit-page')
+    })
+    return () => cancelAnimationFrame(id)
+  }, [tbSide, kind])
+  const toolbar = (
+    <MainToolbar
+      store={store}
+      onInsert={onInsert}
+      kind={kind}
+      inputMode={settings.inputMode}
+      onInputMode={(m) => void updateSettings({ inputMode: m })}
+      items={settings.toolbar}
+      recordKey={props.recordKey}
+      recordTitle={props.recordTitle}
+    />
+  )
+
   return (
     <CanvasDataContext.Provider value={data}>
-      <div className="relative h-full w-full overflow-hidden" data-testid="editor" data-ready={ready}>
+      <div
+        className="relative h-full w-full overflow-hidden"
+        data-testid="editor"
+        data-ready={ready}
+        data-toolbar-side={tbSide}
+        style={
+          {
+            '--chrome-top': `${chrome.top}px`,
+            '--chrome-left': `${chrome.left}px`,
+            '--chrome-right': `${chrome.right}px`,
+            '--chrome-bottom': `${chrome.bottom}px`,
+          } as React.CSSProperties
+        }
+      >
         <EyedropperOverlay stage={() => editorRef.current?.stage() ?? null} />
         <InvertContext.Provider value={!!props.invert}>
         <CanvasEditor
@@ -730,7 +793,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
             props.onViewportChange?.(v)
           }}
           renderSurface={props.renderSurface}
-          insets={props.insets ?? { top: 124, left: 0, right: 0, bottom: 56 }}
+          insets={insets}
           onSurfaceTap={props.onSurfaceTap}
           onDoubleTapObject={onOpenObject}
           onLongPress={onLongPress}
@@ -772,18 +835,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
               {props.headerRight}
             </div>
           </div>
-          <div className="pointer-events-auto max-w-full">
-            <MainToolbar
-              store={store}
-              onInsert={onInsert}
-              kind={kind}
-              inputMode={settings.inputMode}
-              onInputMode={(m) => void updateSettings({ inputMode: m })}
-              items={settings.toolbar}
-              recordKey={props.recordKey}
-              recordTitle={props.recordTitle}
-            />
-          </div>
+          {tbSide === 'top' && <div className="pointer-events-auto max-w-full">{toolbar}</div>}
           <div className="pointer-events-auto flex max-w-full flex-col items-center gap-2">
             <SelectionBar store={store} inspectorOpen={inspector} onInspector={() => setInspector((v) => !v)} />
             <StyleBar
@@ -795,18 +847,33 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           </div>
         </div>
 
+        {tbSide === 'bottom' && (
+          <div className="phone-chrome pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-3" data-testid="toolbar-dock">
+            <div className="pointer-events-auto max-w-full">{toolbar}</div>
+          </div>
+        )}
+        {(tbSide === 'left' || tbSide === 'right') && (
+          <div
+            className={cx('phone-chrome pointer-events-none absolute bottom-0 z-10 flex items-center p-3', tbSide === 'left' ? 'left-0' : 'right-0')}
+            style={{ top: 64 }}
+            data-testid="toolbar-dock"
+          >
+            <div className="pointer-events-auto flex max-h-full">{toolbar}</div>
+          </div>
+        )}
+
         {props.overlay?.(api)}
 
         {props.sidePanel}
 
         {inspector && (
-          <div className="absolute top-[132px] right-[64px] z-20">
+          <div className="absolute z-20" style={{ top: 'var(--chrome-top)', right: 'calc(64px + var(--chrome-right))' }}>
             <CanvasInspector store={store} onClose={() => setInspector(false)} onOpen={onOpenObject} onCreateTaskFromText={createTaskFromText} />
           </div>
         )}
 
         {props.recordKey && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-3">
+          <div className="pointer-events-none absolute inset-x-0 z-10 flex justify-center px-3" style={{ bottom: 'calc(12px + var(--chrome-bottom))' }}>
             <div className="pointer-events-auto">
               <PlaybackBar recordKey={props.recordKey} />
             </div>

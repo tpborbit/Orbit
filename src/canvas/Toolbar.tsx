@@ -1,4 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { nearestSide, SIDE_LABEL, useToolbarSide, type ToolbarSide } from './toolbarPosition'
 import { PRESET_COLORS, PalettePanel } from './PalettePanel'
 import { CustomIcon } from '../features/icons/customIcons'
 import { requestEyedropper } from './Eyedropper'
@@ -62,12 +64,15 @@ import {
   ZoomOut,
   Map as MapIcon,
   Mic,
+  GripHorizontal,
+  GripVertical,
+  Settings2,
 } from 'lucide-react'
 import type { CanvasObject, FontKey, InputMode, InkTool, ShapeKind, TextVariant, ToolbarItem } from '../db/types'
 import { INK_LABEL } from './ink'
 import type { EditorStore, PenType, Tool } from './store'
 import { ToolbarCustomizer } from './ToolbarCustomizer'
-import { GlassButton, GlassInspector, GlassPopover, GlassSegmentedControl, GlassToolbar, ToolbarDivider } from '../components/glass'
+import { GlassButton, GlassInspector, GlassPopover, GlassSegmentedControl, GlassToolbar, ToolbarAxisContext, ToolbarDivider } from '../components/glass'
 import { RecordButton } from '../features/recording/RecordingUI'
 import { ColorSwatches } from './ColorPicker'
 import {
@@ -146,6 +151,13 @@ export const TOOLBAR_ICON: Record<ToolbarItem, ReactNode> = {
   laser: TOOL_META.laser.icon,
   record: <Mic size={20} />,
   insert: <Plus size={20} />,
+}
+
+/* popovers open away from the screen edge the toolbar sits on */
+const PopSideContext = createContext<'bottom' | 'top' | 'left' | 'right'>('bottom')
+const POP_FOR: Record<ToolbarSide, 'bottom' | 'top' | 'left' | 'right'> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' }
+function TbPopover(props: Omit<ComponentProps<typeof GlassPopover>, 'placement'>) {
+  return <GlassPopover {...props} placement={useContext(PopSideContext)} />
 }
 
 const PEN_TYPES: PenType[] = ['fountain', 'ballpoint', 'brush']
@@ -265,13 +277,35 @@ export function MainToolbar({
   ]
   const groups = [...new Set(insertItems.map((i) => i.group))]
 
+  const side = useToolbarSide((x) => x.side)
+  const vertical = side === 'left' || side === 'right'
+  const hasPopOptions = tool === 'laser' || tool === 'eraser' || tool === 'shape' || tool === 'text'
+  const optionsRef = useRef<HTMLButtonElement>(null)
+  const [optionsOpen, setOptionsOpen] = useState(false)
+
   return (
-    <>
-      {/* Phones / narrow windows (< 700 px): two rows — tools on top (full width, scrolls),
-          colours/sizes + undo/redo/settings below. Wider: one row. */}
-      <GlassToolbar className="w-fit max-w-[calc(100vw-24px)] gap-0 overflow-hidden max-[699px]:w-[calc(100vw-24px)] max-[699px]:flex-wrap max-[699px]:gap-y-1" aria-label="Canvas tools" data-testid="main-toolbar">
+    <ToolbarAxisContext.Provider value={vertical ? 'y' : 'x'}>
+    <PopSideContext.Provider value={POP_FOR[side]}>
+      {/* Top/bottom: one row (phones < 700 px: two rows — tools, then colours/sizes + undo/redo/settings).
+          Left/right: one vertical bar that scrolls if the screen is short. */}
+      <GlassToolbar
+        className={cx(
+          'gap-0',
+          vertical
+            ? 'no-scrollbar max-h-full flex-col overflow-y-auto overscroll-contain'
+            : 'w-fit max-w-[calc(100vw-24px)] overflow-hidden max-[699px]:w-[calc(100vw-24px)] max-[699px]:flex-wrap max-[699px]:gap-y-1',
+        )}
+        aria-label="Canvas tools"
+        aria-orientation={vertical ? 'vertical' : 'horizontal'}
+        data-testid="main-toolbar"
+        data-side={side}
+      >
+        <ToolbarGrip vertical={vertical} />
         {/* 1 · tools: the only part that scrolls */}
-        <div className="no-scrollbar flex min-w-0 flex-initial items-center gap-1 overflow-x-auto max-[699px]:basis-full" data-testid="toolbar-tools">
+        <div
+          className={cx('no-scrollbar flex min-w-0 items-center gap-1', vertical ? 'shrink-0 flex-col' : 'flex-initial overflow-x-auto max-[699px]:basis-[calc(100%-28px)]')}
+          data-testid="toolbar-tools"
+        >
           {items.map((it) =>
             it === 'insert' ? (
               <GlassButton key="insert" ref={insertRef} iconOnly aria-label="Insert" title="Insert" icon={<CustomIcon k="tool:insert" size={20} fallback={<Plus size={20} />} />} active={insertOpen} onClick={() => setInsertOpen((o) => !o)} />
@@ -290,16 +324,33 @@ export function MainToolbar({
             ),
           )}
         </div>
-        <div className="contents max-[699px]:hidden">
+        <div className={cx('contents', !vertical && 'max-[699px]:hidden')}>
           <ToolbarDivider />
         </div>
         {/* 2 · options for the active tool: fixed width so nothing shifts */}
-        <div className="flex w-[min(376px,44vw)] shrink-0 items-center overflow-hidden max-[699px]:w-auto max-[699px]:min-w-0 max-[699px]:flex-1 max-[699px]:shrink" data-testid="tool-options-area">
-          <ToolOptionsInline store={store} />
-        </div>
+        {vertical ? (
+          <div className="flex shrink-0 flex-col items-center" data-testid="tool-options-area">
+            {isInk(tool) ? (
+              <ToolOptionsInline store={store} />
+            ) : hasPopOptions ? (
+              <>
+                <GlassButton ref={optionsRef} iconOnly aria-label="Tool options" title="Options for this tool" icon={<Settings2 size={19} />} active={optionsOpen} onClick={() => setOptionsOpen((o) => !o)} data-testid="tool-options-button" />
+                <TbPopover anchor={optionsRef.current} open={optionsOpen} onClose={() => setOptionsOpen(false)} className="w-[min(380px,calc(100vw-24px))] p-2">
+                  <ToolbarAxisContext.Provider value="x">
+                    <ToolOptionsInline store={store} />
+                  </ToolbarAxisContext.Provider>
+                </TbPopover>
+              </>
+            ) : null}
+          </div>
+        ) : (
+          <div className="flex w-[min(376px,44vw)] shrink-0 items-center overflow-hidden max-[699px]:w-auto max-[699px]:min-w-0 max-[699px]:flex-1 max-[699px]:shrink" data-testid="tool-options-area">
+            <ToolOptionsInline store={store} />
+          </div>
+        )}
         <ToolbarDivider />
         {/* 3 · always reachable */}
-        <div className="flex shrink-0 items-center gap-1">
+        <div className={cx('flex shrink-0 items-center gap-1', vertical && 'flex-col')}>
           <GlassButton iconOnly aria-label="Undo" title="Undo (⌘Z)" icon={<Undo2 size={20} />} disabled={!canUndo} onClick={() => store.getState().undo()} />
           <GlassButton iconOnly aria-label="Redo" title="Redo (⇧⌘Z)" icon={<Redo2 size={20} />} disabled={!canRedo} onClick={() => store.getState().redo()} />
           <GlassButton
@@ -315,7 +366,7 @@ export function MainToolbar({
         </div>
       </GlassToolbar>
 
-      <GlassPopover anchor={selectRef.current} open={selectOpen} onClose={() => setSelectOpen(false)} className="w-64">
+      <TbPopover anchor={selectRef.current} open={selectOpen} onClose={() => setSelectOpen(false)} className="w-64">
         <div className="px-3 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">Select by</div>
         {(
           [
@@ -341,9 +392,9 @@ export function MainToolbar({
           </button>
         ))}
         <p className="px-3 pt-1 pb-1 text-[11px] text-[var(--text-3)]">Drag anywhere inside a selection to move it.</p>
-      </GlassPopover>
+      </TbPopover>
 
-      <GlassPopover anchor={penRef.current} open={penOpen} onClose={() => setPenOpen(false)} className="w-60">
+      <TbPopover anchor={penRef.current} open={penOpen} onClose={() => setPenOpen(false)} className="w-60">
         <div className="px-3 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">Pen type</div>
         {PEN_TYPES.map((p) => (
           <button
@@ -360,9 +411,9 @@ export function MainToolbar({
             <PenPreview type={p} />
           </button>
         ))}
-      </GlassPopover>
+      </TbPopover>
 
-      <GlassPopover anchor={insertRef.current} open={insertOpen} onClose={() => setInsertOpen(false)} className="w-64">
+      <TbPopover anchor={insertRef.current} open={insertOpen} onClose={() => setInsertOpen(false)} className="w-64">
         <div className="scroll-y max-h-[65dvh]">
           {groups.map((g) => (
             <div key={g} className="mb-1">
@@ -385,9 +436,9 @@ export function MainToolbar({
             </div>
           ))}
         </div>
-      </GlassPopover>
+      </TbPopover>
 
-      <GlassPopover anchor={settingsRef.current} open={settingsOpen} onClose={() => setSettingsOpen(false)} className="w-[340px] p-3">
+      <TbPopover anchor={settingsRef.current} open={settingsOpen} onClose={() => setSettingsOpen(false)} className="w-[340px] p-3">
         <GlassSegmentedControl
           className="mb-3 w-full"
           value={settingsTab}
@@ -423,8 +474,135 @@ export function MainToolbar({
             <p className="mt-2 text-[11px] leading-snug text-[var(--text-3)]">Apple Pencil double‑tap isn’t available to web apps.</p>
           </>
         )}
-      </GlassPopover>
+      </TbPopover>
+    </PopSideContext.Provider>
+    </ToolbarAxisContext.Provider>
+  )
+}
+
+/** Grip at the start of the toolbar: drag it to any side of the screen (snaps to the nearest side),
+ *  or tap it to pick a side. The choice is remembered on this device. */
+function ToolbarGrip({ vertical }: { vertical: boolean }) {
+  const { side, setSide } = useToolbarSide()
+  const ref = useRef<HTMLButtonElement>(null)
+  const [menu, setMenu] = useState(false)
+  const [drag, setDrag] = useState<null | { target: ToolbarSide; box: DOMRect }>(null)
+  const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return
+    const el = e.currentTarget
+    const bar = el.closest<HTMLElement>('[data-testid=main-toolbar]')
+    const area = el.closest<HTMLElement>('[data-testid=editor]') ?? document.body
+    const id = e.pointerId
+    const x0 = e.clientX
+    const y0 = e.clientY
+    let dragging = false
+    try {
+      el.setPointerCapture(id)
+    } catch {
+      /* ignore */
+    }
+    // the toolbar may be zoomed (phone toolbar size): convert screen px to its own px
+    const scale = bar ? bar.getBoundingClientRect().width / (bar.offsetWidth || 1) || 1 : 1
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      const dx = ev.clientX - x0
+      const dy = ev.clientY - y0
+      if (!dragging && Math.hypot(dx, dy) < 6) return
+      dragging = true
+      const box = area.getBoundingClientRect()
+      if (bar) {
+        bar.style.transform = `translate(${dx / scale}px, ${dy / scale}px)`
+        bar.style.opacity = '0.85'
+        bar.style.transition = 'none'
+      }
+      setDrag({ target: nearestSide(ev.clientX, ev.clientY, box), box })
+    }
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      if (bar) {
+        bar.style.transform = ''
+        bar.style.opacity = ''
+        bar.style.transition = ''
+      }
+      setDrag(null)
+      if (dragging) {
+        if (ev.type === 'pointerup') setSide(nearestSide(ev.clientX, ev.clientY, area.getBoundingClientRect()))
+      } else setMenu((m) => !m)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        aria-label={`Move toolbar (now: ${SIDE_LABEL[side]})`}
+        title="Drag to move the toolbar to any side · tap to choose"
+        onPointerDown={onPointerDown}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setMenu((m) => !m))}
+        className={cx(
+          'flex shrink-0 cursor-grab touch-none items-center justify-center rounded-[10px] text-[var(--text-3)] select-none hover:bg-[var(--hover)] active:cursor-grabbing',
+          vertical ? 'h-6 w-10' : 'h-10 w-6',
+        )}
+        data-testid="toolbar-grip"
+      >
+        {vertical ? <GripHorizontal size={16} /> : <GripVertical size={16} />}
+      </button>
+      <TbPopover anchor={ref.current} open={menu} onClose={() => setMenu(false)} className="w-56">
+        <div className="px-3 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">Toolbar position</div>
+        {(['top', 'bottom', 'left', 'right'] as const).map((s) => (
+          <button
+            key={s}
+            role="menuitemradio"
+            aria-checked={side === s}
+            onClick={() => {
+              setSide(s)
+              setMenu(false)
+            }}
+            className={cx('flex min-h-11 w-full items-center gap-3 rounded-[12px] px-3 text-left text-[14px] hover:bg-[var(--hover)]', side === s && 'bg-[var(--accent-soft)] font-medium')}
+          >
+            <SideIcon side={s} />
+            {SIDE_LABEL[s]}
+          </button>
+        ))}
+        <p className="px-3 pt-1 pb-1 text-[11px] leading-snug text-[var(--text-3)]">Tip: drag the grip to any side. Remembered on this device.</p>
+      </TbPopover>
+      {drag &&
+        createPortal(
+          <div className="pointer-events-none fixed z-[95]" style={{ left: drag.box.left, top: drag.box.top, width: drag.box.width, height: drag.box.height }} data-testid="toolbar-drop-zones">
+            {(['top', 'bottom', 'left', 'right'] as const).map((s) => (
+              <div
+                key={s}
+                className={cx(
+                  'absolute rounded-full transition-all',
+                  s === 'top' && 'inset-x-[15%] top-2 h-2',
+                  s === 'bottom' && 'inset-x-[15%] bottom-2 h-2',
+                  s === 'left' && 'inset-y-[15%] left-2 w-2',
+                  s === 'right' && 'inset-y-[15%] right-2 w-2',
+                  drag.target === s ? 'bg-[var(--accent)] shadow-[0_0_16px_var(--accent)]' : 'bg-[var(--accent)]/25',
+                )}
+                data-active={drag.target === s || undefined}
+                data-zone={s}
+              />
+            ))}
+          </div>,
+          document.body,
+        )}
     </>
+  )
+}
+
+function SideIcon({ side }: { side: ToolbarSide }) {
+  const bar = { top: 'left-1 right-1 top-1 h-1', bottom: 'left-1 right-1 bottom-1 h-1', left: 'top-1 bottom-1 left-1 w-1', right: 'top-1 bottom-1 right-1 w-1' }[side]
+  return (
+    <span className="relative block h-5 w-6 shrink-0 rounded-[5px] border-[1.5px] border-current opacity-80">
+      <span className={cx('absolute rounded-full bg-current', bar)} />
+    </span>
   )
 }
 
@@ -451,6 +629,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
   const opts = useStore(store, (s) => s.toolOptions)
   const set = store.getState().setToolOptions
   const anchorEls = useRef<Record<string, HTMLButtonElement | null>>({})
+  const v = useContext(ToolbarAxisContext) === 'y' // vertical toolbar (left/right side)
   const [edit, setEdit] = useState<null | { kind: 'size'; slot: number } | { kind: 'color'; index: number } | { kind: 'add' }>(null)
 
   /* ---- hold a palette colour, then drag to move it ---- */
@@ -466,7 +645,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
     const x0 = e.clientX
     const y0 = e.clientY
     let started = false
-    const slotAt = (clientX: number) => {
+    const slotAt = (clientX: number, clientY: number) => {
       const box = paletteRef.current
       if (!box) return index
       const kids = box.querySelectorAll<HTMLElement>('[data-testid=palette-colour]')
@@ -474,7 +653,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
       let bestD = Infinity
       kids.forEach((k, i) => {
         const r = k.getBoundingClientRect()
-        const d = Math.abs(clientX - (r.left + r.width / 2))
+        const d = v ? Math.abs(clientY - (r.top + r.height / 2)) : Math.abs(clientX - (r.left + r.width / 2))
         if (d < bestD) {
           bestD = d
           best = i
@@ -491,8 +670,9 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
       let root: HTMLElement | null = paletteRef.current
       while (root && !root.querySelector('[data-testid=toolbar-tools]')) root = root.parentElement
       root?.querySelectorAll<HTMLElement>('*').forEach((n) => {
-        const ox = getComputedStyle(n).overflowX
-        if ((ox === 'auto' || ox === 'scroll') && !els.includes(n)) els.push(n)
+        const cs = getComputedStyle(n)
+        const scrolls = (o: string) => o === 'auto' || o === 'scroll'
+        if ((scrolls(cs.overflowX) || scrolls(cs.overflowY)) && !els.includes(n)) els.push(n)
       })
       if (document.scrollingElement) els.push(document.scrollingElement as HTMLElement)
       const saved = els.map((n) => ({ n, left: n.scrollLeft, top: n.scrollTop, overflow: n.style.overflow, touch: n.style.touchAction }))
@@ -535,7 +715,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) end()
         return
       }
-      const over = slotAt(ev.clientX)
+      const over = slotAt(ev.clientX, ev.clientY)
       if (dragRef.current && over !== dragRef.current.over) {
         dragRef.current = { ...dragRef.current, over }
         setDrag(dragRef.current)
@@ -615,9 +795,13 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
       edit?.kind === 'size' ? anchorEls.current[`s${edit.slot}`] : edit?.kind === 'color' ? anchorEls.current[`c${edit.index}`] : edit?.kind === 'add' ? anchorEls.current.add : null
     const k = SLOT_SCALE(t)
     return (
-      <div className="flex w-full items-center" data-testid="tool-options" aria-label={`${INK_LABEL[t]} options`}>
+      <div className={cx('flex items-center', v ? 'flex-col' : 'w-full')} data-testid="tool-options" aria-label={`${INK_LABEL[t]} options`}>
         {/* palette scrolls inside its own space if it grows */}
-        <div ref={paletteRef} className="no-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto" data-testid="palette">
+        <div
+          ref={paletteRef}
+          className={cx('no-scrollbar flex items-center', v ? 'max-h-[min(34vh,264px)] flex-col overflow-y-auto overscroll-contain' : 'min-w-0 flex-1 overflow-x-auto')}
+          data-testid="palette"
+        >
           {shown.map((c, i) => (
             <button
               key={drag ? `d${i}` : c + i}
@@ -638,7 +822,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
                 } else setInk({ color: c })
               }}
               onContextMenu={(e) => e.preventDefault()}
-              className="flex h-10 w-8 shrink-0 touch-manipulation items-center justify-center rounded-full select-none [-webkit-touch-callout:none]"
+              className={cx('flex shrink-0 touch-manipulation items-center justify-center rounded-full select-none [-webkit-touch-callout:none]', v ? 'h-8 w-10' : 'h-10 w-8')}
               data-testid="palette-colour"
             >
               <span
@@ -660,7 +844,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
             onClick={() => {
               setEdit({ kind: 'add' })
             }}
-            className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full"
+            className={cx('flex shrink-0 items-center justify-center rounded-full', v ? 'h-8 w-10' : 'h-10 w-8')}
             data-testid="add-colour"
           >
             <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full" style={{ background: 'conic-gradient(red, yellow, lime, cyan, blue, magenta, red)' }}>
@@ -681,7 +865,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               aria-pressed={active}
               title={active ? 'Tap again to adjust this size' : `Size ${sz.toFixed(1)}`}
               onClick={() => (active ? setEdit({ kind: 'size', slot: i }) : setInk({ size: sz }))}
-              className={cx('glass-control flex h-10 w-9 shrink-0 items-center justify-center rounded-[12px]', active && 'bg-[var(--accent-soft)]')}
+              className={cx('glass-control flex shrink-0 items-center justify-center rounded-[12px]', v ? 'h-9 w-10' : 'h-10 w-9', active && 'bg-[var(--accent-soft)]')}
               data-testid={`size-slot-${i}`}
             >
               <span
@@ -692,7 +876,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
           )
         })}
 
-        <GlassPopover anchor={anchor ?? null} open={!!edit && !!anchor} onClose={() => setEdit(null)} className={edit?.kind === 'add' || edit?.kind === 'color' ? 'w-[340px] p-3' : 'w-[290px] p-3'}>
+        <TbPopover anchor={anchor ?? null} open={!!edit && !!anchor} onClose={() => setEdit(null)} className={edit?.kind === 'add' || edit?.kind === 'color' ? 'w-[340px] p-3' : 'w-[290px] p-3'}>
           {edit?.kind === 'size' && (
             <div data-testid="size-editor">
               <div className="mb-2 flex items-center justify-between text-[13px] font-semibold">
@@ -780,7 +964,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               }}
             />
           )}
-        </GlassPopover>
+        </TbPopover>
       </div>
     )
   }
@@ -842,14 +1026,14 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
           <span className="block h-[22px] w-[22px] rounded-full border-[3px]" style={{ borderColor: opts.shape.stroke, background: opts.shape.fill || 'transparent' }} />
           <ChevronDown size={14} />
         </button>
-        <GlassPopover anchor={shapeRef.current} open={shapeMore} onClose={() => setShapeMore(false)} className="w-[270px] p-3">
+        <TbPopover anchor={shapeRef.current} open={shapeMore} onClose={() => setShapeMore(false)} className="w-[270px] p-3">
           <div className="mb-1 text-[12px] font-semibold text-[var(--text-2)]">Stroke</div>
           <ColorSwatches value={opts.shape.stroke} onChange={(c) => set((x) => ({ ...x, shape: { ...x.shape, stroke: c } }))} />
           <div className="mt-3 mb-1 text-[12px] font-semibold text-[var(--text-2)]">Fill</div>
           <ColorSwatches allowNone value={opts.shape.fill} onChange={(c) => set((x) => ({ ...x, shape: { ...x.shape, fill: c } }))} />
           <div className="mt-3 mb-1 text-[12px] font-semibold text-[var(--text-2)]">Line width</div>
           <input type="range" min={1} max={12} value={opts.shape.strokeWidth} onChange={(e) => set((x) => ({ ...x, shape: { ...x.shape, strokeWidth: Number(e.target.value) } }))} className="w-full accent-[var(--accent)]" />
-        </GlassPopover>
+        </TbPopover>
       </div>
     )
   }

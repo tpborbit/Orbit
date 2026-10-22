@@ -673,7 +673,7 @@ function SearchPanel({
 }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   return (
-    <GlassPanel large strong className="anim-pop absolute top-[132px] right-[64px] z-20 flex max-h-[calc(100dvh-220px)] w-[min(340px,calc(100vw-88px))] flex-col rounded-[22px] p-3" aria-label="Search in document">
+    <GlassPanel large strong style={{ top: 'var(--chrome-top, 132px)', right: 'calc(64px + var(--chrome-right, 0px))' }} className="anim-pop absolute z-20 flex max-h-[calc(100dvh-220px)] w-[min(340px,calc(100vw-88px))] flex-col rounded-[22px] p-3" aria-label="Search in document">
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-3)]" />

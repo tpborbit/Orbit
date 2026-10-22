@@ -8,6 +8,7 @@ import { TOOLBAR_ICON } from '../canvas/Toolbar'
 import { NAV } from '../app/nav'
 import { AccountSection } from '../sync/AccountSection'
 import { AccessRequestsSection } from '../sync/Access'
+import { useToolbarSide, type ToolbarSide } from '../canvas/toolbarPosition'
 import { BREEDS, PetSprite } from '../features/pets/PetArt'
 
 
@@ -35,6 +36,7 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
 
 export function SettingsPage() {
   const s = useSettings()
+  const { side: toolbarSide, setSide: setToolbarSide } = useToolbarSide()
   const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null)
   const [persisted, setPersisted] = useState<boolean | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -201,6 +203,22 @@ export function SettingsPage() {
       </Section>
 
       <Section title="Toolbar">
+        <GlassPanel className="mb-3">
+          <Row title="Toolbar position" hint="On this device. You can also drag the grip on the toolbar to any side.">
+            <GlassSegmentedControl
+              size="sm"
+              label="Toolbar position"
+              value={toolbarSide}
+              onChange={(v) => setToolbarSide(v as ToolbarSide)}
+              options={[
+                { value: 'top', label: 'Top' },
+                { value: 'bottom', label: 'Bottom' },
+                { value: 'left', label: 'Left' },
+                { value: 'right', label: 'Right' },
+              ]}
+            />
+          </Row>
+        </GlassPanel>
         <ToolbarCustomizer items={s.toolbar} />
       </Section>
 
