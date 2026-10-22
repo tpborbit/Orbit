@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useStore } from 'zustand'
-import { Crop, ImageUp, Link2, Minus, Plus, SquareDashed } from 'lucide-react'
+import { Crop, ImageUp, Lasso, Link2, Lock, LockOpen, Minus, Plus, SquareDashed } from 'lucide-react'
+import { CROP_SHAPES, LOCK_BY_DEFAULT, shapeAspect, shapeIconPath, shapePolygon, type CropShape } from './cropShapes'
 import type { CanvasObject, FontKey, ObjectLink } from '../db/types'
 import { Field, GlassButton, GlassDialog, GlassSegmentedControl, GlassToolbar, ToolbarDivider } from '../components/glass'
 import { cx } from '../lib/util'
@@ -250,13 +251,17 @@ export function CropDialog({
 }: {
   open: boolean
   o: Extract<CanvasObject, { type: 'image' }> | null
-  onSave: (crop: CropRect | undefined, clip?: number[]) => void
+  onSave: (crop: CropRect | undefined, clip?: number[], clipShape?: CropShape) => void
   onClose: () => void
 }) {
   const { img } = useFileImage(open && o ? o.data.fileId : undefined)
   const nw = o?.data.naturalWidth ?? 1
   const nh = o?.data.naturalHeight ?? 1
-  const [mode, setMode] = useState<'rect' | 'free'>('rect')
+  /** rectangle, freehand, or a shape (heart, circle…) stretched over the crop frame */
+  const [mode, setMode] = useState<'rect' | 'free' | CropShape>('rect')
+  const isShape = mode !== 'rect' && mode !== 'free'
+  /** shape modes: keep the shape's own proportions while resizing */
+  const [lock, setLock] = useState(true)
   const [crop, setCrop] = useState<CropRect>({ x: 0, y: 0, width: nw, height: nh })
   /** freehand outline in natural pixels; `tracing` while the finger is down */
   const [path, setPath] = useState<number[]>([])
@@ -264,10 +269,18 @@ export function CropDialog({
   useEffect(() => {
     if (!open || !o) return
     setCrop(o.data.crop ?? { x: 0, y: 0, width: nw, height: nh })
-    setPath(o.data.clip ?? [])
-    setMode(o.data.clip ? 'free' : 'rect')
+    setPath(o.data.clipShape ? [] : (o.data.clip ?? []))
+    setMode(o.data.clipShape ?? (o.data.clip ? 'free' : 'rect'))
+    setLock(o.data.clipShape ? LOCK_BY_DEFAULT.includes(o.data.clipShape) : true)
     setTracing(false)
   }, [open, o, nw, nh])
+  const pickMode = (m: 'rect' | 'free' | CropShape) => {
+    setMode(m)
+    if (m === 'rect' || m === 'free') return
+    const l = LOCK_BY_DEFAULT.includes(m)
+    setLock(l)
+    if (l) setCrop((c) => fitAspect(c, shapeAspect(m)))
+  }
   const box = 380
   const k = Math.min(box / nw, box / nh)
   const drag = useRef<{ kind: string; sx: number; sy: number; c0: CropRect } | null>(null)
@@ -322,6 +335,21 @@ export function CropDialog({
         y = ny
       }
       if (d.kind.includes('b')) height = Math.max(min, Math.min(nh - y, height + dy))
+      if (isShape && lock) {
+        // keep the shape's proportions, growing from the opposite corner
+        const a = shapeAspect(mode)
+        const left = d.kind.includes('l')
+        const top = d.kind.includes('t')
+        const ax = left ? x + width : x
+        const ay = top ? y + height : y
+        const maxW = Math.min(left ? ax : nw - ax, (top ? ay : nh - ay) * a)
+        const w = Math.max(min, Math.min(maxW, Math.max(width, height * a)))
+        const h = w / a
+        x = left ? ax - w : ax
+        y = top ? ay - h : ay
+        width = w
+        height = h
+      }
     }
     setCrop({ x, y, width, height })
   }
@@ -337,6 +365,10 @@ export function CropDialog({
   const shape = path.length >= 6 && !tracing
   const pts = (p: number[]) => p.map((v) => (v * k).toFixed(1)).join(' ')
   const save = () => {
+    if (isShape) {
+      const poly = shapePolygon(mode, crop).map((v) => Math.round(v * 10) / 10)
+      return onSave(crop, poly, mode)
+    }
     if (mode === 'free') {
       if (!shape) return onSave(undefined)
       // crop to the shape's bounds; the shape itself hides everything outside it
@@ -373,6 +405,7 @@ export function CropDialog({
             onClick={() => {
               setCrop({ x: 0, y: 0, width: nw, height: nh })
               setPath([])
+              if (mode !== 'free') setMode('rect')
             }}
           >
             Reset
@@ -384,17 +417,50 @@ export function CropDialog({
         </>
       }
     >
-      <div className="mb-3 flex justify-center">
-        <GlassSegmentedControl
-          size="sm"
-          label="Crop shape"
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: 'rect', label: 'Rectangle' },
-            { value: 'free', label: 'Freehand' },
-          ]}
-        />
+      <div className="mb-3 flex flex-wrap items-center justify-center gap-1" role="radiogroup" aria-label="Crop shape" data-testid="crop-shapes">
+        {(
+          [
+            { id: 'rect', label: 'Rectangle', icon: <rect x={2.5} y={4.5} width={19} height={15} rx={1} /> },
+            ...CROP_SHAPES.map((c) => ({ id: c.id, label: c.label, icon: <path d={shapeIconPath(c.id, 24, 2.5)} /> })),
+            { id: 'free', label: 'Freehand', icon: null },
+          ] as const
+        ).map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            role="radio"
+            aria-checked={mode === c.id}
+            aria-label={c.label}
+            title={c.label}
+            onClick={() => pickMode(c.id)}
+            className={cx('flex h-11 w-11 items-center justify-center rounded-[12px] hover:bg-[var(--hover)]', mode === c.id && 'bg-[var(--accent-soft)] text-[var(--accent-text)]')}
+          >
+            {c.icon ? (
+              <svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round">
+                {c.icon}
+              </svg>
+            ) : (
+              <Lasso size={20} />
+            )}
+          </button>
+        ))}
+        {isShape && (
+          <GlassButton
+            iconOnly
+            size="sm"
+            variant="ghost"
+            aria-label={lock ? 'Unlock proportions' : 'Lock proportions'}
+            title={lock ? 'Proportions locked — tap to stretch freely' : 'Stretch freely — tap to keep the shape’s proportions'}
+            icon={lock ? <Lock size={16} /> : <LockOpen size={16} />}
+            active={lock}
+            onClick={() => {
+              const l = !lock
+              setLock(l)
+              if (l) setCrop((c) => fitAspect(c, shapeAspect(mode)))
+            }}
+            data-testid="crop-lock"
+          />
+        )}
       </div>
       <div className="flex justify-center">
         <div
@@ -408,13 +474,22 @@ export function CropDialog({
           data-testid="crop-area"
         >
           {img && <img src={img.src} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full" />}
-          {mode === 'rect' ? (
+          {mode !== 'free' ? (
             <>
               {/* dim outside */}
-              <div className="pointer-events-none absolute inset-0 bg-black/45" style={{ clipPath: `polygon(0 0,100% 0,100% 100%,0 100%,0 0, ${crop.x * k}px ${crop.y * k}px, ${crop.x * k}px ${(crop.y + crop.height) * k}px, ${(crop.x + crop.width) * k}px ${(crop.y + crop.height) * k}px, ${(crop.x + crop.width) * k}px ${crop.y * k}px, ${crop.x * k}px ${crop.y * k}px)` }} />
+              {isShape ? (
+                <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" data-testid="shape-crop">
+                  <path d={`M0 0 H${nw * k} V${nh * k} H0 Z ${polyD(shapePolygon(mode, crop), k)}`} fill="rgba(0,0,0,0.5)" fillRule="evenodd" />
+                  <polygon points={pts(shapePolygon(mode, crop))} fill="none" stroke="#fff" strokeWidth={2.5} strokeLinejoin="round" />
+                  <polygon points={pts(shapePolygon(mode, crop))} fill="none" stroke="#1d1d1f" strokeWidth={2} strokeDasharray="6 5" strokeLinejoin="round" className="crop-ants" data-testid="crop-dash" />
+                </svg>
+              ) : (
+                <div className="pointer-events-none absolute inset-0 bg-black/45" style={{ clipPath: `polygon(0 0,100% 0,100% 100%,0 100%,0 0, ${crop.x * k}px ${crop.y * k}px, ${crop.x * k}px ${(crop.y + crop.height) * k}px, ${(crop.x + crop.width) * k}px ${(crop.y + crop.height) * k}px, ${(crop.x + crop.width) * k}px ${crop.y * k}px, ${crop.x * k}px ${crop.y * k}px)` }} />
+              )}
               <div
                 onPointerDown={onDown('move')}
-                className="absolute touch-none border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.3)]"
+                data-testid="crop-frame"
+                className={cx('absolute touch-none', isShape ? 'border border-dashed border-white/70' : 'border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.3)]')}
                 style={{ left: crop.x * k, top: crop.y * k, width: crop.width * k, height: crop.height * k, cursor: 'move' }}
               />
               {handle('tl', { left: crop.x * k, top: crop.y * k })}
@@ -449,11 +524,22 @@ export function CropDialog({
           ? shape
             ? 'Draw again to redo the outline. Everything outside the dashed line is hidden.'
             : 'Draw around the part you want to keep — let go to close the shape.'
-          : 'Drag the corners to crop, or drag inside to move the frame.'}{' '}
+          : isShape
+            ? `Drag inside to move the ${mode}, drag the corners to resize${lock ? '' : ' (stretching freely)'}.`
+            : 'Drag the corners to crop, or drag inside to move the frame.'}{' '}
         The original image is kept, so you can undo the crop later.
       </p>
     </GlassDialog>
   )
+}
+
+/** largest frame with the given width/height ratio, centred inside c */
+function fitAspect(c: CropRect, a: number): CropRect {
+  let w = c.width
+  let h = c.height
+  if (w / h > a) w = h * a
+  else h = w / a
+  return { x: c.x + (c.width - w) / 2, y: c.y + (c.height - h) / 2, width: w, height: h }
 }
 
 function polyD(p: number[], k: number) {
@@ -472,7 +558,7 @@ function polyArea(p: number[]) {
 }
 
 /** Apply a new crop, keeping the image's on-screen scale. */
-export function applyCrop(o: Extract<CanvasObject, { type: 'image' }>, crop: CropRect | undefined, clip?: number[]): Extract<CanvasObject, { type: 'image' }> {
+export function applyCrop(o: Extract<CanvasObject, { type: 'image' }>, crop: CropRect | undefined, clip?: number[], clipShape?: CropShape): Extract<CanvasObject, { type: 'image' }> {
   const cur = o.data.crop ?? { x: 0, y: 0, width: o.data.naturalWidth, height: o.data.naturalHeight }
   const next = crop ?? { x: 0, y: 0, width: o.data.naturalWidth, height: o.data.naturalHeight }
   const sx = o.width / cur.width
@@ -484,7 +570,7 @@ export function applyCrop(o: Extract<CanvasObject, { type: 'image' }>, crop: Cro
     y: o.y + (next.y - cur.y) * sy,
     width: next.width * sx,
     height: next.height * sy,
-    data: { ...o.data, crop, clip: crop ? clip : undefined },
+    data: { ...o.data, crop, clip: crop ? clip : undefined, clipShape: crop && clip ? clipShape : undefined },
   }
 }
 
