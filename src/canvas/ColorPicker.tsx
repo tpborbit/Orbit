@@ -7,16 +7,19 @@ export function ColorSwatches({
   allowNone,
   colors = PALETTE,
   size = 28,
+  nowrap,
 }: {
   value: string
   onChange: (c: string) => void
   allowNone?: boolean
   colors?: string[]
   size?: number
+  /** keep on one line (e.g. inside a horizontally scrolling toolbar) */
+  nowrap?: boolean
 }) {
   const custom = value && !colors.includes(value.toLowerCase()) && !colors.includes(value)
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className={cx('flex items-center gap-1.5', nowrap ? 'shrink-0 flex-nowrap' : 'flex-wrap')} data-testid="color-swatches">
       {allowNone && (
         <button
           type="button"
@@ -28,9 +31,9 @@ export function ColorSwatches({
           <span className="absolute inset-0 m-auto h-[2px] w-[70%] rotate-45 rounded bg-[#ff3b30]" />
         </button>
       )}
-      {colors.map((c) => (
+      {colors.map((c, i) => (
         <button
-          key={c}
+          key={`${c}-${i}`}
           type="button"
           aria-label={`Colour ${c}`}
           onClick={() => onChange(c)}
