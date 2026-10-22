@@ -26,8 +26,13 @@ export interface SyncBackend {
   downloadFile(id: string): Promise<Blob>
 }
 
-const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined
-const KEY = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY) as string | undefined
+/* Orbit's Supabase project. Both values are public by design (the publishable key only allows
+ * what Row Level Security permits — each user reaches only their own rows/files), so they live in
+ * the code and every deploy works without extra setup. Vercel env vars can override them. */
+const DEFAULT_URL = 'https://xxpwplhjtanrtpxlfsnd.supabase.co'
+const DEFAULT_KEY = 'sb_publishable_aoKc4C3aLhegZvJxJ4qZBA_jmZYKqzf'
+const URL_ = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || DEFAULT_URL
+const KEY = ((import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY) as string | undefined) || DEFAULT_KEY
 
 /** true when this build has a Supabase project configured (Vercel env vars) */
 const supabaseConfigured = !!(URL_ && KEY)
