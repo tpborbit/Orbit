@@ -20,3 +20,20 @@ describe('smoothInk', () => {
     expect(s.slice(-3, -1)).toEqual([20, 0])
   })
 })
+
+describe('steadyLiftOff (Pencil leaving the glass)', () => {
+  it('keeps the last samples from pinching thin', async () => {
+    const { steadyLiftOff } = await import('./ink')
+    const ps = [0.6, 0.62, 0.6, 0.61, 0.6, 0.6, 0.58, 0.5, 0.3, 0.1, 0.04, 0.02]
+    const pts = ps.flatMap((p, i) => [i * 5, 0, p])
+    const out = steadyLiftOff(pts)
+    const outP = out.filter((_, i) => i % 3 === 2)
+    expect(Math.min(...outP.slice(-6))).toBeGreaterThanOrEqual(0.62 * 0.7 - 1e-9)
+    expect(outP.slice(0, 6)).toEqual(ps.slice(0, 6)) // the body of the stroke is untouched
+    expect(out.filter((_, i) => i % 3 !== 2)).toEqual(pts.filter((_, i) => i % 3 !== 2)) // positions untouched
+  })
+  it('leaves short strokes alone', async () => {
+    const { steadyLiftOff } = await import('./ink')
+    expect(steadyLiftOff([0, 0, 0.5, 1, 1, 0.1])).toEqual([0, 0, 0.5, 1, 1, 0.1])
+  })
+})

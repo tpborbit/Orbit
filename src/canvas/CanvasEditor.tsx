@@ -34,7 +34,7 @@ import {
   type Pt,
   type Rect as R,
 } from './geometry'
-import { outlineToSvgPath, strokeOutline, INK_PRESETS } from './ink'
+import { outlineToSvgPath, strokeOutline, steadyLiftOff, INK_PRESETS } from './ink'
 import { measureTextHeight, textDefaults, DEFAULT_TEXT_WIDTH } from './text'
 import { ViewScaleContext, invertColor, tapGate } from './context'
 import { TextEditOverlay } from './TextEditOverlay'
@@ -1140,8 +1140,11 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
             break
           }
           for (const ce of coalesced(e)) {
+            // pressure 0 from a Pencil = it's leaving the glass (iPad): not part of the line —
+            // using it would add a stray dot (it used to fall back to 0.5) at a drifted position
+            if (g.pressure && !ce.pressure) continue
             const w = toWorld(ce.clientX, ce.clientY)
-            const p = g.pressure ? ce.pressure || 0.5 : 0.5
+            const p = g.pressure ? ce.pressure : 0.5
             g.points.push(w.x - g.surface.x, w.y - g.surface.y, p)
           }
           g.predicted = []
@@ -1354,6 +1357,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       if (g.kind !== 'draw' || !livePath.current || g.shape) return
       const opts = S().toolOptions.ink[g.tool]
       const raw = g.predicted.length ? g.points.concat(g.predicted) : g.points
+      // (the live line isn't evened out at the end: the Pencil is still down)
       const pts = raw.length === 3 ? [...raw, raw[0] + 0.1, raw[1], raw[2]] : smoothInk(raw, inkStep(opts.size), 0.6 / st().scaleX())
       livePath.current.data(outlineToSvgPath(strokeOutline(pts, { tool: g.tool, size: opts.size, pressure: g.pressure }, false)))
       lastLiveDraw.current = performance.now()
@@ -1450,7 +1454,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
     const finishStroke = (g: Extract<Gesture, { kind: 'draw' }>) => {
       const opts = S().toolOptions.ink[g.tool]
-      const pts = smoothInk(g.points, inkStep(opts.size), 0.6 / st().scaleX())
+      const pts = smoothInk(g.pressure ? steadyLiftOff(g.points) : g.points, inkStep(opts.size), 0.6 / st().scaleX())
       const geom = strokeGeometry(pts, {
         tool: g.tool,
         color: opts.color,

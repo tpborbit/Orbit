@@ -74,6 +74,27 @@ export const INK_LABEL: Record<InkTool, string> = {
   highlighter: 'Highlighter',
 }
 
+/**
+ * Apple Pencil lift-off: in the last moments before the Pencil leaves the glass, iPad reports a
+ * quick fall in pressure (and sometimes a final sample with pressure 0). Drawn as-is the line
+ * pinches thin at the very end — and a 0 used to fall back to 0.5, leaving a separate dot.
+ * Keep the end of the stroke at a steady width instead: the last few samples may not drop below
+ * ~70 % of the pressure just before the lift. (flat [x, y, p] points; returns a new array)
+ */
+export function steadyLiftOff(points: number[], tail = 6): number[] {
+  const n = points.length / 3
+  if (n < 4) return points
+  const out = points.slice()
+  const refEnd = Math.max(1, n - tail)
+  const refStart = Math.max(0, refEnd - 6)
+  let ref = 0
+  for (let i = refStart; i < refEnd; i++) ref = Math.max(ref, out[i * 3 + 2])
+  if (!ref) return out
+  const floor = ref * 0.7
+  for (let i = refEnd; i < n; i++) if (out[i * 3 + 2] < floor) out[i * 3 + 2] = floor
+  return out
+}
+
 /** Outline polygon for a stroke (flat x,y,pressure points). */
 export function strokeOutline(points: number[], data: Pick<StrokeData, 'tool' | 'size' | 'pressure'>, complete = true) {
   const p = INK_PRESETS[data.tool] ?? INK_PRESETS.pen
