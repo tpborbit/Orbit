@@ -497,6 +497,7 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
       <IconPickerDialog
         open={coverPick}
         title={`Cover for “${doc.title}”`}
+        shapes={false}
         current={doc.cover}
         resetLabel="Show first page"
         onPick={(cover) => void db.documents.update(doc.id, { cover, updatedAt: nowIso() })}

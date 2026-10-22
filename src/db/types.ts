@@ -279,7 +279,7 @@ export interface OrbitDocument extends BaseRecord {
 }
 
 /** A user-chosen icon: one of Orbit's built-in icons/emoji, or an imported image (files table). */
-export type IconChoice = { kind: 'builtin'; id: string } | { kind: 'image'; fileId: string }
+export type IconChoice = { kind: 'builtin'; id: string } | { kind: 'image'; fileId: string; /** cropped to a shape when imported (baked into the image) */ shape?: string }
 
 /** Folder for documents (nestable). */
 export interface DocFolder extends BaseRecord {
