@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { freshApp, installPointer, table, waitSaved } from './helpers'
 
-type Img = { type: string; x: number; y: number; width: number; height: number; data: { crop?: { x: number; y: number; width: number; height: number }; clip?: number[] } }
+type Img = { type: string; x: number; y: number; width: number; height: number; data: { crop?: { x: number; y: number; width: number; height: number }; clip?: number[]; clipShape?: string } }
 
 async function boardWithImage(page: Page) {
   await freshApp(page, '/workspace')
@@ -82,4 +82,58 @@ test('freehand crop: trace with a dashed line, keep only the traced shape, undo 
   const back = (await table<Img>(page, 'canvasObjects')).find((o) => o.type === 'image')!
   expect(back.data.clip).toBeUndefined()
   expect(back.data.crop).toBeUndefined()
+})
+
+test('shape crop: heart / circle / star… stretched over a frame that keeps its proportions; reopen shows the shape', async ({ page }) => {
+  await boardWithImage(page)
+  await page.getByTestId('crop-image').click()
+  for (const name of ['Rectangle', 'Rounded', 'Circle', 'Heart', 'Star', 'Flower', 'Hexagon', 'Triangle', 'Freehand']) await expect(page.getByRole('radio', { name, exact: true })).toBeVisible()
+  await page.getByRole('radio', { name: 'Heart' }).click()
+  await expect(page.getByTestId('shape-crop')).toBeVisible()
+  await expect(page.getByTestId('crop-dash')).toHaveAttribute('stroke-dasharray', '6 5')
+  // the 200×100 image: the heart frame is fitted to the heart's proportions (about square), centred
+  let f = (await page.getByTestId('crop-frame').boundingBox())!
+  expect(Math.abs(f.width / f.height - 1.08)).toBeLessThan(0.12)
+  // drag a corner: proportions stay locked
+  const br = (await page.getByTestId('crop-br').boundingBox())!
+  await page.mouse.move(br.x + br.width / 2, br.y + br.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(br.x - 40, br.y - 10, { steps: 5 })
+  await page.mouse.up()
+  f = (await page.getByTestId('crop-frame').boundingBox())!
+  expect(Math.abs(f.width / f.height - 1.08)).toBeLessThan(0.12)
+  await page.getByTestId('save-crop').click()
+  await waitSaved(page)
+  const img = (await table<Img>(page, 'canvasObjects')).find((o) => o.type === 'image')!
+  expect(img.data.clipShape).toBe('heart')
+  expect(img.data.clip!.length).toBe(240)
+  // every clip point lies inside the crop frame
+  const c = img.data.crop!
+  for (let i = 0; i < img.data.clip!.length; i += 2) {
+    expect(img.data.clip![i]).toBeGreaterThanOrEqual(c.x - 0.2)
+    expect(img.data.clip![i]).toBeLessThanOrEqual(c.x + c.width + 0.2)
+  }
+  // reopen: the heart is selected; unlock and switch to Circle, then save
+  await page.getByTestId('crop-image').click()
+  await expect(page.getByRole('radio', { name: 'Heart' })).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('radio', { name: 'Circle' }).click()
+  await expect(page.getByTestId('crop-lock')).toHaveAttribute('aria-label', 'Unlock proportions')
+  await page.getByTestId('save-crop').click()
+  await waitSaved(page)
+  const img2 = (await table<Img>(page, 'canvasObjects')).find((o) => o.type === 'image')!
+  expect(img2.data.clipShape).toBe('circle')
+  // Reset: back to the whole image, no shape
+  await page.getByTestId('crop-image').click()
+  await page.getByRole('button', { name: 'Reset' }).click()
+  await expect(page.getByRole('radio', { name: 'Rectangle' })).toHaveAttribute('aria-checked', 'true')
+  await page.getByTestId('save-crop').click()
+  await waitSaved(page)
+  const back = (await table<Img>(page, 'canvasObjects')).find((o) => o.type === 'image')!
+  expect(back.data.clip).toBeUndefined()
+  expect(back.data.clipShape).toBeUndefined()
+  if (process.env.SHOTS) {
+    await page.getByTestId('crop-image').click()
+    await page.getByRole('radio', { name: 'Star' }).click()
+    await page.getByRole('dialog').screenshot({ path: `${process.env.SHOTS}/crop-star.png` })
+  }
 })

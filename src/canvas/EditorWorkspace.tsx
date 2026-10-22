@@ -945,9 +945,9 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
         open={!!cropObj && cropObj.type === 'image'}
         o={cropObj?.type === 'image' ? cropObj : null}
         onClose={() => setCropId(null)}
-        onSave={(crop, clip) => {
+        onSave={(crop, clip, clipShape) => {
           setCropId(null)
-          if (cropObj?.type === 'image') store.getState().commit([applyCrop(cropObj, crop, clip)])
+          if (cropObj?.type === 'image') store.getState().commit([applyCrop(cropObj, crop, clip, clipShape)])
         }}
       />
       <PickerDialog
