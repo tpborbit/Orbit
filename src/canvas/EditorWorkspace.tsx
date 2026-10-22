@@ -109,7 +109,8 @@ export function SaveIndicator({ store }: { store: EditorStore }) {
       {status === 'saved' && <CircleCheck size={14} className="text-[var(--success)]" />}
       {(status === 'saving' || status === 'unsaved') && <Loader2 size={14} className="animate-spin" />}
       {status === 'error' && <CircleAlert size={14} />}
-      {status === 'saved' ? 'Saved' : status === 'error' ? 'Save failed — retrying' : 'Saving…'}
+      {/* on phones the icon alone says it (the words stay for screen readers) */}
+      <span className="max-[699px]:sr-only">{status === 'saved' ? 'Saved' : status === 'error' ? 'Save failed — retrying' : 'Saving…'}</span>
     </span>
   )
 }
@@ -756,15 +757,18 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
         {/* Top chrome */}
         <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 p-3">
           <div className="flex w-full items-start justify-between gap-2">
-            <div className="pointer-events-auto min-w-0">{typeof props.header === 'function' ? props.header(store) : props.header}</div>
+            <div className="pointer-events-auto min-w-0 max-[699px]:flex-1">{typeof props.header === 'function' ? props.header(store) : props.header}</div>
             <div className="pointer-events-auto flex shrink-0 items-center gap-2">
               <FocusPill />
+              {/* phones: pinch to zoom; the zoom buttons would crowd the title out */}
+              <div className="contents max-[699px]:hidden">
               <HeaderZoom viewStore={viewStore} editorRef={editorRef} kind={kind} minimap={minimap} onToggleMinimap={() =>
                 setMinimap((m) => {
                   localStorage.setItem('orbit-minimap', m ? 'off' : 'on')
                   return !m
                 })
               } />
+              </div>
               {props.headerRight}
             </div>
           </div>

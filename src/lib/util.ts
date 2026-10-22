@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { nanoid } from 'nanoid'
 import { format } from 'date-fns'
 
@@ -98,3 +99,16 @@ export const PALETTE = [
 ]
 
 export const PROJECT_COLORS = ['#0a84ff', '#5e5ce6', '#bf5af2', '#ff2d55', '#ff9500', '#34c759', '#00c7be', '#8e8e93']
+
+/** true on phones / narrow windows (< 700 px), where the editor uses its two-row toolbar */
+export function useNarrow() {
+  const q = '(max-width: 699px)'
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
+  useEffect(() => {
+    const m = window.matchMedia(q)
+    const on = () => setNarrow(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return narrow
+}
