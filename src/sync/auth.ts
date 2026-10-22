@@ -1,6 +1,16 @@
 /* Sign-in for cloud sync (Supabase Auth). */
+import { create } from 'zustand'
 import { supabase } from './backend'
 import { startSync, stopSync } from './engine'
+
+/** true after opening a password-reset link: show "set a new password" */
+export const useRecovery = create<{ active: boolean }>(() => ({ active: false }))
+
+export async function setNewPassword(password: string) {
+  const { error } = await sb().auth.updateUser({ password })
+  if (error) throw new Error(friendly(error.message))
+  useRecovery.setState({ active: false })
+}
 
 const redirect = () => `${location.origin}${location.pathname}`
 
@@ -61,6 +71,7 @@ export function initCloud() {
   if (!c || watching) return
   watching = true
   c.auth.onAuthStateChange((event) => {
+    if (event === 'PASSWORD_RECOVERY') useRecovery.setState({ active: true })
     if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') setTimeout(() => void startSync(), 0)
   })
 }

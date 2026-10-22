@@ -39,8 +39,18 @@ export const SYNCED_TABLES = [
 ] as const
 
 export type SyncState = 'off' | 'idle' | 'syncing' | 'offline' | 'error' | 'choose'
-export const useSync = create<{ state: SyncState; user: SyncUser | null; pending: number; lastSync: number | null; error: string | null; notice: string | null }>(() => ({
+export const useSync = create<{
+  state: SyncState
+  user: SyncUser | null
+  pending: number
+  lastSync: number | null
+  error: string | null
+  notice: string | null
+  /** the first sign-in check has finished (gate can decide) */
+  authChecked: boolean
+}>(() => ({
   notice: null,
+  authChecked: false,
   state: 'off',
   user: null,
   pending: 0,
@@ -120,9 +130,15 @@ const setMeta = (key: string, value: unknown) => db.syncMeta.put({ key, value })
 export async function startSync(choice?: 'upload' | 'fresh') {
   installHooks()
   backend = getBackend()
-  if (!backend) return useSync.setState({ state: 'off', user: null })
+  if (!backend) return useSync.setState({ state: 'off', user: null, authChecked: true })
   const user = await backend.user()
-  useSync.setState({ user, state: user ? 'idle' : 'off', pending: await db.syncOutbox.count() })
+  useSync.setState({ user, state: user ? 'idle' : 'off', pending: await db.syncOutbox.count(), authChecked: true })
+  // remembered so a signed-in person can still open Orbit offline (sign-in can't be refreshed then)
+  try {
+    if (user) localStorage.setItem(LAST_USER, JSON.stringify(user))
+  } catch {
+    /* ignore */
+  }
   window.clearInterval(interval)
   if (!user) return
   // first sign-in on this device: upload everything already here.
@@ -151,6 +167,21 @@ export function stopSync() {
   window.clearInterval(interval)
   window.clearTimeout(timer)
   useSync.setState({ state: 'off', user: null })
+  try {
+    localStorage.removeItem(LAST_USER)
+  } catch {
+    /* ignore */
+  }
+}
+
+const LAST_USER = 'orbit-last-user'
+/** the account last signed in on this device (for opening Orbit offline) */
+export function lastSignedInUser(): SyncUser | null {
+  try {
+    return JSON.parse(localStorage.getItem(LAST_USER) ?? 'null') as SyncUser | null
+  } catch {
+    return null
+  }
 }
 
 async function hasLocalData() {

@@ -1,7 +1,32 @@
 import { expect, type Page } from '@playwright/test'
 
-/** Start every test from an empty local database. */
-export async function freshApp(page: Page, path = '/') {
+const signedInPages = new WeakSet<Page>()
+
+/**
+ * A stand-in cloud account so tests get past the sign-in gate without a network.
+ * `signedIn: false` leaves the device signed out (to test the gate itself).
+ */
+export async function testAccount(page: Page, signedIn = true) {
+  if (signedInPages.has(page)) return
+  signedInPages.add(page)
+  await page.addInitScript((signedIn) => {
+    const w = window as unknown as Record<string, unknown>
+    if (w.__orbitSyncBackend) return
+    w.__orbitSyncBackend = {
+      user: async () => (signedIn ? { id: 'test-user', email: 'tester@orbit.app' } : null),
+      push: async () => {},
+      pull: async () => [],
+      uploadFile: async () => {},
+      downloadFile: async () => {
+        throw new Error('offline test account')
+      },
+    }
+  }, signedIn)
+}
+
+/** Start every test from an empty local database (signed in to a test account). */
+export async function freshApp(page: Page, path = '/', opts: { signedIn?: boolean } = {}) {
+  await testAccount(page, opts.signedIn ?? true)
   await page.goto('/#/settings')
   await page.evaluate(
     () =>

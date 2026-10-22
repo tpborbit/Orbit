@@ -1,3 +1,4 @@
+import { AuthGate } from '../sync/AuthGate'
 import { initCloud } from '../sync/auth'
 import { noteRoute } from '../lib/backTarget'
 import { Pets } from '../features/pets/Pets'
@@ -101,6 +102,7 @@ export function App() {
     <HashRouter>
       <ThemeSync />
       <Boot>
+        <AuthGate>
         <AppShell>
           <RoutedBoundary>
             <Suspense fallback={<Fallback />}>
@@ -124,6 +126,7 @@ export function App() {
           </RoutedBoundary>
         </AppShell>
         <TaskDialogHost />
+        </AuthGate>
       </Boot>
       <ConfirmHost />
       <LookUpHost />
