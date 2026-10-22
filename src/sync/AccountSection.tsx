@@ -64,26 +64,7 @@ function SignedIn() {
             {s.notice}
           </p>
         )}
-        {s.state === 'choose' && (
-          <div className="rounded-[14px] bg-[var(--hover)] p-3 text-[13px]" data-testid="sync-choose">
-            <p className="mb-2">This device has notebooks from a <b>different account</b>. What should happen to them?</p>
-            <div className="flex flex-wrap gap-2">
-              <GlassButton size="sm" variant="primary" onClick={() => void startSync('upload')}>
-                Add them to this account
-              </GlassButton>
-              <GlassButton
-                size="sm"
-                variant="glass"
-                onClick={async () => {
-                  if (await confirmDialog({ title: 'Remove them from this device?', body: 'They stay in the other account’s cloud. This device then shows only this account’s notebooks.', confirmLabel: 'Remove from device', danger: true }))
-                    void startSync('fresh')
-                }}
-              >
-                Start empty on this device
-              </GlassButton>
-            </div>
-          </div>
-        )}
+        {s.state === 'choose' && <AccountChoice />}
         <p className="text-[12px] text-[var(--text-3)]">Your notebooks, PDFs, ink, tasks and settings sync across every device signed in to this account. Orbit keeps working offline.</p>
         <div>
           <GlassButton
@@ -103,7 +84,7 @@ function SignedIn() {
   )
 }
 
-function SignInForm() {
+export function SignInForm({ bare }: { bare?: boolean }) {
   const [mode, setMode] = useState<'signin' | 'signup' | 'link'>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -121,10 +102,12 @@ function SignInForm() {
     }
   }
   const validEmail = /^\S+@\S+\.\S+$/.test(email.trim())
+  const Wrap = bare ? 'div' : GlassPanel
   return (
-    <GlassPanel>
+    <Wrap>
       <form
         className="flex flex-col gap-3 p-4"
+        noValidate
         data-testid="sign-in"
         onSubmit={(e) => {
           e.preventDefault()
@@ -146,8 +129,8 @@ function SignInForm() {
         }}
       >
         <div>
-          <div className="text-[15px] font-semibold">Sign in to sync</div>
-          <div className="text-[12px] text-[var(--text-2)]">Keep your notebooks on all your devices. Everything stays on this device too and works offline.</div>
+          <div className="text-[15px] font-semibold">{bare ? 'Sign in to Orbit' : 'Sign in to sync'}</div>
+          <div className="text-[12px] text-[var(--text-2)]">{bare ? 'Use your account, or create one — it keeps your notebooks on all your devices.' : 'Keep your notebooks on all your devices. Everything stays on this device too and works offline.'}</div>
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <GlassButton type="button" variant="glass" disabled={busy} onClick={() => void run(() => signInWith('apple'))} icon={<AppleMark />}>
@@ -212,7 +195,7 @@ function SignInForm() {
           )}
         </div>
       </form>
-    </GlassPanel>
+    </Wrap>
   )
 }
 
@@ -229,3 +212,29 @@ const GoogleMark = () => (
     <path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.1-3.1C17.5 2.1 15 1 12 1 7.7 1 3.9 3.6 2.1 7.2L5.7 10c.9-2.7 3.4-4.6 6.3-4.6z" />
   </svg>
 )
+
+/** Another account's notebooks are on this device: add them, or start empty here. */
+export function AccountChoice() {
+  return (
+    <div className="rounded-[14px] bg-[var(--hover)] p-3 text-[13px]" data-testid="sync-choose">
+      <p className="mb-2">
+        This device has notebooks from a <b>different account</b>. What should happen to them?
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <GlassButton size="sm" variant="primary" onClick={() => void startSync('upload')}>
+          Add them to this account
+        </GlassButton>
+        <GlassButton
+          size="sm"
+          variant="glass"
+          onClick={async () => {
+            if (await confirmDialog({ title: 'Remove them from this device?', body: 'They stay in the other account’s cloud. This device then shows only this account’s notebooks.', confirmLabel: 'Remove from device', danger: true }))
+              void startSync('fresh')
+          }}
+        >
+          Start empty on this device
+        </GlassButton>
+      </div>
+    </div>
+  )
+}
