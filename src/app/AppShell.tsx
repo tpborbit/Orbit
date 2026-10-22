@@ -2,7 +2,8 @@ import { CustomIcon } from '../features/icons/customIcons'
 import { useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Ellipsis, PanelLeftClose, PanelLeftOpen, Timer } from 'lucide-react'
-import { NAV } from './nav'
+import { orderNav } from './nav'
+import { useSettings as useNavSettings } from '../stores/settings'
 import { GlassFloatingDock, GlassPopover } from '../components/glass'
 import { useLayoutSize } from '../lib/useMedia'
 import { cx, formatClock } from '../lib/util'
@@ -29,7 +30,12 @@ function OrbitMark({ size = 28 }: { size?: number }) {
   )
 }
 
+function useNav() {
+  return orderNav(useNavSettings().navOrder)
+}
+
 function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+  const NAV = useNav()
   const openCount = useOpenDocs((s) => s.ids.length)
   return (
     <aside
@@ -82,6 +88,7 @@ function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => vo
 }
 
 function PhoneDock() {
+  const NAV = useNav()
   const [more, setMore] = useState(false)
   const moreRef = useRef<HTMLButtonElement>(null)
   const nav = useNavigate()

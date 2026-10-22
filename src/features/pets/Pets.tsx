@@ -4,9 +4,10 @@
  * - Apple Pencil goes straight through them to whatever is underneath, so they never block writing */
 import { useEffect, useRef, useState } from 'react'
 import { useSettings } from '../../stores/settings'
+import type { PetCheer } from './cheer'
 import { BREEDS, PetSprite, breedOf, type Face, type PetKind, type Species } from './PetArt'
 
-type Mode = 'walk' | 'idle' | 'sleep' | 'held' | 'happy'
+type Mode = 'walk' | 'idle' | 'sleep' | 'held' | 'happy' | 'proud' | 'cheer'
 
 const BASE_W = 76
 const BASE_H = 62
@@ -15,6 +16,19 @@ const LINES: Record<Species, { held: string[]; drop: string[]; tap: string[] }> 
   dog: { held: ['wheee! ♥', 'up up!', 'woof?!'], drop: ['again! again!', 'wag wag ♥'], tap: ['woof!', 'bork ♥'] },
   goose: { held: ['HONK?!', 'put me down!!', 'hjonk >:('], drop: ['…fine. ♥', 'honk.'], tap: ['HONK!', 'honk honk'] },
   penguin: { held: ['flap flap!', 'wheee~ ♥', 'brrr?!'], drop: ['waddle waddle ♥', 'squawk ♥'], tap: ['squawk!', 'pip pip ♥'] },
+}
+/* Focus timer reactions: congratulate when a focus session finishes, encourage when a break is over */
+const FOCUS_DONE: Record<Species, string[]> = {
+  cat: ['purrfect focus! 🎉', 'you did it! mrrp ♥', 'so proud of you ♥'],
+  dog: ['YOU DID IT!! 🎉', 'good human!! ♥', 'wag wag — amazing!'],
+  goose: ['HONK! well done 🎉', 'impressive. honk ♥', 'HONK HONK! 🏆'],
+  penguin: ['great job! ✨', 'pip pip hooray! 🎉', 'flap flap — yay!'],
+}
+const BREAK_DONE: Record<Species, string[]> = {
+  cat: ['break’s over~ you got this! 💪', 'let’s focus, nya!', 'one more round ♥'],
+  dog: ['let’s go go go! 💪', 'ready? you got this!', 'back to it, buddy!'],
+  goose: ['HONK. back to work. 💪', 'focus time. no slacking!', 'you can do it. honk.'],
+  penguin: ['let’s waddle back in! 💪', 'you got this! ✨', 'focus time, pip!'],
 }
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]
 const STORE = 'orbit-pets'
@@ -126,6 +140,27 @@ function Pet({ kind, index }: { kind: PetKind; index: number }) {
 
   useEffect(() => () => window.clearTimeout(bubbleTimer.current), [])
 
+  // focus timer: celebrate / encourage (pets take turns so their bubbles don't overlap)
+  useEffect(() => {
+    const on = (e: Event) => {
+      const kind = (e as CustomEvent<PetCheer>).detail
+      window.setTimeout(() => {
+        if (st.current.mode === 'held') return
+        if (kind === 'focus-done') {
+          setM('proud', 5200)
+          setHearts((h) => h + 1)
+          say(pick(FOCUS_DONE[breed.species]), 5000)
+        } else {
+          setM('cheer', 4200)
+          say(pick(BREAK_DONE[breed.species]), 4000)
+        }
+      }, index * 700)
+    }
+    window.addEventListener('orbit:pet-cheer', on)
+    return () => window.removeEventListener('orbit:pet-cheer', on)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, index])
+
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const node = el.current!
     if (e.pointerType === 'pen') {
@@ -218,7 +253,7 @@ function Pet({ kind, index }: { kind: PetKind; index: number }) {
     window.addEventListener('pointercancel', up)
   }
 
-  const face: Face = mode === 'held' ? 'held' : mode === 'happy' ? 'happy' : mode === 'sleep' ? 'sleep' : 'open'
+  const face: Face = mode === 'held' ? 'held' : mode === 'happy' || mode === 'proud' ? 'happy' : mode === 'sleep' ? 'sleep' : mode === 'cheer' ? 'determined' : 'open'
   return (
     <div
       ref={el}
@@ -237,7 +272,21 @@ function Pet({ kind, index }: { kind: PetKind; index: number }) {
         </div>
       )}
       {mode === 'sleep' && <div className="pet-zzz pointer-events-none absolute -top-2 right-1 text-[13px] font-bold text-[var(--accent-text)]">z z</div>}
-      {hearts > 0 && mode === 'happy' && (
+      {mode === 'proud' && (
+        <div className="pointer-events-none absolute inset-x-[-14px] -top-3 flex justify-between" data-testid="pet-confetti">
+          {['#ffcc00', '#ff6b93', '#5ac8fa', '#34c759', '#bf5af2'].map((c, i) => (
+            <span key={c} className="pet-confetti text-[13px]" style={{ color: c, animationDelay: `${i * 0.15}s` }}>
+              {i % 2 ? '★' : '✦'}
+            </span>
+          ))}
+        </div>
+      )}
+      {mode === 'cheer' && (
+        <div className="pet-fist pointer-events-none absolute -top-1 -right-2 text-[16px]" aria-hidden>
+          💪
+        </div>
+      )}
+      {hearts > 0 && (mode === 'happy' || mode === 'proud') && (
         <div key={hearts} className="pointer-events-none absolute inset-x-0 -top-1 flex justify-center gap-1">
           {[0, 1, 2].map((i) => (
             <span key={i} className="pet-heart text-[14px] text-[#ff6b93]" style={{ animationDelay: `${i * 0.12}s` }}>

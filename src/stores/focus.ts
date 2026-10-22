@@ -6,6 +6,7 @@ import type { FocusMode, FocusPrefs, FocusSession } from '../db/types'
 import * as T from '../lib/timer'
 import { newId, toDateKey } from '../lib/util'
 import { toast } from '../components/glass/toast'
+import { petCheer } from '../features/pets/cheer'
 
 export const modeMinutes = (mode: FocusMode, p: FocusPrefs) =>
   mode === 'focus' ? p.focusMin : mode === 'short_break' ? p.shortBreakMin : p.longBreakMin
@@ -234,6 +235,7 @@ async function complete(t: T.TimerState) {
       ? `Focus session complete${away ? ' (finished while you were away)' : ''}. Time for a ${MODE_LABEL[mode].toLowerCase()}.`
       : 'Break over — ready to focus?'
   toast(msg, 'success', { duration: 6000 })
+  if (!away) petCheer(t.mode === 'focus' ? 'focus-done' : 'break-done')
   if (prefs.sound && !away) chime()
   if (prefs.notifications && 'Notification' in window && Notification.permission === 'granted' && !away) {
     try {

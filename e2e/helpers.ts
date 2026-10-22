@@ -11,6 +11,8 @@ export async function testAccount(page: Page, signedIn = true) {
   signedInPages.add(page)
   await page.addInitScript((signedIn) => {
     const w = window as unknown as Record<string, unknown>
+    // tests start from the plain look unless a test asks for the real first-run defaults
+    if (!('__orbitFirstRunDefaults' in w)) w.__orbitFirstRunDefaults = { cute: false, pets: [] }
     if (w.__orbitSyncBackend) return
     w.__orbitSyncBackend = {
       user: async () => (signedIn ? { id: 'test-user', email: 'tester@orbit.app' } : null),
