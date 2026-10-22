@@ -1,4 +1,5 @@
 import { AuthGate } from '../sync/AuthGate'
+import { applyPhoneUiSize, cachedPhoneUiSize } from '../lib/util'
 import { ApprovePage } from '../sync/Access'
 import { initCloud } from '../sync/auth'
 import { noteRoute } from '../lib/backTarget'
@@ -80,12 +81,18 @@ function Boot({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
+// first frame: the size this device used last time (settings load a moment later)
+document.documentElement.dataset.phoneUi = cachedPhoneUiSize()
+
 function ThemeSync() {
   useApplyTheme()
   const s = useSettings()
   useEffect(() => {
     useFocus.getState().applyPrefs(s.focus)
   }, [s.focus])
+  useEffect(() => {
+    applyPhoneUiSize(s.phoneUiSize ?? 'medium')
+  }, [s.phoneUiSize])
   return null
 }
 

@@ -519,6 +519,8 @@ export interface FocusPrefs {
   preset: '25/5' | '50/10' | 'custom'
 }
 
+export type PhoneUiSize = 'small' | 'medium' | 'large'
+
 export interface Settings {
   id: 'settings'
   theme: ThemePref
@@ -539,6 +541,8 @@ export interface Settings {
   accent: AccentName
   /** Cute mode: rounder icons, rounded font, pill buttons, pastel accent */
   cute?: boolean
+  /** size of the editor's top bar + toolbar on phones (narrow or short screens) */
+  phoneUiSize?: PhoneUiSize
   cuteAccent?: CuteAccentName
   /** desk pets shown in Cute mode */
   pets?: string[]

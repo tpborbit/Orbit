@@ -41,7 +41,7 @@ import { ExportDialog, type PresentOptions } from '../pdf/ExportDialog'
 import { PresentMode } from '../pdf/PresentMode'
 import { AddPageDialog, type NewPagesPlan } from '../pdf/AddPageDialog'
 import { GlassButton, GlassDialog, GlassPanel, GlassPopover, Field, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
-import { cx, debounce, nowIso, useNarrow } from '../lib/util'
+import { cx, debounce, nowIso, PHONE_QUERY, PHONE_UI_SCALE, useMedia, useNarrow, usePhoneUiSize } from '../lib/util'
 import { PAPER_COLORS } from '../canvas/paper'
 import { invertColor } from '../canvas/context'
 
@@ -96,6 +96,9 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   useEffect(() => useOpenDocs.getState().open(doc.id), [doc.id])
   const [current, setCurrent] = useState<string | null>(null)
   const narrow = useNarrow() // phones: two-row toolbar, so pages start lower
+  const phone = useMedia(PHONE_QUERY)
+  const phoneSize = usePhoneUiSize()
+  const chromeScale = phone ? PHONE_UI_SCALE[phoneSize] : 1
   const [thumbs, setThumbs] = useState(() => window.innerWidth >= 1000 && localStorage.getItem('orbit-thumbs') !== 'off')
   const [title, setTitle] = useState(doc.title)
   const [menu, setMenu] = useState(false)
@@ -547,7 +550,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         onVisibleSurfacesChange={onVisible}
         onLongPress={onLongPress}
         overlay={overlay}
-        insets={{ top: narrow ? 188 : 132, left: thumbs ? 162 : 0, right: 0, bottom: 8 }}
+        insets={{ top: Math.round((narrow ? 188 : 132) * chromeScale), left: thumbs ? 162 : 0, right: 0, bottom: 8 }}
         editorRef={editorRef}
         storeRef={storeRef}
         onReady={(ed) => {

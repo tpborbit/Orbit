@@ -112,3 +112,52 @@ export function useNarrow() {
   }, [])
   return narrow
 }
+
+/** phones: narrow (portrait) or short (landscape) screens get the compact editor chrome */
+export const PHONE_QUERY = '(max-width: 699px), (max-height: 500px)'
+/** scale of the editor's top bar + toolbar on phones, per the "Phone toolbar size" setting */
+export const PHONE_UI_SCALE = { small: 0.76, medium: 0.88, large: 1 } as const
+
+const PHONE_UI_KEY = 'orbit-phone-ui'
+type PhoneSize = keyof typeof PHONE_UI_SCALE
+/** the phone toolbar size, cached on this device so the first frame (before settings load) is right */
+export function cachedPhoneUiSize(): PhoneSize {
+  try {
+    const v = localStorage.getItem(PHONE_UI_KEY)
+    return v === 'small' || v === 'large' ? v : 'medium'
+  } catch {
+    return 'medium'
+  }
+}
+const phoneUiListeners = new Set<() => void>()
+export function applyPhoneUiSize(size: PhoneSize) {
+  document.documentElement.dataset.phoneUi = size
+  try {
+    if (localStorage.getItem(PHONE_UI_KEY) === size) return
+    localStorage.setItem(PHONE_UI_KEY, size)
+  } catch {
+    /* ignore */
+  }
+  phoneUiListeners.forEach((f) => f())
+}
+export function usePhoneUiSize(): PhoneSize {
+  const [v, setV] = useState(cachedPhoneUiSize)
+  useEffect(() => {
+    const f = () => setV(cachedPhoneUiSize())
+    phoneUiListeners.add(f)
+    return () => void phoneUiListeners.delete(f)
+  }, [])
+  return v
+}
+
+export function useMedia(q: string) {
+  const [on, setOn] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
+  useEffect(() => {
+    const m = window.matchMedia(q)
+    const f = () => setOn(m.matches)
+    f()
+    m.addEventListener('change', f)
+    return () => m.removeEventListener('change', f)
+  }, [q])
+  return on
+}
