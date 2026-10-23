@@ -1,6 +1,6 @@
 /* The cloud side of sync, behind a small interface so the engine can be tested against an
  * in-memory server. The real implementation uses Supabase (Postgres `records` table + Storage). */
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
 
 export interface RemoteRow {
   tbl: string
@@ -27,7 +27,15 @@ export interface AccessRequest {
   decided_at: string | null
 }
 
+/** thrown when the sign-in server can't be reached (offline, no internet on the Wi-Fi…) —
+ *  as opposed to "nobody is signed in" (user() returns null) */
+export class OfflineError extends Error {
+  offline = true
+}
+export const isOffline = (e: unknown) => !!(e && typeof e === 'object' && 'offline' in e) || (e instanceof TypeError && /fetch|network|load/i.test(e.message))
+
 export interface SyncBackend {
+  /** the signed-in account; null = signed out; throws OfflineError when that can't be checked */
   user(): Promise<SyncUser | null>
   /** whether the admin has let this account in (backends without it treat everyone as approved) */
   access?(): Promise<AccessStatus>
@@ -74,9 +82,21 @@ class SupabaseBackend implements SyncBackend {
     this.sb = sb
   }
   async user() {
-    const { data } = await this.sb.auth.getSession()
+    const { data, error } = await this.sb.auth.getSession()
     const u = data.session?.user
-    return u ? { id: u.id, email: u.email ?? null } : null
+    if (u) return { id: u.id, email: u.email ?? null }
+    // an expired sign-in that couldn't be refreshed because there's no internet: still signed in
+    // (the saved sign-in stays on the device and refreshes once the connection is back)
+    if (error && (isAuthRetryableFetchError(error) || isOffline(error))) throw new OfflineError(error.message)
+    if (!navigator.onLine && this.hasSavedSignIn()) throw new OfflineError('offline')
+    return null
+  }
+  private hasSavedSignIn() {
+    try {
+      return Object.keys(localStorage).some((k) => /^sb-.*-auth-token$/.test(k) && !!localStorage.getItem(k))
+    } catch {
+      return false
+    }
   }
   async access(): Promise<AccessStatus> {
     const u = await this.user()

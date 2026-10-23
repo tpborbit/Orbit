@@ -30,7 +30,11 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return // YouTube etc. always go to the network
   if (req.mode === 'navigate') {
     // Network first for the page so updates arrive; cached copy when offline.
-    e.respondWith(fetch(req).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put('./index.html', copy)); return r }).catch(() => caches.match('./index.html', { ignoreVary: true })))
+    // (a Wi-Fi without internet can hang for a long time: after 3 s use the saved copy)
+    const cached = () => caches.match('./index.html', { ignoreVary: true })
+    const net = fetch(req).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put('./index.html', copy)); return r })
+    const slow = new Promise((res) => setTimeout(res, 3000)).then(cached)
+    e.respondWith(Promise.race([net.catch(cached), slow.then((hit) => hit || net)]).then((r) => r || net))
     return
   }
   e.respondWith(caches.match(req, { ignoreVary: true }).then((hit) => hit || fetch(req)))
