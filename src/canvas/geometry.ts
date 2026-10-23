@@ -215,6 +215,42 @@ export function shapeHit(o: CanvasObject & { type: 'shape' }, c: Pt, r: number):
   return Math.abs(k - 1) * Math.min(rx, ry) <= tol
 }
 
+/** in-place Gaussian smoothing along arc length (sigma in the same units as the points) */
+function denoise(P: number[][], sigma: number) {
+  const n = P.length
+  if (n < 3 || !(sigma > 0)) return
+  const S = [0]
+  for (let i = 1; i < n; i++) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]))
+  const total = S[n - 1]
+  const src = P.map((p) => p.slice())
+  for (let i = 1; i < n - 1; i++) {
+    // symmetric window, never wider than the distance to either end
+    const r = Math.min(2.5 * sigma, S[i], total - S[i])
+    if (r <= 0) continue
+    let wx = 0
+    let wy = 0
+    let wp = 0
+    let w = 0
+    for (let j = i; j >= 0 && S[i] - S[j] <= r; j--) {
+      const k = Math.exp(-0.5 * ((S[i] - S[j]) / sigma) ** 2)
+      wx += k * src[j][0]
+      wy += k * src[j][1]
+      wp += k * src[j][2]
+      w += k
+    }
+    for (let j = i + 1; j < n && S[j] - S[i] <= r; j++) {
+      const k = Math.exp(-0.5 * ((S[j] - S[i]) / sigma) ** 2)
+      wx += k * src[j][0]
+      wy += k * src[j][1]
+      wp += k * src[j][2]
+      w += k
+    }
+    P[i][0] = wx / w
+    P[i][1] = wy / w
+    P[i][2] = wp / w
+  }
+}
+
 /**
  * Smooth, dense ink points: drops jitter closer than `minDist`, then fills gaps with a
  * centripetal Catmull–Rom spline (no straight segments → round curves stay round).
@@ -232,7 +268,11 @@ export function smoothInk(points: number[], step: number, minDist = 0.4): number
     else l[2] = Math.max(l[2], q[2])
   }
   if (P.length < 3) return resample(P.flat(), step)
-  // 2. centripetal Catmull–Rom through every kept point
+  // 2. calm the hand tremor: a small Gaussian along the stroke on position and
+  //    pressure (about 2.5 screen px). Samples far apart (a fast stroke) are untouched, so letter shapes keep their form;
+  //    the window shrinks towards the ends so the line still starts and ends where the pen did.
+  denoise(P, minDist * 4)
+  // 3. centripetal Catmull–Rom through every kept point
   const out: number[] = [P[0][0], P[0][1], P[0][2]]
   const tj = (a: number[], b: number[]) => Math.sqrt(Math.max(1e-6, Math.hypot(b[0] - a[0], b[1] - a[1])))
   for (let i = 0; i < P.length - 1; i++) {

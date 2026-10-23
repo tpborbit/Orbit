@@ -37,3 +37,47 @@ describe('steadyLiftOff (Pencil leaving the glass)', () => {
     expect(steadyLiftOff([0, 0, 0.5, 1, 1, 0.1])).toEqual([0, 0, 0.5, 1, 1, 0.1])
   })
 })
+
+describe('smoothInk calms hand tremor', () => {
+  // a letter-sized loop (radius 20) sampled densely like an Apple Pencil (≈1 px apart), with ±0.7 px tremor
+  const rnd = (() => {
+    let x = 7
+    return () => ((x = (x * 16807) % 2147483647) / 2147483647) * 2 - 1
+  })()
+  const pts: number[] = []
+  for (let i = 0; i <= 120; i++) {
+    const t = (i / 120) * Math.PI * 2
+    pts.push(20 * Math.cos(t) + rnd() * 0.7, 20 * Math.sin(t) + rnd() * 0.7, 0.5 + rnd() * 0.15)
+  }
+  const radial = (p: number[]) => {
+    const r: number[] = []
+    for (let i = 0; i < p.length; i += 3) r.push(Math.hypot(p[i], p[i + 1]))
+    return r
+  }
+  const wobble = (r: number[]) => {
+    let s = 0
+    for (let i = 1; i < r.length - 1; i++) s += Math.abs(r[i - 1] - 2 * r[i] + r[i + 1])
+    return s / (r.length - 2)
+  }
+  it('removes most of the wobble without changing the size of the letter', () => {
+    const out = smoothInk(pts, 0.5, 0.6)
+    const before = wobble(radial(pts))
+    const after = wobble(radial(out))
+    expect(after).toBeLessThan(before * 0.25)
+    const r = radial(out)
+    const mean = r.reduce((a, b) => a + b, 0) / r.length
+    expect(Math.abs(mean - 20)).toBeLessThan(0.6)
+  })
+  it('evens out pressure noise (no lumpy width)', () => {
+    const out = smoothInk(pts, 0.5, 0.6)
+    const pin = pts.filter((_, i) => i % 3 === 2)
+    const pout = out.filter((_, i) => i % 3 === 2)
+    const jump = (a: number[]) => a.slice(1).reduce((s, v, i) => s + Math.abs(v - a[i]), 0) / (a.length - 1)
+    expect(jump(pout) * 4).toBeLessThan(jump(pin))
+  })
+  it('keeps where the stroke starts and ends', () => {
+    const out = smoothInk(pts, 0.5, 0.6)
+    expect(out.slice(0, 2)).toEqual(pts.slice(0, 2))
+    expect(out.slice(-3, -1)).toEqual(pts.slice(-3, -1))
+  })
+})

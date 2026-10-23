@@ -19,7 +19,7 @@ export const INK_PRESETS: Record<InkTool, InkPreset> = {
   ballpoint: { thinning: 0.08, smoothing: 0.45, streamline: 0.35, opacity: 1, taperStart: 0, taperEnd: 0 },
   // Brush: bold and dynamic — strong pressure/speed response with soft tapered ends
   brush: { thinning: 0.9, smoothing: 0.7, streamline: 0.55, opacity: 0.96, taperStart: 30, taperEnd: 55 },
-  pencil: { thinning: 0.25, smoothing: 0.4, streamline: 0.35, opacity: 0.82, taperStart: 0, taperEnd: 0 },
+  pencil: { thinning: 0.22, smoothing: 0.6, streamline: 0.5, opacity: 0.82, taperStart: 0, taperEnd: 0 },
   highlighter: { thinning: 0, smoothing: 0.6, streamline: 0.6, opacity: 0.35, taperStart: 0, taperEnd: 0 },
 }
 
