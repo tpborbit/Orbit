@@ -68,10 +68,11 @@ function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => vo
             {expanded && <span className="truncate">{n.label}</span>}
           </NavLink>
         ))}
-        {expanded && openCount > 0 && (
-          <div className="mt-3 border-t hairline pt-2">
-            <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">Open</div>
-            <OpenDocsList />
+        {openCount > 0 && (
+          // open notebooks stay one tap away — also when the sidebar is collapsed
+          <div className="mt-3 border-t hairline pt-2" data-testid="sidebar-open-docs">
+            {expanded && <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">Open</div>}
+            <OpenDocsList iconsOnly={!expanded} />
           </div>
         )}
       </nav>

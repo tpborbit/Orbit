@@ -19,7 +19,8 @@ export const INK_PRESETS: Record<InkTool, InkPreset> = {
   ballpoint: { thinning: 0.08, smoothing: 0.45, streamline: 0.35, opacity: 1, taperStart: 0, taperEnd: 0 },
   // Brush: bold and dynamic — strong pressure/speed response with soft tapered ends
   brush: { thinning: 0.9, smoothing: 0.7, streamline: 0.55, opacity: 0.96, taperStart: 30, taperEnd: 55 },
-  pencil: { thinning: 0.22, smoothing: 0.6, streamline: 0.5, opacity: 0.82, taperStart: 0, taperEnd: 0 },
+  // (tremor is calmed in smoothInk, so streamline stays low: the line keeps up with the Pencil)
+  pencil: { thinning: 0.22, smoothing: 0.5, streamline: 0.35, opacity: 0.82, taperStart: 0, taperEnd: 0 },
   highlighter: { thinning: 0, smoothing: 0.6, streamline: 0.6, opacity: 0.35, taperStart: 0, taperEnd: 0 },
 }
 
@@ -81,7 +82,7 @@ export const INK_LABEL: Record<InkTool, string> = {
  * Keep the end of the stroke at a steady width instead: the last few samples may not drop below
  * ~70 % of the pressure just before the lift. (flat [x, y, p] points; returns a new array)
  */
-export function steadyLiftOff(points: number[], tail = 6): number[] {
+export function steadyLiftOff(points: number[], tail = 8): number[] {
   const n = points.length / 3
   if (n < 4) return points
   const out = points.slice()
