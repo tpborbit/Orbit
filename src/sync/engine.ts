@@ -11,7 +11,7 @@
 import type { Transaction } from 'dexie'
 import { create } from 'zustand'
 import { db } from '../db/db'
-import { getBackend, type AccessStatus, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
+import { OfflineError, getBackend, isOffline, type AccessStatus, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
 
 /** everything the user owns; `thumbs` is a rebuildable cache, the sync tables are local */
 export const SYNCED_TABLES = [
@@ -134,15 +134,29 @@ export async function startSync(choice?: 'upload' | 'fresh') {
   installHooks()
   backend = getBackend()
   if (!backend) return useSync.setState({ state: 'off', user: null, authChecked: true })
-  const user = await backend.user()
+  window.clearTimeout(retryTimer)
+  // Signed in on this device before: open Orbit straight away and check with the server in the
+  // background — no internet must never lock you out of your own notebooks.
+  const saved = lastSignedInUser()
+  if (saved && !useSync.getState().authChecked) useSync.setState({ user: saved, access: 'approved', authChecked: true, state: navigator.onLine ? 'syncing' : 'offline' })
+  let user: SyncUser | null
+  try {
+    user = await withTimeout(backend.user(), 8000)
+  } catch (e) {
+    if (!isOffline(e)) throw e
+    // can't reach the sign-in server: keep using the account saved on this device
+    useSync.setState(saved ? { user: saved, access: 'approved', authChecked: true, state: 'offline' } : { user: null, access: null, authChecked: true, state: 'offline' })
+    retryTimer = window.setTimeout(() => void startSync(), 30_000)
+    return
+  }
   // invite-only: an account syncs and opens Orbit only after the admin approves it
   let access: AccessStatus | null = null
   if (user) {
     try {
-      access = backend.access ? await backend.access() : 'approved'
+      access = backend.access ? await withTimeout(backend.access(), 8000) : 'approved'
     } catch (e) {
       // can't reach the server (e.g. offline): trust the last approved sign-in on this device
-      access = lastSignedInUser()?.id === user.id ? 'approved' : 'pending'
+      access = saved?.id === user.id ? 'approved' : 'pending'
       if (access !== 'approved') useSync.setState({ error: (e as Error).message })
     }
   }
@@ -197,11 +211,31 @@ export function stopSync() {
   }
 }
 
+let retryTimer = 0
+/** a promise that gives up (as "offline") after ms — a Wi-Fi without internet can hang for a minute */
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((res, rej) => {
+    const t = window.setTimeout(() => rej(new OfflineError('timed out')), ms)
+    p.then(
+      (v) => (window.clearTimeout(t), res(v)),
+      (e) => (window.clearTimeout(t), rej(e)),
+    )
+  })
+}
+
 const LAST_USER = 'orbit-last-user'
-/** the account last signed in on this device (for opening Orbit offline) */
+/** the account last signed in on this device (for opening Orbit offline).
+ *  Falls back to the sign-in Supabase keeps on the device, so older installs open offline too. */
 export function lastSignedInUser(): SyncUser | null {
   try {
-    return JSON.parse(localStorage.getItem(LAST_USER) ?? 'null') as SyncUser | null
+    const mine = JSON.parse(localStorage.getItem(LAST_USER) ?? 'null') as SyncUser | null
+    if (mine) return mine
+    for (const k of Object.keys(localStorage)) {
+      if (!/^sb-.*-auth-token$/.test(k)) continue
+      const v = JSON.parse(localStorage.getItem(k) ?? 'null') as { user?: { id?: string; email?: string } } | null
+      if (v?.user?.id) return { id: v.user.id, email: v.user.email ?? null }
+    }
+    return null
   } catch {
     return null
   }
