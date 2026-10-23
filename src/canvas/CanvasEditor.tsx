@@ -124,6 +124,8 @@ type Gesture =
       shape: RecognizedShape | null
       /** browser-predicted next points (drawn live only, never stored) — hides input latency */
       predicted: number[]
+      /** when the pen touched down (performance.now) */
+      t0: number
     }
   | { kind: 'erase'; id: number; last: Pt | null }
   | { kind: 'laser'; id: number }
@@ -147,6 +149,8 @@ const inkStep = (size: number) => Math.min(2.5, Math.max(0.6, size * 0.3))
 export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function CanvasEditor(props, ref) {
   const { store, surfaces, kind, background, appDark, settings, playback } = props
   const containerRef = useRef<HTMLDivElement>(null)
+  /** where/when the last Pencil stroke ended (to ignore Pencil bounce) */
+  const lastInk = useRef<{ surface: string; x: number; y: number; t: number } | null>(null)
   const stageRef = useRef<Konva.Stage>(null)
   const liveLayerRef = useRef<Konva.Layer>(null)
   const bgLayerRef = useRef<Konva.Layer>(null)
@@ -995,6 +999,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           hold: { x: e.clientX, y: e.clientY, timer: null },
           shape: null,
           predicted: [],
+          t0: performance.now(),
         }
         const layer = liveLayerRef.current!
         liveGroup.current = new Konva.Group({ x: surface.x, y: surface.y })
@@ -1454,6 +1459,22 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
 
     const finishStroke = (g: Extract<Gesture, { kind: 'draw' }>) => {
       const opts = S().toolOptions.ink[g.tool]
+      const scale = st().scaleX()
+      const now = performance.now()
+      // Apple Pencil bounce: writing fast, the tip can spring back onto the glass for an instant
+      // right after lifting — a tiny extra "stroke" that shows up as a dot at the end of a letter.
+      // Ignore a blip that starts within ~90 ms and a few px of where the last stroke ended.
+      if (g.pressure) {
+        let len = 0
+        for (let i = 3; i < g.points.length; i += 3) len += Math.hypot(g.points[i] - g.points[i - 3], g.points[i + 1] - g.points[i - 2])
+        const prev = lastInk.current
+        const near = prev && prev.surface === g.surface.id && Math.hypot(g.points[0] - prev.x, g.points[1] - prev.y) * scale < 10
+        if (near && g.t0 - prev!.t < 90 && now - g.t0 < 90 && len * scale < 5) {
+          clearLive()
+          return
+        }
+        lastInk.current = { surface: g.surface.id, x: g.points[g.points.length - 3], y: g.points[g.points.length - 2], t: now }
+      }
       const pts = smoothInk(g.pressure ? steadyLiftOff(g.points) : g.points, inkStep(opts.size), 0.6 / st().scaleX())
       const geom = strokeGeometry(pts, {
         tool: g.tool,
