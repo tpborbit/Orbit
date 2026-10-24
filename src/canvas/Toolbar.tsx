@@ -74,7 +74,7 @@ import type { EditorStore, PenType, Tool } from './store'
 import { ToolbarCustomizer } from './ToolbarCustomizer'
 import { GlassButton, GlassInspector, GlassPopover, GlassSegmentedControl, GlassToolbar, ToolbarAxisContext, ToolbarDivider } from '../components/glass'
 import { RecordButton } from '../features/recording/RecordingUI'
-import { ColorSwatches, isLight } from './ColorPicker'
+import { ColorSwatches } from './ColorPicker'
 import {
   copySelection,
   deleteSelection,
@@ -203,13 +203,13 @@ export function MainToolbar({
   const [selectOpen, setSelectOpen] = useState(false)
   const selectPref = useStore(store, (s) => s.toolOptions.selectMode)
   const inkOpts = useStore(store, (s) => s.toolOptions.ink)
-  /** pens, pencil and highlighter show the colour they write in */
-  const tinted = (t: Tool, icon: ReactNode) => {
-    if (!isInk(t)) return icon
+  /** the selected pen / pencil / highlighter is painted in the colour it writes with */
+  const tinted = (t: Tool, icon: ReactNode, active: boolean) => {
+    if (!isInk(t) || !active) return icon
     const c = inkOpts[t]?.color
     if (!c) return icon
     return (
-      <span className="flex" style={{ color: c, filter: isLight(c) ? 'drop-shadow(0 0 0.7px rgba(0,0,0,0.8))' : undefined }} data-ink-color={c} data-testid={`tool-tint-${t}`}>
+      <span className="ink-tint flex" style={{ ['--ink' as string]: c }} data-ink-color={c} data-testid={`tool-tint-${t}`}>
         {icon}
       </span>
     )
@@ -222,7 +222,7 @@ export function MainToolbar({
       size="md"
       aria-label={`${TOOL_META[t].label}${TOOL_META[t].key ? ` (${TOOL_META[t].key})` : ''}`}
       title={`${TOOL_META[t].label}${TOOL_META[t].key ? ` (${TOOL_META[t].key})` : ''}`}
-      icon={tinted(t, <CustomIcon k={`tool:${t}`} size={20} fallback={TOOL_META[t].icon} />)}
+      icon={tinted(t, <CustomIcon k={`tool:${t}`} size={20} fallback={TOOL_META[t].icon} />, tool === t)}
       active={tool === t}
       onClick={() => store.getState().setTool(t)}
     />
@@ -255,7 +255,7 @@ export function MainToolbar({
       size="md"
       aria-label={`Pen: ${INK_LABEL[penType]} (tap again to change type)`}
       title={`${INK_LABEL[penType]} — tap again to choose pen type`}
-      icon={tinted(penType, <CustomIcon k="tool:pen" size={20} fallback={TOOL_META[penType].icon} />)}
+      icon={tinted(penType, <CustomIcon k="tool:pen" size={20} fallback={TOOL_META[penType].icon} />, isPen(tool))}
       active={isPen(tool)}
       onClick={() => {
         if (isPen(tool)) setPenOpen((o) => !o)

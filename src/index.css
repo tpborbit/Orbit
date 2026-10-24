@@ -608,3 +608,12 @@ html.reduce-motion .pet {
   zoom: var(--phone-ui);
 }
 
+
+/* Toolbar: the selected pen / pencil / highlighter icon is filled with its ink colour
+   (the outline stays the normal icon colour so even yellow or white stays visible) */
+.ink-tint svg path,
+.ink-tint svg rect,
+.ink-tint svg polygon {
+  fill: var(--ink);
+  fill-opacity: 1;
+}
