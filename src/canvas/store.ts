@@ -48,7 +48,7 @@ export interface ToolOptions {
   eraser: { mode: 'stroke' | 'partial'; size: number }
   /** laser pointer: trail fades as you go, or stays while you keep using the Pencil */
   laser: { mode: 'fade' | 'stay' }
-  shape: { kind: ShapeKind; stroke: string; fill: string; strokeWidth: number }
+  shape: { kind: ShapeKind; stroke: string; fill: string; strokeWidth: number; /** rectangle corners */ radius: number }
   text: { variant: TextVariant; color: string; fontSize: number; font: FontKey }
 }
 
@@ -76,7 +76,7 @@ export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
   selectMode: 'box',
   eraser: { mode: 'stroke', size: 14 },
   laser: { mode: 'fade' },
-  shape: { kind: 'rect', stroke: '#1d1d1f', fill: '', strokeWidth: 2 },
+  shape: { kind: 'rect', stroke: '#1d1d1f', fill: '', strokeWidth: 2, radius: 6 },
   text: { variant: 'text', color: '#1d1d1f', fontSize: 20, font: 'sans' },
 }
 

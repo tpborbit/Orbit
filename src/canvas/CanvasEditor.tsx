@@ -145,6 +145,17 @@ const LASER_MS = 700
 const LASER_STAY_MS = 2000
 const DRAW_TOOLS = new Set<Tool>(['pen', 'fountain', 'ballpoint', 'brush', 'pencil', 'highlighter'])
 /** Spacing of smoothed ink samples (surface units): dense enough for round curves, small enough to store. */
+/** rectangle with rounded corners (radius clamped to the box) on a canvas path */
+function roundRectPath(ctx: { moveTo: (x: number, y: number) => void; arcTo: (x1: number, y1: number, x2: number, y2: number, r: number) => void; closePath: () => void }, x: number, y: number, w: number, h: number, r: number) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2))
+  ctx.moveTo(x + rr, y)
+  ctx.arcTo(x + w, y, x + w, y + h, rr)
+  ctx.arcTo(x + w, y + h, x, y + h, rr)
+  ctx.arcTo(x, y + h, x, y, rr)
+  ctx.arcTo(x, y, x + w, y, rr)
+  ctx.closePath()
+}
+
 const inkStep = (size: number) => Math.min(2.5, Math.max(0.6, size * 0.3))
 
 export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function CanvasEditor(props, ref) {
@@ -1421,7 +1432,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           if (shp.kind === 'line') {
             ctx.moveTo(shp.points[0], shp.points[1])
             ctx.lineTo(shp.points[2], shp.points[3])
-          } else if (shp.kind === 'rect') ctx.rect(shp.x, shp.y, shp.width, shp.height)
+          } else if (shp.kind === 'rect') roundRectPath(ctx, shp.x, shp.y, shp.width, shp.height, S().toolOptions.shape.radius ?? 6)
           else if (shp.kind === 'ellipse') ctx.ellipse(shp.x + shp.width / 2, shp.y + shp.height / 2, shp.width / 2, shp.height / 2, 0, 0, Math.PI * 2)
           else if (shp.kind === 'polygon') {
             const pts = shp.points
@@ -1454,7 +1465,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           kind: shp.kind,
           points: pts.map((v, i) => (i % 2 === 0 ? v - x : v - y)),
         })
-      } else obj = makeObject('shape', g.surface.id, z, { x: shp.x, y: shp.y, width: Math.max(2, shp.width), height: Math.max(2, shp.height) }, { ...base, kind: shp.kind })
+      } else obj = makeObject('shape', g.surface.id, z, { x: shp.x, y: shp.y, width: Math.max(2, shp.width), height: Math.max(2, shp.height) }, { ...base, kind: shp.kind, ...(shp.kind === 'rect' ? { radius: S().toolOptions.shape.radius ?? 6 } : {}) })
       S().commit([obj])
       retireLive(obj.id)
     }
@@ -1609,7 +1620,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       const b = g.cur
       shapePreview.current.sceneFunc((ctx, shape) => {
         ctx.beginPath()
-        if (o.kind === 'rect') ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y))
+        if (o.kind === 'rect') roundRectPath(ctx, Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y), o.radius ?? 6)
         else if (o.kind === 'ellipse')
           ctx.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2, Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2, 0, 0, Math.PI * 2)
         else {
@@ -1645,6 +1656,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         fill: isLine ? '' : o.fill,
         strokeWidth: o.strokeWidth,
         points: isLine ? [a.x - x, a.y - y, b.x - x, b.y - y] : undefined,
+        ...(o.kind === 'rect' ? { radius: o.radius ?? 6 } : {}),
       })
       S().commit([obj])
     }

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useStore } from 'zustand'
 import { Crop, ImageUp, Lasso, Link2, Lock, LockOpen, Minus, Plus, SquareDashed } from 'lucide-react'
-import { CROP_SHAPES, LOCK_BY_DEFAULT, shapeAspect, shapeIconPath, shapePolygon, type CropShape } from './cropShapes'
+import { CROP_SHAPES, DEFAULT_ROUND, LOCK_BY_DEFAULT, shapeAspect, shapeIconPath, shapePolygon, type CropShape } from './cropShapes'
 import type { CanvasObject, FontKey, ObjectLink } from '../db/types'
 import { Field, GlassButton, GlassDialog, GlassSegmentedControl, GlassToolbar, ToolbarDivider } from '../components/glass'
 import { cx } from '../lib/util'
@@ -252,7 +252,7 @@ export function CropDialog({
 }: {
   open: boolean
   o: Extract<CanvasObject, { type: 'image' }> | null
-  onSave: (crop: CropRect | undefined, clip?: number[], clipShape?: CropShape) => void
+  onSave: (crop: CropRect | undefined, clip?: number[], clipShape?: CropShape, clipRound?: number) => void
   onClose: () => void
 }) {
   const { img } = useFileImage(open && o ? o.data.fileId : undefined)
@@ -263,6 +263,8 @@ export function CropDialog({
   const isShape = mode !== 'rect' && mode !== 'free'
   /** shape modes: keep the shape's own proportions while resizing */
   const [lock, setLock] = useState(true)
+  /** 'rounded': how round the corners are */
+  const [round, setRound] = useState(DEFAULT_ROUND)
   const [crop, setCrop] = useState<CropRect>({ x: 0, y: 0, width: nw, height: nh })
   /** freehand outline in natural pixels; `tracing` while the finger is down */
   const [path, setPath] = useState<number[]>([])
@@ -273,6 +275,7 @@ export function CropDialog({
     setPath(o.data.clipShape ? [] : (o.data.clip ?? []))
     setMode(o.data.clipShape ?? (o.data.clip ? 'free' : 'rect'))
     setLock(o.data.clipShape ? LOCK_BY_DEFAULT.includes(o.data.clipShape) : true)
+    setRound(o.data.clipRound ?? DEFAULT_ROUND)
     setTracing(false)
   }, [open, o, nw, nh])
   const pickMode = (m: 'rect' | 'free' | CropShape) => {
@@ -367,8 +370,8 @@ export function CropDialog({
   const pts = (p: number[]) => p.map((v) => (v * k).toFixed(1)).join(' ')
   const save = () => {
     if (isShape) {
-      const poly = shapePolygon(mode, crop).map((v) => Math.round(v * 10) / 10)
-      return onSave(crop, poly, mode)
+      const poly = shapePolygon(mode, crop, round).map((v) => Math.round(v * 10) / 10)
+      return onSave(crop, poly, mode, mode === 'rounded' ? round : undefined)
     }
     if (mode === 'free') {
       if (!shape) return onSave(undefined)
@@ -463,6 +466,12 @@ export function CropDialog({
           />
         )}
       </div>
+      {mode === 'rounded' && (
+        <label className="mb-3 flex items-center justify-center gap-2 text-[13px] text-[var(--text-2)]">
+          Corners
+          <input type="range" min={0} max={50} value={Math.round(round * 100)} onChange={(e) => setRound(Number(e.target.value) / 100)} aria-label="Corner roundness" className="w-44 accent-[var(--accent)]" />
+        </label>
+      )}
       <div className="flex justify-center">
         <div
           ref={area}
@@ -480,9 +489,9 @@ export function CropDialog({
               {/* dim outside */}
               {isShape ? (
                 <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" data-testid="shape-crop">
-                  <path d={`M0 0 H${nw * k} V${nh * k} H0 Z ${polyD(shapePolygon(mode, crop), k)}`} fill="rgba(0,0,0,0.5)" fillRule="evenodd" />
-                  <polygon points={pts(shapePolygon(mode, crop))} fill="none" stroke="#fff" strokeWidth={2.5} strokeLinejoin="round" />
-                  <polygon points={pts(shapePolygon(mode, crop))} fill="none" stroke="#1d1d1f" strokeWidth={2} strokeDasharray="6 5" strokeLinejoin="round" className="crop-ants" data-testid="crop-dash" />
+                  <path d={`M0 0 H${nw * k} V${nh * k} H0 Z ${polyD(shapePolygon(mode, crop, round), k)}`} fill="rgba(0,0,0,0.5)" fillRule="evenodd" />
+                  <polygon points={pts(shapePolygon(mode, crop, round))} fill="none" stroke="#fff" strokeWidth={2.5} strokeLinejoin="round" />
+                  <polygon points={pts(shapePolygon(mode, crop, round))} fill="none" stroke="#1d1d1f" strokeWidth={2} strokeDasharray="6 5" strokeLinejoin="round" className="crop-ants" data-testid="crop-dash" />
                 </svg>
               ) : (
                 <div className="pointer-events-none absolute inset-0 bg-black/45" style={{ clipPath: `polygon(0 0,100% 0,100% 100%,0 100%,0 0, ${crop.x * k}px ${crop.y * k}px, ${crop.x * k}px ${(crop.y + crop.height) * k}px, ${(crop.x + crop.width) * k}px ${(crop.y + crop.height) * k}px, ${(crop.x + crop.width) * k}px ${crop.y * k}px, ${crop.x * k}px ${crop.y * k}px)` }} />
@@ -559,7 +568,7 @@ function polyArea(p: number[]) {
 }
 
 /** Apply a new crop, keeping the image's on-screen scale. */
-export function applyCrop(o: Extract<CanvasObject, { type: 'image' }>, crop: CropRect | undefined, clip?: number[], clipShape?: CropShape): Extract<CanvasObject, { type: 'image' }> {
+export function applyCrop(o: Extract<CanvasObject, { type: 'image' }>, crop: CropRect | undefined, clip?: number[], clipShape?: CropShape, clipRound?: number): Extract<CanvasObject, { type: 'image' }> {
   const cur = o.data.crop ?? { x: 0, y: 0, width: o.data.naturalWidth, height: o.data.naturalHeight }
   const next = crop ?? { x: 0, y: 0, width: o.data.naturalWidth, height: o.data.naturalHeight }
   const sx = o.width / cur.width
@@ -571,7 +580,7 @@ export function applyCrop(o: Extract<CanvasObject, { type: 'image' }>, crop: Cro
     y: o.y + (next.y - cur.y) * sy,
     width: next.width * sx,
     height: next.height * sy,
-    data: { ...o.data, crop, clip: crop ? clip : undefined, clipShape: crop && clip ? clipShape : undefined },
+    data: { ...o.data, crop, clip: crop ? clip : undefined, clipShape: crop && clip ? clipShape : undefined, clipRound: crop && clip && clipShape === 'rounded' ? clipRound : undefined },
   }
 }
 
@@ -649,6 +658,23 @@ export function StyleBar({ store, onCrop, onReplace, onLink }: { store: EditorSt
           active={!!d.dash}
           onClick={() => commit((o) => (o.type === 'shape' ? { ...o, data: { ...o.data, dash: !d.dash } } : null))}
         />
+        {sel.every((o) => o.type === 'shape' && o.data.kind === 'rect') && (
+          <label className="flex shrink-0 items-center gap-1.5 px-1 text-[12px] text-[var(--text-2)]">
+            Corners
+            <input
+              type="range"
+              min={0}
+              max={60}
+              value={d.radius ?? 6}
+              aria-label="Corner roundness"
+              onChange={(e) => {
+                const r = Number(e.target.value)
+                commit((o) => (o.type === 'shape' && o.data.kind === 'rect' ? { ...o, data: { ...o.data, radius: r } } : null))
+              }}
+              className="w-20 accent-[var(--accent)]"
+            />
+          </label>
+        )}
         <Opacity value={d.opacity ?? 1} onChange={(v) => commit((o) => (o.type === 'shape' ? { ...o, data: { ...o.data, opacity: v } } : null))} />
       </>
     )

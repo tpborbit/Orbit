@@ -1106,6 +1106,20 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
           <ColorSwatches allowNone value={opts.shape.fill} onChange={(c) => set((x) => ({ ...x, shape: { ...x.shape, fill: c } }))} />
           <div className="mt-3 mb-1 text-[12px] font-semibold text-[var(--text-2)]">Line width</div>
           <input type="range" min={1} max={12} value={opts.shape.strokeWidth} onChange={(e) => set((x) => ({ ...x, shape: { ...x.shape, strokeWidth: Number(e.target.value) } }))} className="w-full accent-[var(--accent)]" />
+          <div className="mt-3 mb-1 flex items-center justify-between text-[12px] font-semibold text-[var(--text-2)]">
+            <span>Rectangle corners</span>
+            <span className="tabular-nums">{(opts.shape.radius ?? 6) === 0 ? 'Square' : Math.round(opts.shape.radius ?? 6)}</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={60}
+            aria-label="Rectangle corners"
+            value={opts.shape.radius ?? 6}
+            onChange={(e) => set((x) => ({ ...x, shape: { ...x.shape, radius: Number(e.target.value) } }))}
+            className="w-full accent-[var(--accent)]"
+          />
+          <p className="mt-1 text-[11px] text-[var(--text-3)]">Also used when a drawn box turns into a rectangle.</p>
         </TbPopover>
       </div>
     )

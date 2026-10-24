@@ -206,7 +206,7 @@ export const ShapeNode = memo(function ShapeNode({ o }: { o: Obj<'shape'> }) {
   }
   switch (d.kind) {
     case 'rect':
-      return <Rect width={o.width} height={o.height} cornerRadius={6} {...common} fillEnabled={!!d.fill} />
+      return <Rect width={o.width} height={o.height} cornerRadius={Math.min(d.radius ?? 6, o.width / 2, o.height / 2)} {...common} fillEnabled={!!d.fill} />
     case 'ellipse':
       return <Ellipse x={o.width / 2} y={o.height / 2} radiusX={o.width / 2} radiusY={o.height / 2} {...common} />
     case 'line':

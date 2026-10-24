@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, GripVertical, Pause, Play, SkipForward, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, GripVertical, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react'
 import { db } from '../../db/db'
 import { useFocus } from '../../stores/focus'
 import { GlassButton, GlassSegmentedControl, toast } from '../../components/glass'
@@ -14,7 +14,7 @@ const WIDTH = { s: 300, m: 420, l: 620 }
  * playing while you move between sections; collapsing hides it without unmounting.
  */
 export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
-  const { videoId, videoOpen, videoCollapsed, videoSize, videoPos, queue, openVideo, setVideoCollapsed, setVideoSize, setVideoPos, nextVideo } = useFocus()
+  const { videoId, videoOpen, videoCollapsed, videoSize, videoPos, queue, openVideo, setVideoCollapsed, setVideoSize, setVideoPos, nextVideo, prevVideo } = useFocus()
   const video = useLiveQuery(() => (videoId ? db.videos.get(videoId) : undefined), [videoId])
   const boxRef = useRef<HTMLDivElement>(null)
   const drag = useRef<{ dx: number; dy: number; id: number } | null>(null)
@@ -88,6 +88,7 @@ export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
   }
   const idx = queue.indexOf(videoId)
   const hasNext = idx >= 0 && idx < queue.length - 1
+  const hasPrev = idx > 0
   return (
     <div
       ref={boxRef}
@@ -132,6 +133,7 @@ export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
             ]}
           />
         )}
+        {hasPrev && <GlassButton iconOnly size="sm" aria-label="Previous video" icon={<SkipBack size={16} />} onClick={prevVideo} />}
         {hasNext && <GlassButton iconOnly size="sm" aria-label="Next video" icon={<SkipForward size={16} />} onClick={nextVideo} />}
         <GlassButton
           iconOnly
