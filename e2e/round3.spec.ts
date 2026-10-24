@@ -51,6 +51,7 @@ test('hold-to-shape: held rectangle becomes a clean shape; held line snaps to it
   expect(objs).toHaveLength(1)
   expect(objs[0].type).toBe('shape')
   expect(objs[0].data.kind).toBe('rect')
+  expect((objs[0].data as { radius?: number }).radius).toBe(6) // corners from the shape options
 
   // a held line ending near the rectangle's top-right corner connects to it
   const corner = { x: objs[0].x + objs[0].width, y: objs[0].y }
@@ -170,4 +171,24 @@ test('Study player can be dragged and stays where you put it', async ({ page }) 
   const p2 = (await page.getByLabel('Study With Me player').boundingBox())!
   expect(Math.abs(p2.x - p1.x)).toBeLessThan(2)
   expect(Math.abs(p2.y - p1.y)).toBeLessThan(2)
+})
+
+test('Study player: previous / next video buttons', async ({ page }) => {
+  await page.route(/youtube\.com|ytimg\.com|youtube-nocookie\.com|noembed/, (r) => r.abort())
+  await freshApp(page, '/study')
+  await page.getByRole('button', { name: 'Add a sample video' }).click()
+  await page.getByRole('button', { name: 'Add video' }).first().click()
+  await page.getByLabel('YouTube link').fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  await page.getByLabel('Title').fill('Second clip')
+  await page.getByTestId('save-video').click()
+  const cards = page.getByRole('button', { name: /^Play / })
+  await expect(cards).toHaveCount(2)
+  await cards.first().click()
+  const player = page.getByLabel('Study With Me player')
+  await expect(player.getByRole('button', { name: 'Previous video' })).toHaveCount(0)
+  await player.getByRole('button', { name: 'Next video' }).click()
+  await expect(player.getByRole('button', { name: 'Previous video' })).toBeVisible()
+  await player.getByRole('button', { name: 'Previous video' }).click()
+  await expect(player.getByRole('button', { name: 'Previous video' })).toHaveCount(0)
+  await expect(player.getByRole('button', { name: 'Next video' })).toBeVisible()
 })

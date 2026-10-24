@@ -99,8 +99,31 @@ function shapeInfo(shape: CropShape): { pts: number[]; aspect: number } {
   return out
 }
 
-/** the shape stretched over a frame, as a polygon in the frame's coordinates */
-export function shapePolygon(shape: CropShape, frame: { x: number; y: number; width: number; height: number }): number[] {
+/** default roundness of the 'rounded' shape: corner radius as a share of the shorter side */
+export const DEFAULT_ROUND = 0.16
+
+/** a rectangle with round corners filling a frame; `round` 0 (square) … 0.5 (pill/circle) of the shorter side */
+export function roundedRectPolygon(frame: { x: number; y: number; width: number; height: number }, round = DEFAULT_ROUND): number[] {
+  const { x, y, width: w, height: h } = frame
+  const r = Math.max(0, Math.min(0.5, round)) * Math.min(w, h)
+  if (r < 0.01) return [x, y, x + w, y, x + w, y + h, x, y + h]
+  const out: number[] = []
+  const corner = (cx: number, cy: number, a0: number) => {
+    for (let i = 0; i <= 12; i++) {
+      const a = a0 + (i / 12) * (Math.PI / 2)
+      out.push(cx + r * Math.cos(a), cy + r * Math.sin(a))
+    }
+  }
+  corner(x + w - r, y + r, -Math.PI / 2)
+  corner(x + w - r, y + h - r, 0)
+  corner(x + r, y + h - r, Math.PI / 2)
+  corner(x + r, y + r, Math.PI)
+  return out
+}
+
+/** the shape stretched over a frame, as a polygon in the frame's coordinates (rounded: corners stay circular) */
+export function shapePolygon(shape: CropShape, frame: { x: number; y: number; width: number; height: number }, round = DEFAULT_ROUND): number[] {
+  if (shape === 'rounded') return roundedRectPolygon(frame, round)
   return unitShape(shape).map((v, i) => (i % 2 ? frame.y + v * frame.height : frame.x + v * frame.width))
 }
 

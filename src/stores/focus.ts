@@ -65,6 +65,8 @@ interface FocusStore {
   applyPrefs: (p: FocusPrefs) => void
   openVideo: (id: string | null, queue?: string[]) => void
   nextVideo: () => void
+  /** previous video in the playlist */
+  prevVideo: () => void
   setVideoCollapsed: (c: boolean) => void
   setVideoSize: (s: 's' | 'm' | 'l') => void
   setVideoPos: (p: { x: number; y: number } | null) => void
@@ -201,6 +203,11 @@ export const useFocus = create<FocusStore>()(
         const { queue, videoId } = get()
         const i = queue.indexOf(videoId ?? '')
         if (i >= 0 && i < queue.length - 1) set({ videoId: queue[i + 1] })
+      },
+      prevVideo: () => {
+        const { queue, videoId } = get()
+        const i = queue.indexOf(videoId ?? '')
+        if (i > 0) set({ videoId: queue[i - 1] })
       },
       setVideoCollapsed: (c) => set({ videoCollapsed: c }),
       setVideoSize: (videoSize) => set({ videoSize }),

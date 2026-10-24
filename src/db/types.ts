@@ -124,6 +124,8 @@ export interface ShapeData {
   /** 0–1, default 1 */
   opacity?: number
   dash?: boolean
+  /** rectangle corner radius (canvas units); missing = 6 */
+  radius?: number
 }
 
 export interface ImageData {
@@ -136,6 +138,8 @@ export interface ImageData {
   clip?: number[]
   /** the clip came from a shape (heart, circle…): reopening crop shows that shape */
   clipShape?: 'rounded' | 'circle' | 'heart' | 'star' | 'flower' | 'hexagon' | 'triangle'
+  /** 'rounded' crop: corner roundness, 0–0.5 of the shorter side */
+  clipRound?: number
   /** 0–1, default 1 */
   opacity?: number
 }

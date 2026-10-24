@@ -106,6 +106,24 @@ function outlineOps(pts: number[][]): PDFOperator[] {
   return ops
 }
 
+function roundRectOps(w: number, h: number, radius: number): PDFOperator[] {
+  const r = Math.max(0, Math.min(radius, w / 2, h / 2))
+  if (!r) return [moveTo(0, 0), lineTo(w, 0), lineTo(w, h), lineTo(0, h), closePath()]
+  const k = 0.5522847498 * r
+  return [
+    moveTo(r, 0),
+    lineTo(w - r, 0),
+    appendBezierCurve(w - r + k, 0, w, r - k, w, r),
+    lineTo(w, h - r),
+    appendBezierCurve(w, h - r + k, w - r + k, h, w - r, h),
+    lineTo(r, h),
+    appendBezierCurve(r - k, h, 0, h - r + k, 0, h - r),
+    lineTo(0, r),
+    appendBezierCurve(0, r - k, r - k, 0, r, 0),
+    closePath(),
+  ]
+}
+
 function ellipseOps(cx: number, cy: number, rx: number, ry: number): PDFOperator[] {
   const k = 0.5522847498
   return [
@@ -210,7 +228,7 @@ function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperato
       return ops
     }
     if (d.kind === 'rect' || d.kind === 'ellipse') {
-      const path = d.kind === 'rect' ? [moveTo(0, 0), lineTo(o.width, 0), lineTo(o.width, o.height), lineTo(0, o.height), closePath()] : ellipseOps(o.width / 2, o.height / 2, o.width / 2, o.height / 2)
+      const path = d.kind === 'rect' ? roundRectOps(o.width, o.height, d.radius ?? 6) : ellipseOps(o.width / 2, o.height / 2, o.width / 2, o.height / 2)
       if (d.fill) {
         const [fr, fg, fb] = rgb(d.fill)
         ops.push(setFillingRgbColor(fr, fg, fb), ...path, fill())

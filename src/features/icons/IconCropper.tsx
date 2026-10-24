@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { GlassButton } from '../../components/glass'
 import { cx } from '../../lib/util'
-import { CROP_SHAPES, shapeAspect, shapeIconPath, unitShape, type CropShape } from '../../canvas/cropShapes'
+import { CROP_SHAPES, DEFAULT_ROUND, roundedRectPolygon, shapeAspect, shapeIconPath, unitShape, type CropShape } from '../../canvas/cropShapes'
 
 export type IconShape = 'square' | CropShape
 type Frame = { x: number; y: number; size: number } // square, in natural pixels
@@ -12,8 +12,9 @@ const OUT = 256
 const SHAPES: Array<{ id: IconShape; label: string }> = [{ id: 'square', label: 'Square' }, ...CROP_SHAPES]
 
 /** the shape's outline inside a square box (keeps the shape's own proportions, centred) */
-function shapeInSquare(shape: IconShape, box: number): number[] | null {
+function shapeInSquare(shape: IconShape, box: number, round = DEFAULT_ROUND): number[] | null {
   if (shape === 'square') return null
+  if (shape === 'rounded') return roundedRectPolygon({ x: 0, y: 0, width: box, height: box }, round)
   const a = shapeAspect(shape)
   const w = a >= 1 ? box : box * a
   const h = a >= 1 ? box / a : box
@@ -22,11 +23,11 @@ function shapeInSquare(shape: IconShape, box: number): number[] | null {
   return unitShape(shape).map((v, i) => (i % 2 ? oy + v * h : ox + v * w))
 }
 
-export async function bakeIcon(img: HTMLImageElement, f: Frame, shape: IconShape): Promise<Blob> {
+export async function bakeIcon(img: HTMLImageElement, f: Frame, shape: IconShape, round = DEFAULT_ROUND): Promise<Blob> {
   const c = document.createElement('canvas')
   c.width = c.height = OUT
   const g = c.getContext('2d')!
-  const poly = shapeInSquare(shape, OUT)
+  const poly = shapeInSquare(shape, OUT, round)
   if (poly) {
     g.beginPath()
     for (let i = 0; i < poly.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, poly[i], poly[i + 1])
@@ -43,6 +44,7 @@ export function IconCropper({ blob, onDone, onCancel }: { blob: Blob; onDone: (i
   const [shape, setShape] = useState<IconShape>('rounded')
   const [f, setF] = useState<Frame>({ x: 0, y: 0, size: 1 })
   const [busy, setBusy] = useState(false)
+  const [round, setRound] = useState(DEFAULT_ROUND)
   useEffect(() => {
     const url = URL.createObjectURL(blob)
     const im = new Image()
@@ -88,7 +90,7 @@ export function IconCropper({ blob, onDone, onCancel }: { blob: Blob; onDone: (i
     setF({ size: s, x: left ? ax - s : ax, y: top ? ay - s : ay })
   }
   const up = () => (drag.current = null)
-  const poly = shapeInSquare(shape, f.size * k)
+  const poly = shapeInSquare(shape, f.size * k, round)
   const pts = poly?.map((v, i) => (i % 2 ? v + f.y * k : v + f.x * k))
   const polyStr = pts ? pts.map((v) => v.toFixed(1)).join(' ') : ''
   const frameD = `M${f.x * k} ${f.y * k} h${f.size * k} v${f.size * k} h${-f.size * k} Z`
@@ -128,6 +130,12 @@ export function IconCropper({ blob, onDone, onCancel }: { blob: Blob; onDone: (i
           </button>
         ))}
       </div>
+      {shape === 'rounded' && (
+        <label className="mb-3 flex items-center justify-center gap-2 text-[13px] text-[var(--text-2)]">
+          Corners
+          <input type="range" min={0} max={50} value={Math.round(round * 100)} onChange={(e) => setRound(Number(e.target.value) / 100)} aria-label="Corner roundness" className="w-44 accent-[var(--accent)]" />
+        </label>
+      )}
       <div className="flex justify-center">
         <div className="relative touch-none select-none" style={{ width: nw * k, height: nh * k }} onPointerMove={move} onPointerUp={up} onPointerCancel={up} data-testid="icon-crop-area">
           {img && <img src={img.src} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full" />}
@@ -165,7 +173,7 @@ export function IconCropper({ blob, onDone, onCancel }: { blob: Blob; onDone: (i
             if (!img) return
             setBusy(true)
             try {
-              onDone(await bakeIcon(img, f, shape), shape)
+              onDone(await bakeIcon(img, f, shape, round), shape)
             } finally {
               setBusy(false)
             }
