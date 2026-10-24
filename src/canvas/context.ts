@@ -53,7 +53,8 @@ export const InvertContext = createContext(false)
 export const useInvert = () => useContext(InvertContext)
 
 const invCache = new Map<string, string>()
-/** Fully inverted colour (255 − each channel): black↔white, teal→red, green→pink, blue→orange.
+/** Inverted colour: the opposite colour (255 − each channel), then pushed so a dark colour turns clearly
+ *  light and a light colour clearly dark: black→white, teal→dark red, navy→light yellow.
  *  Accepts #rgb, #rrggbb, #rrggbbaa and rgb()/rgba(); anything else passes through. */
 export function invertColor(c: string): string {
   const hit = invCache.get(c)
@@ -72,7 +73,24 @@ export function invertColor(c: string): string {
     if (fn[4] !== undefined) alpha = Math.round(Math.min(1, Number(fn[4])) * 255).toString(16).padStart(2, '0')
   }
   if (!rgb) return c
-  const out = '#' + rgb.map((v) => (255 - Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('') + alpha
+  const src = rgb.map((v) => Math.max(0, Math.min(255, v)))
+  let inv = src.map((v) => 255 - v)
+  // make the change obvious: a dark colour becomes clearly light, a light colour clearly dark
+  const lum = (x: number[]) => (0.299 * x[0] + 0.587 * x[1] + 0.114 * x[2]) / 255
+  const toward = (x: number[], to: number, t: number) => x.map((v) => v + (to - v) * t)
+  const wasDark = lum(src) < 0.5
+  const ok = (x: number[]) => (wasDark ? lum(x) >= 0.62 : lum(x) <= 0.38)
+  if (!ok(inv)) {
+    let lo = 0
+    let hi = 1
+    for (let i = 0; i < 16; i++) {
+      const mid = (lo + hi) / 2
+      if (ok(toward(inv, wasDark ? 255 : 0, mid))) hi = mid
+      else lo = mid
+    }
+    inv = toward(inv, wasDark ? 255 : 0, hi)
+  }
+  const out = '#' + inv.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('') + alpha
   invCache.set(c, out)
   return out
 }

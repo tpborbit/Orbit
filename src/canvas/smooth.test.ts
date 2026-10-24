@@ -176,14 +176,25 @@ describe('highlighter straight lines', () => {
 })
 
 describe('invert colours', () => {
-  it('flips every channel, keeps alpha, handles short hex and rgb()', async () => {
+  const lum = (h: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  }
+  it('opposite colour; dark ink turns clearly light, light ink clearly dark', async () => {
     const { invertColor } = await import('./context')
     expect(invertColor('#000000')).toBe('#ffffff')
-    expect(invertColor('#00c7be')).toBe('#ff3841')
-    expect(invertColor('#34c759')).toBe('#cb38a6')
+    expect(invertColor('#ffffff')).toBe('#000000')
+    for (const dark of ['#1d1d1f', '#3a2d8a', '#3662af', '#0a3d91']) expect(lum(invertColor(dark))).toBeGreaterThanOrEqual(0.615)
+    for (const light of ['#00c7be', '#34c759', '#72a0ff', '#9b9bff', '#ff7068', '#ffcc00']) expect(lum(invertColor(light))).toBeLessThanOrEqual(0.385)
+    // still the opposite hue: teal → a red
+    const t = invertColor('#00c7be')
+    expect(parseInt(t.slice(1, 3), 16)).toBeGreaterThan(parseInt(t.slice(3, 5), 16) * 2)
+  })
+  it('keeps alpha, handles short hex and rgb(), passes other values through', async () => {
+    const { invertColor } = await import('./context')
     expect(invertColor('#fff')).toBe('#000000')
-    expect(invertColor('#ff706880')).toBe('#008f9780')
-    expect(invertColor('rgb(255, 0, 0)')).toBe('#00ffff')
+    expect(invertColor('#ff706880').slice(7)).toBe('80')
+    expect(invertColor('rgb(0, 0, 0)')).toBe('#ffffff')
     expect(invertColor('transparent')).toBe('transparent')
   })
 })
