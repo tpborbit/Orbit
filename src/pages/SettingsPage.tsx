@@ -7,6 +7,7 @@ import { TOOLBAR_ITEM_LABEL, ToolbarCustomizer } from '../canvas/ToolbarCustomiz
 import { TOOLBAR_ICON } from '../canvas/Toolbar'
 import { NAV } from '../app/nav'
 import { NavCustomizer } from '../app/NavCustomizer'
+import { AiLinksSettings } from '../features/ai/aiLinks'
 import { AccountSection } from '../sync/AccountSection'
 import { AccessRequestsSection } from '../sync/Access'
 import { useToolbarSide, type ToolbarSide } from '../canvas/toolbarPosition'
@@ -210,6 +211,10 @@ export function SettingsPage() {
 
       <Section title="Sidebar menu">
         <NavCustomizer />
+      </Section>
+
+      <Section title="AI shortcuts">
+        <AiLinksSettings />
       </Section>
 
       <Section title="Toolbar">
