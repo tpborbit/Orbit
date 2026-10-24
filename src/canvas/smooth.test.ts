@@ -81,3 +81,19 @@ describe('smoothInk calms hand tremor', () => {
     expect(out.slice(-3, -1)).toEqual(pts.slice(-3, -1))
   })
 })
+
+describe('small loops stay open (Thai letter heads)', () => {
+  it('a 3 px loop keeps most of its size', () => {
+    const pts: number[] = []
+    for (let i = 0; i <= 60; i++) {
+      const a = (i / 60) * Math.PI * 2
+      pts.push(3 * Math.cos(a), 3 * Math.sin(a), 0.5)
+    }
+    for (let i = 1; i <= 30; i++) pts.push(3, i * 0.7, 0.5) // the body continues downwards
+    const out = smoothInk(pts, 0.3, 0.6)
+    // radius of the loop part after smoothing
+    let maxR = 0
+    for (let i = 0; i < out.length; i += 3) if (out[i + 1] < 0) maxR = Math.max(maxR, Math.hypot(out[i], out[i + 1]))
+    expect(maxR).toBeGreaterThan(2.6)
+  })
+})

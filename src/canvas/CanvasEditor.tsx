@@ -1468,8 +1468,8 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         let len = 0
         for (let i = 3; i < g.points.length; i += 3) len += Math.hypot(g.points[i] - g.points[i - 3], g.points[i + 1] - g.points[i - 2])
         const prev = lastInk.current
-        const near = prev && prev.surface === g.surface.id && Math.hypot(g.points[0] - prev.x, g.points[1] - prev.y) * scale < 10
-        if (near && g.t0 - prev!.t < 90 && now - g.t0 < 90 && len * scale < 5) {
+        const near = prev && prev.surface === g.surface.id && Math.hypot(g.points[0] - prev.x, g.points[1] - prev.y) * scale < 6
+        if (near && g.t0 - prev!.t < 90 && now - g.t0 < 90 && len * scale < 3.5) {
           clearLive()
           return
         }
