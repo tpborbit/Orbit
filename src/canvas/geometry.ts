@@ -269,9 +269,9 @@ export function smoothInk(points: number[], step: number, minDist = 0.4): number
   }
   if (P.length < 3) return resample(P.flat(), step)
   // 2. calm the hand tremor: a small Gaussian along the stroke on position and
-  //    pressure (about 2.5 screen px). Samples far apart (a fast stroke) are untouched, so letter shapes keep their form;
+  //    pressure (about 1.2 screen px — enough for tremor, small enough that tiny loops such as Thai letter heads stay open). Samples far apart (a fast stroke) are untouched, so letter shapes keep their form;
   //    the window shrinks towards the ends so the line still starts and ends where the pen did.
-  denoise(P, minDist * 4)
+  denoise(P, minDist * 2)
   // 3. centripetal Catmull–Rom through every kept point
   const out: number[] = [P[0][0], P[0][1], P[0][2]]
   const tj = (a: number[], b: number[]) => Math.sqrt(Math.max(1e-6, Math.hypot(b[0] - a[0], b[1] - a[1])))
