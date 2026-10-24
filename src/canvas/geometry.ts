@@ -302,3 +302,46 @@ export function smoothInk(points: number[], step: number, minDist = 0.4): number
   }
   return out
 }
+
+/**
+ * Highlighter: if a stroke is roughly straight (no loops, not much sideways wobble), return it as a
+ * perfectly straight line — snapped level when it is within 5° of horizontal (highlighting a line of
+ * text). Otherwise null. Flat [x, y, p] points; `scale` = screen px per unit (tolerances are on screen).
+ */
+export function straightenStroke(points: number[], scale: number): number[] | null {
+  const n = points.length / 3
+  if (n < 2) return null
+  const x0 = points[0]
+  const y0 = points[1]
+  const x1 = points[(n - 1) * 3]
+  const y1 = points[(n - 1) * 3 + 1]
+  const L = Math.hypot(x1 - x0, y1 - y0)
+  if (L * scale < 14) return null
+  let path = 0
+  let dev = 0
+  let pSum = 0
+  let ySum = 0
+  for (let i = 0; i < n; i++) {
+    const x = points[i * 3]
+    const y = points[i * 3 + 1]
+    pSum += points[i * 3 + 2]
+    ySum += y
+    if (i) path += Math.hypot(x - points[(i - 1) * 3], y - points[(i - 1) * 3 + 1])
+    dev = Math.max(dev, Math.abs((x1 - x0) * (y0 - y) - (x0 - x) * (y1 - y0)) / L)
+  }
+  if (path > L * 1.2) return null // went back and forth or curled
+  if (dev * scale > Math.max(7, 0.1 * L * scale)) return null
+  const p = pSum / n
+  const ax = x0
+  let ay = y0
+  const bx = x1
+  let by = y1
+  const angle = Math.abs(Math.atan2(y1 - y0, x1 - x0))
+  if (angle < (5 * Math.PI) / 180 || angle > Math.PI - (5 * Math.PI) / 180) {
+    ay = by = ySum / n // level
+  }
+  const steps = Math.max(2, Math.ceil(L / 2))
+  const out: number[] = []
+  for (let i = 0; i <= steps; i++) out.push(ax + ((bx - ax) * i) / steps, ay + ((by - ay) * i) / steps, p)
+  return out
+}
