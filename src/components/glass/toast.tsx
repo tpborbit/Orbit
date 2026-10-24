@@ -16,10 +16,22 @@ const useToasts = create<{ items: Toast[]; push: (t: Toast) => void; remove: (id
   remove: (id) => set((s) => ({ items: s.items.filter((x) => x.id !== id) })),
 }))
 
-export function toast(message: string, kind: Kind = 'info', opts: { action?: Toast['action']; duration?: number } = {}) {
-  const id = newId()
-  useToasts.getState().push({ id, kind, message, action: opts.action })
-  setTimeout(() => useToasts.getState().remove(id), opts.duration ?? (kind === 'error' ? 7000 : 3500))
+const timers = new Map<string, ReturnType<typeof setTimeout>>()
+
+/** `key`: a toast with the same key replaces the one on screen (and restarts its timer) instead of stacking */
+export function toast(message: string, kind: Kind = 'info', opts: { action?: Toast['action']; duration?: number; key?: string } = {}) {
+  const id = opts.key ? `key:${opts.key}` : newId()
+  const st = useToasts.getState()
+  if (opts.key && st.items.some((x) => x.id === id)) useToasts.setState({ items: st.items.map((x) => (x.id === id ? { id, kind, message, action: opts.action } : x)) })
+  else st.push({ id, kind, message, action: opts.action })
+  clearTimeout(timers.get(id))
+  timers.set(
+    id,
+    setTimeout(() => {
+      timers.delete(id)
+      useToasts.getState().remove(id)
+    }, opts.duration ?? (kind === 'error' ? 7000 : 3500)),
+  )
 }
 
 export function GlassToastHost() {

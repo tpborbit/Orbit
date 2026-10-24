@@ -1254,11 +1254,11 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       if (mt.max === 2) {
         if (!st0.undoStack.length) return
         st0.undo()
-        toast('Undo', 'info')
+        toast('Undo', 'info', { key: 'undo-redo', duration: 1500 })
       } else {
         if (!st0.redoStack.length) return
         st0.redo()
-        toast('Redo', 'info')
+        toast('Redo', 'info', { key: 'undo-redo', duration: 1500 })
       }
     }
 

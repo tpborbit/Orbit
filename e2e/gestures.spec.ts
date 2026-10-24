@@ -47,3 +47,22 @@ test('two-finger tap undoes, three-finger tap redoes, pinching does neither', as
   await page.waitForTimeout(700)
   expect(await count()).toBe(2)
 })
+
+test('repeated undo taps show one notification, not a stack', async ({ page }) => {
+  await freshApp(page, '/workspace')
+  await page.getByRole('button', { name: 'New board' }).click()
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
+  await installPointer(page)
+  for (let i = 0; i < 4; i++) await drawLocal(page, 0, [-200, 60 * i], [0, 60 * i + 10])
+  await waitSaved(page)
+  for (let i = 0; i < 4; i++) {
+    await fingers(page, 2)
+    await page.waitForTimeout(80)
+  }
+  await expect(page.getByText('Undo', { exact: true })).toHaveCount(1)
+  await waitSaved(page)
+  expect(await table(page, 'canvasObjects')).toHaveLength(0)
+  await fingers(page, 3)
+  await expect(page.getByText('Redo', { exact: true })).toHaveCount(1) // replaces the Undo notice
+  await expect(page.getByText('Undo', { exact: true })).toHaveCount(0)
+})
