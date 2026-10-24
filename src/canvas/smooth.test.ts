@@ -174,3 +174,16 @@ describe('highlighter straight lines', () => {
     expect(straightenStroke(back, 1)).toBeNull()
   })
 })
+
+describe('invert colours', () => {
+  it('flips every channel, keeps alpha, handles short hex and rgb()', async () => {
+    const { invertColor } = await import('./context')
+    expect(invertColor('#000000')).toBe('#ffffff')
+    expect(invertColor('#00c7be')).toBe('#ff3841')
+    expect(invertColor('#34c759')).toBe('#cb38a6')
+    expect(invertColor('#fff')).toBe('#000000')
+    expect(invertColor('#ff706880')).toBe('#008f9780')
+    expect(invertColor('rgb(255, 0, 0)')).toBe('#00ffff')
+    expect(invertColor('transparent')).toBe('transparent')
+  })
+})
