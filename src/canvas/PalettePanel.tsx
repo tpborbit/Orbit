@@ -32,7 +32,10 @@ export function PalettePanel({
   onSetsChange,
   editing,
   onEyedropper,
+  display = (c: string) => c,
 }: {
+  /** how a colour looks on the page (invert colours mode) — swatches are shown that way */
+  display?: (c: string) => string
   /** pick a colour from the page */
   onEyedropper?: () => void
   /** opened by tapping the selected colour: edit or remove that colour */
@@ -71,7 +74,7 @@ export function PalettePanel({
         }}
         className="flex h-8 w-8 items-center justify-center rounded-full"
       >
-        <span className={cx('flex h-[24px] w-[24px] items-center justify-center rounded-full border border-black/15', editing && marked && 'ring-2 ring-[var(--accent)] ring-offset-1')} style={{ background: c }}>
+        <span className={cx('flex h-[24px] w-[24px] items-center justify-center rounded-full border border-black/15', editing && marked && 'ring-2 ring-[var(--accent)] ring-offset-1')} style={{ background: display(c) }}>
           {marked && <Check size={13} strokeWidth={3} color={isLight(c) ? '#1d1d1f' : '#fff'} />}
         </span>
       </button>
@@ -82,7 +85,7 @@ export function PalettePanel({
     <div className="max-h-[min(70vh,560px)] overflow-y-auto pr-1" data-testid="palette-panel">
       {editing && (
         <div className="mb-3 flex items-center gap-2 rounded-[12px] bg-[var(--hover)] p-2" data-testid="editing-colour">
-          <span className="block h-7 w-7 shrink-0 rounded-full border border-black/15" style={{ background: draft }} />
+          <span className="block h-7 w-7 shrink-0 rounded-full border border-black/15" style={{ background: display(draft) }} />
           <span className="min-w-0 flex-1 text-[13px]">
             <span className="block font-semibold">Edit colour</span>
             <span className="block text-[12px] text-[var(--text-2)]">Pick a new colour below, then Save</span>
@@ -123,7 +126,7 @@ export function PalettePanel({
                         <span className="block truncate text-[14px] font-medium">{s.name}</span>
                         <span className="mt-0.5 flex gap-0.5">
                           {s.colors.slice(0, 12).map((c, i) => (
-                            <span key={c + i} className="block h-3 w-3 rounded-full border border-black/10" style={{ background: c }} />
+                            <span key={c + i} className="block h-3 w-3 rounded-full border border-black/10" style={{ background: display(c) }} />
                           ))}
                           {s.colors.length > 12 && <span className="text-[10px] leading-3 text-[var(--text-2)]">+{s.colors.length - 12}</span>}
                         </span>

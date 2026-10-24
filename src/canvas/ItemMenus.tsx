@@ -6,6 +6,7 @@ import type { CanvasObject, FontKey, ObjectLink } from '../db/types'
 import { Field, GlassButton, GlassDialog, GlassSegmentedControl, GlassToolbar, ToolbarDivider } from '../components/glass'
 import { cx } from '../lib/util'
 import { useFileImage } from './media'
+import { invertColor, useInvert } from './context'
 import { ColorSwatches } from './ColorPicker'
 import { FONTS, fontStack, measureTextHeight } from './text'
 import type { EditorStore } from './store'
@@ -600,11 +601,15 @@ export function StyleBar({ store, onCrop, onReplace, onLink }: { store: EditorSt
   // recolouring uses the user's own toolbar palette (active set), not a fixed list
   const inkPalette = useStore(store, (s) => s.toolOptions.palettes.ink)
   const hlPalette = useStore(store, (s) => s.toolOptions.palettes.highlighter)
+  const inverted = useInvert()
   const sel = selection.map((id) => objects[id]).filter(Boolean) as CanvasObject[]
   if (!sel.length || editing || (tool !== 'select' && tool !== 'lasso')) return null
   const types = new Set(sel.map((o) => o.type))
   if (types.size !== 1) return null
   const first = sel[0]
+  // invert colours: show swatches as they look on the page (highlighter ink isn't inverted)
+  const highlighterOnly = first.type === 'stroke' && sel.every((o) => o.type === 'stroke' && o.data.tool === 'highlighter')
+  const show = (c: string) => (inverted && !highlighterOnly && first.type !== 'comment' ? invertColor(c) : c)
   const SWATCHES = uniq(first.type === 'stroke' && sel.every((o) => o.type === 'stroke' && o.data.tool === 'highlighter') ? hlPalette : inkPalette)
   const commit = (fn: (o: CanvasObject) => CanvasObject | null) => store.getState().commit(sel.map(fn).filter((o): o is CanvasObject => !!o))
   const linkBtn = <GlassButton iconOnly size="sm" aria-label={first.link ? 'Edit link' : 'Add link'} title="Link" icon={<Link2 size={17} />} active={!!first.link} onClick={onLink} />
@@ -616,12 +621,12 @@ export function StyleBar({ store, onCrop, onReplace, onLink }: { store: EditorSt
     body = (
       <>
         <span className="shrink-0 px-1 text-[12px] text-[var(--text-2)]">Line</span>
-        <ColorSwatches nowrap size={24} colors={SWATCHES} value={d.stroke} onChange={(c) => commit((o) => (o.type === 'shape' ? { ...o, data: { ...o.data, stroke: c } } : null))} />
+        <ColorSwatches nowrap display={show} size={24} colors={SWATCHES} value={d.stroke} onChange={(c) => commit((o) => (o.type === 'shape' ? { ...o, data: { ...o.data, stroke: c } } : null))} />
         {hasFill && (
           <>
             <ToolbarDivider />
             <span className="shrink-0 px-1 text-[12px] text-[var(--text-2)]">Fill</span>
-            <ColorSwatches nowrap size={24} allowNone colors={SWATCHES} value={d.fill} onChange={(c) => commit((o) => (o.type === 'shape' ? { ...o, data: { ...o.data, fill: c } } : null))} />
+            <ColorSwatches nowrap display={show} size={24} allowNone colors={SWATCHES} value={d.fill} onChange={(c) => commit((o) => (o.type === 'shape' ? { ...o, data: { ...o.data, fill: c } } : null))} />
           </>
         )}
         <ToolbarDivider />
@@ -666,7 +671,7 @@ export function StyleBar({ store, onCrop, onReplace, onLink }: { store: EditorSt
   } else if (first.type === 'stroke') {
     body = (
       <>
-        <ColorSwatches nowrap size={24} colors={SWATCHES} value={first.data.color} onChange={(c) => commit((o) => (o.type === 'stroke' ? { ...o, data: { ...o.data, color: c } } : null))} />
+        <ColorSwatches nowrap display={show} size={24} colors={SWATCHES} value={first.data.color} onChange={(c) => commit((o) => (o.type === 'stroke' ? { ...o, data: { ...o.data, color: c } } : null))} />
       </>
     )
   } else if (first.type === 'text') {
@@ -697,11 +702,11 @@ export function StyleBar({ store, onCrop, onReplace, onLink }: { store: EditorSt
             <Plus size={15} />
           </button>
         </div>
-        <ColorSwatches nowrap size={24} colors={SWATCHES} value={d.color} onChange={(c) => setText({ color: c })} />
+        <ColorSwatches nowrap display={show} size={24} colors={SWATCHES} value={d.color} onChange={(c) => setText({ color: c })} />
       </>
     )
   } else if (first.type === 'comment') {
-    body = <ColorSwatches nowrap size={24} colors={['#ffcc00', '#ff9500', '#ff3b30', '#34c759', '#0a84ff', '#bf5af2']} value={first.data.color} onChange={(c) => commit((o) => (o.type === 'comment' ? { ...o, data: { ...o.data, color: c } } : null))} />
+    body = <ColorSwatches nowrap display={show} size={24} colors={['#ffcc00', '#ff9500', '#ff3b30', '#34c759', '#0a84ff', '#bf5af2']} value={first.data.color} onChange={(c) => commit((o) => (o.type === 'comment' ? { ...o, data: { ...o.data, color: c } } : null))} />
   } else return null
 
   return (

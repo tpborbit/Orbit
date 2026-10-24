@@ -761,6 +761,8 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
 
   return (
     <CanvasDataContext.Provider value={data}>
+      {/* invert colours: ink on the page AND the colours shown in the toolbar / palette follow it */}
+      <InvertContext.Provider value={!!props.invert}>
       <div
         className="relative h-full w-full overflow-hidden"
         data-testid="editor"
@@ -776,7 +778,6 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
         }
       >
         <EyedropperOverlay stage={() => editorRef.current?.stage() ?? null} />
-        <InvertContext.Provider value={!!props.invert}>
         <CanvasEditor
           invert={!!props.invert}
           ref={editorRef}
@@ -814,7 +815,6 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
             imgs.forEach((f) => void insertImageFile(f, world))
           }}
         />
-        </InvertContext.Provider>
         {!loaded && <div className="absolute inset-0 flex items-center justify-center text-[var(--text-2)]">Loading…</div>}
 
         {/* Top chrome */}
@@ -889,6 +889,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           minimap={minimap}
         />
       </div>
+      </InvertContext.Provider>
       {ctxMenu && <ContextMenu at={ctxMenu.at} items={ctxMenu.items} title={ctxMenu.title} onClose={() => setCtxMenu(null)} />}
       <LinkDialog
         open={!!linkFor}
