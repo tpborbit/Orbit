@@ -14,8 +14,8 @@ test('Invert colours: the palette, size dots and the pen icon show colours as th
   await page.getByRole('button', { name: 'Document options' }).click()
   await page.getByRole('button', { name: 'Invert colours' }).click()
   // near-black ink is drawn near-white on the inverted page — and the swatch now says so
-  await expect.poll(() => bg(black)).toBe('rgb(224, 224, 226)')
-  await expect(page.getByTestId('pen-button').locator('[data-ink-color]')).toHaveAttribute('data-ink-color', '#e0e0e2')
+  await expect.poll(() => bg(black)).toBe('rgb(226, 226, 224)')
+  await expect(page.getByTestId('pen-button').locator('[data-ink-color]')).toHaveAttribute('data-ink-color', '#e2e2e0')
   // the stored colour is unchanged (still writes #1d1d1f)
   await expect(black).toHaveAttribute('aria-label', 'Colour #1d1d1f')
   // highlighter colours are not inverted on the page, so its palette stays as is

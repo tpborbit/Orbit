@@ -48,21 +48,31 @@ export const EditorStoreContext = createContext<EditorStore | null>(null)
 /** Set while a navigation tap is forwarded to a widget control from a non-select tool. */
 export const tapGate = { forced: false }
 
-/** "Invert colours" view of a document: ink is shown with its lightness flipped (hue kept). */
+/** "Invert colours" view of a document: every ink colour becomes its opposite (like iPad Classic Invert). */
 export const InvertContext = createContext(false)
 export const useInvert = () => useContext(InvertContext)
 
 const invCache = new Map<string, string>()
-/** Lightness-inverted colour (same rule as inverted PDF pages); non-hex colours pass through. */
+/** Fully inverted colour (255 − each channel): black↔white, teal→red, green→pink, blue→orange.
+ *  Accepts #rgb, #rrggbb, #rrggbbaa and rgb()/rgba(); anything else passes through. */
 export function invertColor(c: string): string {
   const hit = invCache.get(c)
   if (hit) return hit
-  const m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(c)
-  const hex = m ? m.slice(1).map((x) => x + x) : (/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c) ?? []).slice(1)
-  if (hex.length !== 3) return c
-  const [r, g, b] = hex.map((h) => parseInt(h, 16))
-  const k = 255 - Math.max(r, g, b) - Math.min(r, g, b)
-  const out = '#' + [r + k, g + k, b + k].map((v) => v.toString(16).padStart(2, '0')).join('')
+  let rgb: number[] | null = null
+  let alpha = ''
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(c)
+  const long = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/i.exec(c)
+  const fn = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(c)
+  if (short) rgb = short.slice(1, 4).map((h) => parseInt(h + h, 16))
+  else if (long) {
+    rgb = long.slice(1, 4).map((h) => parseInt(h, 16))
+    alpha = long[4] ?? ''
+  } else if (fn) {
+    rgb = fn.slice(1, 4).map(Number)
+    if (fn[4] !== undefined) alpha = Math.round(Math.min(1, Number(fn[4])) * 255).toString(16).padStart(2, '0')
+  }
+  if (!rgb) return c
+  const out = '#' + rgb.map((v) => (255 - Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('') + alpha
   invCache.set(c, out)
   return out
 }
