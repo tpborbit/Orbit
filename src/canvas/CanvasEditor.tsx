@@ -1364,7 +1364,8 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       const raw = g.predicted.length ? g.points.concat(g.predicted) : g.points
       // (the live line isn't evened out at the end: the Pencil is still down)
       const pts = raw.length === 3 ? [...raw, raw[0] + 0.1, raw[1], raw[2]] : smoothInk(raw, inkStep(opts.size), 0.6 / st().scaleX())
-      livePath.current.data(outlineToSvgPath(strokeOutline(pts, { tool: g.tool, size: opts.size, pressure: g.pressure }, false)))
+      // last = true: the line reaches exactly to the Pencil tip (no trailing gap)
+      livePath.current.data(outlineToSvgPath(strokeOutline(pts, { tool: g.tool, size: opts.size, pressure: g.pressure }, true)))
       lastLiveDraw.current = performance.now()
       // draw now rather than on the next frame: one frame less between Pencil and ink
       liveLayerRef.current?.draw()

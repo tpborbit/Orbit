@@ -97,3 +97,47 @@ describe('small loops stay open (Thai letter heads)', () => {
     expect(maxR).toBeGreaterThan(2.6)
   })
 })
+
+describe('ink reaches the very start and end of a stroke', () => {
+  // a head circle (r = 3) drawn first, then the body — like a Thai letter
+  const pts: number[] = []
+  for (let i = 0; i <= 40; i++) {
+    const a = Math.PI / 2 + (i / 40) * Math.PI * 2
+    pts.push(3 * Math.cos(a), 3 * Math.sin(a), 0.55)
+  }
+  for (let i = 1; i <= 20; i++) pts.push(0, 3 + i * 0.5, 0.55)
+  const near = (out: number[][], x: number, y: number, d: number) => out.some(([ox, oy]) => Math.hypot(ox - x, oy - y) <= d)
+  it('draws the beginning of the head circle (it used to skip the first pen-width)', async () => {
+    const { strokeOutline } = await import('./ink')
+    const out = strokeOutline(pts, { tool: 'pen', size: 2, pressure: true }, true)
+    // a point on the circle a quarter turn in (≈4.7 units along) must be covered by the outline
+    const qx = 3 * Math.cos(Math.PI)
+    const qy = 3 * Math.sin(Math.PI)
+    expect(near(out, qx, qy, 1.6)).toBe(true)
+  })
+  it('the line reaches the Pencil tip (no 3-unit gap at the end, even mid-stroke)', async () => {
+    const { strokeOutline } = await import('./ink')
+    const out = strokeOutline(pts, { tool: 'pen', size: 2, pressure: true }, false)
+    const ex = pts[pts.length - 3]
+    const ey = pts[pts.length - 2]
+    expect(near(out, ex, ey, 1.4)).toBe(true)
+    // nothing from the outline is more than half a pen-width past the end
+    expect(Math.max(...out.map(([, y]) => y))).toBeLessThan(ey + 1.6)
+  })
+})
+
+describe('a small circle stays a circle while it is being drawn', () => {
+  it('no straight cut-offs at the start or at the Pencil tip', async () => {
+    const { strokeOutline } = await import('./ink')
+    const pts: number[] = []
+    for (let i = 0; i <= 60; i++) {
+      const a = (i / 60) * Math.PI * 1.9 // almost closed, pen still down
+      pts.push(3 * Math.cos(a), 3 * Math.sin(a), 0.55)
+    }
+    const out = strokeOutline(pts, { tool: 'ballpoint', size: 1, pressure: true }, false)
+    // the outline hugs the circle: inner edge ≈ 3 − half width, outer ≈ 3 + half width
+    const r = out.map(([x, y]) => Math.hypot(x, y))
+    expect(Math.min(...r)).toBeGreaterThan(2.25)
+    expect(Math.max(...r)).toBeLessThan(3.75)
+  })
+})

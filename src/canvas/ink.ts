@@ -1,4 +1,4 @@
-import { getStroke } from 'perfect-freehand'
+import { getStrokeOutlinePoints, getStrokePoints } from 'perfect-freehand'
 import type { InkTool, StrokeData } from '../db/types'
 
 export interface InkPreset {
@@ -97,20 +97,35 @@ export function steadyLiftOff(points: number[], tail = 8): number[] {
   return out
 }
 
+/**
+ * perfect-freehand drops ink in two places, which made small letters look wrong:
+ *  - the first stretch of every stroke, up to one pen-width long (getStrokePoints) — the start of
+ *    a Thai letter's little head circle went missing, so the circle came out incomplete;
+ *  - the last 3 units (getStrokeOutlinePoints, a fixed distance) — while writing, the line trailed
+ *    behind the Pencil, worst when zoomed in where 3 units are many pixels.
+ * So: no start skipping (tiny size for the points pass), and the stroke is worked out at ×K scale,
+ * which shrinks the fixed 3-unit cut to 3/K. Everything size-related is scaled with it.
+ */
+const K = 16
+
 /** Outline polygon for a stroke (flat x,y,pressure points). */
 export function strokeOutline(points: number[], data: Pick<StrokeData, 'tool' | 'size' | 'pressure'>, complete = true) {
   const p = INK_PRESETS[data.tool] ?? INK_PRESETS.pen
   const { input, simulate } = shapeInput(points, data)
-  return getStroke(input, {
-    size: data.size,
+  const scaled = input.map(([x, y, pr]) => [x * K, y * K, pr])
+  const opts = {
+    size: data.size * K,
     thinning: data.tool === 'highlighter' ? 0 : p.thinning,
     smoothing: p.smoothing,
     streamline: p.streamline,
     simulatePressure: simulate,
     last: complete,
-    start: p.taperStart ? { taper: p.taperStart, cap: true } : { cap: true },
-    end: p.taperEnd ? { taper: p.taperEnd, cap: true } : { cap: true },
-  })
+    start: p.taperStart ? { taper: p.taperStart * K, cap: true } : { cap: true },
+    end: p.taperEnd ? { taper: p.taperEnd * K, cap: true } : { cap: true },
+  }
+  const sp = getStrokePoints(scaled, { ...opts, size: 1e-6 })
+  if (!sp.length) return []
+  return getStrokeOutlinePoints(sp, opts).map(([x, y]) => [x / K, y / K])
 }
 
 const avg = (a: number, b: number) => (a + b) / 2
