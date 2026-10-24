@@ -521,12 +521,6 @@ export interface FocusPrefs {
   preset: '25/5' | '50/10' | 'custom'
 }
 
-export interface AiLink {
-  id: string
-  name: string
-  url: string
-}
-
 export type PhoneUiSize = 'small' | 'medium' | 'large'
 
 export interface Settings {
@@ -549,8 +543,6 @@ export interface Settings {
   accent: AccentName
   /** Cute mode: rounder icons, rounded font, pill buttons, pastel accent */
   cute?: boolean
-  /** AI shortcuts in the side menu (opened in the browser); missing = the defaults */
-  aiLinks?: AiLink[]
   /** sidebar menu order (route paths); missing = default order */
   navOrder?: string[]
   /** size of the editor's top bar + toolbar on phones (narrow or short screens) */

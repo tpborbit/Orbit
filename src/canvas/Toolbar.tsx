@@ -74,7 +74,7 @@ import type { EditorStore, PenType, Tool } from './store'
 import { ToolbarCustomizer } from './ToolbarCustomizer'
 import { GlassButton, GlassInspector, GlassPopover, GlassSegmentedControl, GlassToolbar, ToolbarAxisContext, ToolbarDivider } from '../components/glass'
 import { RecordButton } from '../features/recording/RecordingUI'
-import { ColorSwatches } from './ColorPicker'
+import { ColorSwatches, isLight } from './ColorPicker'
 import {
   copySelection,
   deleteSelection,
@@ -202,6 +202,18 @@ export function MainToolbar({
   const selectRef = useRef<HTMLButtonElement>(null)
   const [selectOpen, setSelectOpen] = useState(false)
   const selectPref = useStore(store, (s) => s.toolOptions.selectMode)
+  const inkOpts = useStore(store, (s) => s.toolOptions.ink)
+  /** pens, pencil and highlighter show the colour they write in */
+  const tinted = (t: Tool, icon: ReactNode) => {
+    if (!isInk(t)) return icon
+    const c = inkOpts[t]?.color
+    if (!c) return icon
+    return (
+      <span className="flex" style={{ color: c, filter: isLight(c) ? 'drop-shadow(0 0 0.7px rgba(0,0,0,0.8))' : undefined }} data-ink-color={c} data-testid={`tool-tint-${t}`}>
+        {icon}
+      </span>
+    )
+  }
 
   const btn = (t: Tool) => (
     <GlassButton
@@ -210,7 +222,7 @@ export function MainToolbar({
       size="md"
       aria-label={`${TOOL_META[t].label}${TOOL_META[t].key ? ` (${TOOL_META[t].key})` : ''}`}
       title={`${TOOL_META[t].label}${TOOL_META[t].key ? ` (${TOOL_META[t].key})` : ''}`}
-      icon={<CustomIcon k={`tool:${t}`} size={20} fallback={TOOL_META[t].icon} />}
+      icon={tinted(t, <CustomIcon k={`tool:${t}`} size={20} fallback={TOOL_META[t].icon} />)}
       active={tool === t}
       onClick={() => store.getState().setTool(t)}
     />
@@ -243,7 +255,7 @@ export function MainToolbar({
       size="md"
       aria-label={`Pen: ${INK_LABEL[penType]} (tap again to change type)`}
       title={`${INK_LABEL[penType]} — tap again to choose pen type`}
-      icon={<CustomIcon k="tool:pen" size={20} fallback={TOOL_META[penType].icon} />}
+      icon={tinted(penType, <CustomIcon k="tool:pen" size={20} fallback={TOOL_META[penType].icon} />)}
       active={isPen(tool)}
       onClick={() => {
         if (isPen(tool)) setPenOpen((o) => !o)
@@ -635,6 +647,16 @@ function SideIcon({ side }: { side: ToolbarSide }) {
   )
 }
 
+/** a highlighter stroke that is a straight line */
+function StraightIcon() {
+  return (
+    <svg width={20} height={20} viewBox="0 0 20 20" fill="none" aria-hidden>
+      <path d="M3 13 Q6 9 9 12 T15 10" stroke="currentColor" strokeOpacity={0.35} strokeWidth={2} strokeLinecap="round" />
+      <path d="M3 15.5 H17" stroke="currentColor" strokeWidth={3.2} strokeLinecap="round" />
+    </svg>
+  )
+}
+
 /** Tiny stroke sample so pen types are recognisable in the picker. */
 function PenPreview({ type }: { type: PenType }) {
   const d =
@@ -905,6 +927,19 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
           )
         })}
 
+        {t === 'highlighter' && (
+          <GlassButton
+            iconOnly
+            size="sm"
+            aria-label="Straight lines"
+            title={opts.highlighterStraight ? 'Straight lines: on — a roughly straight swipe becomes a straight line' : 'Straight lines: off — highlight freehand'}
+            icon={<StraightIcon />}
+            active={opts.highlighterStraight}
+            aria-pressed={opts.highlighterStraight}
+            onClick={() => set((x) => ({ ...x, highlighterStraight: !x.highlighterStraight }))}
+            data-testid="highlighter-straight"
+          />
+        )}
         <TbPopover anchor={anchor ?? null} open={!!edit && !!anchor} onClose={() => setEdit(null)} className={edit?.kind === 'add' || edit?.kind === 'color' ? 'w-[340px] p-3' : 'w-[290px] p-3'}>
           {edit?.kind === 'size' && (
             <div data-testid="size-editor">

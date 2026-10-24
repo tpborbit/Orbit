@@ -141,3 +141,36 @@ describe('a small circle stays a circle while it is being drawn', () => {
     expect(Math.max(...r)).toBeLessThan(3.75)
   })
 })
+
+describe('highlighter straight lines', () => {
+  it('a wobbly near-horizontal swipe becomes a level straight line', async () => {
+    const { straightenStroke } = await import('./geometry')
+    const pts: number[] = []
+    for (let i = 0; i <= 50; i++) pts.push(i * 4, 100 + Math.sin(i / 3) * 2 + i * 0.05, 0.5)
+    const out = straightenStroke(pts, 1)!
+    expect(out).not.toBeNull()
+    const ys = out.filter((_, i) => i % 3 === 1)
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.001) // level
+    expect(out[0]).toBe(0)
+    expect(out[out.length - 3]).toBe(200)
+  })
+  it('a slanted swipe stays slanted but straight', async () => {
+    const { straightenStroke } = await import('./geometry')
+    const pts: number[] = []
+    for (let i = 0; i <= 40; i++) pts.push(i * 3, i * 2 + (i % 3) * 0.5, 0.5)
+    const out = straightenStroke(pts, 1)!
+    // still rising (not levelled), and every point on one straight line
+    expect(out[out.length - 2] - out[1]).toBeGreaterThan(70)
+    const k = (out[out.length - 2] - out[1]) / (out[out.length - 3] - out[0])
+    for (let i = 0; i < out.length; i += 3) expect(Math.abs(out[i + 1] - (out[1] + k * (out[i] - out[0])))).toBeLessThan(1e-6)
+  })
+  it('curves, circles and scribbles are left alone', async () => {
+    const { straightenStroke } = await import('./geometry')
+    const arc: number[] = []
+    for (let i = 0; i <= 40; i++) arc.push(100 * Math.cos(i / 25), 100 * Math.sin(i / 25), 0.5)
+    expect(straightenStroke(arc, 1)).toBeNull()
+    const back: number[] = []
+    for (let i = 0; i <= 40; i++) back.push(i < 20 ? i * 5 : (40 - i) * 5 + 20, 0, 0.5)
+    expect(straightenStroke(back, 1)).toBeNull()
+  })
+})

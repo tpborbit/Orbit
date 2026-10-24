@@ -14,7 +14,6 @@ import { RecordingPill } from '../features/recording/RecordingUI'
 import { OpenDocsList } from '../features/docs/OpenDocsList'
 import { useOpenDocs } from '../features/docs/openDocs'
 import { useActiveRecordKey } from '../features/recording/recorder'
-import { AiBadge, AiSidebarSection, openAi, useAiLinks } from '../features/ai/aiLinks'
 
 function OrbitMark({ size = 28 }: { size?: number }) {
   return (
@@ -76,7 +75,6 @@ function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => vo
             <OpenDocsList iconsOnly={!expanded} />
           </div>
         )}
-        <AiSidebarSection expanded={expanded} />
       </nav>
       <button
         onClick={onToggle}
@@ -96,7 +94,6 @@ function PhoneDock() {
   const moreRef = useRef<HTMLButtonElement>(null)
   const nav = useNavigate()
   const loc = useLocation()
-  const aiLinks = useAiLinks()
   const docked = NAV.filter((n) => n.dock)
   const rest = NAV.filter((n) => !n.dock)
   return (
@@ -143,20 +140,6 @@ function PhoneDock() {
           >
             <CustomIcon k={`nav:${n.to}`} size={19} fallback={n.icon(19)} />
             {n.label}
-          </button>
-        ))}
-        {aiLinks.length > 0 && <div className="mx-3 my-1 border-t hairline" />}
-        {aiLinks.map((l) => (
-          <button
-            key={l.id}
-            onClick={() => {
-              setMore(false)
-              openAi(l)
-            }}
-            className="glass-control flex h-11 w-full items-center gap-3 rounded-[12px] px-3 text-[15px]"
-          >
-            <AiBadge link={l} size={19} />
-            {l.name}
           </button>
         ))}
       </GlassPopover>

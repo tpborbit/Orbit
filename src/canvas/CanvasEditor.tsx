@@ -24,6 +24,7 @@ import {
   rectContains,
   rectsIntersect,
   smoothInk,
+  straightenStroke,
   rotatePt,
   shapeHit,
   snap,
@@ -1476,7 +1477,9 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         }
         lastInk.current = { surface: g.surface.id, x: g.points[g.points.length - 3], y: g.points[g.points.length - 2], t: now }
       }
-      const pts = smoothInk(g.pressure ? steadyLiftOff(g.points) : g.points, inkStep(opts.size), 0.6 / st().scaleX())
+      // highlighter: a roughly straight swipe becomes a clean straight line (no holding needed)
+      const straight = g.tool === 'highlighter' && S().toolOptions.highlighterStraight ? straightenStroke(g.points, scale) : null
+      const pts = straight ?? smoothInk(g.pressure ? steadyLiftOff(g.points) : g.points, inkStep(opts.size), 0.6 / st().scaleX())
       const geom = strokeGeometry(pts, {
         tool: g.tool,
         color: opts.color,
