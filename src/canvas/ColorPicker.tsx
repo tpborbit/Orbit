@@ -8,7 +8,10 @@ export function ColorSwatches({
   colors = PALETTE,
   size = 28,
   nowrap,
+  display = (c: string) => c,
 }: {
+  /** how a colour looks on the page (invert colours mode) */
+  display?: (c: string) => string
   value: string
   onChange: (c: string) => void
   allowNone?: boolean
@@ -41,9 +44,9 @@ export function ColorSwatches({
             'flex items-center justify-center rounded-full border border-black/10 transition-transform active:scale-90',
             value.toLowerCase() === c.toLowerCase() && 'ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--glass-solid)]',
           )}
-          style={{ width: size, height: size, background: c }}
+          style={{ width: size, height: size, background: display(c) }}
         >
-          {value.toLowerCase() === c.toLowerCase() && <Check size={14} color={isLight(c) ? '#000' : '#fff'} strokeWidth={3} />}
+          {value.toLowerCase() === c.toLowerCase() && <Check size={14} color={isLight(display(c)) ? '#000' : '#fff'} strokeWidth={3} />}
         </button>
       ))}
       <label
@@ -51,7 +54,7 @@ export function ColorSwatches({
           'relative flex cursor-pointer items-center justify-center overflow-hidden rounded-full border border-black/10',
           custom && 'ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--glass-solid)]',
         )}
-        style={{ width: size, height: size, background: custom ? value : 'conic-gradient(red, yellow, lime, cyan, blue, magenta, red)' }}
+        style={{ width: size, height: size, background: custom ? display(value) : 'conic-gradient(red, yellow, lime, cyan, blue, magenta, red)' }}
         title="Custom colour"
       >
         {!custom && <Plus size={14} color="#fff" strokeWidth={3} />}

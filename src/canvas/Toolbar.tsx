@@ -75,6 +75,7 @@ import { ToolbarCustomizer } from './ToolbarCustomizer'
 import { GlassButton, GlassInspector, GlassPopover, GlassSegmentedControl, GlassToolbar, ToolbarAxisContext, ToolbarDivider } from '../components/glass'
 import { RecordButton } from '../features/recording/RecordingUI'
 import { ColorSwatches } from './ColorPicker'
+import { invertColor, useInvert } from './context'
 import {
   copySelection,
   deleteSelection,
@@ -203,11 +204,14 @@ export function MainToolbar({
   const [selectOpen, setSelectOpen] = useState(false)
   const selectPref = useStore(store, (s) => s.toolOptions.selectMode)
   const inkOpts = useStore(store, (s) => s.toolOptions.ink)
+  const inverted = useInvert()
   /** the selected pen / pencil / highlighter is painted in the colour it writes with */
   const tinted = (t: Tool, icon: ReactNode, active: boolean) => {
     if (!isInk(t) || !active) return icon
-    const c = inkOpts[t]?.color
-    if (!c) return icon
+    const raw = inkOpts[t]?.color
+    if (!raw) return icon
+    // invert colours: show the colour as it appears on the page (highlighter isn't inverted there)
+    const c = inverted && t !== 'highlighter' ? invertColor(raw) : raw
     return (
       <span className="ink-tint flex" style={{ ['--ink' as string]: c }} data-ink-color={c} data-testid={`tool-tint-${t}`}>
         {icon}
@@ -677,6 +681,7 @@ const SLOT_SCALE = (t: InkTool) => (t === 'highlighter' ? 0.75 : t === 'brush' ?
 /** Options for the active tool, shown in the fixed-width middle section. */
 function ToolOptionsInline({ store }: { store: EditorStore }) {
   const tool = useStore(store, (s) => s.tool)
+  const inverted = useInvert()
   const opts = useStore(store, (s) => s.toolOptions)
   const set = store.getState().setToolOptions
   const anchorEls = useRef<Record<string, HTMLButtonElement | null>>({})
@@ -807,6 +812,8 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
     const t = tool
     const o = opts.ink[t] ?? opts.ink.fountain
     const paletteKey = t === 'highlighter' ? 'highlighter' : 'ink'
+    /** colours as they look on the page (invert colours flips ink, not the highlighter) */
+    const show = (c: string) => (inverted && t !== 'highlighter' ? invertColor(c) : c)
     const palette = opts.palettes[paletteKey]
     const setInk = (patch: Partial<typeof o>) => set((x) => ({ ...x, ink: { ...x.ink, [t]: { ...(x.ink[t] ?? o), ...patch } } }))
     // the toolbar palette is the active set's colours: keep both in step
@@ -882,7 +889,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
                   o.color === c && 'scale-110 ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--glass-solid)]',
                   drag && drag.over === i && 'scale-[1.35] shadow-lg',
                 )}
-                style={{ background: c }}
+                style={{ background: show(c) }}
               />
             </button>
           ))}
@@ -921,7 +928,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
             >
               <span
                 className="block rounded-full"
-                style={{ background: o.color, width: Math.min(22, Math.max(3, sz * k)), height: Math.min(22, Math.max(3, sz * k)), opacity: t === 'highlighter' ? 0.55 : 1 }}
+                style={{ background: show(o.color), width: Math.min(22, Math.max(3, sz * k)), height: Math.min(22, Math.max(3, sz * k)), opacity: t === 'highlighter' ? 0.55 : 1 }}
               />
             </button>
           )
@@ -948,7 +955,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
                 <span className="tabular-nums text-[var(--text-2)]">{o.sizes[edit.slot].toFixed(1)}</span>
               </div>
               <div className="mb-3 flex h-12 items-center justify-center rounded-[12px] bg-[var(--hover)]">
-                <span className="block rounded-full" style={{ background: o.color, width: Math.max(2, o.sizes[edit.slot] * k * 1.4), height: Math.max(2, o.sizes[edit.slot] * k * 1.4), opacity: t === 'highlighter' ? 0.55 : 1 }} />
+                <span className="block rounded-full" style={{ background: show(o.color), width: Math.max(2, o.sizes[edit.slot] * k * 1.4), height: Math.max(2, o.sizes[edit.slot] * k * 1.4), opacity: t === 'highlighter' ? 0.55 : 1 }} />
               </div>
               <input
                 type="range"
@@ -974,6 +981,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               activeId={opts.activeSet[paletteKey]}
               recent={opts.recentColors}
               current={o.color}
+              display={show}
               onAddColor={addColor}
               onSwitchSet={(id) => switchSet(id)}
               onSetsChange={(sets, id) => switchSet(id, sets)}
@@ -991,6 +999,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               activeId={opts.activeSet[paletteKey]}
               recent={opts.recentColors}
               current={o.color}
+              display={show}
               onAddColor={addColor}
               onSwitchSet={(id) => {
                 switchSet(id)
