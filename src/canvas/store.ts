@@ -217,12 +217,14 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
       set({ undoStack, redoStack: [] })
     }
 
+    const toolOptions = loadToolOptions()
     return {
       objects: {},
       loaded: false,
       selection: [],
-      tool: 'fountain',
-      toolOptions: loadToolOptions(),
+      // open with the tool you used last (not always the fountain pen)
+      tool: loadLastTool() ?? toolOptions.penType,
+      toolOptions,
       editingTextId: null,
       undoStack: [],
       redoStack: [],
@@ -240,6 +242,7 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
       },
 
       setTool: (tool) => {
+        saveLastTool(tool)
         set({ tool, connectFrom: null, editingTextId: null, selection: tool === 'select' ? get().selection : [] })
         if ((tool === 'fountain' || tool === 'ballpoint' || tool === 'brush') && get().toolOptions.penType !== tool) get().setToolOptions((o) => ({ ...o, penType: tool }))
       },
@@ -316,6 +319,26 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
     }
   })
   return store
+}
+
+const LAST_TOOL = 'orbit-last-tool'
+/** tools worth reopening with (one-off tools like the laser or connector aren't remembered) */
+const REMEMBERED: Tool[] = ['pen', 'fountain', 'ballpoint', 'brush', 'pencil', 'highlighter', 'eraser', 'select', 'lasso', 'hand', 'text', 'shape']
+function loadLastTool(): Tool | null {
+  try {
+    const t = localStorage.getItem(LAST_TOOL) as Tool | null
+    return t && REMEMBERED.includes(t) ? t : null
+  } catch {
+    return null
+  }
+}
+function saveLastTool(t: Tool) {
+  if (!REMEMBERED.includes(t)) return
+  try {
+    localStorage.setItem(LAST_TOOL, t)
+  } catch {
+    /* ignore */
+  }
 }
 
 function loadToolOptions(): ToolOptions {
