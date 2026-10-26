@@ -86,6 +86,12 @@ export type SaveStatus = 'saved' | 'saving' | 'unsaved' | 'error'
 interface HistoryEntry {
   before: Map<string, CanvasObject | null>
   after: Map<string, CanvasObject | null>
+  /** an action outside the canvas (e.g. removing a page) that undo / redo can also reverse */
+  custom?: CustomStep
+}
+export interface CustomStep {
+  undo: () => void | Promise<void>
+  redo: () => void | Promise<void>
 }
 
 export interface EditorState {
@@ -107,6 +113,10 @@ export interface EditorActions {
   load: (ownerIds: string[]) => Promise<void>
   /** another device changed these objects (already saved in the database): show them now */
   applyRemote: (changed: CanvasObject[], deletedIds: string[]) => void
+  /** add an outside action (like removing a page) to undo / redo */
+  pushCustom: (step: CustomStep) => void
+  /** reverse that action now (e.g. from a notification) and take it off the undo list */
+  undoCustom: (step: CustomStep) => void
   setTool: (t: Tool) => void
   setToolOptions: (fn: (o: ToolOptions) => ToolOptions) => void
   select: (ids: string[]) => void
@@ -243,7 +253,9 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
         const list = ownerIds.length ? await db.canvasObjects.where('ownerId').anyOf(ownerIds).toArray() : []
         const objects: Record<string, CanvasObject> = {}
         for (const o of list) objects[o.id] = o
-        set({ objects, loaded: true, selection: [], undoStack: [], redoStack: [] })
+        // pages added / removed in the same document keep the undo history (so a removed page can come back)
+        const keep = get().loaded
+        set({ objects, loaded: true, selection: [], ...(keep ? {} : { undoStack: [], redoStack: [] }) })
       },
 
       applyRemote: (changed, deletedIds) => {
@@ -264,6 +276,17 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
         if (!objects) return
         const live = objects
         set({ objects: live, selection: get().selection.filter((id) => live[id]) })
+      },
+
+      pushCustom: (step) => {
+        const e: HistoryEntry = { before: new Map(), after: new Map(), custom: step }
+        set({ undoStack: [...get().undoStack, e].slice(-HISTORY_LIMIT), redoStack: [] })
+      },
+      undoCustom: (step) => {
+        const e = get().undoStack.find((x) => x.custom === step)
+        if (!e) return
+        void step.undo()
+        set({ undoStack: get().undoStack.filter((x) => x !== e), redoStack: [...get().redoStack, e] })
       },
 
       setTool: (tool) => {
@@ -322,14 +345,16 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
         const u = get().undoStack
         const e = u[u.length - 1]
         if (!e) return
-        restore(e.before)
+        if (e.custom) void e.custom.undo()
+        else restore(e.before)
         set({ undoStack: u.slice(0, -1), redoStack: [...get().redoStack, e] })
       },
       redo: () => {
         const r = get().redoStack
         const e = r[r.length - 1]
         if (!e) return
-        restore(e.after)
+        if (e.custom) void e.custom.redo()
+        else restore(e.after)
         set({ redoStack: r.slice(0, -1), undoStack: [...get().undoStack, e] })
       },
 

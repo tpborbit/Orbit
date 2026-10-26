@@ -357,10 +357,41 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
       danger: true,
     })
     if (!ok) return
-    await db.transaction('rw', db.documents, db.canvasObjects, db.thumbs, async () => {
-      await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).delete()
-      await db.thumbs.delete(`${doc.id}:${p.id}`)
-      await db.documents.update(doc.id, { pages: doc.pages.filter((x) => x.id !== p.id), updatedAt: nowIso() })
+    await removePages([p.id])
+  }
+
+  /** Remove pages with their annotations — undoable (toolbar Undo, two-finger tap, or the notification). */
+  const removePages = async (ids: string[]) => {
+    await storeRef.current?.getState().flush()
+    const d0 = await db.documents.get(doc.id)
+    if (!d0) return
+    const removed = d0.pages.map((pg, i) => ({ pg, i })).filter((x) => ids.includes(x.pg.id))
+    const owners = ids.map((id) => `${doc.id}:${id}`)
+    const objs = await db.canvasObjects.where('ownerId').anyOf(owners).toArray()
+    const remove = async () => {
+      await db.transaction('rw', db.documents, db.canvasObjects, db.thumbs, async () => {
+        await db.canvasObjects.where('ownerId').anyOf(owners).delete()
+        await db.thumbs.bulkDelete(owners)
+        const cur = await db.documents.get(doc.id)
+        if (cur) await db.documents.update(doc.id, { pages: cur.pages.filter((x) => !ids.includes(x.id)), updatedAt: nowIso() })
+      })
+    }
+    const restore = async () => {
+      await db.transaction('rw', db.documents, db.canvasObjects, async () => {
+        const cur = await db.documents.get(doc.id)
+        if (!cur) return
+        const pages = [...cur.pages]
+        for (const { pg, i } of removed) if (!pages.some((x) => x.id === pg.id)) pages.splice(Math.min(i, pages.length), 0, pg)
+        await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
+        if (objs.length) await db.canvasObjects.bulkPut(objs)
+      })
+    }
+    await remove()
+    const step = { undo: restore, redo: remove }
+    storeRef.current?.getState().pushCustom(step)
+    toast(`${ids.length === 1 ? 'Page' : `${ids.length} pages`} removed`, 'info', {
+      duration: 8000,
+      action: { label: 'Undo', run: () => storeRef.current?.getState().undoCustom(step) },
     })
   }
 
@@ -497,14 +528,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         }
         const ok = await confirmDialog({ title: `Remove ${ids.length} page${ids.length === 1 ? '' : 's'}?`, body: 'Their annotations are deleted too. The original PDF file is not changed.', confirmLabel: 'Remove', danger: true })
         if (!ok) return false
-        await db.transaction('rw', db.documents, db.canvasObjects, db.thumbs, async () => {
-          for (const id of ids) {
-            await db.canvasObjects.where('ownerId').equals(`${doc.id}:${id}`).delete()
-            await db.thumbs.delete(`${doc.id}:${id}`)
-          }
-          await db.documents.update(doc.id, { pages: doc.pages.filter((p) => !ids.includes(p.id)), updatedAt: nowIso() })
-        })
-        toast(`${ids.length} page${ids.length === 1 ? '' : 's'} removed`)
+        await removePages(ids)
         return true
       }}
     />
