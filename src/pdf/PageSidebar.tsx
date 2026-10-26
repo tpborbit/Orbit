@@ -57,6 +57,23 @@ export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste
   const [menuFor, setMenuFor] = useState<number | null>(null)
   const menuBtn = useRef<HTMLButtonElement>(null)
 
+  // keep the current page's thumbnail in view: centred when the panel opens, nudged into view as you turn pages
+  const firstScroll = useRef(true)
+  useEffect(() => {
+    if (tab !== 'pages' || dragRef.current) return
+    const list = listRef.current
+    const el = items.current[current]
+    if (!list || !el) return
+    const lr = list.getBoundingClientRect()
+    const er = el.getBoundingClientRect()
+    const visible = er.top >= lr.top && er.bottom <= lr.bottom
+    if (firstScroll.current || !visible) {
+      const target = list.scrollTop + (er.top - lr.top) - (firstScroll.current ? (lr.height - er.height) / 2 : er.top < lr.top ? 8 : lr.height - er.height - 8)
+      list.scrollTo({ top: Math.max(0, target), behavior: firstScroll.current ? 'auto' : 'smooth' })
+    }
+    firstScroll.current = false
+  }, [current, tab, doc.pages.length])
+
   // While dragging, stop the list (and Safari) from scrolling under the finger.
   useEffect(() => {
     const el = listRef.current
