@@ -43,6 +43,10 @@ export interface SyncBackend {
   accessRequests?(): Promise<AccessRequest[] | null>
   /** admin only */
   reviewAccess?(token: string, approve: boolean): Promise<AccessStatus>
+  /** live updates: call `onPing` when another device of this account has uploaded changes; returns unsubscribe */
+  subscribe?(onPing: () => void): () => void
+  /** tell this account's other devices that new changes are waiting */
+  ping?(): void
   push(rows: RemoteRow[]): Promise<void>
   /** rows with rev > since, oldest first */
   pull(since: number, limit: number): Promise<RemoteRow[]>
@@ -117,6 +121,29 @@ class SupabaseBackend implements SyncBackend {
     const { data, error } = await this.sb.rpc('review_access', { t: token, approve })
     if (error) throw new Error(/not found/i.test(error.message) ? 'This request no longer exists.' : /only the orbit admin/i.test(error.message) ? 'Only the Orbit admin can do this. Sign in with the admin account.' : error.message)
     return data as AccessStatus
+  }
+  private channel: ReturnType<SupabaseClient['channel']> | null = null
+  private device = Math.random().toString(36).slice(2)
+  subscribe(onPing: () => void) {
+    let stopped = false
+    void this.user().then((u) => {
+      if (!u || stopped) return
+      // a private-to-the-account broadcast channel; it only carries "something changed" — the data
+      // itself still comes through the database, protected per account
+      const ch = this.sb.channel(`orbit-sync-${u.id}`, { config: { broadcast: { self: false } } })
+      ch.on('broadcast', { event: 'changed' }, (m) => {
+        if ((m.payload as { from?: string })?.from !== this.device) onPing()
+      }).subscribe()
+      this.channel = ch
+    })
+    return () => {
+      stopped = true
+      if (this.channel) void this.sb.removeChannel(this.channel)
+      this.channel = null
+    }
+  }
+  ping() {
+    void this.channel?.send({ type: 'broadcast', event: 'changed', payload: { from: this.device } })
   }
   async push(rows: RemoteRow[]) {
     const u = await this.user()

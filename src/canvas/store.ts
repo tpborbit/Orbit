@@ -105,6 +105,8 @@ export interface EditorState {
 
 export interface EditorActions {
   load: (ownerIds: string[]) => Promise<void>
+  /** another device changed these objects (already saved in the database): show them now */
+  applyRemote: (changed: CanvasObject[], deletedIds: string[]) => void
   setTool: (t: Tool) => void
   setToolOptions: (fn: (o: ToolOptions) => ToolOptions) => void
   select: (ids: string[]) => void
@@ -129,6 +131,8 @@ const HISTORY_LIMIT = 200
 const SAVE_DELAY = 450
 
 export function createEditorStore(onSaved?: () => void): EditorStore {
+  /** the pages/boards this editor shows (remote changes for others are ignored) */
+  let loadedOwners = new Set<string>()
   // Pending persistence work, keyed by object id.
   const dirty = new Set<string>()
   let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -233,12 +237,33 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
       connectFrom: null,
 
       load: async (ownerIds) => {
+        loadedOwners = new Set(ownerIds)
         // Never drop pending edits when the set of surfaces changes (e.g. a page was added).
         await flush()
         const list = ownerIds.length ? await db.canvasObjects.where('ownerId').anyOf(ownerIds).toArray() : []
         const objects: Record<string, CanvasObject> = {}
         for (const o of list) objects[o.id] = o
         set({ objects, loaded: true, selection: [], undoStack: [], redoStack: [] })
+      },
+
+      applyRemote: (changed, deletedIds) => {
+        const cur = get().objects
+        let objects: Record<string, CanvasObject> | null = null
+        for (const o of changed) {
+          // only this editor's pages, and never over an edit of ours that hasn't been saved yet
+          if (!loadedOwners.has(o.ownerId) || dirty.has(o.id)) continue
+          if (cur[o.id] && cur[o.id].updatedAt === o.updatedAt) continue
+          objects ??= { ...cur }
+          objects[o.id] = o
+        }
+        for (const id of deletedIds) {
+          if (!cur[id] || dirty.has(id)) continue
+          objects ??= { ...cur }
+          delete objects[id]
+        }
+        if (!objects) return
+        const live = objects
+        set({ objects: live, selection: get().selection.filter((id) => live[id]) })
       },
 
       setTool: (tool) => {
