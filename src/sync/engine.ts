@@ -11,6 +11,7 @@
 import type { Transaction } from 'dexie'
 import { create } from 'zustand'
 import { db } from '../db/db'
+import type { CanvasObject } from '../db/types'
 import { OfflineError, getBackend, isOffline, type AccessStatus, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
 
 /** everything the user owns; `thumbs` is a rebuildable cache, the sync tables are local */
@@ -84,7 +85,8 @@ async function flushNotes() {
   pendingNotes.clear()
   await db.syncOutbox.bulkPut(entries)
   useSync.setState({ pending: await db.syncOutbox.count() })
-  schedule(2000)
+  // upload quickly so other devices see the writing almost live
+  schedule(400)
 }
 
 let hooked = false
@@ -197,10 +199,15 @@ export async function startSync(choice?: 'upload' | 'fresh') {
     }
   }
   interval = window.setInterval(() => document.visibilityState === 'visible' && void syncNow(), 30_000)
+  // live: another device of this account uploaded something → fetch it right away
+  unsubscribeLive?.()
+  unsubscribeLive = backend.subscribe?.(() => schedule(120)) ?? null
   await syncNow()
 }
 
 export function stopSync() {
+  unsubscribeLive?.()
+  unsubscribeLive = null
   window.clearInterval(interval)
   window.clearTimeout(timer)
   useSync.setState({ state: 'off', user: null, access: null })
@@ -212,6 +219,7 @@ export function stopSync() {
 }
 
 let retryTimer = 0
+let unsubscribeLive: (() => void) | null = null
 /** a promise that gives up (as "offline") after ms — a Wi-Fi without internet can hang for a minute */
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((res, rej) => {
@@ -308,6 +316,16 @@ const fileNotes = () => {
 }
 
 async function push() {
+  let pushed = false
+  try {
+    await pushBatches(() => (pushed = true))
+  } finally {
+    // tell this account's other devices to fetch now (live notes)
+    if (pushed) backend?.ping?.()
+  }
+}
+
+async function pushBatches(markPushed: () => void) {
   for (;;) {
     const batch = await db.syncOutbox.orderBy('at').limit(200).toArray()
     if (!batch.length) return
@@ -329,7 +347,10 @@ async function push() {
         rows.push({ tbl: e.table, key: e.key, data: metaOnly, deleted: false })
       } else rows.push({ tbl: e.table, key: e.key, data: rec, deleted: false })
     }
-    if (rows.length) await backend!.push(rows)
+    if (rows.length) {
+      await backend!.push(rows)
+      markPushed()
+    }
     // clear what was sent — unless it changed again while uploading
     await db.transaction('rw', db.syncOutbox, async () => {
       for (const e of batch) {
@@ -340,6 +361,12 @@ async function push() {
     useSync.setState({ pending: await db.syncOutbox.count() })
   }
 }
+
+export interface RemoteCanvas {
+  changed: CanvasObject[]
+  deleted: string[]
+}
+let remoteCanvas: RemoteCanvas = { changed: [], deleted: [] }
 
 /** apply changes from other devices; returns the records the server sent */
 async function pull(): Promise<Set<string>> {
@@ -368,6 +395,10 @@ async function pull(): Promise<Set<string>> {
         // a newer local change to this record is waiting to upload: keep it
         if (await db.syncOutbox.get(`${r.tbl}:${r.key}`)) continue
         const table = tableOf(r.tbl)
+        if (r.tbl === 'canvasObjects') {
+          if (r.deleted) remoteCanvas.deleted.push(r.key)
+          else remoteCanvas.changed.push(r.data as CanvasObject)
+        }
         if (r.deleted) await table.delete(r.key)
         else if (r.tbl === 'files') {
           const blob = blobs.get(r.key)
@@ -384,6 +415,11 @@ async function pull(): Promise<Set<string>> {
     })
     cursor = Math.max(cursor, ...rows.map((r) => r.rev ?? 0))
     await setMeta('cursor', cursor)
+    // open notes show the other device's ink straight away
+    if (remoteCanvas.changed.length || remoteCanvas.deleted.length) {
+      window.dispatchEvent(new CustomEvent<RemoteCanvas>('orbit:remote-canvas', { detail: remoteCanvas }))
+      remoteCanvas = { changed: [], deleted: [] }
+    }
     if (rows.length < 300) return seen
   }
 }

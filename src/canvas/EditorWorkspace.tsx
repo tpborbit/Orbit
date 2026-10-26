@@ -44,6 +44,7 @@ import { useTaskDialog } from '../features/tasks/TaskDialog'
 import { useFocus } from '../stores/focus'
 import { newId, nowIso, cx, PHONE_QUERY, PHONE_UI_SCALE, useMedia, useNarrow, usePhoneUiSize } from '../lib/util'
 import { useToolbarSide } from './toolbarPosition'
+import type { RemoteCanvas } from '../sync/engine'
 import { pickFile, storeImage } from '../lib/files'
 import { FocusPill } from '../app/AppShell'
 import type { Pt } from './geometry'
@@ -151,6 +152,16 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
   useEffect(() => {
     void store.getState().load(ownerKey ? ownerKey.split('|') : [])
   }, [store, ownerKey])
+
+  // live notes: ink and edits from your other devices appear while this note is open
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<RemoteCanvas>).detail
+      store.getState().applyRemote(d.changed, d.deleted)
+    }
+    window.addEventListener('orbit:remote-canvas', on)
+    return () => window.removeEventListener('orbit:remote-canvas', on)
+  }, [store])
 
   useEffect(() => {
     if (loaded && !readyFired.current && editorRef.current) {
