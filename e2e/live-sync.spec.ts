@@ -101,3 +101,29 @@ test('live notes: ink written on one device appears on the other while the note 
   await b.keyboard.press('Control+z')
   await expect.poll(() => strokesOn(a), { timeout: 8000, intervals: [100] }).toBe(1)
 })
+
+test('live typed notes: text and handwriting from one device appear on the other', async ({ browser }) => {
+  const srv = fakeServer()
+  const a = await device(browser, srv)
+  await a.goto('/#/documents?tab=notes')
+  await a.getByLabel('New note').click()
+  await expect(a.getByTestId('note-editor')).toBeFocused()
+  await a.keyboard.type('Shared note')
+  await expect.poll(() => [...srv.rows.values()].some((r) => r.tbl === 'notes' && (r.data as { title?: string }).title === 'Shared note'), { timeout: 15000 }).toBe(true)
+  const id = [...srv.rows.values()].find((r) => r.tbl === 'notes')!.key
+  const b = await device(browser, srv)
+  await expect.poll(async () => (await table(b, 'notes')).length, { timeout: 15000 }).toBe(1)
+  await b.goto(`/#/documents?tab=notes&note=${id}`)
+  await expect(b.getByTestId('note-editor').locator('h1')).toHaveText('Shared note')
+  // A keeps typing and writes with Markup — B sees both without reloading
+  await a.keyboard.press('Enter')
+  await a.keyboard.type('From the iPad')
+  await a.getByTestId('note-markup').click()
+  const box = (await a.getByTestId('note-ink').boundingBox())!
+  await a.mouse.move(box.x + 30, box.y + 120)
+  await a.mouse.down()
+  await a.mouse.move(box.x + 160, box.y + 150, { steps: 6 })
+  await a.mouse.up()
+  await expect(b.getByTestId('note-editor')).toContainText('From the iPad', { timeout: 8000 })
+  await expect(b.getByTestId('note-ink').locator('path')).toHaveCount(1, { timeout: 8000 })
+})
