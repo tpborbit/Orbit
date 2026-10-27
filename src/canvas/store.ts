@@ -391,7 +391,7 @@ function saveLastTool(t: Tool) {
   }
 }
 
-function loadToolOptions(): ToolOptions {
+export function loadToolOptions(): ToolOptions {
   try {
     const raw = localStorage.getItem('orbit-tool-options')
     if (raw) {

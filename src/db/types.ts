@@ -469,7 +469,12 @@ export interface FocusSession {
 
 export interface Note extends BaseRecord {
   title: string
-  body: string // markdown
+  /** plain text after the first line (search, previews, note cards); older notes: Markdown */
+  body: string
+  /** the note as typed (rich text, with drawing boxes) */
+  html?: string
+  /** handwriting written anywhere on the note (px from the top-left of the text column) */
+  ink?: StrokeData[]
   tags: string[]
   workspaceId?: string
   projectId?: string

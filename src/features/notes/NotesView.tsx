@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { formatDistanceToNow } from 'date-fns'
-import { ChevronLeft, LayoutGrid, NotebookText, Plus, Star, Trash2, X } from 'lucide-react'
+import { differenceInCalendarDays, format, isThisYear } from 'date-fns'
+import { ChevronLeft, LayoutGrid, NotebookText, Pin, Plus, Trash2, X } from 'lucide-react'
 import { db } from '../../db/db'
 import type { Note } from '../../db/types'
-import { EmptyState, GlassButton, GlassPanel, GlassSegmentedControl, Badge, confirmDialog, toast } from '../../components/glass'
-import { Markdown } from '../../components/Markdown'
+import { EmptyState, GlassButton, GlassPanel, Badge, confirmDialog, toast } from '../../components/glass'
+import { RichNoteEditor, type NotePatch } from './RichNoteEditor'
 import { PickerDialog } from '../../components/Picker'
 import { makeObject } from '../../canvas/store'
 import { DEFAULT_SIZES } from '../../canvas/nodes'
@@ -49,7 +49,7 @@ export function NotesView() {
     const s = q.trim().toLowerCase()
     return notes
       .filter((n) => (!fav || n.favorite) && (!tag || n.tags.includes(tag)) && (!s || (n.title + ' ' + n.body + ' ' + n.tags.join(' ')).toLowerCase().includes(s)))
-      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.updatedAt.localeCompare(a.updatedAt))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }, [notes, q, fav, tag])
   const selected = notes.find((n) => n.id === selectedId) ?? null
   const showList = size !== 'phone' || !selected
@@ -75,7 +75,7 @@ export function NotesView() {
           </div>
           <div className="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto">
             <button onClick={() => setFav((f) => !f)} aria-pressed={fav} className={cx('h-7 shrink-0 rounded-full px-2.5 text-[12px] font-medium', fav ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-[var(--hover)]')}>
-              ★ Favourites
+              📌 Pinned
             </button>
             {tags.map((t) => (
               <button key={t} onClick={() => setTag(tag === t ? null : t)} aria-pressed={tag === t} className={cx('h-7 shrink-0 rounded-full px-2.5 text-[12px] font-medium', tag === t ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-[var(--hover)]')}>
@@ -85,19 +85,25 @@ export function NotesView() {
           </div>
           <div className="scroll-y -mx-1 flex-1 px-1">
             {!list.length && <div className="py-10 text-center text-[13px] text-[var(--text-2)]">{notes.length ? 'No matching notes' : 'No notes yet'}</div>}
-            {list.map((n) => (
-              <button
-                key={n.id}
-                onClick={() => select(n.id)}
-                className={cx('glass-control mb-1 flex w-full flex-col items-start rounded-[12px] px-3 py-2 text-left', n.id === selectedId && 'bg-[var(--accent-soft)]')}
-              >
-                <span className="flex w-full items-center gap-1.5 text-[14px] font-semibold">
-                  {n.favorite && <Star size={12} fill="#ffcc00" color="#ffb800" />}
-                  <span className="truncate">{n.title || 'Untitled note'}</span>
-                </span>
-                <span className="line-clamp-2 text-[12px] text-[var(--text-2)]">{n.body.replace(/[#*_`>]/g, '').slice(0, 120) || 'Empty'}</span>
-                <span className="mt-0.5 text-[11px] text-[var(--text-3)]">{formatDistanceToNow(new Date(n.updatedAt), { addSuffix: true })}</span>
-              </button>
+            {groupNotes(list).map(([label, items]) => (
+              <section key={label} data-testid="note-group">
+                <h3 className="sticky top-0 z-[1] bg-[var(--glass-bg,transparent)] px-1 pt-2 pb-1 text-[12px] font-bold text-[var(--text-2)] backdrop-blur">{label}</h3>
+                {items.map((n) => (
+                  <button
+                    key={n.id}
+                    onClick={() => select(n.id)}
+                    className={cx('glass-control mb-1 flex w-full flex-col items-start rounded-[12px] px-3 py-2 text-left', n.id === selectedId && 'bg-[var(--accent-soft)]')}
+                  >
+                    <span className="flex w-full items-center gap-1.5 text-[14px] font-semibold">
+                      <span className="truncate">{n.title || (n.ink?.length ? 'Handwritten note' : 'New Note')}</span>
+                    </span>
+                    <span className="flex w-full gap-1.5 text-[12px] text-[var(--text-2)]">
+                      <span className="shrink-0 text-[var(--text-3)]">{when(n.updatedAt)}</span>
+                      <span className="truncate">{previewText(n) || 'No additional text'}</span>
+                    </span>
+                  </button>
+                ))}
+              </section>
             ))}
           </div>
         </GlassPanel>
@@ -107,7 +113,7 @@ export function NotesView() {
           <NoteEditor key={selected.id} note={selected} onClose={() => select(null)} showBack={size === 'phone'} />
         ) : (
           <GlassPanel className="hidden md:block">
-            <EmptyState icon={<NotebookText size={26} />} title="Select or create a note" body="Typed notes support Markdown, tags, and links to projects, tasks, boards and documents." />
+            <EmptyState icon={<NotebookText size={26} />} title="Select or create a note" body="Type like the Notes app — or tap Markup and write with your Pencil." />
           </GlassPanel>
         ))}
     </div>
@@ -116,18 +122,13 @@ export function NotesView() {
 
 function NoteEditor({ note, onClose, showBack }: { note: Note; onClose: () => void; showBack: boolean }) {
   const nav = useNavigate()
-  const [title, setTitle] = useState(note.title)
-  const [body, setBody] = useState(note.body)
   const [tagText, setTagText] = useState(note.tags.join(', '))
-  const [view, setView] = useState<'edit' | 'preview'>(note.body ? 'preview' : 'edit')
   const [picker, setPicker] = useState<null | 'task' | 'board' | 'document' | 'place'>(null)
   const projects = useLiveQuery(() => db.projects.toArray(), []) ?? []
   const tasks = useLiveQuery(() => db.tasks.toArray(), []) ?? []
   const boards = useLiveQuery(() => db.boards.toArray(), []) ?? []
   const docs = useLiveQuery(() => db.documents.toArray(), []) ?? []
-  const save = useMemo(() => debounce((patch: Partial<Note>) => void db.notes.update(note.id, { ...patch, updatedAt: nowIso() }), 400), [note.id])
-  const latest = useRef({ title, body })
-  latest.current = { title, body }
+  const save = useMemo(() => debounce((patch: NotePatch) => void db.notes.update(note.id, { ...patch, updatedAt: nowIso() }), 400), [note.id])
   useEffect(() => () => save.flush(), [save])
 
   const link = (kind: 'task' | 'board' | 'document', id: string) => {
@@ -146,21 +147,13 @@ function NoteEditor({ note, onClose, showBack }: { note: Note; onClose: () => vo
     <GlassPanel className="flex min-h-[420px] flex-col p-4">
       <div className="mb-3 flex items-center gap-2">
         {showBack && <GlassButton iconOnly size="sm" aria-label="Back to notes" icon={<ChevronLeft size={20} />} onClick={onClose} />}
-        <input
-          className="min-w-0 flex-1 bg-transparent text-[22px] font-bold outline-none"
-          placeholder="Untitled note"
-          value={title}
-          onChange={(e) => {
-            setTitle(e.target.value)
-            save({ title: e.target.value, body: latest.current.body })
-          }}
-          aria-label="Note title"
-        />
+        <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--text-3)]">{format(new Date(note.updatedAt), 'd MMMM yyyy \'at\' HH:mm')}</span>
         <GlassButton
           iconOnly
           size="sm"
-          aria-label={note.favorite ? 'Unfavourite' : 'Favourite'}
-          icon={<Star size={18} fill={note.favorite ? '#ffcc00' : 'none'} color={note.favorite ? '#ffb800' : 'currentColor'} />}
+          aria-label={note.favorite ? 'Unpin note' : 'Pin note'}
+          active={note.favorite}
+          icon={<Pin size={18} fill={note.favorite ? 'currentColor' : 'none'} />}
           onClick={() => void db.notes.update(note.id, { favorite: !note.favorite })}
         />
         <GlassButton iconOnly size="sm" aria-label="Place on a board" title="Place on a board" icon={<LayoutGrid size={18} />} onClick={() => setPicker('place')} />
@@ -179,7 +172,6 @@ function NoteEditor({ note, onClose, showBack }: { note: Note; onClose: () => vo
         />
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <GlassSegmentedControl size="sm" value={view} onChange={setView} options={[{ value: 'edit', label: 'Write' }, { value: 'preview', label: 'Preview' }]} />
         <select
           className="field h-8 min-h-8 py-0 text-[13px]"
           value={note.projectId ?? ''}
@@ -214,22 +206,7 @@ function NoteEditor({ note, onClose, showBack }: { note: Note; onClose: () => vo
           aria-label="Tags"
         />
       </div>
-      {view === 'edit' ? (
-        <textarea
-          className="field min-h-[300px] flex-1 resize-y font-[ui-monospace,SFMono-Regular,Menlo,monospace] text-[14px] leading-relaxed"
-          value={body}
-          placeholder={'# Heading\n- bullet\n- [ ] checkbox\n**bold** _italic_ `code`'}
-          onChange={(e) => {
-            setBody(e.target.value)
-            save({ title: latest.current.title, body: e.target.value })
-          }}
-          aria-label="Note body (Markdown)"
-        />
-      ) : (
-        <div className="min-h-[300px] flex-1 rounded-[12px] px-1 text-[15px]" onDoubleClick={() => setView('edit')}>
-          {body.trim() ? <Markdown source={body} /> : <p className="text-[var(--text-3)]">Empty note — switch to Write.</p>}
-        </div>
-      )}
+      <RichNoteEditor note={note} onChange={save} />
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <span className="text-[12px] font-semibold text-[var(--text-2)]">Links</span>
         {chips.map((c) => (
@@ -277,4 +254,31 @@ function NoteEditor({ note, onClose, showBack }: { note: Note; onClose: () => vo
       />
     </GlassPanel>
   )
+}
+
+/** Apple Notes-style sections: Pinned, Today, Yesterday, Previous 7 Days, Previous 30 Days, then months */
+function groupNotes(list: Note[]): Array<[string, Note[]]> {
+  const groups = new Map<string, Note[]>()
+  const add = (k: string, n: Note) => (groups.get(k) ?? groups.set(k, []).get(k)!).push(n)
+  const now = new Date()
+  for (const n of list) {
+    if (n.favorite) {
+      add('Pinned', n)
+      continue
+    }
+    const d = new Date(n.updatedAt)
+    const days = differenceInCalendarDays(now, d)
+    add(days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days <= 7 ? 'Previous 7 Days' : days <= 30 ? 'Previous 30 Days' : format(d, isThisYear(d) ? 'MMMM' : 'MMMM yyyy'), n)
+  }
+  return [...groups.entries()].sort(([a], [b]) => (a === 'Pinned' ? -1 : b === 'Pinned' ? 1 : 0))
+}
+
+function when(iso: string) {
+  const d = new Date(iso)
+  const days = differenceInCalendarDays(new Date(), d)
+  return days <= 0 ? format(d, 'HH:mm') : days < 7 ? format(d, 'EEEE') : format(d, 'd/M/yy')
+}
+
+function previewText(n: Note) {
+  return n.body.replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120)
 }
