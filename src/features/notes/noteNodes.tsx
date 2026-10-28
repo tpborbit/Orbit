@@ -10,6 +10,7 @@ import { Trash2 } from 'lucide-react'
 import { closeHistory } from '@tiptap/pm/history'
 import type { StrokeData } from '../../db/types'
 import { InkSurface, useNoteInk } from './noteInk'
+import { useFileImage } from '../../canvas/media'
 
 export const NoteDocument = Document.extend({
   addAttributes() {
@@ -122,4 +123,64 @@ function DrawingView({ node, editor, getPos, updateAttributes, deleteNode, selec
       </div>
     </NodeViewWrapper>
   )
+}
+
+/* ---- pictures in notes (e.g. a screenshot from a notebook). The picture is an Orbit file, so it
+ * syncs like images on pages; the note only keeps its id. ---- */
+
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    noteImage: { insertNoteImage: (fileId: string) => ReturnType }
+  }
+}
+
+export const NoteImage = Node.create({
+  name: 'noteImage',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  selectable: true,
+  addAttributes() {
+    return {
+      fileId: { default: null, parseHTML: (el) => el.getAttribute('data-file-id'), renderHTML: (a) => ({ 'data-file-id': a.fileId }) },
+    }
+  },
+  parseHTML: () => [{ tag: 'img[data-file-id]' }],
+  renderHTML: ({ HTMLAttributes }) => ['img', mergeAttributes(HTMLAttributes, { alt: 'Picture' })],
+  addNodeView() {
+    return ReactNodeViewRenderer(NoteImageView)
+  },
+  addCommands() {
+    return {
+      insertNoteImage:
+        (fileId) =>
+        ({ chain }) =>
+          chain()
+            .insertContent([{ type: 'noteImage', attrs: { fileId } }, { type: 'paragraph' }])
+            .run(),
+    }
+  },
+})
+
+function NoteImageView({ node, deleteNode, selected }: ReactNodeViewProps) {
+  const { img, error } = useFileImage(node.attrs.fileId as string)
+  return (
+    <NodeViewWrapper className="note-image relative my-2" data-drag-handle="" contentEditable={false} data-testid="note-image">
+      {img ? (
+        <img src={img.src} alt="Picture" draggable={false} className={`max-h-[70vh] max-w-full rounded-[10px] ${selected ? 'outline-2 outline-[var(--accent)]' : ''}`} />
+      ) : (
+        <div className="flex h-24 items-center justify-center rounded-[10px] bg-[var(--hover)] text-[13px] text-[var(--text-3)]">{error ? 'Picture not on this device yet' : 'Loading picture…'}</div>
+      )}
+      {selected && (
+        <button type="button" aria-label="Delete picture" onClick={() => deleteNode()} className="absolute top-1.5 right-1.5 rounded-full bg-[var(--glass-bg,rgba(255,255,255,0.8))] p-1.5 text-[var(--danger)]">
+          <Trash2 size={14} />
+        </button>
+      )}
+    </NodeViewWrapper>
+  )
+}
+
+/** add a picture to the end of a saved note (from outside the editor) */
+export function appendImageHtml(html: string, fileId: string): string {
+  return html + `<img data-file-id="${fileId}" alt="Picture"><p></p>`
 }

@@ -12,6 +12,17 @@ let textClip: string | null = null
 export function setTextClipboard(text: string) {
   textClip = text
   clipboard = []
+  imageClip = null
+}
+/** A picture copied inside Orbit (a screenshot): long-press → Paste puts it on any page. */
+let imageClip: Blob | null = null
+export function setImageClipboard(blob: Blob) {
+  imageClip = blob
+  clipboard = []
+  textClip = null
+}
+export function imageClipboard() {
+  return imageClip
 }
 export function textClipboard() {
   return textClip
@@ -145,6 +156,7 @@ export function copySelection(store: EditorStore) {
   if (objs.length) {
     clipboard = objs.map((o) => structuredClone(o))
     textClip = null
+    imageClip = null
   }
   return objs.length
 }

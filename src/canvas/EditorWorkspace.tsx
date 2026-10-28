@@ -17,6 +17,7 @@ import { CanvasDataContext, InvertContext, type CanvasData } from './context'
 import { useCanvasLiveData } from './useCanvasLiveData'
 import { paperStyle } from './paper'
 import { isBounded, type Surface } from './surface'
+import { ScreenshotDialog, type Shot } from './ScreenshotDialog'
 import { CanvasInspector, MainToolbar, SelectionBar, ZoomControls, type InsertKind } from './Toolbar'
 import { Minimap } from './Minimap'
 import { DEFAULT_SIZES } from './nodes'
@@ -30,6 +31,7 @@ import {
   nudge,
   paste,
   hasClipboard,
+  imageClipboard,
   textClipboard,
   reorder,
   selectAll,
@@ -132,6 +134,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
   const loaded = useStore(store, (s) => s.loaded)
   const objects = useStore(store, (s) => s.objects)
   const [inspector, setInspector] = useState(false)
+  const [shot, setShot] = useState<Shot | null>(null)
   const [picker, setPicker] = useState<PickerState>(null)
   // Viewport lives in a small store so only the zoom label / minimap re-render while panning.
   const [viewStore] = useState(() => createStore<{ view: Viewport; size: { width: number; height: number } }>(() => ({ view: props.initialViewport ?? { x: 0, y: 0, scale: 1 }, size: { width: 0, height: 0 } })))
@@ -270,6 +273,49 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
       }
     },
     [editorRef, store, surfaces],
+  )
+
+  /** Screenshot of the area last circled with the lasso / box (everything in it: PDF, paper, ink) */
+  const takeScreenshot = useCallback(async () => {
+    const area = store.getState().captureArea
+    const ed = editorRef.current
+    if (!area || !ed) return
+    // a box is 4 corners lined up with the axes; anything else is a lasso shape
+    const box = area.length === 8 && area[1] === area[3] && area[2] === area[4] && area[5] === area[7] && area[6] === area[0]
+    try {
+      const r = await ed.capture(area, box ? 'box' : 'lasso')
+      if (!r) return toast('That area is too small or off screen — zoom so it’s visible and try again.', 'info')
+      setShot(r)
+    } catch (e) {
+      toast('Couldn’t take the screenshot: ' + (e as Error).message, 'error')
+    }
+  }, [store, editorRef])
+
+  /** put the screenshot on the page next to where it came from, ready to drag */
+  const pasteShot = useCallback(
+    async (s: Shot) => {
+      try {
+        const img = await storeImage(new File([s.blob], 'Screenshot.png', { type: 'image/png' }))
+        const b = s.bounds
+        const cx = b.x + b.width / 2
+        const cy = b.y + b.height / 2
+        const surface = surfaces.find((x) => !isBounded(x) || (cx >= x.x && cx <= x.x + x.width! && cy >= x.y && cy <= x.y + x.height!)) ?? editorRef.current?.center().surface
+        if (!surface) return
+        const off = Math.max(16, Math.min(b.width, b.height) * 0.08)
+        const o = makeObject('image', surface.id, store.getState().nextZ(surface.id), { x: b.x - surface.x + off, y: b.y - surface.y + off, width: b.width, height: b.height }, {
+          fileId: img.id,
+          naturalWidth: img.width,
+          naturalHeight: img.height,
+        })
+        store.getState().commit([o])
+        store.getState().setTool('select')
+        store.getState().select([o.id])
+        toast('Pasted — drag it where you want it', 'success')
+      } catch (e) {
+        toast((e as Error).message, 'error')
+      }
+    },
+    [store, surfaces, editorRef],
   )
 
   const onInsert = useCallback(
@@ -421,6 +467,8 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
       const surface = info.surface
       if (!surface || !info.local) return
       if (hasClipboard()) return paste(store, surfaces, surface, info.local)
+      const pic = imageClipboard()
+      if (pic) return insertImageFile(new File([pic], 'Screenshot.png', { type: 'image/png' }), { x: surface.x + info.local.x, y: surface.y + info.local.y })
       let text = textClipboard()
       if (!text) {
         try {
@@ -432,7 +480,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
       if (text?.trim()) pasteTextAt(surface, info.local, text.trim())
       else toast('Nothing to paste yet — copy something first.', 'info')
     },
-    [store, surfaces, pasteTextAt],
+    [store, surfaces, pasteTextAt, insertImageFile],
   )
 
   const defaultMenu = useCallback(
@@ -826,6 +874,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
             imgs.forEach((f) => void insertImageFile(f, world))
           }}
         />
+        <ScreenshotDialog shot={shot} onClose={() => setShot(null)} onPaste={(x) => void pasteShot(x)} />
         {!loaded && <div className="absolute inset-0 flex items-center justify-center text-[var(--text-2)]">Loading…</div>}
 
         {/* Top chrome */}
@@ -848,7 +897,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           </div>
           {tbSide === 'top' && <div className="pointer-events-auto max-w-full">{toolbar}</div>}
           <div className="pointer-events-auto flex max-w-full flex-col items-center gap-2">
-            <SelectionBar store={store} inspectorOpen={inspector} onInspector={() => setInspector((v) => !v)} />
+            <SelectionBar store={store} inspectorOpen={inspector} onInspector={() => setInspector((v) => !v)} onScreenshot={() => void takeScreenshot()} />
             <StyleBar
               store={store}
               onCrop={(o) => setCropId(o.id)}

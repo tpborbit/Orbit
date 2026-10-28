@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import Konva from 'konva'
-import { Group, Layer, Rect, Shape, Stage, Transformer } from 'react-konva'
+import { Group, Layer, Line, Rect, Shape, Stage, Transformer } from 'react-konva'
 import { useStore } from 'zustand'
 import type { CanvasObject, InkTool, PaperBackground, Settings, Viewport } from '../db/types'
 import type { EditorStore, Tool } from './store'
@@ -63,6 +63,8 @@ export interface EditorHandle {
   container: () => HTMLDivElement | null
   getViewport: () => Viewport
   setViewport: (v: Viewport) => void
+  /** Picture of an area of the page(s) as on screen (world polygon). Box → rectangle, lasso → cut to shape. */
+  capture: (poly: number[], shape: 'box' | 'lasso') => Promise<{ blob: Blob; bounds: { x: number; y: number; width: number; height: number } } | null>
 }
 
 export interface CanvasEditorProps {
@@ -177,6 +179,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
   const tool = useStore(store, (s) => s.tool)
   const editingTextId = useStore(store, (s) => s.editingTextId)
   const connectFrom = useStore(store, (s) => s.connectFrom)
+  const captureArea = useStore(store, (s) => s.captureArea)
 
   const propsRef = useRef(props)
   propsRef.current = props
@@ -1327,6 +1330,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
             })
             .map((o) => o.id)
           S().select(g.additive ? [...new Set([...S().selection, ...ids])] : ids)
+          if (!g.additive) S().setCaptureArea([r.x, r.y, r.x + r.width, r.y, r.x + r.width, r.y + r.height, r.x, r.y + r.height])
           break
         }
         case 'shape':
@@ -1615,6 +1619,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       const withGroups = new Set<string>()
       ids.forEach((id) => groupOf(id).forEach((x) => withGroups.add(x)))
       S().select([...withGroups])
+      S().setCaptureArea(pts.slice()) // Screenshot can use the circled area, even with nothing selected
     }
 
     const drawShapePreview = (g: Extract<Gesture, { kind: 'shape' }>) => {
@@ -2028,6 +2033,52 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         return st ? { x: st.x(), y: st.y(), scale: st.scaleX() } : view
       },
       setViewport: applyViewport,
+      capture: async (poly, shape) => {
+        const st = stageRef.current
+        if (!st || poly.length < 6) return null
+        const s = st.scaleX()
+        const scr: number[] = poly.map((v, i) => (i % 2 ? v * s + st.y() : v * s + st.x()))
+        const xs = scr.filter((_, i) => i % 2 === 0)
+        const ys = scr.filter((_, i) => i % 2 === 1)
+        const x0 = Math.max(0, Math.floor(Math.min(...xs)))
+        const y0 = Math.max(0, Math.floor(Math.min(...ys)))
+        const x1 = Math.min(st.width(), Math.ceil(Math.max(...xs)))
+        const y1 = Math.min(st.height(), Math.ceil(Math.max(...ys)))
+        const w = x1 - x0
+        const h = y1 - y0
+        if (w < 4 || h < 4) return null
+        // sharp: at least 2 px per screen px, at most 4096 px a side
+        const ratio = Math.min(Math.max(2, window.devicePixelRatio || 1), 4096 / w, 4096 / h)
+        // leave out selection handles, the lasso outline and other overlays
+        const layers = st.getLayers()
+        const hide = layers.filter((l) => l !== bgLayerRef.current && l !== contentLayerRef.current && l.visible())
+        hide.forEach((l) => l.visible(false))
+        let shot: HTMLCanvasElement
+        try {
+          shot = st.toCanvas({ x: x0, y: y0, width: w, height: h, pixelRatio: ratio })
+        } finally {
+          hide.forEach((l) => l.visible(true))
+          st.batchDraw()
+        }
+        const out = document.createElement('canvas')
+        out.width = shot.width
+        out.height = shot.height
+        const c = out.getContext('2d')!
+        if (shape === 'lasso') {
+          c.beginPath()
+          for (let i = 0; i < scr.length; i += 2) (i ? c.lineTo : c.moveTo).call(c, (scr[i] - x0) * ratio, (scr[i + 1] - y0) * ratio)
+          c.closePath()
+          c.clip()
+        }
+        // paper underneath (the gap between pages is see-through otherwise)
+        const pb = paperStyle(propsRef.current.background.color, false).bg
+        c.fillStyle = pb && pb !== 'transparent' ? pb : '#ffffff'
+        c.fillRect(0, 0, out.width, out.height)
+        c.drawImage(shot, 0, 0)
+        const blob = await new Promise<Blob | null>((res) => out.toBlob(res, 'image/png'))
+        if (!blob) return null
+        return { blob, bounds: { x: (x0 - st.x()) / s, y: (y0 - st.y()) / s, width: w / s, height: h / s } }
+      },
     }),
     [contentBounds, fitRect, fitSurface, applyViewport, zoomAround, size, store, worldBounds, surfaceAt, kind, view],
   )
@@ -2150,6 +2201,19 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
                   />
                 )
               })}
+              {/* circled area with nothing in it: keep showing it (for Screenshot) */}
+              {captureArea && !selection.length && (
+                <Line
+                  points={captureArea}
+                  closed
+                  stroke="#0a84ff"
+                  strokeWidth={1.5 / view.scale}
+                  dash={[6 / view.scale, 4 / view.scale]}
+                  fill="rgba(10,132,255,0.06)"
+                  listening={false}
+                  name="capture-area"
+                />
+              )}
               <Transformer
                 ref={trRef}
                 rotateEnabled

@@ -67,6 +67,7 @@ import {
   GripHorizontal,
   GripVertical,
   Settings2,
+  Camera,
 } from 'lucide-react'
 import type { CanvasObject, FontKey, InputMode, InkTool, ShapeKind, TextVariant, ToolbarItem } from '../db/types'
 import { INK_LABEL } from './ink'
@@ -1186,19 +1187,35 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
 
 /* --------------------------- Selection bar ---------------------------- */
 
-export function SelectionBar({ store, onInspector, inspectorOpen }: { store: EditorStore; onInspector: () => void; inspectorOpen: boolean }) {
+export function SelectionBar({ store, onInspector, inspectorOpen, onScreenshot }: { store: EditorStore; onInspector: () => void; inspectorOpen: boolean; onScreenshot?: () => void }) {
   const selection = useStore(store, (s) => s.selection)
   const objects = useStore(store, (s) => s.objects)
   const tool = useStore(store, (s) => s.tool)
   const editing = useStore(store, (s) => s.editingTextId)
+  const area = useStore(store, (s) => s.captureArea)
   const sel = selection.map((id) => objects[id]).filter(Boolean) as CanvasObject[]
-  if (!sel.length || editing || (tool !== 'select' && tool !== 'lasso')) return null
+  if (editing || (tool !== 'select' && tool !== 'lasso')) return null
+  const shotBtn = area && onScreenshot && (
+    <GlassButton size="sm" icon={<Camera size={18} />} aria-label="Screenshot" title="Screenshot this area" onClick={onScreenshot} data-testid="screenshot-area">
+      Screenshot
+    </GlassButton>
+  )
+  if (!sel.length) {
+    // circled an area with nothing in it (e.g. PDF text): Screenshot only
+    if (!shotBtn) return null
+    return (
+      <GlassToolbar className="anim-pop" aria-label="Selection actions">
+        {shotBtn}
+      </GlassToolbar>
+    )
+  }
   const locked = sel.every((o) => o.locked)
   const grouped = sel.some((o) => o.groupId)
   return (
     <GlassToolbar className="anim-pop" aria-label="Selection actions">
       <span className="px-2 text-[13px] font-medium text-[var(--text-2)] tabular-nums">{sel.length} selected</span>
       <ToolbarDivider />
+      {shotBtn}
       <GlassButton iconOnly size="sm" aria-label="Duplicate" title="Duplicate (⌘D)" icon={<Copy size={18} />} onClick={() => duplicateSelection(store)} />
       <GlassButton
         iconOnly

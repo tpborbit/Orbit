@@ -14,7 +14,7 @@ import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, ListChecks, 
 import { GlassButton, GlassPopover } from '../../components/glass'
 import { cx } from '../../lib/util'
 import type { Note, StrokeData } from '../../db/types'
-import { Drawing, NoteDocument } from './noteNodes'
+import { Drawing, NoteDocument, NoteImage } from './noteNodes'
 import { InkSurface, inkBottom, notePalettes, useNoteInk, type NoteInkTool } from './noteInk'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -103,6 +103,7 @@ export function RichNoteEditor({ note, onChange }: { note: Note; onChange: (patc
       StarterKit.configure({ document: false, heading: { levels: [1, 2, 3] }, link: { openOnClick: true, autolink: true } }),
       NoteDocument,
       Drawing,
+      NoteImage,
       TaskList,
       TaskItem.configure({ nested: true }),
       TableKit.configure({ table: { resizable: false } }),
