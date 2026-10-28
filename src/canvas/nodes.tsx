@@ -6,6 +6,7 @@ import { addDays, endOfMonth, format, getDay, startOfMonth } from 'date-fns'
 import { db } from '../db/db'
 import type { CanvasObject, TextData } from '../db/types'
 import { strokePath, INK_PRESETS } from './ink'
+import { drawPencil } from './pencil'
 import { CHECK_ROW, FONT_FAMILY, LINE_HEIGHT, TEXT_PAD, fontStack, fontStyle } from './text'
 import { invertColor, tapGate, useCanvasData, useInvert, useViewScale } from './context'
 import { useDisplayImage, usePdfPageBitmap } from './media'
@@ -53,6 +54,7 @@ export const StrokeNode = memo(function StrokeNode({ o }: { o: Obj<'stroke'> }) 
       perfectDrawEnabled={false}
       sceneFunc={(ctx) => {
         const c = ctx._context
+        if (o.data.tool === 'pencil') return drawPencil(c, path2d(d), o.data.points, o.data.size, o.data.pressure, color)
         c.fillStyle = color
         c.fill(path2d(d))
       }}

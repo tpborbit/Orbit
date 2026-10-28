@@ -8,6 +8,7 @@ import type { InkTool, StrokeData } from '../../db/types'
 import { steadyLiftOff, strokeOutline, outlineToSvgPath, strokePath, INK_PRESETS } from '../../canvas/ink'
 import { smoothInk, straightenStroke } from '../../canvas/geometry'
 import { loadToolOptions } from '../../canvas/store'
+import { GRAIN_TILE_UNITS, grainTileUrl, pencilDarkness } from '../../canvas/pencil'
 
 export type NoteInkTool = 'pen' | 'pencil' | 'highlighter' | 'eraser'
 
@@ -62,13 +63,33 @@ function hits(s: StrokeData, x: number, y: number, r: number): boolean {
   return false
 }
 
+const gid = (c: string) => 'pencil-grain-' + c.replace(/[^a-z0-9]/gi, '')
+
+/** pencil strokes get the same graphite grain as in notebooks */
+function fillOf(s: StrokeData) {
+  return s.tool === 'pencil' ? `url(#${gid(s.color)})` : s.color
+}
+function opacityOf(s: StrokeData) {
+  return s.tool === 'pencil' ? (s.opacity ?? 1) * pencilDarkness(0.6, s.pressure) : s.opacity
+}
+
 export function StrokesSvg({ strokes, live }: { strokes: StrokeData[]; live?: { d: string; s: StrokeData } | null }) {
+  const pencilColors = [...new Set([...strokes, ...(live ? [live.s] : [])].filter((s) => s.tool === 'pencil').map((s) => s.color))]
   return (
     <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
+      {pencilColors.length > 0 && (
+        <defs>
+          {pencilColors.map((c) => (
+            <pattern key={c} id={gid(c)} patternUnits="userSpaceOnUse" width={GRAIN_TILE_UNITS} height={GRAIN_TILE_UNITS}>
+              <image href={grainTileUrl(c)} width={GRAIN_TILE_UNITS} height={GRAIN_TILE_UNITS} />
+            </pattern>
+          ))}
+        </defs>
+      )}
       {strokes.map((s, i) => (
-        <path key={i} d={strokePath(s)} fill={s.color} opacity={s.opacity} />
+        <path key={i} d={strokePath(s)} fill={fillOf(s)} opacity={opacityOf(s)} />
       ))}
-      {live && <path d={live.d} fill={live.s.color} opacity={live.s.opacity} />}
+      {live && <path d={live.d} fill={fillOf(live.s)} opacity={opacityOf(live.s)} />}
     </svg>
   )
 }

@@ -21,7 +21,8 @@ export const INK_PRESETS: Record<InkTool, InkPreset> = {
   brush: { thinning: 0.9, smoothing: 0.7, streamline: 0.35, opacity: 0.96, taperStart: 30, taperEnd: 55 },
   // Streamline is kept low on every pen: it pulls the line inwards on tight curves, so small loops
   // (Thai letter heads, tone marks) would close into dots. Hand tremor is calmed in smoothInk instead.
-  pencil: { thinning: 0.22, smoothing: 0.5, streamline: 0.2, opacity: 0.82, taperStart: 0, taperEnd: 0 },
+  // Pencil: graphite grain; darkness follows pressure (drawn by pencil.ts), so full opacity here
+  pencil: { thinning: 0.3, smoothing: 0.5, streamline: 0.2, opacity: 1, taperStart: 0, taperEnd: 0 },
   highlighter: { thinning: 0, smoothing: 0.6, streamline: 0.6, opacity: 0.35, taperStart: 0, taperEnd: 0 },
 }
 
