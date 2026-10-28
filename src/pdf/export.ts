@@ -206,7 +206,9 @@ function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperato
     const pts = o.data.points.length === 3 ? [...o.data.points, o.data.points[0] + 0.1, o.data.points[1] + 0.1, o.data.points[2]] : o.data.points
     const outline = strokeOutline(pts, o.data, true)
     const [r, g, b] = rgb(o.data.color)
-    return [opacityState(pdf, page, o.data.opacity), setFillingRgbColor(r, g, b), ...outlineOps(outline)]
+    // pencil grain can't be drawn as PDF vectors: a soft graphite grey instead
+    const op = o.data.tool === 'pencil' ? Math.min(o.data.opacity ?? 1, 0.8) : o.data.opacity
+    return [opacityState(pdf, page, op), setFillingRgbColor(r, g, b), ...outlineOps(outline)]
   }
   if (o.type === 'shape') {
     const d = o.data

@@ -36,6 +36,7 @@ import {
   type Rect as R,
 } from './geometry'
 import { outlineToSvgPath, strokeOutline, steadyLiftOff, INK_PRESETS } from './ink'
+import { drawPencil } from './pencil'
 import { measureTextHeight, textDefaults, DEFAULT_TEXT_WIDTH } from './text'
 import { ViewScaleContext, invertColor, tapGate } from './context'
 import { TextEditOverlay } from './TextEditOverlay'
@@ -1377,7 +1378,14 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       // (the live line isn't evened out at the end: the Pencil is still down)
       const pts = raw.length === 3 ? [...raw, raw[0] + 0.1, raw[1], raw[2]] : smoothInk(raw, inkStep(opts.size), 0.6 / st().scaleX())
       // last = true: the line reaches exactly to the Pencil tip (no trailing gap)
-      livePath.current.data(outlineToSvgPath(strokeOutline(pts, { tool: g.tool, size: opts.size, pressure: g.pressure }, true)))
+      const d = outlineToSvgPath(strokeOutline(pts, { tool: g.tool, size: opts.size, pressure: g.pressure }, true))
+      if (g.tool === 'pencil') {
+        // graphite grain + pressure shading while writing, same as the saved stroke
+        const color = livePath.current.fill() as string
+        const outline = new Path2D(d)
+        livePath.current.sceneFunc((ctx) => drawPencil(ctx._context, outline, pts, opts.size, g.pressure, color))
+      }
+      livePath.current.data(d)
       lastLiveDraw.current = performance.now()
       // draw now rather than on the next frame: one frame less between Pencil and ink
       liveLayerRef.current?.draw()
