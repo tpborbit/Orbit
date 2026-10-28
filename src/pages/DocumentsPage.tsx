@@ -15,6 +15,7 @@ import { ImportPdfDialog } from '../pdf/ImportDialog'
 import { PageThumb } from '../pdf/PageThumb'
 import { DocInfoDialog } from './DocumentPage'
 import { NotesView } from '../features/notes/NotesView'
+import { takeSharedPdf } from '../features/share/SharedPage'
 import { PROJECT_COLORS, cx, formatBytes, newId, nowIso } from '../lib/util'
 import { LinkToTaskDialog } from '../features/tasks/LinkToTask'
 
@@ -31,6 +32,16 @@ export function DocumentsPage() {
   const [importOpen, setImportOpen] = useState(false)
   const [dropped, setDropped] = useState<File | null>(null)
   const [newNb, setNewNb] = useState(false)
+  // a PDF shared to Orbit from another app (Android): straight into the import dialog
+  useEffect(() => {
+    if (!params.get('shared')) return
+    const f = takeSharedPdf()
+    setParams({}, { replace: true })
+    if (f) {
+      setDropped(f)
+      setImportOpen(true)
+    }
+  }, [params, setParams])
 
   return (
     <Page wide>

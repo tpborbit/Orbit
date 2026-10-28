@@ -17,6 +17,7 @@ import { HomePage } from '../pages/HomePage'
 
 const WorkspacePage = lazy(() => import('../pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })))
 const BoardPage = lazy(() => import('../pages/BoardPage').then((m) => ({ default: m.BoardPage })))
+const SharedPage = lazy(() => import('../features/share/SharedPage').then((m) => ({ default: m.SharedPage })))
 const DocumentsPage = lazy(() => import('../pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })))
 const DocumentPage = lazy(() => import('../pages/DocumentPage').then((m) => ({ default: m.DocumentPage })))
 const PlannerPage = lazy(() => import('../pages/PlannerPage').then((m) => ({ default: m.PlannerPage })))
@@ -129,6 +130,7 @@ export function App() {
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/approve" element={<ApprovePage />} />
+                <Route path="/shared" element={<SharedPage />} />
                 <Route path="*" element={<HomePage />} />
               </Routes>
             </Suspense>
