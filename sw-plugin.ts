@@ -25,6 +25,30 @@ self.addEventListener('activate', (e) => {
 })
 self.addEventListener('fetch', (e) => {
   const req = e.request
+  // Android "Share" / "Open with" → Orbit: keep what was shared, then open the app to take it
+  if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/share-target')) {
+    e.respondWith(
+      (async () => {
+        const go = (r) => Response.redirect(new URL('./#/shared' + r, self.registration.scope).href, 303)
+        try {
+          const form = await req.formData()
+          await caches.delete('orbit-share')
+          const box = await caches.open('orbit-share')
+          const files = form.getAll('files').filter((f) => f && typeof f !== 'string' && (f.size > 0 || f.name))
+          for (let i = 0; i < files.length; i++) {
+            const f = files[i]
+            await box.put('./__share/file-' + i, new Response(f, { headers: { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name || 'Shared file') } }))
+          }
+          const meta = { title: form.get('title') || '', text: form.get('text') || '', url: form.get('url') || '', files: files.length, at: Date.now() }
+          await box.put('./__share/meta', new Response(JSON.stringify(meta), { headers: { 'content-type': 'application/json' } }))
+          return go('')
+        } catch {
+          return go('?error=1')
+        }
+      })(),
+    )
+    return
+  }
   if (req.method !== 'GET') return
   const url = new URL(req.url)
   if (url.origin !== self.location.origin) return // YouTube etc. always go to the network

@@ -1,0 +1,106 @@
+/* Android "Share" / "Open with" → Orbit (installed app). The service worker keeps what was shared
+ * in the 'orbit-share' cache and opens #/shared; this screen takes it:
+ *  - a PDF → the Import PDF dialog (same as importing from Files)
+ *  - a link / text → a new typed note */
+import { useEffect, useRef } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { toast } from '../../components/glass'
+import { createNote } from '../notes/NotesView'
+
+const BOX = 'orbit-share'
+
+export interface Shared {
+  title: string
+  text: string
+  url: string
+  files: File[]
+}
+
+/** what was shared (and forget it, so it's only used once) */
+export async function takeShared(): Promise<Shared | null> {
+  if (!('caches' in window)) return null
+  const box = await caches.open(BOX)
+  const meta = await box.match('./__share/meta')
+  if (!meta) return null
+  const m = (await meta.json()) as { title?: string; text?: string; url?: string; files?: number }
+  const files: File[] = []
+  for (let i = 0; i < (m.files ?? 0); i++) {
+    const r = await box.match('./__share/file-' + i)
+    if (!r) continue
+    const name = decodeURIComponent(r.headers.get('x-name') ?? 'Shared file')
+    files.push(new File([await r.blob()], name, { type: r.headers.get('content-type') ?? '' }))
+  }
+  await caches.delete(BOX)
+  return { title: m.title ?? '', text: m.text ?? '', url: m.url ?? '', files }
+}
+
+/** a shared PDF waiting for the Notebooks screen to open its import dialog */
+let pendingPdf: File | null = null
+export function takeSharedPdf(): File | null {
+  const f = pendingPdf
+  pendingPdf = null
+  return f
+}
+
+const isPdf = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** links often arrive inside `text` (Android apps rarely fill `url`) */
+function splitLink(s: Shared): { url: string; text: string } {
+  if (s.url) return { url: s.url, text: s.text }
+  const m = s.text.match(/https?:\/\/\S+/)
+  return m ? { url: m[0], text: s.text.replace(m[0], '').trim() } : { url: '', text: s.text }
+}
+
+export function SharedPage() {
+  const nav = useNavigate()
+  const [params] = useSearchParams()
+  const done = useRef(false)
+  useEffect(() => {
+    if (done.current) return
+    done.current = true
+    void (async () => {
+      if (params.get('error')) {
+        toast('Couldn’t open what was shared. Try again, or import it from Notebooks.', 'error')
+        return nav('/documents', { replace: true })
+      }
+      const s = await takeShared().catch(() => null)
+      if (!s) return nav('/', { replace: true })
+      const pdfs = s.files.filter(isPdf)
+      if (pdfs.length) {
+        pendingPdf = pdfs[0]
+        if (pdfs.length > 1) toast(`Opened the first of ${pdfs.length} PDFs — share the others one at a time.`, 'info')
+        return nav('/documents?shared=1', { replace: true })
+      }
+      if (s.files.length) {
+        toast('Orbit can open shared PDFs and links. This file type isn’t supported yet.', 'error')
+        return nav('/documents', { replace: true })
+      }
+      const { url, text } = splitLink(s)
+      if (!url && !text && !s.title) return nav('/', { replace: true })
+      let title = s.title.trim()
+      if (!title && url) {
+        try {
+          title = new URL(url).hostname.replace(/^www\./, '')
+        } catch {
+          title = url
+        }
+      }
+      if (!title) title = text.split('\n')[0].slice(0, 80)
+      const rest = text && text !== title ? text : ''
+      const html =
+        `<h1>${esc(title)}</h1>` +
+        (url ? `<p><a href="${esc(url)}">${esc(url)}</a></p>` : '') +
+        rest
+          .split('\n')
+          .filter((l) => l.trim())
+          .map((l) => `<p>${esc(l)}</p>`)
+          .join('')
+      const body = [url, rest].filter(Boolean).join('\n')
+      const n = await createNote({ title, body, html })
+      toast('Saved to Notes', 'success')
+      nav(`/documents?tab=notes&note=${n.id}`, { replace: true })
+    })()
+  }, [nav, params])
+  return <div className="flex h-[60vh] items-center justify-center text-[15px] text-[var(--text-2)]">Opening…</div>
+}
