@@ -107,6 +107,8 @@ export interface EditorState {
   saveError: string | null
   /** Connector tool: first endpoint chosen */
   connectFrom: string | null
+  /** the area last circled with the lasso / box (world coords, flat x,y polygon) — for Screenshot */
+  captureArea: number[] | null
 }
 
 export interface EditorActions {
@@ -120,6 +122,7 @@ export interface EditorActions {
   setTool: (t: Tool) => void
   setToolOptions: (fn: (o: ToolOptions) => ToolOptions) => void
   select: (ids: string[]) => void
+  setCaptureArea: (poly: number[] | null) => void
   /** Apply final states for a set of objects as one undoable step (null = delete). */
   commit: (after: Array<CanvasObject | { id: string; delete: true }>) => void
   /** Live (non-history) updates during a gesture. Call beginGesture first. */
@@ -245,6 +248,7 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
       saveStatus: 'saved',
       saveError: null,
       connectFrom: null,
+      captureArea: null,
 
       load: async (ownerIds) => {
         loadedOwners = new Set(ownerIds)
@@ -291,7 +295,7 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
 
       setTool: (tool) => {
         saveLastTool(tool)
-        set({ tool, connectFrom: null, editingTextId: null, selection: tool === 'select' ? get().selection : [] })
+        set({ tool, connectFrom: null, editingTextId: null, captureArea: null, selection: tool === 'select' ? get().selection : [] })
         if ((tool === 'fountain' || tool === 'ballpoint' || tool === 'brush') && get().toolOptions.penType !== tool) get().setToolOptions((o) => ({ ...o, penType: tool }))
       },
       setToolOptions: (fn) => {
@@ -303,10 +307,12 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
           /* ignore */
         }
       },
-      select: (ids) => set({ selection: ids }),
+      select: (ids) => set({ selection: ids, captureArea: null }),
+      setCaptureArea: (captureArea) => set({ captureArea }),
 
       commit: (after) => {
         if (!after.length) return
+        if (get().captureArea) set({ captureArea: null }) // things moved: the circled area no longer matches
         const e = apply(after)
         pushHistory(e)
       },
