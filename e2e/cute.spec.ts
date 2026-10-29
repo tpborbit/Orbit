@@ -6,7 +6,7 @@ const accent = (page: import('@playwright/test').Page) => page.evaluate(() => do
 test('Cute mode: rounded font, chunky icons, pill buttons, pastel accent; off restores the usual accent', async ({ page }) => {
   await freshApp(page, '/settings')
   const normal = await accent(page)
-  await page.getByRole('switch', { name: 'Cute mode' }).click()
+  await page.getByTestId('style-picker').getByRole('radio', { name: 'Cute' }).click()
   await expect(page.locator('html')).toHaveClass(/\bcute\b/)
   expect(await accent(page)).toBe('#ff9ec7') // default pastel pink
   await page.getByRole('radio', { name: 'Mint' }).click()
@@ -27,7 +27,7 @@ test('Cute mode: rounded font, chunky icons, pill buttons, pastel accent; off re
   await page.reload()
   await expect(page.locator('html')).toHaveClass(/\bcute\b/)
   // off: normal look and accent come back
-  await page.getByRole('switch', { name: 'Cute mode' }).click()
+  await page.getByTestId('style-picker').getByRole('radio', { name: 'Original' }).click()
   await expect(page.locator('html')).not.toHaveClass(/\bcute\b/)
   expect(await accent(page)).toBe(normal)
   await expect(page.getByRole('radiogroup', { name: 'Accent colour' })).toBeVisible()

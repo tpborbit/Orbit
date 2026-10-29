@@ -532,6 +532,9 @@ export interface FocusPrefs {
 
 export type PhoneUiSize = 'small' | 'medium' | 'large'
 
+/** App looks: Original (frosted glass), Cute, Minimal, Paper (editorial), Midnight */
+export type UiStyle = 'original' | 'cute' | 'minimal' | 'paper' | 'midnight'
+
 export interface Settings {
   id: 'settings'
   theme: ThemePref
@@ -550,8 +553,10 @@ export interface Settings {
   toolbarSeen?: ToolbarItem[]
   /** App accent colour */
   accent: AccentName
-  /** Cute mode: rounder icons, rounded font, pill buttons, pastel accent */
+  /** Cute mode: rounder icons, rounded font, pill buttons, pastel accent (kept in step with uiStyle 'cute') */
   cute?: boolean
+  /** the app's look (Settings → Appearance → Style); missing = from `cute` */
+  uiStyle?: UiStyle
   /** sidebar menu order (route paths); missing = default order */
   navOrder?: string[]
   /** size of the editor's top bar + toolbar on phones (narrow or short screens) */

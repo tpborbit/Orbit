@@ -68,7 +68,7 @@ test('two devices: notebook, ink and PDF sync; edits and deletions flow back; se
   // device A: import a PDF, write on it, change a setting
   const a = await device(browser, srv)
   await a.goto('/#/settings')
-  await a.getByRole('switch', { name: 'Cute mode' }).click()
+  await a.getByTestId('style-picker').getByRole('radio', { name: 'Cute' }).click()
   await a.goto('/#/documents')
   await a.getByTestId('import-pdf').click()
   const fc = a.waitForEvent('filechooser')

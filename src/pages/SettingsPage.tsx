@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Download, HardDrive, Trash2, Upload } from 'lucide-react'
 import { updateSettings, updateSettingsWith } from '../db/repo'
 import type { AccentName, CuteAccentName, InputMode, PhoneUiSize, ToolbarItem, PaperColor, PaperPattern, ThemePref } from '../db/types'
-import { ACCENTS, CUTE_ACCENTS } from '../lib/accent'
+import { ACCENTS, ALWAYS_DARK, CUTE_ACCENTS, uiStyleOf } from '../lib/accent'
+import { StylePicker } from '../features/style/StylePicker'
 import { TOOLBAR_ITEM_LABEL, ToolbarCustomizer } from '../canvas/ToolbarCustomizer'
 import { TOOLBAR_ICON } from '../canvas/Toolbar'
 import { NAV } from '../app/nav'
@@ -37,6 +38,7 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
 
 export function SettingsPage() {
   const s = useSettings()
+  const style = uiStyleOf(s)
   const { side: toolbarSide, setSide: setToolbarSide } = useToolbarSide()
   const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null)
   const [persisted, setPersisted] = useState<boolean | null>(null)
@@ -58,7 +60,12 @@ export function SettingsPage() {
 
       <Section title="Appearance">
         <GlassPanel>
-          <Row title="Theme">
+          <div className="border-b hairline px-4 py-3">
+            <div className="mb-0.5 text-[15px] font-medium">Style</div>
+            <div className="mb-3 text-[12px] text-[var(--text-2)]">The look of the whole app. Your notes, notebooks and paper don’t change.</div>
+            <StylePicker value={style} onChange={(v) => void updateSettings({ uiStyle: v, cute: v === 'cute' })} />
+          </div>
+          <Row title="Theme" hint={ALWAYS_DARK.includes(style) ? 'Midnight is always dark' : undefined}>
             <GlassSegmentedControl
               value={s.theme}
               onChange={(theme: ThemePref) => void updateSettings({ theme })}
@@ -69,11 +76,8 @@ export function SettingsPage() {
               ]}
             />
           </Row>
-          <Row title="Cute mode" hint="Rounder, chunkier icons, a rounded font, pill-shaped buttons and soft pastel colours">
-            <Toggle label="Cute mode" checked={!!s.cute} onChange={(v) => void updateSettings({ cute: v })} />
-          </Row>
-          {s.cute ? (
-            <Row title="Cute colour" hint="Pastel accent used while Cute mode is on (your normal accent comes back when you turn it off)">
+          {style === 'cute' ? (
+            <Row title="Cute colour" hint="Pastel accent for the Cute style (your normal accent comes back with Original)">
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Cute colour">
                 {(Object.keys(CUTE_ACCENTS) as CuteAccentName[]).map((k) => {
                   const on = (s.cuteAccent ?? 'pink') === k
@@ -93,7 +97,7 @@ export function SettingsPage() {
               </div>
             </Row>
           ) : null}
-          {s.cute && (
+          {style === 'cute' && (
             <div className="border-b hairline px-4 py-3" data-testid="desk-pets">
               <div className="text-[15px] font-medium">Desk pets</div>
               <div className="text-[12px] text-[var(--text-2)]">Pick as many as you like. They wander around the screen — tap one, or hold and drag it anywhere. Your Pencil writes straight through them.</div>
@@ -128,7 +132,7 @@ export function SettingsPage() {
               ))}
             </div>
           )}
-          {s.cute ? null : (
+          {style !== 'original' ? null : (
           <Row title="Accent colour" hint="Buttons, selections and highlights across the app">
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Accent colour">
               {(Object.keys(ACCENTS) as AccentName[]).map((k) => (
