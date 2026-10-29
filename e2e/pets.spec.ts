@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { freshApp, table, waitSaved } from './helpers'
 
 async function enablePets(page: Page) {
-  await page.getByRole('switch', { name: 'Cute mode' }).click()
+  await page.getByTestId('style-picker').getByRole('radio', { name: 'Cute' }).click()
   for (const p of ['Ginger', 'Shiba', 'Goose']) await page.getByRole('button', { name: `${p} pet` }).click()
   await expect(page.getByTestId('pet-goose')).toBeVisible()
 }
@@ -50,14 +50,14 @@ test('pets: only in Cute mode, they walk, react to a tap, and can be carried any
   expect((await goose.boundingBox())!.y).toBeLessThan(b.y - 400)
 
   // Cute mode off → pets gone
-  await page.getByRole('switch', { name: 'Cute mode' }).click()
+  await page.getByTestId('style-picker').getByRole('radio', { name: 'Original' }).click()
   await expect(page.getByTestId('pet-cat')).toHaveCount(0)
 })
 
 test('pets: the Pencil writes straight through a pet onto the page', async ({ page }) => {
   await freshApp(page, '/settings')
   await page.evaluate(() => localStorage.setItem('orbit-pets', JSON.stringify({ cat: { x: 560, bottom: 330 } })))
-  await page.getByRole('switch', { name: 'Cute mode' }).click()
+  await page.getByTestId('style-picker').getByRole('radio', { name: 'Cute' }).click()
   await page.getByRole('button', { name: 'Ginger pet' }).click()
   await page.goto('/#/workspace')
   await page.getByRole('button', { name: 'New board' }).click()

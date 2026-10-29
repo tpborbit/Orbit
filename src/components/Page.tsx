@@ -13,7 +13,7 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
   return (
     <header className="mb-5 flex flex-wrap items-end justify-between gap-3 pr-0 sm:pr-40">
       <div className="min-w-0">
-        <h1 className="text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">{title}</h1>
+        <h1 className="page-title text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">{title}</h1>
         {subtitle && <div className="mt-1 text-[15px] text-[var(--text-2)]">{subtitle}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

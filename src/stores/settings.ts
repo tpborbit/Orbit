@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { db } from '../db/db'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../db/repo'
 import type { Settings } from '../db/types'
-import { CUTE_ACCENTS, applyAccent } from '../lib/accent'
+import { ALWAYS_DARK, CUTE_ACCENTS, applyAccent, styleAccent, styleThemeColor, uiStyleOf } from '../lib/accent'
 
 export function useSettings(): Settings {
   const s = useLiveQuery(() => db.settings.get('settings'), [])
@@ -25,22 +25,25 @@ function useSystemDark() {
 export function useApplyTheme() {
   const s = useSettings()
   const sysDark = useSystemDark()
-  const dark = s.theme === 'dark' || (s.theme === 'system' && sysDark)
+  const style = uiStyleOf(s)
+  const dark = ALWAYS_DARK.includes(style) || s.theme === 'dark' || (s.theme === 'system' && sysDark)
   useEffect(() => {
     const el = document.documentElement
     el.classList.toggle('dark', dark)
     el.classList.toggle('reduce-motion', s.reduceMotion)
     el.classList.toggle('reduce-transparency', s.reduceTransparency)
-    el.classList.toggle('cute', !!s.cute)
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0b0c10' : '#eef0f5')
-    // Cute mode uses its own pastel accent, so switching it off brings your usual accent back
-    applyAccent(s.accent, dark, s.cute ? CUTE_ACCENTS[s.cuteAccent ?? 'pink'] : undefined)
-  }, [dark, s.reduceMotion, s.reduceTransparency, s.accent, s.cute, s.cuteAccent])
+    el.classList.toggle('cute', style === 'cute')
+    for (const k of ['minimal', 'paper', 'midnight']) el.classList.toggle('ui-' + k, style === k)
+    el.dataset.uiStyle = style
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', styleThemeColor(style, dark))
+    // Cute and the other styles bring their own colour; Original uses your accent
+    applyAccent(s.accent, dark, style === 'cute' ? CUTE_ACCENTS[s.cuteAccent ?? 'pink'] : styleAccent(style, dark))
+  }, [dark, s.reduceMotion, s.reduceTransparency, s.accent, style, s.cuteAccent])
   return dark
 }
 
 export function useIsDark() {
   const s = useSettings()
   const sysDark = useSystemDark()
-  return s.theme === 'dark' || (s.theme === 'system' && sysDark)
+  return ALWAYS_DARK.includes(uiStyleOf(s)) || s.theme === 'dark' || (s.theme === 'system' && sysDark)
 }

@@ -1,4 +1,4 @@
-import type { AccentName, CuteAccentName } from '../db/types'
+import type { AccentName, CuteAccentName, Settings, UiStyle } from '../db/types'
 
 export interface AccentDef {
   label: string
@@ -39,4 +39,42 @@ export function applyAccent(name: AccentName, dark: boolean, def?: AccentDef) {
   st.setProperty('--accent-text', dark ? a.textDark : a.textLight)
   st.setProperty('--accent-soft', `color-mix(in srgb, ${a.accent} ${dark ? 26 : 18}%, transparent)`)
   st.setProperty('--bg-tint-1', `color-mix(in srgb, ${a.accent} ${dark ? 24 : 30}%, transparent)`)
+}
+
+/* ---------------------------------------------------------------------------
+ * App styles (Settings → Appearance → Style). Original uses your accent colour, Cute its pastels;
+ * the others have a signature colour that is part of the look.
+ * ------------------------------------------------------------------------- */
+
+export const UI_STYLES: Array<{ id: UiStyle; label: string; hint: string }> = [
+  { id: 'original', label: 'Original', hint: 'Frosted glass, soft colour glow' },
+  { id: 'cute', label: 'Cute', hint: 'Rounded font, pills, pastels, desk pets' },
+  { id: 'minimal', label: 'Minimal', hint: 'Black & white, flat, thin lines' },
+  { id: 'paper', label: 'Paper', hint: 'Warm paper, serif titles, ink accents' },
+  { id: 'midnight', label: 'Midnight', hint: 'Always dark, glowing violet' },
+]
+
+export function uiStyleOf(s: Pick<Settings, 'uiStyle' | 'cute'>): UiStyle {
+  return s.uiStyle ?? (s.cute ? 'cute' : 'original')
+}
+
+/** a style that is always dark, whatever the Theme setting says */
+export const ALWAYS_DARK: UiStyle[] = ['midnight']
+
+export function styleAccent(style: UiStyle, dark: boolean): AccentDef | undefined {
+  if (style === 'minimal')
+    return dark
+      ? { label: 'Ink', accent: '#f2f2f2', on: '#0a0a0a', textLight: '#111111', textDark: '#ffffff' }
+      : { label: 'Ink', accent: '#111111', on: '#ffffff', textLight: '#111111', textDark: '#ffffff' }
+  if (style === 'paper') return { label: 'Terracotta', accent: '#b5532d', on: '#ffffff', textLight: '#9a4222', textDark: '#eb9a72' }
+  if (style === 'midnight') return { label: 'Violet', accent: '#8b5cf6', on: '#ffffff', textLight: '#6d3fe0', textDark: '#c4b0ff' }
+  return undefined
+}
+
+/** browser / status bar colour per style */
+export function styleThemeColor(style: UiStyle, dark: boolean): string {
+  if (style === 'midnight') return '#09090b'
+  if (style === 'minimal') return dark ? '#0a0a0a' : '#ffffff'
+  if (style === 'paper') return dark ? '#1c1916' : '#f4efe4'
+  return dark ? '#0b0c10' : '#eef0f5'
 }

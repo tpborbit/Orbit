@@ -104,7 +104,7 @@ export async function ensureSeeded() {
     await db.videoCategories.bulkPut(cats)
     // first time in Orbit: Cute mode with a ginger cat wandering about (easy to turn off in Settings).
     // A device that then signs in to an existing account takes that account's settings instead.
-    const firstRun = (window as unknown as { __orbitFirstRunDefaults?: Partial<Settings> | null }).__orbitFirstRunDefaults ?? { cute: true, pets: ['cat'] }
+    const firstRun = (window as unknown as { __orbitFirstRunDefaults?: Partial<Settings> | null }).__orbitFirstRunDefaults ?? { cute: true, uiStyle: 'cute', pets: ['cat'] }
     await db.settings.put({ ...s, ...firstRun, seeded: true })
   })
 }

@@ -57,7 +57,7 @@ export const GlassButton = forwardRef<HTMLButtonElement, GlassButtonProps>(funct
     ghost: 'glass-control text-[var(--text-2)]',
     glass: 'glass glass-control text-[var(--text)]',
     primary:
-      'bg-[var(--accent)] text-[var(--on-accent)] shadow-[0_4px_14px_color-mix(in_srgb,var(--accent)_38%,transparent)] hover:brightness-110 active:scale-[0.97] transition',
+      'glass-btn-primary bg-[var(--accent)] text-[var(--on-accent)] shadow-[0_4px_14px_color-mix(in_srgb,var(--accent)_38%,transparent)] hover:brightness-110 active:scale-[0.97] transition',
     danger: 'bg-[var(--danger)] text-white hover:brightness-110 active:scale-[0.97] transition',
   }
   return (
