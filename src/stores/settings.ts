@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { db } from '../db/db'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../db/repo'
 import type { Settings } from '../db/types'
+import { applyFonts } from '../lib/fonts'
 import { ALWAYS_DARK, CUTE_ACCENTS, applyAccent, styleAccent, styleThemeColor, uiStyleOf } from '../lib/accent'
 
 export function useSettings(): Settings {
@@ -39,6 +40,7 @@ export function useApplyTheme() {
     // Cute and the other styles bring their own colour; Original uses your accent
     applyAccent(s.accent, dark, style === 'cute' ? CUTE_ACCENTS[s.cuteAccent ?? 'pink'] : styleAccent(style, dark))
   }, [dark, s.reduceMotion, s.reduceTransparency, s.accent, style, s.cuteAccent])
+  useEffect(() => applyFonts(s.headingFont, s.bodyFont), [s.headingFont, s.bodyFont])
   return dark
 }
 

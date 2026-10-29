@@ -4,6 +4,7 @@ import { updateSettings, updateSettingsWith } from '../db/repo'
 import type { AccentName, CuteAccentName, InputMode, PhoneUiSize, ToolbarItem, PaperColor, PaperPattern, ThemePref } from '../db/types'
 import { ACCENTS, ALWAYS_DARK, CUTE_ACCENTS, uiStyleOf } from '../lib/accent'
 import { StylePicker } from '../features/style/StylePicker'
+import { FontPicker } from '../features/style/FontPicker'
 import { TOOLBAR_ITEM_LABEL, ToolbarCustomizer } from '../canvas/ToolbarCustomizer'
 import { TOOLBAR_ICON } from '../canvas/Toolbar'
 import { NAV } from '../app/nav'
@@ -64,6 +65,14 @@ export function SettingsPage() {
             <div className="mb-0.5 text-[15px] font-medium">Style</div>
             <div className="mb-3 text-[12px] text-[var(--text-2)]">The look of the whole app. Your notes, notebooks and paper don’t change.</div>
             <StylePicker value={style} onChange={(v) => void updateSettings({ uiStyle: v, cute: v === 'cute' })} />
+          </div>
+          <div className="border-b hairline px-4 py-3" data-testid="font-settings">
+            <div className="mb-0.5 text-[15px] font-medium">Heading font</div>
+            <div className="mb-3 text-[12px] text-[var(--text-2)]">Page titles and headings. “Style default” follows the style you picked.</div>
+            <FontPicker label="Heading font" heading sample="Aa หัวข้อ" value={s.headingFont ?? 'default'} onChange={(v) => void updateSettings({ headingFont: v })} />
+            <div className="mt-4 mb-0.5 text-[15px] font-medium">Text font</div>
+            <div className="mb-3 text-[12px] text-[var(--text-2)]">Everything else: lists, buttons, menus and typed notes.</div>
+            <FontPicker label="Text font" sample="Aa ข้อความ" value={s.bodyFont ?? 'default'} onChange={(v) => void updateSettings({ bodyFont: v })} />
           </div>
           <Row title="Theme" hint={ALWAYS_DARK.includes(style) ? 'Midnight is always dark' : undefined}>
             <GlassSegmentedControl

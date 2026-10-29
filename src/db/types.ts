@@ -532,6 +532,9 @@ export interface FocusPrefs {
 
 export type PhoneUiSize = 'small' | 'medium' | 'large'
 
+/** App fonts (headings / everything else); 'default' = the style's own font */
+export type FontChoice = 'default' | 'system' | 'rounded' | 'serif' | 'inter' | 'kanit' | 'prompt' | 'sarabun' | 'plex-thai' | 'mono'
+
 /** App looks: Original (frosted glass), Cute, Minimal, Paper (editorial), Midnight */
 export type UiStyle = 'original' | 'cute' | 'minimal' | 'paper' | 'midnight'
 
@@ -557,6 +560,10 @@ export interface Settings {
   cute?: boolean
   /** the app's look (Settings → Appearance → Style); missing = from `cute` */
   uiStyle?: UiStyle
+  /** font for titles and headings */
+  headingFont?: FontChoice
+  /** font for everything else (text, buttons, menus) */
+  bodyFont?: FontChoice
   /** sidebar menu order (route paths); missing = default order */
   navOrder?: string[]
   /** size of the editor's top bar + toolbar on phones (narrow or short screens) */
