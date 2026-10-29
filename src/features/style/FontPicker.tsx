@@ -1,7 +1,7 @@
 /* Settings → Appearance: heading font and text font, each shown in its own typeface. */
 import { useEffect } from 'react'
 import type { FontChoice } from '../../db/types'
-import { FONT_CHOICES, loadFont } from '../../lib/fonts'
+import { FONT_CHOICES, loadFont, normalizeFont } from '../../lib/fonts'
 import { cx } from '../../lib/util'
 
 export function FontPicker({ label, value, onChange, sample, heading }: { label: string; value: FontChoice; onChange: (f: FontChoice) => void; sample: string; heading?: boolean }) {
@@ -10,9 +10,9 @@ export function FontPicker({ label, value, onChange, sample, heading }: { label:
     FONT_CHOICES.forEach((f) => void loadFont(f.id))
   }, [])
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" role="radiogroup" aria-label={label}>
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" role="radiogroup" aria-label={label}>
       {FONT_CHOICES.map((f) => {
-        const on = value === f.id
+        const on = normalizeFont(value) === f.id
         return (
           <button
             key={f.id}
@@ -25,9 +25,10 @@ export function FontPicker({ label, value, onChange, sample, heading }: { label:
             <span className={cx('truncate leading-tight', heading ? 'text-[19px] font-bold' : 'text-[16px]')} style={{ fontFamily: f.stack || (heading ? 'var(--font-heading)' : 'var(--font-sans)') }}>
               {sample}
             </span>
-            <span className="mt-0.5 text-[11px] text-[var(--text-2)]">
-              {f.label}
+            <span className="mt-0.5 text-[11px] leading-tight text-[var(--text-2)]">
+              <span className="font-semibold">{f.label}</span> · {f.kind}
               {!f.thai && <span className="text-[var(--text-3)]"> · Thai: system</span>}
+              {f.display && !heading && <span className="text-[var(--text-3)]"> · best for titles</span>}
             </span>
           </button>
         )

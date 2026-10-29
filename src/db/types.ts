@@ -533,7 +533,7 @@ export interface FocusPrefs {
 export type PhoneUiSize = 'small' | 'medium' | 'large'
 
 /** App fonts (headings / everything else); 'default' = the style's own font */
-export type FontChoice = 'default' | 'system' | 'rounded' | 'serif' | 'inter' | 'kanit' | 'prompt' | 'sarabun' | 'plex-thai' | 'mono'
+export type FontChoice = 'default' | 'system' | 'kanit' | 'sarabun' | 'mitr' | 'chakra' | 'trirong' | 'pridi' | 'itim' | 'mali' | 'charm' | 'pattaya' | 'mono'
 
 /** App looks: Original (frosted glass), Cute, Minimal, Paper (editorial), Midnight */
 export type UiStyle = 'original' | 'cute' | 'minimal' | 'paper' | 'midnight'
