@@ -7,6 +7,8 @@
 --------------------------------------------------------------------------- */
 :root {
   color-scheme: light;
+  /* headings follow the text font unless the style or the user picks another (Settings → Fonts) */
+  --font-heading: var(--font-sans);
   --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, 'Segoe UI', Roboto,
     'Noto Sans Thai', 'Helvetica Neue', Arial, sans-serif;
 
@@ -95,6 +97,14 @@ body,
 body {
   margin: 0;
   font-family: var(--font-sans);
+}
+h1,
+h2,
+h3,
+.page-title {
+  font-family: var(--font-heading);
+}
+body {
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
@@ -785,12 +795,12 @@ html.ui-paper .app-backdrop {
     var(--bg);
 }
 html.ui-paper .glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.ui-paper {
+  --font-heading: var(--font-serif);
+}
 html.ui-paper h1,
 html.ui-paper h2,
-html.ui-paper h3,
-html.ui-paper .note-rich h1,
-html.ui-paper .note-rich h2 {
-  font-family: var(--font-serif);
+html.ui-paper h3 {
   font-weight: 600;
   letter-spacing: 0;
 }
