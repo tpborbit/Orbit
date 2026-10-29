@@ -1,38 +1,53 @@
 /* App fonts (Settings → Appearance): one for headings, one for everything else.
- * Bundled fonts load only when chosen (and are then kept for offline use). Thai-capable fonts
- * cover English too; the others fall back to the system Thai font for Thai letters. */
+ * Each choice is a clearly different kind of letter (modern, classic, rounded, techy, serif, slab,
+ * handwritten, cute, script, brush, typewriter). All but Mono have Thai letters.
+ * Bundled fonts load only when chosen (and are then kept for offline use). */
 import type { FontChoice } from '../db/types'
 
 const THAI = "'Noto Sans Thai', 'Thonburi', 'Leelawadee UI', sans-serif"
+const pair = (a: () => Promise<unknown>, b?: () => Promise<unknown>) => () => Promise.all([a(), b?.()])
 
-export const FONT_CHOICES: Array<{ id: FontChoice; label: string; stack: string; thai: boolean; load?: () => Promise<unknown> }> = [
-  { id: 'default', label: 'Style default', stack: '', thai: true },
-  { id: 'system', label: 'System', stack: `-apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, ${THAI}`, thai: true },
-  { id: 'rounded', label: 'Rounded', stack: `ui-rounded, 'SF Pro Rounded', 'Nunito Variable', Nunito, ${THAI}`, thai: false },
-  {
-    id: 'serif',
-    label: 'Serif',
-    stack: "'Iowan Old Style', Palatino, Charter, Georgia, 'Noto Serif Thai Variable', 'Noto Serif Thai', serif",
-    thai: true,
-    load: () => import('@fontsource-variable/noto-serif-thai/index.css'),
-  },
-  { id: 'inter', label: 'Inter', stack: `'Inter Variable', Inter, ${THAI}`, thai: false, load: () => import('@fontsource-variable/inter/index.css') },
-  { id: 'kanit', label: 'Kanit', stack: `'Kanit', ${THAI}`, thai: true, load: () => Promise.all([import('@fontsource/kanit/400.css'), import('@fontsource/kanit/600.css')]) },
-  { id: 'prompt', label: 'Prompt', stack: `'Prompt', ${THAI}`, thai: true, load: () => Promise.all([import('@fontsource/prompt/400.css'), import('@fontsource/prompt/600.css')]) },
-  { id: 'sarabun', label: 'Sarabun', stack: `'Sarabun', ${THAI}`, thai: true, load: () => Promise.all([import('@fontsource/sarabun/400.css'), import('@fontsource/sarabun/600.css')]) },
-  {
-    id: 'plex-thai',
-    label: 'IBM Plex Thai',
-    stack: `'IBM Plex Sans Thai', ${THAI}`,
-    thai: true,
-    load: () => Promise.all([import('@fontsource/ibm-plex-sans-thai/400.css'), import('@fontsource/ibm-plex-sans-thai/600.css')]),
-  },
-  { id: 'mono', label: 'Mono', stack: `ui-monospace, 'SF Mono', Menlo, Consolas, monospace, ${THAI}`, thai: false },
+export interface FontDef {
+  id: FontChoice
+  label: string
+  /** what kind of letter it is */
+  kind: string
+  stack: string
+  thai: boolean
+  /** decorative: lovely for titles, tiring for long text */
+  display?: boolean
+  load?: () => Promise<unknown>
+}
+
+export const FONT_CHOICES: FontDef[] = [
+  { id: 'default', label: 'Style default', kind: 'Follows the style', stack: '', thai: true },
+  { id: 'system', label: 'System', kind: 'Plain & neutral', stack: `-apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, ${THAI}`, thai: true },
+  { id: 'kanit', label: 'Kanit', kind: 'Modern, no loops', stack: `'Kanit', ${THAI}`, thai: true, load: pair(() => import('@fontsource/kanit/400.css'), () => import('@fontsource/kanit/600.css')) },
+  { id: 'sarabun', label: 'Sarabun', kind: 'Classic Thai, easy reading', stack: `'Sarabun', ${THAI}`, thai: true, load: pair(() => import('@fontsource/sarabun/400.css'), () => import('@fontsource/sarabun/600.css')) },
+  { id: 'mitr', label: 'Mitr', kind: 'Round & chunky', stack: `'Mitr', ${THAI}`, thai: true, load: pair(() => import('@fontsource/mitr/400.css'), () => import('@fontsource/mitr/600.css')) },
+  { id: 'chakra', label: 'Chakra Petch', kind: 'Square & techy', stack: `'Chakra Petch', ${THAI}`, thai: true, load: pair(() => import('@fontsource/chakra-petch/400.css'), () => import('@fontsource/chakra-petch/600.css')) },
+  { id: 'trirong', label: 'Trirong', kind: 'Elegant serif', stack: `'Trirong', Georgia, serif`, thai: true, load: pair(() => import('@fontsource/trirong/400.css'), () => import('@fontsource/trirong/600.css')) },
+  { id: 'pridi', label: 'Pridi', kind: 'Slab serif, bookish', stack: `'Pridi', Georgia, serif`, thai: true, load: pair(() => import('@fontsource/pridi/400.css'), () => import('@fontsource/pridi/600.css')) },
+  { id: 'itim', label: 'Itim', kind: 'Casual handwriting', stack: `'Itim', ${THAI}`, thai: true, load: () => import('@fontsource/itim/400.css') },
+  { id: 'mali', label: 'Mali', kind: 'Cute handwriting', stack: `'Mali', ${THAI}`, thai: true, load: pair(() => import('@fontsource/mali/400.css'), () => import('@fontsource/mali/600.css')) },
+  { id: 'charm', label: 'Charm', kind: 'Thai calligraphy', stack: `'Charm', ${THAI}`, thai: true, display: true, load: pair(() => import('@fontsource/charm/400.css'), () => import('@fontsource/charm/700.css')) },
+  { id: 'pattaya', label: 'Pattaya', kind: 'Bold brush', stack: `'Pattaya', ${THAI}`, thai: true, display: true, load: () => import('@fontsource/pattaya/400.css') },
+  { id: 'mono', label: 'Space Mono', kind: 'Typewriter', stack: `'Space Mono', ui-monospace, Menlo, monospace, ${THAI}`, thai: false, load: pair(() => import('@fontsource/space-mono/400.css'), () => import('@fontsource/space-mono/700.css')) },
 ]
 
+/** choices from an earlier version of this list → the closest one now */
+const RENAMED: Record<string, FontChoice> = { rounded: 'mitr', serif: 'trirong', inter: 'system', prompt: 'kanit', 'plex-thai': 'sarabun' }
+export function fontDef(id: string | undefined): FontDef | undefined {
+  const k = (id && RENAMED[id]) || id
+  return FONT_CHOICES.find((x) => x.id === k)
+}
+export function normalizeFont(id: string | undefined): FontChoice {
+  return fontDef(id)?.id ?? 'default'
+}
+
 const loaded = new Map<FontChoice, Promise<unknown>>()
-export function loadFont(id: FontChoice | undefined): Promise<unknown> {
-  const f = FONT_CHOICES.find((x) => x.id === id)
+export function loadFont(id: string | undefined): Promise<unknown> {
+  const f = fontDef(id)
   if (!f?.load) return Promise.resolve()
   let p = loaded.get(f.id)
   if (!p) {
@@ -42,13 +57,13 @@ export function loadFont(id: FontChoice | undefined): Promise<unknown> {
   return p
 }
 
-export function fontStackOf(id: FontChoice | undefined): string | null {
-  const f = FONT_CHOICES.find((x) => x.id === id)
+export function fontStackOf(id: string | undefined): string | null {
+  const f = fontDef(id)
   return f && f.stack ? f.stack : null
 }
 
 /** put the chosen fonts on the page (default = whatever the style uses) */
-export function applyFonts(heading: FontChoice | undefined, body: FontChoice | undefined) {
+export function applyFonts(heading: string | undefined, body: string | undefined) {
   const st = document.documentElement.style
   const b = fontStackOf(body)
   const h = fontStackOf(heading)
