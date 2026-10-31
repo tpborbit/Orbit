@@ -111,7 +111,11 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   const [search, setSearch] = useState<{ open: boolean; q: string; hits: SearchHit[]; active: number; busy: boolean; done: number }>({ open: false, q: '', hits: [], active: 0, busy: false, done: 0 })
   const searchSignal = useRef({ cancelled: false })
   const menuRef = useRef<HTMLButtonElement>(null)
-  const pageIndex = Math.max(0, surfaces.findIndex((s) => s.id === current))
+  // the page you're on; if it was just removed, stay at the same place (not page 1) until the view reports the new page
+  const lastIndex = useRef(0)
+  const found = surfaces.findIndex((s) => s.id === current)
+  const pageIndex = found >= 0 ? found : Math.min(lastIndex.current, Math.max(0, surfaces.length - 1))
+  lastIndex.current = pageIndex
   const currentPage = doc.pages[pageIndex]
 
   const saveLast = useMemo(() => debounce((pageId: string) => void db.documents.update(doc.id, { lastPageId: pageId }), 1000), [doc.id])
@@ -149,6 +153,20 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     },
     [surfaces],
   )
+  /** show a page as soon as it's in the document (after adding / pasting / moving pages) */
+  const pendingPage = useRef<string | null>(null)
+  const goToPageId = useCallback((pageId: string) => {
+    pendingPage.current = pageId
+  }, [])
+  useEffect(() => {
+    const id = pendingPage.current
+    if (!id) return
+    const s = surfaces.find((x) => x.id === `${doc.id}:${id}`)
+    if (!s) return
+    pendingPage.current = null
+    // wait a frame so the editor has laid out the new page
+    requestAnimationFrame(() => editorRef.current?.showSurface(s.id, 'fit-page'))
+  }, [surfaces, doc.id])
 
   /* --------------------------- PDF text selection --------------------------- */
 
@@ -211,12 +229,13 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     async (i: number) => {
       const prep = preparePaste(doc, i)
       if (!prep) return toast('Copy a page first.', 'info')
+      const first = prep.inserted[0]
+      if (first) goToPageId(first.id)
       await db.documents.update(doc.id, { pages: prep.pages, updatedAt: nowIso() })
       if (prep.objects.length) storeRef.current?.getState().commit(prep.objects)
       toast(prep.inserted.length === 1 ? 'Page pasted' : `${prep.inserted.length} pages pasted`, 'success')
-      setTimeout(() => goTo(i + 1), 120)
     },
-    [doc, goTo],
+    [doc, goToPageId],
   )
   /** PDF-backed pages with the file their content comes from (pasted pages may use another file). */
   const pdfPages = useMemo(
@@ -331,10 +350,10 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   const addPages = async ({ pages: added, at }: NewPagesPlan) => {
     const pages = [...doc.pages]
     pages.splice(at, 0, ...added)
+    if (added[0]) goToPageId(added[0].id)
     await updatePages(pages)
     setAddOpen(false)
     toast(`${added.length} page${added.length === 1 ? '' : 's'} added`, 'success')
-    setTimeout(() => goTo(at), 80)
   }
   /** Move a page to a new position (annotations are keyed by page id, so they move with it). */
   const movePageTo = async (from: number, to: number) => {
@@ -342,9 +361,9 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     const pages = [...doc.pages]
     const [p] = pages.splice(from, 1)
     pages.splice(to, 0, p)
-    await updatePages(pages)
     // keep looking at the page that was moved
-    setTimeout(() => goTo(to), 80)
+    goToPageId(p.id)
+    await updatePages(pages)
   }
   const removePage = async (i: number) => {
     if (doc.pages.length <= 1) return toast('A document needs at least one page.', 'error')
