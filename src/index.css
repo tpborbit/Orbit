@@ -300,8 +300,50 @@ select.field {
 .cafe-write { animation: cafe-write 0.9s ease-in-out infinite; transform-box: fill-box; }
 @keyframes cafe-rain { from { transform: translate(0, -20px); } to { transform: translate(-8px, 40px); } }
 .cafe-rain { animation: cafe-rain 0.8s linear infinite; }
+/* screen to screen: a soft rise + fade (Goodnotes-like) */
+@keyframes orbit-page {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 .page-enter {
-  animation: orbit-pop 320ms var(--spring) both;
+  animation: orbit-page 380ms var(--spring) both;
+}
+/* menus and popovers grow out of their button with a little spring */
+@keyframes orbit-spring {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.anim-spring {
+  animation: orbit-spring 340ms cubic-bezier(0.34, 1.5, 0.64, 1) both;
+}
+/* dialogs rise and settle */
+@keyframes orbit-dialog {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.anim-dialog {
+  animation: orbit-dialog 380ms cubic-bezier(0.34, 1.32, 0.64, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

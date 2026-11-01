@@ -216,7 +216,7 @@ export function GlassDialog({
         role="dialog"
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : undefined}
-        className="glass glass-strong glass-lg anim-pop flex max-h-[90dvh] w-full flex-col rounded-[28px]"
+        className="glass glass-strong glass-lg anim-dialog flex max-h-[90dvh] w-full flex-col rounded-[28px]"
         style={{ maxWidth: width }}
       >
         <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
@@ -251,7 +251,7 @@ export function GlassPopover({
   className?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  const [pos, setPos] = useState<{ left: number; top: number; origin?: string } | null>(null)
   useLayoutEffect(() => {
     if (!open || !anchor || !ref.current) return
     const a = anchor.getBoundingClientRect()
@@ -274,7 +274,10 @@ export function GlassPopover({
     if (placement === 'right' && left + p.width > window.innerWidth - 8) left = a.left - p.width - gap
     left = Math.max(8, Math.min(left, window.innerWidth - p.width - 8))
     top = Math.max(8, Math.min(top, window.innerHeight - p.height - 8))
-    setPos({ left, top })
+    // grow out of the button that opened it
+    const ox = Math.max(0, Math.min(p.width, a.left + a.width / 2 - left))
+    const oy = Math.max(0, Math.min(p.height, a.top + a.height / 2 - top))
+    setPos({ left, top, origin: `${Math.round(ox)}px ${Math.round(oy)}px` })
   }, [open, anchor, placement])
   useEffect(() => {
     if (!open) return
@@ -295,8 +298,8 @@ export function GlassPopover({
   return createPortal(
     <div
       ref={ref}
-      className={cx('glass glass-strong glass-lg anim-pop scroll-y fixed z-[90] max-h-[calc(100dvh-16px)] overscroll-contain rounded-[18px] p-2', className)}
-      style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}
+      className={cx('glass glass-strong glass-lg scroll-y fixed z-[90] max-h-[calc(100dvh-16px)] overscroll-contain rounded-[18px] p-2', pos && 'anim-spring', className)}
+      style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999, transformOrigin: pos?.origin }}
     >
       {children}
     </div>,

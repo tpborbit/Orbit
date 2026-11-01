@@ -18,6 +18,7 @@ import { NotesView } from '../features/notes/NotesView'
 import { takeSharedPdf } from '../features/share/SharedPage'
 import { PROJECT_COLORS, cx, formatBytes, newId, nowIso } from '../lib/util'
 import { LinkToTaskDialog } from '../features/tasks/LinkToTask'
+import { openWithZoom } from '../lib/motion'
 
 const SIZES = {
   a4: { label: 'A4', w: 595.28, h: 841.89 },
@@ -408,6 +409,7 @@ function DocCover({ doc }: { doc: OrbitDocument }) {
 function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocument; selecting?: boolean; picked?: boolean; onToggle?: () => void; onHold?: (e: React.PointerEvent) => void }) {
   const nav = useNavigate()
   const ref = useRef<HTMLButtonElement>(null)
+  const coverRef = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState(false)
   const [info, setInfo] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -422,7 +424,7 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
         onClick={() => {
           if (consumeDragClick()) return
           if (selecting) onToggle?.()
-          else nav(`/doc/${doc.id}`)
+          else openWithZoom((coverRef.current?.firstElementChild as HTMLElement | null) ?? coverRef.current, () => nav(`/doc/${doc.id}`))
         }}
         title="Hold and drag onto a folder to move it"
         className={cx('group relative block w-full rounded-[16px] text-left select-none [-webkit-touch-callout:none]', selecting && picked && 'ring-2 ring-[var(--accent)]')}
@@ -435,7 +437,7 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
             {picked ? '✓' : ''}
           </span>
         )}
-        <div className="flex aspect-[3/4] items-end justify-center rounded-[14px] p-2 transition-transform group-hover:-translate-y-1">
+        <div ref={coverRef} data-doc-cover-of={doc.id} className="flex aspect-[3/4] items-end justify-center rounded-[14px] p-2 transition-transform group-hover:-translate-y-1">
           {doc.cover ? (
             <DocCover doc={doc} />
           ) : first ? (

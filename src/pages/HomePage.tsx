@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { openWithZoom } from '../lib/motion'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { format, startOfDay } from 'date-fns'
@@ -106,8 +107,8 @@ export function HomePage() {
             <Section title="Continue">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {recent.map((r) => (
-                  <button key={r.kind + r.id} onClick={() => nav(r.kind === 'board' ? `/board/${r.id}` : `/doc/${r.id}`)} className="glass glass-control flex items-center gap-3 rounded-[16px] px-4 py-3 text-left">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[var(--accent-soft)] text-[var(--accent-text)]">{r.kind === 'board' ? <LayoutGrid size={18} /> : <NotebookPen size={18} />}</span>
+                  <button key={r.kind + r.id} onClick={(e) => (r.kind === 'board' ? nav(`/board/${r.id}`) : openWithZoom(e.currentTarget.querySelector<HTMLElement>('[data-doc-cover-of]'), () => nav(`/doc/${r.id}`)))} className="glass glass-control flex items-center gap-3 rounded-[16px] px-4 py-3 text-left">
+                    <span data-doc-cover-of={r.kind === 'doc' ? r.id : undefined} className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[var(--accent-soft)] text-[var(--accent-text)]">{r.kind === 'board' ? <LayoutGrid size={18} /> : <NotebookPen size={18} />}</span>
                     <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{r.title}</span>
                   </button>
                 ))}

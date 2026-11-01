@@ -57,8 +57,8 @@ export function ContextMenu({ at, items, onClose, title }: { at: { x: number; y:
       ref={ref}
       role="menu"
       data-testid="context-menu"
-      className="glass glass-strong glass-lg anim-pop fixed z-[95] min-w-[200px] rounded-[16px] p-1.5"
-      style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}
+      className={cx('glass glass-strong glass-lg fixed z-[95] min-w-[200px] rounded-[16px] p-1.5', pos && 'anim-spring')}
+      style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999, transformOrigin: pos ? `${Math.round(at.x - pos.left)}px ${Math.round(at.y - pos.top)}px` : undefined }}
     >
       {title && <div className="px-3 pt-1 pb-1.5 text-[12px] font-semibold text-[var(--text-2)]">{title}</div>}
       {items.map((it, i) => (
