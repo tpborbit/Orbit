@@ -8,20 +8,38 @@ test('Goodnotes-style transitions: cover zooms open, page glides, page shrinks b
   await page.getByRole('button', { name: 'New notebook' }).click()
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
+  // record the overlay's widest size on every frame (it only lives ~half a second)
+  const watch = () =>
+    page.evaluate(() => {
+      const w = window as unknown as { __ovMax: number; __ovSeen: number }
+      w.__ovMax = 0
+      w.__ovSeen = 0
+      const tick = () => {
+        const o = document.querySelector('[data-testid="zoom-overlay"]')
+        if (o) {
+          w.__ovSeen++
+          w.__ovMax = Math.max(w.__ovMax, o.getBoundingClientRect().width)
+        }
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+  const seen = () => page.evaluate(() => (window as unknown as { __ovSeen: number }).__ovSeen)
+  const widest = () => page.evaluate(() => (window as unknown as { __ovMax: number }).__ovMax)
+  await watch()
   await page.getByRole('button', { name: 'Back' }).click()
   // close: an overlay shrinks into the cover, then goes away
-  await expect(page.getByTestId('zoom-overlay')).toHaveCount(1)
+  await expect.poll(seen).toBeGreaterThan(3)
   await expect(page.getByTestId('doc-card')).toBeVisible()
   await expect(page.getByTestId('zoom-overlay')).toHaveCount(0, { timeout: 3000 })
 
   // open: the cover grows (overlay bigger than the card), then the notebook shows
   const card = await page.getByTestId('doc-card').boundingBox()
+  await watch()
   await page.getByTestId('doc-card').click()
-  const ov = page.getByTestId('zoom-overlay')
-  await expect(ov).toHaveCount(1)
-  await expect.poll(async () => (await ov.boundingBox())?.width ?? 0).toBeGreaterThan(card!.width * 2)
+  await expect.poll(widest).toBeGreaterThan(card!.width * 2)
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
-  await expect(ov).toHaveCount(0, { timeout: 3000 })
+  await expect(page.getByTestId('zoom-overlay')).toHaveCount(0, { timeout: 3000 })
 
   // next page glides (several in-between positions), it doesn't jump
   const ys: number[] = []
