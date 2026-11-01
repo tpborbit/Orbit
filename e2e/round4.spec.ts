@@ -1,7 +1,7 @@
 import fs from 'fs'
 import { PDFDocument } from 'pdf-lib'
 import { expect, test, type Page } from '@playwright/test'
-import { collectErrors, freshApp, installPointer, table, waitSaved } from './helpers'
+import { collectErrors, freshApp, installPointer, table, waitSaved, settled } from './helpers'
 
 type Obj = { id: string; ownerId: string; type: string; x: number; y: number; width: number; height: number; link?: { url?: string; pageId?: string }; groupId?: string; data: Record<string, unknown> }
 type Doc = { id: string; title: string; fileId?: string; pages: Array<{ id: string; source: { kind: string; index?: number; fileId?: string } }> }
@@ -145,6 +145,7 @@ test('image: tap shows Crop / Replace / Opacity; crop keeps the visible scale', 
   const before = (await table<Obj>(page, 'canvasObjects')).find((o) => o.type === 'image')!
 
   await page.getByTestId('crop-image').click()
+  await settled(page)
   const h = (await page.getByTestId('crop-tr').boundingBox())!
   const area = (await page.getByTestId('crop-area').boundingBox())!
   await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2)

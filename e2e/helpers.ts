@@ -112,3 +112,8 @@ export async function table<T = Record<string, unknown>>(page: Page, name: strin
 export async function waitSaved(page: Page) {
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 5000 })
 }
+
+/** wait until opening animations (dialogs, menus) have finished, so element positions are final */
+export async function settled(page: Page) {
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || (a.effect?.getTiming().iterations ?? 1) === Infinity))
+}

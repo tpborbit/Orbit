@@ -36,6 +36,7 @@ import { TemplateLines } from '../canvas/nodes'
 import { pageFileId, pageLinks } from '../pdf/pdf'
 import { searchPdf, type SearchHit } from '../pdf/search'
 import { PageSidebar } from '../pdf/PageSidebar'
+import { closeWithZoom } from '../lib/motion'
 import { useOpenDocs } from '../features/docs/openDocs'
 import { ExportDialog, type PresentOptions } from '../pdf/ExportDialog'
 import { PresentMode } from '../pdf/PresentMode'
@@ -149,10 +150,34 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   const goTo = useCallback(
     (index: number) => {
       const s = surfaces[Math.max(0, Math.min(surfaces.length - 1, index))]
-      if (s) editorRef.current?.showSurface(s.id, 'fit-page')
+      if (s) editorRef.current?.showSurface(s.id, 'fit-page', true)
     },
     [surfaces],
   )
+  /** the page on screen as a picture + where it is (for the shrink-into-cover animation when leaving) */
+  const pageSnapshot = () => {
+    const ed = editorRef.current
+    const st = ed?.stage()
+    const cont = ed?.container()
+    const sf = surfaces[pageIndex]
+    if (!ed || !st || !cont || !sf) return null
+    const v = ed.getViewport()
+    const cr = cont.getBoundingClientRect()
+    const x = v.x + sf.x * v.scale
+    const y = v.y + sf.y * v.scale
+    const x0 = Math.max(0, x)
+    const y0 = Math.max(0, y)
+    const x1 = Math.min(cr.width, x + sf.width! * v.scale)
+    const y1 = Math.min(cr.height, y + sf.height! * v.scale)
+    if (x1 - x0 < 24 || y1 - y0 < 24) return null
+    let canvas: HTMLCanvasElement | null = null
+    try {
+      canvas = st.toCanvas({ x: x0, y: y0, width: x1 - x0, height: y1 - y0, pixelRatio: 1 })
+    } catch {
+      canvas = null
+    }
+    return { canvas, rect: { left: cr.left + x0, top: cr.top + y0, width: x1 - x0, height: y1 - y0 } }
+  }
   /** show a page as soon as it's in the document (after adding / pasting / moving pages) */
   const pendingPage = useRef<string | null>(null)
   const goToPageId = useCallback((pageId: string) => {
@@ -165,7 +190,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     if (!s) return
     pendingPage.current = null
     // wait a frame so the editor has laid out the new page
-    requestAnimationFrame(() => editorRef.current?.showSurface(s.id, 'fit-page'))
+    requestAnimationFrame(() => editorRef.current?.showSurface(s.id, 'fit-page', true))
   }, [surfaces, doc.id])
 
   /* --------------------------- PDF text selection --------------------------- */
@@ -422,7 +447,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
 
   const header = (store: EditorStore) => (
     <div className="glass glass-lg flex h-12 max-w-[min(440px,calc(100vw-530px))] min-w-[180px] items-center gap-1 rounded-[18px] pr-3 pl-1 max-[699px]:max-w-none max-[699px]:min-w-0">
-      <GlassButton iconOnly size="sm" aria-label="Back" icon={<ChevronLeft size={22} />} onClick={() => nav(backTarget(doc.folderId ? `/documents?folder=${doc.folderId}` : '/documents'))} />
+      <GlassButton iconOnly size="sm" aria-label="Back" icon={<ChevronLeft size={22} />} onClick={() => closeWithZoom(doc.id, pageSnapshot(), () => nav(backTarget(doc.folderId ? `/documents?folder=${doc.folderId}` : '/documents')))} />
       <GlassButton iconOnly size="sm" aria-label="Page thumbnails" icon={<PanelLeft size={18} />} active={thumbs} onClick={() => (setThumbs((t) => !t), localStorage.setItem('orbit-thumbs', thumbs ? 'off' : 'on'))} />
       <input
         className="min-w-0 flex-1 truncate bg-transparent text-[15px] font-semibold outline-none"

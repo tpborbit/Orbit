@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { freshApp, table, waitSaved } from './helpers'
+import { freshApp, table, waitSaved, settled } from './helpers'
 
 type Img = { type: string; data: { naturalWidth: number; crop?: { x: number; width: number } } }
 
@@ -49,6 +49,7 @@ test('large photos are drawn from a smaller copy (no freeze on iPad); crop still
   await page.keyboard.press('v')
   await page.mouse.click(cv.x + r.x + r.width / 2, cv.y + r.y + r.height / 2)
   await page.getByTestId('crop-image').click()
+  await settled(page)
 
   // crop to the right (blue) half
   const h = (await page.getByTestId('crop-tl').boundingBox())!

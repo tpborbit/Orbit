@@ -5,6 +5,7 @@ import { db } from '../../db/db'
 import { PageThumb } from '../../pdf/PageThumb'
 import { cx } from '../../lib/util'
 import { useOpenDocs } from './openDocs'
+import { openWithZoom } from '../../lib/motion'
 
 /** Open documents, for switching quickly (sidebar and the editor's page panel). */
 export function OpenDocsList({ currentId, compact, onNavigate, iconsOnly }: { currentId?: string; compact?: boolean; onNavigate?: () => void; iconsOnly?: boolean }) {
@@ -25,9 +26,11 @@ export function OpenDocsList({ currentId, compact, onNavigate, iconsOnly }: { cu
         {list.map(({ id, d }) => (
           <button
             key={id}
-            onClick={() => {
+            data-doc-cover-of={id}
+            onClick={(e) => {
               onNavigate?.()
-              nav(`/doc/${id}`)
+              if (id === currentId) return
+              openWithZoom(e.currentTarget, () => nav(`/doc/${id}`))
             }}
             title={d!.title}
             aria-label={`Open ${d!.title}`}
@@ -46,16 +49,18 @@ export function OpenDocsList({ currentId, compact, onNavigate, iconsOnly }: { cu
       {list.map(({ id, d }) => (
         <div key={id} className={cx('group flex items-center gap-1 rounded-[12px] pr-0.5', id === currentId ? 'bg-[var(--accent-soft)]' : '')} data-testid="open-doc">
           <button
-            onClick={() => {
+            onClick={(e) => {
               onNavigate?.()
-              nav(`/doc/${id}`)
+              if (id === currentId) return
+              const thumb = e.currentTarget.querySelector<HTMLElement>('[data-doc-cover-of]')
+              openWithZoom(thumb ?? e.currentTarget, () => nav(`/doc/${id}`))
             }}
             aria-current={id === currentId}
             className={cx('glass-control flex min-w-0 flex-1 items-center gap-2 rounded-[12px] px-1.5 py-1 text-left', id === currentId && 'text-[var(--accent-text)]')}
             title={d!.title}
           >
             {!compact && d!.pages[0] && (
-              <span className="w-7 shrink-0">
+              <span className="w-7 shrink-0" data-doc-cover-of={id}>
                 <PageThumb doc={d!} page={d!.pages[0]} className="pointer-events-none w-full overflow-hidden rounded-[3px] border border-black/10" />
               </span>
             )}

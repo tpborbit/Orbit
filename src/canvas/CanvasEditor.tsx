@@ -56,7 +56,7 @@ export interface EditorHandle {
   zoomTo: (scale: number) => void
   zoomBy: (factor: number) => void
   /** Scroll a document page into view (fit width). */
-  showSurface: (id: string, mode?: 'fit-page' | 'fit-width' | 'top') => void
+  showSurface: (id: string, mode?: 'fit-page' | 'fit-width' | 'top', animate?: boolean) => void
   /** World point at the center of the screen, and the surface under it. */
   center: () => { world: Pt; surface: Surface | null }
   stage: () => Konva.Stage | null
@@ -277,6 +277,56 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     },
     [syncView, constrain],
   )
+
+  /* Smooth glide to a viewport (page changes). A finger / Pencil / wheel stops it at once. */
+  const animRaf = useRef<number | null>(null)
+  const stopGlide = useCallback(() => {
+    if (animRaf.current !== null) cancelAnimationFrame(animRaf.current)
+    animRaf.current = null
+  }, [])
+  const glideTo = useCallback(
+    (target: Viewport) => {
+      const st = stageRef.current
+      if (!st) return
+      stopGlide()
+      const to = constrain({ ...target, scale: clamp(target.scale, MIN_SCALE, MAX_SCALE) })
+      if (document.documentElement.classList.contains('reduce-motion') || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return applyViewport(to)
+      let from = { scale: st.scaleX(), x: st.x(), y: st.y() }
+      // a long jump (many pages away) starts just short of the page and slides in, instead of flying past every page
+      const H = st.height()
+      const dy = to.y - from.y
+      if (Math.abs(dy) > H * 1.6 && Math.abs(to.scale / from.scale - 1) < 0.02) {
+        from = { ...from, y: to.y - Math.sign(dy) * H * 1.1 }
+        applyViewport(from)
+      }
+      const t0 = performance.now()
+      const dur = 420
+      const ease = (t: number) => 1 - Math.pow(1 - t, 4)
+      const step = (now: number) => {
+        const t = Math.min(1, (now - t0) / dur)
+        const e = ease(t)
+        applyViewport({
+          scale: from.scale * Math.pow(to.scale / from.scale, e),
+          x: from.x + (to.x - from.x) * e,
+          y: from.y + (to.y - from.y) * e,
+        })
+        animRaf.current = t < 1 ? requestAnimationFrame(step) : null
+      }
+      animRaf.current = requestAnimationFrame(step)
+    },
+    [applyViewport, constrain, stopGlide],
+  )
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    el.addEventListener('pointerdown', stopGlide, true)
+    el.addEventListener('wheel', stopGlide, { capture: true, passive: true })
+    return () => {
+      el.removeEventListener('pointerdown', stopGlide, true)
+      el.removeEventListener('wheel', stopGlide, true)
+      stopGlide()
+    }
+  }, [stopGlide])
 
   const zoomAround = useCallback(
     (factor: number, screen: Pt) => {
@@ -1956,7 +2006,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
   )
 
   const fitSurface = useCallback(
-    (s: Surface, mode: 'fit-page' | 'fit-width' | 'top') => {
+    (s: Surface, mode: 'fit-page' | 'fit-width' | 'top', animate = false) => {
       const el = containerRef.current
       const size = { width: el?.clientWidth ?? 0, height: el?.clientHeight ?? 0 }
       if (!isBounded(s) || !size.width || !stageRef.current) return
@@ -1967,9 +2017,14 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       const scale =
         mode === 'top' ? st.scaleX() : mode === 'fit-width' ? clamp(availW / s.width!, MIN_SCALE, 3) : clamp(Math.min(availW / s.width!, availH / s.height!), MIN_SCALE, 3)
       const cx = ins.left + 16 + availW / 2
-      applyViewport({ scale, x: cx - (s.x + s.width! / 2) * scale, y: ins.top - s.y * scale })
+      const v = { scale, x: cx - (s.x + s.width! / 2) * scale, y: ins.top - s.y * scale }
+      if (animate) glideTo(v)
+      else {
+        stopGlide()
+        applyViewport(v)
+      }
     },
-    [size, applyViewport],
+    [size, applyViewport, glideTo, stopGlide],
   )
 
   useImperativeHandle(
@@ -2007,9 +2062,9 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
       },
       zoomTo: (scale) => zoomAround(scale / (stageRef.current?.scaleX() ?? 1), { x: size.width / 2, y: size.height / 2 }),
       zoomBy: (f) => zoomAround(f, { x: size.width / 2, y: size.height / 2 }),
-      showSurface: (id, mode = 'fit-page') => {
+      showSurface: (id, mode = 'fit-page', animate = false) => {
         const s = propsRef.current.surfaces.find((x) => x.id === id)
-        if (s) fitSurface(s, mode)
+        if (s) fitSurface(s, mode, animate)
       },
       center: () => {
         const st = stageRef.current!
