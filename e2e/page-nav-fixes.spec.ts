@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { freshApp, table } from './helpers'
+import { freshApp, settled, table } from './helpers'
 
 async function notebook(page: Page) {
   await freshApp(page, '/documents')
@@ -52,6 +52,7 @@ test('removing a page keeps the page list where it was (does not jump to page 1)
 test('toolbar settings: drag a tool to a new place in the order', async ({ page }) => {
   await notebook(page)
   await page.getByTestId('toolbar-settings-button').click()
+  await settled(page)
   const rows = page.getByTestId('toolbar-setting-row')
   const before = await rows.allInnerTexts()
   const grip = page.getByTestId('toolbar-setting-grip').nth(0)

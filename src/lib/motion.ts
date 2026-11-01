@@ -4,6 +4,10 @@
  * Done with a temporary overlay (works the same in every browser, iPad Safari included). */
 
 export const SPRING = 'cubic-bezier(0.32, 0.72, 0, 1)'
+/** smooth start and end, so the whole movement is visible (a spring's long tail looks like a still image) */
+const EASE = 'cubic-bezier(0.45, 0, 0.2, 1)'
+const MOVE = 340
+const FADE = 180
 
 export function reducedMotion(): boolean {
   return document.documentElement.classList.contains('reduce-motion') || window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -31,18 +35,6 @@ function overlay(r: Rect, radius: number): HTMLDivElement {
   })
   document.body.appendChild(o)
   return o
-}
-
-/** wait until the notebook editor is ready (or give up after a while) */
-function whenEditorReady(timeout = 1600): Promise<void> {
-  return new Promise((res) => {
-    const t0 = performance.now()
-    const tick = () => {
-      if (document.querySelector('[data-testid=editor][data-ready=true]') || performance.now() - t0 > timeout) res()
-      else requestAnimationFrame(tick)
-    }
-    requestAnimationFrame(tick)
-  })
 }
 
 /** the element showing a document's cover in a list (library card, sidebar, home) */
@@ -75,18 +67,30 @@ export function openWithZoom(from: HTMLElement | null, go: () => void) {
   const h = Math.min(availH, availW / aspect)
   const w = h * aspect
   const end: Rect = { left: thumbs + 16 + (availW - w) / 2, top, width: w, height: h }
+  // the library fades away behind the growing page — one continuous movement, nothing waits or holds
+  const scrim = document.createElement('div')
+  scrim.setAttribute('aria-hidden', 'true')
+  Object.assign(scrim.style, { position: 'fixed', inset: '0', zIndex: '399', background: 'var(--bg)', pointerEvents: 'none' })
+  document.body.insertBefore(scrim, o)
+  const timing = { duration: MOVE, easing: EASE, fill: 'forwards' as const }
+  scrim.animate([{ opacity: 0 }, { opacity: 1 }], timing)
   const grow = o.animate(
     [
-      { ...px(start), borderRadius: '10px' },
-      { ...px(end), borderRadius: '4px' },
+      { ...px(start), borderRadius: '10px', boxShadow: '0 6px 18px rgba(0,0,0,0.18)' },
+      { ...px(end), borderRadius: '4px', boxShadow: '0 18px 50px rgba(0,0,0,0.22)' },
     ],
-    { duration: 460, easing: SPRING, fill: 'forwards' },
+    timing,
   )
-  // load the notebook underneath while the cover grows
-  requestAnimationFrame(go)
-  void Promise.all([grow.finished.catch(() => {}), whenEditorReady()]).then(() => {
-    const fade = o.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', fill: 'forwards' })
-    void fade.finished.catch(() => {}).then(() => o.remove())
+  void grow.finished.catch(() => {}).then(() => {
+    go()
+    // hand over to the notebook straight away (no frozen picture while it loads)
+    const fade = { duration: FADE, easing: 'ease-out', fill: 'forwards' as const }
+    scrim.animate([{ opacity: 1 }, { opacity: 0 }], fade)
+    const f = o.animate([{ opacity: 1 }, { opacity: 0 }], fade)
+    void f.finished.catch(() => {}).then(() => {
+      o.remove()
+      scrim.remove()
+    })
   })
 }
 
@@ -102,27 +106,27 @@ export function closeWithZoom(docId: string, snapshot: { canvas: HTMLCanvasEleme
     o.appendChild(snapshot.canvas)
   }
   go()
-  // the list needs a moment to render its covers
+  // the list needs a moment to render its covers (only a few frames: never hold a still picture)
   let tries = 0
   const find = () => {
     const target = coverOf(docId)
-    if (!target && ++tries < 30) return requestAnimationFrame(find)
+    if (!target && ++tries < 6) return requestAnimationFrame(find)
     const end = target ? rectOf(target) : null
     const anim = end
       ? o.animate(
           [
             { ...px(snapshot.rect), borderRadius: '6px', opacity: 1 },
-            { ...px(end), borderRadius: '8px', opacity: 1, offset: 0.85 },
+            { ...px(end), borderRadius: '8px', opacity: 1, offset: 0.75 },
             { ...px(end), borderRadius: '8px', opacity: 0 },
           ],
-          { duration: 460, easing: SPRING, fill: 'forwards' },
+          { duration: MOVE + 60, easing: EASE, fill: 'forwards' },
         )
       : o.animate(
           [
             { opacity: 1, transform: 'scale(1)' },
-            { opacity: 0, transform: 'scale(0.86)' },
+            { opacity: 0, transform: 'scale(0.8)' },
           ],
-          { duration: 300, easing: SPRING, fill: 'forwards' },
+          { duration: 260, easing: EASE, fill: 'forwards' },
         )
     void anim.finished.catch(() => {}).then(() => o.remove())
   }
