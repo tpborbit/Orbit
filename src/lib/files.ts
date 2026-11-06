@@ -25,12 +25,13 @@ export async function storeImage(file: File | Blob, name = 'image') {
   }
 }
 
-export function pickFile(accept: string, multiple = false): Promise<File[]> {
+export function pickFile(accept: string, multiple = false, capture?: 'environment' | 'user'): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = accept
     input.multiple = multiple
+    if (capture) input.setAttribute('capture', capture)
     input.style.display = 'none'
     document.body.appendChild(input)
     input.onchange = () => {

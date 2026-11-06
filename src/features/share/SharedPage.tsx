@@ -6,6 +6,8 @@ import { useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from '../../components/glass'
 import { createNote } from '../notes/NotesView'
+import { appendImageHtml } from '../notes/noteNodes'
+import { storeImage } from '../../lib/files'
 
 const BOX = 'orbit-share'
 
@@ -40,6 +42,31 @@ export function takeSharedPdf(): File | null {
   const f = pendingPdf
   pendingPdf = null
   return f
+}
+
+/**
+ * iPad app: a file opened in Orbit from Files, Mail or the Share menu.
+ * A PDF opens the import dialog; a picture becomes a new typed note.
+ */
+export async function openSharedFile(f: File) {
+  if (isPdf(f)) {
+    pendingPdf = f
+    location.hash = '#/documents?shared=1'
+    return
+  }
+  if (f.type.startsWith('image/')) {
+    try {
+      const img = await storeImage(f)
+      const title = f.name.replace(/\.[^.]+$/, '') || 'Picture'
+      const n = await createNote({ title, html: appendImageHtml(`<h1>${esc(title)}</h1>`, img.id) })
+      toast('Picture saved to a new note', 'success')
+      location.hash = `#/documents?tab=notes&note=${n.id}`
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Couldn’t open that picture.', 'error')
+    }
+    return
+  }
+  toast('Orbit can open PDFs and pictures. This file type isn’t supported yet.', 'error')
 }
 
 const isPdf = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)

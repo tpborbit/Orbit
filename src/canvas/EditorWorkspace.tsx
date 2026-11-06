@@ -11,7 +11,9 @@ import { openLookUp } from '../features/lookup/LookUp'
 import { PlaybackBar } from '../features/recording/RecordingUI'
 import { StickerPanel, addToMyStickers } from '../features/stickers/StickerPanel'
 import { usePlayback, useActiveRecordKey } from '../features/recording/recorder'
-import { createEditorStore, makeObject, type EditorStore } from './store'
+import { PhotoPanel } from './PhotoPanel'
+import { photoPanelAvailable } from '../native'
+import { createEditorStore, makeObject, type EditorStore, type Tool } from './store'
 import type { CanvasObject, PaperBackground, Viewport } from '../db/types'
 import { CanvasDataContext, InvertContext, type CanvasData } from './context'
 import { useCanvasLiveData } from './useCanvasLiveData'
@@ -148,6 +150,33 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
     if (!import.meta.env.DEV) return
     ;(window as unknown as { __orbit?: unknown }).__orbit = { editor: () => editorRef.current, store, surfaces }
   })
+
+  /* --------------- Apple Pencil double-tap (iPad app only) --------------- */
+  // follows the iPad's own setting (Settings → Apple Pencil): switch to eraser and back, or to the
+  // previous tool; "Off" does nothing. Other choices act like "switch to eraser".
+  useEffect(() => {
+    let current = store.getState().tool
+    let previous: Tool = current === 'eraser' ? 'pen' : current
+    const unsub = store.subscribe((s) => {
+      if (s.tool !== current) {
+        previous = current
+        current = s.tool
+      }
+    })
+    const onTap = (e: Event) => {
+      const action = (e as CustomEvent<string>).detail
+      if (action === 'ignore') return
+      const st = store.getState()
+      if (action === 'switchPrevious') return st.setTool(previous)
+      if (st.tool === 'eraser') st.setTool(previous === 'eraser' ? st.toolOptions.penType : previous)
+      else st.setTool('eraser')
+    }
+    window.addEventListener('orbit:pencil-tap', onTap)
+    return () => {
+      unsub()
+      window.removeEventListener('orbit:pencil-tap', onTap)
+    }
+  }, [store])
 
   /* ------------------------------ Loading ------------------------------- */
 
@@ -336,6 +365,11 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           break
         }
         case 'image': {
+          // iPad app: Goodnotes-style panel with your recent photos
+          if (photoPanelAvailable()) {
+            setPhotos(true)
+            break
+          }
           const files = await pickFile('image/*')
           if (files[0]) await insertImageFile(files[0])
           break
@@ -404,6 +438,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
   const [comment, setComment] = useState<{ id: string } | { ownerId: string; at: Pt; quote?: string } | null>(null)
   const [cropId, setCropId] = useState<string | null>(null)
   const [stickers, setStickers] = useState(false)
+  const [photos, setPhotos] = useState(false)
 
   // Recording playback for this editor (position quantised to 1/4 s so the canvas re-renders gently)
   const pbRec = usePlayback((s) => (s.rec && s.rec.ownerKey === props.recordKey ? s.rec : null))
@@ -989,6 +1024,14 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           if (!text.trim() && !c.quote) return
           const o = makeObject('comment', c.ownerId, store.getState().nextZ(c.ownerId), { x: c.at.x, y: c.at.y, width: 30, height: 30 }, { text, quote: c.quote, color: '#ffcc00' })
           store.getState().commit([o])
+        }}
+      />
+      <PhotoPanel
+        open={photos}
+        anchor={photos ? document.querySelector<HTMLElement>('[data-testid="image-button"]') : null}
+        onClose={() => setPhotos(false)}
+        onImage={async (f) => {
+          await insertImageFile(f)
         }}
       />
       <StickerPanel

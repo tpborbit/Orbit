@@ -1,0 +1,9 @@
+{
+  "name": "orbit-native",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Orbit's own iPad features: Pencil double-tap, recent photos for the image tool",
+  "main": "index.js",
+  "capacitor": { "ios": { "src": "ios" } },
+  "files": ["index.js", "ios/Sources", "Package.swift"]
+}

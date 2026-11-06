@@ -1,0 +1,128 @@
+/* The iPad app (App Store / TestFlight build, made with Capacitor). Everything here is a no-op
+ * on the website, so the same code runs in both.
+ *  - "Open in Orbit" from Files, Mail and the Share menu (PDFs → import, pictures → a new note)
+ *  - sign-in links come back into the app (orbit's own URL scheme)
+ *  - Apple Pencil double-tap → window event 'orbit:pencil-tap' (the editor switches tools)
+ *  - recent photos for the image tool */
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
+
+export const isNativeApp = Capacitor.isNativePlatform()
+
+/** the app's own URL scheme: sign-in links and OAuth come back here */
+export const APP_SCHEME = 'com.ponpaul.orbit'
+export const AUTH_CALLBACK = `${APP_SCHEME}://auth`
+
+export type PencilAction = 'ignore' | 'switchEraser' | 'switchPrevious' | 'showColorPalette' | 'other'
+export type PhotoStatus = 'granted' | 'limited' | 'denied' | 'prompt'
+export interface RecentPhoto {
+  id: string
+  thumb: string
+  width: number
+  height: number
+}
+
+interface OrbitNativePlugin {
+  photoAccess(o: { ask?: boolean }): Promise<{ status: PhotoStatus }>
+  recentPhotos(o: { limit?: number; size?: number }): Promise<{ status: PhotoStatus; photos: RecentPhoto[] }>
+  photo(o: { id: string; maxSize?: number }): Promise<{ path: string; name: string }>
+  pencilAction(): Promise<{ action: PencilAction }>
+  addListener(e: 'pencilDoubleTap', cb: (d: { action: PencilAction }) => void): Promise<PluginListenerHandle>
+}
+
+export const OrbitNative = registerPlugin<OrbitNativePlugin>('OrbitNative')
+
+/** test hook (development builds only): pretend to be the iPad app's photo library */
+interface PhotoMock {
+  status: PhotoStatus
+  photos: (RecentPhoto & { file: File })[]
+}
+const photoMock = (): PhotoMock | null => (import.meta.env.DEV ? ((window as unknown as { __orbitPhotoMock?: PhotoMock }).__orbitPhotoMock ?? null) : null)
+
+/** the image tool opens the recent-photos panel (iPad app) instead of the file picker */
+export const photoPanelAvailable = () => isNativeApp || !!photoMock()
+
+/** recent photos (asks for permission the first time) */
+export async function recentPhotos(limit = 60): Promise<{ status: PhotoStatus; photos: RecentPhoto[] }> {
+  const mock = photoMock()
+  if (mock) return { status: mock.status, photos: mock.photos.slice(0, limit) }
+  if (!isNativeApp) return { status: 'denied', photos: [] }
+  let { status } = await OrbitNative.photoAccess({ ask: true })
+  if (status === 'prompt') status = (await OrbitNative.photoAccess({})).status
+  if (status !== 'granted' && status !== 'limited') return { status, photos: [] }
+  return OrbitNative.recentPhotos({ limit, size: 240 })
+}
+
+/** one photo from the library as a File, ready for storeImage */
+export async function photoFile(id: string): Promise<File> {
+  const mock = photoMock()?.photos.find((p) => p.id === id)
+  if (mock) return mock.file
+  const { path, name } = await OrbitNative.photo({ id })
+  const blob = await (await fetch(path)).blob()
+  return new File([blob], name, { type: 'image/jpeg' })
+}
+
+/** a file another app handed to Orbit (file:// in the app's Inbox) */
+async function openedFile(url: string): Promise<File> {
+  const name = decodeURIComponent(url.split('/').pop() || 'File')
+  const blob = await (await fetch(Capacitor.convertFileSrc(url))).blob()
+  const type = /\.pdf$/i.test(name) ? 'application/pdf' : blob.type || guessImageType(name)
+  return new File([blob], name, { type })
+}
+
+function guessImageType(name: string): string {
+  const ext = name.split('.').pop()?.toLowerCase() ?? ''
+  const map: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif' }
+  return map[ext] ?? ''
+}
+
+type OpenHandler = (f: File) => void
+let onOpenFile: OpenHandler | null = null
+/** the app shell decides what an opened file becomes (set once, at start) */
+export function handleOpenedFiles(h: OpenHandler) {
+  onOpenFile = h
+}
+
+let started = false
+/** call once at start (does nothing on the website) */
+export async function initNative() {
+  if (!isNativeApp || started) return
+  started = true
+  document.documentElement.classList.add('native-app')
+  const { App } = await import('@capacitor/app')
+  const route = async (url: string) => {
+    if (url.startsWith('file:')) {
+      try {
+        const f = await openedFile(url)
+        onOpenFile?.(f)
+      } catch {
+        window.dispatchEvent(new CustomEvent('orbit:open-failed'))
+      }
+      return
+    }
+    if (url.startsWith(APP_SCHEME + ':')) {
+      try {
+        const { finishAuthRedirect } = await import('../sync/auth')
+        await finishAuthRedirect(url)
+      } catch (e) {
+        window.dispatchEvent(new CustomEvent('orbit:open-failed', { detail: e instanceof Error ? e.message : 'Sign-in didn’t finish. Please try again.' }))
+      }
+    }
+  }
+  void App.addListener('appUrlOpen', (e) => void route(e.url))
+  const launch = await App.getLaunchUrl().catch(() => undefined)
+  if (launch?.url) void route(launch.url)
+  void OrbitNative.addListener('pencilDoubleTap', (d) => {
+    window.dispatchEvent(new CustomEvent('orbit:pencil-tap', { detail: d.action }))
+  })
+}
+
+/** open a web page in an in-app browser sheet (used for Google / Apple sign-in) */
+export async function openInAppBrowser(url: string) {
+  const { Browser } = await import('@capacitor/browser')
+  await Browser.open({ url, presentationStyle: 'popover' })
+}
+
+export async function closeInAppBrowser() {
+  const { Browser } = await import('@capacitor/browser')
+  await Browser.close().catch(() => {})
+}
