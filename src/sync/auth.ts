@@ -2,6 +2,7 @@
 import { create } from 'zustand'
 import { supabase } from './backend'
 import { startSync, stopSync } from './engine'
+import { AUTH_CALLBACK, closeInAppBrowser, isNativeApp, openInAppBrowser } from '../native'
 
 /** true after opening a password-reset link: show "set a new password" */
 export const useRecovery = create<{ active: boolean }>(() => ({ active: false }))
@@ -12,7 +13,8 @@ export async function setNewPassword(password: string) {
   useRecovery.setState({ active: false })
 }
 
-const redirect = () => `${location.origin}${location.pathname}`
+// the iPad app gets links back through its own URL scheme (allow it in Supabase → Auth → URL Configuration)
+const redirect = () => (isNativeApp ? AUTH_CALLBACK : `${location.origin}${location.pathname}`)
 
 function sb() {
   const c = supabase()
@@ -49,7 +51,28 @@ export async function sendMagicLink(email: string) {
 }
 
 export async function signInWith(provider: 'google' | 'apple') {
+  if (isNativeApp) {
+    // Google doesn't allow sign-in inside an app's web view: use the in-app Safari sheet, which
+    // comes back to Orbit through its URL scheme (finishAuthRedirect)
+    const { data, error } = await sb().auth.signInWithOAuth({ provider, options: { redirectTo: redirect(), skipBrowserRedirect: true } })
+    if (error) throw new Error(friendly(error.message))
+    if (data.url) await openInAppBrowser(data.url)
+    return
+  }
   const { error } = await sb().auth.signInWithOAuth({ provider, options: { redirectTo: redirect() } })
+  if (error) throw new Error(friendly(error.message))
+}
+
+/** iPad app: a sign-in / confirm / reset link came back (com.ponpaul.orbit://auth?code=…) */
+export async function finishAuthRedirect(url: string) {
+  await closeInAppBrowser()
+  const u = new URL(url)
+  const q = new URLSearchParams(u.search + '&' + u.hash.replace(/^#/, ''))
+  const err = q.get('error_description')
+  if (err) throw new Error(friendly(err))
+  const code = q.get('code')
+  if (!code) return
+  const { error } = await sb().auth.exchangeCodeForSession(code)
   if (error) throw new Error(friendly(error.message))
 }
 

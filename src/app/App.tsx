@@ -7,7 +7,8 @@ import { Pets } from '../features/pets/Pets'
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AppShell } from './AppShell'
-import { ConfirmHost, GlassButton, GlassToastHost } from '../components/glass'
+import { ConfirmHost, GlassButton, GlassToastHost, toast } from '../components/glass'
+import { handleOpenedFiles, initNative, isNativeApp } from '../native'
 import { LookUpHost } from '../features/lookup/LookUp'
 import { TaskDialogHost } from '../features/tasks/TaskDialog'
 import { ensureSeeded, getSettings } from '../db/repo'
@@ -64,6 +65,11 @@ function Boot({ children }: { children: ReactNode }) {
         startFocusTicker()
         setReady(true)
         initCloud() // cloud sync (no-op until signed in / configured)
+        if (isNativeApp) {
+          handleOpenedFiles((f) => void import('../features/share/SharedPage').then((m) => m.openSharedFile(f)))
+          window.addEventListener('orbit:open-failed', (e) => toast((e as CustomEvent<string | undefined>).detail ?? 'Couldn’t open that file. Try importing it from Notebooks.', 'error'))
+          void initNative().catch((e) => toast(e instanceof Error ? e.message : String(e), 'error'))
+        }
       } catch (e) {
         setErr(e instanceof Error ? e.message : String(e))
       }
