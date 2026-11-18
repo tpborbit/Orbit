@@ -1,0 +1,134 @@
+# Orbit — handoff for a new Claude session
+
+Written 2026-11-18. Read this first, then `README.md` (features, architecture, known limitations, sync setup).
+Contains **no secrets**. Never ask the owner to paste keys into chat; they go into GitHub/Vercel/Supabase settings.
+
+---
+
+## 1. What this is
+
+**Orbit** is an iPad-first study and planner app: infinite handwritten canvas, PDF import/annotate/export, typed notes with ink (like Apple Notes), tasks/projects/goals, planner, Pomodoro focus, "Study With Me" video library, analytics. Apple-style "Liquid Glass" UI.
+
+- The owner runs an **education business** (SAT-prep startup; Orbit is a separate product/personal tool). Treat this as a business project.
+- Stack: Vite, React 19, TypeScript (strict), Konva (canvas), Dexie/IndexedDB (local-first source of truth), Supabase (auth + sync), TipTap 3 (notes), pdf.js / pdf-lib, Zustand, Tailwind. Tests: Vitest (59 unit) + Playwright (~60 spec files, ~135 tests).
+- **Local-first:** the app never waits for the network. Supabase sync is optional and runs when signed in.
+- **Invite-only:** sign-in required; new accounts wait for the admin's approval (`supabase/migrations/20261022_orbit_access.sql`; request email sent through Resend).
+
+## 2. How the owner wants you to work (their standing preferences)
+
+- Concise, direct, professional; answer from a **business-owner view**. Facts and correctness over emotion.
+- **Ask for clarification instead of assuming.** Work step by step. They must understand every part of what you build.
+- **Think critically**: give other perspectives, push back when something is a bad idea, don't just agree.
+- Honest about limits (e.g. "iPad Safari can't do X"). Several earlier answers were of the form "can't on iPad, here's the alternative", and the owner chose from the options.
+- Typical request loop: owner asks for a feature → you ask 1–3 multiple-choice questions if scope is unclear → build → test (Playwright + Vitest) → commit → push to `main` → Vercel deploys. The owner tests on a real iPad and reports back in short messages ("Its look like lasting image rather than transition effect").
+- Owner writes in English, is Thai; Thai handwriting/typing correctness matters (small head-circle letters, tone marks).
+
+## 3. Accounts and infrastructure (owned by the owner, not by you)
+
+| Thing | Detail |
+|---|---|
+| GitHub | `PonPaul/OrbitApp` (renamed from an older name; pushes via the old URL redirect and work). Branch: `main` only. |
+| Vercel | Project `orbit-app`; production domain `orbit-app-pb-e2c0.vercel.app`; every push to `main` deploys. Env vars: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (see `.env.example`; defaults are also in `src/sync/backend.ts`). |
+| Supabase | Org "PonPaul's Org"; project ref `xxpwplhjtanrtpxlfsnd` (URL `https://xxpwplhjtanrtpxlfsnd.supabase.co`). Migrations in `supabase/migrations/`. Table `public.records`, private `files` Storage bucket, Row Level Security. |
+| Apple | Owner has a **paid Apple Developer account**. Bundle ID `com.ponpaul.orbit`, name "Orbit" (fallback "Orbit Planner" if taken). |
+| Design canvas | Claude Artifact "Orbit — 10 new UI concepts": https://claude.ai/artifact/PvNgBq7vnVDKVwDuMssFz9 (design-only mock-ups: 10 from popular apps, 10 "Claude's picks", Liquid Glass day/night, and a Liquid Glass template on the real Orbit screens). **Not implemented in the app.** It belongs to the previous Claude account; a new account can't edit it. |
+
+A Claude session on a different account will not have the previous account's memory, MCP connectors (Supabase, etc.) or the artifact. To work on this you need: repo access (owner adds you as a collaborator or provides a clone), and for Supabase/Vercel/Apple changes the owner must do those steps or grant access.
+
+## 4. Repo map
+
+```
+src/app/            App shell, routing (hash routes), auth gate
+src/pages/          Home, Documents (library), DocumentPage (notebook editor), Planner, Tasks, Focus, Study, Settings…
+src/canvas/         Konva editor: CanvasEditor, EditorWorkspace (glue, shortcuts), Toolbar, store (Zustand), ink.ts,
+                    pencil.ts (graphite grain), ItemMenus, ScreenshotDialog, PhotoPanel (iPad app photo strip)
+src/features/       notes (TipTap rich editor + ink), share (PWA share target), docs, style (UI-style + font pickers)…
+src/db/             Dexie schema + types (UiStyle, FontChoice, Note.html/ink …)
+src/sync/           Outbox, push/pull engine, auth (Supabase)
+src/native/         iPad-app bridge (no-op on the website)
+src/lib/            motion.ts (transitions), fonts.ts, accent.ts (UI styles), files.ts, polyfills.ts
+src/pdf/            import/export
+ios/                Capacitor Xcode project (iPad only, iPadOS 16+)
+native/orbit-native Local Capacitor plugin (Swift): Pencil double-tap + PhotoKit recent photos
+e2e/                Playwright specs; helpers.ts has freshApp(), settled(), table()
+.github/workflows/  ci.yml (typecheck, unit, build, e2e) and ios.yml (iPad compile check + TestFlight upload)
+```
+
+## 5. What was built in the last stretch (newest first)
+
+1. **iPad app (Capacitor 8), commit 08ebce6, 2026-11-06** — see §6.
+2. **Transitions (Goodnotes-style)**: open/close notebook zoom (cover grows, library fades behind, hand-off to the editor immediately; close shrinks the page into its cover), page-change slide, screen-to-screen fade, spring popovers/menus. `src/lib/motion.ts`. First version looked like "a lasting image" (overlay held still while waiting for the editor; spring easing had a long still tail) → rewritten with ease-in-out 340 ms and no waiting. Respects Reduce Motion.
+3. **Pages**: after adding a page the view goes to it; deleting a page keeps your place (was jumping to page 1); toolbar tools can be reordered by dragging a grip in the toolbar settings.
+4. **Appearance**: 5 UI styles (Original, Cute, Minimal, Paper, Midnight), separate heading and body fonts, 12 deliberately distinct typefaces (lazy-loaded fontsource).
+5. **Screenshot**: capture an area with lasso or box → copy / save-share / paste into page / add to a typed note.
+6. **Pencil**: graphite grain with pressure shading (Goodnotes Standard Pencil look).
+7. **Typed notes with ink** (TipTap): type and write anywhere, drawing boxes, checklists, tables, images; live sync of open notes across devices.
+8. **Android**: PWA share target / "Open with" for PDFs and links.
+
+Earlier: toolbar customization, palettes, stickers/GIFs, audio recording synced to ink, laser pointer, desk pets, freehand crop, invert colours, rounded corners, study player, tasks/planner, Supabase sync, invite-only access. Full table in `README.md` §3.
+
+## 6. The iPad app (current work item)
+
+**Approach:** Capacitor wraps the same web build (`dist/`) inside a native iPad app, so there is one codebase. The service worker is disabled inside the app (`src/main.tsx`). `capacitor.config.ts`: appId `com.ponpaul.orbit`, webDir `dist`.
+
+**Native features (compiled, NOT yet run on a real device):**
+- **Open in Orbit** from Files/Mail/Share: `Info.plist` document types (PDF, images) → `src/native/index.ts` routes `file://` URLs → `openSharedFile()` in `src/features/share/SharedPage.tsx` (PDF → import dialog; picture → new typed note).
+- **Pencil double-tap:** Swift `UIPencilInteraction` → JS event `orbit:pencil-tap` with the iPad's own preference (`switchEraser` / `switchPrevious` / `ignore` / …) → handled in `EditorWorkspace.tsx`. Respects the owner's Settings → Apple Pencil choice.
+- **Image tool = Goodnotes-style photo strip:** PhotoKit recent photos (grid of thumbnails, tap to insert) + Camera + Files, `src/canvas/PhotoPanel.tsx`. On the website the image button still opens the file picker. Permission strings in `Info.plist`.
+- **Auth return:** custom URL scheme `com.ponpaul.orbit://auth`. Email links and Google/Apple OAuth (in an in-app Safari sheet, because Google blocks web-view sign-in) come back through `finishAuthRedirect()` in `src/sync/auth.ts` (PKCE `exchangeCodeForSession`).
+- Icon is the favicon rendered at 1024 px; splash is a plain background with the logo. Both are placeholders to polish.
+
+**CI:** `.github/workflows/ios.yml`
+- On push touching iPad files: unsigned Release compile on `macos-15` / Xcode 26.3 → **passed** on 2026-11-06 (BUILD SUCCEEDED).
+- Manual "Run workflow": archive with automatic signing via an App Store Connect API key, then upload to TestFlight. **Never run yet** because the secrets weren't added when this was written. Expect the first signed run to need fixes (provisioning/capabilities).
+
+**Steps the owner had to do (status unknown; ask them):**
+1. Create the app in App Store Connect (iPad, bundle ID `com.ponpaul.orbit`, name "Orbit").
+2. Create a Team API key with **Admin** role (.p8 downloadable once).
+3. Add GitHub repo secrets: `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (whole file text).
+4. Supabase → Authentication → URL Configuration → Redirect URLs: add `com.ponpaul.orbit://auth` (without it, in-app sign-in fails).
+5. GitHub → Actions → "iPad app → TestFlight" → Run workflow; wait 10–30 min; add self as internal tester; install via TestFlight.
+
+**First things to do next:** ask which of those steps are done; if the workflow ran, get the exact error log; on a real iPad verify (a) Pencil double-tap in each of the 3 iPad settings, (b) photo permission prompt + strip + insert, (c) "Open in Orbit" for a PDF and a JPEG, (d) email-link and Google sign-in return into the app, (e) safe areas / status bar / keyboard behaviour in the WKWebView, (f) handwriting latency vs. Safari (it should be the same or better).
+
+**Known gaps / risks for the iPad app:**
+- Sign in with Apple is **required by App Store review if Google sign-in is offered** (applies to the public App Store, not to TestFlight). Needs Apple Services ID + key in Supabase.
+- Public App Store later needs: privacy policy URL, screenshots, a demo account (the app is invite-only, so reviewers need an approved account), age rating, account-deletion flow (Apple requires in-app account deletion when accounts can be created).
+- `ios/App/CapApp-SPM` is generated by `npx cap sync ios`; the workflow runs sync each time. Local plugin lives in `native/orbit-native` (Swift Package).
+- Shared images on Android and Liquid Glass as a real 6th style were offered but not requested.
+
+## 7. How to run and test
+
+```bash
+npm install
+npm run dev                 # http://localhost:5173
+npm run typecheck && npm test
+npm run build
+npx playwright install chromium   # once
+npm run test:e2e                  # starts its own server; the full suite takes ~15 min
+npx playwright test e2e/<file>.spec.ts            # one spec
+npx cap sync ios                                  # after changing web code/plugins (build first)
+```
+
+Test conventions that bit us:
+- `freshApp(page, '/documents')` resets storage; `table(page, 'name')` reads IndexedDB.
+- Animations: popovers/dialogs spring open, so measure or click only after `await settled(page)` (helpers.ts). Several crop/toolbar tests were flaky until this was added.
+- The notebook-zoom overlay lives only ~0.5 s, so `transitions.spec.ts` samples it per frame inside the page rather than polling from Playwright.
+- Dev-only test hooks: `window.__orbitPhotoMock` (fake photo library, used by `e2e/ipad-app.spec.ts`), `window.__orbit.store`.
+- Known flaky specs (pass on rerun): sidebar-dock, study-player drag/`study.spec.ts`, planner-drag. The CI run on 2026-11-01 failed once on `study.spec.ts`; the 2026-11-06 run was green.
+- `share-target.spec.ts` needs the production build (it runs `vite preview` on port 4179).
+
+## 8. Decisions already made (don't re-litigate without telling the owner)
+
+- Vite, not Next.js. Local-first storage; Supabase sync; last-write-wins per record.
+- iPad app = Capacitor wrapper (not a Swift rewrite, not React Native). TestFlight first, public App Store later.
+- Liquid Glass true refraction is Chromium-only; the iPad-safe version is frosted blur with an inner rim. Background photos from the Liquid Glass zip are unlicensed, so not used.
+- Design concepts are Orbit's own design system, not another brand's.
+
+## 9. Suggested backlog (propose, don't assume)
+
+1. Finish the TestFlight pipeline and verify on a real iPad (§6).
+2. Implement one of the design concepts as a selectable 6th UI style (the owner liked the Liquid Glass template; ask which).
+3. Sign in with Apple + account deletion + privacy policy, before any public App Store submission.
+4. Add your own SMTP for Supabase auth emails (built-in sender is rate-limited) before inviting many testers.
+5. Real-iPad performance pass: large boards (thousands of strokes), PDF tiling.
