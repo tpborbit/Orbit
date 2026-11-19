@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { openWithZoom } from '../lib/motion'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { usePlannerEvents } from '../features/calendar/events'
 import { format, startOfDay } from 'date-fns'
 import { CalendarDays, FileUp, LayoutGrid, NotebookPen, Play, Plus, Sparkles, Timer } from 'lucide-react'
 import { db } from '../db/db'
@@ -28,7 +29,7 @@ export function HomePage() {
   const plan = useLiveQuery(() => db.dayPlans.get(today), [today])
   const sessions = useLiveQuery(() => db.focusSessions.where('date').equals(today).toArray(), [today]) ?? []
   const start = startOfDay(new Date()).getTime()
-  const events = useLiveQuery(() => db.events.where('start').between(start, start + 86_400_000).toArray(), [start]) ?? []
+  const events = usePlannerEvents(start, start + 86_400_000)
   const habits = useLiveQuery(() => db.habits.filter((h) => !h.archived).toArray(), []) ?? []
   const logs = useLiveQuery(() => db.habitLogs.where('date').equals(today).toArray(), [today]) ?? []
   const timer = useFocus((s) => s.timer)

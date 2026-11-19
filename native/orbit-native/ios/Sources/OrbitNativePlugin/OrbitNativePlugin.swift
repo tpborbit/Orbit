@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Photos
+import EventKit
 import Capacitor
 
 /// Orbit's own iPad features.
@@ -16,7 +17,12 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "photo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pencilAction", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "beginBackground", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "endBackground", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "endBackground", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "calendarAccess", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "calendars", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "calendarEvents", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "saveCalendarEvent", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "deleteCalendarEvent", returnType: CAPPluginReturnPromise)
     ]
 
     private var pencil: UIPencilInteraction?
@@ -161,6 +167,152 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
             let id = UIBackgroundTaskIdentifier(rawValue: raw)
             if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
             call.resolve()
+        }
+    }
+
+    // MARK: Device calendars (iCloud, Google, Exchange… accounts set up on the iPad)
+
+    private var eventStore = EKEventStore()
+
+    private static func calendarStatus() -> String {
+        let s = EKEventStore.authorizationStatus(for: .event)
+        if #available(iOS 17.0, *) {
+            switch s {
+            case .fullAccess: return "granted"
+            case .notDetermined: return "prompt"
+            default: return "denied"
+            }
+        }
+        switch s {
+        case .authorized: return "granted"
+        case .notDetermined: return "prompt"
+        default: return "denied"
+        }
+    }
+
+    private static let dayFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone.current
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    private static func hex(_ color: CGColor?) -> String {
+        guard let color = color,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let rgb = color.converted(to: space, intent: .defaultIntent, options: nil),
+              let c = rgb.components, c.count >= 3 else { return "#0A84FF" }
+        let v = { (x: CGFloat) in Int((max(0, min(1, x)) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", v(c[0]), v(c[1]), v(c[2]))
+    }
+
+    @objc func calendarAccess(_ call: CAPPluginCall) {
+        let status = OrbitNativePlugin.calendarStatus()
+        guard status == "prompt", call.getBool("ask") ?? false else {
+            call.resolve(["status": status])
+            return
+        }
+        let done: (Bool, Error?) -> Void = { [weak self] _, _ in
+            self?.eventStore = EKEventStore() // a store made before access was granted sees nothing
+            call.resolve(["status": OrbitNativePlugin.calendarStatus()])
+        }
+        if #available(iOS 17.0, *) {
+            eventStore.requestFullAccessToEvents(completion: done)
+        } else {
+            eventStore.requestAccess(to: .event, completion: done)
+        }
+    }
+
+    @objc func calendars(_ call: CAPPluginCall) {
+        guard OrbitNativePlugin.calendarStatus() == "granted" else { return call.reject("Calendar access is off") }
+        let list: [[String: Any]] = eventStore.calendars(for: .event).map { c in
+            [
+                "id": c.calendarIdentifier,
+                "title": c.title,
+                "color": OrbitNativePlugin.hex(c.cgColor),
+                "account": c.source?.title ?? "",
+                "writable": c.allowsContentModifications
+            ]
+        }
+        call.resolve(["calendars": list])
+    }
+
+    @objc func calendarEvents(_ call: CAPPluginCall) {
+        guard OrbitNativePlugin.calendarStatus() == "granted" else { return call.reject("Calendar access is off") }
+        let from = Date(timeIntervalSince1970: (call.getDouble("from") ?? 0) / 1000)
+        let to = Date(timeIntervalSince1970: (call.getDouble("to") ?? 0) / 1000)
+        var calendars: [EKCalendar]? = nil
+        if let ids = call.getArray("calendarIds", String.self) {
+            let picked = eventStore.calendars(for: .event).filter { ids.contains($0.calendarIdentifier) }
+            if picked.isEmpty { return call.resolve(["events": []]) }
+            calendars = picked
+        }
+        let predicate = eventStore.predicateForEvents(withStart: from, end: to, calendars: calendars)
+        let day = OrbitNativePlugin.dayFormat
+        let list: [[String: Any]] = eventStore.events(matching: predicate).map { e in
+            var o: [String: Any] = [
+                "id": e.eventIdentifier ?? "",
+                "calendarId": e.calendar.calendarIdentifier,
+                "title": e.title ?? "",
+                "start": e.startDate.timeIntervalSince1970 * 1000,
+                "end": e.endDate.timeIntervalSince1970 * 1000,
+                "allDay": e.isAllDay,
+                "notes": e.notes ?? "",
+                "recurring": e.hasRecurrenceRules,
+                "writable": e.calendar.allowsContentModifications
+            ]
+            if e.isAllDay {
+                // EventKit ends an all-day event at 23:59:59 of its last day; Orbit uses the next day
+                o["startDay"] = day.string(from: e.startDate)
+                o["endDay"] = day.string(from: Calendar.current.date(byAdding: .day, value: 1, to: e.endDate) ?? e.endDate)
+            }
+            return o
+        }
+        call.resolve(["events": list])
+    }
+
+    @objc func saveCalendarEvent(_ call: CAPPluginCall) {
+        guard OrbitNativePlugin.calendarStatus() == "granted" else { return call.reject("Calendar access is off") }
+        let event: EKEvent
+        if let id = call.getString("id"), !id.isEmpty {
+            guard let found = eventStore.event(withIdentifier: id) else { return call.reject("That event no longer exists.") }
+            event = found
+        } else {
+            guard let cal = eventStore.calendar(withIdentifier: call.getString("calendarId") ?? "") else { return call.reject("That calendar isn’t on this iPad any more.") }
+            event = EKEvent(eventStore: eventStore)
+            event.calendar = cal
+        }
+        event.title = call.getString("title") ?? ""
+        event.notes = call.getString("notes") ?? ""
+        let allDay = call.getBool("allDay") ?? false
+        event.isAllDay = allDay
+        if allDay {
+            let day = OrbitNativePlugin.dayFormat
+            guard let s = day.date(from: call.getString("startDay") ?? ""), let e = day.date(from: call.getString("endDay") ?? "") else { return call.reject("Bad date") }
+            event.startDate = s
+            event.endDate = e.addingTimeInterval(-1)
+        } else {
+            event.startDate = Date(timeIntervalSince1970: (call.getDouble("start") ?? 0) / 1000)
+            event.endDate = Date(timeIntervalSince1970: (call.getDouble("end") ?? 0) / 1000)
+        }
+        do {
+            try eventStore.save(event, span: .thisEvent, commit: true)
+            call.resolve(["id": event.eventIdentifier ?? ""])
+        } catch {
+            call.reject(error.localizedDescription)
+        }
+    }
+
+    @objc func deleteCalendarEvent(_ call: CAPPluginCall) {
+        guard OrbitNativePlugin.calendarStatus() == "granted" else { return call.reject("Calendar access is off") }
+        guard let event = eventStore.event(withIdentifier: call.getString("id") ?? "") else { return call.resolve() }
+        do {
+            try eventStore.remove(event, span: .thisEvent, commit: true)
+            call.resolve()
+        } catch {
+            call.reject(error.localizedDescription)
         }
     }
 }

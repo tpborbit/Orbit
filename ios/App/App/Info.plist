@@ -66,6 +66,10 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Orbit shows the events from your calendars in the Planner and can add or change events you edit in Orbit.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Orbit shows the events from your calendars in the Planner and can add or change events you edit in Orbit.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to add it to your page.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

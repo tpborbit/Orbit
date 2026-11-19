@@ -24,6 +24,39 @@ export interface RecentPhoto {
   height: number
 }
 
+export interface DeviceCalendar {
+  id: string
+  title: string
+  color: string
+  account: string
+  writable: boolean
+}
+export interface DeviceEvent {
+  id: string
+  calendarId: string
+  title: string
+  start: number
+  end: number
+  allDay: boolean
+  /** all-day events: local dates (end is the day after the last day) */
+  startDay?: string
+  endDay?: string
+  notes: string
+  recurring: boolean
+  writable: boolean
+}
+export interface DeviceEventInput {
+  id?: string
+  calendarId: string
+  title: string
+  notes: string
+  allDay: boolean
+  start: number
+  end: number
+  startDay?: string
+  endDay?: string
+}
+
 interface OrbitNativePlugin {
   photoAccess(o: { ask?: boolean }): Promise<{ status: PhotoStatus }>
   recentPhotos(o: { limit?: number; size?: number }): Promise<{ status: PhotoStatus; photos: RecentPhoto[] }>
@@ -34,6 +67,12 @@ interface OrbitNativePlugin {
   endBackground(o: { id: number }): Promise<void>
   /** Android: keep the app running (with an "Orbit is syncing" notification) while it's off screen */
   backgroundSync(o: { on: boolean }): Promise<void>
+  /** the calendars set up on this device (see features/calendar/device.ts) */
+  calendarAccess(o: { ask?: boolean }): Promise<{ status: PhotoStatus }>
+  calendars(): Promise<{ calendars: DeviceCalendar[] }>
+  calendarEvents(o: { from: number; to: number; calendarIds?: string[] }): Promise<{ events: DeviceEvent[] }>
+  saveCalendarEvent(o: DeviceEventInput): Promise<{ id: string }>
+  deleteCalendarEvent(o: { id: string }): Promise<void>
   addListener(e: 'pencilDoubleTap', cb: (d: { action: PencilAction }) => void): Promise<PluginListenerHandle>
   /** Android: a file opened with / shared to Orbit, already copied into the app's cache */
   addListener(e: 'openFile', cb: (d: { path?: string; name?: string; type?: string; error?: string }) => void): Promise<PluginListenerHandle>

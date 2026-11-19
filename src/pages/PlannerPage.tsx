@@ -18,7 +18,8 @@ import {
 import { CalendarPlus, ChevronLeft, ChevronRight, LayoutGrid, NotebookPen, Pin, PinOff, Plus, Repeat, Trash2 } from 'lucide-react'
 import { db } from '../db/db'
 import { getDayBoard } from '../db/repo'
-import type { CalendarEvent, Habit } from '../db/types'
+import type { Habit } from '../db/types'
+import { ORBIT, deletePlannerEvent, movePlannerEvent, savePlannerEvent, useCalendars, usePlannerEvents, writableTargets, type PlannerEvent } from '../features/calendar/events'
 import { Page, PageHeader, Section } from '../components/Page'
 import { Field, GlassButton, GlassDialog, GlassPanel, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
 import { TaskRow } from '../features/tasks/TaskRow'
@@ -65,7 +66,7 @@ export function PlannerPage() {
   const title = view === 'day' ? format(d, 'EEEE d MMMM yyyy') : view === 'week' ? `Week of ${format(startOfWeek(d, { weekStartsOn: 1 }), 'd MMM yyyy')}` : format(d, 'MMMM yyyy')
   const planners = useLiveQuery(() => db.documents.filter((x) => x.isPlanner).toArray(), []) ?? []
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const [eventEdit, setEventEdit] = useState<CalendarEvent | 'new' | null>(null)
+  const [eventEdit, setEventEdit] = useState<PlannerEvent | 'new' | null>(null)
 
   return (
     <Page wide>
@@ -133,7 +134,7 @@ function PlannerTile({ id }: { id: string }) {
 
 /* -------------------------------- Day -------------------------------- */
 
-function DayView({ date, onEditEvent }: { date: string; onEditEvent: (e: CalendarEvent | 'new') => void }) {
+function DayView({ date, onEditEvent }: { date: string; onEditEvent: (e: PlannerEvent | 'new') => void }) {
   const nav = useNavigate()
   const openNew = useTaskDialog((s) => s.openNew)
   const open = useTaskDialog((s) => s.open)
@@ -141,7 +142,8 @@ function DayView({ date, onEditEvent }: { date: string; onEditEvent: (e: Calenda
   const end = start + 86_400_000
   const tasks = useLiveQuery(() => db.tasks.toArray(), []) ?? []
   const projects = useLiveQuery(() => db.projects.toArray(), []) ?? []
-  const events = useLiveQuery(() => db.events.where('start').below(end).filter((e) => e.end > start).toArray(), [start, end]) ?? []
+  const events = usePlannerEvents(start, end)
+  const eventById = new Map(events.map((e) => [e.id, e]))
   const plan = useLiveQuery(() => db.dayPlans.get(date), [date])
   const habits = useLiveQuery(() => db.habits.filter((h) => !h.archived).toArray(), []) ?? []
   const logs = useLiveQuery(() => db.habitLogs.where('date').equals(date).toArray(), [date]) ?? []
@@ -172,7 +174,7 @@ function DayView({ date, onEditEvent }: { date: string; onEditEvent: (e: Calenda
         <Section title="Schedule" action={<span className="text-[12px] text-[var(--text-2)]">Hold a box to move it · hold its edge to change the time</span>}>
           <GlassPanel className="relative overflow-hidden p-0">
             {events.filter((e) => e.allDay).map((e) => (
-              <button key={e.id} onClick={() => onEditEvent(e)} className="m-2 mb-0 block w-[calc(100%-16px)] rounded-[10px] px-3 py-1.5 text-left text-[13px] font-medium text-white" style={{ background: e.color }}>
+              <button key={e.id} onClick={() => onEditEvent(e)} data-testid="planner-event" className="m-2 mb-0 block w-[calc(100%-16px)] rounded-[10px] px-3 py-1.5 text-left text-[13px] font-medium text-white" style={{ background: e.color }}>
                 {e.title} · all day
               </button>
             ))}
@@ -201,8 +203,16 @@ function DayView({ date, onEditEvent }: { date: string; onEditEvent: (e: Calenda
                   block={b}
                   dayStart={start}
                   onCommit={async (s, e) => {
-                    if (b.kind === 'event') await db.events.update(b.id, { start: s, end: e, updatedAt: nowIso() })
-                    else await db.tasks.update(b.id, { scheduledStart: s, estimateMinutes: Math.round((e - s) / 60000), updatedAt: nowIso() })
+                    if (b.kind === 'event') {
+                      const ev = eventById.get(b.id)
+                      if (!ev) return
+                      if (ev.ext && !ev.ext.editable) return toast(ev.ext.recurring ? 'Repeating events: change the time in your calendar app.' : 'This calendar is read-only.', 'error')
+                      try {
+                        await movePlannerEvent(ev, s, e)
+                      } catch (err) {
+                        return toast(err instanceof Error ? err.message : 'Couldn’t move the event.', 'error')
+                      }
+                    } else await db.tasks.update(b.id, { scheduledStart: s, estimateMinutes: Math.round((e - s) / 60000), updatedAt: nowIso() })
                     toast(`${b.title}: ${format(s, 'HH:mm')}–${format(e, 'HH:mm')}`, 'success')
                   }}
                 />
@@ -523,7 +533,7 @@ function WeekView({ date, onPick }: { date: string; onPick: (k: string) => void 
   const allTasks = useLiveQuery(() => db.tasks.toArray(), []) ?? []
   const s0 = ws.getTime()
   const s1 = addDays(ws, 7).getTime()
-  const events = useLiveQuery(() => db.events.where('start').between(s0, s1).toArray(), [s0, s1]) ?? []
+  const events = usePlannerEvents(s0, s1)
   const sessions = useLiveQuery(() => db.focusSessions.where('date').between(from, to, true, true).toArray(), [from, to]) ?? []
   const today = toDateKey()
   return (
@@ -577,7 +587,7 @@ function MonthView({ date, onPick }: { date: string; onPick: (k: string) => void
   const from = toDateKey(gs)
   const to = toDateKey(ge)
   const tasks = useLiveQuery(() => db.tasks.where('dueDate').between(from, to, true, true).toArray(), [from, to]) ?? []
-  const events = useLiveQuery(() => db.events.where('start').between(gs.getTime(), addDays(ge, 1).getTime()).toArray(), [from, to]) ?? []
+  const events = usePlannerEvents(gs.getTime(), addDays(ge, 1).getTime())
   const logs = useLiveQuery(() => db.habitLogs.where('date').between(from, to, true, true).toArray(), [from, to]) ?? []
   const today = toDateKey()
   return (
@@ -620,9 +630,14 @@ function MonthView({ date, onPick }: { date: string; onPick: (k: string) => void
 
 /* ------------------------------- Dialogs ----------------------------- */
 
-function EventDialog({ event, date, onClose }: { event: CalendarEvent | null; date: string; onClose: () => void }) {
+function EventDialog({ event, date, onClose }: { event: PlannerEvent | null; date: string; onClose: () => void }) {
   const base = fromDateKey(date)
-  const [e, setE] = useState<CalendarEvent>(
+  const defaultTarget = useCalendars((s) => s.target)
+  const targets = writableTargets()
+  const [target, setTarget] = useState(targets.some((t) => t.id === defaultTarget) ? defaultTarget : ORBIT)
+  const ext = event?.ext
+  const locked = !!ext && !ext.editable
+  const [e, setE] = useState<PlannerEvent>(
     () =>
       event ?? {
         id: newId(),
@@ -641,41 +656,68 @@ function EventDialog({ event, date, onClose }: { event: CalendarEvent | null; da
     <GlassDialog
       open
       onClose={onClose}
-      title={event ? 'Edit event' : 'New event'}
+      title={locked ? 'Event' : event ? 'Edit event' : 'New event'}
       width={460}
       footer={
         <>
-          {event && (
+          {event && !locked && (
             <GlassButton
               variant="ghost"
               className="mr-auto text-[var(--danger)]"
               icon={<Trash2 size={16} />}
               onClick={async () => {
-                if (await confirmDialog({ title: 'Delete this event?', confirmLabel: 'Delete', danger: true })) {
-                  await db.events.delete(e.id)
-                  onClose()
+                if (await confirmDialog({ title: 'Delete this event?', body: ext ? `It will also be deleted from “${ext.calendarName}”.` : undefined, confirmLabel: 'Delete', danger: true })) {
+                  try {
+                    await deletePlannerEvent(e)
+                    onClose()
+                  } catch (err) {
+                    toast(err instanceof Error ? err.message : 'Couldn’t delete the event.', 'error')
+                  }
                 }
               }}
             >
               Delete
             </GlassButton>
           )}
-          <GlassButton onClick={onClose}>Cancel</GlassButton>
-          <GlassButton
-            variant="primary"
-            onClick={async () => {
-              if (!e.title.trim()) return toast('Give the event a title.', 'error')
-              if (e.end <= e.start) return toast('The event must end after it starts.', 'error')
-              await db.events.put({ ...e, title: e.title.trim(), updatedAt: nowIso() })
-              onClose()
-            }}
-          >
-            Save
-          </GlassButton>
+          <GlassButton onClick={onClose}>{locked ? 'Close' : 'Cancel'}</GlassButton>
+          {!locked && (
+            <GlassButton
+              variant="primary"
+              onClick={async () => {
+                if (!e.title.trim()) return toast('Give the event a title.', 'error')
+                if (e.end <= e.start) return toast('The event must end after it starts.', 'error')
+                try {
+                  await savePlannerEvent({ ...e, title: e.title.trim() }, event ? ORBIT : target)
+                  onClose()
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : 'Couldn’t save the event.', 'error')
+                }
+              }}
+            >
+              Save
+            </GlassButton>
+          )}
         </>
       }
     >
-      <div className="flex flex-col gap-4">
+      <fieldset disabled={locked} className="flex flex-col gap-4">
+        {ext && (
+          <p className="rounded-[12px] bg-[var(--hover)] px-3 py-2 text-[13px] text-[var(--text-2)]" data-testid="event-calendar">
+            From your calendar “{ext.calendarName}”.{' '}
+            {locked ? (ext.recurring ? 'Repeating events are changed in your calendar app.' : 'This calendar is read-only.') : 'Changes are saved there too.'}
+          </p>
+        )}
+        {!event && targets.length > 1 && (
+          <Field label="Calendar">
+            <select className="field" value={target} onChange={(x) => setTarget(x.target.value)} data-testid="event-target">
+              {targets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Title">
           <input className="field" value={e.title} onChange={(x) => setE({ ...e, title: x.target.value })} data-autofocus />
         </Field>
@@ -714,17 +756,19 @@ function EventDialog({ event, date, onClose }: { event: CalendarEvent | null; da
             </Field>
           </div>
         )}
-        <Field label="Colour">
-          <div className="flex gap-2">
-            {PROJECT_COLORS.map((c) => (
-              <button key={c} aria-label={`Colour ${c}`} onClick={() => setE({ ...e, color: c })} className={cx('h-8 w-8 rounded-full', e.color === c && 'ring-2 ring-[var(--accent)] ring-offset-2')} style={{ background: c }} />
-            ))}
-          </div>
-        </Field>
+        {!ext && (event || target === ORBIT) && (
+          <Field label="Colour">
+            <div className="flex gap-2">
+              {PROJECT_COLORS.map((c) => (
+                <button key={c} aria-label={`Colour ${c}`} onClick={() => setE({ ...e, color: c })} className={cx('h-8 w-8 rounded-full', e.color === c && 'ring-2 ring-[var(--accent)] ring-offset-2')} style={{ background: c }} />
+              ))}
+            </div>
+          </Field>
+        )}
         <Field label="Notes">
           <textarea className="field" value={e.notes} onChange={(x) => setE({ ...e, notes: x.target.value })} />
         </Field>
-      </div>
+      </fieldset>
     </GlassDialog>
   )
 }
