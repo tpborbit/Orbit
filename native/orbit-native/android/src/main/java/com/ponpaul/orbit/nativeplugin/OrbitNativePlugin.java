@@ -12,7 +12,10 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -27,11 +30,18 @@ import java.util.concurrent.Executors;
  *  - "Open with Orbit" (VIEW) and "Share → Orbit" (SEND) for PDFs and pictures: the file is copied
  *    into the app's cache and handed to the web app as an "openFile" event.
  *  - shared links / text: an "openText" event (the web app turns it into a note).
+ *  - "Keep syncing in the background": OrbitSyncService runs while Orbit is off screen.
  * The photo strip and Pencil double-tap are iPad-only; on Android the image tool uses the system
  * photo picker, so the app needs no photo permission (Google Play policy prefers that).
  */
-@CapacitorPlugin(name = "OrbitNative")
+@CapacitorPlugin(
+    name = "OrbitNative",
+    permissions = { @Permission(alias = "notifications", strings = { "android.permission.POST_NOTIFICATIONS" }) }
+)
 public class OrbitNativePlugin extends Plugin {
+
+    /** the web app turns this on while signed in and the setting is on */
+    private volatile boolean keepSyncing = false;
 
     @Override
     public void load() {
@@ -45,12 +55,69 @@ public class OrbitNativePlugin extends Plugin {
         handle(intent);
     }
 
+    /** { on: boolean } — keep syncing while Orbit is in the background */
+    @PluginMethod
+    public void backgroundSync(PluginCall call) {
+        keepSyncing = Boolean.TRUE.equals(call.getBoolean("on", false));
+        if (!keepSyncing) stopService();
+        // Android 13+: the "Orbit is syncing" notification needs permission (asked once)
+        if (keepSyncing && Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") == PermissionState.PROMPT) {
+            requestPermissionForAlias("notifications", call, "notificationsAnswered");
+            return;
+        }
+        call.resolve();
+    }
+
+    @PermissionCallback
+    private void notificationsAnswered(PluginCall call) {
+        call.resolve(); // works either way; without permission the notification is just hidden
+    }
+
+    @Override
+    protected void handleOnPause() {
+        super.handleOnPause();
+        if (!keepSyncing) return;
+        try {
+            // started while Orbit is still on screen (Android doesn't allow it once it's gone)
+            Intent i = new Intent(getContext(), OrbitSyncService.class);
+            androidx.core.content.ContextCompat.startForegroundService(getContext(), i);
+        } catch (Exception ignored) {
+            // not allowed right now: Orbit still finishes the upload it started when leaving
+        }
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        stopService();
+    }
+
+    private void stopService() {
+        try {
+            getContext().stopService(new Intent(getContext(), OrbitSyncService.class));
+        } catch (Exception ignored) {
+            // wasn't running
+        }
+    }
+
     /** iPad-only features: answer so the shared web code never errors */
     @PluginMethod
     public void pencilAction(PluginCall call) {
         JSObject r = new JSObject();
         r.put("action", "ignore");
         call.resolve(r);
+    }
+
+    @PluginMethod
+    public void beginBackground(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("id", -1);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void endBackground(PluginCall call) {
+        call.resolve();
     }
 
     @PluginMethod

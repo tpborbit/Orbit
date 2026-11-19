@@ -45,6 +45,7 @@ The same web build wrapped by Capacitor (`android/`, `capacitor.config.ts`). Eve
 
 - **Open with Orbit / Share → Orbit:** PDFs → import dialog, pictures → new note, links/text → the Shared screen (`native/orbit-native/android`, `src/native/index.ts`).
 - **Sign-in** comes back through `com.ponpaul.orbit://auth` (same as the iPad app).
+- **Background sync:** leaving the app uploads and syncs at once (iPad: asks iPadOS for ~30 s via a background task). Android also has Settings → Account & sync → **Keep syncing in the background** (on by default): a `dataSync` foreground service (`OrbitSyncService`) with an "Orbit is syncing" notification keeps the app alive so the web app's 30 s sync keeps running; Android 15+ caps this at ~6 h/day. Google Play needs a foreground-service declaration (Play Console → App content) for it.
 - **Image tool** uses Android’s own photo picker (no photo permission; Google Play restricts broad photo access). The iPad photo strip and Pencil double-tap are iPad-only.
 - **Google Play bundle:** Actions → “Android app” → Run workflow → tick “Google Play bundle” (needs the `ANDROID_UPLOAD_*` secrets listed at the top of the workflow).
 - Build locally: `npm run build && npx cap sync android && cd android && ./gradlew assembleDebug` (needs JDK 21 + Android SDK, or open `android/` in Android Studio).

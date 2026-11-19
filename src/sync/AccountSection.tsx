@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react'
 import { Cloud, CloudOff, LogOut, RefreshCw } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { GlassButton, GlassPanel, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
+import { GlassSwitch } from '../components/glass/Switch'
+import { backgroundSyncPreferred, isAndroidApp, keepSyncingInBackground, setBackgroundSyncPreferred } from '../native'
 import { cloudConfigured, enabledProviders, type OAuthProvider } from './backend'
 import { sendMagicLink, sendPasswordReset, signInWith, signInWithPassword, signOut, signUp } from './auth'
 import { startSync, syncNow, useSync } from './engine'
@@ -65,6 +67,7 @@ function SignedIn() {
           </p>
         )}
         {s.state === 'choose' && <AccountChoice />}
+        {isAndroidApp && <BackgroundSyncRow />}
         <p className="text-[12px] text-[var(--text-3)]">Your notebooks, PDFs, ink, tasks and settings sync across every device signed in to this account. Orbit keeps working offline.</p>
         <div>
           <GlassButton
@@ -81,6 +84,28 @@ function SignedIn() {
         </div>
       </div>
     </GlassPanel>
+  )
+}
+
+/** Android app: keep syncing while Orbit is off screen (shows an "Orbit is syncing" notification) */
+function BackgroundSyncRow() {
+  const [on, setOn] = useState(backgroundSyncPreferred)
+  return (
+    <div className="flex items-center gap-3" data-testid="background-sync">
+      <div className="min-w-0 flex-1">
+        <div className="text-[14px] font-medium">Keep syncing in the background</div>
+        <div className="text-[12px] text-[var(--text-2)]">Shows an “Orbit is syncing” notification while Orbit is closed. Android limits this to about 6 hours a day. Changes always upload when you leave Orbit.</div>
+      </div>
+      <GlassSwitch
+        label="Keep syncing in the background"
+        checked={on}
+        onChange={(v) => {
+          setOn(v)
+          setBackgroundSyncPreferred(v)
+          keepSyncingInBackground(v)
+        }}
+      />
+    </div>
   )
 }
 

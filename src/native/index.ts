@@ -29,6 +29,11 @@ interface OrbitNativePlugin {
   recentPhotos(o: { limit?: number; size?: number }): Promise<{ status: PhotoStatus; photos: RecentPhoto[] }>
   photo(o: { id: string; maxSize?: number }): Promise<{ path: string; name: string }>
   pencilAction(): Promise<{ action: PencilAction }>
+  /** iPad: ask for ~30 s to finish work after leaving the app (no-op on Android) */
+  beginBackground(): Promise<{ id: number }>
+  endBackground(o: { id: number }): Promise<void>
+  /** Android: keep the app running (with an "Orbit is syncing" notification) while it's off screen */
+  backgroundSync(o: { on: boolean }): Promise<void>
   addListener(e: 'pencilDoubleTap', cb: (d: { action: PencilAction }) => void): Promise<PluginListenerHandle>
   /** Android: a file opened with / shared to Orbit, already copied into the app's cache */
   addListener(e: 'openFile', cb: (d: { path?: string; name?: string; type?: string; error?: string }) => void): Promise<PluginListenerHandle>
@@ -143,6 +148,38 @@ export async function initNative() {
     })
     void OrbitNative.addListener('openText', (d) => void openSharedText(d.title, d.text))
   }
+}
+
+/** run `work` when the person leaves the app; the iPad app asks iPadOS for time to finish it */
+export async function finishInBackground(work: () => Promise<void>) {
+  let id: number | null = null
+  if (isIosApp) id = (await OrbitNative.beginBackground().catch(() => null))?.id ?? null
+  try {
+    await work()
+  } finally {
+    if (id !== null && id >= 0) void OrbitNative.endBackground({ id }).catch(() => {})
+  }
+}
+
+const BG_KEY = 'orbit-background-sync'
+/** Android: "Keep syncing in the background" (per device; on unless switched off) */
+export function backgroundSyncPreferred(): boolean {
+  try {
+    return localStorage.getItem(BG_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+export function setBackgroundSyncPreferred(on: boolean) {
+  try {
+    localStorage.setItem(BG_KEY, on ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+}
+/** tell the Android app whether to keep running for sync while off screen */
+export function keepSyncingInBackground(on: boolean) {
+  if (isAndroidApp) void OrbitNative.backgroundSync({ on }).catch(() => {})
 }
 
 /** open a web page in an in-app browser sheet (used for Google / Apple sign-in) */

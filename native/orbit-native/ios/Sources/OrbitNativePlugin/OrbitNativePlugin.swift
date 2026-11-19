@@ -14,7 +14,9 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "photoAccess", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "recentPhotos", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "photo", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "pencilAction", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "pencilAction", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "beginBackground", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "endBackground", returnType: CAPPluginReturnPromise)
     ]
 
     private var pencil: UIPencilInteraction?
@@ -136,6 +138,29 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
             }
             let path = self?.bridge?.portablePath(fromLocalURL: url)?.absoluteString ?? url.absoluteString
             call.resolve(["path": path, "name": "Photo.jpg"])
+        }
+    }
+
+    // MARK: Finish syncing after leaving the app
+    // iPadOS gives an app ~30 s after it leaves the screen when it asks for it; Orbit uses that to
+    // upload the last changes. The JS side ends the task as soon as the upload is done.
+
+    @objc func beginBackground(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            var id: UIBackgroundTaskIdentifier = .invalid
+            id = UIApplication.shared.beginBackgroundTask(withName: "Orbit sync") {
+                UIApplication.shared.endBackgroundTask(id)
+            }
+            call.resolve(["id": id.rawValue])
+        }
+    }
+
+    @objc func endBackground(_ call: CAPPluginCall) {
+        let raw = call.getInt("id") ?? UIBackgroundTaskIdentifier.invalid.rawValue
+        DispatchQueue.main.async {
+            let id = UIBackgroundTaskIdentifier(rawValue: raw)
+            if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
+            call.resolve()
         }
     }
 }
