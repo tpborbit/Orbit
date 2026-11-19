@@ -67,6 +67,22 @@ const supabaseConfigured = !!(URL_ && KEY)
 /** sync is available (Supabase configured, or a test server installed) */
 export const cloudConfigured = supabaseConfigured || !!(window as unknown as { __orbitSyncBackend?: unknown }).__orbitSyncBackend
 
+export type OAuthProvider = 'google' | 'apple'
+let providers: Promise<OAuthProvider[]> | null = null
+/** the "Continue with …" providers switched on in Supabase → Authentication → Providers
+ * (a button for one that's off would only open an error page) */
+export function enabledProviders(): Promise<OAuthProvider[]> {
+  if (!supabaseConfigured) return Promise.resolve([])
+  providers ??= fetch(`${URL_}/auth/v1/settings`, { headers: { apikey: KEY! } })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    .then((s: { external?: Record<string, boolean> }) => (['apple', 'google'] as const).filter((p) => s.external?.[p]))
+    .catch(() => {
+      providers = null // offline: ask again next time
+      return []
+    })
+  return providers
+}
+
 let client: SupabaseClient | null = null
 export function supabase(): SupabaseClient | null {
   if (!supabaseConfigured) return null
