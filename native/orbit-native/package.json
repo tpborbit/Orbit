@@ -2,8 +2,21 @@
   "name": "orbit-native",
   "version": "1.0.0",
   "private": true,
-  "description": "Orbit's own iPad features: Pencil double-tap, recent photos for the image tool",
+  "description": "Orbit's own native features: Pencil double-tap + recent photos (iPad), open/share files (Android)",
   "main": "index.js",
-  "capacitor": { "ios": { "src": "ios" } },
-  "files": ["index.js", "ios/Sources", "Package.swift"]
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    },
+    "android": {
+      "src": "android"
+    }
+  },
+  "files": [
+    "index.js",
+    "ios/Sources",
+    "Package.swift",
+    "android/src",
+    "android/build.gradle"
+  ]
 }

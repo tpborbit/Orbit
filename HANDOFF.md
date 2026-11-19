@@ -56,6 +56,7 @@ e2e/                Playwright specs; helpers.ts has freshApp(), settled(), tabl
 
 ## 5. What was built in the last stretch (newest first)
 
+0. **Android app (Capacitor 8), 2026-11-19** — phones + tablets; owner tests on a Samsung with S Pen. `android/`, `native/orbit-native/android` (open-with/share), `.github/workflows/android.yml` (test APK on release `android-test`; signed .aab on manual run). README §2 "Android app". iOS TestFlight is blocked until the Account Holder (not the owner's Admin login) enables App Store Connect API access.
 1. **iPad app (Capacitor 8), commit 08ebce6, 2026-11-06** — see §6.
 2. **Transitions (Goodnotes-style)**: open/close notebook zoom (cover grows, library fades behind, hand-off to the editor immediately; close shrinks the page into its cover), page-change slide, screen-to-screen fade, spring popovers/menus. `src/lib/motion.ts`. First version looked like "a lasting image" (overlay held still while waiting for the editor; spring easing had a long still tail) → rewritten with ease-in-out 340 ms and no waiting. Respects Reduce Motion.
 3. **Pages**: after adding a page the view goes to it; deleting a page keeps your place (was jumping to page 1); toolbar tools can be reordered by dragging a grip in the toolbar settings.
