@@ -35,3 +35,19 @@ test('signed in: the app opens; offline with a remembered sign-in it still opens
   await expect(page.getByRole('link', { name: 'Tasks' }).first()).toBeVisible()
   await context.setOffline(false)
 })
+
+test('"Continue with Google / Apple" only for providers switched on in Supabase', async ({ page }) => {
+  let external: Record<string, boolean> = { email: true }
+  await page.route('**/auth/v1/settings', (r) => r.fulfill({ json: { external } }))
+  await freshApp(page, '/', { signedIn: false })
+  await expect(page.getByTestId('sign-in')).toBeVisible()
+  await expect(page.getByLabel('Email', { exact: true })).toBeVisible()
+  // only email is on (Orbit's project today): no buttons that would open an error page
+  await expect(page.getByRole('button', { name: /Continue with/ })).toHaveCount(0)
+  await expect(page.getByText('or with email')).toHaveCount(0)
+
+  external = { email: true, google: true }
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Continue with Apple' })).toHaveCount(0)
+})

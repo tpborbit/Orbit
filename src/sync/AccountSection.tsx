@@ -1,9 +1,9 @@
 /* Settings → Account & sync */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Cloud, CloudOff, LogOut, RefreshCw } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { GlassButton, GlassPanel, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
-import { cloudConfigured } from './backend'
+import { cloudConfigured, enabledProviders, type OAuthProvider } from './backend'
 import { sendMagicLink, sendPasswordReset, signInWith, signInWithPassword, signOut, signUp } from './auth'
 import { startSync, syncNow, useSync } from './engine'
 
@@ -90,6 +90,14 @@ export function SignInForm({ bare }: { bare?: boolean }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [oauth, setOauth] = useState<OAuthProvider[]>([])
+  useEffect(() => {
+    let live = true
+    void enabledProviders().then((p) => live && setOauth(p))
+    return () => {
+      live = false
+    }
+  }, [])
   const run = async (fn: () => Promise<void>) => {
     setBusy(true)
     setMsg(null)
@@ -132,19 +140,27 @@ export function SignInForm({ bare }: { bare?: boolean }) {
           <div className="text-[15px] font-semibold">{bare ? 'Sign in to Orbit' : 'Sign in to sync'}</div>
           <div className="text-[12px] text-[var(--text-2)]">{bare ? 'Use your account, or create one — it keeps your notebooks on all your devices.' : 'Keep your notebooks on all your devices. Everything stays on this device too and works offline.'}</div>
         </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <GlassButton type="button" variant="glass" disabled={busy} onClick={() => void run(() => signInWith('apple'))} icon={<AppleMark />}>
-            Continue with Apple
-          </GlassButton>
-          <GlassButton type="button" variant="glass" disabled={busy} onClick={() => void run(() => signInWith('google'))} icon={<GoogleMark />}>
-            Continue with Google
-          </GlassButton>
-        </div>
-        <div className="flex items-center gap-2 text-[11px] text-[var(--text-3)] uppercase">
-          <span className="h-px flex-1 bg-[var(--separator)]" />
-          or with email
-          <span className="h-px flex-1 bg-[var(--separator)]" />
-        </div>
+        {oauth.length > 0 && (
+          <>
+            <div className={`grid grid-cols-1 gap-2 ${oauth.length > 1 ? 'sm:grid-cols-2' : ''}`}>
+              {oauth.includes('apple') && (
+                <GlassButton type="button" variant="glass" disabled={busy} onClick={() => void run(() => signInWith('apple'))} icon={<AppleMark />}>
+                  Continue with Apple
+                </GlassButton>
+              )}
+              {oauth.includes('google') && (
+                <GlassButton type="button" variant="glass" disabled={busy} onClick={() => void run(() => signInWith('google'))} icon={<GoogleMark />}>
+                  Continue with Google
+                </GlassButton>
+              )}
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-[var(--text-3)] uppercase">
+              <span className="h-px flex-1 bg-[var(--separator)]" />
+              or with email
+              <span className="h-px flex-1 bg-[var(--separator)]" />
+            </div>
+          </>
+        )}
         <GlassSegmentedControl
           size="sm"
           label="Email sign-in"
