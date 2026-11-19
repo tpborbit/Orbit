@@ -12,6 +12,7 @@ import type { Transaction } from 'dexie'
 import { create } from 'zustand'
 import { db } from '../db/db'
 import type { CanvasObject } from '../db/types'
+import { backgroundSyncPreferred, finishInBackground, isAndroidApp, keepSyncingInBackground } from '../native'
 import { OfflineError, getBackend, isOffline, type AccessStatus, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
 
 /** everything the user owns; `thumbs` is a rebuildable cache, the sync tables are local */
@@ -109,7 +110,14 @@ function installHooks() {
   // don't lose notes if the app is closed right after a change
   const flush = () => void flushNotes()
   window.addEventListener('pagehide', flush)
-  document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? flush() : schedule(300)))
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') return schedule(300)
+    // leaving the app: save, then upload right away (the iPad app gets time from iPadOS to finish)
+    void finishInBackground(async () => {
+      await flushNotes()
+      await syncNow()
+    })
+  })
   window.addEventListener('online', () => schedule(300))
 }
 
@@ -198,14 +206,20 @@ export async function startSync(choice?: 'upload' | 'fresh') {
       return void useSync.setState({ state: navigator.onLine ? 'error' : 'offline', error: (e as Error).message })
     }
   }
-  interval = window.setInterval(() => document.visibilityState === 'visible' && void syncNow(), 30_000)
+  // every 30 s while on screen; on Android also off screen when "Keep syncing in the background" is on
+  interval = window.setInterval(() => (document.visibilityState === 'visible' || syncsInBackground()) && void syncNow(), 30_000)
+  keepSyncingInBackground(backgroundSyncPreferred())
   // live: another device of this account uploaded something → fetch it right away
   unsubscribeLive?.()
   unsubscribeLive = backend.subscribe?.(() => schedule(120)) ?? null
   await syncNow()
 }
 
+/** Android with "Keep syncing in the background" on */
+export const syncsInBackground = () => isAndroidApp && backgroundSyncPreferred()
+
 export function stopSync() {
+  keepSyncingInBackground(false)
   unsubscribeLive?.()
   unsubscribeLive = null
   window.clearInterval(interval)

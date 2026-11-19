@@ -155,3 +155,20 @@ test('signing in with a different account asks before mixing notebooks', async (
   expect(await table(page, 'documents')).toHaveLength(0)
   expect([...srv.rows.values()].some((r) => r.user === 'u1' && r.tbl === 'documents')).toBe(true) // first account untouched
 })
+
+test('leaving the app uploads and syncs right away (does not wait for the 30 s timer)', async ({ browser }) => {
+  const srv = fakeServer()
+  let pulls = 0
+  const handle = srv.handle.bind(srv)
+  srv.handle = (u, op, a, b) => ((op === 'pull' && pulls++), handle(u, op, a, b))
+  const a = await device(browser, srv)
+  await syncNow(a)
+  const before = pulls
+  // the person switches to another app
+  await a.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect.poll(() => pulls, { timeout: 3000 }).toBeGreaterThan(before)
+  await a.context().close()
+})
