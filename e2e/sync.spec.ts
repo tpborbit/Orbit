@@ -172,3 +172,35 @@ test('leaving the app uploads and syncs right away (does not wait for the 30 s t
   await expect.poll(() => pulls, { timeout: 3000 }).toBeGreaterThan(before)
   await a.context().close()
 })
+
+test('a file that failed to download is retried until this device has its offline copy (also after a reload)', async ({ browser }) => {
+  const srv = fakeServer()
+  const a = await device(browser, srv)
+  await a.goto('/#/documents')
+  await a.getByTestId('import-pdf').click()
+  const fc = a.waitForEvent('filechooser')
+  await a.getByTestId('choose-pdf').click()
+  await (await fc).setFiles('e2e/fixtures/planner.pdf')
+  await a.getByTestId('import-confirm').click()
+  await expect(a.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
+  await syncNow(a)
+
+  // device B: the network drops during every file download at first
+  let failing = true
+  const handle = srv.handle.bind(srv)
+  srv.handle = (u, op, x, y) => (op === 'download' && failing ? null : handle(u, op, x, y))
+  const b = await device(browser, srv)
+  await b.goto('/#/settings')
+  await expect(b.getByTestId('sync-notice')).toContainText('1 file still downloading', { timeout: 15000 })
+  const docs = await table<{ fileId?: string }>(b, 'documents')
+  expect((await table<{ id: string }>(b, 'files')).find((f) => f.id === docs[0].fileId)).toBeFalsy()
+
+  // reload (the list of missing files is kept), the network is back, next sync fetches it
+  await b.reload()
+  failing = false
+  await syncNow(b)
+  await expect(b.getByTestId('sync-notice')).toHaveCount(0)
+  expect((await table<{ id: string }>(b, 'files')).find((f) => f.id === docs[0].fileId)).toBeTruthy()
+  await a.context().close()
+  await b.context().close()
+})

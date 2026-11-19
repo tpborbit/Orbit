@@ -4,7 +4,7 @@ import { Cloud, CloudOff, LogOut, RefreshCw } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { GlassButton, GlassPanel, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
 import { GlassSwitch } from '../components/glass/Switch'
-import { backgroundSyncPreferred, isAndroidApp, keepSyncingInBackground, setBackgroundSyncPreferred } from '../native'
+import { backgroundSyncPreferred, isAndroidApp, isNativeApp, keepSyncingInBackground, setBackgroundSyncPreferred } from '../native'
 import { cloudConfigured, enabledProviders, type OAuthProvider } from './backend'
 import { sendMagicLink, sendPasswordReset, signInWith, signInWithPassword, signOut, signUp } from './auth'
 import { startSync, syncNow, useSync } from './engine'
@@ -67,6 +67,11 @@ function SignedIn() {
           </p>
         )}
         {s.state === 'choose' && <AccountChoice />}
+        {isNativeApp && !s.notice && s.state === 'idle' && (
+          <p className="text-[12px] text-[var(--text-2)]" data-testid="offline-ready">
+            Everything is saved on this device too — notebooks, PDFs and pictures open without internet.
+          </p>
+        )}
         {isAndroidApp && <BackgroundSyncRow />}
         <p className="text-[12px] text-[var(--text-3)]">Your notebooks, PDFs, ink, tasks and settings sync across every device signed in to this account. Orbit keeps working offline.</p>
         <div>

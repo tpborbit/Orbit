@@ -12,7 +12,7 @@ import type { Transaction } from 'dexie'
 import { create } from 'zustand'
 import { db } from '../db/db'
 import type { CanvasObject } from '../db/types'
-import { backgroundSyncPreferred, finishInBackground, isAndroidApp, keepSyncingInBackground } from '../native'
+import { backgroundSyncPreferred, finishInBackground, isAndroidApp, isNativeApp, keepSyncingInBackground } from '../native'
 import { OfflineError, getBackend, isOffline, type AccessStatus, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
 
 /** everything the user owns; `thumbs` is a rebuildable cache, the sync tables are local */
@@ -142,6 +142,8 @@ const setMeta = (key: string, value: unknown) => db.syncMeta.put({ key, value })
  *  `choice` answers the 'choose' state (another account's notebooks are on this device). */
 export async function startSync(choice?: 'upload' | 'fresh') {
   installHooks()
+  // the apps keep a full offline copy: ask the system never to clear Orbit's storage to free space
+  if (isNativeApp) void navigator.storage?.persist?.().catch(() => {})
   backend = getBackend()
   if (!backend) return useSync.setState({ state: 'off', user: null, authChecked: true })
   window.clearTimeout(retryTimer)
@@ -311,6 +313,7 @@ async function runOnce() {
     await flushNotes()
     await push()
     await pull()
+    await fetchMissingFiles()
     useSync.setState({ state: 'idle', lastSync: Date.now(), pending: await db.syncOutbox.count(), notice: fileNotes() })
   } catch (e) {
     useSync.setState({ state: navigator.onLine ? 'error' : 'offline', error: (e as Error).message, pending: await db.syncOutbox.count() })
@@ -321,11 +324,48 @@ const tableOf = (t: string) => db.table(t)
 /** Supabase free plan: 50 MB per file */
 export const MAX_FILE_BYTES = 50 * 1024 * 1024
 const tooBig = new Set<string>()
-const missing = new Set<string>()
+/** files whose bytes couldn't be downloaded yet (id → their record), kept on the device and
+ * retried on every sync until each one is here — so every device ends up with an offline copy */
+const missing = new Map<string, object>()
+const MISSING_KEY = 'missingFiles'
+let missingLoaded = false
+async function loadMissing() {
+  if (missingLoaded) return
+  missingLoaded = true
+  for (const [k, v] of Object.entries(await meta<Record<string, object>>(MISSING_KEY, {}))) missing.set(k, v)
+}
+const saveMissing = () => setMeta(MISSING_KEY, Object.fromEntries(missing))
+
+/** download the files that failed before (network drop, app closed mid-download…) */
+async function fetchMissingFiles() {
+  await loadMissing()
+  if (!missing.size) return
+  for (const [key, data] of [...missing]) {
+    const here = await db.files.get(key)
+    if (here?.blob) {
+      missing.delete(key)
+      continue
+    }
+    try {
+      const blob = await backend!.downloadFile(key)
+      // a newer local change to this file is waiting to upload: keep it
+      if (!(await db.syncOutbox.get(`files:${key}`))) {
+        await db.transaction('rw', db.files, async (tx) => {
+          remoteTx.add(tx as unknown as Transaction)
+          await db.files.put({ ...(data as object), blob } as never)
+        })
+      }
+      missing.delete(key)
+    } catch {
+      if (!navigator.onLine) break // try again when back online
+    }
+  }
+  await saveMissing()
+}
 const fileNotes = () => {
   const out: string[] = []
   if (tooBig.size) out.push(`${tooBig.size} file${tooBig.size === 1 ? ' is' : 's are'} over 50 MB and stay${tooBig.size === 1 ? 's' : ''} on this device only`)
-  if (missing.size) out.push(`${missing.size} file${missing.size === 1 ? '' : 's'} couldn’t be downloaded yet`)
+  if (missing.size) out.push(`${missing.size} file${missing.size === 1 ? '' : 's'} still downloading for offline use`)
   return out.length ? out.join(' · ') : null
 }
 
@@ -392,15 +432,19 @@ async function pull(): Promise<Set<string>> {
     rows.forEach((r) => seen.add(`${r.tbl}:${r.key}`))
     // fetch file bytes before opening the write transaction
     const blobs = new Map<string, Blob>()
+    await loadMissing()
     for (const r of rows) {
+      if (r.tbl === 'files' && r.deleted) missing.delete(r.key)
       if (r.tbl === 'files' && !r.deleted && !(await db.files.get(r.key))) {
         try {
           blobs.set(r.key, await backend!.downloadFile(r.key))
+          missing.delete(r.key)
         } catch {
-          missing.add(r.key) // skip it; never let one file block the rest
+          missing.set(r.key, r.data as object) // skip it for now (retried every sync); never let one file block the rest
         }
       }
     }
+    await saveMissing()
     const tables = [...new Set(rows.map((r) => r.tbl).filter((t) => (SYNCED_TABLES as readonly string[]).includes(t)))]
     await db.transaction('rw', [...tables.map(tableOf), db.syncOutbox], async (tx) => {
       remoteTx.add(tx as unknown as Transaction)
@@ -416,10 +460,7 @@ async function pull(): Promise<Set<string>> {
         if (r.deleted) await table.delete(r.key)
         else if (r.tbl === 'files') {
           const blob = blobs.get(r.key)
-          if (blob) {
-            await table.put({ ...(r.data as object), blob })
-            missing.delete(r.key)
-          }
+          if (blob) await table.put({ ...(r.data as object), blob })
           else {
             const cur = await table.get(r.key)
             if (cur) await table.put({ ...(r.data as object), blob: (cur as { blob: Blob }).blob })
