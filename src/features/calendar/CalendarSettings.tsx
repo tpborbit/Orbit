@@ -4,7 +4,7 @@ import { CalendarCheck, CalendarX } from 'lucide-react'
 import { GlassButton, GlassPanel, toast } from '../../components/glass'
 import { GlassSwitch } from '../../components/glass/Switch'
 import { deviceCalendarsAvailable } from './device'
-import { ORBIT, connectDeviceCalendars, disconnectDeviceCalendars, loadCalendars, setCalendarShown, setDefaultCalendar, useCalendars, writableTargets } from './events'
+import { ORBIT, accountOf, connectDeviceCalendars, setAccountShown, disconnectDeviceCalendars, loadCalendars, setCalendarShown, setDefaultCalendar, useCalendars, writableTargets } from './events'
 
 export function CalendarSettings() {
   const s = useCalendars()
@@ -58,27 +58,41 @@ export function CalendarSettings() {
     )
 
   const byAccount = new Map<string, typeof s.calendars>()
-  for (const c of s.calendars) byAccount.set(c.account || 'This device', [...(byAccount.get(c.account || 'This device') ?? []), c])
+  for (const c of s.calendars) byAccount.set(accountOf(c), [...(byAccount.get(accountOf(c)) ?? []), c])
   const targets = writableTargets()
   return (
     <GlassPanel>
       <div className="flex flex-col gap-3 p-4" data-testid="calendars-list">
         {s.calendars.length === 0 && <p className="text-[13px] text-[var(--text-2)]">No calendars on this device yet. Add an account in the device’s Settings (Accounts / Calendar), then come back.</p>}
-        {[...byAccount.entries()].map(([account, cals]) => (
-          <div key={account}>
-            <div className="mb-1 text-[11px] font-semibold text-[var(--text-3)] uppercase">{account}</div>
-            {cals.map((c) => (
-              <div key={c.id} className="flex h-11 items-center gap-3">
-                <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: c.color }} />
-                <span className="min-w-0 flex-1 truncate text-[14px]">
-                  {c.title}
-                  {!c.writable && <span className="text-[12px] text-[var(--text-3)]"> · read-only</span>}
+        {s.calendars.length > 0 && <p className="text-[12px] text-[var(--text-2)]">Switch on the accounts you want in the Planner, then pick their calendars.</p>}
+        {[...byAccount.entries()].map(([account, cals]) => {
+          const on = s.accounts.includes(account)
+          return (
+            <div key={account} className="rounded-[12px] bg-[var(--hover)] px-3" data-testid="calendar-account">
+              <div className="flex h-12 items-center gap-3">
+                <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{account}</span>
+                <span className="text-[12px] text-[var(--text-3)]">
+                  {on ? `${cals.filter((c) => !s.hidden.includes(c.id)).length} of ${cals.length}` : `${cals.length} calendar${cals.length === 1 ? '' : 's'}`}
                 </span>
-                <GlassSwitch label={`Show ${c.title}`} checked={!s.hidden.includes(c.id)} onChange={(v) => setCalendarShown(c.id, v)} />
+                <GlassSwitch label={`Show ${account}`} checked={on} onChange={(v) => setAccountShown(account, v)} />
               </div>
-            ))}
-          </div>
-        ))}
+              {on && (
+                <div className="border-t hairline pb-1 pl-2">
+                  {cals.map((c) => (
+                    <div key={c.id} className="flex h-11 items-center gap-3">
+                      <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: c.color }} />
+                      <span className="min-w-0 flex-1 truncate text-[14px]">
+                        {c.title}
+                        {!c.writable && <span className="text-[12px] text-[var(--text-3)]"> · read-only</span>}
+                      </span>
+                      <GlassSwitch label={`Show ${c.title}`} checked={!s.hidden.includes(c.id)} onChange={(v) => setCalendarShown(c.id, v)} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        })}
         {targets.length > 1 && (
           <label className="flex flex-wrap items-center justify-between gap-2 border-t hairline pt-3 text-[14px]">
             New events go to
