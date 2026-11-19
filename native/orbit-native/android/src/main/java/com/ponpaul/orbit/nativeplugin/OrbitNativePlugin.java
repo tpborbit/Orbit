@@ -1,6 +1,9 @@
 package com.ponpaul.orbit.nativeplugin;
 
 import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
+import android.provider.CalendarContract;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -8,6 +11,7 @@ import android.os.Build;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -31,12 +35,16 @@ import java.util.concurrent.Executors;
  *    into the app's cache and handed to the web app as an "openFile" event.
  *  - shared links / text: an "openText" event (the web app turns it into a note).
  *  - "Keep syncing in the background": OrbitSyncService runs while Orbit is off screen.
+ *  - device calendars (Google, Samsung, work Exchange… accounts on the device): read and edit.
  * The photo strip and Pencil double-tap are iPad-only; on Android the image tool uses the system
  * photo picker, so the app needs no photo permission (Google Play policy prefers that).
  */
 @CapacitorPlugin(
     name = "OrbitNative",
-    permissions = { @Permission(alias = "notifications", strings = { "android.permission.POST_NOTIFICATIONS" }) }
+    permissions = {
+        @Permission(alias = "notifications", strings = { "android.permission.POST_NOTIFICATIONS" }),
+        @Permission(alias = "calendar", strings = { "android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR" })
+    }
 )
 public class OrbitNativePlugin extends Plugin {
 
@@ -98,6 +106,209 @@ public class OrbitNativePlugin extends Plugin {
         } catch (Exception ignored) {
             // wasn't running
         }
+    }
+
+    /* ------------------------------ device calendars ------------------------------ */
+
+    @PluginMethod
+    public void calendarAccess(PluginCall call) {
+        if (getPermissionState("calendar") == PermissionState.GRANTED) {
+            resolveStatus(call, "granted");
+        } else if (Boolean.TRUE.equals(call.getBoolean("ask", false))) {
+            requestPermissionForAlias("calendar", call, "calendarAnswered");
+        } else {
+            resolveStatus(call, getPermissionState("calendar") == PermissionState.DENIED ? "denied" : "prompt");
+        }
+    }
+
+    @PermissionCallback
+    private void calendarAnswered(PluginCall call) {
+        resolveStatus(call, getPermissionState("calendar") == PermissionState.GRANTED ? "granted" : "denied");
+    }
+
+    private static void resolveStatus(PluginCall call, String s) {
+        JSObject r = new JSObject();
+        r.put("status", s);
+        call.resolve(r);
+    }
+
+    private static String hex(int color) {
+        return String.format("#%06X", 0xFFFFFF & color);
+    }
+
+    @PluginMethod
+    public void calendars(PluginCall call) {
+        if (getPermissionState("calendar") != PermissionState.GRANTED) {
+            call.reject("Calendar access is off");
+            return;
+        }
+        Executors.newSingleThreadExecutor().execute(() -> {
+            String[] cols = {
+                CalendarContract.Calendars._ID,
+                CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                CalendarContract.Calendars.CALENDAR_COLOR,
+                CalendarContract.Calendars.ACCOUNT_NAME,
+                CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL
+            };
+            JSArray list = new JSArray();
+            try (Cursor c = getContext().getContentResolver().query(CalendarContract.Calendars.CONTENT_URI, cols, null, null, null)) {
+                while (c != null && c.moveToNext()) {
+                    JSObject o = new JSObject();
+                    o.put("id", String.valueOf(c.getLong(0)));
+                    o.put("title", c.getString(1));
+                    o.put("color", hex(c.getInt(2)));
+                    o.put("account", c.getString(3));
+                    o.put("writable", c.getInt(4) >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR);
+                    list.put(o);
+                }
+            } catch (Exception e) {
+                call.reject(e.getMessage());
+                return;
+            }
+            JSObject r = new JSObject();
+            r.put("calendars", list);
+            call.resolve(r);
+        });
+    }
+
+    @PluginMethod
+    public void calendarEvents(PluginCall call) {
+        if (getPermissionState("calendar") != PermissionState.GRANTED) {
+            call.reject("Calendar access is off");
+            return;
+        }
+        long from = call.getLong("from", 0L);
+        long to = call.getLong("to", 0L);
+        JSArray ids = call.getArray("calendarIds");
+        Executors.newSingleThreadExecutor().execute(() -> {
+            Uri.Builder b = CalendarContract.Instances.CONTENT_URI.buildUpon();
+            ContentUris.appendId(b, from);
+            ContentUris.appendId(b, to);
+            String[] cols = {
+                CalendarContract.Instances.EVENT_ID,
+                CalendarContract.Instances.BEGIN,
+                CalendarContract.Instances.END,
+                CalendarContract.Instances.TITLE,
+                CalendarContract.Instances.ALL_DAY,
+                CalendarContract.Instances.DESCRIPTION,
+                CalendarContract.Instances.CALENDAR_ID,
+                CalendarContract.Instances.RRULE,
+                CalendarContract.Instances.RDATE,
+                CalendarContract.Instances.ORIGINAL_ID,
+                CalendarContract.Instances.CALENDAR_ACCESS_LEVEL
+            };
+            String sel = null;
+            try {
+                if (ids != null) {
+                    StringBuilder in = new StringBuilder();
+                    for (int i = 0; i < ids.length(); i++) {
+                        if (i > 0) in.append(',');
+                        in.append(Long.parseLong(ids.getString(i)));
+                    }
+                    if (in.length() == 0) {
+                        JSObject r = new JSObject();
+                        r.put("events", new JSArray());
+                        call.resolve(r);
+                        return;
+                    }
+                    sel = CalendarContract.Instances.CALENDAR_ID + " IN (" + in + ")";
+                }
+            } catch (Exception e) {
+                call.reject("Bad calendar list");
+                return;
+            }
+            java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+            day.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+            JSArray list = new JSArray();
+            try (Cursor c = getContext().getContentResolver().query(b.build(), cols, sel, null, CalendarContract.Instances.BEGIN)) {
+                while (c != null && c.moveToNext()) {
+                    JSObject o = new JSObject();
+                    long begin = c.getLong(1), end = c.getLong(2);
+                    boolean allDay = c.getInt(4) == 1;
+                    o.put("id", String.valueOf(c.getLong(0)));
+                    o.put("start", begin);
+                    o.put("end", end);
+                    o.put("title", c.getString(3) == null ? "" : c.getString(3));
+                    o.put("allDay", allDay);
+                    o.put("notes", c.getString(5) == null ? "" : c.getString(5));
+                    o.put("calendarId", String.valueOf(c.getLong(6)));
+                    // repeating events (and changed single repeats) are shown, but edited in the calendar app
+                    o.put("recurring", c.getString(7) != null || c.getString(8) != null || !c.isNull(9));
+                    o.put("writable", c.getInt(10) >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR);
+                    if (allDay) {
+                        // all-day events are stored at UTC midnight
+                        o.put("startDay", day.format(new java.util.Date(begin)));
+                        o.put("endDay", day.format(new java.util.Date(end)));
+                    }
+                    list.put(o);
+                }
+            } catch (Exception e) {
+                call.reject(e.getMessage());
+                return;
+            }
+            JSObject r = new JSObject();
+            r.put("events", list);
+            call.resolve(r);
+        });
+    }
+
+    @PluginMethod
+    public void saveCalendarEvent(PluginCall call) {
+        if (getPermissionState("calendar") != PermissionState.GRANTED) {
+            call.reject("Calendar access is off");
+            return;
+        }
+        Executors.newSingleThreadExecutor().execute(() -> {
+            try {
+                boolean allDay = Boolean.TRUE.equals(call.getBoolean("allDay", false));
+                ContentValues v = new ContentValues();
+                v.put(CalendarContract.Events.TITLE, call.getString("title", ""));
+                v.put(CalendarContract.Events.DESCRIPTION, call.getString("notes", ""));
+                v.put(CalendarContract.Events.ALL_DAY, allDay ? 1 : 0);
+                if (allDay) {
+                    java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+                    day.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                    v.put(CalendarContract.Events.DTSTART, day.parse(call.getString("startDay")).getTime());
+                    v.put(CalendarContract.Events.DTEND, day.parse(call.getString("endDay")).getTime());
+                    v.put(CalendarContract.Events.EVENT_TIMEZONE, "UTC");
+                } else {
+                    v.put(CalendarContract.Events.DTSTART, call.getLong("start", 0L));
+                    v.put(CalendarContract.Events.DTEND, call.getLong("end", 0L));
+                    v.put(CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getDefault().getID());
+                }
+                ContentResolver cr = getContext().getContentResolver();
+                String id = call.getString("id");
+                if (id == null || id.isEmpty()) {
+                    v.put(CalendarContract.Events.CALENDAR_ID, Long.parseLong(call.getString("calendarId")));
+                    Uri u = cr.insert(CalendarContract.Events.CONTENT_URI, v);
+                    if (u == null) throw new Exception("The calendar didn’t accept the event.");
+                    id = u.getLastPathSegment();
+                } else {
+                    cr.update(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, Long.parseLong(id)), v, null, null);
+                }
+                JSObject r = new JSObject();
+                r.put("id", id);
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "Couldn’t save the event." : e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void deleteCalendarEvent(PluginCall call) {
+        if (getPermissionState("calendar") != PermissionState.GRANTED) {
+            call.reject("Calendar access is off");
+            return;
+        }
+        Executors.newSingleThreadExecutor().execute(() -> {
+            try {
+                getContext().getContentResolver().delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, Long.parseLong(call.getString("id"))), null, null);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "Couldn’t delete the event." : e.getMessage());
+            }
+        });
     }
 
     /** iPad-only features: answer so the shared web code never errors */

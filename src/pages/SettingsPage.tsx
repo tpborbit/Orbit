@@ -10,6 +10,7 @@ import { TOOLBAR_ICON } from '../canvas/Toolbar'
 import { NAV } from '../app/nav'
 import { NavCustomizer } from '../app/NavCustomizer'
 import { AccountSection } from '../sync/AccountSection'
+import { CalendarSettings } from '../features/calendar/CalendarSettings'
 import { AccessRequestsSection } from '../sync/Access'
 import { useToolbarSide, type ToolbarSide } from '../canvas/toolbarPosition'
 import { BREEDS, PetSprite } from '../features/pets/PetArt'
@@ -57,6 +58,10 @@ export function SettingsPage() {
       <Section title="Account & sync">
         <AccountSection />
         <AccessRequestsSection />
+      </Section>
+
+      <Section title="Calendars">
+        <CalendarSettings />
       </Section>
 
       <Section title="Appearance">

@@ -1,0 +1,103 @@
+/* Settings → Calendars: show (and edit) the calendars already on this device in the Planner. */
+import { useEffect, useState } from 'react'
+import { CalendarCheck, CalendarX } from 'lucide-react'
+import { GlassButton, GlassPanel, toast } from '../../components/glass'
+import { GlassSwitch } from '../../components/glass/Switch'
+import { deviceCalendarsAvailable } from './device'
+import { ORBIT, connectDeviceCalendars, disconnectDeviceCalendars, loadCalendars, setCalendarShown, setDefaultCalendar, useCalendars, writableTargets } from './events'
+
+export function CalendarSettings() {
+  const s = useCalendars()
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    void loadCalendars()
+  }, [])
+
+  if (!deviceCalendarsAvailable())
+    return (
+      <GlassPanel>
+        <div className="p-4 text-[13px] text-[var(--text-2)]" data-testid="calendars-web">
+          Your iPad and Android calendars (iCloud, Google, Outlook and work accounts set up on the device) can be shown in the Planner in the Orbit app. Open Settings → Calendars there.
+        </div>
+      </GlassPanel>
+    )
+
+  if (!s.connected || s.access !== 'granted')
+    return (
+      <GlassPanel>
+        <div className="flex flex-wrap items-center gap-3 p-4" data-testid="calendars-connect">
+          <CalendarCheck size={22} className="shrink-0 text-[var(--accent-text)]" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[15px] font-medium">Show your calendars in the Planner</div>
+            <div className="text-[12px] text-[var(--text-2)]">
+              {s.connected && s.access === 'denied'
+                ? 'Orbit no longer has access to your calendars. Allow it in the device’s Settings → Orbit → Calendars, then come back.'
+                : 'Uses the calendars already on this device — iCloud, Google, Outlook / Microsoft 365 and work accounts. Events you change in Orbit are saved there too.'}
+            </div>
+          </div>
+          <GlassButton
+            variant="primary"
+            disabled={busy}
+            data-testid="calendars-connect-button"
+            onClick={async () => {
+              setBusy(true)
+              try {
+                const a = await connectDeviceCalendars()
+                if (a === 'denied') toast('Calendar access was turned down. You can allow it in the device’s Settings → Orbit.', 'error')
+              } catch (e) {
+                toast(e instanceof Error ? e.message : 'Couldn’t open your calendars.', 'error')
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            Connect calendars
+          </GlassButton>
+        </div>
+      </GlassPanel>
+    )
+
+  const byAccount = new Map<string, typeof s.calendars>()
+  for (const c of s.calendars) byAccount.set(c.account || 'This device', [...(byAccount.get(c.account || 'This device') ?? []), c])
+  const targets = writableTargets()
+  return (
+    <GlassPanel>
+      <div className="flex flex-col gap-3 p-4" data-testid="calendars-list">
+        {s.calendars.length === 0 && <p className="text-[13px] text-[var(--text-2)]">No calendars on this device yet. Add an account in the device’s Settings (Accounts / Calendar), then come back.</p>}
+        {[...byAccount.entries()].map(([account, cals]) => (
+          <div key={account}>
+            <div className="mb-1 text-[11px] font-semibold text-[var(--text-3)] uppercase">{account}</div>
+            {cals.map((c) => (
+              <div key={c.id} className="flex h-11 items-center gap-3">
+                <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: c.color }} />
+                <span className="min-w-0 flex-1 truncate text-[14px]">
+                  {c.title}
+                  {!c.writable && <span className="text-[12px] text-[var(--text-3)]"> · read-only</span>}
+                </span>
+                <GlassSwitch label={`Show ${c.title}`} checked={!s.hidden.includes(c.id)} onChange={(v) => setCalendarShown(c.id, v)} />
+              </div>
+            ))}
+          </div>
+        ))}
+        {targets.length > 1 && (
+          <label className="flex flex-wrap items-center justify-between gap-2 border-t hairline pt-3 text-[14px]">
+            New events go to
+            <select className="field h-9 min-h-9 max-w-[60%] py-1" value={targets.some((t) => t.id === s.target) ? s.target : ORBIT} onChange={(e) => setDefaultCalendar(e.target.value)} data-testid="calendars-default">
+              {targets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <p className="text-[12px] text-[var(--text-3)]">Calendar events stay in your calendar accounts and are read live on this device; they aren’t copied into Orbit’s sync. Repeating events are shown but changed in your calendar app.</p>
+        <div>
+          <GlassButton size="sm" variant="ghost" icon={<CalendarX size={15} />} onClick={disconnectDeviceCalendars} data-testid="calendars-disconnect">
+            Stop showing calendars
+          </GlassButton>
+        </div>
+      </div>
+    </GlassPanel>
+  )
+}
