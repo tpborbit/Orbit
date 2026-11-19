@@ -37,7 +37,12 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
   // Settings → Calendars → Connect (asks the device) → calendars listed by account
   await page.getByTestId('calendars-connect-button').click()
   const list = page.getByTestId('calendars-list')
+  // accounts start switched off: only the emails are listed until one is switched on
+  await expect(page.getByTestId('calendar-account')).toHaveCount(2)
   await expect(list).toContainText('paul@company.com')
+  await expect(list).not.toContainText('Work')
+  await page.getByRole('switch', { name: 'Show paul@company.com' }).click()
+  await page.getByRole('switch', { name: 'Show paul@gmail.com' }).click()
   await expect(list).toContainText('Work')
   await expect(list).toContainText('Thai holidays · read-only')
 
@@ -80,6 +85,13 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
   await page.goto('/#/planner')
   await expect(page.getByTestId('schedule-block').filter({ hasText: 'Team meeting' })).toBeVisible()
   await expect(page.getByTestId('planner-event').filter({ hasText: 'Loy Krathong' })).toHaveCount(0)
+
+  // switch an account off → all its calendars leave the Planner and its list folds away
+  await page.goto('/#/settings')
+  await page.getByRole('switch', { name: 'Show paul@company.com' }).click()
+  await expect(page.getByTestId('calendars-list')).not.toContainText('Work')
+  await page.goto('/#/planner')
+  await expect(page.getByTestId('schedule-block').filter({ hasText: 'Team meeting' })).toHaveCount(0)
 })
 
 test('website: no device calendars, Settings explains where to connect them', async ({ page }) => {

@@ -27,6 +27,8 @@ export const ORBIT = 'orbit'
 
 interface Prefs {
   connected: boolean
+  /** accounts (emails) switched on; a device can have many, so all start off */
+  accounts: string[]
   /** device calendars the person switched off (new calendars show up by default) */
   hidden: string[]
   /** default calendar for new events */
@@ -35,9 +37,9 @@ interface Prefs {
 const KEY = 'orbit-device-calendars'
 function loadPrefs(): Prefs {
   try {
-    return { connected: false, hidden: [], target: ORBIT, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>) }
+    return { connected: false, accounts: [], hidden: [], target: ORBIT, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>) }
   } catch {
-    return { connected: false, hidden: [], target: ORBIT }
+    return { connected: false, accounts: [], hidden: [], target: ORBIT }
   }
 }
 
@@ -51,9 +53,9 @@ export const useCalendars = create<CalState>(() => ({ ...loadPrefs(), access: nu
 
 function savePrefs(patch: Partial<Prefs>) {
   useCalendars.setState(patch)
-  const { connected, hidden, target } = useCalendars.getState()
+  const { connected, accounts, hidden, target } = useCalendars.getState()
   try {
-    localStorage.setItem(KEY, JSON.stringify({ connected, hidden, target }))
+    localStorage.setItem(KEY, JSON.stringify({ connected, accounts, hidden, target }))
   } catch {
     /* ignore */
   }
@@ -97,11 +99,22 @@ export function setCalendarShown(id: string, shown: boolean) {
   refreshCalendars()
 }
 
+/** the account a calendar belongs to (its email, or "This device") */
+export const accountOf = (c: Pick<DeviceCalendar, 'account'>) => c.account || 'This device'
+
+export function setAccountShown(account: string, shown: boolean) {
+  const accounts = new Set(useCalendars.getState().accounts)
+  if (shown) accounts.add(account)
+  else accounts.delete(account)
+  savePrefs({ accounts: [...accounts] })
+  refreshCalendars()
+}
+
 export const setDefaultCalendar = (target: string) => savePrefs({ target })
 
 /** device calendars that appear in the Planner */
-export function shownCalendars(s: Pick<CalState, 'connected' | 'calendars' | 'hidden'> = useCalendars.getState()) {
-  return s.connected ? s.calendars.filter((c) => !s.hidden.includes(c.id)) : []
+export function shownCalendars(s: Pick<CalState, 'connected' | 'calendars' | 'hidden' | 'accounts'> = useCalendars.getState()) {
+  return s.connected ? s.calendars.filter((c) => s.accounts.includes(accountOf(c)) && !s.hidden.includes(c.id)) : []
 }
 /** calendars a new event can be saved to (Orbit first) */
 export function writableTargets(): { id: string; label: string; color: string }[] {
@@ -123,6 +136,7 @@ export function usePlannerEvents(from: number, to: number): PlannerEvent[] {
   const connected = useCalendars((s) => s.connected)
   const calendars = useCalendars((s) => s.calendars)
   const hidden = useCalendars((s) => s.hidden)
+  const accounts = useCalendars((s) => s.accounts)
   const version = useCalendars((s) => s.version)
   const [ext, setExt] = useState<PlannerEvent[]>([])
   useEffect(() => {
@@ -130,7 +144,7 @@ export function usePlannerEvents(from: number, to: number): PlannerEvent[] {
   }, [connected])
   useEffect(() => {
     let live = true
-    const shown = shownCalendars({ connected, calendars, hidden })
+    const shown = shownCalendars({ connected, calendars, hidden, accounts })
     if (!shown.length) return
     const byId = new Map(shown.map((c) => [c.id, c]))
     void listEvents(from, to, [...byId.keys()])
@@ -160,9 +174,9 @@ export function usePlannerEvents(from: number, to: number): PlannerEvent[] {
     return () => {
       live = false
     }
-  }, [from, to, connected, calendars, hidden, version])
+  }, [from, to, connected, calendars, hidden, accounts, version])
   // nothing connected / all calendars hidden: only Orbit's events (stale external rows are ignored)
-  return shownCalendars({ connected, calendars, hidden }).length ? [...own, ...ext] : own
+  return shownCalendars({ connected, calendars, hidden, accounts }).length ? [...own, ...ext] : own
 }
 
 const deviceInput = (e: PlannerEvent, calendarId: string, id?: string) => ({
