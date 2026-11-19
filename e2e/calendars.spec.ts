@@ -37,14 +37,17 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
   // Settings → Calendars → Connect (asks the device) → calendars listed by account
   await page.getByTestId('calendars-connect-button').click()
   const list = page.getByTestId('calendars-list')
-  // accounts start switched off: only the emails are listed until one is switched on
+  // accounts start switched off and folded: only the emails are listed
   await expect(page.getByTestId('calendar-account')).toHaveCount(2)
   await expect(list).toContainText('paul@company.com')
-  await expect(list).not.toContainText('Work')
   await page.getByRole('switch', { name: 'Show paul@company.com' }).click()
   await page.getByRole('switch', { name: 'Show paul@gmail.com' }).click()
-  await expect(list).toContainText('Work')
+  await expect(page.getByRole('switch', { name: 'Show Work' })).toHaveCount(0)
+  // the arrow opens an account to choose its calendars, and folds it again
+  await page.getByRole('button', { name: 'Show calendars of paul@gmail.com' }).click()
   await expect(list).toContainText('Thai holidays · read-only')
+  await page.getByRole('button', { name: 'Hide calendars of paul@gmail.com' }).click()
+  await expect(page.getByRole('switch', { name: 'Show Thai holidays' })).toHaveCount(0)
 
   // Planner (today): the calendar's events next to Orbit's
   await page.goto('/#/planner')
@@ -81,6 +84,7 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
 
   // hide a calendar → its events leave the Planner
   await page.goto('/#/settings')
+  await page.getByRole('button', { name: 'Show calendars of paul@gmail.com' }).click()
   await page.getByRole('switch', { name: 'Show Thai holidays' }).click()
   await page.goto('/#/planner')
   await expect(page.getByTestId('schedule-block').filter({ hasText: 'Team meeting' })).toBeVisible()
@@ -89,7 +93,6 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
   // switch an account off → all its calendars leave the Planner and its list folds away
   await page.goto('/#/settings')
   await page.getByRole('switch', { name: 'Show paul@company.com' }).click()
-  await expect(page.getByTestId('calendars-list')).not.toContainText('Work')
   await page.goto('/#/planner')
   await expect(page.getByTestId('schedule-block').filter({ hasText: 'Team meeting' })).toHaveCount(0)
 })
