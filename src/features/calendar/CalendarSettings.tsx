@@ -1,20 +1,17 @@
-/* Settings → Calendars: show (and edit) the calendars already on this device in the Planner. */
+/* Settings → Calendars: one row that opens a sheet to connect and choose the device's calendars. */
 import { useEffect, useState } from 'react'
-import { CalendarCheck, CalendarX, ChevronRight } from 'lucide-react'
-import { GlassButton, GlassPanel, toast } from '../../components/glass'
+import { CalendarCheck, CalendarDays, CalendarX, ChevronRight } from 'lucide-react'
+import { GlassButton, GlassDialog, GlassPanel, toast } from '../../components/glass'
 import { GlassSwitch } from '../../components/glass/Switch'
 import { deviceCalendarsAvailable } from './device'
-import { ORBIT, accountOf, connectDeviceCalendars, setAccountShown, disconnectDeviceCalendars, loadCalendars, setCalendarShown, setDefaultCalendar, useCalendars, writableTargets } from './events'
+import { ORBIT, accountOf, shownCalendars, connectDeviceCalendars, setAccountShown, disconnectDeviceCalendars, loadCalendars, setCalendarShown, setDefaultCalendar, useCalendars, writableTargets } from './events'
 
 export function CalendarSettings() {
   const s = useCalendars()
-  const [busy, setBusy] = useState(false)
-  /** accounts opened with their arrow (all folded at first, to keep the list short) */
-  const [open, setOpen] = useState<string[]>([])
+  const [sheet, setSheet] = useState(false)
   useEffect(() => {
     void loadCalendars()
   }, [])
-
   if (!deviceCalendarsAvailable())
     return (
       <GlassPanel>
@@ -23,11 +20,38 @@ export function CalendarSettings() {
         </div>
       </GlassPanel>
     )
+  const ready = s.connected && s.access === 'granted'
+  const accounts = new Set(shownCalendars().map((c) => accountOf(c))).size
+  const cals = shownCalendars().length
+  const summary = !ready ? 'Not connected' : accounts === 0 ? 'Connected · no accounts switched on' : `${accounts} account${accounts === 1 ? '' : 's'} · ${cals} calendar${cals === 1 ? '' : 's'} in the Planner`
+  return (
+    <GlassPanel>
+      <button className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={() => setSheet(true)} data-testid="calendars-open">
+        <CalendarDays size={20} className="shrink-0 text-[var(--accent-text)]" />
+        <div className="min-w-0 flex-1">
+          <div className="text-[15px] font-medium">Device calendars</div>
+          <div className="truncate text-[12px] text-[var(--text-2)]" data-testid="calendars-summary">
+            {summary}
+          </div>
+        </div>
+        <ChevronRight size={18} className="shrink-0 text-[var(--text-3)]" />
+      </button>
+      <GlassDialog open={sheet} onClose={() => setSheet(false)} title="Calendars" width={480}>
+        <CalendarSheet />
+      </GlassDialog>
+    </GlassPanel>
+  )
+}
 
+function CalendarSheet() {
+  const s = useCalendars()
+  const [busy, setBusy] = useState(false)
+  /** accounts opened with their arrow (all folded at first, to keep the list short) */
+  const [open, setOpen] = useState<string[]>([])
   if (!s.connected || s.access !== 'granted')
     return (
-      <GlassPanel>
-        <div className="flex flex-wrap items-center gap-3 p-4" data-testid="calendars-connect">
+      <div>
+        <div className="flex flex-wrap items-center gap-3" data-testid="calendars-connect">
           <CalendarCheck size={22} className="shrink-0 text-[var(--accent-text)]" />
           <div className="min-w-0 flex-1">
             <div className="text-[15px] font-medium">Show your calendars in the Planner</div>
@@ -56,7 +80,7 @@ export function CalendarSettings() {
             Connect calendars
           </GlassButton>
         </div>
-      </GlassPanel>
+      </div>
     )
 
   const byAccount = new Map<string, typeof s.calendars>()
@@ -64,7 +88,7 @@ export function CalendarSettings() {
   const targets = writableTargets()
   return (
     <GlassPanel>
-      <div className="flex flex-col gap-3 p-4" data-testid="calendars-list">
+      <div className="flex flex-col gap-3" data-testid="calendars-list">
         {s.calendars.length === 0 && <p className="text-[13px] text-[var(--text-2)]">No calendars on this device yet. Add an account in the device’s Settings (Accounts / Calendar), then come back.</p>}
         {s.calendars.length > 0 && <p className="text-[12px] text-[var(--text-2)]">Switch on the accounts you want in the Planner. Tap an account to choose its calendars.</p>}
         {[...byAccount.entries()].map(([account, cals]) => {
