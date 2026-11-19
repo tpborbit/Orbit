@@ -34,7 +34,11 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
   await installCalendar(page)
   await freshApp(page, '/settings')
 
-  // Settings → Calendars → Connect (asks the device) → calendars listed by account
+  // Settings shows one tidy row; tapping it opens the calendar sheet
+  await expect(page.getByTestId('calendars-summary')).toHaveText('Not connected')
+  await page.getByTestId('calendars-open').click()
+  await settled(page)
+  // Connect (asks the device) → calendars listed by account
   await page.getByTestId('calendars-connect-button').click()
   const list = page.getByTestId('calendars-list')
   // accounts start switched off and folded: only the emails are listed
@@ -48,6 +52,8 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
   await expect(list).toContainText('Thai holidays · read-only')
   await page.getByRole('button', { name: 'Hide calendars of paul@gmail.com' }).click()
   await expect(page.getByRole('switch', { name: 'Show Thai holidays' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('calendars-summary')).toHaveText('2 accounts · 2 calendars in the Planner')
 
   // Planner (today): the calendar's events next to Orbit's
   await page.goto('/#/planner')
@@ -84,6 +90,8 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
 
   // hide a calendar → its events leave the Planner
   await page.goto('/#/settings')
+  await page.getByTestId('calendars-open').click()
+  await settled(page)
   await page.getByRole('button', { name: 'Show calendars of paul@gmail.com' }).click()
   await page.getByRole('switch', { name: 'Show Thai holidays' }).click()
   await page.goto('/#/planner')
@@ -92,6 +100,8 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
 
   // switch an account off → all its calendars leave the Planner and its list folds away
   await page.goto('/#/settings')
+  await page.getByTestId('calendars-open').click()
+  await settled(page)
   await page.getByRole('switch', { name: 'Show paul@company.com' }).click()
   await page.goto('/#/planner')
   await expect(page.getByTestId('schedule-block').filter({ hasText: 'Team meeting' })).toHaveCount(0)
