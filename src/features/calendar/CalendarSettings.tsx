@@ -1,6 +1,6 @@
 /* Settings → Calendars: show (and edit) the calendars already on this device in the Planner. */
 import { useEffect, useState } from 'react'
-import { CalendarCheck, CalendarX } from 'lucide-react'
+import { CalendarCheck, CalendarX, ChevronRight } from 'lucide-react'
 import { GlassButton, GlassPanel, toast } from '../../components/glass'
 import { GlassSwitch } from '../../components/glass/Switch'
 import { deviceCalendarsAvailable } from './device'
@@ -9,6 +9,8 @@ import { ORBIT, accountOf, connectDeviceCalendars, setAccountShown, disconnectDe
 export function CalendarSettings() {
   const s = useCalendars()
   const [busy, setBusy] = useState(false)
+  /** accounts opened with their arrow (all folded at first, to keep the list short) */
+  const [open, setOpen] = useState<string[]>([])
   useEffect(() => {
     void loadCalendars()
   }, [])
@@ -64,20 +66,29 @@ export function CalendarSettings() {
     <GlassPanel>
       <div className="flex flex-col gap-3 p-4" data-testid="calendars-list">
         {s.calendars.length === 0 && <p className="text-[13px] text-[var(--text-2)]">No calendars on this device yet. Add an account in the device’s Settings (Accounts / Calendar), then come back.</p>}
-        {s.calendars.length > 0 && <p className="text-[12px] text-[var(--text-2)]">Switch on the accounts you want in the Planner, then pick their calendars.</p>}
+        {s.calendars.length > 0 && <p className="text-[12px] text-[var(--text-2)]">Switch on the accounts you want in the Planner. Tap an account to choose its calendars.</p>}
         {[...byAccount.entries()].map(([account, cals]) => {
           const on = s.accounts.includes(account)
+          const expanded = open.includes(account)
           return (
             <div key={account} className="rounded-[12px] bg-[var(--hover)] px-3" data-testid="calendar-account">
-              <div className="flex h-12 items-center gap-3">
-                <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{account}</span>
+              <div className="flex h-12 items-center gap-2">
+                <button
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  aria-expanded={expanded}
+                  aria-label={`${expanded ? 'Hide' : 'Show'} calendars of ${account}`}
+                  onClick={() => setOpen(expanded ? open.filter((a) => a !== account) : [...open, account])}
+                >
+                  <ChevronRight size={16} className={`shrink-0 text-[var(--text-3)] transition-transform ${expanded ? 'rotate-90' : ''}`} />
+                  <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{account}</span>
+                </button>
                 <span className="text-[12px] text-[var(--text-3)]">
                   {on ? `${cals.filter((c) => !s.hidden.includes(c.id)).length} of ${cals.length}` : `${cals.length} calendar${cals.length === 1 ? '' : 's'}`}
                 </span>
                 <GlassSwitch label={`Show ${account}`} checked={on} onChange={(v) => setAccountShown(account, v)} />
               </div>
-              {on && (
-                <div className="border-t hairline pb-1 pl-2">
+              {expanded && (
+                <div className={`border-t hairline pb-1 pl-6 ${on ? '' : 'opacity-50'}`}>
                   {cals.map((c) => (
                     <div key={c.id} className="flex h-11 items-center gap-3">
                       <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: c.color }} />
