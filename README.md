@@ -39,6 +39,16 @@ Every `git push` to `main` redeploys automatically. Any static host works (Cloud
 
 **Important:** data lives in the browser on that device. The iPad and your computer have separate data. Use **Settings → Back up everything** to download a `.zip`, and **Restore** to move it.
 
+### Android app (phones and tablets)
+
+The same web build wrapped by Capacitor (`android/`, `capacitor.config.ts`). Every push to `main` builds a **test APK** (`.github/workflows/android.yml`) and attaches it to the GitHub release **android-test** → `Orbit-test.apk`. On the Android device: download it, open it, allow installing from that source. Newer test APKs install over older ones (shared test key `android/app/debug.keystore`, not for Google Play).
+
+- **Open with Orbit / Share → Orbit:** PDFs → import dialog, pictures → new note, links/text → the Shared screen (`native/orbit-native/android`, `src/native/index.ts`).
+- **Sign-in** comes back through `com.ponpaul.orbit://auth` (same as the iPad app).
+- **Image tool** uses Android’s own photo picker (no photo permission; Google Play restricts broad photo access). The iPad photo strip and Pencil double-tap are iPad-only.
+- **Google Play bundle:** Actions → “Android app” → Run workflow → tick “Google Play bundle” (needs the `ANDROID_UPLOAD_*` secrets listed at the top of the workflow).
+- Build locally: `npm run build && npx cap sync android && cd android && ./gradlew assembleDebug` (needs JDK 21 + Android SDK, or open `android/` in Android Studio).
+
 ## 3. What’s implemented
 
 | Area | Status |

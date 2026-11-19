@@ -1,12 +1,15 @@
-/* The iPad app (App Store / TestFlight build, made with Capacitor). Everything here is a no-op
- * on the website, so the same code runs in both.
- *  - "Open in Orbit" from Files, Mail and the Share menu (PDFs → import, pictures → a new note)
+/* The iPad and Android apps (made with Capacitor). Everything here is a no-op on the website, so
+ * the same code runs everywhere.
+ *  - "Open in Orbit" / "Open with" and the Share menu (PDFs → import, pictures → a new note,
+ *    shared links/text on Android → the Shared screen)
  *  - sign-in links come back into the app (orbit's own URL scheme)
- *  - Apple Pencil double-tap → window event 'orbit:pencil-tap' (the editor switches tools)
- *  - recent photos for the image tool */
+ *  - iPad: Apple Pencil double-tap → window event 'orbit:pencil-tap' (the editor switches tools)
+ *  - iPad: recent photos for the image tool (Android uses the system photo picker instead) */
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
 export const isNativeApp = Capacitor.isNativePlatform()
+export const isIosApp = isNativeApp && Capacitor.getPlatform() === 'ios'
+export const isAndroidApp = isNativeApp && Capacitor.getPlatform() === 'android'
 
 /** the app's own URL scheme: sign-in links and OAuth come back here */
 export const APP_SCHEME = 'com.ponpaul.orbit'
@@ -27,6 +30,10 @@ interface OrbitNativePlugin {
   photo(o: { id: string; maxSize?: number }): Promise<{ path: string; name: string }>
   pencilAction(): Promise<{ action: PencilAction }>
   addListener(e: 'pencilDoubleTap', cb: (d: { action: PencilAction }) => void): Promise<PluginListenerHandle>
+  /** Android: a file opened with / shared to Orbit, already copied into the app's cache */
+  addListener(e: 'openFile', cb: (d: { path?: string; name?: string; type?: string; error?: string }) => void): Promise<PluginListenerHandle>
+  /** Android: a link or text shared to Orbit */
+  addListener(e: 'openText', cb: (d: { title: string; text: string }) => void): Promise<PluginListenerHandle>
 }
 
 export const OrbitNative = registerPlugin<OrbitNativePlugin>('OrbitNative')
@@ -39,7 +46,7 @@ interface PhotoMock {
 const photoMock = (): PhotoMock | null => (import.meta.env.DEV ? ((window as unknown as { __orbitPhotoMock?: PhotoMock }).__orbitPhotoMock ?? null) : null)
 
 /** the image tool opens the recent-photos panel (iPad app) instead of the file picker */
-export const photoPanelAvailable = () => isNativeApp || !!photoMock()
+export const photoPanelAvailable = () => isIosApp || !!photoMock()
 
 /** recent photos (asks for permission the first time) */
 export async function recentPhotos(limit = 60): Promise<{ status: PhotoStatus; photos: RecentPhoto[] }> {
@@ -61,12 +68,19 @@ export async function photoFile(id: string): Promise<File> {
   return new File([blob], name, { type: 'image/jpeg' })
 }
 
-/** a file another app handed to Orbit (file:// in the app's Inbox) */
-async function openedFile(url: string): Promise<File> {
-  const name = decodeURIComponent(url.split('/').pop() || 'File')
+/** a file another app handed to Orbit (file:// in the iPad app's Inbox, or Android's cache copy) */
+async function openedFile(url: string, givenName?: string, givenType?: string): Promise<File> {
+  const name = givenName || decodeURIComponent(url.split('/').pop() || 'File')
   const blob = await (await fetch(Capacitor.convertFileSrc(url))).blob()
-  const type = /\.pdf$/i.test(name) ? 'application/pdf' : blob.type || guessImageType(name)
+  const type = /\.pdf$/i.test(name) ? 'application/pdf' : givenType || blob.type || guessImageType(name)
   return new File([blob], name, { type })
+}
+
+/** Android: shared links/text go to the Shared screen the same way the website's share target does */
+async function openSharedText(title: string, text: string) {
+  const box = await caches.open('orbit-share')
+  await box.put('./__share/meta', new Response(JSON.stringify({ title, text, url: '', files: 0 }), { headers: { 'content-type': 'application/json' } }))
+  location.hash = '#/shared'
 }
 
 function guessImageType(name: string): string {
@@ -90,6 +104,8 @@ export async function initNative() {
   document.documentElement.classList.add('native-app')
   const { App } = await import('@capacitor/app')
   const route = async (url: string) => {
+    // Android "Open with": the OrbitNative plugin copies the file and sends 'openFile' instead
+    if (url.startsWith('content:')) return
     if (url.startsWith('file:')) {
       try {
         const f = await openedFile(url)
@@ -111,9 +127,22 @@ export async function initNative() {
   void App.addListener('appUrlOpen', (e) => void route(e.url))
   const launch = await App.getLaunchUrl().catch(() => undefined)
   if (launch?.url) void route(launch.url)
-  void OrbitNative.addListener('pencilDoubleTap', (d) => {
-    window.dispatchEvent(new CustomEvent('orbit:pencil-tap', { detail: d.action }))
-  })
+  if (isIosApp) {
+    void OrbitNative.addListener('pencilDoubleTap', (d) => {
+      window.dispatchEvent(new CustomEvent('orbit:pencil-tap', { detail: d.action }))
+    })
+  }
+  if (isAndroidApp) {
+    void OrbitNative.addListener('openFile', async (d) => {
+      try {
+        if (!d.path) throw new Error(d.error || 'Couldn’t open that file.')
+        onOpenFile?.(await openedFile(d.path, d.name, d.type))
+      } catch (e) {
+        window.dispatchEvent(new CustomEvent('orbit:open-failed', { detail: e instanceof Error ? e.message : undefined }))
+      }
+    })
+    void OrbitNative.addListener('openText', (d) => void openSharedText(d.title, d.text))
+  }
 }
 
 /** open a web page in an in-app browser sheet (used for Google / Apple sign-in) */
