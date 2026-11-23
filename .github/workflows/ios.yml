@@ -4,7 +4,7 @@ name: iPad app → TestFlight
 # Run it from GitHub → Actions → "iPad app → TestFlight" → Run workflow.
 #
 # Needs these repository secrets (Settings → Secrets and variables → Actions):
-#   APPLE_TEAM_ID         10-character Team ID (developer.apple.com → Membership)
+#   APPLE_TEAM_ID         optional; 10-character Team ID (found automatically from the bundle ID if missing)
 #   ASC_KEY_ID            App Store Connect API key ID
 #   ASC_ISSUER_ID         App Store Connect API issuer ID
 #   ASC_KEY_P8            the whole text of the downloaded AuthKey_XXXX.p8 file
@@ -83,9 +83,35 @@ jobs:
           mkdir -p "$RUNNER_TEMP/keys"
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
 
+      # APPLE_TEAM_ID is optional: without it, the team is read from the app's bundle ID
+      # (com.ponpaul.orbit) through the App Store Connect API, using the same key
+      - name: Find the Apple team
+        env:
+          TEAM_SECRET: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          if [ -n "$TEAM_SECRET" ]; then echo "TEAM=$TEAM_SECRET" >> "$GITHUB_ENV"; exit 0; fi
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography
+          TEAM=$("$RUNNER_TEMP/py/bin/python" - <<'PY'
+          import json, os, time, urllib.request, jwt
+          key = open(f"{os.environ['RUNNER_TEMP']}/keys/AuthKey_{os.environ['KEY_ID']}.p8").read()
+          now = int(time.time())
+          token = jwt.encode({"iss": os.environ["ISSUER"], "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
+                             key, algorithm="ES256", headers={"kid": os.environ["KEY_ID"], "typ": "JWT"})
+          req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/bundleIds?filter[identifier]=com.ponpaul.orbit&limit=5",
+                                       headers={"Authorization": f"Bearer {token}"})
+          rows = json.load(urllib.request.urlopen(req))["data"]
+          exact = [r for r in rows if r["attributes"]["identifier"] == "com.ponpaul.orbit"]
+          print((exact or rows)[0]["attributes"]["seedId"] if rows else "")
+          PY
+          )
+          test -n "$TEAM" || { echo "::error::Couldn't find the team: register the bundle ID com.ponpaul.orbit, or add the APPLE_TEAM_ID secret"; exit 1; }
+          echo "Team: $TEAM"
+          echo "TEAM=$TEAM" >> "$GITHUB_ENV"
+
       - name: Archive (signed automatically with the API key)
         env:
-          TEAM: ${{ secrets.APPLE_TEAM_ID }}
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
         run: |
@@ -109,7 +135,6 @@ jobs:
       - name: Upload to TestFlight
         if: ${{ inputs.upload }}
         env:
-          TEAM: ${{ secrets.APPLE_TEAM_ID }}
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
         run: |
