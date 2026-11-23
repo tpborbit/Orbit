@@ -94,16 +94,21 @@ jobs:
           if [ -n "$TEAM_SECRET" ]; then echo "TEAM=$TEAM_SECRET" >> "$GITHUB_ENV"; exit 0; fi
           python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography
           TEAM=$("$RUNNER_TEMP/py/bin/python" - <<'PY'
-          import json, os, time, urllib.request, jwt
+          import json, os, sys, time, urllib.request, jwt
           key = open(f"{os.environ['RUNNER_TEMP']}/keys/AuthKey_{os.environ['KEY_ID']}.p8").read()
           now = int(time.time())
           token = jwt.encode({"iss": os.environ["ISSUER"], "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
                              key, algorithm="ES256", headers={"kid": os.environ["KEY_ID"], "typ": "JWT"})
-          req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/bundleIds?filter[identifier]=com.ponpaul.orbit&limit=5",
-                                       headers={"Authorization": f"Bearer {token}"})
-          rows = json.load(urllib.request.urlopen(req))["data"]
-          exact = [r for r in rows if r["attributes"]["identifier"] == "com.ponpaul.orbit"]
-          print((exact or rows)[0]["attributes"]["seedId"] if rows else "")
+          def get(path):
+              req = urllib.request.Request("https://api.appstoreconnect.apple.com" + path, headers={"Authorization": f"Bearer {token}"})
+              return json.load(urllib.request.urlopen(req))["data"]
+          apps = get("/v1/apps?limit=50")
+          print("Apps in App Store Connect: " + ", ".join(f"{a['attributes']['name']} ({a['attributes']['bundleId']})" for a in apps) or "none", file=sys.stderr)
+          ids = get("/v1/bundleIds?limit=200")
+          print("Registered bundle IDs: " + ", ".join(r["attributes"]["identifier"] for r in ids) or "none", file=sys.stderr)
+          exact = [r for r in ids if r["attributes"]["identifier"] == "com.ponpaul.orbit"]
+          # every bundle ID of a team carries the same team ID (seedId)
+          print((exact or ids)[0]["attributes"]["seedId"] if ids else "")
           PY
           )
           test -n "$TEAM" || { echo "::error::Couldn't find the team: register the bundle ID com.ponpaul.orbit, or add the APPLE_TEAM_ID secret"; exit 1; }
