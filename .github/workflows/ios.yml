@@ -94,7 +94,7 @@ jobs:
           if [ -n "$TEAM_SECRET" ]; then echo "TEAM=$TEAM_SECRET" >> "$GITHUB_ENV"; exit 0; fi
           python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography
           TEAM=$("$RUNNER_TEMP/py/bin/python" - <<'PY'
-          import json, os, sys, time, urllib.request, jwt
+          import json, os, sys, time, urllib.error, urllib.request, jwt
           key = open(f"{os.environ['RUNNER_TEMP']}/keys/AuthKey_{os.environ['KEY_ID']}.p8").read()
           now = int(time.time())
           token = jwt.encode({"iss": os.environ["ISSUER"], "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
@@ -107,6 +107,16 @@ jobs:
           ids = get("/v1/bundleIds?limit=200")
           print("Registered bundle IDs: " + ", ".join(r["attributes"]["identifier"] for r in ids) or "none", file=sys.stderr)
           exact = [r for r in ids if r["attributes"]["identifier"] == "com.ponpaul.orbit"]
+          if not exact:
+              # register the app's bundle ID (needed before the app can be created in App Store Connect)
+              body = json.dumps({"data": {"type": "bundleIds", "attributes": {"identifier": "com.ponpaul.orbit", "name": "Orbit", "platform": "IOS"}}}).encode()
+              req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/bundleIds", data=body, method="POST",
+                                           headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+              try:
+                  exact = [json.load(urllib.request.urlopen(req))["data"]]
+                  print("Registered the bundle ID com.ponpaul.orbit", file=sys.stderr)
+              except urllib.error.HTTPError as e:
+                  print(f"Couldn't register com.ponpaul.orbit: {e.code} {e.read().decode()[:500]}", file=sys.stderr)
           # every bundle ID of a team carries the same team ID (seedId)
           print((exact or ids)[0]["attributes"]["seedId"] if ids else "")
           PY
