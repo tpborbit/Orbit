@@ -3,6 +3,7 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import { db } from '../db/db'
+import { disableNativePdf, nativePdfAvailable, renderNativePage } from './nativePdf'
 
 // The legacy build includes polyfills needed by older iPad Safari versions.
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -139,6 +140,7 @@ export function quantizeScale(s: number) {
   return steps[steps.length - 1]
 }
 
+let nativeFailures = 0
 let active = 0
 const queue: Array<() => void> = []
 const CONCURRENCY = 2
@@ -166,6 +168,17 @@ export async function renderPage(fileId: string, index: number, scale: number, i
     renderCache.set(key, hit)
     return hit.canvas
   }
+  // iPad / Android app: the device's own PDF engine (fast, pages kept on disk); pdf.js if it fails
+  if (nativePdfAvailable()) {
+    try {
+      const canvas = await renderNativePage(fileId, index, scale)
+      cachePut({ key, fileId, canvas, bytes: canvas.width * canvas.height * 4 })
+      return canvas
+    } catch (e) {
+      if (++nativeFailures >= 3) disableNativePdf()
+      console.warn('[orbit] native PDF page failed, using pdf.js', e)
+    }
+  }
   return slot(async () => {
     const again = renderCache.get(key)
     if (again) return again.canvas
@@ -191,10 +204,20 @@ export async function pageThumb(documentId: string, pageId: string, fileId: stri
   const key = `${documentId}:${pageId}`
   const hit = await db.thumbs.get(key)
   if (hit) return hit.blob
-  const pdf = await getPdf(fileId)
-  const page = await pdf.getPage(index + 1)
-  const vp1 = page.getViewport({ scale: 1 })
-  const c = await renderPage(fileId, index, 220 / vp1.width)
+  let c: HTMLCanvasElement
+  if (nativePdfAvailable()) {
+    // a small native drawing, scaled to 220 px wide (no pdf.js needed to read the page size)
+    const big = await renderPage(fileId, index, 0.4)
+    c = document.createElement('canvas')
+    c.width = 220
+    c.height = Math.max(1, Math.round((big.height * 220) / big.width))
+    c.getContext('2d')!.drawImage(big, 0, 0, c.width, c.height)
+  } else {
+    const pdf = await getPdf(fileId)
+    const page = await pdf.getPage(index + 1)
+    const vp1 = page.getViewport({ scale: 1 })
+    c = await renderPage(fileId, index, 220 / vp1.width)
+  }
   const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('thumb'))), 'image/jpeg', 0.8))
   await db.thumbs.put({ key, blob, createdAt: new Date().toISOString() })
   return blob

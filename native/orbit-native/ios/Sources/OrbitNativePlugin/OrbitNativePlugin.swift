@@ -22,13 +22,17 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "calendars", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "calendarEvents", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveCalendarEvent", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "deleteCalendarEvent", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "deleteCalendarEvent", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pdfStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pdfWrite", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pdfRender", returnType: CAPPluginReturnPromise)
     ]
 
     private var pencil: UIPencilInteraction?
 
     override public func load() {
         DispatchQueue.main.async { [weak self] in
+            OrbitPdf.screenScale = UIScreen.main.scale
             guard let self = self, let view = self.bridge?.viewController?.view else { return }
             let p = UIPencilInteraction()
             p.delegate = self
