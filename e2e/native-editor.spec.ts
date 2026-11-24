@@ -158,3 +158,35 @@ test('native editor: pictures, stickers, cards and widgets use the web pickers a
   await ask('sticker')
   await expect(page.getByTestId('native-picker')).toHaveAttribute('data-kind', 'sticker')
 })
+
+test('native editor: its record / play buttons drive the web recorder; the recordings list comes back', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await installMock(page)
+  await freshApp(page, '/documents')
+  await importPlanner(page)
+  const doc = (await table<Doc>(page, 'documents'))[0]
+  // a recording of this document
+  await page.evaluate(
+    ([key]) =>
+      new Promise<void>((res) => {
+        const req = indexedDB.open('orbit')
+        req.onsuccess = () => {
+          const db = req.result
+          const now = new Date().toISOString()
+          const tx = db.transaction('recordings', 'readwrite')
+          tx.objectStore('recordings').put({ id: 'rec00000001', ownerKey: key, fileId: 'nofile', title: 'Lecture', startedAt: Date.now() - 60000, durationMs: 30000, createdAt: now, updatedAt: now })
+          tx.oncomplete = () => (db.close(), res())
+        }
+      }),
+    [doc.id],
+  )
+  await page.evaluate(() => localStorage.setItem('orbit-native-editor', 'on'))
+  await page.goto('/#/documents')
+  await page.getByRole('button', { name: `Open ${doc.title}` }).first().click()
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __orbitNativeEditorMock: { command?: unknown } }).__orbitNativeEditorMock.command)).toBe(true)
+  await page.evaluate(() => (window as unknown as { __orbitNativeEditorMock: { command: (j: string) => void } }).__orbitNativeEditorMock.command(JSON.stringify({ cmd: 'recordings' })))
+  type Extra = { recordings?: Array<{ id: string; title: string }> }
+  await expect
+    .poll(async () => ((await page.evaluate(() => (window as unknown as { __nativeExtras?: unknown[] }).__nativeExtras ?? [])) as Extra[]).find((e) => e.recordings)?.recordings?.map((r) => r.title))
+    .toEqual(['Lecture'])
+})

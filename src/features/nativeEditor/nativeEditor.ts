@@ -11,6 +11,7 @@ import { pageFileId, pageLinks } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
 import { NATIVE_TYPES, renderSnapshots } from './snapshots'
 import type { NativeRequest } from './NativePicker'
+import { usePlayback, useRecorder } from '../recording/recorder'
 import { measureTextHeight } from '../../canvas/text'
 
 const KEY = 'orbit-native-editor'
@@ -24,6 +25,8 @@ export interface NativeEditorMock {
     request: (json: string) => void,
   ) => void
   snapshots?: (json: string) => void
+  /** test hook: send a command as the native editor would (record, play…) */
+  command?: (json: string) => void
   /** the native editor comes back after a picker, with the new items */
   resume?: (json: string) => void
 }
@@ -171,7 +174,7 @@ export async function openNativeEditor(
         .catch((e) => console.error('[orbit] native editor save failed', e))
     }
     let closed = false
-    const send = (payload: { snaps?: Record<string, unknown>; links?: Record<string, unknown> }) => {
+    const send = (payload: Record<string, unknown>) => {
       if (closed) return
       const json = JSON.stringify(payload)
       const m = mock()
@@ -218,9 +221,65 @@ export async function openNativeEditor(
         if (objs.length) void renderSnapshots(doc, objs, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
       })()
     }
+    // voice recording while writing, and playback with the ink appearing in time (runs here; the
+    // native editor shows the controls and fades ink written later than the playback position)
+    const sendRecordings = async () => {
+      const list = await db.recordings.where('ownerKey').equals(doc.id).toArray()
+      send({ recordings: list.sort((a, b) => b.startedAt - a.startedAt).map((r) => ({ id: r.id, title: r.title, startedAt: r.startedAt, durationMs: r.durationMs })) })
+    }
+    let playTimer: ReturnType<typeof setInterval> | undefined
+    const sendPlayback = () => {
+      const p = usePlayback.getState()
+      send({ playback: p.rec ? { id: p.rec.id, title: p.rec.title, startedAt: p.rec.startedAt, durationMs: p.rec.durationMs, at: p.at, playing: p.playing } : null })
+    }
+    const command = (json: string) => {
+      void (async () => {
+        const c = JSON.parse(json) as { cmd: string; id?: string; ms?: number }
+        const rec = useRecorder.getState()
+        const play = usePlayback.getState()
+        switch (c.cmd) {
+          case 'record-start':
+            play.close()
+            await rec.start(doc.id, doc.title)
+            send({ recording: { status: useRecorder.getState().status, startedAt: useRecorder.getState().startedAt } })
+            break
+          case 'record-stop':
+            await rec.stop()
+            send({ recording: { status: 'idle' } })
+            await sendRecordings()
+            break
+          case 'recordings':
+            await sendRecordings()
+            break
+          case 'play': {
+            const r = c.id ? await db.recordings.get(c.id) : undefined
+            if (!r) break
+            if (play.rec?.id !== r.id) await play.open(r, c.ms ?? 0)
+            if (!usePlayback.getState().playing) usePlayback.getState().toggle()
+            clearInterval(playTimer)
+            playTimer = setInterval(sendPlayback, 200)
+            break
+          }
+          case 'pause':
+            if (play.playing) play.toggle()
+            setTimeout(sendPlayback, 50)
+            break
+          case 'seek':
+            play.seek(c.ms ?? 0)
+            sendPlayback()
+            break
+          case 'stop-playback':
+            play.close()
+            clearInterval(playTimer)
+            sendPlayback()
+            break
+        }
+      })().catch((e) => console.error('[orbit] native editor command failed', e))
+    }
     const result = await new Promise<{ reason: string; pageId?: string; tools?: Record<string, unknown> }>((resolve, reject) => {
       const m = mock()
       if (m) {
+        m.command = command
         m.open(config, save, resolve, request)
         sendSnapshots()
         return
@@ -228,6 +287,7 @@ export async function openNativeEditor(
       const handles: Array<Promise<{ remove: () => Promise<void> }>> = []
       handles.push(OrbitNative.addListener('editorSave', (d) => save(d.json)))
       handles.push(OrbitNative.addListener('editorRequest', (d) => request(d.json)))
+      handles.push(OrbitNative.addListener('editorCommand', (d) => command(d.json)))
       handles.push(
         OrbitNative.addListener('editorClosed', (d) => {
           handles.forEach((h) => void h.then((x) => x.remove()))
@@ -240,6 +300,9 @@ export async function openNativeEditor(
       })
     })
     closed = true
+    clearInterval(playTimer)
+    usePlayback.getState().close()
+    if (useRecorder.getState().status === 'recording') await useRecorder.getState().stop()
     await chain
     saveTools(result.tools)
     if (result.pageId) await db.documents.update(doc.id, { lastPageId: result.pageId })

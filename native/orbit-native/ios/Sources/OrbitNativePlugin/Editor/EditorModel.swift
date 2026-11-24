@@ -75,6 +75,11 @@ struct EdObject {
     }
 
     var isStroke: Bool { type == "stroke" }
+    /// when it was written (epoch ms), for recording playback
+    var createdMs: Double {
+        guard let s = raw["createdAt"] as? String, let d = isoParser.date(from: s) ?? isoParserPlain.date(from: s) else { return 0 }
+        return d.timeIntervalSince1970 * 1000
+    }
     var locked: Bool { raw["locked"] as? Bool ?? false }
     var groupId: String? { raw["groupId"] as? String }
 
@@ -197,6 +202,8 @@ private let isoFormatter: ISO8601DateFormatter = {
     return f
 }()
 func isoNow() -> String { isoFormatter.string(from: Date()) }
+let isoParser = isoFormatter
+let isoParserPlain: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f }()
 
 /// The document's items, undo / redo, and saving back to the web app (in small batches).
 /// An image of an item the native editor doesn't draw itself yet, made by the web app's own drawing

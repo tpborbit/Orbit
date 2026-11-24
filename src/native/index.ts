@@ -88,6 +88,8 @@ interface OrbitNativePlugin {
   addListener(e: 'editorSave', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   /** the native editor wants a web picker: { kind, ownerId, x, y, pageWidth } */
   addListener(e: 'editorRequest', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
+  /** the native editor's recording / playback buttons: { cmd: record-start | record-stop | recordings | play | pause | seek | stop-playback } */
+  addListener(e: 'editorCommand', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   addListener(e: 'editorClosed', cb: (d: { reason: string; pageId?: string; tools?: Record<string, unknown> }) => void): Promise<PluginListenerHandle>
   addListener(e: 'pencilDoubleTap', cb: (d: { action: PencilAction }) => void): Promise<PluginListenerHandle>
   /** Android: a file opened with / shared to Orbit, already copied into the app's cache */
