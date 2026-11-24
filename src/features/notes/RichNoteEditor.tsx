@@ -10,7 +10,7 @@ import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import { marked } from 'marked'
 import { closeHistory } from '@tiptap/pm/history'
-import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, ListChecks, Table2, IndentIncrease, IndentDecrease, Rows3, Columns3, Trash2, PenLine, Pencil, Highlighter, Eraser, Undo2, Redo2, SquarePen } from 'lucide-react'
+import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, ListChecks, Table2, IndentIncrease, IndentDecrease, Rows3, Columns3, Trash2, PenLine, Pencil, Highlighter, Eraser, Undo2, Redo2, SquarePen, LassoSelect } from 'lucide-react'
 import { GlassButton, GlassPopover } from '../../components/glass'
 import { cx } from '../../lib/util'
 import type { Note, StrokeData } from '../../db/types'
@@ -141,7 +141,8 @@ export function RichNoteEditor({ note, onChange }: { note: Note; onChange: (patc
     if (editor.isFocused && note.html !== cur) return
     remember(note.html, ink)
     const sel = editor.state.selection
-    editor.commands.setContent(note.html, { emitUpdate: false })
+    // not an undo step: undo should take back your own changes, not another device's
+    editor.chain().setMeta('addToHistory', false).setContent(note.html, { emitUpdate: false }).run()
     const tr = editor.state.tr.setDocAttribute('ink', note.ink ?? []).setMeta('addToHistory', false).setMeta(INIT, true)
     try {
       tr.setSelection(sel.map(tr.doc, tr.mapping))
@@ -164,7 +165,7 @@ export function RichNoteEditor({ note, onChange }: { note: Note; onChange: (patc
         <div className="relative mx-auto w-full max-w-[760px] px-1" style={{ minHeight: Math.max(300, inkBottom(ink) + 120) }}>
           <EditorContent editor={editor} />
           {/* write anywhere: ink on top of the text; only catches the Pencil while Markup is on */}
-          <InkSurface testid="note-ink" strokes={ink} onChange={setInk} className={cx('absolute inset-0 z-[1]', !markup && 'pointer-events-none')} />
+          <InkSurface testid="note-ink" strokes={ink} onChange={setInk} onUndo={() => editor.commands.undo()} onRedo={() => editor.commands.redo()} className={cx('absolute inset-0 z-[1]', !markup && 'pointer-events-none')} />
         </div>
       </div>
     </div>
@@ -176,8 +177,9 @@ const INK_TOOLS: Array<{ id: NoteInkTool; label: string; icon: React.ReactNode }
   { id: 'pencil', label: 'Pencil', icon: <Pencil size={18} /> },
   { id: 'highlighter', label: 'Highlighter', icon: <Highlighter size={18} /> },
   { id: 'eraser', label: 'Eraser', icon: <Eraser size={18} /> },
+  { id: 'lasso', label: 'Lasso (select to delete)', icon: <LassoSelect size={18} /> },
 ]
-const SIZES: Record<Exclude<NoteInkTool, 'eraser'>, number[]> = { pen: [1.6, 2.4, 4], pencil: [1.4, 2, 3.2], highlighter: [10, 16, 24] }
+const SIZES: Record<Exclude<NoteInkTool, 'eraser' | 'lasso'>, number[]> = { pen: [1.6, 2.4, 4], pencil: [1.4, 2, 3.2], highlighter: [10, 16, 24] }
 
 function InkBar({ editor }: { editor: Editor }) {
   const ink = useNoteInk()
@@ -187,12 +189,14 @@ function InkBar({ editor }: { editor: Editor }) {
   const cur = hl ? ink.color.highlighter : ink.color.ink
   const undo = useEditorState({ editor, selector: ({ editor: ed }) => ({ can: ed.can().undo(), redo: ed.can().redo() }) })
   return (
-    <div className="no-scrollbar mb-2 flex items-center gap-1 overflow-x-auto rounded-[14px] bg-[var(--accent-soft)] p-1" role="toolbar" aria-label="Markup" data-testid="note-ink-bar">
+    <div className="mb-2 flex items-center gap-1 rounded-[14px] bg-[var(--accent-soft)] p-1" role="toolbar" aria-label="Markup" data-testid="note-ink-bar">
+      {/* undo / redo / Done stay in view; the tools and colours scroll if there are many */}
+      <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
       {INK_TOOLS.map((t) => (
         <GlassButton key={t.id} iconOnly size="sm" aria-label={t.label} title={t.label} icon={t.icon} active={ink.tool === t.id} aria-pressed={ink.tool === t.id} onClick={() => ink.set({ tool: t.id })} />
       ))}
       <span className="mx-1 h-5 w-px shrink-0 bg-[var(--separator)]" />
-      {ink.tool !== 'eraser' && (
+      {ink.tool !== 'eraser' && ink.tool !== 'lasso' && (
         <>
           {colors.map((c) => (
             <button
@@ -216,12 +220,13 @@ function InkBar({ editor }: { editor: Editor }) {
               <span className="rounded-full bg-[var(--text)]" style={{ width: Math.min(18, 3 + z * (hl ? 0.6 : 2)), height: Math.min(18, 3 + z * (hl ? 0.6 : 2)) }} />
             </button>
           ))}
-          <span className="mx-1 h-5 w-px shrink-0 bg-[var(--separator)]" />
         </>
       )}
+      </div>
+      <span className="mx-1 h-5 w-px shrink-0 bg-[var(--separator)]" />
       <GlassButton iconOnly size="sm" aria-label="Undo" icon={<Undo2 size={17} />} disabled={!undo?.can} onClick={() => editor.commands.undo()} />
       <GlassButton iconOnly size="sm" aria-label="Redo" icon={<Redo2 size={17} />} disabled={!undo?.redo} onClick={() => editor.commands.redo()} />
-      <GlassButton size="sm" variant="primary" className="ml-auto shrink-0" onClick={() => ink.set({ on: false })}>
+      <GlassButton size="sm" variant="primary" className="shrink-0" onClick={() => ink.set({ on: false })}>
         Done
       </GlassButton>
     </div>

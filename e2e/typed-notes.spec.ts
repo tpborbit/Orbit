@@ -101,6 +101,32 @@ test('write anywhere with Markup and in a drawing box; undo; persists', async ({
   expect(errors).toEqual([])
 })
 
+test('markup: lasso picks strokes → Delete; undo/redo stay on screen with a long palette', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 })
+  await freshApp(page, '/documents?tab=notes')
+  await page.getByLabel('New note').click()
+  await page.keyboard.type('Lasso note')
+  await page.getByTestId('note-markup').click()
+  await draw(page, 'note-ink', [[20, 20], [80, 40], [140, 25]])
+  await draw(page, 'note-ink', [[30, 200], [90, 240], [160, 210]])
+  await expect(page.getByTestId('note-ink').locator('path')).toHaveCount(2)
+  // loop round the second stroke only
+  await page.getByTestId('note-ink-bar').getByLabel('Lasso (select to delete)').click()
+  await draw(page, 'note-ink', [[10, 180], [200, 180], [200, 270], [10, 270], [10, 182]])
+  await expect(page.getByTestId('note-ink-selection')).toBeVisible()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByTestId('note-ink').locator('path')).toHaveCount(1)
+  await expect.poll(async () => (await getNotes(page)).map((n) => (n.ink as unknown[] | undefined)?.length ?? 0).sort().join()).toMatch(/(^|,)1$/)
+  // undo brings it back; the buttons are inside the bar's visible area
+  const bar = (await page.getByTestId('note-ink-bar').boundingBox())!
+  for (const name of ['Undo', 'Redo', 'Done']) {
+    const b = (await page.getByTestId('note-ink-bar').getByRole('button', { name, exact: true }).boundingBox())!
+    expect(b.x + b.width).toBeLessThanOrEqual(bar.x + bar.width + 1)
+  }
+  await page.getByTestId('note-ink-bar').getByLabel('Undo').click()
+  await expect(page.getByTestId('note-ink').locator('path')).toHaveCount(2)
+})
+
 test('older Markdown notes open converted, checkboxes become a checklist', async ({ page }) => {
   await freshApp(page, '/documents?tab=notes')
   await page.evaluate(
