@@ -36,10 +36,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      ORBIT_VERSION_CODE: ${{ github.run_number }}
-      ORBIT_VERSION_NAME: 1.0.${{ github.run_number }}
     steps:
+      # version = run number + repository variable BUILD_OFFSET (so a copy of the repo keeps counting up)
+      - name: Version
+        run: |
+          n=$(( ${{ github.run_number }} + ${{ vars.BUILD_OFFSET || 0 }} ))
+          echo "ORBIT_VERSION_CODE=$n" >> "$GITHUB_ENV"
+          echo "ORBIT_VERSION_NAME=1.0.$n" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
