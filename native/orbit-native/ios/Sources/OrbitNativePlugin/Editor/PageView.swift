@@ -22,6 +22,9 @@ func parseColor(_ s: String) -> UIColor {
 final class PdfTiledView: UIView {
     override class var layerClass: AnyClass { CATiledLayer.self }
     let page: CGPDFPage
+    /// inverted colours: draw the page dark, its pictures as they are
+    var invert = false
+    var quadKey = ""
 
     init(frame: CGRect, page: CGPDFPage) {
         self.page = page
@@ -39,7 +42,14 @@ final class PdfTiledView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        if invert { drawInverted(rect, into: ctx); return }
         ctx.saveGState()
+        drawPage(in: ctx)
+        ctx.restoreGState()
+    }
+
+    /// the page in a context whose coordinates are this view's (top-left origin)
+    private func drawPage(in ctx: CGContext, clip: [[CGPoint]]? = nil) {
         ctx.translateBy(x: 0, y: bounds.height)
         ctx.scaleBy(x: 1, y: -1)
         // the page's own rotation and crop box are applied by the drawing transform
@@ -51,8 +61,41 @@ final class PdfTiledView: UIView {
         ctx.concatenate(page.getDrawingTransform(.cropBox, rect: CGRect(x: 0, y: 0, width: w, height: h), rotate: 0, preserveAspectRatio: true))
         ctx.interpolationQuality = .high
         ctx.setRenderingIntent(.defaultIntent)
+        if let q = clip {
+            let path = CGMutablePath()
+            for quad in q where quad.count == 4 { path.addLines(between: quad); path.closeSubpath() }
+            ctx.addPath(path)
+            ctx.clip()
+        }
         ctx.drawPDFPage(page)
-        ctx.restoreGState()
+    }
+
+    /// render the tile offscreen, invert it, then paint the pictures back in their real colours
+    private func drawInverted(_ rect: CGRect, into ctx: CGContext) {
+        let s = max(1, abs(ctx.ctm.a))
+        let w = Int(ceil(rect.width * s)), h = Int(ceil(rect.height * s))
+        guard w > 0, h > 0, let bmp = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        let toView = { (c: CGContext) in
+            c.translateBy(x: 0, y: CGFloat(h))
+            c.scaleBy(x: s, y: -s)
+            c.translateBy(x: -rect.minX, y: -rect.minY)
+            c.translateBy(x: 0, y: self.bounds.height)
+            c.scaleBy(x: 1, y: -1)
+        }
+        bmp.saveGState()
+        toView(bmp)
+        drawPage(in: bmp)
+        bmp.restoreGState()
+        Invert.pixels(bmp)
+        let quads = PdfImageQuads.of(page, key: quadKey)
+        if !quads.isEmpty {
+            bmp.saveGState()
+            toView(bmp)
+            drawPage(in: bmp, clip: quads)
+            bmp.restoreGState()
+        }
+        guard let img = bmp.makeImage() else { return }
+        UIImage(cgImage: img).draw(in: CGRect(x: rect.minX, y: rect.minY, width: CGFloat(w) / s, height: CGFloat(h) / s))
     }
 }
 
@@ -105,19 +148,22 @@ final class PageView: UIView {
     let searchLayer = CAShapeLayer()
 
     private let dark: Bool
+    /// inverted colours (see Invert)
+    let invert: Bool
 
     init(page: EdPage, paper: UIColor, dark: Bool, invert: Bool = false, pdf: @escaping (EdPage) -> CGPDFPage?) {
         self.page = page
-        self.dark = dark
+        self.dark = dark || invert
+        self.invert = invert
         pdfProvider = pdf
         super.init(frame: CGRect(x: 0, y: 0, width: page.width, height: page.height))
-        backgroundColor = paper
+        backgroundColor = invert ? Invert.lightness(paper) : paper
         isUserInteractionEnabled = false
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOpacity = 0.14
         layer.shadowRadius = 8
         layer.shadowOffset = CGSize(width: 0, height: 2)
-        if page.kind == "template" { addTemplate(dark: dark) }
+        if page.kind == "template" { addTemplate(dark: dark || invert) }
         inkHost.frame = bounds
         layer.addSublayer(inkHost)
         liveLayer.frame = bounds
@@ -125,14 +171,6 @@ final class PageView: UIView {
         searchLayer.frame = bounds
         searchLayer.fillColor = UIColor(red: 1, green: 0.84, blue: 0.04, alpha: 0.4).cgColor
         layer.addSublayer(searchLayer)
-        if invert {
-            // inverted colours: white "difference" over the page turns paper dark and ink light
-            let inv = CALayer()
-            inv.frame = bounds
-            inv.backgroundColor = UIColor.white.cgColor
-            inv.compositingFilter = "differenceBlendMode"
-            layer.addSublayer(inv)
-        }
         overlay.frame = bounds
         overlay.fillColor = UIColor.clear.cgColor
         overlay.lineWidth = 1
@@ -180,6 +218,8 @@ final class PageView: UIView {
             loaded = true
             if page.kind == "pdf", let p = pdfProvider(page) {
                 let v = PdfTiledView(frame: bounds, page: p)
+                v.invert = invert
+                v.quadKey = "\(page.fileId ?? ""):\(page.pdfIndex)"
                 insertSubview(v, at: 0)
                 pdfView = v
             }
@@ -229,7 +269,7 @@ final class PageView: UIView {
             let p = Ink.strokePath(points: o.points, tool: o.tool, size: o.size, pressure: o.pressure)
             var t = o.transform
             guard let path = p.copy(using: &t) else { return nil }
-            return PageView.strokeLayer(path: path, tool: o.tool, color: o.color, opacity: o.opacity, points: o.points, pressure: o.pressure, frame: bounds)
+            return PageView.strokeLayer(path: path, tool: o.tool, color: invert && o.tool != .highlighter ? Invert.hex(o.color) : o.color, opacity: o.opacity, points: o.points, pressure: o.pressure, frame: bounds)
         }
         if o.type == "focus" { return PageView.focusLayer(o, focus, dark: dark) }
         if !o.isStroke && o.type != "shape" && o.type != "connector" {
@@ -250,7 +290,7 @@ final class PageView: UIView {
             let ra = a.pageBounds, rb = b.pageBounds
             let p1 = PageView.edgePoint(ra, toward: CGPoint(x: rb.midX, y: rb.midY))
             let p2 = PageView.edgePoint(rb, toward: CGPoint(x: ra.midX, y: ra.midY))
-            return PageView.arrowLayer(from: p1, to: p2, color: parseColor(d["color"] as? String ?? "#1d1d1f"), width: 2, head: (d["arrow"] as? Bool ?? true) ? 10 : 0, frame: bounds, dash: nil, opacity: 1)
+            return PageView.arrowLayer(from: p1, to: p2, color: Invert.show(d["color"] as? String ?? "#1d1d1f", invert), width: 2, head: (d["arrow"] as? Bool ?? true) ? 10 : 0, frame: bounds, dash: nil, opacity: 1)
         }
         if o.type == "shape", let d = o.raw["data"] as? [String: Any] {
             let kind = d["kind"] as? String ?? "rect"
@@ -258,12 +298,14 @@ final class PageView: UIView {
             let strokeHex = d["stroke"] as? String ?? ""
             let dash: [NSNumber]? = (d["dash"] as? Bool ?? false) ? [NSNumber(value: sw * 3), NSNumber(value: sw * 2.2)] : nil
             let opacity = Float(num(d["opacity"], 1))
+            // translucent shapes (highlights) keep their colour; solid shapes follow the inverted page
+            let inv = invert && opacity > 0.6
             var t = o.transform
             if kind == "arrow" {
                 let pts = (d["points"] as? [Any])?.map { num($0) } ?? [0, 0, o.width, o.height]
                 guard pts.count >= 4 else { return nil }
                 let a = CGPoint(x: pts[0], y: pts[1]).applying(t), b = CGPoint(x: pts[pts.count - 2], y: pts[pts.count - 1]).applying(t)
-                return PageView.arrowLayer(from: a, to: b, color: parseColor(strokeHex.isEmpty ? "#1d1d1f" : strokeHex), width: sw, head: 8 + sw * 2, frame: bounds, dash: dash, opacity: opacity)
+                return PageView.arrowLayer(from: a, to: b, color: Invert.show(strokeHex.isEmpty ? "#1d1d1f" : strokeHex, inv), width: sw, head: 8 + sw * 2, frame: bounds, dash: dash, opacity: opacity)
             }
             let l = CAShapeLayer()
             l.frame = bounds
@@ -282,8 +324,8 @@ final class PageView: UIView {
             }
             l.path = path.copy(using: &t)
             let fill = d["fill"] as? String ?? ""
-            l.fillColor = fill.isEmpty || kind == "line" ? nil : parseColor(fill).cgColor
-            l.strokeColor = strokeHex.isEmpty || sw <= 0 ? nil : parseColor(strokeHex).cgColor
+            l.fillColor = fill.isEmpty || kind == "line" ? nil : Invert.show(fill, inv).cgColor
+            l.strokeColor = strokeHex.isEmpty || sw <= 0 ? nil : Invert.show(strokeHex, inv).cgColor
             l.lineWidth = sw
             l.lineCap = .round
             l.lineJoin = .round
