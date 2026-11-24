@@ -585,3 +585,26 @@ export interface SyncOutboxEntry {
   /** increasing local stamp; an entry is cleared after upload only if it wasn't changed meanwhile */
   at: number
 }
+
+/* ------------------------------ Recycle Bin ------------------------------ */
+
+/** Something deleted, kept for 30 days (synced, so every device shows the same bin).
+ * Only the item's own record is moved here; its ink and pages stay where they are, unreachable,
+ * until the item is restored or removed for good. */
+export interface TrashItem extends BaseRecord {
+  kind: 'document' | 'folder' | 'note' | 'board'
+  /** id of the deleted item */
+  itemId: string
+  /** shown in the bin */
+  name: string
+  deletedAt: string
+  /** the deleted records, put back as they were on restore */
+  payload: {
+    document?: OrbitDocument
+    note?: Note
+    board?: Board
+    /** a folder with everything inside it (sub-folders and their documents) */
+    folders?: DocFolder[]
+    documents?: OrbitDocument[]
+  }
+}

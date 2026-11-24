@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { differenceInCalendarDays, format, isThisYear } from 'date-fns'
 import { ChevronLeft, LayoutGrid, NotebookText, Pin, Plus, Trash2, X } from 'lucide-react'
 import { db } from '../../db/db'
+import { trashNote } from '../../db/trash'
 import type { Note } from '../../db/types'
 import { EmptyState, GlassButton, GlassPanel, Badge, confirmDialog, toast } from '../../components/glass'
 import { RichNoteEditor, type NotePatch } from './RichNoteEditor'
@@ -163,9 +164,9 @@ function NoteEditor({ note, onClose, showBack }: { note: Note; onClose: () => vo
           aria-label="Delete note"
           icon={<Trash2 size={18} className="text-[var(--danger)]" />}
           onClick={async () => {
-            if (await confirmDialog({ title: 'Delete this note?', confirmLabel: 'Delete', danger: true })) {
+            if (await confirmDialog({ title: 'Delete this note?', body: 'You can restore it from the Recycle Bin for 30 days.', confirmLabel: 'Delete', danger: true })) {
               save.cancel()
-              await db.notes.delete(note.id)
+              await trashNote((await db.notes.get(note.id)) ?? note)
               onClose()
             }
           }}

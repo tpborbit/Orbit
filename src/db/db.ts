@@ -21,6 +21,7 @@ import type {
   StoredFile,
   StudyVideo,
   Task,
+  TrashItem,
   VideoCategory,
   Workspace,
 } from './types'
@@ -53,6 +54,7 @@ export class OrbitDB extends Dexie {
   folders!: EntityTable<DocFolder, 'id'>
   recordings!: EntityTable<Recording, 'id'>
   stickers!: EntityTable<Sticker, 'id'>
+  trash!: EntityTable<TrashItem, 'id'>
   syncOutbox!: EntityTable<SyncOutboxEntry, 'k'>
   syncMeta!: EntityTable<{ key: string; value: unknown }, 'key'>
 
@@ -108,6 +110,8 @@ export class OrbitDB extends Dexie {
     this.version(4).stores({ stickers: 'id, createdAt' })
     // v5: cloud sync — local change log (one entry per changed record) and sync state
     this.version(5).stores({ syncOutbox: '&k, at', syncMeta: 'key' })
+    // Recycle Bin
+    this.version(6).stores({ trash: 'id, kind, itemId, deletedAt' })
   }
 }
 

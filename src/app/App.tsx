@@ -28,6 +28,7 @@ const ProjectDetailPage = lazy(() => import('../pages/ProjectsPage').then((m) =>
 const FocusPage = lazy(() => import('../pages/FocusPage').then((m) => ({ default: m.FocusPage })))
 const StudyPage = lazy(() => import('../pages/StudyPage').then((m) => ({ default: m.StudyPage })))
 const AnalyticsPage = lazy(() => import('../pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })))
+const TrashPage = lazy(() => import('../pages/TrashPage').then((m) => ({ default: m.TrashPage })))
 const SettingsPage = lazy(() => import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -65,6 +66,11 @@ function Boot({ children }: { children: ReactNode }) {
         startFocusTicker()
         setReady(true)
         initCloud() // cloud sync (no-op until signed in / configured)
+        // Recycle Bin: remove what has been there for 30 days (now and every few hours)
+        void import('../db/trash').then((t) => {
+          void t.purgeExpired().catch(() => {})
+          setInterval(() => void t.purgeExpired().catch(() => {}), 6 * 3600_000)
+        })
         if (isNativeApp) {
           handleOpenedFiles((f) => void import('../features/share/SharedPage').then((m) => m.openSharedFile(f)))
           window.addEventListener('orbit:open-failed', (e) => toast((e as CustomEvent<string | undefined>).detail ?? 'Couldn’t open that file. Try importing it from Notebooks.', 'error'))
@@ -132,6 +138,7 @@ export function App() {
                 <Route path="/focus" element={<FocusPage />} />
                 <Route path="/study" element={<StudyPage />} />
                 <Route path="/documents" element={<DocumentsPage />} />
+                <Route path="/trash" element={<TrashPage />} />
                 <Route path="/doc/:id" element={<DocumentPage />} />
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
