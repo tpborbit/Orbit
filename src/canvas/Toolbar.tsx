@@ -4,8 +4,11 @@ import { nearestSide, SIDE_LABEL, useToolbarSide, type ToolbarSide } from './too
 import { PRESET_COLORS, PalettePanel } from './PalettePanel'
 import { CustomIcon } from '../features/icons/customIcons'
 import { requestEyedropper } from './Eyedropper'
+import { selectAll } from './actions'
+import { useCurrentPage } from '../features/share/incoming'
 import { useStore } from 'zustand'
 import {
+  CheckCheck,
   AlignCenter,
   AlignLeft,
   AlignRight,
@@ -435,6 +438,31 @@ export function MainToolbar({
               <span className="text-[14px] font-medium">{label}</span>
               <span className="text-[12px] text-[var(--text-2)]">{hint}</span>
             </span>
+          </button>
+        ))}
+        <div className="mx-2 my-1 h-px bg-[var(--hairline,rgba(127,127,127,0.2))]" />
+        {(kind === 'document'
+          ? ([
+              ['page', 'Select all on this page'],
+              ['all', 'Select all in document'],
+            ] as const)
+          : ([['all', 'Select all']] as const)
+        ).map(([scope, label]) => (
+          <button
+            key={scope}
+            onClick={() => {
+              const st = store.getState()
+              if (st.tool !== 'select' && st.tool !== 'lasso') st.setTool('select')
+              const cur = useCurrentPage.getState()
+              const owners = scope === 'page' && cur.docId && cur.pageId ? new Set([`${cur.docId}:${cur.pageId}`]) : undefined
+              selectAll(store, owners)
+              setSelectOpen(false)
+            }}
+            className="glass-control flex h-11 w-full items-center gap-3 rounded-[12px] px-3 text-left text-[14px] font-medium"
+            data-testid={`select-all-${scope}`}
+          >
+            <CheckCheck size={18} />
+            {label}
           </button>
         ))}
         <p className="px-3 pt-1 pb-1 text-[11px] text-[var(--text-3)]">Drag anywhere inside a selection to move it.</p>
