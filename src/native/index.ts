@@ -10,6 +10,8 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 export const isNativeApp = Capacitor.isNativePlatform()
 export const isIosApp = isNativeApp && Capacitor.getPlatform() === 'ios'
 export const isAndroidApp = isNativeApp && Capacitor.getPlatform() === 'android'
+/** Orbit's website: pages the apps must load from a real https address (e.g. the YouTube player) */
+export const WEB_ORIGIN = ((import.meta.env.VITE_WEB_ORIGIN as string | undefined) || 'https://orbit-app-pb-e2c0.vercel.app').replace(/\/$/, '')
 
 /** the app's own URL scheme: sign-in links and OAuth come back here */
 export const APP_SCHEME = 'com.ponpaul.orbit'

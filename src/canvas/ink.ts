@@ -33,25 +33,72 @@ const NIB = (40 * Math.PI) / 180
  * Per-tool pressure shaping, so each pen behaves like its real counterpart.
  * Returns the [x, y, pressure] input for perfect-freehand and whether to let it simulate pressure.
  */
-function shapeInput(points: number[], data: Pick<StrokeData, 'tool' | 'pressure'>): { input: number[][]; simulate: boolean } {
+/**
+ * Smooth a per-point value along the stroke's length (Gaussian, `sigma` in canvas units).
+ * The width of a stroke must change gently along the line: a width that jumps from one sample to
+ * the next gives the edges small bumps, which look "hairy" when zoomed in (Goodnotes' fountain pen
+ * has none). The window is measured in distance, not in samples, so it's the same at any speed.
+ */
+export function smoothAlong(values: number[], points: number[], sigma: number): number[] {
+  const n = values.length
+  if (n < 3 || sigma <= 0) return values.slice()
+  const s: number[] = [0]
+  for (let i = 1; i < n; i++) s.push(s[i - 1] + Math.hypot(points[i * 3] - points[i * 3 - 3], points[i * 3 + 1] - points[i * 3 - 2]))
+  const out: number[] = new Array(n)
+  const reach = sigma * 2.5
+  let lo = 0
+  let hi = 0
+  for (let i = 0; i < n; i++) {
+    while (s[i] - s[lo] > reach) lo++
+    while (hi + 1 < n && s[hi + 1] - s[i] <= reach) hi++
+    let sum = 0
+    let wsum = 0
+    for (let j = lo; j <= hi; j++) {
+      const d = (s[j] - s[i]) / sigma
+      const w = Math.exp(-0.5 * d * d)
+      sum += values[j] * w
+      wsum += w
+    }
+    out[i] = wsum ? sum / wsum : values[i]
+  }
+  return out
+}
+
+/** nib direction factor at each point, from the line's direction over about `span` units */
+function nibFactor(points: number[], span: number): number[] {
+  const n = points.length / 3
+  const s: number[] = [0]
+  for (let i = 1; i < n; i++) s.push(s[i - 1] + Math.hypot(points[i * 3] - points[i * 3 - 3], points[i * 3 + 1] - points[i * 3 - 2]))
+  const out: number[] = []
+  let a = 0
+  let b = 0
+  for (let i = 0; i < n; i++) {
+    while (a < i && s[i] - s[a + 1] >= span / 2) a++
+    while (b < n - 1 && s[b] - s[i] < span / 2) b++
+    const dx = points[b * 3] - points[a * 3]
+    const dy = points[b * 3 + 1] - points[a * 3 + 1]
+    out.push(dx || dy ? Math.abs(Math.sin(Math.atan2(dy, dx) - NIB)) : 0.6)
+  }
+  return out
+}
+
+function shapeInput(points: number[], data: Pick<StrokeData, 'tool' | 'pressure' | 'size'>): { input: number[][]; simulate: boolean } {
   const n = points.length / 3
   const input: number[][] = []
+  const size = Math.max(0.5, data.size || 2)
   if (data.tool === 'fountain' || data.tool === 'pen') {
-    // Direction factor, smoothed over neighbouring segments so it doesn't flicker.
-    const dir: number[] = []
-    for (let i = 0; i < n; i++) {
-      const a = Math.max(0, i - 2)
-      const b = Math.min(n - 1, i + 2)
-      const dx = points[b * 3] - points[a * 3]
-      const dy = points[b * 3 + 1] - points[a * 3 + 1]
-      const th = Math.atan2(dy, dx)
-      dir.push(dx || dy ? Math.abs(Math.sin(th - NIB)) : 0.6)
-    }
-    for (let i = 0; i < n; i++) {
-      const base = data.pressure ? points[i * 3 + 2] : 0.6
-      const p = Math.min(1, Math.max(0.05, base * (0.5 + 0.8 * dir[i])))
-      input.push([points[i * 3], points[i * 3 + 1], data.tool === 'pen' ? points[i * 3 + 2] : p])
-    }
+    const raw: number[] = []
+    for (let i = 0; i < n; i++) raw.push(data.pressure ? points[i * 3 + 2] : 0.6)
+    let width: number[]
+    if (data.tool === 'fountain') {
+      // calligraphic: thin along the nib angle, thick across it; the direction is read over about
+      // two pen-widths so tight curves (Thai letter heads) don't make the width flicker
+      const dir = nibFactor(points, Math.max(1.5, size * 2))
+      width = raw.map((p, i) => Math.min(1, Math.max(0.05, p * (0.5 + 0.8 * dir[i]))))
+    } else width = raw
+    // then let the width change only gently along the line: no bumps on the edges
+    width = smoothAlong(width, points, Math.max(0.6, size * 0.9))
+    for (let i = 0; i < n; i++) input.push([points[i * 3], points[i * 3 + 1], width[i]])
     return { input, simulate: data.tool === 'pen' ? !data.pressure : false }
   }
   if (data.tool === 'ballpoint') {
@@ -61,7 +108,12 @@ function shapeInput(points: number[], data: Pick<StrokeData, 'tool' | 'pressure'
   }
   if (data.tool === 'brush') {
     // Exaggerate real pressure; without it, perfect-freehand varies width with speed.
-    for (let i = 0; i < n; i++) input.push([points[i * 3], points[i * 3 + 1], data.pressure ? Math.pow(points[i * 3 + 2], 0.8) : 0.5])
+    const w = smoothAlong(
+      Array.from({ length: n }, (_, i) => (data.pressure ? Math.pow(points[i * 3 + 2], 0.8) : 0.5)),
+      points,
+      Math.max(0.6, size * 0.6),
+    )
+    for (let i = 0; i < n; i++) input.push([points[i * 3], points[i * 3 + 1], w[i]])
     return { input, simulate: !data.pressure }
   }
   for (let i = 0; i < n; i++) input.push([points[i * 3], points[i * 3 + 1], points[i * 3 + 2]])

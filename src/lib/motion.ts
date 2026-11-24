@@ -1,7 +1,10 @@
 /* Goodnotes-style transitions:
  *  - opening a notebook: its cover zooms up to fill the screen, then the notebook appears
  *  - closing: the page you were on shrinks back into its cover in the library
- * Done with a temporary overlay (works the same in every browser, iPad Safari included). */
+ * Done with a temporary overlay (works the same in every browser, iPad Safari included).
+ * Only `transform` and `opacity` are animated: the browser runs those on the GPU at the screen's
+ * full rate (60/120 Hz), even while the next screen is being built. Animating size and position
+ * (left/top/width/height) re-lays out and repaints every frame on the main thread and stutters. */
 
 export const SPRING = 'cubic-bezier(0.32, 0.72, 0, 1)'
 /** smooth start and end, so the whole movement is visible (a spring's long tail looks like a still image) */
@@ -32,10 +35,18 @@ function overlay(r: Rect, radius: number): HTMLDivElement {
     background: '#fff',
     boxShadow: '0 18px 50px rgba(0,0,0,0.22)',
     pointerEvents: 'none',
+    transformOrigin: '0 0',
+    willChange: 'transform, opacity',
+    backfaceVisibility: 'hidden',
+    contain: 'strict',
   })
   document.body.appendChild(o)
   return o
 }
+
+/** the transform that makes an element laid out at `base` appear at `at` */
+const place = (at: Rect, base: Rect) =>
+  `translate3d(${at.left - base.left}px, ${at.top - base.top}px, 0) scale(${at.width / Math.max(1, base.width)}, ${at.height / Math.max(1, base.height)})`
 
 /** the element showing a document's cover in a list (library card, sidebar, home) */
 export function coverOf(docId: string): HTMLElement | null {
@@ -51,11 +62,6 @@ export function coverOf(docId: string): HTMLElement | null {
 export function openWithZoom(from: HTMLElement | null, go: () => void) {
   if (!from || reducedMotion()) return go()
   const start = rectOf(from)
-  const o = overlay(start, 10)
-  const clone = from.cloneNode(true) as HTMLElement
-  Object.assign(clone.style, { width: '100%', height: '100%', margin: '0', transform: 'none' })
-  clone.querySelectorAll<HTMLElement>('img').forEach((i) => Object.assign(i.style, { width: '100%', height: '100%', objectFit: 'cover' }))
-  o.appendChild(clone)
   // grow to where the page will sit in the notebook (below the toolbars, fitted), not a stretched full screen
   const aspect = start.width / Math.max(1, start.height)
   const vw = window.innerWidth
@@ -67,20 +73,21 @@ export function openWithZoom(from: HTMLElement | null, go: () => void) {
   const h = Math.min(availH, availW / aspect)
   const w = h * aspect
   const end: Rect = { left: thumbs + 16 + (availW - w) / 2, top, width: w, height: h }
+  // drawn once at full size (sharp), then scaled down to the cover and grown back: GPU only
+  const o = overlay(end, 4)
   // the library fades away behind the growing page — one continuous movement, nothing waits or holds
+  const clone = from.cloneNode(true) as HTMLElement
+  Object.assign(clone.style, { width: '100%', height: '100%', margin: '0', transform: 'none' })
+  clone.querySelectorAll<HTMLElement>('img').forEach((i) => Object.assign(i.style, { width: '100%', height: '100%', objectFit: 'cover' }))
+  o.appendChild(clone)
+  o.style.transform = place(start, end)
   const scrim = document.createElement('div')
   scrim.setAttribute('aria-hidden', 'true')
-  Object.assign(scrim.style, { position: 'fixed', inset: '0', zIndex: '399', background: 'var(--bg)', pointerEvents: 'none' })
+  Object.assign(scrim.style, { position: 'fixed', inset: '0', zIndex: '399', background: 'var(--bg)', pointerEvents: 'none', opacity: '0', willChange: 'opacity' })
   document.body.insertBefore(scrim, o)
   const timing = { duration: MOVE, easing: EASE, fill: 'forwards' as const }
   scrim.animate([{ opacity: 0 }, { opacity: 1 }], timing)
-  const grow = o.animate(
-    [
-      { ...px(start), borderRadius: '10px', boxShadow: '0 6px 18px rgba(0,0,0,0.18)' },
-      { ...px(end), borderRadius: '4px', boxShadow: '0 18px 50px rgba(0,0,0,0.22)' },
-    ],
-    timing,
-  )
+  const grow = o.animate([{ transform: place(start, end) }, { transform: 'none' }], timing)
   void grow.finished.catch(() => {}).then(() => {
     go()
     // hand over to the notebook straight away (no frozen picture while it loads)
@@ -115,11 +122,11 @@ export function closeWithZoom(docId: string, snapshot: { canvas: HTMLCanvasEleme
     const anim = end
       ? o.animate(
           [
-            { ...px(snapshot.rect), borderRadius: '6px', opacity: 1 },
-            { ...px(end), borderRadius: '8px', opacity: 1, offset: 0.75 },
-            { ...px(end), borderRadius: '8px', opacity: 0 },
+            { transform: 'none', opacity: 1 },
+            { transform: place(end, snapshot.rect), opacity: 1, offset: 0.8 },
+            { transform: place(end, snapshot.rect), opacity: 0 },
           ],
-          { duration: MOVE + 60, easing: EASE, fill: 'forwards' },
+          { duration: MOVE + 40, easing: EASE, fill: 'forwards' },
         )
       : o.animate(
           [

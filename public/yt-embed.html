@@ -1,0 +1,56 @@
+<!doctype html>
+<!--
+  YouTube player for the iPad / Android apps (Study With Me).
+  Inside the apps Orbit runs from capacitor://localhost (iPad), an address YouTube doesn't accept
+  as an embedding website: it answers "Error 153 · video player configuration error". So the apps
+  show this page from Orbit's website (a normal https address YouTube accepts), and it talks to the
+  app through postMessage:
+    page → app:  { source: 'orbit-yt', type: 'ready' | 'state' | 'error', data }
+    app → page:  { source: 'orbit-yt', cmd: 'play' | 'pause' }
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>Orbit video</title>
+    <style>
+      html, body, #player { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+    </style>
+  </head>
+  <body>
+    <div id="player"></div>
+    <script>
+      ;(function () {
+        var id = new URLSearchParams(location.search).get('v') || ''
+        var send = function (type, data) {
+          try { parent.postMessage({ source: 'orbit-yt', type: type, data: data }, '*') } catch (e) {}
+        }
+        if (!/^[\w-]{11}$/.test(id)) return send('error', 2)
+        var player = null
+        window.onYouTubeIframeAPIReady = function () {
+          player = new YT.Player('player', {
+            videoId: id,
+            host: 'https://www.youtube-nocookie.com',
+            playerVars: { autoplay: 0, playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
+            events: {
+              onReady: function () { send('ready') },
+              onStateChange: function (e) { send('state', e.data) },
+              onError: function (e) { send('error', e.data) },
+            },
+          })
+        }
+        window.addEventListener('message', function (e) {
+          var m = e.data
+          if (!m || m.source !== 'orbit-yt' || !player) return
+          if (m.cmd === 'play' && player.playVideo) player.playVideo()
+          if (m.cmd === 'pause' && player.pauseVideo) player.pauseVideo()
+        })
+        var s = document.createElement('script')
+        s.src = 'https://www.youtube.com/iframe_api'
+        s.onerror = function () { send('error', 'network') }
+        document.head.appendChild(s)
+      })()
+    </script>
+  </body>
+</html>
