@@ -1,0 +1,336 @@
+import UIKit
+import OrbitInk
+
+/// Selection like the classic editor: a finger tap selects a shape, picture, text box or card in any
+/// tool; the style bar under the selection edits it; press and hold opens the item menu.
+extension EditorViewController {
+
+    /// the topmost item under a page point (not ink: a finger tap on ink keeps scrolling simple)
+    func itemAt(_ page: PageView, _ p: CGPoint, includeInk: Bool = false) -> EdObject? {
+        model.on(page.page.ownerId).reversed().first { o in
+            guard o.type != "connector", includeInk || !o.isStroke else { return false }
+            if o.isStroke { return o.hit(p, r: 6) }
+            return o.pageBounds.insetBy(dx: -4, dy: -4).contains(p)
+        }
+    }
+
+    /// finger tap: select the item (with its group); returns false when nothing was hit
+    func fingerSelect(_ page: PageView, _ p: CGPoint) -> Bool {
+        guard let o = itemAt(page, p), o.raw["link"] == nil || (o.raw["link"] as? [String: Any])?.isEmpty == true else {
+            if !selection.isEmpty { clearSelection(); return true }
+            return false
+        }
+        if o.type == "comment" { openComment(o); return true }
+        if o.locked { showItemMenu(o, page: page, at: p); return true }
+        var ids = [o.id]
+        if let g = o.groupId { ids = model.on(page.page.ownerId).filter { $0.groupId == g }.map { $0.id } }
+        selection = ids
+        selectionOwner = page.page.ownerId
+        drawSelection()
+        return true
+    }
+
+    func selected() -> [EdObject] { selection.compactMap { model.objects[$0] } }
+
+    func change(_ f: (EdObject) -> EdObject?) {
+        model.commit(selected().compactMap { o in f(o).map { (o.id, $0) } })
+        drawSelection()
+    }
+
+    // MARK: the style bar (under the selection)
+
+    func showSelectionBar() {
+        selectionBar?.removeFromSuperview()
+        let items = selected()
+        let types = Set(items.map { $0.type })
+        let bar = glass(22)
+        bar.accessibilityIdentifier = "selection-bar"
+        func button(_ title: String?, _ ic: String, danger: Bool = false, menu: UIMenu? = nil, _ act: (() -> Void)? = nil) -> UIButton {
+            var c = UIButton.Configuration.plain()
+            c.title = title
+            c.image = icon(ic, size: 17)
+            c.imagePadding = 5
+            c.baseForegroundColor = danger ? UIColor(red: 1, green: 0.42, blue: 0.42, alpha: 1) : chromeInk
+            c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 7, bottom: 6, trailing: 7)
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 13, weight: .semibold); return a }
+            let b = UIButton(configuration: c)
+            if let m = menu { b.menu = m; b.showsMenuAsPrimaryAction = true }
+            if let act = act { b.addAction(UIAction { _ in act() }, for: .touchUpInside) }
+            return b
+        }
+        func colours(_ title: String, _ apply: @escaping (String) -> Void, none: Bool = false) -> UIMenu {
+            var acts: [UIMenuElement] = (config.inkPalette + PalettePanelController.presets.prefix(12)).reduce(into: [String]()) { r, c in if !r.contains(c) { r.append(c) } }.map { c in
+                UIAction(title: c, image: UIImage(systemName: "circle.fill")?.withTintColor(parseColor(c), renderingMode: .alwaysOriginal)) { _ in apply(c) }
+            }
+            if none { acts.insert(UIAction(title: "None", image: UIImage(systemName: "circle.slash")) { _ in apply("") }, at: 0) }
+            return UIMenu(title: title, children: acts)
+        }
+        var views: [UIView] = []
+        let count = UILabel()
+        count.text = "\(items.count) selected"
+        count.textColor = chromeInk
+        count.font = .systemFont(ofSize: 13, weight: .semibold)
+        views.append(count)
+
+        // ink: colour
+        if types.contains("stroke") {
+            views.append(button("Colour", "palette", menu: colours("Ink colour") { [weak self] c in self?.change { $0.isStroke ? $0.recoloured(c) : nil } }))
+        }
+        // shapes: line colour, fill, width, dashed, opacity
+        if types.contains("shape") {
+            views.append(button("Line", "pencil-line", menu: colours("Line colour") { [weak self] c in self?.change { $0.type == "shape" ? $0.updatingData { $0["stroke"] = c } : nil } }))
+            views.append(button("Fill", "droplet", menu: colours("Fill", { [weak self] c in self?.change { $0.type == "shape" ? $0.updatingData { $0["fill"] = c.isEmpty ? "" : c + "55" } : nil } }, none: true)))
+            views.append(button(nil, "minus", menu: UIMenu(title: "Line width", children: [1.0, 2, 3, 4, 6, 8, 12].map { w in
+                UIAction(title: "\(Int(w))") { [weak self] _ in self?.change { $0.type == "shape" ? $0.updatingData { $0["strokeWidth"] = w } : nil } }
+            })))
+            let dashed = items.contains { $0.type == "shape" && ($0.data["dash"] as? Bool ?? false) }
+            views.append(button(nil, "square-dashed") { [weak self] in self?.change { $0.type == "shape" ? $0.updatingData { $0["dash"] = !dashed } : nil } })
+        }
+        // text: font, size, colour
+        if types.contains("text") {
+            views.append(button(nil, "type", menu: UIMenu(title: "Font", children: EditorViewController.fontNames.map { k, label in
+                UIAction(title: label) { [weak self] _ in self?.change { $0.type == "text" ? $0.updatingData { $0["font"] = k } : nil } }
+            })))
+            views.append(button(nil, "minus") { [weak self] in self?.change { o in o.type == "text" ? o.updatingData { $0["fontSize"] = max(8, num($0["fontSize"], 20) - 2) } : nil } })
+            views.append(button(nil, "plus") { [weak self] in self?.change { o in o.type == "text" ? o.updatingData { $0["fontSize"] = min(200, num($0["fontSize"], 20) + 2) } : nil } })
+            views.append(button(nil, "palette", menu: colours("Text colour") { [weak self] c in self?.change { $0.type == "text" ? $0.updatingData { $0["color"] = c } : nil } }))
+        }
+        // pictures, shapes: opacity
+        if types.contains("image") || types.contains("shape") {
+            views.append(button(nil, "contrast", menu: UIMenu(title: "Opacity", children: [1.0, 0.75, 0.5, 0.25].map { v in
+                UIAction(title: "\(Int(v * 100))%") { [weak self] _ in self?.change { o in o.type == "image" || o.type == "shape" ? o.updatingData { $0["opacity"] = v } : nil } }
+            })))
+        }
+        let single = items.count == 1 ? items.first : nil
+        let hasLink = single.flatMap { $0.raw["link"] as? [String: Any] }.map { !$0.isEmpty } ?? false
+        let grouped = Set(items.compactMap { $0.groupId }).count == 1 && items.allSatisfy { $0.groupId != nil }
+        let more = UIMenu(children: [
+            UIAction(title: "Cut", image: icon("scissors", size: 18)) { [weak self] _ in self?.copySelection(); self?.deleteSelection() },
+            UIAction(title: "Copy", image: icon("copy", size: 18)) { [weak self] _ in self?.copySelection() },
+            UIAction(title: "Duplicate", image: icon("files", size: 18)) { [weak self] _ in self?.duplicateSelection() },
+            UIAction(title: hasLink ? "Edit link…" : "Add link…", image: icon("link-2", size: 18)) { [weak self] _ in self?.editLink() },
+            UIAction(title: grouped ? "Ungroup" : "Group", image: icon(grouped ? "ungroup" : "group", size: 18)) { [weak self] _ in self?.groupSelection(!grouped) },
+            UIAction(title: "Bring to front", image: icon("bring-to-front", size: 18)) { [weak self] _ in self?.reorder(front: true) },
+            UIAction(title: "Send to back", image: icon("send-to-back", size: 18)) { [weak self] _ in self?.reorder(front: false) },
+            UIAction(title: "Lock", image: icon("lock", size: 18)) { [weak self] _ in self?.setLocked(true) },
+            UIMenu(title: "Screenshot", image: icon("camera", size: 18), children: [
+                UIAction(title: "Copy", image: icon("copy", size: 18)) { [weak self] _ in if let i = self?.screenshot() { UIPasteboard.general.image = i } },
+                UIAction(title: "Save / Share…", image: icon("share", size: 18)) { [weak self] _ in self?.shareScreenshot(from: self?.selectionBar) },
+                UIAction(title: "Paste into page", image: icon("clipboard-paste", size: 18)) { [weak self] _ in self?.pasteScreenshotIntoPage() },
+            ]),
+        ])
+        views.append(button(nil, "ellipsis", menu: more))
+        views.append(button(nil, "trash-2", danger: true) { [weak self] in self?.deleteSelection() })
+        views.append(button(nil, "check") { [weak self] in self?.clearSelection() })
+        let row = UIStackView(arrangedSubviews: views)
+        row.spacing = 0
+        row.alignment = .center
+        row.translatesAutoresizingMaskIntoConstraints = false
+        bar.contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: bar.contentView.leadingAnchor, constant: 12),
+            row.trailingAnchor.constraint(equalTo: bar.contentView.trailingAnchor, constant: -6),
+            row.topAnchor.constraint(equalTo: bar.contentView.topAnchor, constant: 2),
+            row.bottomAnchor.constraint(equalTo: bar.contentView.bottomAnchor, constant: -2),
+        ])
+        view.addSubview(bar)
+        selectionBar = bar
+        layoutSelectionBar()
+    }
+
+    func reorder(front: Bool) {
+        guard let owner = selectionOwner else { return }
+        let all = model.on(owner)
+        var z = front ? (all.map { $0.z }.max() ?? 0) + 1 : (all.map { $0.z }.min() ?? 0) - Double(selection.count)
+        let items = selected().sorted { $0.z < $1.z }
+        model.commit(items.map { o in var n = o; n.z = z; z += 1; n.touch(); return (o.id, n) })
+        drawSelection()
+    }
+
+    func setLocked(_ on: Bool, ids: [String]? = nil) {
+        let list = (ids ?? selection).compactMap { model.objects[$0] }
+        model.commit(list.map { o in var n = o; n.raw["locked"] = on; n.touch(); return (o.id, n) })
+        if on { clearSelection() }
+    }
+
+    // MARK: links & comments
+
+    func editLink(_ target: EdObject? = nil) {
+        guard let o = target ?? selected().first else { return }
+        let link = o.raw["link"] as? [String: Any] ?? [:]
+        let a = UIAlertController(title: "Link", message: "A web address, or a page number of this document", preferredStyle: .alert)
+        a.addTextField { tf in
+            tf.placeholder = "https://… or page number"
+            if let u = link["url"] as? String { tf.text = u } else if let pid = link["pageId"] as? String, let i = self.config.pages.firstIndex(where: { $0.id == pid }) { tf.text = "\(i + 1)" }
+            tf.keyboardType = .URL
+            tf.autocapitalizationType = .none
+        }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        if !link.isEmpty {
+            a.addAction(UIAlertAction(title: "Remove link", style: .destructive) { [weak self] _ in
+                self?.model.commit(self?.idsWithGroup(o).compactMap { id in self?.model.objects[id].map { var n = $0; n.raw.removeValue(forKey: "link"); n.touch(); return (id, n) } } ?? [])
+            })
+        }
+        a.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak a] _ in
+            guard let self = self, let s = a?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return }
+            var l: [String: Any]
+            if let n = Int(s), self.config.pages.indices.contains(n - 1) { l = ["pageId": self.config.pages[n - 1].id] } else { l = ["url": s.contains("://") ? s : "https://" + s] }
+            self.model.commit(self.idsWithGroup(o).compactMap { id in self.model.objects[id].map { var n = $0; n.raw["link"] = l; n.touch(); return (id, n) } })
+            if !self.selection.isEmpty { self.drawSelection() }
+        })
+        present(a, animated: true)
+    }
+
+    func idsWithGroup(_ o: EdObject) -> [String] {
+        if let g = o.groupId { return model.on(o.ownerId).filter { $0.groupId == g }.map { $0.id } }
+        return [o.id]
+    }
+
+    /// a comment pin: read, edit or delete it
+    func openComment(_ o: EdObject) {
+        let d = o.data
+        let quote = (d["quote"] as? String).map { "“\($0)”" }
+        let a = UIAlertController(title: "Comment", message: quote, preferredStyle: .alert)
+        a.addTextField { $0.text = d["text"] as? String; $0.placeholder = "Comment" }
+        a.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in self?.model.commit([(o.id, nil)]) })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak a] _ in
+            let text = a?.textFields?.first?.text ?? ""
+            self?.model.commit([(o.id, o.updatingData { $0["text"] = text })])
+        })
+        present(a, animated: true)
+    }
+
+    func addComment(_ page: PageView, at p: CGPoint, quote: String? = nil) {
+        let a = UIAlertController(title: "Add comment", message: quote.map { "“\($0)”" }, preferredStyle: .alert)
+        a.addTextField { $0.placeholder = "Comment" }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Add", style: .default) { [weak self, weak a] _ in
+            guard let self = self else { return }
+            let text = a?.textFields?.first?.text ?? ""
+            if text.trimmingCharacters(in: .whitespaces).isEmpty && quote == nil { return }
+            let now = isoNow()
+            var data: [String: Any] = ["text": text, "color": "#ffcc00"]
+            if let q = quote { data["quote"] = q }
+            let d: [String: Any] = ["id": newId(), "ownerId": page.page.ownerId, "type": "comment", "x": Double(p.x), "y": Double(p.y), "width": 30, "height": 30,
+                                    "rotation": 0, "z": self.model.nextZ(page.page.ownerId), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
+            if let o = EdObject(d) { self.model.commit([(o.id, o)]) }
+        })
+        present(a, animated: true)
+    }
+
+    // MARK: press and hold (finger)
+
+    @objc func held(_ g: UILongPressGestureRecognizer) {
+        guard g.state == .began else { return }
+        endTextEditing()
+        let cp = g.location(in: content)
+        guard let page = pageViews.first(where: { $0.frame.contains(cp) }) else { return }
+        let p = g.location(in: page)
+        if let o = itemAt(page, p, includeInk: true) { showItemMenu(o, page: page, at: p) } else { showPageMenu(page, at: p) }
+    }
+
+    func menuSheet(_ title: String?, at p: CGPoint, in page: PageView, _ actions: [(String, UIAlertAction.Style, () -> Void)]) {
+        let a = UIAlertController(title: title, message: nil, preferredStyle: .actionSheet)
+        for (t, st, f) in actions { a.addAction(UIAlertAction(title: t, style: st) { _ in f() }) }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.popoverPresentationController?.sourceView = page
+        a.popoverPresentationController?.sourceRect = CGRect(x: p.x - 1, y: p.y - 1, width: 2, height: 2)
+        present(a, animated: true)
+    }
+
+    /// on an item: Cut, Copy, Duplicate, Add / Edit link, Comment, Delete (+ Open link, Look Up, Unlock)
+    func showItemMenu(_ o: EdObject, page: PageView, at p: CGPoint) {
+        let ids = idsWithGroup(o)
+        let selectIt = { [weak self] in
+            guard let self = self else { return }
+            self.selection = ids
+            self.selectionOwner = page.page.ownerId
+        }
+        var acts: [(String, UIAlertAction.Style, () -> Void)] = []
+        if o.locked {
+            acts.append(("Unlock", .default, { [weak self] in self?.setLocked(false, ids: ids) }))
+        } else {
+            acts += [
+                ("Cut", .default, { [weak self] in selectIt(); self?.copySelection(); self?.deleteSelection() }),
+                ("Copy", .default, { [weak self] in selectIt(); self?.copySelection(); self?.clearSelection() }),
+                ("Duplicate", .default, { [weak self] in selectIt(); self?.duplicateSelection() }),
+            ]
+        }
+        let link = o.raw["link"] as? [String: Any] ?? [:]
+        if let u = link["url"] as? String, let url = URL(string: u) { acts.append(("Open link", .default, { UIApplication.shared.open(url) })) }
+        if let pid = link["pageId"] as? String, let i = config.pages.firstIndex(where: { $0.id == pid }) { acts.append(("Go to linked page \(i + 1)", .default, { [weak self] in self?.go(to: i, animated: true) })) }
+        if !o.locked { acts.append((link.isEmpty ? "Add link…" : "Edit link…", .default, { [weak self] in self?.editLink(o) })) }
+        if o.type == "comment" { acts.append(("Open comment", .default, { [weak self] in self?.openComment(o) })) }
+        acts.append(("Comment", .default, { [weak self] in self?.addComment(page, at: CGPoint(x: o.pageBounds.maxX + 4, y: o.pageBounds.minY - 30)) }))
+        if o.type == "text", let t = o.data["text"] as? String, !t.isEmpty {
+            acts.append(("Look Up", .default, { [weak self] in self?.lookUp(t) }))
+        }
+        if !o.locked {
+            acts.append(("Lock", .default, { [weak self] in self?.setLocked(true, ids: ids) }))
+            acts.append(("Delete", .destructive, { [weak self] in self?.model.commit(ids.map { ($0, nil) }) }))
+        }
+        menuSheet(nil, at: p, in: page, acts)
+    }
+
+    /// on empty paper: Paste (items, or copied text as a text box), Add comment
+    func showPageMenu(_ page: PageView, at p: CGPoint) {
+        var acts: [(String, UIAlertAction.Style, () -> Void)] = []
+        if !EditorViewController.clipboard.isEmpty {
+            acts.append(("Paste", .default, { [weak self] in self?.pasteClipboard(at: p, on: page) }))
+        } else if let text = UIPasteboard.general.string, !text.isEmpty {
+            acts.append(("Paste", .default, { [weak self] in self?.pasteText(text, at: p, on: page) }))
+        } else if let img = UIPasteboard.general.image {
+            acts.append(("Paste picture", .default, { [weak self] in self?.sendImage(img, name: "Pasted.png", at: p, on: page) }))
+        }
+        acts.append(("Add comment", .default, { [weak self] in self?.addComment(page, at: p) }))
+        if !EditorViewController.clipboard.isEmpty || acts.count > 1 || true { menuSheet(nil, at: p, in: page, acts) }
+    }
+
+    func pasteClipboard(at p: CGPoint, on page: PageView) {
+        let items = EditorViewController.clipboard
+        guard !items.isEmpty else { return }
+        var b = CGRect.null
+        for o in items { b = b.union(o.pageBounds) }
+        clearSelection()
+        selection = paste(items, owner: page.page.ownerId, dx: Double(p.x - b.midX), dy: Double(p.y - b.midY))
+        selectionOwner = page.page.ownerId
+        drawSelection()
+    }
+
+    /// copied text becomes a text box (like the classic editor)
+    func pasteText(_ text: String, at p: CGPoint, on page: PageView) {
+        let now = isoNow()
+        var data = textDefaults()
+        data["variant"] = "text"
+        data["text"] = text
+        data.removeValue(forKey: "items")
+        let d: [String: Any] = ["id": newId(), "ownerId": page.page.ownerId, "type": "text", "x": Double(p.x), "y": Double(p.y), "width": 320, "height": 40,
+                                "rotation": 0, "z": model.nextZ(page.page.ownerId), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
+        if let o = EdObject(d) { model.commit([(o.id, o)]) }
+    }
+
+    /// Apple's dictionary (like Look Up on iPad)
+    func lookUp(_ term: String) {
+        let vc = UIReferenceLibraryViewController(term: String(term.prefix(200)))
+        vc.modalPresentationStyle = .formSheet
+        present(vc, animated: true)
+    }
+
+    /// the lasso screenshot as a picture on the page, next to where it came from
+    func pasteScreenshotIntoPage() {
+        guard let img = screenshot(), let page = selPage else { return }
+        let r = (captureArea?.boundingBoxOfPath ?? selectionBounds()).insetBy(dx: -8, dy: -8)
+        sendImage(img, name: "Screenshot.png", at: CGPoint(x: r.midX + 16, y: r.midY + 16), on: page, width: Double(r.width))
+    }
+
+    /// select everything on the page you're on
+    func selectAllOnPage() {
+        guard pageViews.indices.contains(currentPage) else { return }
+        let owner = pageViews[currentPage].page.ownerId
+        setTool(.lasso)
+        selection = model.on(owner).filter { !$0.locked && $0.type != "connector" }.map { $0.id }
+        selectionOwner = owner
+        drawSelection()
+    }
+}

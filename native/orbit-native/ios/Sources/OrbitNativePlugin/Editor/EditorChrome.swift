@@ -345,6 +345,9 @@ extension EditorViewController {
             sel.menu = UIMenu(title: "Select by", children: [
                 UIAction(title: "Box", subtitle: "Drag a rectangle", image: icon("square-dashed-mouse-pointer"), state: boxMode ? .on : .off) { [weak self] _ in self?.boxMode = true; self?.config.tool = "select"; self?.rebuildTools() },
                 UIAction(title: "Lasso", subtitle: "Circle items freehand", image: icon("lasso"), state: boxMode ? .off : .on) { [weak self] _ in self?.boxMode = false; self?.config.tool = "lasso"; self?.rebuildTools() },
+                UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Select all on this page", image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in self?.selectAllOnPage() },
+                ]),
             ])
             sel.showsMenuAsPrimaryAction = true
         }
