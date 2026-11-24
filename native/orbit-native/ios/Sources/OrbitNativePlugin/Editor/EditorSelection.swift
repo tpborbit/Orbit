@@ -80,9 +80,11 @@ extension EditorViewController {
         if types.contains("shape") {
             views.append(button("Line", "pencil-line", menu: colours("Line colour") { [weak self] c in self?.change { $0.type == "shape" ? $0.updatingData { $0["stroke"] = c } : nil } }))
             views.append(button("Fill", "droplet", menu: colours("Fill", { [weak self] c in self?.change { $0.type == "shape" ? $0.updatingData { $0["fill"] = c.isEmpty ? "" : c + "55" } : nil } }, none: true)))
-            views.append(button(nil, "minus", menu: UIMenu(title: "Line width", children: [1.0, 2, 3, 4, 6, 8, 12].map { w in
-                UIAction(title: "\(Int(w))") { [weak self] _ in self?.change { $0.type == "shape" ? $0.updatingData { $0["strokeWidth"] = w } : nil } }
-            })))
+            let widths: [Double] = [1, 2, 3, 4, 6, 8, 12]
+            let widthActions: [UIAction] = widths.map { (w: Double) -> UIAction in
+                UIAction(title: String(Int(w))) { [weak self] _ in self?.setShapeWidth(w) }
+            }
+            views.append(button(nil, "minus", menu: UIMenu(title: "Line width", children: widthActions)))
             let dashed = items.contains { $0.type == "shape" && ($0.data["dash"] as? Bool ?? false) }
             views.append(button(nil, "square-dashed") { [weak self] in self?.change { $0.type == "shape" ? $0.updatingData { $0["dash"] = !dashed } : nil } })
         }
@@ -91,15 +93,17 @@ extension EditorViewController {
             views.append(button(nil, "type", menu: UIMenu(title: "Font", children: EditorViewController.fontNames.map { k, label in
                 UIAction(title: label) { [weak self] _ in self?.change { $0.type == "text" ? $0.updatingData { $0["font"] = k } : nil } }
             })))
-            views.append(button(nil, "minus") { [weak self] in self?.change { o in o.type == "text" ? o.updatingData { $0["fontSize"] = max(8, num($0["fontSize"], 20) - 2) } : nil } })
-            views.append(button(nil, "plus") { [weak self] in self?.change { o in o.type == "text" ? o.updatingData { $0["fontSize"] = min(200, num($0["fontSize"], 20) + 2) } : nil } })
+            views.append(button(nil, "minus") { [weak self] in self?.bumpTextSize(-2) })
+            views.append(button(nil, "plus") { [weak self] in self?.bumpTextSize(2) })
             views.append(button(nil, "palette", menu: colours("Text colour") { [weak self] c in self?.change { $0.type == "text" ? $0.updatingData { $0["color"] = c } : nil } }))
         }
         // pictures, shapes: opacity
         if types.contains("image") || types.contains("shape") {
-            views.append(button(nil, "contrast", menu: UIMenu(title: "Opacity", children: [1.0, 0.75, 0.5, 0.25].map { v in
-                UIAction(title: "\(Int(v * 100))%") { [weak self] _ in self?.change { o in o.type == "image" || o.type == "shape" ? o.updatingData { $0["opacity"] = v } : nil } }
-            })))
+            let levels: [Double] = [1, 0.75, 0.5, 0.25]
+            let opacityActions: [UIAction] = levels.map { (v: Double) -> UIAction in
+                UIAction(title: String(Int(v * 100)) + "%") { [weak self] _ in self?.setOpacity(v) }
+            }
+            views.append(button(nil, "contrast", menu: UIMenu(title: "Opacity", children: opacityActions)))
         }
         let single = items.count == 1 ? items.first : nil
         let hasLink = single.flatMap { $0.raw["link"] as? [String: Any] }.map { !$0.isEmpty } ?? false
@@ -136,6 +140,23 @@ extension EditorViewController {
         view.addSubview(bar)
         selectionBar = bar
         layoutSelectionBar()
+    }
+
+    func setShapeWidth(_ w: Double) {
+        change { (o: EdObject) -> EdObject? in o.type == "shape" ? o.updatingData { $0["strokeWidth"] = w } : nil }
+    }
+
+    func bumpTextSize(_ by: Double) {
+        change { (o: EdObject) -> EdObject? in
+            guard o.type == "text" else { return nil }
+            let size = num(o.data["fontSize"], 20)
+            let next = min(200, max(8, size + by))
+            return o.updatingData { $0["fontSize"] = next }
+        }
+    }
+
+    func setOpacity(_ v: Double) {
+        change { (o: EdObject) -> EdObject? in o.type == "image" || o.type == "shape" ? o.updatingData { $0["opacity"] = v } : nil }
     }
 
     func reorder(front: Bool) {
