@@ -111,7 +111,7 @@ final class OrbitPdf {
             page.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
             File tmp = new File(folder, out.getName() + ".tmp");
             try (OutputStream os = new FileOutputStream(tmp)) {
-                bmp.compress(Bitmap.CompressFormat.JPEG, 90, os);
+                bmp.compress(Bitmap.CompressFormat.JPEG, 95, os);
             } finally {
                 bmp.recycle();
             }
