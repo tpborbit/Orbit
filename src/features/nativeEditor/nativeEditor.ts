@@ -12,7 +12,7 @@ import { loadToolOptions } from '../../canvas/store'
 import { NATIVE_TYPES, renderSnapshots } from './snapshots'
 import type { NativeRequest } from './NativePicker'
 import { usePlayback, useRecorder } from '../recording/recorder'
-import { getSettings } from '../../db/repo'
+import { getSettings, updateSettings } from '../../db/repo'
 import { useFocus, MODE_LABEL } from '../../stores/focus'
 import { remaining } from '../../lib/timer'
 import { storeImage } from '../../lib/files'
@@ -75,6 +75,7 @@ export interface NativeEditorConfig {
   /** Settings: how fingers behave, and the toolbar's tools in order */
   inputMode?: string
   toolbar?: string[]
+  theme?: { accent: string; dark: boolean }
   objects: CanvasObject[]
   tools: Record<string, unknown>
 }
@@ -122,6 +123,12 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
       highlighterStraight: o.highlighterStraight,
       text: o.text,
       shape: o.shape,
+      // everything else the classic toolbar keeps: palette sets, custom colours, laser…
+      options: o,
+    },
+    theme: {
+      accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff5fa2',
+      dark: document.documentElement.classList.contains('dark') || matchMedia('(prefers-color-scheme: dark)').matches,
     },
   }
 }
@@ -148,6 +155,20 @@ function saveTools(tools: Record<string, unknown> | undefined) {
     for (const k of Object.keys(ink) as InkTool[]) if (got[k]) ink[k] = { ...ink[k], ...got[k] }
     const eraser = { ...o.eraser, ...((tools.eraser ?? {}) as object) }
     const penType = (tools.penType as typeof o.penType) || o.penType
+    // the native toolbar edits the same options (palettes, sets, custom colours, sizes…)
+    const full = (tools.options ?? {}) as Partial<typeof o>
+    Object.assign(o, {
+      ...(full.palettes ? { palettes: full.palettes } : {}),
+      ...(full.paletteSets ? { paletteSets: full.paletteSets } : {}),
+      ...(full.activeSet ? { activeSet: full.activeSet } : {}),
+      ...(full.recentColors ? { recentColors: full.recentColors } : {}),
+      ...(full.laser ? { laser: full.laser } : {}),
+      ...(full.highlighterStraight !== undefined ? { highlighterStraight: full.highlighterStraight } : {}),
+    })
+    for (const k of Object.keys(ink) as InkTool[]) {
+      const sizes = (got[k] as { sizes?: number[] } | undefined)?.sizes
+      if (sizes?.length === 3) ink[k] = { ...ink[k], sizes: sizes as [number, number, number] }
+    }
     const text = { ...o.text, ...((tools.text ?? {}) as object) }
     const shape = { ...o.shape, ...((tools.shape ?? {}) as object) }
     localStorage.setItem('orbit-tool-options', JSON.stringify({ ...o, ink, eraser, penType, text, shape }))
@@ -454,6 +475,9 @@ export async function openNativeEditor(
     if (useRecorder.getState().status === 'recording') await useRecorder.getState().stop()
     await chain
     saveTools(result.tools)
+    // toolbar items and Pencil / finger mode changed in the native toolbar's settings
+    const t = result.tools as { toolbar?: string[]; inputMode?: string } | undefined
+    if (t?.toolbar || t?.inputMode) await updateSettings({ ...(t.toolbar ? { toolbar: t.toolbar as never } : {}), ...(t.inputMode ? { inputMode: t.inputMode as never } : {}) })
     if (result.pageId) await db.documents.update(doc.id, { lastPageId: result.pageId })
     return { reason: result.reason === 'classic' ? 'classic' : 'back', pageId: result.pageId }
   } finally {

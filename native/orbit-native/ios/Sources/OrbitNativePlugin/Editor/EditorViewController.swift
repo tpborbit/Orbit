@@ -9,7 +9,7 @@ import OrbitInk
 final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
     enum Tool: Equatable { case ink(InkTool), eraser, lasso, text, shape, connector, laser, hand }
 
-    private var config: EditorConfig
+    var config: EditorConfig
     let model: EditorModel
     /// "back" or "classic", with the page shown and the tool settings
     var onClose: ((_ reason: String, _ pageId: String?, _ tools: [String: Any]) -> Void)?
@@ -18,31 +18,33 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// recording / playback commands for the web app
     var onCommand: (([String: Any]) -> Void)?
 
-    private let scroll = UIScrollView()
-    private let content = UIView()
-    private var pageViews: [PageView] = []
-    private var pdfDocs: [String: CGPDFDocument] = [:]
-    private let topBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
-    private let toolBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
-    private let titleLabel = UILabel()
-    private let pageLabel = UILabel()
-    private let pageMenuButton = UIButton(type: .system)
-    private let undoButton = UIButton(type: .system)
-    private let redoButton = UIButton(type: .system)
-    private let toolStack = UIStackView()
-    private let optionStack = UIStackView()
-    private var sidebar: UIScrollView?
-    private var selectionBar: UIView?
+    let scroll = UIScrollView()
+    let content = UIView()
+    var pageViews: [PageView] = []
+    var pdfDocs: [String: CGPDFDocument] = [:]
+    let topBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+    let toolBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+    let titleLabel = UILabel()
+    let pageLabel = UILabel()
+    let pageMenuButton = UIButton(type: .system)
+    /// the web-style chrome: header pills, saved status, zoom, palette (see EditorChrome.swift)
+    let chrome = ChromeViews()
+    let undoButton = UIButton(type: .system)
+    let redoButton = UIButton(type: .system)
+    let toolStack = UIStackView()
+    let optionStack = UIStackView()
+    var sidebar: UIScrollView?
+    var selectionBar: UIView?
 
-    private var tool: Tool
-    private var pencilInput: PencilInput?
-    private var previousTool: Tool
-    private var currentPage = 0
-    private var fitScale: CGFloat = 1
-    private var didLayoutOnce = false
+    var tool: Tool
+    var pencilInput: PencilInput?
+    var previousTool: Tool
+    var currentPage = 0
+    var fitScale: CGFloat = 1
+    var didLayoutOnce = false
 
     // writing
-    private struct Live {
+    struct Live {
         let page: PageView
         var raw: [Double]
         var predicted: [Double]
@@ -55,16 +57,16 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         var shape: RecognizedShape?
         var holdAt: CGPoint
     }
-    private var live: Live?
-    private var lastInk: (owner: String, x: Double, y: Double, t: CFTimeInterval)?
+    var live: Live?
+    var lastInk: (owner: String, x: Double, y: Double, t: CFTimeInterval)?
     // erasing
-    private var erasePage: PageView?
-    private var eraseLast: CGPoint?
+    var erasePage: PageView?
+    var eraseLast: CGPoint?
     // lasso / selection
-    private var lassoPage: PageView?
-    private var lassoPts: [CGPoint] = []
-    private var selection: [String] = []
-    private var selectionOwner: String?
+    var lassoPage: PageView?
+    var lassoPts: [CGPoint] = []
+    var selection: [String] = []
+    var selectionOwner: String?
 
     init(config: EditorConfig, objects: [[String: Any]]) {
         self.config = config
@@ -114,11 +116,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
         let pencil = PencilInput(target: nil, action: nil)
         pencilInput = pencil
-        if config.inputMode == "finger-draw" {
-            // fingers write too; two fingers scroll
-            pencil.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.pencil.rawValue), NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            scroll.panGestureRecognizer.minimumNumberOfTouches = 2
-        }
+        applyInputMode()
         pencil.began = { [weak self] t, e in self?.pencilBegan(t, e) }
         pencil.moved = { [weak self] t, e in self?.pencilMoved(t, e) }
         pencil.ended = { [weak self] t, e in self?.pencilEnded(t, e) }
@@ -157,17 +155,19 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         buildBars()
         DispatchQueue.main.async { [weak self] in self?.onCommand?(["cmd": "recordings"]) }
         model.onChange = { [weak self] owners in self?.refresh(owners) }
-        model.onHistory = { [weak self] in self?.updateUndo() }
+        model.onHistory = { [weak self] in
+            self?.updateUndo()
+            self?.setSaved(false)
+        }
         updateUndo()
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let safe = view.safeAreaInsets
-        topBar.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: safe.top + 50)
-        toolBar.frame = CGRect(x: 0, y: topBar.frame.maxY, width: view.bounds.width, height: 52)
+        layoutChrome(safe)
         scroll.frame = view.bounds
-        let top = toolBar.frame.maxY + 10
+        let top = toolBar.frame.maxY + 12
         let oldFit = fitScale
         fitScale = max(0.05, (view.bounds.width - 32) / max(1, content.bounds.width))
         scroll.minimumZoomScale = fitScale * 0.5
@@ -190,7 +190,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// (re)build the pages (after adding, removing or moving one)
-    private func layoutPages() {
+    func layoutPages() {
         pageViews.forEach { $0.removeFromSuperview() }
         pageViews = []
         let paper: UIColor = config.paper == "dark" ? UIColor(red: 0.11, green: 0.114, blue: 0.13, alpha: 1) : config.paper == "cream" ? UIColor(red: 0.984, green: 0.965, blue: 0.914, alpha: 1) : .white
@@ -211,275 +211,20 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         scroll.contentSize = content.frame.size
     }
 
-    private func pdfPage(_ p: EdPage) -> CGPDFPage? {
+    func pdfPage(_ p: EdPage) -> CGPDFPage? {
         guard let id = p.fileId else { return nil }
         if pdfDocs[id] == nil, let d = CGPDFDocument(OrbitPdf.pdfURL(id) as CFURL) { pdfDocs[id] = d }
         return pdfDocs[id]?.page(at: p.pdfIndex + 1)
     }
 
-    // MARK: bars
-
-    private func barButton(_ symbol: String, _ label: String, _ action: Selector) -> UIButton {
-        let b = UIButton(type: .system)
-        b.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal)
-        b.tintColor = .white
-        b.accessibilityLabel = label
-        b.addTarget(self, action: action, for: .touchUpInside)
-        b.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        return b
+    /// Pencil & touch: "Finger draws too" → fingers write and two fingers scroll
+    func applyInputMode() {
+        let fingers = config.inputMode == "finger-draw"
+        pencilInput?.allowedTouchTypes = fingers ? [NSNumber(value: UITouch.TouchType.pencil.rawValue), NSNumber(value: UITouch.TouchType.direct.rawValue)] : [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+        scroll.panGestureRecognizer.minimumNumberOfTouches = fingers ? 2 : 1
     }
 
-    private func buildBars() {
-        for bar in [topBar, toolBar] { view.addSubview(bar) }
-        let left = UIStackView(arrangedSubviews: [barButton("chevron.left", "Back", #selector(back)), barButton("sidebar.left", "Pages", #selector(togglePageList))])
-        titleLabel.text = config.title
-        titleLabel.textColor = .white
-        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
-        titleLabel.lineBreakMode = .byTruncatingTail
-        left.addArrangedSubview(titleLabel)
-        left.spacing = 4
-        left.alignment = .center
-        pageLabel.textColor = UIColor(white: 1, alpha: 0.7)
-        pageLabel.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
-        undoButton.setImage(UIImage(systemName: "arrow.uturn.backward"), for: .normal)
-        undoButton.addTarget(self, action: #selector(undoTap), for: .touchUpInside)
-        undoButton.accessibilityLabel = "Undo"
-        redoButton.setImage(UIImage(systemName: "arrow.uturn.forward"), for: .normal)
-        redoButton.addTarget(self, action: #selector(redoTap), for: .touchUpInside)
-        redoButton.accessibilityLabel = "Redo"
-        for b in [undoButton, redoButton] {
-            b.tintColor = .white
-            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
-            b.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        }
-        let classic = UIButton(type: .system)
-        classic.setTitle("Classic editor", for: .normal)
-        classic.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
-        classic.tintColor = UIColor(red: 1, green: 0.55, blue: 0.75, alpha: 1)
-        classic.addTarget(self, action: #selector(openClassic), for: .touchUpInside)
-        classic.accessibilityLabel = "Open in the classic editor (text, shapes, pictures…)"
-        let search = barButton("magnifyingglass", "Search", #selector(openSearch))
-        pageMenuButton.setImage(UIImage(systemName: "ellipsis.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal)
-        pageMenuButton.tintColor = .white
-        pageMenuButton.accessibilityLabel = "Page options"
-        pageMenuButton.showsMenuAsPrimaryAction = true
-        pageMenuButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        pageMenuButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        updatePageMenu()
-        let right = UIStackView(arrangedSubviews: [pageLabel, search, undoButton, redoButton, pageMenuButton, classic])
-        right.spacing = 6
-        right.alignment = .center
-        let row = UIStackView(arrangedSubviews: [left, UIView(), right])
-        row.alignment = .center
-        row.translatesAutoresizingMaskIntoConstraints = false
-        topBar.contentView.addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: topBar.contentView.leadingAnchor, constant: 8),
-            row.trailingAnchor.constraint(equalTo: topBar.contentView.trailingAnchor, constant: -12),
-            row.bottomAnchor.constraint(equalTo: topBar.contentView.bottomAnchor, constant: -3),
-            row.heightAnchor.constraint(equalToConstant: 44),
-            titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 360),
-        ])
-
-        toolStack.spacing = 4
-        toolStack.alignment = .center
-        optionStack.spacing = 6
-        optionStack.alignment = .center
-        let tools = UIStackView(arrangedSubviews: [toolStack, divider(), optionStack])
-        tools.spacing = 10
-        tools.alignment = .center
-        tools.translatesAutoresizingMaskIntoConstraints = false
-        // one row (like Notability); it scrolls sideways when the options don't fit
-        let rowScroll = UIScrollView()
-        rowScroll.showsHorizontalScrollIndicator = false
-        rowScroll.translatesAutoresizingMaskIntoConstraints = false
-        toolBar.contentView.addSubview(rowScroll)
-        rowScroll.addSubview(tools)
-        NSLayoutConstraint.activate([
-            rowScroll.leadingAnchor.constraint(equalTo: toolBar.contentView.leadingAnchor),
-            rowScroll.trailingAnchor.constraint(equalTo: toolBar.contentView.trailingAnchor),
-            rowScroll.topAnchor.constraint(equalTo: toolBar.contentView.topAnchor),
-            rowScroll.bottomAnchor.constraint(equalTo: toolBar.contentView.bottomAnchor),
-            tools.leadingAnchor.constraint(equalTo: rowScroll.contentLayoutGuide.leadingAnchor, constant: 12),
-            tools.trailingAnchor.constraint(equalTo: rowScroll.contentLayoutGuide.trailingAnchor, constant: -12),
-            tools.centerYAnchor.constraint(equalTo: rowScroll.frameLayoutGuide.centerYAnchor),
-            tools.topAnchor.constraint(equalTo: rowScroll.contentLayoutGuide.topAnchor),
-            tools.bottomAnchor.constraint(equalTo: rowScroll.contentLayoutGuide.bottomAnchor),
-        ])
-        rebuildTools()
-    }
-
-    private func divider() -> UIView {
-        let d = UIView()
-        d.backgroundColor = UIColor(white: 1, alpha: 0.18)
-        d.widthAnchor.constraint(equalToConstant: 1).isActive = true
-        d.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        return d
-    }
-
-    private func toolButton(_ symbol: String, _ label: String, active: Bool, tint: UIColor? = nil, _ handler: @escaping () -> Void) -> UIButton {
-        let b = UIButton(type: .custom)
-        b.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)), for: .normal)
-        b.tintColor = tint ?? .white
-        b.backgroundColor = active ? UIColor(red: 1, green: 0.45, blue: 0.7, alpha: 0.35) : .clear
-        b.layer.cornerRadius = 20
-        b.accessibilityLabel = label
-        b.accessibilityTraits = active ? [.button, .selected] : .button
-        b.addAction(UIAction { _ in handler() }, for: .touchUpInside)
-        b.widthAnchor.constraint(equalToConstant: 40).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        return b
-    }
-
-    private func segment(_ items: [(String, String)], selected: String, _ handler: @escaping (String) -> Void) -> UISegmentedControl {
-        let s = UISegmentedControl(items: items.map { $0.1 })
-        s.selectedSegmentIndex = items.firstIndex { $0.0 == selected } ?? 0
-        s.addAction(UIAction { [weak s] _ in if let s = s { handler(items[s.selectedSegmentIndex].0) } }, for: .valueChanged)
-        return s
-    }
-
-    private func rebuildTools() {
-        toolStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        optionStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let penActive: Bool = { if case .ink(let t) = tool { return t != .pencil && t != .highlighter }; return false }()
-        let penColor = parseColor(config.ink[config.penType]?.color ?? "#ffffff")
-        var buttons: [String: UIView] = [:]
-        buttons["pen"] = toolButton("pencil.tip", "Pen", active: penActive, tint: penActive ? penColor.withAlphaComponent(1) : nil) { [weak self] in
-            guard let self = self else { return }
-            self.setTool(.ink(self.config.penType))
-        }
-        buttons["pencil"] = toolButton("pencil", "Pencil", active: tool == .ink(.pencil)) { [weak self] in self?.setTool(.ink(.pencil)) }
-        buttons["highlighter"] = toolButton("highlighter", "Highlighter", active: tool == .ink(.highlighter)) { [weak self] in self?.setTool(.ink(.highlighter)) }
-        buttons["eraser"] = toolButton("eraser", "Eraser", active: tool == .eraser) { [weak self] in self?.setTool(.eraser) }
-        buttons["select"] = toolButton("lasso", "Lasso", active: tool == .lasso) { [weak self] in self?.setTool(.lasso) }
-        buttons["text"] = toolButton("textformat", "Text", active: tool == .text) { [weak self] in self?.setTool(.text) }
-        buttons["shape"] = toolButton("square.on.circle", "Shapes", active: tool == .shape) { [weak self] in self?.setTool(.shape) }
-        buttons["connector"] = toolButton("arrow.triangle.branch", "Connector", active: tool == .connector) { [weak self] in self?.setTool(.connector) }
-        buttons["hand"] = toolButton("hand.raised", "Hand", active: tool == .hand) { [weak self] in self?.setTool(.hand) }
-        buttons["laser"] = toolButton("light.max", "Laser pointer", active: tool == .laser, tint: tool == .laser ? .systemRed : nil) { [weak self] in self?.setTool(.laser) }
-        buttons["record"] = recordButton()
-        let image = toolButton("photo", "Add image", active: false) {}
-        image.menu = UIMenu(children: [
-            UIAction(title: "Photos", image: UIImage(systemName: "photo.on.rectangle")) { [weak self] _ in self?.pickPhoto() },
-            UIAction(title: "Files", image: UIImage(systemName: "folder")) { [weak self] _ in self?.pickImageFile() },
-        ])
-        image.showsMenuAsPrimaryAction = true
-        buttons["image"] = image
-        buttons["sticker"] = toolButton("face.smiling", "Stickers & GIFs", active: false) { [weak self] in self?.requestPicker("sticker") }
-        let insert = toolButton("plus.circle", "Insert", active: false) {}
-        insert.menu = UIMenu(children: [("task", "Task card", "checkmark.square"), ("project", "Project card", "folder"), ("goal", "Goal card", "target"), ("note", "Note card", "note.text"),
-                                        ("calendar", "Calendar", "calendar"), ("focus", "Focus timer", "timer"), ("habits", "Habit tracker", "repeat")].map { k, title, icon in
-            UIAction(title: title, image: UIImage(systemName: icon)) { [weak self] _ in self?.requestPicker(k) }
-        })
-        insert.showsMenuAsPrimaryAction = true
-        buttons["insert"] = insert
-        // your toolbar (Settings → Toolbar): the tools you chose, in your order
-        let all = ["select", "hand", "pen", "pencil", "highlighter", "eraser", "text", "shape", "connector", "laser", "record", "image", "sticker", "insert"]
-        var order = config.toolbar.filter { buttons[$0] != nil }
-        if order.isEmpty { order = all }
-        for k in ["pen", "eraser", "select"] where !order.contains(k) { order.append(k) } // always reachable
-        for k in order { if let b = buttons[k] { toolStack.addArrangedSubview(b) } }
-
-        switch tool {
-        case .ink(let t):
-            if t != .pencil && t != .highlighter {
-                optionStack.addArrangedSubview(segment([("fountain", "Fountain"), ("pen", "Pen"), ("ballpoint", "Ballpoint"), ("brush", "Brush")], selected: t.rawValue) { [weak self] v in
-                    guard let self = self, let nt = InkTool(rawValue: v) else { return }
-                    self.config.penType = nt
-                    self.setTool(.ink(nt))
-                })
-                optionStack.addArrangedSubview(divider())
-            }
-            let opt = config.ink[t]!
-            let palette = t == .highlighter ? config.highlighterPalette : config.inkPalette
-            for c in palette {
-                let b = UIButton(type: .custom)
-                b.backgroundColor = parseColor(c)
-                b.layer.cornerRadius = 14
-                let on = c.lowercased() == opt.color.lowercased()
-                b.layer.borderWidth = on ? 3 : 1
-                b.layer.borderColor = (on ? UIColor(red: 1, green: 0.55, blue: 0.75, alpha: 1) : UIColor(white: 1, alpha: 0.3)).cgColor
-                b.accessibilityLabel = "Colour \(c)"
-                b.widthAnchor.constraint(equalToConstant: 28).isActive = true
-                b.heightAnchor.constraint(equalToConstant: 28).isActive = true
-                b.addAction(UIAction { [weak self] _ in
-                    self?.config.ink[t]?.color = c
-                    self?.rebuildTools()
-                }, for: .touchUpInside)
-                optionStack.addArrangedSubview(b)
-            }
-            optionStack.addArrangedSubview(divider())
-            for (i, s) in opt.sizes.enumerated() {
-                let b = UIButton(type: .custom)
-                let dot = CGFloat(6 + i * 5)
-                b.widthAnchor.constraint(equalToConstant: 32).isActive = true
-                b.heightAnchor.constraint(equalToConstant: 32).isActive = true
-                let d = UIView(frame: CGRect(x: (32 - dot) / 2, y: (32 - dot) / 2, width: dot, height: dot))
-                d.backgroundColor = .white
-                d.layer.cornerRadius = dot / 2
-                d.isUserInteractionEnabled = false
-                b.addSubview(d)
-                b.layer.cornerRadius = 16
-                b.backgroundColor = abs(s - opt.size) < 0.001 ? UIColor(white: 1, alpha: 0.22) : .clear
-                b.accessibilityLabel = "Size \(i + 1)"
-                b.addAction(UIAction { [weak self] _ in
-                    self?.config.ink[t]?.size = s
-                    self?.rebuildTools()
-                }, for: .touchUpInside)
-                optionStack.addArrangedSubview(b)
-            }
-        case .eraser:
-            optionStack.addArrangedSubview(segment([("stroke", "Whole stroke"), ("partial", "Partial")], selected: config.eraserMode) { [weak self] v in self?.config.eraserMode = v })
-            let slider = UISlider()
-            slider.minimumValue = 6
-            slider.maximumValue = 60
-            slider.value = Float(config.eraserSize)
-            slider.widthAnchor.constraint(equalToConstant: 160).isActive = true
-            slider.addAction(UIAction { [weak self, weak slider] _ in if let v = slider?.value { self?.config.eraserSize = Double(v) } }, for: .valueChanged)
-            optionStack.addArrangedSubview(slider)
-        case .lasso:
-            optionStack.addArrangedSubview(segment([("lasso", "Lasso"), ("select", "Box")], selected: boxMode ? "select" : "lasso") { [weak self] v in
-                self?.boxMode = v == "select"
-                self?.config.tool = v
-            })
-            if !EditorViewController.clipboard.isEmpty {
-                var c = UIButton.Configuration.filled()
-                c.title = "Paste"
-                c.image = UIImage(systemName: "doc.on.clipboard")
-                c.imagePadding = 4
-                c.baseBackgroundColor = UIColor(red: 1, green: 0.45, blue: 0.7, alpha: 0.5)
-                let b = UIButton(configuration: c)
-                b.addAction(UIAction { [weak self] _ in self?.pasteClipboard() }, for: .touchUpInside)
-                optionStack.addArrangedSubview(b)
-            }
-            let l = UILabel()
-            l.text = "Drag inside to move · corner to resize · top dot to rotate"
-            l.textColor = UIColor(white: 1, alpha: 0.6)
-            l.font = .systemFont(ofSize: 13)
-            optionStack.addArrangedSubview(l)
-        case .text:
-            buildTextOptions()
-        case .shape:
-            buildShapeOptions()
-        case .laser:
-            optionStack.addArrangedSubview(segment([("fade", "Fade"), ("stay", "Stay")], selected: laserStay ? "stay" : "fade") { [weak self] v in self?.laserStay = v == "stay" })
-        case .hand:
-            let l = UILabel()
-            l.text = "Pencil and fingers scroll the pages"
-            l.textColor = UIColor(white: 1, alpha: 0.7)
-            l.font = .systemFont(ofSize: 14)
-            optionStack.addArrangedSubview(l)
-        case .connector:
-            let l = UILabel()
-            l.text = connectFrom == nil ? "Tap an item, then another to join them" : "Now tap the item to join it to"
-            l.textColor = UIColor(white: 1, alpha: 0.7)
-            l.font = .systemFont(ofSize: 14)
-            optionStack.addArrangedSubview(l)
-        }
-    }
-
-    private func setTool(_ t: Tool) {
+    func setTool(_ t: Tool) {
         if t != tool { previousTool = tool }
         tool = t
         switch t {
@@ -503,7 +248,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         rebuildTools()
     }
 
-    private func updateUndo() {
+    func updateUndo() {
         undoButton.isEnabled = model.canUndo
         redoButton.isEnabled = model.canRedo
         undoButton.alpha = model.canUndo ? 1 : 0.35
@@ -512,10 +257,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: actions
 
-    @objc private func back() { close("back") }
-    @objc private func openClassic() { close("classic") }
+    @objc func back() { close("back") }
+    @objc func openClassic() { close("classic") }
 
-    private func close(_ reason: String) {
+    func close(_ reason: String) {
         endTextEditing()
         model.flush()
         let pid = config.pages.indices.contains(currentPage) ? config.pages[currentPage].id : nil
@@ -523,8 +268,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         dismiss(animated: false)
     }
 
-    @objc private func undoTap() { clearSelection(); model.undo() }
-    @objc private func redoTap() { clearSelection(); model.redo() }
+    @objc func undoTap() { clearSelection(); model.undo() }
+    @objc func redoTap() { clearSelection(); model.redo() }
 
     func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
         switch UIPencilInteraction.preferredTapAction {
@@ -539,6 +284,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        updateZoomLabel()
         centerContent()
         loadVisible()
         positionTextView()
@@ -549,7 +295,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         positionTextView()
     }
 
-    private func centerContent() {
+    func centerContent() {
         let w = content.frame.width
         let side = max(0, (scroll.bounds.width - w) / 2)
         if abs(scroll.contentInset.left - side) > 0.5 {
@@ -559,7 +305,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// show pages near the screen, free those far away, and update the page number
-    private func loadVisible() {
+    func loadVisible() {
         guard !pageViews.isEmpty else { return }
         let visible = scroll.convert(scroll.bounds, to: content)
         let near = visible.insetBy(dx: 0, dy: -visible.height)
@@ -583,7 +329,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
-    private func go(to i: Int, animated: Bool) {
+    func go(to i: Int, animated: Bool) {
         guard pageViews.indices.contains(i) else { return }
         let f = pageViews[i].frame
         let y = f.minY * scroll.zoomScale - scroll.contentInset.top
@@ -591,7 +337,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         loadVisible()
     }
 
-    private func refresh(_ owners: Set<String>) {
+    func refresh(_ owners: Set<String>) {
         for v in pageViews where owners.contains(v.page.ownerId) && v.loaded {
             v.render(model.on(v.page.ownerId), snaps: model.snaps)
         }
@@ -601,19 +347,19 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: Apple Pencil
 
-    private var zoom: Double { Double(scroll.zoomScale) }
+    var zoom: Double { Double(scroll.zoomScale) }
 
-    private func pageAt(_ t: UITouch) -> PageView? {
+    func pageAt(_ t: UITouch) -> PageView? {
         let p = t.location(in: content)
         return pageViews.first { $0.frame.contains(p) }
     }
 
-    private func pressure(_ t: UITouch) -> Double {
+    func pressure(_ t: UITouch) -> Double {
         let m = t.maximumPossibleForce
         return m > 0 ? Double(min(1, max(0, t.force / m))) : 0.5
     }
 
-    private func pencilBegan(_ t: UITouch, _ e: UIEvent) {
+    func pencilBegan(_ t: UITouch, _ e: UIEvent) {
         if textView != nil { endTextEditing(); return }
         switch tool {
         case .text:
@@ -655,7 +401,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
-    private func pencilMoved(_ t: UITouch, _ e: UIEvent) {
+    func pencilMoved(_ t: UITouch, _ e: UIEvent) {
         switch tool {
         case .text, .connector, .hand: break
         case .laser: laserAdd(e.coalescedTouches(for: t) ?? [t], begin: false)
@@ -676,7 +422,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
-    private func pencilEnded(_ t: UITouch, _ e: UIEvent) {
+    func pencilEnded(_ t: UITouch, _ e: UIEvent) {
         switch tool {
         case .text, .connector, .hand: break
         case .laser: laserLift()
@@ -694,7 +440,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
-    private func pencilCancelled() {
+    func pencilCancelled() {
         holdTimer?.invalidate()
         if let d = shapeDrag { d.page.liveLayer.path = nil; shapeDrag = nil }
         if let l = live { l.page.liveLayer.path = nil }
@@ -705,7 +451,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         lassoPts = []
     }
 
-    private func pencilRefined(_ touches: Set<UITouch>) {
+    func pencilRefined(_ touches: Set<UITouch>) {
         guard var l = live else { return }
         for t in touches {
             guard let idx = t.estimationUpdateIndex, let i = l.estimation[idx] else { continue }
@@ -715,7 +461,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         live = l
     }
 
-    private func add(_ touches: [UITouch], predicted: [UITouch]) {
+    func add(_ touches: [UITouch], predicted: [UITouch]) {
         guard var l = live else { return }
         if l.shape != nil { return } // already a shape: it stays as recognised
         if let last = touches.last {
@@ -735,7 +481,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         drawLive()
     }
 
-    private func drawLive() {
+    func drawLive() {
         guard let l = live, !l.raw.isEmpty else { return }
         let raw = l.raw + l.predicted
         let pts = raw.count == 3 ? raw + [raw[0] + 0.1, raw[1], raw[2]] : Ink.smooth(raw, step: Ink.step(for: l.size), minDist: 0.6 / zoom)
@@ -746,7 +492,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         CATransaction.commit()
     }
 
-    private func commitStroke() {
+    func commitStroke() {
         holdTimer?.invalidate()
         guard let l = live else { return }
         live = nil
@@ -781,7 +527,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: eraser
 
-    private func eraseAt(_ p: CGPoint, _ page: PageView) {
+    func eraseAt(_ p: CGPoint, _ page: PageView) {
         let r = config.eraserSize / 2 / zoom
         page.overlay.strokeColor = UIColor(white: 0.5, alpha: 0.9).cgColor
         page.overlay.fillColor = UIColor(white: 1, alpha: 0.25).cgColor
@@ -828,7 +574,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// shapes (e.g. text highlights) are erased whole when the eraser touches their outline or fill
-    private func shapeNear(_ o: EdObject, _ p: CGPoint, _ r: Double) -> Bool {
+    func shapeNear(_ o: EdObject, _ p: CGPoint, _ r: Double) -> Bool {
         let l = o.local(p)
         let inside = CGRect(x: 0, y: 0, width: o.width, height: o.height)
         let d = o.raw["data"] as? [String: Any] ?? [:]
@@ -840,23 +586,23 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: selection (lasso or box)
 
-    private enum SelDrag { case move, resize, rotate }
-    private var selDrag: SelDrag?
-    private var selStart: CGPoint = .zero
-    private var selOrig: [String: EdObject] = [:]
-    private var selBox: CGRect = .null
-    private lazy var boxMode: Bool = config.tool == "select"
+    enum SelDrag { case move, resize, rotate }
+    var selDrag: SelDrag?
+    var selStart: CGPoint = .zero
+    var selOrig: [String: EdObject] = [:]
+    var selBox: CGRect = .null
+    lazy var boxMode: Bool = config.tool == "select"
     /// copied items (kept while the app runs, for any document)
-    private static var clipboard: [EdObject] = []
+    static var clipboard: [EdObject] = []
 
-    private var selPage: PageView? { pageViews.first { $0.page.ownerId == selectionOwner } }
+    var selPage: PageView? { pageViews.first { $0.page.ownerId == selectionOwner } }
 
-    private func handles(_ b: CGRect) -> (resize: CGPoint, rotate: CGPoint) {
+    func handles(_ b: CGRect) -> (resize: CGPoint, rotate: CGPoint) {
         (CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.midX, y: b.minY - CGFloat(26 / zoom)))
     }
 
     /// what a touch at `p` on the selection's page grabs
-    private func selHit(_ p: CGPoint) -> SelDrag? {
+    func selHit(_ p: CGPoint) -> SelDrag? {
         guard !selection.isEmpty else { return nil }
         let b = selectionBounds().insetBy(dx: -6, dy: -6)
         let h = handles(b)
@@ -867,7 +613,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return nil
     }
 
-    private func beginSelDrag(_ kind: SelDrag, at p: CGPoint) {
+    func beginSelDrag(_ kind: SelDrag, at p: CGPoint) {
         selDrag = kind
         selStart = p
         selBox = selectionBounds()
@@ -876,7 +622,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         model.beginGesture()
     }
 
-    private func updateSelDrag(_ p: CGPoint) {
+    func updateSelDrag(_ p: CGPoint) {
         guard let kind = selDrag else { return }
         var changes: [(String, EdObject?)] = []
         switch kind {
@@ -899,7 +645,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         drawSelection()
     }
 
-    private func endSelDrag() {
+    func endSelDrag() {
         guard selDrag != nil else { return }
         selDrag = nil
         selOrig = [:]
@@ -907,7 +653,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         drawSelection()
     }
 
-    private func drawLasso(_ page: PageView) {
+    func drawLasso(_ page: PageView) {
         guard lassoPts.count > 1 else { return }
         let path = CGMutablePath()
         if boxMode, let a = lassoPts.first, let b = lassoPts.last {
@@ -926,9 +672,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// the area last circled (for Screenshot), page units
-    private var captureArea: CGPath?
+    var captureArea: CGPath?
 
-    private func finishLasso() {
+    func finishLasso() {
         guard let page = lassoPage else { return }
         let pts = lassoPts
         lassoPts = []
@@ -971,13 +717,13 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         drawSelection()
     }
 
-    private func selectionBounds() -> CGRect {
+    func selectionBounds() -> CGRect {
         var r = CGRect.null
         for id in selection { if let o = model.objects[id] { r = r.union(o.pageBounds) } }
         return r
     }
 
-    private func drawSelection() {
+    func drawSelection() {
         guard let page = selPage else { return }
         selection = selection.filter { model.objects[$0] != nil }
         if selection.isEmpty { clearSelection(keepArea: true); return }
@@ -1001,7 +747,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         showSelectionBar()
     }
 
-    private func clearSelection(keepArea: Bool = false) {
+    func clearSelection(keepArea: Bool = false) {
         selPage?.overlay.path = nil
         selection = []
         selectionOwner = nil
@@ -1011,7 +757,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     // the menu above the page while items are selected
-    private func showSelectionBar() {
+    func showSelectionBar() {
         selectionBar?.removeFromSuperview()
         let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
         bar.layer.cornerRadius = 14
@@ -1070,24 +816,24 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         layoutSelectionBar()
     }
 
-    private func layoutSelectionBar() {
+    func layoutSelectionBar() {
         guard let bar = selectionBar else { return }
         let size = bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         let w = min(size.width, view.bounds.width - 20)
         bar.frame = CGRect(x: (view.bounds.width - w) / 2, y: toolBar.frame.maxY + 10, width: w, height: max(44, size.height))
     }
 
-    private func deleteSelection() {
+    func deleteSelection() {
         model.commit(selection.map { ($0, nil) })
         clearSelection()
     }
 
-    private func copySelection() {
+    func copySelection() {
         EditorViewController.clipboard = selection.compactMap { model.objects[$0] }.sorted { $0.z < $1.z }
         rebuildTools()
     }
 
-    private func duplicateSelection() {
+    func duplicateSelection() {
         guard let owner = selectionOwner else { return }
         let items = selection.compactMap { model.objects[$0] }.sorted { $0.z < $1.z }
         selection = paste(items, owner: owner, dx: 20, dy: 20)
@@ -1110,7 +856,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// paste copied items onto the page in the middle of the screen
-    private func pasteClipboard() {
+    func pasteClipboard() {
         let items = EditorViewController.clipboard
         guard !items.isEmpty, pageViews.indices.contains(currentPage) else { return }
         let page = pageViews[currentPage]
@@ -1126,19 +872,19 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         drawSelection()
     }
 
-    private func recolourSelection(_ hex: String) {
+    func recolourSelection(_ hex: String) {
         model.commit(selection.compactMap { id in model.objects[id].map { (id, $0.recoloured(hex)) } })
         drawSelection()
     }
 
-    private func groupSelection(_ on: Bool) {
+    func groupSelection(_ on: Bool) {
         let gid: String? = on ? newId() : nil
         model.commit(selection.compactMap { id in model.objects[id].map { (id, $0.grouped(gid)) } })
         drawSelection()
     }
 
     /// the circled area (or the selection) as a picture: page, PDF and ink
-    private func screenshot() -> UIImage? {
+    func screenshot() -> UIImage? {
         guard let page = selPage else { return nil }
         let area = captureArea ?? CGPath(rect: selectionBounds().insetBy(dx: -8, dy: -8), transform: nil)
         let r = area.boundingBoxOfPath.intersection(page.bounds)
@@ -1175,14 +921,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
-    private func shareScreenshot(from anchor: UIView?) {
+    func shareScreenshot(from anchor: UIView?) {
         guard let img = screenshot() else { return }
         let vc = UIActivityViewController(activityItems: [img], applicationActivities: nil)
         vc.popoverPresentationController?.sourceView = anchor ?? view
         present(vc, animated: true)
     }
 
-    @objc private func selectionPan(_ g: UIPanGestureRecognizer) {
+    @objc func selectionPan(_ g: UIPanGestureRecognizer) {
         guard let page = selPage else { return }
         let p = g.location(in: page)
         switch g.state {
@@ -1200,8 +946,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: text
 
-    private var textView: UITextView?
-    private var editingText: String?
+    var textView: UITextView?
+    var editingText: String?
 
     static let textVariants: [(String, String)] = [("text", "Text"), ("heading", "Heading"), ("sticky", "Sticky"), ("callout", "Callout"), ("checklist", "Checklist")]
     static let fontNames: [(String, String)] = [("sans", "System"), ("serif", "Serif"), ("rounded", "Rounded"), ("mono", "Mono"), ("hand", "Handwritten"), ("marker", "Marker"), ("elegant", "Elegant")]
@@ -1229,7 +975,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// new text's data (same defaults as the classic editor)
-    private func textDefaults() -> [String: Any] {
+    func textDefaults() -> [String: Any] {
         let variant = config.text["variant"] as? String ?? "text"
         let color = config.text["color"] as? String ?? "#1d1d1f"
         let size = num(config.text["fontSize"], 20)
@@ -1245,7 +991,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return d
     }
 
-    private func handleTextTap(_ page: PageView, _ p: CGPoint) {
+    func handleTextTap(_ page: PageView, _ p: CGPoint) {
         if let o = model.on(page.page.ownerId).reversed().first(where: { $0.type == "text" && !$0.locked && $0.pageBounds.contains(p) }) {
             beginTextEditing(o.id)
             return
@@ -1264,7 +1010,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         beginTextEditing(o.id)
     }
 
-    private func beginTextEditing(_ id: String) {
+    func beginTextEditing(_ id: String) {
         endTextEditing()
         guard let o = model.objects[id], let page = pageViews.first(where: { $0.page.ownerId == o.ownerId }) else { return }
         editingText = id
@@ -1288,7 +1034,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         tv.becomeFirstResponder()
     }
 
-    private func styleTextView() {
+    func styleTextView() {
         guard let tv = textView, let id = editingText, let o = model.objects[id] else { return }
         let d = o.data
         let fill = d["fill"] as? String ?? ""
@@ -1302,7 +1048,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         positionTextView()
     }
 
-    private func positionTextView() {
+    func positionTextView() {
         guard let tv = textView, let id = editingText, let o = model.objects[id], let page = pageViews.first(where: { $0.page.ownerId == o.ownerId }) else { return }
         let d = o.data
         let z = CGFloat(zoom)
@@ -1317,7 +1063,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// store the typed text (an empty new box is removed)
-    private func endTextEditing() {
+    func endTextEditing() {
         guard let tv = textView, let id = editingText else { return }
         textView = nil
         editingText = nil
@@ -1351,7 +1097,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// text tool options: kind, font, size, colour, bold / italic, alignment (also change the text being edited)
-    private func setTextOpt(_ key: String, _ value: Any) {
+    func setTextOpt(_ key: String, _ value: Any) {
         config.text[key] = value
         if let id = editingText, let o = model.objects[id] {
             model.live([(id, o.updatingData { $0[key] = value })])
@@ -1361,7 +1107,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         rebuildTools()
     }
 
-    private func buildTextOptions() {
+    func buildTextOptions() {
         optionStack.addArrangedSubview(segment(EditorViewController.textVariants, selected: config.text["variant"] as? String ?? "text") { [weak self] v in
             self?.config.text["variant"] = v
         })
@@ -1407,18 +1153,18 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: shapes & connectors
 
-    private var holdTimer: Timer?
-    private var shapeDrag: (page: PageView, start: CGPoint, cur: CGPoint)?
-    private var connectFrom: String?
+    var holdTimer: Timer?
+    var shapeDrag: (page: PageView, start: CGPoint, cur: CGPoint)?
+    var connectFrom: String?
 
     /// hold the Pencil still at the end of a stroke for about half a second → a clean shape
-    private func restartHold() {
+    func restartHold() {
         holdTimer?.invalidate()
         holdTimer = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: false) { [weak self] _ in self?.recognizeHeld() }
     }
 
     /// corners, edge middles and centres of shapes on a page (line ends snap to them)
-    private func anchors(_ owner: String) -> [(Double, Double)] {
+    func anchors(_ owner: String) -> [(Double, Double)] {
         var out: [(Double, Double)] = []
         for o in model.on(owner) where o.type == "shape" {
             let d = o.data
@@ -1435,7 +1181,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return out
     }
 
-    private func recognizeHeld() {
+    func recognizeHeld() {
         guard var l = live, l.shape == nil, var rec = Recognize.shape(l.raw) else { return }
         if case .line(let p) = rec {
             let a = anchors(l.page.page.ownerId), tol = 16 / zoom
@@ -1472,7 +1218,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// the held stroke becomes a shape item (same as the classic editor)
-    private func commitRecognized(_ shp: RecognizedShape, _ l: Live) {
+    func commitRecognized(_ shp: RecognizedShape, _ l: Live) {
         let owner = l.page.page.ownerId
         var data: [String: Any] = ["stroke": l.color, "fill": "", "strokeWidth": max(1, l.size)]
         if l.tool == .highlighter { data["opacity"] = Ink.preset(.highlighter).opacity }
@@ -1492,7 +1238,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         addShape(owner: owner, geom: geom, data: data)
     }
 
-    private func addShape(owner: String, geom: (Double, Double, Double, Double), data: [String: Any]) {
+    func addShape(owner: String, geom: (Double, Double, Double, Double), data: [String: Any]) {
         let now = isoNow()
         let d: [String: Any] = ["id": newId(), "ownerId": owner, "type": "shape", "x": geom.0, "y": geom.1, "width": geom.2, "height": geom.3,
                                 "rotation": 0, "z": model.nextZ(owner), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
@@ -1500,7 +1246,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     // the shape tool: drag to draw a rectangle, ellipse, line or arrow
-    private func drawShapePreview() {
+    func drawShapePreview() {
         guard let d = shapeDrag else { return }
         let kind = config.shape["kind"] as? String ?? "rect"
         let r = CGRect(x: min(d.start.x, d.cur.x), y: min(d.start.y, d.cur.y), width: abs(d.cur.x - d.start.x), height: abs(d.cur.y - d.start.y))
@@ -1522,7 +1268,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         CATransaction.commit()
     }
 
-    private func finishShapeDrag() {
+    func finishShapeDrag() {
         guard let d = shapeDrag else { return }
         shapeDrag = nil
         d.page.liveLayer.path = nil
@@ -1543,12 +1289,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         addShape(owner: d.page.page.ownerId, geom: (x, y, w, h), data: data)
     }
 
-    private func setShapeOpt(_ key: String, _ value: Any) {
+    func setShapeOpt(_ key: String, _ value: Any) {
         config.shape[key] = value
         rebuildTools()
     }
 
-    private func buildShapeOptions() {
+    func buildShapeOptions() {
         optionStack.addArrangedSubview(segment([("rect", "Rectangle"), ("ellipse", "Ellipse"), ("line", "Line"), ("arrow", "Arrow")], selected: config.shape["kind"] as? String ?? "rect") { [weak self] v in
             self?.config.shape["kind"] = v
         })
@@ -1595,7 +1341,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     // the connector tool: tap one item, then another
-    private func handleConnectorTap(_ page: PageView, _ p: CGPoint) {
+    func handleConnectorTap(_ page: PageView, _ p: CGPoint) {
         guard let hit = model.on(page.page.ownerId).reversed().first(where: { $0.type != "connector" && $0.pageBounds.insetBy(dx: -6, dy: -6).contains(p) }) else {
             connectFrom = nil
             clearConnectMark()
@@ -1619,7 +1365,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         rebuildTools()
     }
 
-    private func markConnect(_ o: EdObject, _ page: PageView) {
+    func markConnect(_ o: EdObject, _ page: PageView) {
         clearConnectMark()
         page.overlay.path = CGPath(roundedRect: o.pageBounds.insetBy(dx: -5, dy: -5), cornerWidth: 5, cornerHeight: 5, transform: nil)
         page.overlay.strokeColor = UIColor(red: 0.04, green: 0.52, blue: 1, alpha: 1).cgColor
@@ -1628,13 +1374,13 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         page.overlay.lineDashPattern = nil
     }
 
-    private func clearConnectMark() {
+    func clearConnectMark() {
         if selection.isEmpty { pageViews.forEach { if $0.loaded { $0.overlay.path = nil } } }
     }
 
     // MARK: web pickers (photos, stickers, cards, widgets)
 
-    private func requestPicker(_ kind: String) {
+    func requestPicker(_ kind: String) {
         endTextEditing()
         clearSelection()
         guard pageViews.indices.contains(currentPage) else { return }
@@ -1675,14 +1421,17 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: laser pointer
 
-    private var laserStay = false
-    private let laserLayer = CAShapeLayer()
-    private var laserPts: [(CGPoint, CFTimeInterval)] = []
-    private var laserLink: CADisplayLink?
-    private var laserDown = false
-    private var laserLastUse: CFTimeInterval = 0
+    var laserStay: Bool {
+        get { config.laserMode == "stay" }
+        set { config.laserMode = newValue ? "stay" : "fade" }
+    }
+    let laserLayer = CAShapeLayer()
+    var laserPts: [(CGPoint, CFTimeInterval)] = []
+    var laserLink: CADisplayLink?
+    var laserDown = false
+    var laserLastUse: CFTimeInterval = 0
 
-    private func laserAdd(_ touches: [UITouch], begin: Bool) {
+    func laserAdd(_ touches: [UITouch], begin: Bool) {
         if laserLayer.superlayer == nil {
             laserLayer.fillColor = nil
             laserLayer.strokeColor = UIColor(red: 1, green: 0.2, blue: 0.25, alpha: 0.9).cgColor
@@ -1710,9 +1459,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
-    private func laserLift() { laserDown = false; laserLastUse = CACurrentMediaTime() }
+    func laserLift() { laserDown = false; laserLastUse = CACurrentMediaTime() }
 
-    @objc private func laserTick() {
+    @objc func laserTick() {
         let now = CACurrentMediaTime()
         if laserStay {
             // the whole trail stays while you keep pointing, then fades together
@@ -1740,15 +1489,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: voice recording & playback (the web app records and plays; ink fades in time)
 
-    private struct RecItem { let id: String; let title: String; let startedAt: Double; let durationMs: Double }
-    private var recording = false
-    private var recordingStarted: Double = 0
-    private var recordings: [RecItem] = []
-    private var playback: (id: String, title: String, startedAt: Double, durationMs: Double, at: Double, playing: Bool)?
-    private var playBar: UIView?
-    private var recTimer: Timer?
+    struct RecItem { let id: String; let title: String; let startedAt: Double; let durationMs: Double }
+    var recording = false
+    var recordingStarted: Double = 0
+    var recordings: [RecItem] = []
+    var playback: (id: String, title: String, startedAt: Double, durationMs: Double, at: Double, playing: Bool)?
+    var playBar: UIView?
+    var recTimer: Timer?
 
-    private func recordButton() -> UIButton {
+    func recordButton() -> UIButton {
         let b = toolButton(recording ? "stop.circle.fill" : "mic", recording ? "Stop recording" : "Record", active: recording, tint: recording ? .systemRed : nil) {}
         var items: [UIMenuElement] = [UIAction(title: recording ? "Stop recording" : "Start recording", image: UIImage(systemName: recording ? "stop.fill" : "record.circle"), attributes: recording ? .destructive : []) { [weak self] _ in
             guard let self = self else { return }
@@ -1778,7 +1527,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 
-    private func applyRecording(_ d: [String: Any]) {
+    func applyRecording(_ d: [String: Any]) {
         if let r = d["recording"] as? [String: Any] {
             recording = r["status"] as? String == "recording"
             recordingStarted = num(r["startedAt"], Date().timeIntervalSince1970 * 1000)
@@ -1802,7 +1551,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// ink written later in the recording than the playback position is faded (like the classic editor)
-    private func dimForPlayback() {
+    func dimForPlayback() {
         for v in pageViews where v.loaded {
             for o in model.on(v.page.ownerId) {
                 guard let l = v.layer(for: o.id) else { continue }
@@ -1817,7 +1566,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
-    private func showPlayBar() {
+    func showPlayBar() {
         guard let p = playback else { playBar?.removeFromSuperview(); playBar = nil; return }
         if playBar == nil {
             let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
@@ -1861,7 +1610,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: page options & search
 
-    private func pageCommand(_ cmd: String, _ extra: [String: Any] = [:]) {
+    func pageCommand(_ cmd: String, _ extra: [String: Any] = [:]) {
         guard config.pages.indices.contains(currentPage) else { return }
         model.flush()
         var c = extra
@@ -1870,7 +1619,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         onCommand?(c)
     }
 
-    private func updatePageMenu() {
+    func updatePageMenu() {
         let i = currentPage
         let flagged = config.pages.indices.contains(i) && config.pages[i].flagged
         pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: [
@@ -1882,10 +1631,13 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             UIAction(title: "Move page up", image: UIImage(systemName: "arrow.up"), attributes: i == 0 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i - 1]) },
             UIAction(title: "Move page down", image: UIImage(systemName: "arrow.down"), attributes: i >= config.pages.count - 1 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i + 1]) },
             UIAction(title: "Delete page", image: UIImage(systemName: "trash"), attributes: config.pages.count <= 1 ? [.disabled, .destructive] : .destructive) { [weak self] _ in self?.confirmDeletePage() },
+            UIMenu(options: .displayInline, children: [
+                UIAction(title: "Open in Classic editor", image: UIImage(systemName: "rectangle.portrait.and.arrow.right")) { [weak self] _ in self?.openClassic() },
+            ]),
         ])
     }
 
-    private func confirmDeletePage() {
+    func confirmDeletePage() {
         let n = config.pages.indices.contains(currentPage) ? model.on(config.pages[currentPage].ownerId).count : 0
         let a = UIAlertController(title: "Remove page \(currentPage + 1)?", message: (n > 0 ? "Its \(n) item\(n == 1 ? "" : "s") will be deleted. " : "") + "The original PDF file is not changed.", preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
@@ -1893,11 +1645,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         present(a, animated: true)
     }
 
-    private var searchHits: [(pageId: String, rects: [CGRect])] = []
-    private var searchIndex = 0
-    private var searchBar: UIView?
+    var searchHits: [(pageId: String, rects: [CGRect])] = []
+    var searchIndex = 0
+    var searchBar: UIView?
 
-    @objc private func openSearch() {
+    @objc func openSearch() {
         if let b = searchBar { b.removeFromSuperview(); searchBar = nil; clearSearch(); return }
         let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
         bar.layer.cornerRadius = 14
@@ -1936,12 +1688,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         field.becomeFirstResponder()
     }
 
-    private func clearSearch() {
+    func clearSearch() {
         searchHits = []
         pageViews.forEach { $0.searchLayer.path = nil }
     }
 
-    private func showSearchResults(_ d: [String: Any]) {
+    func showSearchResults(_ d: [String: Any]) {
         clearSearch()
         let hits = d["hits"] as? [[String: Any]] ?? []
         searchHits = hits.map { h in
@@ -1958,7 +1710,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         stepSearch(0)
     }
 
-    private func stepSearch(_ by: Int) {
+    func stepSearch(_ by: Int) {
         guard !searchHits.isEmpty else { return }
         searchIndex = (searchIndex + by + searchHits.count) % searchHits.count
         ((searchBar as? UIVisualEffectView)?.contentView.viewWithTag(9) as? UILabel)?.text = "\(searchIndex + 1) of \(searchHits.count) pages"
@@ -1967,10 +1719,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: native pickers (photos, files) and the focus timer
 
-    private var focusState: FocusState?
-    private var focusTimer: Timer?
+    var focusState: FocusState?
+    var focusTimer: Timer?
 
-    private func pickPhoto() {
+    func pickPhoto() {
         var c = PHPickerConfiguration(photoLibrary: .shared())
         c.filter = .images
         c.selectionLimit = 1
@@ -1979,7 +1731,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         present(p, animated: true)
     }
 
-    private func pickImageFile() {
+    func pickImageFile() {
         let p = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true)
         p.delegate = self
         present(p, animated: true)
@@ -2000,7 +1752,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// hand the picture to the web app to store (like the classic editor); it comes back as an item, selected
-    private func sendImage(_ img: UIImage, name: String) {
+    func sendImage(_ img: UIImage, name: String) {
         guard pageViews.indices.contains(currentPage) else { return }
         let page = pageViews[currentPage]
         let visible = scroll.convert(scroll.bounds, to: page).intersection(page.bounds)
@@ -2015,7 +1767,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                     "ownerId": page.page.ownerId, "x": Double(c.x), "y": Double(c.y), "pageWidth": page.page.width])
     }
 
-    private func applyFocus(_ d: [String: Any]) {
+    func applyFocus(_ d: [String: Any]) {
         focusState = FocusState(label: d["label"] as? String ?? "Focus", mode: d["mode"] as? String ?? "focus", status: d["status"] as? String ?? "idle",
                                 remainingMs: num(d["remainingMs"]), at: num(d["at"], Date().timeIntervalSince1970 * 1000), subtitle: d["subtitle"] as? String ?? "")
         redrawFocus()
@@ -2025,7 +1777,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
-    private func redrawFocus() {
+    func redrawFocus() {
         for v in pageViews where v.loaded {
             v.focus = focusState
             if model.on(v.page.ownerId).contains(where: { $0.type == "focus" }) { v.render(model.on(v.page.ownerId), snaps: model.snaps) }
@@ -2075,7 +1827,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
-    @objc private func tapped(_ g: UITapGestureRecognizer) {
+    @objc func tapped(_ g: UITapGestureRecognizer) {
         if textView != nil { endTextEditing(); return }
         let cp = g.location(in: content)
         guard let page = pageViews.first(where: { $0.frame.contains(cp) }) else { return }
@@ -2108,7 +1860,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: page sidebar
 
-    @objc private func togglePageList() {
+    @objc func togglePageList() {
         if let s = sidebar { s.removeFromSuperview(); sidebar = nil; return }
         let s = UIScrollView()
         s.backgroundColor = UIColor(white: 0.12, alpha: 0.96)

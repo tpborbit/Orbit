@@ -9,9 +9,15 @@ struct EditorConfig {
     let title: String
     var pages: [EdPage]
     let invert: Bool
-    let inputMode: String
+    var inputMode: String
     /// the user's toolbar: tools in order (Settings → Toolbar)
-    let toolbar: [String]
+    var toolbar: [String]
+    var inputMode2: String = ""
+    /// Orbit's accent colour and theme (the toolbar looks like the web app's)
+    let accent: String
+    let darkUI: Bool
+    /// the classic toolbar's other options: palettes, palette sets, custom colours, laser…
+    var options: [String: Any]
     let startPageId: String?
     let paper: String
     var tool: String
@@ -19,6 +25,7 @@ struct EditorConfig {
     var ink: [InkTool: InkOpt]
     let inkPalette: [String]
     let highlighterPalette: [String]
+    var laserMode = "fade"
     var eraserMode: String
     var eraserSize: Double
     let highlighterStraight: Bool
@@ -35,6 +42,9 @@ struct EditorConfig {
         invert = d["invert"] as? Bool ?? false
         inputMode = d["inputMode"] as? String ?? "pencil-write-finger-nav"
         toolbar = d["toolbar"] as? [String] ?? []
+        let theme = d["theme"] as? [String: Any] ?? [:]
+        accent = theme["accent"] as? String ?? "#ff5fa2"
+        darkUI = theme["dark"] as? Bool ?? true
         startPageId = d["startPageId"] as? String
         paper = d["paper"] as? String ?? "white"
         let t = d["tools"] as? [String: Any] ?? [:]
@@ -57,6 +67,8 @@ struct EditorConfig {
         eraserMode = e["mode"] as? String ?? "stroke"
         eraserSize = num(e["size"], 14)
         highlighterStraight = t["highlighterStraight"] as? Bool ?? true
+        options = t["options"] as? [String: Any] ?? [:]
+        if let laser = options["laser"] as? [String: Any] { laserMode = laser["mode"] as? String ?? "fade" }
         text = t["text"] as? [String: Any] ?? ["variant": "text", "color": "#1d1d1f", "fontSize": 20, "font": "sans"]
         shape = t["shape"] as? [String: Any] ?? ["kind": "rect", "stroke": "#1d1d1f", "fill": "", "strokeWidth": 2, "radius": 6]
     }
@@ -64,7 +76,10 @@ struct EditorConfig {
     /// the tool settings to remember (sent back when the editor closes)
     func toolsJSON() -> [String: Any] {
         var ink: [String: Any] = [:]
-        for (k, v) in self.ink { ink[k.rawValue] = ["color": v.color, "size": v.size] }
-        return ["tool": tool, "penType": penType.rawValue, "ink": ink, "eraser": ["mode": eraserMode, "size": eraserSize], "text": text, "shape": shape]
+        for (k, v) in self.ink { ink[k.rawValue] = ["color": v.color, "size": v.size, "sizes": v.sizes] }
+        var o = options
+        o["laser"] = ["mode": laserMode]
+        return ["tool": tool, "penType": penType.rawValue, "ink": ink, "eraser": ["mode": eraserMode, "size": eraserSize], "text": text, "shape": shape,
+                "options": o, "toolbar": toolbar, "inputMode": inputMode]
     }
 }
