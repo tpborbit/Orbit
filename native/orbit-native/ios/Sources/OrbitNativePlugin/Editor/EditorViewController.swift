@@ -41,6 +41,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var pencilInput: PencilInput?
     var previousTool: Tool
     var currentPage = 0
+    weak var exportSheet: ExportController?
+    weak var presenter: PresentController?
     var fitScale: CGFloat = 1
     var didLayoutOnce = false
 
@@ -1587,7 +1589,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let i = currentPage
         let flagged = config.pages.indices.contains(i) && config.pages[i].flagged
         pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: [
-            { let m = addPageMenu(); return UIMenu(title: "Add pages", image: UIImage(systemName: "doc.badge.plus"), children: m.children) }(),
+            UIMenu(options: .displayInline, children: [
+                UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
+                UIAction(title: "Present", image: UIImage(systemName: "play.rectangle")) { [weak self] _ in
+                    guard let self = self else { return }
+                    self.model.flush()
+                    self.startPresenting(self.config.pages.map { $0.id }, annotations: true, background: true, start: i)
+                },
+            ]),
+            UIAction(title: "Add pages…", image: UIImage(systemName: "doc.badge.plus")) { [weak self] _ in self?.openAddPages() },
             UIAction(title: "Duplicate page", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.pageCommand("page-duplicate") },
             UIAction(title: flagged ? "Unflag page" : "Flag page", image: UIImage(systemName: flagged ? "flag.slash" : "flag")) { [weak self] _ in self?.pageCommand("page-flag") },
             UIAction(title: "Move page up", image: UIImage(systemName: "arrow.up"), attributes: i == 0 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i - 1]) },
@@ -1752,6 +1762,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// { snaps: { id: { png, x, y, w, h } }, links: { pageId: [{ x, y, w, h, url?, pageId? }] } }
     func applyExtras(_ d: [String: Any]) {
         applyRecording(d)
+        if d["exported"] != nil || d["exportProgress"] != nil { exportSheet?.handle(d) }
+        if d["rendered"] != nil { presenter?.handle(d) }
         if let r = d["remote"] as? [String: Any] {
             model.applyRemote(put: r["put"] as? [[String: Any]] ?? [], del: r["del"] as? [String] ?? [])
         }

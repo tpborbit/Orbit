@@ -10,7 +10,10 @@ import { ensureCopied } from '../../pdf/nativePdf'
 import { pageFileId, pageLinks } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
 import { useOpenDocs } from '../docs/openDocs'
-import { NATIVE_TYPES, renderSnapshots } from './snapshots'
+import { NATIVE_TYPES, canvasData, renderSnapshots } from './snapshots'
+import { canvasToBytes, exportDocumentPdf, renderPageImage } from '../../pdf/export'
+import { paperSize } from '../../pdf/pageSizes'
+import { zipSync } from 'fflate'
 import type { NativeRequest } from './NativePicker'
 import { usePlayback, useRecorder } from '../recording/recorder'
 import { getSettings, updateSettings, setTaskDone, createTask, createProject } from '../../db/repo'
@@ -442,7 +445,7 @@ export async function openNativeEditor(
           case 'page-delete':
           case 'page-flag':
           case 'page-move': {
-            const a = c as { cmd: string; pageId: string; template?: string; to?: number }
+            const a = c as { cmd: string; pageId: string; template?: string; to?: number; where?: 'after' | 'before' | 'end'; count?: number; size?: string; landscape?: boolean }
             const cur = await db.documents.get(doc.id)
             if (!cur) break
             const pages = [...cur.pages]
@@ -451,9 +454,26 @@ export async function openNativeEditor(
             let added: CanvasObject[] = []
             let focus = a.pageId
             if (a.cmd === 'page-add') {
-              const np: DocPage = { id: newId(), source: { kind: 'template', template: (a.template as 'blank') ?? 'blank' }, width: pages[i].width, height: pages[i].height, rotation: 0 }
-              pages.splice(i + 1, 0, np)
-              focus = np.id
+              // like the Add pages dialog: background (or "same as this"), size, where, how many
+              const cur0 = pages[i]
+              const same = a.template === 'same'
+              let w = cur0.width
+              let h = cur0.height
+              if (a.size && a.size !== 'same' && !(same && cur0.source.kind === 'pdf')) {
+                const ps = paperSize(a.size)
+                w = a.landscape ? ps.h : ps.w
+                h = a.landscape ? ps.w : ps.h
+              }
+              const tpl = (same ? (cur0.source.kind === 'template' ? cur0.source.template : 'blank') : (a.template ?? 'blank')) as 'blank'
+              const n = Math.max(1, Math.min(20, a.count ?? 1))
+              const made: DocPage[] = Array.from({ length: n }, () =>
+                same && cur0.source.kind === 'pdf'
+                  ? { id: newId(), source: { ...cur0.source }, width: cur0.width, height: cur0.height, rotation: cur0.rotation ?? 0 }
+                  : { id: newId(), source: { kind: 'template', template: tpl }, width: w, height: h, rotation: 0 },
+              )
+              const at = a.where === 'before' ? i : a.where === 'end' ? pages.length : i + 1
+              pages.splice(at, 0, ...made)
+              focus = made[0].id
             } else if (a.cmd === 'page-duplicate') {
               const np: DocPage = { ...structuredClone(pages[i]), id: newId(), flagged: undefined }
               pages.splice(i + 1, 0, np)
@@ -482,6 +502,53 @@ export async function openNativeEditor(
             for (const f of new Set(configPages(next).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f).catch(() => {})
             send({ pages: configPages(next), focus, objects: added })
             if (added.length) void renderSnapshots(next, added, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+            break
+          }
+          case 'export': {
+            // Export / share / print from the native sheet: the same files the web's Export dialog makes
+            const a = c as unknown as { pageIds: string[]; format: 'pdf' | 'png'; mode: 'vector' | 'flatten'; annotations: boolean; background: boolean }
+            await chain
+            const cur = (await db.documents.get(doc.id)) ?? doc
+            const sub = { ...cur, pages: cur.pages.filter((p) => a.pageIds.includes(p.id)) }
+            if (!sub.pages.length) break
+            const data = await canvasData(cur)
+            const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-')
+            const all = sub.pages.length === cur.pages.length
+            const label = all ? '' : sub.pages.length === 1 ? ` (p. ${cur.pages.indexOf(sub.pages[0]) + 1})` : ` (${sub.pages.length} pages)`
+            const base = safe(cur.title) + label + (!a.background ? ' (annotations only)' : !a.annotations ? ' (clean)' : '')
+            try {
+              let name: string
+              let bytes: Uint8Array
+              let mime: string
+              if (a.format === 'pdf') {
+                bytes = await exportDocumentPdf(sub, data, { mode: a.mode, annotations: a.annotations, background: a.background, onProgress: (d, t) => send({ exportProgress: d / t }) })
+                name = `${base}${a.mode === 'flatten' ? ' (flattened)' : ''}.pdf`
+                mime = 'application/pdf'
+              } else {
+                const images: Array<{ name: string; bytes: Uint8Array }> = []
+                for (let k = 0; k < sub.pages.length; k++) {
+                  const cv = await renderPageImage(sub, sub.pages[k], data, 200 / 72, { annotations: a.annotations, background: a.background })
+                  images.push({ name: `${safe(cur.title)} - page ${cur.pages.indexOf(sub.pages[k]) + 1}.png`, bytes: await canvasToBytes(cv, 'image/png') })
+                  send({ exportProgress: (k + 1) / sub.pages.length })
+                }
+                if (images.length === 1) ({ name, bytes } = images[0]), (mime = 'image/png')
+                else (name = `${base} (images).zip`), (bytes = zipSync(Object.fromEntries(images.map((im) => [im.name, im.bytes])), { level: 0 })), (mime = 'application/zip')
+              }
+              send({ exported: { name, mime, b64: bytesToBase64(bytes) } })
+            } catch (e) {
+              send({ exported: { error: (e as Error).message } })
+            }
+            break
+          }
+          case 'render-page': {
+            // Present: one page as a picture, the way the web's Present mode draws it
+            const a = c as unknown as { pageId: string; scale: number; annotations: boolean; background: boolean }
+            await chain
+            const cur = (await db.documents.get(doc.id)) ?? doc
+            const p = cur.pages.find((x) => x.id === a.pageId)
+            if (!p) break
+            const cv = await renderPageImage(cur, p, await canvasData(cur), Math.min(4, Math.max(1, a.scale)), { annotations: a.annotations, background: a.background })
+            send({ rendered: { pageId: p.id, png: cv.toDataURL('image/png').split(',')[1] ?? '' } })
             break
           }
           case 'stop-playback':
@@ -566,4 +633,10 @@ export async function openNativeEditor(
   } finally {
     opening = false
   }
+}
+
+function bytesToBase64(b: Uint8Array): string {
+  let s = ''
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000))
+  return btoa(s)
 }
