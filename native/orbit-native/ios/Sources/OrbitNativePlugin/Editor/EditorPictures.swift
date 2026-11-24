@@ -139,11 +139,7 @@ final class CropCanvas: UIView {
         c.setLineWidth(2)
         c.setLineJoin(.round)
         c.addPath(outline)
-        if mode == "free" && tracing {
-            c.strokePath()
-        } else {
-            c.strokePath()
-        }
+        c.strokePath()
         if mode != "free" {
             if isShape {
                 c.setLineDash(phase: 0, lengths: [4, 4])
@@ -753,21 +749,27 @@ final class StickerPanelController: UIViewController, UICollectionViewDataSource
 
     func handle(_ d: [String: Any]) {
         if let ps = d["stickerPacks"] as? [[String: Any]] {
-            packList = ps.map { p in
-                (p["id"] as? String ?? "", p["name"] as? String ?? "", (p["items"] as? [[String: Any]] ?? []).map { i in
-                    Item(id: i["id"] as? String ?? "", name: i["name"] as? String ?? "", image: (i["thumb"] as? String).flatMap { Data(base64Encoded: $0) }.flatMap { UIImage(data: $0) },
-                         emoji: i["emoji"] as? String, fileId: nil, giphy: nil, w: CGFloat(num(i["w"], 128)), h: CGFloat(num(i["h"], 128)))
-                })
+            var list: [(id: String, name: String, items: [Item])] = []
+            for p in ps {
+                var its: [Item] = []
+                for i in p["items"] as? [[String: Any]] ?? [] {
+                    its.append(Item(id: i["id"] as? String ?? "", name: i["name"] as? String ?? "", image: StickerPanelController.thumb(i["thumb"]), emoji: i["emoji"] as? String,
+                                    fileId: nil, giphy: nil, w: CGFloat(num(i["w"], 128)), h: CGFloat(num(i["h"], 128))))
+                }
+                list.append((id: p["id"] as? String ?? "", name: p["name"] as? String ?? "", items: its))
             }
+            packList = list
             packs.removeAllSegments()
             for (i, p) in packList.enumerated() { packs.insertSegment(withTitle: p.name, at: i, animated: false) }
             packs.selectedSegmentIndex = 0
         }
         if let ms = d["stickers"] as? [[String: Any]] {
-            mine = ms.map { i in
-                Item(id: i["id"] as? String ?? "", name: i["name"] as? String ?? "", image: (i["thumb"] as? String).flatMap { Data(base64Encoded: $0) }.flatMap { UIImage(data: $0) },
-                     emoji: nil, fileId: i["fileId"] as? String, giphy: nil, w: CGFloat(num(i["width"], 200)), h: CGFloat(num(i["height"], 200)))
+            var list: [Item] = []
+            for i in ms {
+                list.append(Item(id: i["id"] as? String ?? "", name: i["name"] as? String ?? "", image: StickerPanelController.thumb(i["thumb"]),
+                                 emoji: nil, fileId: i["fileId"] as? String, giphy: nil, w: CGFloat(num(i["width"], 200)), h: CGFloat(num(i["height"], 200))))
             }
+            mine = list
         }
         if let g = d["giphy"] as? [String: Any] {
             if g["key"] as? Bool == false {
@@ -776,14 +778,21 @@ final class StickerPanelController: UIViewController, UICollectionViewDataSource
             } else {
                 keyRow.isHidden = true
                 search.isHidden = tabs.selectedSegmentIndex != 2
-                gifs = (g["items"] as? [[String: Any]] ?? []).map { i in
-                    Item(id: i["id"] as? String ?? "", name: i["title"] as? String ?? "GIF", image: nil, emoji: nil, fileId: nil, giphy: i, w: CGFloat(num(i["pw"], 200)), h: CGFloat(num(i["ph"], 150)))
+                var list: [Item] = []
+                for i in g["items"] as? [[String: Any]] ?? [] {
+                    list.append(Item(id: i["id"] as? String ?? "", name: i["title"] as? String ?? "GIF", image: nil, emoji: nil, fileId: nil, giphy: i, w: CGFloat(num(i["pw"], 200)), h: CGFloat(num(i["ph"], 150))))
                 }
+                gifs = list
                 status.text = g["error"] as? Bool == true ? "Couldn’t reach GIPHY. Check your connection or API key." : (gifs.isEmpty ? "No GIFs found" : "Powered by GIPHY · GIFs you add are saved to My stickers so they work offline.")
                 loadGifPreviews()
             }
         }
         refreshKeepingList()
+    }
+
+    static func thumb(_ v: Any?) -> UIImage? {
+        guard let b = v as? String, !b.isEmpty, let data = Data(base64Encoded: b) else { return nil }
+        return UIImage(data: data)
     }
 
     private var previews: [String: UIImage] = [:]
@@ -792,7 +801,10 @@ final class StickerPanelController: UIViewController, UICollectionViewDataSource
             guard previews[g.id] == nil, let s = g.giphy?["preview"] as? String, let url = URL(string: s) else { continue }
             URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
                 guard let data = data else { return }
-                let img: UIImage? = Gif.frames(data).map { UIImage.animatedImage(with: $0.frames.map { UIImage(cgImage: $0) }, duration: $0.durations.reduce(0, +)) } ?? UIImage(data: data)
+                var img: UIImage? = UIImage(data: data)
+                if let g = Gif.frames(data) {
+                    img = UIImage.animatedImage(with: g.frames.map { UIImage(cgImage: $0) }, duration: g.durations.reduce(0, +))
+                }
                 DispatchQueue.main.async {
                     self?.previews[g.id] = img
                     self?.collection.reloadData()

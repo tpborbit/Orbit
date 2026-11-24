@@ -319,3 +319,50 @@ test('native editor (beta): removing pages can be undone; pages copy and paste',
   await expect.poll(async () => (await extras()).find((e) => e.pasted)?.pasted).toBe(1)
   await expect.poll(docPages).toHaveLength(n + 1)
 })
+
+test('native editor (beta): stickers, My stickers, picture files and replace storage go through the web app', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await installMock(page)
+  await freshApp(page, '/documents')
+  await importPlanner(page)
+  const doc = (await table<Doc>(page, 'documents'))[0]
+  await page.evaluate(() => localStorage.setItem('orbit-native-editor', 'on'))
+  await page.goto('/#/documents')
+  await page.getByRole('button', { name: `Open ${doc.title}` }).first().click()
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __orbitNativeEditorMock: { command?: unknown } }).__orbitNativeEditorMock.command)).toBe(true)
+  const cmd = (c: Record<string, unknown>) => page.evaluate((j) => (window as unknown as { __orbitNativeEditorMock: { command: (j: string) => void } }).__orbitNativeEditorMock.command(j), JSON.stringify(c))
+  type Extra = {
+    stickerPacks?: Array<{ id: string; items: Array<{ id: string; thumb: string; emoji?: string }> }>
+    added?: Array<{ id: string; type: string; data: { fileId: string } }>
+    stickers?: Array<{ id: string; fileId: string }>
+    imageFile?: { fileId: string; b64: string; type: string }
+    stored?: { reqId: string; fileId: string; width: number }
+    toast?: string
+  }
+  const extras = () => page.evaluate(() => ((window as unknown as { __nativeExtras?: unknown[] }).__nativeExtras ?? []) as unknown[]) as Promise<Extra[]>
+  const owner = `${doc.id}:${doc.pages[0].id}`
+
+  await cmd({ cmd: 'sticker-packs' })
+  await expect.poll(async () => (await extras()).find((e) => e.stickerPacks)?.stickerPacks?.length ?? 0, { timeout: 20000 }).toBeGreaterThan(2)
+  const packs = (await extras()).find((e) => e.stickerPacks)!.stickerPacks!
+  const svgSticker = packs[0].items[0]
+  expect(svgSticker.thumb.length).toBeGreaterThan(100)
+
+  await cmd({ cmd: 'place-sticker', builtin: svgSticker.id, ownerId: owner, x: 200, y: 200 })
+  await expect.poll(async () => (await extras()).find((e) => e.added)?.added?.[0]?.type).toBe('image')
+  const fileId = (await extras()).find((e) => e.added)!.added![0].data.fileId
+
+  await cmd({ cmd: 'save-sticker', fileId })
+  await expect.poll(async () => (await extras()).find((e) => e.toast)?.toast).toBe('Saved to My stickers')
+  await cmd({ cmd: 'list-stickers' })
+  await expect.poll(async () => (await extras()).filter((e) => e.stickers).pop()?.stickers?.length).toBe(1)
+
+  await cmd({ cmd: 'image-file', fileId })
+  await expect.poll(async () => (await extras()).find((e) => e.imageFile)?.imageFile?.type).toBe('image/png')
+
+  // a 1×1 PNG stored for Replace
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+  await cmd({ cmd: 'store-file', reqId: 'r1', data: png, name: 'x.png', type: 'image/png' })
+  await expect.poll(async () => (await extras()).find((e) => e.stored)?.stored?.reqId).toBe('r1')
+  expect((await extras()).find((e) => e.stored)!.stored!.width).toBe(1)
+})
