@@ -94,7 +94,7 @@ Owner chose **option 2: hybrid** — the document editor is native on iPad (120 
   6. laser (fade/stay), hand tool, voice recording + playback (web recorder runs underneath; editor is
      `.overFullScreen`), ink fades in time;
   7. page add/duplicate/flag/move/delete + PDF search (commands → web), live sync (liveQuery → `remote`),
-     invert (difference-blend layer), finger-draw mode, toolbar order from Settings.
+     finger-draw mode, toolbar order from Settings.
   Channels: JS→native `editorSnapshots({json})` with keys snaps/links/recordings/recording/playback/pages/search/remote;
   native→JS events editorSave / editorRequest / editorCommand / editorClosed. Tests: `e2e/native-editor.spec.ts`.
 - **Owner's rule (24 Nov): EVERYTHING Orbit has, in every detail, rebuilt in Swift in the native editor.** Reference:
@@ -104,16 +104,20 @@ Owner chose **option 2: hybrid** — the document editor is native on iPad (120 
   custom / picker / edit / remove / hold-drag, toolbar settings show/hide/reorder + Pencil & touch); finger-tap select
   in any tool, style bar, press-and-hold menus, links, comments, lock, z-order, select all on page, screenshot paste
   into page; native photo/file pickers; focus widget native; task / habit / checklist taps; native card picker.
-  **Remaining, in the owner's order:** (pages) web-style page panel with Pages | Open tabs, hold-drag reorder, per-page
-  •••, page multi-select, full-screen grid with hold-drag multi-select + Select all, swipe from left edge; full Add
-  pages dialog (sizes, Same as this, before/after/end, 1–20); copy pages to another doc; undo for page delete;
-  (export) export / share / print / present; (PDF text) hold-select words, handles, across pages, Select All / All
-  Pages, Look Up / Copy / Highlight / Link / Comment; invert that keeps pictures; (pictures) crop, freehand crop,
-  replace, save to My stickers, GIF playback, camera + recent-photo strip; native sticker panel; calendar & habit &
-  other cards drawn natively (now web-drawn pictures); opening a card (task dialog etc.); toolbar on side/bottom +
-  grip; custom icons; UI styles / Cute mode / fonts; desk pets; open/close zoom transitions; laser timings;
-  recording speed + tap ink to jump; shape kinds triangle/polygon + radius/opacity in shape tool; keyboard shortcuts;
-  Look Up on PDF text; Pen-type previews.
+  Done 24 Nov (later): page panel `EditorPages.swift` (Pages | Open tabs, ink thumbnails, hold-drag reorder, select
+  → flag/delete/export, full-screen grid with hold-drag paint select + Select all, left-edge swipe, Open tab switches
+  docs via close reason `open:<id>`); Add pages sheet (background incl. Same as this, size, orientation, where, 1–20);
+  Export / Share / Print / Present (`EditorExport.swift`; files built by the web exporter through command `export`,
+  Present pages rendered by `render-page`; Pencil laser 700 ms, keyboard); PDF text selection with PDFKit
+  (`EditorTextSelection.swift`: hold a word, handles across pages, Look Up / Copy / Highlight / Link / Comment /
+  Select All / All Pages); invert like the web (`Invert.swift`: hue-keeping PDF invert with pictures kept via
+  CGPDFScanner image quads, ink `invertColor`, highlighter kept, snapshots rendered with InvertContext).
+  **Remaining, in the owner's order:** copy pages to another doc; undo for page delete; (pictures) crop, freehand
+  crop, replace, save to My stickers, GIF playback, camera + recent-photo strip; native sticker panel; calendar &
+  habit & other cards drawn natively (now web-drawn pictures); opening a card (task dialog etc.); toolbar on
+  side/bottom + grip; custom icons; UI styles / Cute mode / fonts; desk pets; open/close zoom transitions; laser
+  timings; recording speed + tap ink to jump; shape kinds triangle/polygon + radius/opacity in shape tool; keyboard
+  shortcuts; Pen-type previews.
 - CI cert clean-up: `.github/scripts/orbit_certs.py` removes only certificates made by Orbit's own builds (owner's rule).
 
 ## 6. The iPad app
