@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 const names = ['mouse-pointer-2', 'square-dashed-mouse-pointer', 'hand', 'lasso', 'pen-tool', 'pen-line', 'brush', 'pencil', 'highlighter', 'eraser', 'type', 'shapes', 'spline',
   'image-plus', 'sticker', 'mic', 'plus', 'undo-2', 'redo-2', 'sliders-horizontal', 'settings-2', 'chevron-left', 'chevron-right', 'panel-left', 'circle-check', 'zoom-in', 'zoom-out',
-  'maximize', 'search', 'ellipsis', 'check', 'trash-2', 'pipette', 'x', 'minus', 'flag', 'files', 'copy', 'scissors', 'link-2', 'message-square-plus', 'book-open', 'clipboard-paste',
+  'maximize', 'search', 'ellipsis', 'check', 'trash-2', 'pipette', 'x', 'minus', 'flag', 'files', 'copy', 'scissors', 'link-2', 'message-square-plus', 'book-open', 'globe', 'languages', 'volume-2', 'clipboard-paste',
   'group', 'ungroup', 'lock', 'unlock', 'bring-to-front', 'send-to-back', 'crop', 'camera', 'square', 'circle', 'triangle', 'move-up-right', 'square-check-big', 'folder-kanban', 'target',
   'notebook-text', 'calendar-days', 'timer', 'repeat', 'file-text', 'square-pen', 'layout-grid', 'file-plus-2', 'arrow-up', 'arrow-down', 'square-dashed', 'pause', 'play', 'square-stop',
   'rotate-cw', 'maximize-2', 'bold', 'italic', 'align-left', 'align-center', 'align-right', 'heading', 'sticky-note', 'message-square-quote', 'list-checks', 'palette', 'paintbrush', 'download',

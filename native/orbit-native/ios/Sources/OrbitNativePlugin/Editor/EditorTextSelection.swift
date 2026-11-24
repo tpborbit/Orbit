@@ -72,22 +72,59 @@ final class TextSelectionController {
         return draw.concatenating(flip)
     }
 
-    /// the character at an Orbit point (or the nearest within `tol` page units); nil when there's no text
+    /// every character's box on a page, in Orbit page units (cached per PDF page)
+    private static var boxes: [String: [CGRect]] = [:]
+
+    static func charBoxes(_ host: EditorViewController, _ i: Int) -> [CGRect] {
+        guard let pg = pdfPage(host, i), let m = mapping(host, i) else { return [] }
+        let ep = host.config.pages[i]
+        let key = "\(ep.fileId ?? ""):\(ep.pdfIndex):\(ep.width)x\(ep.height)"
+        if let b = boxes[key] { return b }
+        let n = pg.numberOfCharacters
+        var out = [CGRect](repeating: .null, count: n)
+        for k in 0..<n {
+            let r = pg.characterBounds(at: k)
+            if r.width > 0 || r.height > 0 { out[k] = r.applying(m).standardized }
+        }
+        boxes[key] = out
+        return out
+    }
+
+    /// the character under an Orbit point, or the nearest one (same line first) within `tol` page units
     static func charAt(_ host: EditorViewController, _ i: Int, _ p: CGPoint, tol: CGFloat) -> Int? {
-        guard let pg = pdfPage(host, i), let m = mapping(host, i), pg.numberOfCharacters > 0 else { return nil }
-        let inv = m.inverted()
-        let scale = max(0.01, abs(inv.a) + abs(inv.b))
-        let t = tol * scale
-        var offsets: [CGPoint] = [.zero]
-        for r in stride(from: t / 4, through: t, by: t / 4) {
-            for k in 0..<8 { let a = CGFloat(k) * .pi / 4; offsets.append(CGPoint(x: cos(a) * r, y: sin(a) * r)) }
+        let b = charBoxes(host, i)
+        guard !b.isEmpty else { return nil }
+        var best: Int?
+        var bestD = CGFloat.greatestFiniteMagnitude
+        for (k, r) in b.enumerated() where !r.isNull {
+            if r.insetBy(dx: -0.5, dy: -0.5).contains(p) { return k }
+            // distance to the box, rows count 3× so the line you're on wins
+            let dx = max(r.minX - p.x, 0, p.x - r.maxX)
+            let dy = max(r.minY - p.y, 0, p.y - r.maxY)
+            let d = dx + dy * 3
+            if d < bestD { bestD = d; best = k }
         }
-        let q = p.applying(inv)
-        for o in offsets {
-            let c = pg.characterIndex(at: CGPoint(x: q.x + o.x, y: q.y + o.y))
-            if c >= 0 { return c }
+        return bestD <= tol * 3 ? best : nil
+    }
+
+    /// the boxes of characters a...b merged into one rectangle per line
+    static func lineRects(_ host: EditorViewController, _ i: Int, _ a: Int, _ b: Int) -> [CGRect] {
+        let boxes = charBoxes(host, i)
+        guard a <= b, b < boxes.count else { return [] }
+        var out: [CGRect] = []
+        for k in a...b {
+            let r = boxes[k]
+            if r.isNull || r.width <= 0.01 || r.height <= 0.01 { continue }
+            if let last = out.last {
+                let overlap = min(last.maxY, r.maxY) - max(last.minY, r.minY)
+                if overlap > min(last.height, r.height) * 0.5 && r.minX >= last.minX - 2 && r.minX - last.maxX < max(r.height, last.height) * 3 {
+                    out[out.count - 1] = last.union(r)
+                    continue
+                }
+            }
+            out.append(r)
         }
-        return nil
+        return out
     }
 
     static func wordRange(_ host: EditorViewController, _ i: Int, _ c: Int) -> NSRange? {
@@ -121,8 +158,8 @@ final class TextSelectionController {
             guard b >= a else { continue }
             let r = NSRange(location: a, length: b - a + 1)
             guard let sel = pg.selection(for: r) else { continue }
-            let rects = sel.selectionsByLine().map { $0.bounds(for: pg).applying(m).standardized }.filter { $0.width > 0.5 && $0.height > 0.5 }
-            parts.append(Part(page: i, range: r, selection: sel, rects: rects))
+            _ = m
+            parts.append(Part(page: i, range: r, selection: sel, rects: TextSelectionController.lineRects(host, i, a, b)))
         }
         draw()
     }
@@ -190,6 +227,7 @@ final class TextSelectionController {
         case .began:
             // the handle you drag becomes the moving end
             let lo = min(anchor, focus), hi = max(anchor, focus)
+            holdWord = nil
             if isStart { anchor = hi; focus = lo } else { anchor = lo; focus = hi }
             menu.isHidden = true
             host.scroll.isScrollEnabled = false
@@ -252,6 +290,31 @@ final class TextSelectionController {
         let x = min(max(12, top.midX - size.width / 2), host.view.bounds.width - size.width - 12)
         menu.frame = CGRect(x: x, y: y, width: size.width, height: size.height)
         menu.layer.cornerRadius = 18
+    }
+
+    /// the hold that made this selection is still down: dragging the finger extends it
+    var fromHold = false
+    /// the word the hold picked first (stays selected whichever way you drag)
+    var holdWord: (Spot, Spot)?
+
+    func extend(to cp: CGPoint) {
+        guard let host = host,
+              let v = host.pageViews.first(where: { $0.frame.insetBy(dx: 0, dy: -10).contains(cp) }),
+              let i = host.config.pages.firstIndex(where: { $0.id == v.page.id }) else { return }
+        let p = host.content.convert(cp, to: v)
+        guard let c = TextSelectionController.charAt(host, i, p, tol: 30 / CGFloat(host.zoom)) else { return }
+        var s = Spot(page: i, char: c)
+        // keep the first word whole while extending either way
+        if let w = holdWord {
+            if s < w.0 { anchor = w.1 } else { anchor = w.0; if s < w.1 { s = w.1 } }
+        }
+        if s != focus { focus = s; menu.isHidden = true; refresh(); UISelectionFeedbackGenerator().selectionChanged() }
+    }
+
+    func endHold() {
+        fromHold = false
+        menu.isHidden = false
+        layoutMenu()
     }
 
     func clear() {
@@ -355,6 +418,7 @@ extension EditorViewController {
               let w = TextSelectionController.wordRange(self, i, c) else { return false }
         textSelection?.clear()
         textSelection = TextSelectionController(host: self, anchor: .init(page: i, char: w.location), focus: .init(page: i, char: w.location + w.length - 1))
+        textSelection?.holdWord = (.init(page: i, char: w.location), .init(page: i, char: w.location + w.length - 1))
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         return true
     }

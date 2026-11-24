@@ -279,13 +279,18 @@ extension EditorViewController {
     // MARK: press and hold (finger)
 
     @objc func held(_ g: UILongPressGestureRecognizer) {
-        guard g.state == .began else { return }
+        // a word was picked from PDF text: keep holding and drag to select more
+        if g.state != .began {
+            guard let t = textSelection, t.fromHold else { return }
+            if g.state == .changed { t.extend(to: g.location(in: content)) } else { t.endHold() }
+            return
+        }
         endTextEditing()
         let cp = g.location(in: content)
         guard let page = pageViews.first(where: { $0.frame.contains(cp) }) else { return }
         let p = g.location(in: page)
         textSelection?.clear()
-        if let o = itemAt(page, p, includeInk: true) { showItemMenu(o, page: page, at: p) } else if !beginTextSelection(page, at: p) { showPageMenu(page, at: p) }
+        if let o = itemAt(page, p, includeInk: true) { showItemMenu(o, page: page, at: p) } else if beginTextSelection(page, at: p) { textSelection?.fromHold = true } else { showPageMenu(page, at: p) }
     }
 
     func menuSheet(_ title: String?, at p: CGPoint, in page: PageView, _ actions: [(String, UIAlertAction.Style, () -> Void)]) {
@@ -376,10 +381,9 @@ extension EditorViewController {
     }
 
     /// Apple's dictionary (like Look Up on iPad)
+    /// Orbit's Look Up (dictionary, Wikipedia, search, Google Translate), native
     func lookUp(_ term: String) {
-        let vc = UIReferenceLibraryViewController(term: String(term.prefix(200)))
-        vc.modalPresentationStyle = .formSheet
-        present(vc, animated: true)
+        present(LookUpController(term: term, host: self), animated: true)
     }
 
     /// the lasso screenshot as a picture on the page, next to where it came from

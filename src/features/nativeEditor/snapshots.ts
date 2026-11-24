@@ -13,7 +13,7 @@ import { paperStyle } from '../../canvas/paper'
 import { toDateKey } from '../../lib/util'
 
 /** types the native editor draws itself */
-export const NATIVE_TYPES = new Set(['stroke', 'shape', 'connector', 'focus'])
+export const NATIVE_TYPES = new Set(['stroke', 'shape', 'connector', 'focus', 'image'])
 
 export interface Snapshot {
   /** PNG, base64 */
