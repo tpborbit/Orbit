@@ -286,10 +286,11 @@ export async function openNativeEditor(
         switch (c.cmd) {
           case 'store-image': {
             // a photo or file picked in the native editor: stored here like the classic editor's
-            const a = c as unknown as { data: string; name: string; type: string; ownerId: string; x: number; y: number; pageWidth: number }
+            const a = c as unknown as { data: string; name: string; type: string; ownerId: string; x: number; y: number; pageWidth: number; width?: number }
             const bytes = Uint8Array.from(atob(a.data), (ch) => ch.charCodeAt(0))
             const img = await storeImage(new File([bytes], a.name || 'Photo.jpg', { type: a.type || 'image/jpeg' }))
-            const k = Math.min(1, (a.pageWidth * 0.6) / img.width)
+            // a screenshot keeps its size on the page; photos fit 60 % of the page width
+            const k = a.width ? a.width / img.width : Math.min(1, (a.pageWidth * 0.6) / img.width)
             const w = img.width * k
             const h = img.height * k
             const o = makeObject('image', a.ownerId, Date.now() / 1e12, { x: a.x - w / 2, y: a.y - h / 2, width: w, height: h }, { fileId: img.id, naturalWidth: img.width, naturalHeight: img.height })

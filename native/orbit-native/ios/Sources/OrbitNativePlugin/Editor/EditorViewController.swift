@@ -142,6 +142,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         three.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         scroll.addGestureRecognizer(three)
 
+        // press and hold with a finger: the item menu, or Paste / Add comment on empty paper
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+        hold.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        hold.minimumPressDuration = 0.5
+        content.addGestureRecognizer(hold)
+
         // a finger tap: PDF links (planner tabs…) and links on items
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
@@ -361,6 +367,13 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     func pencilBegan(_ t: UITouch, _ e: UIEvent) {
         if textView != nil { endTextEditing(); return }
+        // a selection (from a finger tap or the lasso) can be moved / resized / rotated with the Pencil in any tool
+        if !selection.isEmpty, let page = pageAt(t), selectionOwner == page.page.ownerId, let kind = selHit(t.location(in: page)) {
+            beginSelDrag(kind, at: t.location(in: page))
+            return
+        }
+        // the Pencil on empty paper goes straight back to writing
+        if !selection.isEmpty && tool != .lasso { clearSelection() }
         switch tool {
         case .text:
             if let page = pageAt(t) { handleTextTap(page, t.location(in: page)) }
@@ -402,6 +415,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func pencilMoved(_ t: UITouch, _ e: UIEvent) {
+        if selDrag != nil, let page = selPage { updateSelDrag(t.location(in: page)); return }
         switch tool {
         case .text, .connector, .hand: break
         case .laser: laserAdd(e.coalescedTouches(for: t) ?? [t], begin: false)
@@ -423,6 +437,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func pencilEnded(_ t: UITouch, _ e: UIEvent) {
+        if selDrag != nil { endSelDrag(); return }
         switch tool {
         case .text, .connector, .hand: break
         case .laser: laserLift()
@@ -757,65 +772,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     // the menu above the page while items are selected
-    func showSelectionBar() {
-        selectionBar?.removeFromSuperview()
-        let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
-        bar.layer.cornerRadius = 14
-        bar.clipsToBounds = true
-        bar.accessibilityIdentifier = "selection-bar"
-        let count = UILabel()
-        count.text = "\(selection.count) selected"
-        count.textColor = .white
-        count.font = .systemFont(ofSize: 14, weight: .semibold)
-        func item(_ title: String, _ symbol: String, danger: Bool = false, _ act: @escaping () -> Void) -> UIButton {
-            var c = UIButton.Configuration.plain()
-            c.title = title
-            c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
-            c.imagePadding = 4
-            c.baseForegroundColor = danger ? UIColor(red: 1, green: 0.4, blue: 0.4, alpha: 1) : .white
-            c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
-            let b = UIButton(configuration: c)
-            b.addAction(UIAction { _ in act() }, for: .touchUpInside)
-            return b
-        }
-        let colours = UIButton(configuration: { var c = UIButton.Configuration.plain(); c.title = "Colour"; c.image = UIImage(systemName: "paintpalette"); c.imagePadding = 4; c.baseForegroundColor = .white; return c }())
-        colours.menu = UIMenu(children: config.inkPalette.map { hex in
-            UIAction(title: hex, image: UIImage(systemName: "circle.fill")?.withTintColor(parseColor(hex), renderingMode: .alwaysOriginal)) { [weak self] _ in self?.recolourSelection(hex) }
-        })
-        colours.showsMenuAsPrimaryAction = true
-        let shot = UIButton(configuration: { var c = UIButton.Configuration.plain(); c.title = "Screenshot"; c.image = UIImage(systemName: "camera.viewfinder"); c.imagePadding = 4; c.baseForegroundColor = .white; return c }())
-        shot.menu = UIMenu(children: [
-            UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in if let i = self?.screenshot() { UIPasteboard.general.image = i } },
-            UIAction(title: "Save / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self, weak shot] _ in self?.shareScreenshot(from: shot) },
-        ])
-        shot.showsMenuAsPrimaryAction = true
-        let grouped = Set(selection.compactMap { model.objects[$0]?.groupId }).count == 1 && selection.allSatisfy { model.objects[$0]?.groupId != nil }
-        let row = UIStackView(arrangedSubviews: [
-            count,
-            item("Copy", "doc.on.doc") { [weak self] in self?.copySelection() },
-            item("Cut", "scissors") { [weak self] in self?.copySelection(); self?.deleteSelection() },
-            item("Duplicate", "plus.square.on.square") { [weak self] in self?.duplicateSelection() },
-            colours,
-            item(grouped ? "Ungroup" : "Group", grouped ? "rectangle.3.group" : "rectangle.3.group.fill") { [weak self] in self?.groupSelection(!grouped) },
-            shot,
-            item("Delete", "trash", danger: true) { [weak self] in self?.deleteSelection() },
-            item("Done", "checkmark") { [weak self] in self?.clearSelection() },
-        ])
-        row.spacing = 2
-        row.alignment = .center
-        row.translatesAutoresizingMaskIntoConstraints = false
-        bar.contentView.addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: bar.contentView.leadingAnchor, constant: 12),
-            row.trailingAnchor.constraint(equalTo: bar.contentView.trailingAnchor, constant: -8),
-            row.topAnchor.constraint(equalTo: bar.contentView.topAnchor, constant: 2),
-            row.bottomAnchor.constraint(equalTo: bar.contentView.bottomAnchor, constant: -2),
-        ])
-        view.addSubview(bar)
-        selectionBar = bar
-        layoutSelectionBar()
-    }
-
     func layoutSelectionBar() {
         guard let bar = selectionBar else { return }
         let size = bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
@@ -841,7 +797,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// paste items onto a page; returns the new ids (whole groups stay grouped)
-    @discardableResult private func paste(_ items: [EdObject], owner: String, dx: Double, dy: Double) -> [String] {
+    @discardableResult func paste(_ items: [EdObject], owner: String, dx: Double, dy: Double) -> [String] {
         var z = model.nextZ(owner)
         var groups: [String: String] = [:]
         var changes: [(String, EdObject?)] = []
@@ -1752,19 +1708,20 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// hand the picture to the web app to store (like the classic editor); it comes back as an item, selected
-    func sendImage(_ img: UIImage, name: String) {
-        guard pageViews.indices.contains(currentPage) else { return }
-        let page = pageViews[currentPage]
+    func sendImage(_ img: UIImage, name: String, at point: CGPoint? = nil, on target: PageView? = nil, width: Double? = nil) {
+        guard let page = target ?? (pageViews.indices.contains(currentPage) ? pageViews[currentPage] : nil) else { return }
         let visible = scroll.convert(scroll.bounds, to: page).intersection(page.bounds)
-        let c = visible.isNull ? CGPoint(x: page.bounds.midX, y: page.bounds.midY) : CGPoint(x: visible.midX, y: visible.midY)
+        let c = point ?? (visible.isNull ? CGPoint(x: page.bounds.midX, y: page.bounds.midY) : CGPoint(x: visible.midX, y: visible.midY))
         // big camera photos are scaled down (still sharp on the page)
         let maxSide: CGFloat = 2400
         let k = min(1, maxSide / max(img.size.width, img.size.height))
         let size = CGSize(width: img.size.width * k, height: img.size.height * k)
         let scaled = k < 1 ? UIGraphicsImageRenderer(size: size).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) } : img
         guard let data = scaled.jpegData(compressionQuality: 0.88) else { return }
-        onCommand?(["cmd": "store-image", "data": data.base64EncodedString(), "name": name, "type": "image/jpeg",
-                    "ownerId": page.page.ownerId, "x": Double(c.x), "y": Double(c.y), "pageWidth": page.page.width])
+        var cmd: [String: Any] = ["cmd": "store-image", "data": data.base64EncodedString(), "name": name, "type": "image/jpeg",
+                                  "ownerId": page.page.ownerId, "x": Double(c.x), "y": Double(c.y), "pageWidth": page.page.width]
+        if let w = width { cmd["width"] = w }
+        onCommand?(cmd)
     }
 
     func applyFocus(_ d: [String: Any]) {
@@ -1839,6 +1796,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         if tool == .text { handleTextTap(page, p); return }
         if tool == .connector { handleConnectorTap(page, p); return }
+        if fingerSelect(page, p) { return }
         // links on items (topmost first), then the PDF's own links
         var target: (url: String?, pageId: String?)? = nil
         for o in model.on(page.page.ownerId).reversed() {
