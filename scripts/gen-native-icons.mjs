@@ -13,6 +13,12 @@ for (const n of names) {
   let src
   try {
     src = readFileSync(`node_modules/lucide-react/dist/esm/icons/${n}.mjs`, 'utf8')
+    // some names are aliases: `export { default } from './trash.mjs'`
+    for (let hop = 0; hop < 3; hop++) {
+      const a = src.match(/export \{ default \} from '\.\/([a-z0-9-]+)\.mjs'/)
+      if (!a) break
+      src = readFileSync(`node_modules/lucide-react/dist/esm/icons/${a[1]}.mjs`, 'utf8')
+    }
   } catch {
     console.warn('missing', n)
     continue

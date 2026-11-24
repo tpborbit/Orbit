@@ -127,6 +127,11 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
     useOpenDocs.getState().open(doc.id)
     openNativeEditor(doc, params.get('pageId') ?? undefined, (req) => new Promise<CanvasObject[]>((done) => setPick({ req, done })))
       .then((r) => {
+        if (r.reason === 'open' && r.docId) {
+          // another document from the Open tab
+          nav(`/doc/${r.docId}`, { replace: true })
+          return
+        }
         if (r.reason === 'classic') {
           // same document, same page, in the classic editor
           nav(`/doc/${doc.id}?classic=1${r.pageId ? `&page=${r.pageId}` : ''}`, { replace: true })
