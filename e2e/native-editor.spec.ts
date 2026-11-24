@@ -245,3 +245,43 @@ test('native editor: page options (add, duplicate with its items, flag, move, de
   await cmd({ cmd: 'search', q: 'Planner' })
   await expect.poll(async () => (await extras()).find((e) => e.search)?.search?.hits.length ?? 0).toBeGreaterThan(0)
 })
+
+test('native editor (beta): add several pages at the end, export PDF / PNG and render pages for Present', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await installMock(page)
+  await freshApp(page, '/documents')
+  await importPlanner(page)
+  const doc = (await table<Doc>(page, 'documents'))[0]
+  await page.evaluate(() => localStorage.setItem('orbit-native-editor', 'on'))
+  await page.goto('/#/documents')
+  await page.getByRole('button', { name: `Open ${doc.title}` }).first().click()
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __orbitNativeEditorMock: { command?: unknown } }).__orbitNativeEditorMock.command)).toBe(true)
+  const cmd = (c: Record<string, unknown>) => page.evaluate((j) => (window as unknown as { __orbitNativeEditorMock: { command: (j: string) => void } }).__orbitNativeEditorMock.command(j), JSON.stringify(c))
+  type Extra = { pages?: Array<{ id: string; kind: string; template?: string; width: number; height: number }>; exported?: { name?: string; mime?: string; b64?: string; error?: string }; rendered?: { pageId: string; png: string } }
+  const extras = () => page.evaluate(() => ((window as unknown as { __nativeExtras?: unknown[] }).__nativeExtras ?? []) as unknown[]) as Promise<Extra[]>
+  const n = doc.pages.length
+
+  await cmd({ cmd: 'page-add', pageId: doc.pages[0].id, template: 'dotted', where: 'end', count: 3, size: 'a5', landscape: true })
+  await expect.poll(async () => (await extras()).filter((e) => e.pages).pop()?.pages?.length).toBe(n + 3)
+  const pages = (await extras()).filter((e) => e.pages).pop()!.pages!
+  expect(pages[n]).toMatchObject({ kind: 'template', template: 'dotted' })
+  expect(Math.round(pages[n + 2].width)).toBe(595)
+  expect(Math.round(pages[n + 2].height)).toBe(420)
+  // "same as this" on a PDF page: a clean copy of the PDF background
+  await cmd({ cmd: 'page-add', pageId: doc.pages[0].id, template: 'same', where: 'before', count: 1 })
+  await expect.poll(async () => (await extras()).filter((e) => e.pages).pop()?.pages?.length).toBe(n + 4)
+  expect((await extras()).filter((e) => e.pages).pop()!.pages![0]).toMatchObject({ kind: 'pdf', index: 0 })
+
+  await cmd({ cmd: 'export', pageIds: [doc.pages[0].id], format: 'pdf', mode: 'vector', annotations: true, background: true })
+  await expect.poll(async () => (await extras()).find((e) => e.exported)?.exported?.mime, { timeout: 20000 }).toBe('application/pdf')
+  const pdf = (await extras()).find((e) => e.exported)!.exported!
+  expect(pdf.name).toContain('(p. 2)')
+  expect(Buffer.from(pdf.b64!, 'base64').subarray(0, 5).toString()).toBe('%PDF-')
+
+  await cmd({ cmd: 'export', pageIds: [pages[n].id, pages[n + 1].id], format: 'png', mode: 'vector', annotations: true, background: true })
+  await expect.poll(async () => (await extras()).filter((e) => e.exported).length, { timeout: 20000 }).toBe(2)
+  expect((await extras()).filter((e) => e.exported)[1].exported!.mime).toBe('application/zip')
+
+  await cmd({ cmd: 'render-page', pageId: doc.pages[0].id, scale: 1, annotations: true, background: true })
+  await expect.poll(async () => (await extras()).find((e) => e.rendered)?.rendered?.pageId, { timeout: 20000 }).toBe(doc.pages[0].id)
+})
