@@ -56,7 +56,7 @@ const toBase64 = (c: HTMLCanvasElement) => c.toDataURL('image/png').split(',')[1
  * Draw every item of one page that the native editor doesn't draw, each as its own image.
  * `scale` is pixels per page unit (sharp enough to zoom in).
  */
-async function renderPage(doc: OrbitDocument, data: CanvasData, page: { width: number; height: number }, objects: CanvasObject[], scale: number): Promise<Record<string, Snapshot>> {
+async function renderPage(data: CanvasData, page: { width: number; height: number }, objects: CanvasObject[], scale: number): Promise<Record<string, Snapshot>> {
   const host = document.createElement('div')
   host.style.cssText = 'position:fixed;left:-100000px;top:0;pointer-events:none;'
   document.body.appendChild(host)
@@ -130,7 +130,7 @@ export async function renderSnapshots(doc: OrbitDocument, objects: CanvasObject[
     if (opts.cancelled?.()) return
     const list = byPage.get(p.id)
     if (!list) continue
-    const snaps = await renderPage(doc, data, p, list, scale)
+    const snaps = await renderPage(data, p, list, scale)
     if (Object.keys(snaps).length) onPage(snaps)
   }
 }
