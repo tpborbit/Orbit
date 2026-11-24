@@ -83,9 +83,24 @@ Owner chose **option 2: hybrid** — the document editor is native on iPad (120 
   and `editorClosed`. JS: `src/features/nativeEditor/nativeEditor.ts`; `DocumentOpener` in DocumentPage routes
   documents there when Settings → Writing → **Native editor (beta)** is on (off by default; iPad app only).
   Test: `e2e/native-editor.spec.ts` (mock).
-- **Not yet in native (open in Classic):** text, images, stickers, comments, links, shapes drawing, page add/reorder,
-  inverted-colour docs, live sync while open, finger drawing, pencil grain is approximate. Text/pictures on a page show a
-  badge. Not yet tested on a real iPad — owner tests via TestFlight.
+- **Parity work (Nov 24, owner's rule: ALL Orbit tools in native):** steps 1–7 done and compiling:
+  1. text/pictures/stickers/cards/widgets/comments shown as images drawn by the web's own components
+     (`features/nativeEditor/snapshots.ts`, redrawn when changed); PDF planner links + item links tappable;
+  2. box/lasso select, move/resize/rotate, copy/cut/duplicate/paste, colour, group, screenshot (copy/share);
+  3. native text tool (UITextView, Scribble), variants/fonts/size/colour/bold/italic/align;
+  4. shapes (+hold-to-shape, Swift port `Recognize.swift` golden-tested), connectors, arrows/dashes;
+  5. image / stickers / Insert cards & widgets via web pickers (`NativePicker.tsx`; native parks itself,
+     `editorRequest` → `editorResume`);
+  6. laser (fade/stay), hand tool, voice recording + playback (web recorder runs underneath; editor is
+     `.overFullScreen`), ink fades in time;
+  7. page add/duplicate/flag/move/delete + PDF search (commands → web), live sync (liveQuery → `remote`),
+     invert (difference-blend layer), finger-draw mode, toolbar order from Settings.
+  Channels: JS→native `editorSnapshots({json})` with keys snaps/links/recordings/recording/playback/pages/search/remote;
+  native→JS events editorSave / editorRequest / editorCommand / editorClosed. Tests: `e2e/native-editor.spec.ts`.
+- **Still missing / to verify on iPad:** item menus for cards (open task etc. — use Classic), image crop, comments
+  editing, paste into page / add to typed note from screenshot, toolbar side (left/right) and editing toolbar order
+  natively, invert keeps photos un-inverted (web does), pencil grain approximate. Nothing in steps 1–7 is verified
+  on a real iPad yet.
 - CI cert clean-up: `.github/scripts/orbit_certs.py` removes only certificates made by Orbit's own builds (owner's rule).
 
 ## 6. The iPad app
