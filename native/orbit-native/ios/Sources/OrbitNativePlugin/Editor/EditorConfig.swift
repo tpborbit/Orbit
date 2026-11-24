@@ -1,0 +1,57 @@
+import Foundation
+import OrbitInk
+
+/// What the web app hands the native editor when it opens a document.
+struct EditorConfig {
+    struct InkOpt { var color: String; var size: Double; var sizes: [Double] }
+
+    let docId: String
+    let title: String
+    let pages: [EdPage]
+    let startPageId: String?
+    let paper: String
+    var tool: String
+    var penType: InkTool
+    var ink: [InkTool: InkOpt]
+    let inkPalette: [String]
+    let highlighterPalette: [String]
+    var eraserMode: String
+    var eraserSize: Double
+    let highlighterStraight: Bool
+
+    init?(_ d: [String: Any]) {
+        guard let docId = d["docId"] as? String, let pageList = d["pages"] as? [[String: Any]] else { return nil }
+        self.docId = docId
+        title = d["title"] as? String ?? ""
+        pages = pageList.compactMap { EdPage($0, docId: docId) }
+        startPageId = d["startPageId"] as? String
+        paper = d["paper"] as? String ?? "white"
+        let t = d["tools"] as? [String: Any] ?? [:]
+        tool = t["tool"] as? String ?? "fountain"
+        penType = InkTool(rawValue: t["penType"] as? String ?? "fountain") ?? .fountain
+        var ink: [InkTool: InkOpt] = [:]
+        let rawInk = t["ink"] as? [String: Any] ?? [:]
+        for tool in InkTool.allCases {
+            let o = rawInk[tool.rawValue] as? [String: Any] ?? [:]
+            let sizes = (o["sizes"] as? [Any])?.map { num($0) } ?? []
+            let def: Double = tool == .highlighter ? 16 : tool == .brush ? 7 : 2.2
+            ink[tool] = InkOpt(color: o["color"] as? String ?? (tool == .highlighter ? "#ffcc00" : "#1d1d1f"),
+                               size: num(o["size"], def),
+                               sizes: sizes.count == 3 ? sizes : [def * 0.7, def, def * 1.6])
+        }
+        self.ink = ink
+        inkPalette = t["inkPalette"] as? [String] ?? ["#1d1d1f", "#ff3b30", "#0a84ff", "#34c759", "#bf5af2", "#ff9500"]
+        highlighterPalette = t["highlighterPalette"] as? [String] ?? ["#ffcc00", "#34c759", "#5ac8fa", "#ff6482", "#bf5af2", "#ff9500"]
+        let e = t["eraser"] as? [String: Any] ?? [:]
+        eraserMode = e["mode"] as? String ?? "stroke"
+        eraserSize = num(e["size"], 14)
+        highlighterStraight = t["highlighterStraight"] as? Bool ?? true
+    }
+
+    /// the tool settings to remember (sent back when the editor closes)
+    func toolsJSON() -> [String: Any] {
+        var ink: [String: Any] = [:]
+        for (k, v) in self.ink { ink[k.rawValue] = ["color": v.color, "size": v.size] }
+        return ["tool": tool, "penType": penType.rawValue, "ink": ink, "eraser": ["mode": eraserMode, "size": eraserSize]]
+    }
+}
