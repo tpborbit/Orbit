@@ -81,6 +81,8 @@ interface OrbitNativePlugin {
   pdfRender(o: { fileId: string; index: number; scale: number }): Promise<{ path: string; width: number; height: number }>
   /** iPad: the native document editor (see features/nativeEditor) */
   openEditor(o: { config: string }): Promise<void>
+  /** images of items the native editor doesn't draw yet: { [id]: { png, x, y, w, h, updatedAt } } */
+  editorSnapshots(o: { json: string }): Promise<void>
   addListener(e: 'editorSave', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   addListener(e: 'editorClosed', cb: (d: { reason: string; pageId?: string; tools?: Record<string, unknown> }) => void): Promise<PluginListenerHandle>
   addListener(e: 'pencilDoubleTap', cb: (d: { action: PencilAction }) => void): Promise<PluginListenerHandle>

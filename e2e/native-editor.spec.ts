@@ -12,8 +12,12 @@ async function installMock(page: Page) {
     w.__orbitNativeEditorMock = {
       open(config: unknown, save: (j: string) => void, close: (r: unknown) => void) {
         w.__nativeOpened = { config }
+        w.__nativeExtras = []
         w.__nativeSave = save
         w.__nativeClose = close
+      },
+      snapshots(json: string) {
+        ;(w.__nativeExtras as unknown[]).push(JSON.parse(json))
       },
     }
   })
@@ -75,4 +79,42 @@ test('native editor (beta): opens documents when switched on, stores its strokes
   await expect.poll(() => page.evaluate(() => !!(window as unknown as { __nativeOpened?: unknown }).__nativeOpened)).toBe(true)
   await page.evaluate(() => (window as unknown as { __nativeClose: (r: unknown) => void }).__nativeClose({ reason: 'back' }))
   await expect(page).toHaveURL(/#\/documents/)
+})
+
+test('native editor: text, cards and other items arrive as images drawn by the web app; PDF planner links arrive too', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await installMock(page)
+  await freshApp(page, '/documents')
+  await importPlanner(page)
+  const doc = (await table<Doc>(page, 'documents'))[0]
+  // a text box on page 1 (as the classic editor would save it)
+  await page.evaluate(
+    ([owner]) =>
+      new Promise<void>((res) => {
+        const req = indexedDB.open('orbit')
+        req.onsuccess = () => {
+          const db = req.result
+          const now = new Date().toISOString()
+          const tx = db.transaction('canvasObjects', 'readwrite')
+          tx.objectStore('canvasObjects').put({ id: 'text0000001', ownerId: owner, type: 'text', x: 60, y: 120, width: 220, height: 60, rotation: 0, z: 1, locked: false, data: { variant: 'sticky', text: 'Native hello', color: '#1d1d1f', fontSize: 20, font: 'sans' }, createdAt: now, updatedAt: now })
+          tx.oncomplete = () => (db.close(), res())
+        }
+      }),
+    [`${doc.id}:${doc.pages[0].id}`],
+  )
+  await page.evaluate(() => localStorage.setItem('orbit-native-editor', 'on'))
+  await page.goto('/#/documents')
+  await page.getByRole('button', { name: `Open ${doc.title}` }).first().click()
+  type Extra = { snaps?: Record<string, { png: string; x: number; y: number; w: number; h: number }>; links?: Record<string, Array<{ pageId?: string; url?: string }>> }
+  const extras = () => page.evaluate(() => ((window as unknown as { __nativeExtras?: unknown[] }).__nativeExtras ?? []) as Extra[])
+  await expect.poll(async () => (await extras()).some((e) => e.snaps?.text0000001), { timeout: 15000 }).toBe(true)
+  const snap = (await extras()).find((e) => e.snaps?.text0000001)!.snaps!.text0000001
+  // placed where the item is, a real PNG, sharp (3× pixels)
+  expect(snap.x).toBeLessThanOrEqual(60)
+  expect(snap.x + snap.w).toBeGreaterThanOrEqual(280)
+  expect(snap.png.length).toBeGreaterThan(1000)
+  const size = await page.evaluate((b64) => new Promise<number[]>((res) => { const i = new Image(); i.onload = () => res([i.naturalWidth, i.naturalHeight]); i.src = 'data:image/png;base64,' + b64 }), snap.png)
+  expect(size[0]).toBeGreaterThanOrEqual(snap.w * 3 - 2)
+  // the planner's own links (internal pages) are passed on with the target page
+  await expect.poll(async () => (await extras()).some((e) => e.links && Object.values(e.links).some((l) => l.some((x) => x.pageId))), { timeout: 15000 }).toBe(true)
 })

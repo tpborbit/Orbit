@@ -97,6 +97,7 @@ final class PageView: UIView {
     private var pdfView: PdfTiledView?
     private let pdfProvider: (EdPage) -> CGPDFPage?
     var hiddenBadge: UILabel?
+    private var snaps: [String: Snap] = [:]
 
     init(page: EdPage, paper: UIColor, dark: Bool, pdf: @escaping (EdPage) -> CGPDFPage?) {
         self.page = page
@@ -155,7 +156,7 @@ final class PageView: UIView {
     }
 
     /// show the page's content (PDF + ink) — called when it comes near the screen
-    func load(_ objects: [EdObject]) {
+    func load(_ objects: [EdObject], snaps: [String: Snap] = [:]) {
         if !loaded {
             loaded = true
             if page.kind == "pdf", let p = pdfProvider(page) {
@@ -164,7 +165,7 @@ final class PageView: UIView {
                 pdfView = v
             }
         }
-        render(objects)
+        render(objects, snaps: snaps)
     }
 
     /// free memory when the page is far from the screen
@@ -178,7 +179,8 @@ final class PageView: UIView {
     }
 
     /// (re)build the layers of changed items only
-    func render(_ objects: [EdObject]) {
+    func render(_ objects: [EdObject], snaps: [String: Snap] = [:]) {
+        self.snaps = snaps
         guard loaded else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -207,6 +209,16 @@ final class PageView: UIView {
             var t = o.transform
             guard let path = p.copy(using: &t) else { return nil }
             return PageView.strokeLayer(path: path, tool: o.tool, color: o.color, opacity: o.opacity, points: o.points, pressure: o.pressure, frame: bounds)
+        }
+        if !o.isStroke && o.type != "shape" {
+            // text, pictures, stickers, cards, widgets, comments: the web app's own drawing
+            guard let snap = snaps[o.id] else { return nil }
+            let l = CALayer()
+            l.contents = snap.image
+            l.contentsGravity = .resize
+            l.minificationFilter = .trilinear
+            l.frame = snap.rect.offsetBy(dx: o.x - snap.ox, dy: o.y - snap.oy)
+            return l
         }
         if o.type == "shape", let d = o.raw["data"] as? [String: Any] {
             let l = CAShapeLayer()

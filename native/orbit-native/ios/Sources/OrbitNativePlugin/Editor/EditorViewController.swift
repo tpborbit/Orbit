@@ -132,6 +132,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         three.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         scroll.addGestureRecognizer(three)
 
+        // a finger tap: PDF links (planner tabs…) and links on items
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        tap.require(toFail: two)
+        content.addGestureRecognizer(tap)
+
         let pi = UIPencilInteraction()
         pi.delegate = self
         view.addInteraction(pi)
@@ -432,7 +438,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         var bestD = CGFloat.greatestFiniteMagnitude
         for (i, v) in pageViews.enumerated() {
             if v.frame.intersects(near) {
-                if !v.loaded { v.load(model.on(v.page.ownerId)); v.showHiddenBadge(model.hiddenCount(v.page.ownerId)) }
+                if !v.loaded { v.load(model.on(v.page.ownerId), snaps: model.snaps) }
             } else if !v.frame.intersects(far) {
                 v.unload()
             }
@@ -455,8 +461,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     private func refresh(_ owners: Set<String>) {
         for v in pageViews where owners.contains(v.page.ownerId) && v.loaded {
-            v.render(model.on(v.page.ownerId))
-            v.showHiddenBadge(model.hiddenCount(v.page.ownerId))
+            v.render(model.on(v.page.ownerId), snaps: model.snaps)
         }
         if !selection.isEmpty { drawSelection() }
     }
@@ -697,7 +702,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                     i += 9
                 }
                 if total > 0 && Double(inside) / Double(total) >= 0.5 { ids.insert(o.id) }
-            } else if o.type == "shape" {
+            } else if o.type != "connector" {
                 let b = o.pageBounds
                 if path.contains(CGPoint(x: b.midX, y: b.midY), using: .evenOdd) { ids.insert(o.id) }
             }
@@ -816,6 +821,52 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         guard g is UIPanGestureRecognizer, g.view === content else { return true }
         guard !selection.isEmpty, let page = pageViews.first(where: { $0.page.ownerId == selectionOwner }) else { return false }
         return selectionBounds().insetBy(dx: -12, dy: -12).contains(g.location(in: page))
+    }
+
+    // MARK: links & item images from the web app
+
+    /// { snaps: { id: { png, x, y, w, h } }, links: { pageId: [{ x, y, w, h, url?, pageId? }] } }
+    func applyExtras(_ d: [String: Any]) {
+        if let links = d["links"] as? [String: [[String: Any]]] {
+            for (pid, list) in links {
+                model.links[pid] = list.map { l in
+                    PageLink(rect: CGRect(x: num(l["x"]), y: num(l["y"]), width: num(l["w"]), height: num(l["h"])), url: l["url"] as? String, pageId: l["pageId"] as? String)
+                }
+            }
+        }
+        if let snaps = d["snaps"] as? [String: [String: Any]] {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                var out: [String: (CGImage, CGRect)] = [:]
+                for (id, s) in snaps {
+                    guard let b64 = s["png"] as? String, let data = Data(base64Encoded: b64), let img = UIImage(data: data)?.cgImage else { continue }
+                    out[id] = (img, CGRect(x: num(s["x"]), y: num(s["y"]), width: num(s["w"]), height: num(s["h"])))
+                }
+                DispatchQueue.main.async { self?.model.setSnaps(out) }
+            }
+        }
+    }
+
+    @objc private func tapped(_ g: UITapGestureRecognizer) {
+        let cp = g.location(in: content)
+        guard let page = pageViews.first(where: { $0.frame.contains(cp) }) else { return }
+        let p = g.location(in: page)
+        // links on items (topmost first), then the PDF's own links
+        var target: (url: String?, pageId: String?)? = nil
+        for o in model.on(page.page.ownerId).reversed() {
+            guard let link = o.raw["link"] as? [String: Any], o.pageBounds.contains(p) else { continue }
+            let url = link["url"] as? String, pid = link["pageId"] as? String
+            if url != nil || pid != nil { target = (url, pid); break }
+        }
+        if target == nil, let hit = model.links[page.page.id]?.first(where: { $0.rect.contains(p) }) { target = (hit.url, hit.pageId) }
+        guard let t = target else { return }
+        if let pid = t.pageId {
+            if let i = config.pages.firstIndex(where: { $0.id == pid }) { go(to: i, animated: true) }
+        } else if let s = t.url, let url = URL(string: s) {
+            let a = UIAlertController(title: "Open link?", message: s, preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            a.addAction(UIAlertAction(title: "Open", style: .default) { _ in UIApplication.shared.open(url) })
+            present(a, animated: true)
+        }
     }
 
     // MARK: page sidebar

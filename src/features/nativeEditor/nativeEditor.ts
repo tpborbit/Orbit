@@ -7,13 +7,16 @@ import { db } from '../../db/db'
 import type { CanvasObject, InkTool, OrbitDocument } from '../../db/types'
 import { OrbitNative, isIosApp } from '../../native'
 import { ensureCopied } from '../../pdf/nativePdf'
+import { pageFileId, pageLinks } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
+import { renderSnapshots } from './snapshots'
 
 const KEY = 'orbit-native-editor'
 
 /** test hook (development builds): pretend to be the iPad's native editor */
 export interface NativeEditorMock {
   open: (config: NativeEditorConfig, save: (json: string) => void, close: (r: { reason: string; pageId?: string; tools?: Record<string, unknown> }) => void) => void
+  snapshots?: (json: string) => void
 }
 const mock = (): NativeEditorMock | null => (import.meta.env.DEV ? ((window as unknown as { __orbitNativeEditorMock?: NativeEditorMock }).__orbitNativeEditorMock ?? null) : null)
 
@@ -130,9 +133,43 @@ export async function openNativeEditor(doc: OrbitDocument, startPageId?: string)
     const save = (json: string) => {
       chain = chain.then(() => applyNativeSave(json)).catch((e) => console.error('[orbit] native editor save failed', e))
     }
+    let closed = false
+    const send = (payload: { snaps?: Record<string, unknown>; links?: Record<string, unknown> }) => {
+      if (closed) return
+      const json = JSON.stringify(payload)
+      const m = mock()
+      if (m) m.snapshots?.(json)
+      else void OrbitNative.editorSnapshots({ json }).catch(() => {})
+    }
+    const sendSnapshots = () => {
+      // tappable links of PDF planners (same rules as the classic editor)
+      void (async () => {
+        const links: Record<string, Array<{ x: number; y: number; w: number; h: number; url?: string; pageId?: string }>> = {}
+        for (const p of doc.pages) {
+          if (closed) return
+          const fileId = p.source.kind === 'pdf' ? pageFileId(doc, p) : undefined
+          if (p.source.kind !== 'pdf' || !fileId) continue
+          const found = await pageLinks(fileId, p.source.index).catch(() => [])
+          const list = found.flatMap((l) => {
+            const target = l.pageIndex !== undefined ? doc.pages.find((pg) => pg.source.kind === 'pdf' && pg.source.index === l.pageIndex && pageFileId(doc, pg) === fileId) : undefined
+            if (!l.url && !target) return []
+            return [{ x: l.x, y: l.y, w: l.width, h: l.height, ...(l.url ? { url: l.url } : {}), ...(target ? { pageId: target.id } : {}) }]
+          })
+          if (list.length) links[p.id] = list
+        }
+        if (Object.keys(links).length) send({ links })
+      })().catch((e) => console.warn('[orbit] PDF links for the native editor failed', e))
+      void renderSnapshots(doc, config.objects, (snaps) => send({ snaps }), { firstPageId: config.startPageId, cancelled: () => closed }).catch((e) =>
+        console.warn('[orbit] item images for the native editor failed', e),
+      )
+    }
     const result = await new Promise<{ reason: string; pageId?: string; tools?: Record<string, unknown> }>((resolve, reject) => {
       const m = mock()
-      if (m) return m.open(config, save, resolve)
+      if (m) {
+        m.open(config, save, resolve)
+        sendSnapshots()
+        return
+      }
       const handles: Array<Promise<{ remove: () => Promise<void> }>> = []
       handles.push(OrbitNative.addListener('editorSave', (d) => save(d.json)))
       handles.push(
@@ -141,11 +178,12 @@ export async function openNativeEditor(doc: OrbitDocument, startPageId?: string)
           resolve(d)
         }),
       )
-      OrbitNative.openEditor({ config: JSON.stringify(config) }).catch((e) => {
+      OrbitNative.openEditor({ config: JSON.stringify(config) }).then(sendSnapshots, (e) => {
         handles.forEach((h) => void h.then((x) => x.remove()))
         reject(e)
       })
     })
+    closed = true
     await chain
     saveTools(result.tools)
     if (result.pageId) await db.documents.update(doc.id, { lastPageId: result.pageId })
