@@ -10,6 +10,8 @@ name: iPad app → TestFlight
 #   ASC_KEY_P8            the whole text of the downloaded AuthKey_XXXX.p8 file
 # The API key needs the "Admin" role so Xcode can create the signing certificate itself.
 
+# The Mac machine type can be changed with the repository variable MAC_RUNNER (e.g. macos-15-intel when
+# GitHub's Apple-chip Macs are too busy).
 # Mac minutes are expensive (they use the free Actions minutes ~10× faster), so this runs only by hand:
 #   check_only ticked → a quick unsigned compile (no signing, no upload)
 #   otherwise         → signed archive, uploaded to TestFlight when "upload" is ticked
@@ -34,7 +36,7 @@ concurrency:
 jobs:
   compile:
     if: inputs.check_only
-    runs-on: macos-15
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +60,7 @@ jobs:
 
   testflight:
     if: ${{ !inputs.check_only }}
-    runs-on: macos-15
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15' }}
     timeout-minutes: 60
     permissions:
       contents: read
