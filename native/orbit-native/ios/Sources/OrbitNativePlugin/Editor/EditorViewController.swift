@@ -54,7 +54,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     private var lassoPts: [CGPoint] = []
     private var selection: [String] = []
     private var selectionOwner: String?
-    private var moveFrom: CGPoint?
 
     init(config: EditorConfig, objects: [[String: Any]]) {
         self.config = config
@@ -357,10 +356,24 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             slider.addAction(UIAction { [weak self, weak slider] _ in if let v = slider?.value { self?.config.eraserSize = Double(v) } }, for: .valueChanged)
             optionStack.addArrangedSubview(slider)
         case .lasso:
+            optionStack.addArrangedSubview(segment([("lasso", "Lasso"), ("select", "Box")], selected: boxMode ? "select" : "lasso") { [weak self] v in
+                self?.boxMode = v == "select"
+                self?.config.tool = v
+            })
+            if !EditorViewController.clipboard.isEmpty {
+                var c = UIButton.Configuration.filled()
+                c.title = "Paste"
+                c.image = UIImage(systemName: "doc.on.clipboard")
+                c.imagePadding = 4
+                c.baseBackgroundColor = UIColor(red: 1, green: 0.45, blue: 0.7, alpha: 0.5)
+                let b = UIButton(configuration: c)
+                b.addAction(UIAction { [weak self] _ in self?.pasteClipboard() }, for: .touchUpInside)
+                optionStack.addArrangedSubview(b)
+            }
             let l = UILabel()
-            l.text = "Circle ink to select it · drag inside to move"
-            l.textColor = UIColor(white: 1, alpha: 0.7)
-            l.font = .systemFont(ofSize: 14)
+            l.text = "Drag inside to move · corner to resize · top dot to rotate"
+            l.textColor = UIColor(white: 1, alpha: 0.6)
+            l.font = .systemFont(ofSize: 13)
             optionStack.addArrangedSubview(l)
         }
     }
@@ -371,7 +384,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         switch t {
         case .ink(let i): config.tool = i.rawValue; if i != .pencil && i != .highlighter { config.penType = i }
         case .eraser: config.tool = "eraser"
-        case .lasso: config.tool = "lasso"
+        case .lasso: config.tool = boxMode ? "select" : "lasso"
         }
         if t != .lasso { clearSelection() }
         rebuildTools()
@@ -498,10 +511,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         case .lasso:
             guard let page = pageAt(t) else { return }
             let p = t.location(in: page)
-            if !selection.isEmpty, selectionOwner == page.page.ownerId, selectionBounds().insetBy(dx: -12, dy: -12).contains(p) {
-                moveFrom = p
-                lassoPage = page
-                model.beginGesture()
+            if selectionOwner == page.page.ownerId, let kind = selHit(p) {
+                beginSelDrag(kind, at: p)
                 return
             }
             clearSelection()
@@ -518,8 +529,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             guard let page = erasePage else { return }
             for c in e.coalescedTouches(for: t) ?? [t] { eraseAt(c.location(in: page), page) }
         case .lasso:
+            if selDrag != nil, let page = selPage { updateSelDrag(t.location(in: page)); return }
             guard let page = lassoPage else { return }
-            if let from = moveFrom { moveSelection(to: t.location(in: page), from: from); moveFrom = t.location(in: page); return }
             for c in e.coalescedTouches(for: t) ?? [t] { lassoPts.append(c.location(in: page)) }
             drawLasso(page)
         }
@@ -535,7 +546,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             erasePage?.overlay.path = nil
             erasePage = nil
         case .lasso:
-            if moveFrom != nil { moveFrom = nil; model.endGesture(); drawSelection(); return }
+            if selDrag != nil { endSelDrag(); return }
             finishLasso()
         }
     }
@@ -544,7 +555,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if let l = live { l.page.liveLayer.path = nil }
         live = nil
         if erasePage != nil { model.endGesture(); erasePage?.overlay.path = nil; erasePage = nil }
-        if moveFrom != nil { moveFrom = nil; model.endGesture() }
+        if selDrag != nil { endSelDrag() }
         lassoPage?.overlay.path = nil
         lassoPts = []
     }
@@ -665,12 +676,83 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return inside.insetBy(dx: -tol, dy: -tol).contains(l) && !inside.insetBy(dx: tol, dy: tol).contains(l)
     }
 
-    // MARK: lasso
+    // MARK: selection (lasso or box)
+
+    private enum SelDrag { case move, resize, rotate }
+    private var selDrag: SelDrag?
+    private var selStart: CGPoint = .zero
+    private var selOrig: [String: EdObject] = [:]
+    private var selBox: CGRect = .null
+    private lazy var boxMode: Bool = config.tool == "select"
+    /// copied items (kept while the app runs, for any document)
+    private static var clipboard: [EdObject] = []
+
+    private var selPage: PageView? { pageViews.first { $0.page.ownerId == selectionOwner } }
+
+    private func handles(_ b: CGRect) -> (resize: CGPoint, rotate: CGPoint) {
+        (CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.midX, y: b.minY - CGFloat(26 / zoom)))
+    }
+
+    /// what a touch at `p` on the selection's page grabs
+    private func selHit(_ p: CGPoint) -> SelDrag? {
+        guard !selection.isEmpty else { return nil }
+        let b = selectionBounds().insetBy(dx: -6, dy: -6)
+        let h = handles(b)
+        let r = CGFloat(24 / zoom)
+        if hypot(p.x - h.rotate.x, p.y - h.rotate.y) <= r { return .rotate }
+        if hypot(p.x - h.resize.x, p.y - h.resize.y) <= r { return .resize }
+        if b.insetBy(dx: -12, dy: -12).contains(p) { return .move }
+        return nil
+    }
+
+    private func beginSelDrag(_ kind: SelDrag, at p: CGPoint) {
+        selDrag = kind
+        selStart = p
+        selBox = selectionBounds()
+        selOrig = [:]
+        for id in selection { if let o = model.objects[id] { selOrig[id] = o } }
+        model.beginGesture()
+    }
+
+    private func updateSelDrag(_ p: CGPoint) {
+        guard let kind = selDrag else { return }
+        var changes: [(String, EdObject?)] = []
+        switch kind {
+        case .move:
+            let dx = Double(p.x - selStart.x), dy = Double(p.y - selStart.y)
+            for (id, o) in selOrig { changes.append((id, o.moved(dx, dy))) }
+        case .resize:
+            let a = CGPoint(x: selBox.minX, y: selBox.minY)
+            let d = CGPoint(x: selStart.x - a.x, y: selStart.y - a.y)
+            let len2 = Double(d.x * d.x + d.y * d.y)
+            guard len2 > 0 else { return }
+            let s = max(0.1, Double((p.x - a.x) * d.x + (p.y - a.y) * d.y) / len2)
+            for (id, o) in selOrig { changes.append((id, o.scaled(s, about: a))) }
+        case .rotate:
+            let c = CGPoint(x: selBox.midX, y: selBox.midY)
+            let deg = Double(atan2(p.y - c.y, p.x - c.x) - atan2(selStart.y - c.y, selStart.x - c.x)) * 180 / .pi
+            for (id, o) in selOrig { changes.append((id, o.rotated(deg, about: c))) }
+        }
+        model.live(changes)
+        drawSelection()
+    }
+
+    private func endSelDrag() {
+        guard selDrag != nil else { return }
+        selDrag = nil
+        selOrig = [:]
+        model.endGesture()
+        drawSelection()
+    }
 
     private func drawLasso(_ page: PageView) {
         guard lassoPts.count > 1 else { return }
         let path = CGMutablePath()
-        path.addLines(between: lassoPts)
+        if boxMode, let a = lassoPts.first, let b = lassoPts.last {
+            path.addRect(CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y)))
+        } else {
+            path.addLines(between: lassoPts)
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         page.overlay.path = path
@@ -681,15 +763,26 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         CATransaction.commit()
     }
 
+    /// the area last circled (for Screenshot), page units
+    private var captureArea: CGPath?
+
     private func finishLasso() {
         guard let page = lassoPage else { return }
-        let poly = lassoPts
+        let pts = lassoPts
         lassoPts = []
         page.overlay.path = nil
-        guard poly.count > 2 else { return }
+        guard pts.count > 1 else { return }
         let path = CGMutablePath()
-        path.addLines(between: poly)
-        path.closeSubpath()
+        if boxMode, let a = pts.first, let b = pts.last {
+            let r = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+            guard r.width > 2 || r.height > 2 else { return }
+            path.addRect(r)
+        } else {
+            guard pts.count > 2 else { return }
+            path.addLines(between: pts)
+            path.closeSubpath()
+        }
+        captureArea = path
         var ids = Set<String>()
         for o in model.on(page.page.ownerId) where !o.locked {
             if o.isStroke {
@@ -723,13 +816,21 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     private func drawSelection() {
-        guard let page = pageViews.first(where: { $0.page.ownerId == selectionOwner }) else { return }
+        guard let page = selPage else { return }
         selection = selection.filter { model.objects[$0] != nil }
-        if selection.isEmpty { clearSelection(); return }
+        if selection.isEmpty { clearSelection(keepArea: true); return }
         let b = selectionBounds().insetBy(dx: -6, dy: -6)
+        let h = handles(b)
+        let r = CGFloat(7 / zoom)
+        let path = CGMutablePath()
+        path.addRoundedRect(in: b, cornerWidth: 4, cornerHeight: 4)
+        path.move(to: CGPoint(x: b.midX, y: b.minY))
+        path.addLine(to: CGPoint(x: h.rotate.x, y: h.rotate.y + r))
+        path.addEllipse(in: CGRect(x: h.rotate.x - r, y: h.rotate.y - r, width: r * 2, height: r * 2))
+        path.addEllipse(in: CGRect(x: h.resize.x - r, y: h.resize.y - r, width: r * 2, height: r * 2))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        page.overlay.path = CGPath(roundedRect: b, cornerWidth: 4, cornerHeight: 4, transform: nil)
+        page.overlay.path = path
         page.overlay.fillColor = UIColor(red: 1, green: 0.45, blue: 0.7, alpha: 0.06).cgColor
         page.overlay.strokeColor = UIColor(red: 1, green: 0.35, blue: 0.65, alpha: 0.95).cgColor
         page.overlay.lineWidth = 1.5 / CGFloat(zoom)
@@ -738,68 +839,80 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         showSelectionBar()
     }
 
-    private func moveSelection(to p: CGPoint, from: CGPoint) {
-        let dx = Double(p.x - from.x), dy = Double(p.y - from.y)
-        var changes: [(String, EdObject?)] = []
-        for id in selection {
-            guard var o = model.objects[id] else { continue }
-            o.x += dx
-            o.y += dy
-            o.touch()
-            changes.append((id, o))
-        }
-        model.live(changes)
-        drawSelection()
-    }
-
-    private func clearSelection() {
-        if let page = pageViews.first(where: { $0.page.ownerId == selectionOwner }) { page.overlay.path = nil }
+    private func clearSelection(keepArea: Bool = false) {
+        selPage?.overlay.path = nil
         selection = []
         selectionOwner = nil
+        if !keepArea { captureArea = nil }
         selectionBar?.removeFromSuperview()
         selectionBar = nil
     }
 
+    // the menu above the page while items are selected
     private func showSelectionBar() {
-        if selectionBar == nil {
-            let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
-            bar.layer.cornerRadius = 14
-            bar.clipsToBounds = true
-            let count = UILabel()
-            count.textColor = .white
-            count.font = .systemFont(ofSize: 14, weight: .semibold)
-            count.tag = 7
-            let del = UIButton(type: .system)
-            del.setTitle("Delete", for: .normal)
-            del.tintColor = UIColor(red: 1, green: 0.35, blue: 0.35, alpha: 1)
-            del.addAction(UIAction { [weak self] _ in self?.deleteSelection() }, for: .touchUpInside)
-            let done = UIButton(type: .system)
-            done.setTitle("Done", for: .normal)
-            done.tintColor = .white
-            done.addAction(UIAction { [weak self] _ in self?.clearSelection() }, for: .touchUpInside)
-            let row = UIStackView(arrangedSubviews: [count, del, done])
-            row.spacing = 18
-            row.alignment = .center
-            row.translatesAutoresizingMaskIntoConstraints = false
-            bar.contentView.addSubview(row)
-            NSLayoutConstraint.activate([
-                row.leadingAnchor.constraint(equalTo: bar.contentView.leadingAnchor, constant: 16),
-                row.trailingAnchor.constraint(equalTo: bar.contentView.trailingAnchor, constant: -16),
-                row.topAnchor.constraint(equalTo: bar.contentView.topAnchor, constant: 6),
-                row.bottomAnchor.constraint(equalTo: bar.contentView.bottomAnchor, constant: -6),
-            ])
-            bar.accessibilityIdentifier = "selection-bar"
-            view.addSubview(bar)
-            selectionBar = bar
+        selectionBar?.removeFromSuperview()
+        let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+        bar.layer.cornerRadius = 14
+        bar.clipsToBounds = true
+        bar.accessibilityIdentifier = "selection-bar"
+        let count = UILabel()
+        count.text = "\(selection.count) selected"
+        count.textColor = .white
+        count.font = .systemFont(ofSize: 14, weight: .semibold)
+        func item(_ title: String, _ symbol: String, danger: Bool = false, _ act: @escaping () -> Void) -> UIButton {
+            var c = UIButton.Configuration.plain()
+            c.title = title
+            c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
+            c.imagePadding = 4
+            c.baseForegroundColor = danger ? UIColor(red: 1, green: 0.4, blue: 0.4, alpha: 1) : .white
+            c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
+            let b = UIButton(configuration: c)
+            b.addAction(UIAction { _ in act() }, for: .touchUpInside)
+            return b
         }
-        (selectionBar?.viewWithTag(7) as? UILabel)?.text = "\(selection.count) selected"
+        let colours = UIButton(configuration: { var c = UIButton.Configuration.plain(); c.title = "Colour"; c.image = UIImage(systemName: "paintpalette"); c.imagePadding = 4; c.baseForegroundColor = .white; return c }())
+        colours.menu = UIMenu(children: config.inkPalette.map { hex in
+            UIAction(title: hex, image: UIImage(systemName: "circle.fill")?.withTintColor(parseColor(hex), renderingMode: .alwaysOriginal)) { [weak self] _ in self?.recolourSelection(hex) }
+        })
+        colours.showsMenuAsPrimaryAction = true
+        let shot = UIButton(configuration: { var c = UIButton.Configuration.plain(); c.title = "Screenshot"; c.image = UIImage(systemName: "camera.viewfinder"); c.imagePadding = 4; c.baseForegroundColor = .white; return c }())
+        shot.menu = UIMenu(children: [
+            UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in if let i = self?.screenshot() { UIPasteboard.general.image = i } },
+            UIAction(title: "Save / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self, weak shot] _ in self?.shareScreenshot(from: shot) },
+        ])
+        shot.showsMenuAsPrimaryAction = true
+        let grouped = Set(selection.compactMap { model.objects[$0]?.groupId }).count == 1 && selection.allSatisfy { model.objects[$0]?.groupId != nil }
+        let row = UIStackView(arrangedSubviews: [
+            count,
+            item("Copy", "doc.on.doc") { [weak self] in self?.copySelection() },
+            item("Cut", "scissors") { [weak self] in self?.copySelection(); self?.deleteSelection() },
+            item("Duplicate", "plus.square.on.square") { [weak self] in self?.duplicateSelection() },
+            colours,
+            item(grouped ? "Ungroup" : "Group", grouped ? "rectangle.3.group" : "rectangle.3.group.fill") { [weak self] in self?.groupSelection(!grouped) },
+            shot,
+            item("Delete", "trash", danger: true) { [weak self] in self?.deleteSelection() },
+            item("Done", "checkmark") { [weak self] in self?.clearSelection() },
+        ])
+        row.spacing = 2
+        row.alignment = .center
+        row.translatesAutoresizingMaskIntoConstraints = false
+        bar.contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: bar.contentView.leadingAnchor, constant: 12),
+            row.trailingAnchor.constraint(equalTo: bar.contentView.trailingAnchor, constant: -8),
+            row.topAnchor.constraint(equalTo: bar.contentView.topAnchor, constant: 2),
+            row.bottomAnchor.constraint(equalTo: bar.contentView.bottomAnchor, constant: -2),
+        ])
+        view.addSubview(bar)
+        selectionBar = bar
         layoutSelectionBar()
     }
 
     private func layoutSelectionBar() {
         guard let bar = selectionBar else { return }
         let size = bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        bar.frame = CGRect(x: (view.bounds.width - size.width) / 2, y: toolBar.frame.maxY + 10, width: size.width, height: max(40, size.height))
+        let w = min(size.width, view.bounds.width - 20)
+        bar.frame = CGRect(x: (view.bounds.width - w) / 2, y: toolBar.frame.maxY + 10, width: w, height: max(44, size.height))
     }
 
     private func deleteSelection() {
@@ -807,20 +920,120 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         clearSelection()
     }
 
+    private func copySelection() {
+        EditorViewController.clipboard = selection.compactMap { model.objects[$0] }.sorted { $0.z < $1.z }
+        rebuildTools()
+    }
+
+    private func duplicateSelection() {
+        guard let owner = selectionOwner else { return }
+        let items = selection.compactMap { model.objects[$0] }.sorted { $0.z < $1.z }
+        selection = paste(items, owner: owner, dx: 20, dy: 20)
+        drawSelection()
+    }
+
+    /// paste items onto a page; returns the new ids (whole groups stay grouped)
+    @discardableResult private func paste(_ items: [EdObject], owner: String, dx: Double, dy: Double) -> [String] {
+        var z = model.nextZ(owner)
+        var groups: [String: String] = [:]
+        var changes: [(String, EdObject?)] = []
+        for o in items {
+            let g = o.groupId.map { old in groups[old] ?? { let n = newId(); groups[old] = n; return n }() }
+            let n = o.pasted(owner: owner, dx: dx, dy: dy, z: z, group: g)
+            z += 1
+            changes.append((n.id, n))
+        }
+        model.commit(changes)
+        return changes.map { $0.0 }
+    }
+
+    /// paste copied items onto the page in the middle of the screen
+    private func pasteClipboard() {
+        let items = EditorViewController.clipboard
+        guard !items.isEmpty, pageViews.indices.contains(currentPage) else { return }
+        let page = pageViews[currentPage]
+        // centre them on the visible part of the page
+        var b = CGRect.null
+        for o in items { b = b.union(o.pageBounds) }
+        let visible = scroll.convert(scroll.bounds, to: page).intersection(page.bounds)
+        let dx = Double(visible.midX - b.midX), dy = Double(visible.midY - b.midY)
+        clearSelection()
+        setTool(.lasso)
+        selection = paste(items, owner: page.page.ownerId, dx: dx, dy: dy)
+        selectionOwner = page.page.ownerId
+        drawSelection()
+    }
+
+    private func recolourSelection(_ hex: String) {
+        model.commit(selection.compactMap { id in model.objects[id].map { (id, $0.recoloured(hex)) } })
+        drawSelection()
+    }
+
+    private func groupSelection(_ on: Bool) {
+        let gid: String? = on ? newId() : nil
+        model.commit(selection.compactMap { id in model.objects[id].map { (id, $0.grouped(gid)) } })
+        drawSelection()
+    }
+
+    /// the circled area (or the selection) as a picture: page, PDF and ink
+    private func screenshot() -> UIImage? {
+        guard let page = selPage else { return nil }
+        let area = captureArea ?? CGPath(rect: selectionBounds().insetBy(dx: -8, dy: -8), transform: nil)
+        let r = area.boundingBoxOfPath.intersection(page.bounds)
+        guard r.width > 1, r.height > 1 else { return nil }
+        let paper = page.backgroundColor ?? .white
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 3
+        // the page's ink and lines, without its paper (the PDF goes underneath)
+        page.backgroundColor = .clear
+        selPage?.overlay.isHidden = true
+        let top = UIGraphicsImageRenderer(bounds: r, format: fmt).image { ctx in page.layer.render(in: ctx.cgContext) }
+        page.backgroundColor = paper
+        selPage?.overlay.isHidden = false
+        return UIGraphicsImageRenderer(bounds: r, format: fmt).image { ctx in
+            let c = ctx.cgContext
+            c.addPath(area)
+            c.clip()
+            paper.setFill()
+            c.fill(r)
+            if let pdf = pdfPage(page.page) {
+                c.saveGState()
+                c.translateBy(x: 0, y: page.bounds.height)
+                c.scaleBy(x: 1, y: -1)
+                let box = pdf.getBoxRect(.cropBox)
+                let rot = abs(pdf.rotationAngle) % 180 == 90
+                let w = rot ? box.height : box.width
+                let h = rot ? box.width : box.height
+                c.scaleBy(x: page.bounds.width / max(1, w), y: page.bounds.height / max(1, h))
+                c.concatenate(pdf.getDrawingTransform(.cropBox, rect: CGRect(x: 0, y: 0, width: w, height: h), rotate: 0, preserveAspectRatio: true))
+                c.drawPDFPage(pdf)
+                c.restoreGState()
+            }
+            top.draw(in: r)
+        }
+    }
+
+    private func shareScreenshot(from anchor: UIView?) {
+        guard let img = screenshot() else { return }
+        let vc = UIActivityViewController(activityItems: [img], applicationActivities: nil)
+        vc.popoverPresentationController?.sourceView = anchor ?? view
+        present(vc, animated: true)
+    }
+
     @objc private func selectionPan(_ g: UIPanGestureRecognizer) {
-        guard let page = pageViews.first(where: { $0.page.ownerId == selectionOwner }) else { return }
+        guard let page = selPage else { return }
         let p = g.location(in: page)
         switch g.state {
-        case .began: moveFrom = p; model.beginGesture()
-        case .changed: if let f = moveFrom { moveSelection(to: p, from: f); moveFrom = p }
-        default: moveFrom = nil; model.endGesture(); drawSelection()
+        case .began: beginSelDrag(selHit(p) ?? .move, at: p)
+        case .changed: updateSelDrag(p)
+        default: endSelDrag()
         }
     }
 
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard g is UIPanGestureRecognizer, g.view === content else { return true }
-        guard !selection.isEmpty, let page = pageViews.first(where: { $0.page.ownerId == selectionOwner }) else { return false }
-        return selectionBounds().insetBy(dx: -12, dy: -12).contains(g.location(in: page))
+        guard let page = selPage else { return false }
+        return selHit(g.location(in: page)) != nil
     }
 
     // MARK: links & item images from the web app

@@ -9,7 +9,8 @@ import { OrbitNative, isIosApp } from '../../native'
 import { ensureCopied } from '../../pdf/nativePdf'
 import { pageFileId, pageLinks } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
-import { renderSnapshots } from './snapshots'
+import { NATIVE_TYPES, renderSnapshots } from './snapshots'
+import { measureTextHeight } from '../../canvas/text'
 
 const KEY = 'orbit-native-editor'
 
@@ -90,13 +91,16 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
   }
 }
 
-/** store what the native editor changed (it sends small batches while you write) */
-export async function applyNativeSave(json: string) {
+/** store what the native editor changed (it sends small batches while you write); returns the stored items */
+export async function applyNativeSave(json: string): Promise<CanvasObject[]> {
   const { put, del } = JSON.parse(json) as { put: CanvasObject[]; del: string[] }
+  // a resized text box gets the height its text needs, like in the classic editor
+  for (const o of put) if (o.type === 'text') o.height = measureTextHeight(o.data, o.width)
   await db.transaction('rw', db.canvasObjects, async () => {
     if (put.length) await db.canvasObjects.bulkPut(put)
     if (del.length) await db.canvasObjects.bulkDelete(del)
   })
+  return put
 }
 
 /** remember the pens and colours chosen in the native editor for both editors */
@@ -130,8 +134,24 @@ export async function openNativeEditor(doc: OrbitDocument, startPageId?: string)
     const config = await buildConfig(doc, startPageId)
     // saves can arrive until the moment it closes; store them in order
     let chain = Promise.resolve()
+    // items the native editor changed but doesn't draw itself (moved, resized, recoloured text, cards…) are redrawn
+    let redraw = new Map<string, CanvasObject>()
+    let redrawTimer: ReturnType<typeof setTimeout> | undefined
     const save = (json: string) => {
-      chain = chain.then(() => applyNativeSave(json)).catch((e) => console.error('[orbit] native editor save failed', e))
+      chain = chain
+        .then(() => applyNativeSave(json))
+        .then((stored) => {
+          const rich = stored.filter((o) => !NATIVE_TYPES.has(o.type))
+          if (!rich.length) return
+          rich.forEach((o) => redraw.set(o.id, o))
+          clearTimeout(redrawTimer)
+          redrawTimer = setTimeout(() => {
+            const list = [...redraw.values()]
+            redraw = new Map()
+            void renderSnapshots(doc, list, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+          }, 150)
+        })
+        .catch((e) => console.error('[orbit] native editor save failed', e))
     }
     let closed = false
     const send = (payload: { snaps?: Record<string, unknown>; links?: Record<string, unknown> }) => {
