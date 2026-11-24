@@ -112,12 +112,15 @@ Owner chose **option 2: hybrid** — the document editor is native on iPad (120 
   (`EditorTextSelection.swift`: hold a word, handles across pages, Look Up / Copy / Highlight / Link / Comment /
   Select All / All Pages); invert like the web (`Invert.swift`: hue-keeping PDF invert with pictures kept via
   CGPDFScanner image quads, ink `invertColor`, highlighter kept, snapshots rendered with InvertContext).
-  **Remaining, in the owner's order:** copy pages to another doc; undo for page delete; (pictures) crop, freehand
-  crop, replace, save to My stickers, GIF playback, camera + recent-photo strip; native sticker panel; calendar &
-  habit & other cards drawn natively (now web-drawn pictures); opening a card (task dialog etc.); toolbar on
-  side/bottom + grip; custom icons; UI styles / Cute mode / fonts; desk pets; open/close zoom transitions; laser
-  timings; recording speed + tap ink to jump; shape kinds triangle/polygon + radius/opacity in shape tool; keyboard
-  shortcuts; Pen-type previews.
+  Also done (24 Nov, evening): undoable page removal (model.pushCustom + toast), copy/paste pages between docs;
+  pictures (`EditorPictures.swift`: crop rect / 7 shapes / freehand, replace, save to My stickers, GIFs play via
+  CGImageSource, photo strip + Camera, native sticker panel with Orbit packs / My stickers / GIPHY); laser like the
+  web (700 ms, stay 2 s); playback speed + tap ink to jump; shape corner radius; keyboard shortcuts (`EditorKeys.swift`).
+  **NOT YET COMPILED:** commits after 9a3c… (pictures onward) were pushed while GitHub Actions was blocked by
+  billing (24 Nov ~17:50) — first thing: run the iOS compile and fix Swift errors.
+  **Remaining:** calendar & habit & other cards drawn natively (now web-drawn pictures); opening a card (task
+  dialog etc.); toolbar on side/bottom + grip; custom icons; UI styles / Cute mode / fonts; desk pets; open/close
+  zoom transitions; Pen-type previews.
 - CI cert clean-up: `.github/scripts/orbit_certs.py` removes only certificates made by Orbit's own builds (owner's rule).
 
 ## 6. The iPad app
