@@ -27,7 +27,8 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "pdfWrite", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pdfRender", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openEditor", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "editorSnapshots", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "editorSnapshots", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "editorResume", returnType: CAPPluginReturnPromise)
     ]
 
     private var pencil: UIPencilInteraction?

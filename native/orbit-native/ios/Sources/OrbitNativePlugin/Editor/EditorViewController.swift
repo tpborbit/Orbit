@@ -11,6 +11,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     let model: EditorModel
     /// "back" or "classic", with the page shown and the tool settings
     var onClose: ((_ reason: String, _ pageId: String?, _ tools: [String: Any]) -> Void)?
+    /// ask the web app for a picker (photos, stickers, cards…); the editor steps aside meanwhile
+    var onRequest: (([String: Any]) -> Void)?
 
     private let scroll = UIScrollView()
     private let content = UIView()
@@ -317,6 +319,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         toolStack.addArrangedSubview(toolButton("textformat", "Text", active: tool == .text) { [weak self] in self?.setTool(.text) })
         toolStack.addArrangedSubview(toolButton("square.on.circle", "Shapes", active: tool == .shape) { [weak self] in self?.setTool(.shape) })
         toolStack.addArrangedSubview(toolButton("arrow.triangle.branch", "Connector", active: tool == .connector) { [weak self] in self?.setTool(.connector) })
+        toolStack.addArrangedSubview(toolButton("photo", "Add image", active: false) { [weak self] in self?.requestPicker("image") })
+        toolStack.addArrangedSubview(toolButton("face.smiling", "Stickers & GIFs", active: false) { [weak self] in self?.requestPicker("sticker") })
+        let insert = toolButton("plus.circle", "Insert", active: false) {}
+        insert.menu = UIMenu(children: [("task", "Task card", "checkmark.square"), ("project", "Project card", "folder"), ("goal", "Goal card", "target"), ("note", "Note card", "note.text"),
+                                        ("calendar", "Calendar", "calendar"), ("focus", "Focus timer", "timer"), ("habits", "Habit tracker", "repeat")].map { k, title, icon in
+            UIAction(title: title, image: UIImage(systemName: icon)) { [weak self] _ in self?.requestPicker(k) }
+        })
+        insert.showsMenuAsPrimaryAction = true
+        toolStack.addArrangedSubview(insert)
 
         switch tool {
         case .ink(let t):
@@ -1545,6 +1556,38 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     private func clearConnectMark() {
         if selection.isEmpty { pageViews.forEach { if $0.loaded { $0.overlay.path = nil } } }
+    }
+
+    // MARK: web pickers (photos, stickers, cards, widgets)
+
+    private func requestPicker(_ kind: String) {
+        endTextEditing()
+        clearSelection()
+        guard pageViews.indices.contains(currentPage) else { return }
+        let page = pageViews[currentPage]
+        let visible = scroll.convert(scroll.bounds, to: page).intersection(page.bounds)
+        let c = visible.isNull ? CGPoint(x: page.bounds.midX, y: page.bounds.midY) : CGPoint(x: visible.midX, y: visible.midY)
+        model.flush()
+        onRequest?(["kind": kind, "ownerId": page.page.ownerId, "x": Double(c.x), "y": Double(c.y), "pageWidth": page.page.width])
+    }
+
+    /// items the web app made (picked photo, sticker, card…): add them on top and select them, ready to move
+    func addObjects(_ list: [[String: Any]]) {
+        var changes: [(String, EdObject?)] = []
+        var owner: String?
+        for d in list {
+            guard var o = EdObject(d) else { continue }
+            o.z = model.nextZ(o.ownerId) + Double(changes.count)
+            o.touch()
+            owner = o.ownerId
+            changes.append((o.id, o))
+        }
+        guard !changes.isEmpty else { return }
+        model.commit(changes)
+        setTool(.lasso)
+        selection = changes.map { $0.0 }
+        selectionOwner = owner
+        drawSelection()
     }
 
     // MARK: links & item images from the web app

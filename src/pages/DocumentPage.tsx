@@ -23,7 +23,7 @@ import {
 import { db } from '../db/db'
 import { duplicateDocument } from '../db/repo'
 import { trashDocument } from '../db/trash'
-import type { DocPage, OrbitDocument } from '../db/types'
+import type { CanvasObject, DocPage, OrbitDocument } from '../db/types'
 import { EditorWorkspace, SaveIndicator, type WorkspaceApi } from '../canvas/EditorWorkspace'
 import type { EditorHandle, LongPressInfo } from '../canvas/CanvasEditor'
 import { TextSelectionLayer, type TextSel } from '../pdf/TextSelection'
@@ -40,6 +40,7 @@ import { PageSidebar } from '../pdf/PageSidebar'
 import { closeWithZoom } from '../lib/motion'
 import { useOpenDocs } from '../features/docs/openDocs'
 import { nativeEditorCanOpen, nativeEditorEnabled, openNativeEditor } from '../features/nativeEditor/nativeEditor'
+import { NativePicker, type NativeRequest } from '../features/nativeEditor/NativePicker'
 import { useCurrentPage } from '../features/share/incoming'
 import { ExportDialog, type PresentOptions } from '../pdf/ExportDialog'
 import { PresentMode } from '../pdf/PresentMode'
@@ -119,11 +120,12 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
   const [params] = useSearchParams()
   const [classic, setClassic] = useState(() => params.get('classic') === '1' || !nativeEditorEnabled() || !nativeEditorCanOpen(doc))
   const started = useRef(false)
+  const [pick, setPick] = useState<{ req: NativeRequest; done: (o: CanvasObject[]) => void } | null>(null)
   useEffect(() => {
     if (classic || started.current) return
     started.current = true
     useOpenDocs.getState().open(doc.id)
-    openNativeEditor(doc, params.get('pageId') ?? undefined)
+    openNativeEditor(doc, params.get('pageId') ?? undefined, (req) => new Promise<CanvasObject[]>((done) => setPick({ req, done })))
       .then((r) => {
         if (r.reason === 'classic') {
           // same document, same page, in the classic editor
@@ -142,7 +144,18 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
   if (!classic)
     return (
       <div className="flex h-full items-center justify-center text-[var(--text-2)]" data-testid="native-editor-open">
-        Opening…
+        {pick ? (
+          <NativePicker
+            key={pick.req.kind + pick.req.x}
+            req={pick.req}
+            onDone={(objs) => {
+              pick.done(objs)
+              setPick(null)
+            }}
+          />
+        ) : (
+          'Opening…'
+        )}
       </div>
     )
   return <DocumentEditor doc={doc} />

@@ -6,6 +6,8 @@ import Capacitor
 /// in small batches ("editorSave") and the web app stores and syncs them like its own.
 enum OrbitEditorHost {
     static weak var current: EditorViewController?
+    /// the editor while it has stepped aside for a web picker (kept alive here)
+    static var parked: EditorViewController?
 }
 
 extension OrbitNativePlugin {
@@ -16,6 +18,20 @@ extension OrbitNativePlugin {
         DispatchQueue.main.async {
             OrbitEditorHost.current?.applyExtras(d)
             call.resolve()
+        }
+    }
+
+    /// back from a web picker, with the new items: { objects: [...] }
+    @objc func editorResume(_ call: CAPPluginCall) {
+        let d = call.getString("json").flatMap { $0.data(using: .utf8) }.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        let objects = d?["objects"] as? [[String: Any]] ?? []
+        DispatchQueue.main.async { [weak self] in
+            guard let vc = OrbitEditorHost.parked, let host = self?.bridge?.viewController else { call.resolve(); return }
+            OrbitEditorHost.parked = nil
+            host.present(vc, animated: false) {
+                vc.addObjects(objects)
+                call.resolve()
+            }
         }
     }
 
@@ -39,6 +55,13 @@ extension OrbitNativePlugin {
                       let out = try? JSONSerialization.data(withJSONObject: payload),
                       let s = String(data: out, encoding: .utf8) else { return }
                 self?.notifyListeners("editorSave", data: ["json": s])
+            }
+            vc.onRequest = { [weak self, weak vc] req in
+                guard let vc = vc, let s = String(data: (try? JSONSerialization.data(withJSONObject: req)) ?? Data(), encoding: .utf8) else { return }
+                OrbitEditorHost.parked = vc
+                vc.dismiss(animated: false) {
+                    self?.notifyListeners("editorRequest", data: ["json": s])
+                }
             }
             vc.onClose = { [weak self] reason, pageId, tools in
                 var r: [String: Any] = ["reason": reason, "tools": tools]
