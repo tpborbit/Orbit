@@ -11,6 +11,8 @@ import Capacitor
 enum OrbitPdf {
     /// thumbnail(of:) draws at the screen's scale; sizes are divided by it to get exact pixels
     static var screenScale: CGFloat = 2
+    /** the image scale thumbnail(of:) really draws at (measured on the first page) */
+    static var thumbScale: CGFloat? = nil
     static let queue = DispatchQueue(label: "orbit.pdf", qos: .userInitiated)
     static var docs: [String: PDFDocument] = [:]
     static var order: [String] = []
@@ -107,7 +109,7 @@ extension OrbitNativePlugin {
         OrbitPdf.queue.async {
             let folder = OrbitPdf.dir("orbit-pdf-pages", caches: true).appendingPathComponent(OrbitPdf.safe(id), isDirectory: true)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let out = folder.appendingPathComponent("\(index)@\(Int((scale * 1000).rounded())).jpg")
+            let out = folder.appendingPathComponent("\(index)@\(Int((scale * 1000).rounded()))-v2.jpg")
             if FileManager.default.fileExists(atPath: out.path), let img = UIImage(contentsOfFile: out.path) {
                 // touch it so the cache keeps recently used pages
                 try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: out.path)
@@ -126,10 +128,23 @@ extension OrbitNativePlugin {
             }
             let size = CGSize(width: max(1, w.rounded(.down)), height: max(1, h.rounded(.down)))
             // PDFKit draws the page as displayed (crop box, rotation, annotations) on a white page
-            let k = max(1, OrbitPdf.screenScale)
-            let image = page.thumbnail(of: CGSize(width: size.width / k, height: size.height / k), for: .cropBox)
+            // PDFKit draws the page as displayed (crop box, rotation, annotations). thumbnail(of:)
+            // works in points and multiplies by its own image scale, so the size asked for is
+            // corrected by the scale it really used (measured once) to get exactly `size` pixels;
+            // a page drawn smaller than asked looks grainy when zoomed in.
+            func draw(_ k: CGFloat) -> UIImage { page.thumbnail(of: CGSize(width: size.width / k, height: size.height / k), for: .cropBox) }
+            var image = draw(OrbitPdf.thumbScale ?? OrbitPdf.screenScale)
+            let got = CGFloat(image.cgImage?.width ?? 0)
+            if got > 0 {
+                let used = got / (size.width / (OrbitPdf.thumbScale ?? OrbitPdf.screenScale))
+                if OrbitPdf.thumbScale == nil || abs(used - (OrbitPdf.thumbScale ?? 0)) > 0.05 {
+                    let first = OrbitPdf.thumbScale == nil
+                    OrbitPdf.thumbScale = used
+                    if first, abs(got - size.width) / size.width > 0.05 { image = draw(used) }
+                }
+            }
             let px = CGSize(width: image.cgImage.map { CGFloat($0.width) } ?? size.width, height: image.cgImage.map { CGFloat($0.height) } ?? size.height)
-            guard let jpeg = image.jpegData(compressionQuality: 0.9) else { return call.reject("Couldn’t draw the page") }
+            guard let jpeg = image.jpegData(compressionQuality: 0.95) else { return call.reject("Couldn’t draw the page") }
             do {
                 try jpeg.write(to: out, options: .atomic)
             } catch {
