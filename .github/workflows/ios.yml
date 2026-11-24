@@ -10,17 +10,22 @@ name: iPad app → TestFlight
 #   ASC_KEY_P8            the whole text of the downloaded AuthKey_XXXX.p8 file
 # The API key needs the "Admin" role so Xcode can create the signing certificate itself.
 
+# Mac minutes are expensive (they use the free Actions minutes ~10× faster), so this runs only by hand:
+#   check_only ticked → a quick unsigned compile (no signing, no upload)
+#   otherwise         → signed archive, uploaded to TestFlight when "upload" is ticked
+# Build numbers are the run number plus the repository variable BUILD_OFFSET (Settings → Secrets and
+# variables → Actions → Variables), so a copy of this repo can keep counting above earlier uploads.
 on:
-  # any change to the iPad parts: check it still compiles (no signing, no upload)
-  push:
-    branches: [main]
-    paths: ['ios/**', 'native/**', 'src/native/**', 'capacitor.config.ts', 'package.json', '.github/workflows/ios.yml']
   workflow_dispatch:
     inputs:
       upload:
         description: Upload to TestFlight (untick to only check that it builds)
         type: boolean
         default: true
+      check_only:
+        description: Only check that it compiles (no signing, quick)
+        type: boolean
+        default: false
 
 concurrency:
   group: ios-testflight
@@ -28,7 +33,7 @@ concurrency:
 
 jobs:
   compile:
-    if: github.event_name == 'push'
+    if: inputs.check_only
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -52,7 +57,7 @@ jobs:
           exit ${PIPESTATUS[0]}
 
   testflight:
-    if: github.event_name == 'workflow_dispatch'
+    if: ${{ !inputs.check_only }}
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
@@ -157,7 +162,7 @@ jobs:
             -authenticationKeyIssuerID "$ISSUER" \
             DEVELOPMENT_TEAM="$TEAM" \
             CODE_SIGN_STYLE=Automatic \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="$(( ${{ github.run_number }} + ${{ vars.BUILD_OFFSET || 0 }} ))" \
             | tail -n 200
           exit ${PIPESTATUS[0]}
 
@@ -189,7 +194,7 @@ jobs:
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$KEY_ID.p8" \
             -authenticationKeyID "$KEY_ID" \
             -authenticationKeyIssuerID "$ISSUER"
-          echo "Uploaded build ${{ github.run_number }}. It shows in TestFlight after Apple finishes processing (usually 5–30 minutes)."
+          echo "Uploaded build $(( ${{ github.run_number }} + ${{ vars.BUILD_OFFSET || 0 }} )). It shows in TestFlight after Apple finishes processing (usually 5–30 minutes)."
 
       - name: Remove the certificate this build made
         if: always()
