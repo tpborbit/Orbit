@@ -5,7 +5,7 @@ import OrbitInk
 /// (120 Hz on ProMotion), PDF pages are drawn from their vector content, and the Apple Pencil
 /// writes with Orbit's own pens (same shapes as the web app, via OrbitInk).
 final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate {
-    enum Tool: Equatable { case ink(InkTool), eraser, lasso }
+    enum Tool: Equatable { case ink(InkTool), eraser, lasso, text }
 
     private var config: EditorConfig
     let model: EditorModel
@@ -61,6 +61,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         switch config.tool {
         case "eraser": tool = .eraser
         case "lasso", "select": tool = .lasso
+        case "text": tool = .text
         default: tool = .ink(InkTool(rawValue: config.tool) ?? config.penType)
         }
         previousTool = .ink(config.penType)
@@ -246,11 +247,22 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         tools.spacing = 10
         tools.alignment = .center
         tools.translatesAutoresizingMaskIntoConstraints = false
-        toolBar.contentView.addSubview(tools)
+        // one row (like Notability); it scrolls sideways when the options don't fit
+        let rowScroll = UIScrollView()
+        rowScroll.showsHorizontalScrollIndicator = false
+        rowScroll.translatesAutoresizingMaskIntoConstraints = false
+        toolBar.contentView.addSubview(rowScroll)
+        rowScroll.addSubview(tools)
         NSLayoutConstraint.activate([
-            tools.leadingAnchor.constraint(equalTo: toolBar.contentView.leadingAnchor, constant: 12),
-            tools.centerYAnchor.constraint(equalTo: toolBar.contentView.centerYAnchor),
-            tools.trailingAnchor.constraint(lessThanOrEqualTo: toolBar.contentView.trailingAnchor, constant: -12),
+            rowScroll.leadingAnchor.constraint(equalTo: toolBar.contentView.leadingAnchor),
+            rowScroll.trailingAnchor.constraint(equalTo: toolBar.contentView.trailingAnchor),
+            rowScroll.topAnchor.constraint(equalTo: toolBar.contentView.topAnchor),
+            rowScroll.bottomAnchor.constraint(equalTo: toolBar.contentView.bottomAnchor),
+            tools.leadingAnchor.constraint(equalTo: rowScroll.contentLayoutGuide.leadingAnchor, constant: 12),
+            tools.trailingAnchor.constraint(equalTo: rowScroll.contentLayoutGuide.trailingAnchor, constant: -12),
+            tools.centerYAnchor.constraint(equalTo: rowScroll.frameLayoutGuide.centerYAnchor),
+            tools.topAnchor.constraint(equalTo: rowScroll.contentLayoutGuide.topAnchor),
+            tools.bottomAnchor.constraint(equalTo: rowScroll.contentLayoutGuide.bottomAnchor),
         ])
         rebuildTools()
     }
@@ -297,6 +309,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         toolStack.addArrangedSubview(toolButton("highlighter", "Highlighter", active: tool == .ink(.highlighter)) { [weak self] in self?.setTool(.ink(.highlighter)) })
         toolStack.addArrangedSubview(toolButton("eraser", "Eraser", active: tool == .eraser) { [weak self] in self?.setTool(.eraser) })
         toolStack.addArrangedSubview(toolButton("lasso", "Lasso", active: tool == .lasso) { [weak self] in self?.setTool(.lasso) })
+        toolStack.addArrangedSubview(toolButton("textformat", "Text", active: tool == .text) { [weak self] in self?.setTool(.text) })
 
         switch tool {
         case .ink(let t):
@@ -375,6 +388,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             l.textColor = UIColor(white: 1, alpha: 0.6)
             l.font = .systemFont(ofSize: 13)
             optionStack.addArrangedSubview(l)
+        case .text:
+            buildTextOptions()
         }
     }
 
@@ -385,8 +400,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         case .ink(let i): config.tool = i.rawValue; if i != .pencil && i != .highlighter { config.penType = i }
         case .eraser: config.tool = "eraser"
         case .lasso: config.tool = boxMode ? "select" : "lasso"
+        case .text: config.tool = "text"
         }
         if t != .lasso { clearSelection() }
+        if t != .text { endTextEditing() }
         rebuildTools()
     }
 
@@ -403,6 +420,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     @objc private func openClassic() { close("classic") }
 
     private func close(_ reason: String) {
+        endTextEditing()
         model.flush()
         let pid = config.pages.indices.contains(currentPage) ? config.pages[currentPage].id : nil
         onClose?(reason, pid, config.toolsJSON())
@@ -427,9 +445,13 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         centerContent()
         loadVisible()
+        positionTextView()
     }
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { loadVisible() }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        loadVisible()
+        positionTextView()
+    }
 
     private func centerContent() {
         let w = content.frame.width
@@ -494,7 +516,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     private func pencilBegan(_ t: UITouch, _ e: UIEvent) {
+        if textView != nil { endTextEditing(); return }
         switch tool {
+        case .text:
+            if let page = pageAt(t) { handleTextTap(page, t.location(in: page)) }
         case .ink(let ink):
             guard let page = pageAt(t) else { return }
             let opt = config.ink[ink]!
@@ -523,6 +548,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     private func pencilMoved(_ t: UITouch, _ e: UIEvent) {
         switch tool {
+        case .text: break
         case .ink:
             add(e.coalescedTouches(for: t) ?? [t], predicted: e.predictedTouches(for: t) ?? [])
         case .eraser:
@@ -538,6 +564,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     private func pencilEnded(_ t: UITouch, _ e: UIEvent) {
         switch tool {
+        case .text: break
         case .ink:
             add(e.coalescedTouches(for: t) ?? [t], predicted: [])
             commitStroke()
@@ -1036,6 +1063,213 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return selHit(g.location(in: page)) != nil
     }
 
+    // MARK: text
+
+    private var textView: UITextView?
+    private var editingText: String?
+
+    static let textVariants: [(String, String)] = [("text", "Text"), ("heading", "Heading"), ("sticky", "Sticky"), ("callout", "Callout"), ("checklist", "Checklist")]
+    static let fontNames: [(String, String)] = [("sans", "System"), ("serif", "Serif"), ("rounded", "Rounded"), ("mono", "Mono"), ("hand", "Handwritten"), ("marker", "Marker"), ("elegant", "Elegant")]
+    static let textPad: [String: Double] = ["text": 4, "heading": 4, "sticky": 16, "callout": 14, "checklist": 10]
+    static let textWidth: [String: Double] = ["text": 320, "heading": 420, "sticky": 220, "callout": 340, "checklist": 300]
+
+    /// the same fonts as the classic editor (canvas/text.ts), from what iPad has built in
+    static func uiFont(_ key: String?, size: CGFloat, bold: Bool, italic: Bool) -> UIFont {
+        var f: UIFont
+        let sys = UIFont.systemFont(ofSize: size)
+        switch key {
+        case "serif": f = sys.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: size) } ?? sys
+        case "rounded": f = sys.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? sys
+        case "mono": f = sys.fontDescriptor.withDesign(.monospaced).map { UIFont(descriptor: $0, size: size) } ?? sys
+        case "hand": f = UIFont(name: "Noteworthy-Light", size: size) ?? UIFont(name: "ChalkboardSE-Regular", size: size) ?? sys
+        case "marker": f = UIFont(name: "MarkerFelt-Thin", size: size) ?? sys
+        case "elegant": f = UIFont(name: "Didot", size: size) ?? UIFont(name: "Baskerville", size: size) ?? sys
+        default: f = sys
+        }
+        var traits: UIFontDescriptor.SymbolicTraits = []
+        if bold { traits.insert(.traitBold) }
+        if italic { traits.insert(.traitItalic) }
+        if !traits.isEmpty, let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(traits)) { f = UIFont(descriptor: d, size: size) }
+        return f
+    }
+
+    /// new text's data (same defaults as the classic editor)
+    private func textDefaults() -> [String: Any] {
+        let variant = config.text["variant"] as? String ?? "text"
+        let color = config.text["color"] as? String ?? "#1d1d1f"
+        let size = num(config.text["fontSize"], 20)
+        var d: [String: Any] = ["variant": variant, "text": "", "fontSize": size, "color": color, "fill": "", "align": "left", "bold": false]
+        switch variant {
+        case "heading": d["fontSize"] = max(size, 32); d["bold"] = true
+        case "sticky": d["color"] = "#1d1d1f"; d["fill"] = "#ffe680"
+        case "callout": d["color"] = "#1d1d1f"; d["fill"] = "#e6f0ff"
+        case "checklist": d["items"] = [["id": newId(), "text": "", "done": false]]
+        default: break
+        }
+        if let f = config.text["font"] as? String { d["font"] = f }
+        return d
+    }
+
+    private func handleTextTap(_ page: PageView, _ p: CGPoint) {
+        if let o = model.on(page.page.ownerId).reversed().first(where: { $0.type == "text" && !$0.locked && $0.pageBounds.contains(p) }) {
+            beginTextEditing(o.id)
+            return
+        }
+        let data = textDefaults()
+        let variant = data["variant"] as? String ?? "text"
+        let fs = num(data["fontSize"], 20)
+        let w = EditorViewController.textWidth[variant] ?? 320
+        let pad = EditorViewController.textPad[variant] ?? 4
+        let now = isoNow()
+        let d: [String: Any] = ["id": newId(), "ownerId": page.page.ownerId, "type": "text", "x": Double(p.x), "y": Double(p.y) - fs * 0.7,
+                                "width": w, "height": variant == "sticky" ? w * 0.75 : fs * 1.3 + pad * 2, "rotation": 0, "z": model.nextZ(page.page.ownerId),
+                                "locked": false, "data": data, "createdAt": now, "updatedAt": now]
+        guard let o = EdObject(d) else { return }
+        model.commit([(o.id, o)])
+        beginTextEditing(o.id)
+    }
+
+    private func beginTextEditing(_ id: String) {
+        endTextEditing()
+        guard let o = model.objects[id], let page = pageViews.first(where: { $0.page.ownerId == o.ownerId }) else { return }
+        editingText = id
+        page.layer(for: id)?.isHidden = true
+        let tv = UITextView()
+        tv.accessibilityIdentifier = "text-editor"
+        tv.isScrollEnabled = false
+        tv.layer.cornerRadius = 6
+        tv.layer.borderWidth = 1
+        tv.layer.borderColor = UIColor(red: 1, green: 0.45, blue: 0.7, alpha: 0.9).cgColor
+        let d = o.data
+        if d["variant"] as? String == "checklist" {
+            tv.text = ((d["items"] as? [[String: Any]]) ?? []).map { $0["text"] as? String ?? "" }.joined(separator: "\n")
+        } else {
+            tv.text = d["text"] as? String ?? ""
+        }
+        view.addSubview(tv)
+        textView = tv
+        styleTextView()
+        positionTextView()
+        tv.becomeFirstResponder()
+    }
+
+    private func styleTextView() {
+        guard let tv = textView, let id = editingText, let o = model.objects[id] else { return }
+        let d = o.data
+        let fill = d["fill"] as? String ?? ""
+        tv.backgroundColor = fill.isEmpty ? UIColor(white: 1, alpha: config.paper == "dark" ? 0.06 : 0.85) : parseColor(fill)
+        tv.textColor = parseColor(d["color"] as? String ?? "#1d1d1f")
+        switch d["align"] as? String {
+        case "center": tv.textAlignment = .center
+        case "right": tv.textAlignment = .right
+        default: tv.textAlignment = .left
+        }
+        positionTextView()
+    }
+
+    private func positionTextView() {
+        guard let tv = textView, let id = editingText, let o = model.objects[id], let page = pageViews.first(where: { $0.page.ownerId == o.ownerId }) else { return }
+        let d = o.data
+        let z = CGFloat(zoom)
+        let variant = d["variant"] as? String ?? "text"
+        let pad = CGFloat(EditorViewController.textPad[variant] ?? 4) * z
+        tv.font = EditorViewController.uiFont(d["font"] as? String, size: CGFloat(num(d["fontSize"], 20)) * z, bold: (d["bold"] as? Bool ?? false) || variant == "heading", italic: d["italic"] as? Bool ?? false)
+        tv.textContainerInset = UIEdgeInsets(top: pad, left: pad, bottom: pad, right: pad)
+        tv.textContainer.lineFragmentPadding = 0
+        let r = page.convert(CGRect(x: o.x, y: o.y, width: o.width, height: o.height), to: view)
+        let fit = tv.sizeThatFits(CGSize(width: r.width, height: .greatestFiniteMagnitude))
+        tv.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: max(r.height, fit.height))
+    }
+
+    /// store the typed text (an empty new box is removed)
+    private func endTextEditing() {
+        guard let tv = textView, let id = editingText else { return }
+        textView = nil
+        editingText = nil
+        tv.resignFirstResponder()
+        tv.removeFromSuperview()
+        guard let o = model.objects[id] else { return }
+        pageViews.first { $0.page.ownerId == o.ownerId }?.layer(for: id)?.isHidden = false
+        let text = tv.text ?? ""
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            model.commit([(id, nil)])
+            return
+        }
+        let variant = o.data["variant"] as? String ?? "text"
+        var n = o.updatingData { d in
+            if variant == "checklist" {
+                let old = (d["items"] as? [[String: Any]]) ?? []
+                d["items"] = text.components(separatedBy: "\n").enumerated().map { i, line -> [String: Any] in
+                    ["id": i < old.count ? (old[i]["id"] as? String ?? newId()) : newId(), "text": line, "done": i < old.count ? (old[i]["done"] as? Bool ?? false) : false]
+                }
+            } else {
+                d["text"] = text
+            }
+        }
+        // a first guess at the height (the web app measures it exactly when it stores it)
+        let fs = CGFloat(num(n.data["fontSize"], 20))
+        let pad = EditorViewController.textPad[variant] ?? 4
+        let font = EditorViewController.uiFont(n.data["font"] as? String, size: fs, bold: (n.data["bold"] as? Bool ?? false) || variant == "heading", italic: n.data["italic"] as? Bool ?? false)
+        let h = (text as NSString).boundingRect(with: CGSize(width: max(10, n.width - pad * 2), height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin, attributes: [.font: font], context: nil).height
+        n.height = max(n.height, Double(h) * 1.15 + pad * 2)
+        model.commit([(id, n)])
+    }
+
+    /// text tool options: kind, font, size, colour, bold / italic, alignment (also change the text being edited)
+    private func setTextOpt(_ key: String, _ value: Any) {
+        config.text[key] = value
+        if let id = editingText, let o = model.objects[id] {
+            model.live([(id, o.updatingData { $0[key] = value })])
+            model.endGesture()
+            styleTextView()
+        }
+        rebuildTools()
+    }
+
+    private func buildTextOptions() {
+        optionStack.addArrangedSubview(segment(EditorViewController.textVariants, selected: config.text["variant"] as? String ?? "text") { [weak self] v in
+            self?.config.text["variant"] = v
+        })
+        var fc = UIButton.Configuration.plain()
+        fc.title = EditorViewController.fontNames.first { $0.0 == (config.text["font"] as? String ?? "sans") }?.1 ?? "System"
+        fc.baseForegroundColor = .white
+        let font = UIButton(configuration: fc)
+        font.menu = UIMenu(children: EditorViewController.fontNames.map { k, label in
+            UIAction(title: label) { [weak self] _ in self?.setTextOpt("font", k) }
+        })
+        font.showsMenuAsPrimaryAction = true
+        optionStack.addArrangedSubview(font)
+        let size = num(config.text["fontSize"], 20)
+        let minus = toolButton("minus", "Smaller text", active: false) { [weak self] in self?.setTextOpt("fontSize", max(8, size - 2)) }
+        let label = UILabel()
+        label.text = "\(Int(size))"
+        label.textColor = .white
+        label.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
+        let plus = toolButton("plus", "Bigger text", active: false) { [weak self] in self?.setTextOpt("fontSize", min(200, size + 2)) }
+        [minus, label, plus].forEach { optionStack.addArrangedSubview($0) }
+        let bold = config.text["bold"] as? Bool ?? false
+        let italic = config.text["italic"] as? Bool ?? false
+        optionStack.addArrangedSubview(toolButton("bold", "Bold", active: bold) { [weak self] in self?.setTextOpt("bold", !bold) })
+        optionStack.addArrangedSubview(toolButton("italic", "Italic", active: italic) { [weak self] in self?.setTextOpt("italic", !italic) })
+        let align = config.text["align"] as? String ?? "left"
+        optionStack.addArrangedSubview(toolButton(align == "center" ? "text.aligncenter" : align == "right" ? "text.alignright" : "text.alignleft", "Alignment", active: false) { [weak self] in
+            self?.setTextOpt("align", align == "left" ? "center" : align == "center" ? "right" : "left")
+        })
+        let current = (config.text["color"] as? String ?? "#1d1d1f").lowercased()
+        for c in config.inkPalette {
+            let b = UIButton(type: .custom)
+            b.backgroundColor = parseColor(c)
+            b.layer.cornerRadius = 12
+            b.layer.borderWidth = c.lowercased() == current ? 3 : 1
+            b.layer.borderColor = (c.lowercased() == current ? UIColor(red: 1, green: 0.55, blue: 0.75, alpha: 1) : UIColor(white: 1, alpha: 0.3)).cgColor
+            b.widthAnchor.constraint(equalToConstant: 24).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 24).isActive = true
+            b.accessibilityLabel = "Text colour \(c)"
+            b.addAction(UIAction { [weak self] _ in self?.setTextOpt("color", c) }, for: .touchUpInside)
+            optionStack.addArrangedSubview(b)
+        }
+    }
+
     // MARK: links & item images from the web app
 
     /// { snaps: { id: { png, x, y, w, h } }, links: { pageId: [{ x, y, w, h, url?, pageId? }] } }
@@ -1060,9 +1294,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
+        if textView != nil { endTextEditing(); return }
         let cp = g.location(in: content)
         guard let page = pageViews.first(where: { $0.frame.contains(cp) }) else { return }
         let p = g.location(in: page)
+        if tool == .text { handleTextTap(page, p); return }
         // links on items (topmost first), then the PDF's own links
         var target: (url: String?, pageId: String?)? = nil
         for o in model.on(page.page.ownerId).reversed() {

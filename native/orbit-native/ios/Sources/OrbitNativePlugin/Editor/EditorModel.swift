@@ -445,3 +445,21 @@ extension EdObject {
         return EdObject(d)!
     }
 }
+
+extension EdObject {
+    /// a copy with its `data` changed (text, shapes…)
+    func updatingData(_ f: (inout [String: Any]) -> Void) -> EdObject {
+        var o = self
+        var d = raw["data"] as? [String: Any] ?? [:]
+        f(&d)
+        o.raw["data"] = d
+        if o.isStroke {
+            o.color = d["color"] as? String ?? o.color
+            o.size = num(d["size"], o.size)
+        }
+        o.touch()
+        return o
+    }
+
+    var data: [String: Any] { raw["data"] as? [String: Any] ?? [:] }
+}

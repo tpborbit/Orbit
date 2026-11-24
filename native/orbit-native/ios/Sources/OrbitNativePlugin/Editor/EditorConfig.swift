@@ -18,6 +18,10 @@ struct EditorConfig {
     var eraserMode: String
     var eraserSize: Double
     let highlighterStraight: Bool
+    /// text tool: variant, colour, fontSize, font
+    var text: [String: Any]
+    /// shape tool: kind, stroke, fill, strokeWidth, radius
+    var shape: [String: Any]
 
     init?(_ d: [String: Any]) {
         guard let docId = d["docId"] as? String, let pageList = d["pages"] as? [[String: Any]] else { return nil }
@@ -46,12 +50,14 @@ struct EditorConfig {
         eraserMode = e["mode"] as? String ?? "stroke"
         eraserSize = num(e["size"], 14)
         highlighterStraight = t["highlighterStraight"] as? Bool ?? true
+        text = t["text"] as? [String: Any] ?? ["variant": "text", "color": "#1d1d1f", "fontSize": 20, "font": "sans"]
+        shape = t["shape"] as? [String: Any] ?? ["kind": "rect", "stroke": "#1d1d1f", "fill": "", "strokeWidth": 2, "radius": 6]
     }
 
     /// the tool settings to remember (sent back when the editor closes)
     func toolsJSON() -> [String: Any] {
         var ink: [String: Any] = [:]
         for (k, v) in self.ink { ink[k.rawValue] = ["color": v.color, "size": v.size] }
-        return ["tool": tool, "penType": penType.rawValue, "ink": ink, "eraser": ["mode": eraserMode, "size": eraserSize]]
+        return ["tool": tool, "penType": penType.rawValue, "ink": ink, "eraser": ["mode": eraserMode, "size": eraserSize], "text": text, "shape": shape]
     }
 }

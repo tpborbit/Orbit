@@ -87,6 +87,8 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
       highlighterPalette: colors('highlighter'),
       eraser: o.eraser,
       highlighterStraight: o.highlighterStraight,
+      text: o.text,
+      shape: o.shape,
     },
   }
 }
@@ -113,7 +115,9 @@ function saveTools(tools: Record<string, unknown> | undefined) {
     for (const k of Object.keys(ink) as InkTool[]) if (got[k]) ink[k] = { ...ink[k], ...got[k] }
     const eraser = { ...o.eraser, ...((tools.eraser ?? {}) as object) }
     const penType = (tools.penType as typeof o.penType) || o.penType
-    localStorage.setItem('orbit-tool-options', JSON.stringify({ ...o, ink, eraser, penType }))
+    const text = { ...o.text, ...((tools.text ?? {}) as object) }
+    const shape = { ...o.shape, ...((tools.shape ?? {}) as object) }
+    localStorage.setItem('orbit-tool-options', JSON.stringify({ ...o, ink, eraser, penType, text, shape }))
     const t = tools.tool as string | undefined
     if (t) localStorage.setItem('orbit-last-tool', t === 'lasso' ? 'lasso' : t)
   } catch {
