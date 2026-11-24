@@ -116,7 +116,7 @@ Owner chose **option 2: hybrid** — the document editor is native on iPad (120 
   pictures (`EditorPictures.swift`: crop rect / 7 shapes / freehand, replace, save to My stickers, GIFs play via
   CGImageSource, photo strip + Camera, native sticker panel with Orbit packs / My stickers / GIPHY); laser like the
   web (700 ms, stay 2 s); playback speed + tap ink to jump; shape corner radius; keyboard shortcuts (`EditorKeys.swift`).
-  **NOT YET COMPILED:** commits after 9a3c… (pictures onward) were pushed while GitHub Actions was blocked by
+  **NOT YET COMPILED:** commits from 3050398 (pictures) onward were pushed while GitHub Actions was blocked by
   billing (24 Nov ~17:50) — first thing: run the iOS compile and fix Swift errors.
   **Remaining:** calendar & habit & other cards drawn natively (now web-drawn pictures); opening a card (task
   dialog etc.); toolbar on side/bottom + grip; custom icons; UI styles / Cute mode / fonts; desk pets; open/close
