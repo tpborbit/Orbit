@@ -190,3 +190,58 @@ test('native editor: its record / play buttons drive the web recorder; the recor
     .poll(async () => ((await page.evaluate(() => (window as unknown as { __nativeExtras?: unknown[] }).__nativeExtras ?? [])) as Extra[]).find((e) => e.recordings)?.recordings?.map((r) => r.title))
     .toEqual(['Lecture'])
 })
+
+test('native editor: page options (add, duplicate with its items, flag, move, delete) and PDF search run through the web app', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await installMock(page)
+  await freshApp(page, '/documents')
+  await importPlanner(page)
+  const doc = (await table<Doc>(page, 'documents'))[0]
+  await page.evaluate(() => localStorage.setItem('orbit-native-editor', 'on'))
+  await page.goto('/#/documents')
+  await page.getByRole('button', { name: `Open ${doc.title}` }).first().click()
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __orbitNativeEditorMock: { command?: unknown } }).__orbitNativeEditorMock.command)).toBe(true)
+  const cmd = (c: Record<string, unknown>) => page.evaluate((j) => (window as unknown as { __orbitNativeEditorMock: { command: (j: string) => void } }).__orbitNativeEditorMock.command(j), JSON.stringify(c))
+  type Extra = { pages?: Array<{ id: string; kind: string; template?: string; flagged?: boolean }>; focus?: string; objects?: unknown[]; search?: { hits: Array<{ pageId: string }> } }
+  const extras = () => page.evaluate(() => ((window as unknown as { __nativeExtras?: unknown[] }).__nativeExtras ?? []) as unknown[]) as Promise<Extra[]>
+  const lastPages = async () => (await extras()).filter((e) => e.pages).pop()
+  const n = doc.pages.length
+
+  await cmd({ cmd: 'page-add', pageId: doc.pages[0].id, template: 'grid' })
+  await expect.poll(async () => (await lastPages())?.pages?.length).toBe(n + 1)
+  const added = (await lastPages())!
+  expect(added.pages![1]).toMatchObject({ kind: 'template', template: 'grid' })
+  expect(added.focus).toBe(added.pages![1].id)
+  expect((await table<Doc>(page, 'documents'))[0].pages).toHaveLength(n + 1)
+
+  // a page with an item: its copy carries a copy of the item
+  await page.evaluate(
+    ([owner]) =>
+      new Promise<void>((res) => {
+        const req = indexedDB.open('orbit')
+        req.onsuccess = () => {
+          const db = req.result
+          const now = new Date().toISOString()
+          const tx = db.transaction('canvasObjects', 'readwrite')
+          tx.objectStore('canvasObjects').put({ id: 'strokeA0001', ownerId: owner, type: 'stroke', x: 1, y: 1, width: 10, height: 10, rotation: 0, z: 1, locked: false, data: { tool: 'pen', color: '#000', size: 2, opacity: 1, points: [0, 0, 0.5, 5, 5, 0.5], pressure: true }, createdAt: now, updatedAt: now })
+          tx.oncomplete = () => (db.close(), res())
+        }
+      }),
+    [`${doc.id}:${doc.pages[0].id}`],
+  )
+  await cmd({ cmd: 'page-duplicate', pageId: doc.pages[0].id })
+  await expect.poll(async () => (await lastPages())?.pages?.length).toBe(n + 2)
+  expect((await lastPages())!.objects).toHaveLength(1)
+  await expect.poll(async () => (await table<Obj>(page, 'canvasObjects')).filter((o) => o.type === 'stroke').length).toBe(2)
+
+  await cmd({ cmd: 'page-flag', pageId: doc.pages[0].id })
+  await expect.poll(async () => (await table<Doc & { pages: Array<{ id: string; flagged?: boolean }> }>(page, 'documents'))[0].pages[0].flagged).toBe(true)
+  await cmd({ cmd: 'page-move', pageId: doc.pages[0].id, to: 2 })
+  await expect.poll(async () => (await table<Doc>(page, 'documents'))[0].pages[2].id).toBe(doc.pages[0].id)
+  await cmd({ cmd: 'page-delete', pageId: added.pages![1].id })
+  await expect.poll(async () => (await table<Doc>(page, 'documents'))[0].pages.length).toBe(n + 1)
+
+  // search the PDF's text
+  await cmd({ cmd: 'search', q: 'Planner' })
+  await expect.poll(async () => (await extras()).find((e) => e.search)?.search?.hits.length ?? 0).toBeGreaterThan(0)
+})

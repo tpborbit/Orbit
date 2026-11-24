@@ -100,7 +100,9 @@ final class PageView: UIView {
     private var snaps: [String: Snap] = [:]
     private var byId: [String: EdObject] = [:]
 
-    init(page: EdPage, paper: UIColor, dark: Bool, pdf: @escaping (EdPage) -> CGPDFPage?) {
+    let searchLayer = CAShapeLayer()
+
+    init(page: EdPage, paper: UIColor, dark: Bool, invert: Bool = false, pdf: @escaping (EdPage) -> CGPDFPage?) {
         self.page = page
         pdfProvider = pdf
         super.init(frame: CGRect(x: 0, y: 0, width: page.width, height: page.height))
@@ -115,6 +117,17 @@ final class PageView: UIView {
         layer.addSublayer(inkHost)
         liveLayer.frame = bounds
         layer.addSublayer(liveLayer)
+        searchLayer.frame = bounds
+        searchLayer.fillColor = UIColor(red: 1, green: 0.84, blue: 0.04, alpha: 0.4).cgColor
+        layer.addSublayer(searchLayer)
+        if invert {
+            // inverted colours: white "difference" over the page turns paper dark and ink light
+            let inv = CALayer()
+            inv.frame = bounds
+            inv.backgroundColor = UIColor.white.cgColor
+            inv.compositingFilter = "differenceBlendMode"
+            layer.addSublayer(inv)
+        }
         overlay.frame = bounds
         overlay.fillColor = UIColor.clear.cgColor
         overlay.lineWidth = 1
