@@ -62,11 +62,14 @@ test('manifest offers Orbit as a share target for PDFs and links', async ({ requ
   expect(m.share_target.params.files[0].accept).toContain('application/pdf')
 })
 
-test('a PDF shared from another app opens the Import PDF dialog', async ({ page }) => {
+test('a PDF shared from another app asks where it goes, then opens the Import PDF dialog', async ({ page }) => {
   await installed(page)
   const pdf = path.join(process.cwd(), 'e2e/fixtures', 'planner.pdf')
   await share(page, { title: '', text: '' }, pdf)
   await expect(page).toHaveURL(/#\/documents/)
+  // no notebook open → a new document; title and folder are chosen in the import dialog
+  await expect(page.getByTestId('incoming-dialog')).toContainText('planner.pdf', { timeout: 15000 })
+  await page.getByTestId('incoming-go').click()
   await expect(page.getByRole('dialog')).toContainText(/Import/i, { timeout: 15000 })
   await expect(page.getByRole('dialog').getByRole('textbox').first()).not.toHaveValue('')
 })
