@@ -431,6 +431,7 @@ enum Gif {
             m.path = CropShapes.path(clip).copy(using: &t)
             play.mask = m
         }
+        if gif.frames.count > 1 {
         let total = max(0.02, gif.durations.reduce(0, +))
         var acc = 0.0
         var times: [NSNumber] = []
@@ -444,11 +445,42 @@ enum Gif {
         a.isRemovedOnCompletion = false
         a.beginTime = CACurrentMediaTime()
         play.add(a, forKey: "gif")
+        }
         let host = CALayer()
         host.frame = pageBounds
         host.addSublayer(play)
         return host
     }
+
+    /// a still picture, decoded at most `maxSide` pixels (EXIF rotation applied) so big photos stay light
+    static func still(_ data: Data, maxSide: Int = 2048) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: maxSide, kCGImageSourceShouldCacheImmediately: true]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+    }
+
+    /// a picture item drawn natively from its file (no web snapshot): still or animated
+    static func pictureLayer(_ o: EdObject, pageBounds: CGRect) -> CALayer {
+        let fid = o.data["fileId"] as? String ?? ""
+        if let g = cache[fid] { return layer(object: o, gif: g, pageBounds: pageBounds) }
+        if let img = stills[fid] { return layer(object: o, gif: ([img], [1]), pageBounds: pageBounds) }
+        if !fid.isEmpty, !asked.contains(fid) { asked.insert(fid); request?(fid) }
+        // still loading: a soft placeholder where the picture goes
+        let host = CALayer()
+        host.frame = pageBounds
+        let ph = CALayer()
+        ph.anchorPoint = .zero
+        ph.bounds = CGRect(x: 0, y: 0, width: o.width, height: o.height)
+        ph.position = .zero
+        ph.setAffineTransform(o.transform)
+        ph.backgroundColor = UIColor(white: 0.5, alpha: 0.12).cgColor
+        ph.cornerRadius = 6
+        host.addSublayer(ph)
+        return host
+    }
+
+    static var stills: [String: CGImage] = [:]
 
     /// decoded GIFs by file id (shared by all pages)
     static var cache: [String: (frames: [CGImage], durations: [Double])] = [:]

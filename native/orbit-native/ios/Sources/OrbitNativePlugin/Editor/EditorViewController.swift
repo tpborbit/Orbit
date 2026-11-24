@@ -107,14 +107,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     override func viewDidLoad() {
         super.viewDidLoad()
         // GIFs play: fetch the file once, decode its frames, redraw the items that show it
-        Gif.asked = Set(Gif.cache.keys)
+        Gif.asked = Set(Gif.cache.keys).union(Gif.stills.keys)
         Gif.request = { [weak self] fid in
             self?.requestImageFile(fid) { data, _ in
                 DispatchQueue.global(qos: .userInitiated).async {
                     let g = Gif.frames(data)
+                    let still = g == nil ? Gif.still(data) : nil
                     DispatchQueue.main.async {
-                        guard let self = self, let g = g else { return }
-                        Gif.cache[fid] = g
+                        guard let self = self else { return }
+                        if let g = g { Gif.cache[fid] = g } else if let s = still { Gif.stills[fid] = s } else { return }
                         self.model.redraw(self.model.objects.values.filter { $0.type == "image" && ($0.data["fileId"] as? String) == fid }.map { $0.id })
                     }
                 }

@@ -272,6 +272,8 @@ final class PageView: UIView {
             return PageView.strokeLayer(path: path, tool: o.tool, color: invert && o.tool != .highlighter ? Invert.hex(o.color) : o.color, opacity: o.opacity, points: o.points, pressure: o.pressure, frame: bounds)
         }
         if o.type == "focus" { return PageView.focusLayer(o, focus, dark: dark) }
+        // pictures, stickers, GIFs: drawn natively from their files (smooth to move, GIFs play)
+        if o.type == "image" { return Gif.pictureLayer(o, pageBounds: bounds) }
         if !o.isStroke && o.type != "shape" && o.type != "connector" {
             // text, pictures, stickers, cards, widgets, comments: the web app's own drawing
             guard let snap = snaps[o.id] else { return nil }
