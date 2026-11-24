@@ -191,7 +191,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     private func buildBars() {
         for bar in [topBar, toolBar] { view.addSubview(bar) }
-        let left = UIStackView(arrangedSubviews: [barButton("chevron.left", "Back", #selector(back)), barButton("sidebar.left", "Pages", #selector(toggleSidebar))])
+        let left = UIStackView(arrangedSubviews: [barButton("chevron.left", "Back", #selector(back)), barButton("sidebar.left", "Pages", #selector(togglePageList))])
         titleLabel.text = config.title
         titleLabel.textColor = .white
         titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
@@ -820,7 +820,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: page sidebar
 
-    @objc private func toggleSidebar() {
+    @objc private func togglePageList() {
         if let s = sidebar { s.removeFromSuperview(); sidebar = nil; return }
         let s = UIScrollView()
         s.backgroundColor = UIColor(white: 0.12, alpha: 0.96)
