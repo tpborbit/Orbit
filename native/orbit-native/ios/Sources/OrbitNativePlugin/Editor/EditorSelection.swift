@@ -30,6 +30,37 @@ extension EditorViewController {
         return true
     }
 
+    /// checkboxes on cards and checklists work with a finger tap, like the classic editor
+    func cardTap(_ page: PageView, _ p: CGPoint) -> Bool {
+        guard let o = itemAt(page, p), !o.locked else { return false }
+        let l = o.local(p)
+        switch o.type {
+        case "task":
+            guard hypot(l.x - 28, l.y - 30) < 20, let ref = o.data["refId"] as? String else { return false }
+            onCommand?(["cmd": "task-toggle", "refId": ref])
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            return true
+        case "habits":
+            let row = Int(floor((l.y - 50) / 32))
+            guard row >= 0, hypot(l.x - 28, l.y - (50 + CGFloat(row) * 32 + 12)) < 16 else { return false }
+            onCommand?(["cmd": "habit-toggle", "row": row])
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            return true
+        case "text":
+            guard o.data["variant"] as? String == "checklist", var items = o.data["items"] as? [[String: Any]] else { return false }
+            let fs = CGFloat(num(o.data["fontSize"], 20)), pad: CGFloat = 10
+            let rowH = fs * 1.7
+            let row = Int(floor((l.y - pad) / rowH))
+            guard items.indices.contains(row), l.x < pad + fs * 0.95 + 14 else { return false }
+            items[row]["done"] = !(items[row]["done"] as? Bool ?? false)
+            model.commit([(o.id, o.updatingData { $0["items"] = items })])
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            return true
+        default:
+            return false
+        }
+    }
+
     func selected() -> [EdObject] { selection.compactMap { model.objects[$0] } }
 
     func change(_ f: (EdObject) -> EdObject?) {
@@ -353,5 +384,34 @@ extension EditorViewController {
         selection = model.on(owner).filter { !$0.locked && $0.type != "connector" }.map { $0.id }
         selectionOwner = owner
         drawSelection()
+    }
+}
+
+// MARK: native card picker
+extension EditorViewController {
+    static let cardSizes: [String: (Double, Double)] = ["task": (300, 92), "project": (300, 128), "goal": (300, 120), "note": (280, 180)]
+
+    func openRefPicker(_ kind: String) {
+        let picker = RefPickerController(kind: kind)
+        picker.onPick = { [weak self] id in self?.placeRef(kind, id) }
+        picker.onCreate = { [weak self] title in self?.onCommand?(["cmd": "create-ref", "kind": kind, "title": title]) }
+        refPicker = picker
+        let nav = UINavigationController(rootViewController: picker)
+        nav.modalPresentationStyle = .formSheet
+        nav.overrideUserInterfaceStyle = config.darkUI ? .dark : .light
+        present(nav, animated: true)
+        onCommand?(["cmd": "list-refs", "kind": kind])
+    }
+
+    /// a card for a task / project / goal / note, in the middle of the screen, selected
+    func placeRef(_ kind: String, _ refId: String) {
+        guard pageViews.indices.contains(currentPage) else { return }
+        let page = pageViews[currentPage]
+        let visible = scroll.convert(scroll.bounds, to: page).intersection(page.bounds)
+        let c = visible.isNull ? CGPoint(x: page.bounds.midX, y: page.bounds.midY) : CGPoint(x: visible.midX, y: visible.midY)
+        let (w, h) = EditorViewController.cardSizes[kind] ?? (300, 120)
+        let now = isoNow()
+        addObjects([["id": newId(), "ownerId": page.page.ownerId, "type": kind, "x": Double(c.x) - w / 2, "y": Double(c.y) - h / 2, "width": w, "height": h,
+                     "rotation": 0, "z": model.nextZ(page.page.ownerId), "locked": false, "data": ["refId": refId], "createdAt": now, "updatedAt": now]])
     }
 }
