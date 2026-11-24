@@ -31,8 +31,8 @@ import { cachedGlyphs, glyphAt, loadGlyphs, wordAt } from '../pdf/textSelect'
 import { copyPages, onPageClipboard, pageClipboard, preparePaste } from '../pdf/pageClipboard'
 import type { EditorStore } from '../canvas/store'
 import { layoutPages, type Surface } from '../canvas/surface'
-import { useViewScale } from '../canvas/context'
-import { usePdfPageBitmap } from '../canvas/media'
+import { useSettledView, useViewScale } from '../canvas/context'
+import { usePdfPageBitmap, usePdfRegion } from '../canvas/media'
 import { TemplateLines } from '../canvas/nodes'
 import { pageFileId, pageLinks } from '../pdf/pdf'
 import { searchPdf, type SearchHit } from '../pdf/search'
@@ -51,17 +51,39 @@ import { invertColor } from '../canvas/context'
 const PAPER_FILL: Record<string, string> = { white: '#ffffff', cream: '#fbf6e9', dark: '#1c1d21', transparent: '#ffffff' }
 
 /** Page background inside the canvas: PDF bitmap at zoom-appropriate resolution, or a template. */
-function PageBackground({ doc, page, visible, highlights, current }: { doc: OrbitDocument; page: DocPage; visible: boolean; highlights?: SearchHit['rects']; current?: boolean }) {
+function PageBackground({ doc, page, at, visible, highlights, current }: { doc: OrbitDocument; page: DocPage; at: { x: number; y: number }; visible: boolean; highlights?: SearchHit['rects']; current?: boolean }) {
   const scale = useViewScale()
   const isPdf = page.source.kind === 'pdf'
   const fileId = pageFileId(doc, page)
   const inv = !!doc.invert
-  const { bmp, error } = usePdfPageBitmap(fileId, isPdf ? (page.source as { index: number }).index : 0, scale * (window.devicePixelRatio || 1), visible && isPdf && !!fileId, inv)
+  const index = isPdf ? (page.source as { index: number }).index : 0
+  const { bmp, error } = usePdfPageBitmap(fileId, index, scale * (window.devicePixelRatio || 1), visible && isPdf && !!fileId, inv)
+  // zoomed in past what the whole-page image holds: draw the part on screen sharp (like Goodnotes)
+  const sv = useSettledView()
+  const dpr = window.devicePixelRatio || 1
+  const want = sv ? sv.scale * dpr : 0
+  const has = bmp ? bmp.canvas.width / page.width : 0
+  let region: { x: number; y: number; w: number; h: number } | null = null
+  if (sv && isPdf && !inv && visible && bmp && want > has * 1.15) {
+    // the screen in page points, plus a margin so small pans stay sharp
+    const vx = -sv.x / sv.scale - at.x
+    const vy = -sv.y / sv.scale - at.y
+    const vw = sv.width / sv.scale
+    const vh = sv.height / sv.scale
+    const m = 0.15
+    const x0 = Math.max(0, vx - vw * m)
+    const y0 = Math.max(0, vy - vh * m)
+    const x1 = Math.min(page.width, vx + vw * (1 + m))
+    const y1 = Math.min(page.height, vy + vh * (1 + m))
+    if (x1 > x0 && y1 > y0) region = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+  }
+  const tile = usePdfRegion(fileId, index, region, want, !!region)
   const paper = isPdf ? '#ffffff' : PAPER_FILL[doc.paper]
   return (
     <>
       <Rect width={page.width} height={page.height} fill={inv ? invertColor(paper) : paper} listening={false} />
       {isPdf && bmp && <KImage image={bmp.canvas} width={page.width} height={page.height} listening={false} />}
+      {tile && <KImage image={tile.canvas} x={tile.x} y={tile.y} width={tile.w} height={tile.h} listening={false} name="pdf-sharp-tile" />}
       {highlights?.map((r, i) => (
         <Rect key={i} x={r.x - 1} y={r.y} width={r.width + 2} height={r.height} fill={current ? 'rgba(255,149,0,0.45)' : 'rgba(255,204,0,0.38)'} cornerRadius={2} listening={false} />
       ))}
@@ -367,7 +389,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
       const src = s.page.source
       const hit = src.kind === 'pdf' ? search.hits.find((h) => h.pageId === s.page!.id) : undefined
       const cur = src.kind === 'pdf' && search.hits[search.active]?.pageId === s.page.id
-      return <PageBackground doc={doc} page={s.page} visible={visible} highlights={hit?.rects} current={cur} />
+      return <PageBackground doc={doc} page={s.page} at={{ x: s.x, y: s.y }} visible={visible} highlights={hit?.rects} current={cur} />
     },
     [doc, search.hits, search.active],
   )

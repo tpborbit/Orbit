@@ -38,7 +38,7 @@ import {
 import { outlineToSvgPath, strokeOutline, steadyLiftOff, INK_PRESETS } from './ink'
 import { drawPencil } from './pencil'
 import { measureTextHeight, textDefaults, DEFAULT_TEXT_WIDTH } from './text'
-import { ViewScaleContext, invertColor, tapGate } from './context'
+import { SettledViewContext, ViewScaleContext, invertColor, tapGate } from './context'
 import { TextEditOverlay } from './TextEditOverlay'
 import { recognizeShape, snapAnchors, snapPoint, type RecognizedShape } from './recognize'
 import { clamp, newId } from '../lib/util'
@@ -173,6 +173,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [view, setView] = useState<Viewport>(props.initialViewport ?? { x: 0, y: 0, scale: 1 })
   const [scaleQ, setScaleQ] = useState(view.scale)
+  const [settled, setSettled] = useState<{ x: number; y: number; scale: number } | null>(null)
 
   const objects = useStore(store, (s) => s.objects)
   const selection = useStore(store, (s) => s.selection)
@@ -204,7 +205,10 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
     setView(v)
     propsRef.current.onViewportChange?.(v)
     if (scaleTimer.current) clearTimeout(scaleTimer.current)
-    scaleTimer.current = setTimeout(() => setScaleQ(v.scale), 160)
+    scaleTimer.current = setTimeout(() => {
+      setScaleQ(v.scale)
+      setSettled(v)
+    }, 160)
   }, [])
 
   const syncView = useCallback(() => {
@@ -2146,8 +2150,11 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
   const cursor = tool === 'hand' ? 'grab' : isDraw || tool === 'shape' || tool === 'lasso' || tool === 'laser' ? 'crosshair' : tool === 'text' ? 'text' : 'default'
   const bg = kind === 'board' ? paper.bg : 'transparent'
 
+  const sv = settled ?? view
+  const settledView = useMemo(() => (size.width ? { x: sv.x, y: sv.y, scale: sv.scale, width: size.width, height: size.height } : null), [sv.x, sv.y, sv.scale, size.width, size.height])
   return (
     <ViewScaleContext.Provider value={scaleQ}>
+    <SettledViewContext.Provider value={settledView}>
       <div
         ref={containerRef}
         className="ink-surface absolute inset-0 overflow-hidden"
@@ -2313,6 +2320,7 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
           })()}
       </div>
       {props.children}
+    </SettledViewContext.Provider>
     </ViewScaleContext.Provider>
   )
 })

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { db } from '../db/db'
-import { quantizeScale, renderPage } from '../pdf/pdf'
+import { quantizeScale, renderPage, renderRegion } from '../pdf/pdf'
 
 const imgCache = new Map<string, Promise<HTMLImageElement>>()
 
@@ -149,4 +149,41 @@ export function usePdfPageBitmap(fileId: string | undefined, index: number, pxPe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileId, index, q, enabled, invert])
   return { bmp, error }
+}
+
+/**
+ * The visible part of a PDF page drawn sharp at the current zoom (see renderRegion), once the view
+ * has settled. `rect` is in page points; null when the whole-page bitmap is already sharp enough.
+ */
+export function usePdfRegion(fileId: string | undefined, index: number, rect: { x: number; y: number; w: number; h: number } | null, pxPerPoint: number, enabled: boolean) {
+  const [tile, setTile] = useState<{ canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number } | null>(null)
+  const ticket = useRef(0)
+  const key = rect ? `${Math.round(rect.x)}:${Math.round(rect.y)}:${Math.round(rect.w)}:${Math.round(rect.h)}:${pxPerPoint.toFixed(2)}` : ''
+  useEffect(() => {
+    const my = ++ticket.current
+    if (!fileId || !enabled || !rect) return
+    const t = setTimeout(() => {
+      void renderRegion(fileId, index, pxPerPoint, rect, () => ticket.current === my)
+        .then((canvas) => {
+          if (!canvas || ticket.current !== my) return
+          setTile((old) => {
+            if (old) old.canvas.width = old.canvas.height = 0 // free the old one straight away
+            return { canvas, ...rect }
+          })
+        })
+        .catch(() => {})
+    }, 60)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileId, index, key, enabled])
+  // forget the sharp part when it no longer applies (zoomed back out, page off screen)
+  useEffect(() => {
+    if (enabled && rect) return
+    setTile((old) => {
+      if (old) old.canvas.width = old.canvas.height = 0
+      return null
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, !!rect])
+  return tile
 }
