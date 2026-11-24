@@ -10,14 +10,22 @@ import { ensureCopied } from '../../pdf/nativePdf'
 import { pageFileId, pageLinks } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
 import { NATIVE_TYPES, renderSnapshots } from './snapshots'
+import type { NativeRequest } from './NativePicker'
 import { measureTextHeight } from '../../canvas/text'
 
 const KEY = 'orbit-native-editor'
 
 /** test hook (development builds): pretend to be the iPad's native editor */
 export interface NativeEditorMock {
-  open: (config: NativeEditorConfig, save: (json: string) => void, close: (r: { reason: string; pageId?: string; tools?: Record<string, unknown> }) => void) => void
+  open: (
+    config: NativeEditorConfig,
+    save: (json: string) => void,
+    close: (r: { reason: string; pageId?: string; tools?: Record<string, unknown> }) => void,
+    request: (json: string) => void,
+  ) => void
   snapshots?: (json: string) => void
+  /** the native editor comes back after a picker, with the new items */
+  resume?: (json: string) => void
 }
 const mock = (): NativeEditorMock | null => (import.meta.env.DEV ? ((window as unknown as { __orbitNativeEditorMock?: NativeEditorMock }).__orbitNativeEditorMock ?? null) : null)
 
@@ -131,7 +139,12 @@ let opening = false
  * Open a document in the native editor. Resolves when it closes: "back" (to the library) or
  * "classic" (open the same page in the classic editor, for text, shapes, pictures…).
  */
-export async function openNativeEditor(doc: OrbitDocument, startPageId?: string): Promise<{ reason: 'back' | 'classic'; pageId?: string }> {
+export async function openNativeEditor(
+  doc: OrbitDocument,
+  startPageId?: string,
+  /** show a web picker (photos, stickers, cards…) and resolve with the new items (stored here) */
+  onRequest?: (req: NativeRequest) => Promise<CanvasObject[]>,
+): Promise<{ reason: 'back' | 'classic'; pageId?: string }> {
   if (opening) return { reason: 'classic' }
   opening = true
   try {
@@ -187,15 +200,34 @@ export async function openNativeEditor(doc: OrbitDocument, startPageId?: string)
         console.warn('[orbit] item images for the native editor failed', e),
       )
     }
+    // the native editor stepped aside for a picker: show it, store what was picked, hand it back
+    const request = (json: string) => {
+      void (async () => {
+        let objs: CanvasObject[] = []
+        try {
+          const req = JSON.parse(json) as NativeRequest
+          objs = (await onRequest?.(req)) ?? []
+          if (objs.length) await db.canvasObjects.bulkPut(objs)
+        } catch (e) {
+          console.error('[orbit] native editor picker failed', e)
+        }
+        const out = JSON.stringify({ objects: objs })
+        const m = mock()
+        if (m) m.resume?.(out)
+        else await OrbitNative.editorResume({ json: out }).catch(() => {})
+        if (objs.length) void renderSnapshots(doc, objs, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+      })()
+    }
     const result = await new Promise<{ reason: string; pageId?: string; tools?: Record<string, unknown> }>((resolve, reject) => {
       const m = mock()
       if (m) {
-        m.open(config, save, resolve)
+        m.open(config, save, resolve, request)
         sendSnapshots()
         return
       }
       const handles: Array<Promise<{ remove: () => Promise<void> }>> = []
       handles.push(OrbitNative.addListener('editorSave', (d) => save(d.json)))
+      handles.push(OrbitNative.addListener('editorRequest', (d) => request(d.json)))
       handles.push(
         OrbitNative.addListener('editorClosed', (d) => {
           handles.forEach((h) => void h.then((x) => x.remove()))

@@ -10,11 +10,16 @@ async function installMock(page: Page) {
   await page.addInitScript(() => {
     const w = window as unknown as Record<string, unknown>
     w.__orbitNativeEditorMock = {
-      open(config: unknown, save: (j: string) => void, close: (r: unknown) => void) {
+      open(config: unknown, save: (j: string) => void, close: (r: unknown) => void, request: (j: string) => void) {
         w.__nativeOpened = { config }
+        w.__nativeRequest = request
+        w.__nativeResumed = []
         w.__nativeExtras = []
         w.__nativeSave = save
         w.__nativeClose = close
+      },
+      resume(json: string) {
+        ;(w.__nativeResumed as unknown[]).push(JSON.parse(json))
       },
       snapshots(json: string) {
         ;(w.__nativeExtras as unknown[]).push(JSON.parse(json))
@@ -117,4 +122,39 @@ test('native editor: text, cards and other items arrive as images drawn by the w
   expect(size[0]).toBeGreaterThanOrEqual(snap.w * 3 - 2)
   // the planner's own links (internal pages) are passed on with the target page
   await expect.poll(async () => (await extras()).some((e) => e.links && Object.values(e.links).some((l) => l.some((x) => x.pageId))), { timeout: 15000 }).toBe(true)
+})
+
+test('native editor: pictures, stickers, cards and widgets use the web pickers and come back as items', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await installMock(page)
+  await freshApp(page, '/documents')
+  await importPlanner(page)
+  const doc = (await table<Doc>(page, 'documents'))[0]
+  await page.evaluate(() => localStorage.setItem('orbit-native-editor', 'on'))
+  await page.goto('/#/documents')
+  await page.getByRole('button', { name: `Open ${doc.title}` }).first().click()
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __nativeRequest?: unknown }).__nativeRequest)).toBe(true)
+  const owner = `${doc.id}:${doc.pages[0].id}`
+  const ask = (kind: string) => page.evaluate(([kind, owner]) => (window as unknown as { __nativeRequest: (j: string) => void }).__nativeRequest(JSON.stringify({ kind, ownerId: owner, x: 300, y: 400, pageWidth: 612 })), [kind, owner])
+  const resumed = () => page.evaluate(() => (window as unknown as { __nativeResumed: Array<{ objects: Array<{ type: string; ownerId: string; x: number; y: number; width: number; height: number; data: Record<string, unknown> }> }> }).__nativeResumed)
+
+  // a widget goes straight back, centred where asked, and is stored
+  await ask('calendar')
+  await expect.poll(async () => (await resumed()).length).toBe(1)
+  const cal = (await resumed())[0].objects[0]
+  expect(cal).toMatchObject({ type: 'calendar', ownerId: owner })
+  expect(cal.x + cal.width / 2).toBeCloseTo(300, 0)
+  await expect.poll(async () => (await table<Obj>(page, 'canvasObjects')).filter((o) => o.type === 'calendar').length).toBe(1)
+
+  // a task card: the web task picker opens; "New" makes the task and its card
+  await ask('task')
+  await expect(page.getByTestId('native-picker')).toBeVisible()
+  await expect(page.getByRole('dialog')).toContainText('Choose a task')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  await expect.poll(async () => (await resumed()).length).toBe(2)
+  expect((await resumed())[1].objects).toEqual([]) // cancelled: nothing added
+
+  // stickers: the sticker panel opens
+  await ask('sticker')
+  await expect(page.getByTestId('native-picker')).toHaveAttribute('data-kind', 'sticker')
 })

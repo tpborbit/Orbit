@@ -83,7 +83,11 @@ interface OrbitNativePlugin {
   openEditor(o: { config: string }): Promise<void>
   /** images of items the native editor doesn't draw yet: { [id]: { png, x, y, w, h, updatedAt } } */
   editorSnapshots(o: { json: string }): Promise<void>
+  /** the native editor is back after a web picker, with the new items: { objects } */
+  editorResume(o: { json: string }): Promise<void>
   addListener(e: 'editorSave', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
+  /** the native editor wants a web picker: { kind, ownerId, x, y, pageWidth } */
+  addListener(e: 'editorRequest', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   addListener(e: 'editorClosed', cb: (d: { reason: string; pageId?: string; tools?: Record<string, unknown> }) => void): Promise<PluginListenerHandle>
   addListener(e: 'pencilDoubleTap', cb: (d: { action: PencilAction }) => void): Promise<PluginListenerHandle>
   /** Android: a file opened with / shared to Orbit, already copied into the app's cache */
