@@ -311,7 +311,7 @@ export async function openNativeEditor(
     let playTimer: ReturnType<typeof setInterval> | undefined
     const sendPlayback = () => {
       const p = usePlayback.getState()
-      send({ playback: p.rec ? { id: p.rec.id, title: p.rec.title, startedAt: p.rec.startedAt, durationMs: p.rec.durationMs, at: p.at, playing: p.playing } : null })
+      send({ playback: p.rec ? { id: p.rec.id, title: p.rec.title, startedAt: p.rec.startedAt, durationMs: p.rec.durationMs, at: p.at, playing: p.playing, rate: p.rate } : null })
     }
     const command = (json: string) => {
       void (async () => {
@@ -421,6 +421,12 @@ export async function openNativeEditor(
             break
           case 'seek':
             play.seek(c.ms ?? 0)
+            // "tap ink to jump": the audio plays from a moment before it was written
+            if ((c as { play?: boolean }).play && !usePlayback.getState().playing) usePlayback.getState().toggle()
+            sendPlayback()
+            break
+          case 'rate':
+            play.setRate((c as unknown as { rate: number }).rate || 1)
             sendPlayback()
             break
           case 'search': {
