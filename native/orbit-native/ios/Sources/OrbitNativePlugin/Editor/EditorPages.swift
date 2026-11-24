@@ -112,7 +112,7 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         header.addArrangedSubview(UIView())
         header.addArrangedSubview(small(host, "square-check-big", "Select pages", active: selecting) { [weak self] in self?.toggleSelect() })
         if !selecting {
-            header.addArrangedSubview(small(host, "layout-grid", "Show all pages") { [weak self] in self?.openGrid() })
+            header.addArrangedSubview(small(host, "layout-grid", "Show all pages") { [weak host] in host?.openGrid() })
             let add = small(host, "file-plus-2", "Add page") {}
             add.menu = host.addPageMenu()
             add.showsMenuAsPrimaryAction = true
