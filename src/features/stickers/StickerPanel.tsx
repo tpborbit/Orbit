@@ -19,7 +19,7 @@ const TAB_KEY = 'orbit-sticker-tab'
 
 /** Built-in stickers are stored once and reused (no duplicate files per insert). */
 const builtinFiles = new Map<string, string>()
-async function builtinFile(st: BuiltInSticker): Promise<string> {
+export async function builtinFile(st: BuiltInSticker): Promise<string> {
   const known = builtinFiles.get(st.id)
   if (known && (await db.files.get(known))) return known
   const existing = await db.files.where('id').equals(`sticker-${st.id}`).first()

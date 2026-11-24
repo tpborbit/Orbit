@@ -275,6 +275,10 @@ final class PageView: UIView {
         if !o.isStroke && o.type != "shape" && o.type != "connector" {
             // text, pictures, stickers, cards, widgets, comments: the web app's own drawing
             guard let snap = snaps[o.id] else { return nil }
+            if snap.animated, let fid = o.data["fileId"] as? String {
+                if let g = Gif.cache[fid] { return Gif.layer(object: o, gif: g, pageBounds: bounds) }
+                if !Gif.asked.contains(fid) { Gif.asked.insert(fid); Gif.request?(fid) }
+            }
             let l = CALayer()
             l.contents = snap.image
             l.contentsGravity = .resize

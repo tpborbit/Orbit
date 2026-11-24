@@ -218,6 +218,8 @@ struct Snap {
     /// the item's size when drawn (a resized item is stretched until its new picture arrives)
     let ow: Double
     let oh: Double
+    /// an animated picture (GIF): played from its file
+    var animated = false
 }
 
 /// A tappable link on a PDF page (planner tabs, table of contents, web links).
@@ -276,15 +278,22 @@ final class EditorModel {
     }
 
     /// item images arrived: show them
-    func setSnaps(_ list: [String: (CGImage, CGRect)]) {
+    func setSnaps(_ list: [String: (CGImage, CGRect)], animated: Set<String> = []) {
         var owners = Set<String>()
         for (id, (img, rect)) in list {
             guard var o = objects[id] else { continue }
-            snaps[id] = Snap(image: img, rect: rect, ox: o.x, oy: o.y, ow: max(1, o.width), oh: max(1, o.height))
+            snaps[id] = Snap(image: img, rect: rect, ox: o.x, oy: o.y, ow: max(1, o.width), oh: max(1, o.height), animated: animated.contains(id))
             o.version += 1 // rebuild its layer
             objects[id] = o
             owners.insert(o.ownerId)
         }
+        if !owners.isEmpty { onChange?(owners) }
+    }
+
+    /// rebuild these items' layers (e.g. a GIF's frames arrived)
+    func redraw(_ ids: [String]) {
+        var owners = Set<String>()
+        for id in ids { guard var o = objects[id] else { continue }; o.version += 1; objects[id] = o; owners.insert(o.ownerId) }
         if !owners.isEmpty { onChange?(owners) }
     }
 

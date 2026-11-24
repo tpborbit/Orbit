@@ -128,6 +128,11 @@ extension EditorViewController {
             views.append(button(nil, "plus") { [weak self] in self?.bumpTextSize(2) })
             views.append(button(nil, "palette", menu: colours("Text colour") { [weak self] c in self?.change { $0.type == "text" ? $0.updatingData { $0["color"] = c } : nil } }))
         }
+        // a picture: crop, replace
+        if items.count == 1, let img = items.first, img.type == "image" {
+            views.append(button("Crop", "crop") { [weak self] in self?.openCrop(img) })
+            views.append(button("Replace", "replace") { [weak self] in self?.replaceImage(img) })
+        }
         // pictures, shapes: opacity
         if types.contains("image") || types.contains("shape") {
             let levels: [Double] = [1, 0.75, 0.5, 0.25]
@@ -315,6 +320,13 @@ extension EditorViewController {
         if let pid = link["pageId"] as? String, let i = config.pages.firstIndex(where: { $0.id == pid }) { acts.append(("Go to linked page \(i + 1)", .default, { [weak self] in self?.go(to: i, animated: true) })) }
         if !o.locked { acts.append((link.isEmpty ? "Add link…" : "Edit link…", .default, { [weak self] in self?.editLink(o) })) }
         if o.type == "comment" { acts.append(("Open comment", .default, { [weak self] in self?.openComment(o) })) }
+        if o.type == "image", let fid = o.data["fileId"] as? String {
+            acts.append(("Save to My stickers", .default, { [weak self] in self?.onCommand?(["cmd": "save-sticker", "fileId": fid]) }))
+            if !o.locked {
+                acts.append(("Crop…", .default, { [weak self] in self?.openCrop(o) }))
+                acts.append(("Replace…", .default, { [weak self] in self?.replaceImage(o) }))
+            }
+        }
         acts.append(("Comment", .default, { [weak self] in self?.addComment(page, at: CGPoint(x: o.pageBounds.maxX + 4, y: o.pageBounds.minY - 30)) }))
         if o.type == "text", let t = o.data["text"] as? String, !t.isEmpty {
             acts.append(("Look Up", .default, { [weak self] in self?.lookUp(t) }))

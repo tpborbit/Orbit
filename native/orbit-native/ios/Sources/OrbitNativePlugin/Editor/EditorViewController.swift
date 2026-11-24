@@ -43,6 +43,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var currentPage = 0
     weak var exportSheet: ExportController?
     var textSelection: TextSelectionController?
+    var fileWaiters: [String: [(Data, String) -> Void]] = [:]
+    var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
+    weak var stickerPanel: StickerPanelController?
+    /// the picture being replaced (the photo picker's result goes to it)
+    var replaceTarget: String?
     weak var presenter: PresentController?
     var fitScale: CGFloat = 1
     var didLayoutOnce = false
@@ -101,6 +106,20 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // GIFs play: fetch the file once, decode its frames, redraw the items that show it
+        Gif.asked = Set(Gif.cache.keys)
+        Gif.request = { [weak self] fid in
+            self?.requestImageFile(fid) { data, _ in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let g = Gif.frames(data)
+                    DispatchQueue.main.async {
+                        guard let self = self, let g = g else { return }
+                        Gif.cache[fid] = g
+                        self.model.redraw(self.model.objects.values.filter { $0.type == "image" && ($0.data["fileId"] as? String) == fid }.map { $0.id })
+                    }
+                }
+            }
+        }
         view.backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1)
 
         scroll.delegate = self
@@ -1728,16 +1747,20 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
+        if results.isEmpty { replaceTarget = nil }
         guard let item = results.first?.itemProvider, item.canLoadObject(ofClass: UIImage.self) else { return }
         item.loadObject(ofClass: UIImage.self) { [weak self] obj, _ in
             guard let img = obj as? UIImage else { return }
-            DispatchQueue.main.async { self?.sendImage(img, name: (item.suggestedName ?? "Photo") + ".jpg") }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if !self.finishReplace(img, name: (item.suggestedName ?? "Photo") + ".jpg") { self.sendImage(img, name: (item.suggestedName ?? "Photo") + ".jpg") }
+            }
         }
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first, let data = try? Data(contentsOf: url), let img = UIImage(data: data) else { return }
-        sendImage(img, name: url.lastPathComponent)
+        if !finishReplace(img, name: url.lastPathComponent) { sendImage(img, name: url.lastPathComponent) }
     }
 
     /// hand the picture to the web app to store (like the classic editor); it comes back as an item, selected
@@ -1780,6 +1803,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func applyExtras(_ d: [String: Any]) {
         applyRecording(d)
         if d["exported"] != nil || d["exportProgress"] != nil { exportSheet?.handle(d) }
+        applyPictureExtras(d)
         if d["rendered"] != nil { presenter?.handle(d) }
         if let r = d["removed"] as? [String: Any], let token = r["token"] as? String {
             let n = Int(num(r["count"], 1))
@@ -1824,11 +1848,13 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if let snaps = d["snaps"] as? [String: [String: Any]] {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 var out: [String: (CGImage, CGRect)] = [:]
+                var animated = Set<String>()
                 for (id, s) in snaps {
                     guard let b64 = s["png"] as? String, let data = Data(base64Encoded: b64), let img = UIImage(data: data)?.cgImage else { continue }
                     out[id] = (img, CGRect(x: num(s["x"]), y: num(s["y"]), width: num(s["w"]), height: num(s["h"])))
+                    if s["animated"] as? Bool == true { animated.insert(id) }
                 }
-                DispatchQueue.main.async { self?.model.setSnaps(out) }
+                DispatchQueue.main.async { self?.model.setSnaps(out, animated: animated) }
             }
         }
     }
