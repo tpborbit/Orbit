@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Breadcrumb, FolderPickerDialog, FolderSelect, createFolder, currentLibraryFolder, deleteFolder, descendants, folderPath } from '../features/folders/folders'
+import { Breadcrumb, FolderPickerDialog, FolderSelect, createFolder, currentLibraryFolder, descendants, folderPath } from '../features/folders/folders'
 import { IconPickerDialog, IconView } from '../features/icons/customIcons'
 import { DocDragGhost, consumeDragClick, startDocDrag, useDocDrag } from '../features/folders/docDrag'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
 import { CheckSquare, Ellipsis, Flag, FileUp, FolderInput, FolderPlus, ListTodo, NotebookPen, Plus, Star, Trash2 } from 'lucide-react'
 import { db } from '../db/db'
-import { deleteDocument, duplicateDocument } from '../db/repo'
+import { duplicateDocument } from '../db/repo'
+import { trashDocument, trashFolder } from '../db/trash'
 import type { DocFolder, OrbitDocument, PageTemplate, PaperColor } from '../db/types'
 import { Page, PageHeader } from '../components/Page'
 import { EmptyState, Field, GlassButton, GlassDialog, GlassPanel, GlassPopover, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
@@ -242,9 +243,9 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
               disabled={!picked.length}
               onClick={async () => {
                 const list = docs.filter((d) => picked.includes(d.id))
-                if (!(await confirmDialog({ title: `Delete ${list.length} document${list.length === 1 ? '' : 's'}?`, body: 'Original files and all annotations will be removed from this device.', confirmLabel: 'Delete', danger: true }))) return
-                for (const d of list) await deleteDocument(d)
-                toast(`${list.length} deleted`)
+                if (!(await confirmDialog({ title: `Delete ${list.length} document${list.length === 1 ? '' : 's'}?`, body: 'They move to the Recycle Bin, where you can restore them for 30 days.', confirmLabel: 'Delete', danger: true }))) return
+                for (const d of list) await trashDocument(d)
+                toast(`${list.length} moved to the Recycle Bin`)
                 endSelect()
               }}
             >
@@ -361,7 +362,10 @@ function FolderCard({ folder, folders, count, onOpen }: { folder: DocFolder; fol
           className="glass-control flex h-10 w-full items-center rounded-[10px] px-3 text-[14px] text-[var(--danger)]"
           onClick={async () => {
             setMenu(false)
-            if (await confirmDialog({ title: `Delete folder “${folder.name}”?`, body: 'Documents and folders inside it are kept and moved up one level.', confirmLabel: 'Delete folder', danger: true })) await deleteFolder(folder)
+            if (await confirmDialog({ title: `Delete folder “${folder.name}”?`, body: 'The folder and everything in it move to the Recycle Bin, where you can restore them for 30 days.', confirmLabel: 'Delete folder', danger: true })) {
+              await trashFolder(folder)
+              toast('Folder moved to the Recycle Bin')
+            }
           }}
         >
           Delete folder
@@ -497,9 +501,9 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
           className="glass-control flex h-10 w-full items-center rounded-[10px] px-3 text-[14px] text-[var(--danger)]"
           onClick={async () => {
             setMenu(false)
-            if (await confirmDialog({ title: `Delete “${doc.title}”?`, body: 'The original file and all annotations will be removed from this device.', confirmLabel: 'Delete', danger: true })) {
-              await deleteDocument(doc)
-              toast('Document deleted')
+            if (await confirmDialog({ title: `Delete “${doc.title}”?`, body: 'You can restore it from the Recycle Bin for 30 days.', confirmLabel: 'Delete', danger: true })) {
+              await trashDocument(doc)
+              toast('Moved to the Recycle Bin')
             }
           }}
         >

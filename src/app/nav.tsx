@@ -9,6 +9,7 @@ import {
   Settings,
   Timer,
   Clapperboard,
+  Trash2,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 
@@ -30,6 +31,7 @@ export const NAV: NavItem[] = [
   { to: '/focus', label: 'Focus', icon: (s) => <Timer size={s} />, dock: true },
   { to: '/study', label: 'Study With Me', icon: (s) => <Clapperboard size={s} /> },
   { to: '/analytics', label: 'Analytics', icon: (s) => <ChartColumn size={s} /> },
+  { to: '/trash', label: 'Recycle Bin', icon: (s) => <Trash2 size={s} /> },
   { to: '/settings', label: 'Settings', icon: (s) => <Settings size={s} /> },
 ]
 

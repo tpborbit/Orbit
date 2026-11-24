@@ -4,7 +4,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
 import { Ellipsis, LayoutGrid, Plus, Star } from 'lucide-react'
 import { db } from '../db/db'
-import { createBoard, createWorkspace, deleteBoard } from '../db/repo'
+import { createBoard, createWorkspace } from '../db/repo'
+import { trashBoard } from '../db/trash'
 import type { Board } from '../db/types'
 import { Page, PageHeader } from '../components/Page'
 import { EmptyState, GlassButton, GlassDialog, GlassPanel, GlassPopover, Field, confirmDialog, toast } from '../components/glass'
@@ -190,10 +191,9 @@ function BoardCard({ board, workspaces }: { board: Board; workspaces: Array<{ id
           className="glass-control flex h-10 w-full items-center rounded-[10px] px-3 text-[14px] text-[var(--danger)]"
           onClick={async () => {
             setMenu(false)
-            if (await confirmDialog({ title: `Delete “${board.name}”?`, body: 'Everything on this board will be deleted. This cannot be undone.', confirmLabel: 'Delete', danger: true })) {
-              await deleteBoard(board.id)
-              await db.thumbs.delete(`board:${board.id}`)
-              toast('Board deleted')
+            if (await confirmDialog({ title: `Delete “${board.name}”?`, body: 'You can restore it from the Recycle Bin for 30 days.', confirmLabel: 'Delete', danger: true })) {
+              await trashBoard(board.id)
+              toast('Moved to the Recycle Bin')
             }
           }}
         >

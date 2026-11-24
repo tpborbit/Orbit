@@ -38,6 +38,7 @@ export const SYNCED_TABLES = [
   'folders',
   'recordings',
   'stickers',
+  'trash',
 ] as const
 
 export type SyncState = 'off' | 'idle' | 'syncing' | 'offline' | 'error' | 'choose'

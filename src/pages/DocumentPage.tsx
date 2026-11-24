@@ -21,7 +21,8 @@ import {
   MonitorPlay,
 } from 'lucide-react'
 import { db } from '../db/db'
-import { deleteDocument, duplicateDocument } from '../db/repo'
+import { duplicateDocument } from '../db/repo'
+import { trashDocument } from '../db/trash'
 import type { DocPage, OrbitDocument } from '../db/types'
 import { EditorWorkspace, SaveIndicator, type WorkspaceApi } from '../canvas/EditorWorkspace'
 import type { EditorHandle, LongPressInfo } from '../canvas/CanvasEditor'
@@ -532,9 +533,9 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
           label="Delete document"
           onClick={async () => {
             setMenu(false)
-            if (await confirmDialog({ title: `Delete “${doc.title}”?`, body: 'The document, its original file and all annotations will be removed from this device.', confirmLabel: 'Delete', danger: true })) {
-              await deleteDocument(doc)
-              toast('Document deleted')
+            if (await confirmDialog({ title: `Delete “${doc.title}”?`, body: 'You can restore it from the Recycle Bin for 30 days.', confirmLabel: 'Delete', danger: true })) {
+              await trashDocument(doc)
+              toast('Moved to the Recycle Bin')
               nav('/documents')
             }
           }}

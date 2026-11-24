@@ -1,0 +1,138 @@
+/* Recycle Bin: deleted notebooks, PDFs, folders (with their contents), typed notes and boards are
+ * kept for 30 days, then removed for good. Restoring puts them back exactly where they were.
+ *
+ * Moving an item to the bin moves only its own record into the `trash` table (synced, so every
+ * device shows the same bin). Its ink, pages, thumbnails and PDF file stay in their tables,
+ * unreachable, so a restore is instant and nothing large is copied; removing it for good deletes
+ * them too. */
+import { db } from './db'
+import { newId, nowIso } from '../lib/util'
+import type { DocFolder, Note, OrbitDocument, TrashItem } from './types'
+
+export const TRASH_DAYS = 30
+const DAY = 86_400_000
+
+export const daysLeft = (t: Pick<TrashItem, 'deletedAt'>, now = Date.now()) => Math.max(0, Math.ceil((Date.parse(t.deletedAt) + TRASH_DAYS * DAY - now) / DAY))
+
+function entry(kind: TrashItem['kind'], itemId: string, name: string, payload: TrashItem['payload']): TrashItem {
+  const now = nowIso()
+  return { id: newId(), kind, itemId, name, deletedAt: now, payload, createdAt: now, updatedAt: now }
+}
+
+/* ------------------------------- to the bin ------------------------------- */
+
+export async function trashDocument(doc: OrbitDocument) {
+  await db.transaction('rw', db.documents, db.trash, async () => {
+    await db.trash.add(entry('document', doc.id, doc.title || 'Untitled', { document: doc }))
+    await db.documents.delete(doc.id)
+  })
+}
+
+export async function trashNote(note: Note) {
+  await db.transaction('rw', db.notes, db.trash, async () => {
+    await db.trash.add(entry('note', note.id, note.title || 'Untitled note', { note }))
+    await db.notes.delete(note.id)
+  })
+}
+
+export async function trashBoard(id: string) {
+  await db.transaction('rw', db.boards, db.trash, async () => {
+    const board = await db.boards.get(id)
+    if (!board) return
+    await db.trash.add(entry('board', id, board.name || 'Untitled board', { board }))
+    await db.boards.delete(id)
+  })
+}
+
+/** a folder goes to the bin with everything inside it (sub-folders and their documents) */
+export async function trashFolder(folder: DocFolder) {
+  await db.transaction('rw', db.folders, db.documents, db.trash, async () => {
+    const all = await db.folders.toArray()
+    const ids = new Set([folder.id])
+    for (let grew = true; grew; ) {
+      grew = false
+      for (const f of all)
+        if (f.parentId && ids.has(f.parentId) && !ids.has(f.id)) {
+          ids.add(f.id)
+          grew = true
+        }
+    }
+    const folders = all.filter((f) => ids.has(f.id))
+    const documents = await db.documents.filter((d) => !!d.folderId && ids.has(d.folderId)).toArray()
+    await db.trash.add(entry('folder', folder.id, folder.name || 'Folder', { folders, documents }))
+    await db.documents.bulkDelete(documents.map((d) => d.id))
+    await db.folders.bulkDelete([...ids])
+  })
+}
+
+/* --------------------------------- restore -------------------------------- */
+
+/** put an item back where it was (to the top level if its folder is gone) */
+export async function restoreTrash(t: TrashItem) {
+  await db.transaction('rw', [db.documents, db.folders, db.notes, db.boards, db.trash], async () => {
+    const folderExists = async (id?: string) => !id || !!(await db.folders.get(id))
+    const p = t.payload
+    if (p.document) {
+      const d = p.document
+      await db.documents.put({ ...d, folderId: (await folderExists(d.folderId)) ? d.folderId : undefined, updatedAt: nowIso() })
+    }
+    if (p.note) await db.notes.put({ ...p.note, updatedAt: nowIso() })
+    if (p.board) await db.boards.put({ ...p.board, updatedAt: nowIso() })
+    if (p.folders?.length) {
+      const top = p.folders.find((f) => f.id === t.itemId)
+      for (const f of p.folders) {
+        const parentId = f.id === top?.id && !(await folderExists(f.parentId)) ? undefined : f.parentId
+        await db.folders.put({ ...f, parentId, updatedAt: nowIso() })
+      }
+      for (const d of p.documents ?? []) await db.documents.put({ ...d, updatedAt: nowIso() })
+    }
+    await db.trash.delete(t.id)
+  })
+}
+
+/* ---------------------------- remove for good ----------------------------- */
+
+/** a PDF file is still needed by a document, or by a document waiting in the bin */
+async function fileInUse(fid: string, ignoreTrashId: string) {
+  const uses = (d: OrbitDocument) => d.fileId === fid || d.pages.some((p) => p.source.kind === 'pdf' && p.source.fileId === fid)
+  if ((await db.documents.filter(uses).count()) > 0) return true
+  const binned = await db.trash.filter((t) => t.id !== ignoreTrashId && [t.payload.document, ...(t.payload.documents ?? [])].some((d) => !!d && uses(d))).count()
+  return binned > 0
+}
+
+async function eraseDocumentData(doc: OrbitDocument, trashId: string) {
+  for (const p of doc.pages) {
+    await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).delete()
+    await db.thumbs.delete(`${doc.id}:${p.id}`)
+  }
+  const fids = new Set<string>()
+  if (doc.fileId) fids.add(doc.fileId)
+  for (const p of doc.pages) if (p.source.kind === 'pdf' && p.source.fileId) fids.add(p.source.fileId)
+  for (const fid of fids) if (!(await fileInUse(fid, trashId))) await db.files.delete(fid)
+}
+
+/** remove one item from the bin for good (its ink, pages and unused PDF files too) */
+export async function purgeTrash(t: TrashItem) {
+  await db.transaction('rw', [db.trash, db.documents, db.files, db.canvasObjects, db.thumbs, db.dayPlans], async () => {
+    const p = t.payload
+    for (const d of [p.document, ...(p.documents ?? [])]) if (d) await eraseDocumentData(d, t.id)
+    if (p.board) {
+      const id = p.board.id
+      await db.canvasObjects.where('ownerId').equals(id).delete()
+      await db.dayPlans.toCollection().modify((plan) => {
+        if (plan.boardId === id) delete plan.boardId
+      })
+    }
+    await db.trash.delete(t.id)
+  })
+}
+
+export async function emptyTrash() {
+  for (const t of await db.trash.toArray()) await purgeTrash(t)
+}
+
+/** remove what has been in the bin for more than 30 days (run at start-up and once a day) */
+export async function purgeExpired(now = Date.now()) {
+  const cutoff = new Date(now - TRASH_DAYS * DAY).toISOString()
+  for (const t of await db.trash.where('deletedAt').below(cutoff).toArray()) await purgeTrash(t)
+}

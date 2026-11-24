@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronLeft, Download, Ellipsis, Star, Trash2 } from 'lucide-react'
 import { db } from '../db/db'
-import { deleteBoard } from '../db/repo'
+import { trashBoard } from '../db/trash'
 import type { Board, Viewport } from '../db/types'
 import { EditorWorkspace, SaveIndicator } from '../canvas/EditorWorkspace'
 import type { EditorHandle } from '../canvas/CanvasEditor'
@@ -169,9 +169,9 @@ function BoardEditor({ board }: { board: Board }) {
           className="glass-control flex h-10 w-full items-center gap-3 rounded-[10px] px-2 text-[14px] text-[var(--danger)]"
           onClick={async () => {
             setMenu(false)
-            if (await confirmDialog({ title: `Delete “${board.name}”?`, body: 'Everything on this board will be deleted. This cannot be undone.', confirmLabel: 'Delete board', danger: true })) {
-              await deleteBoard(board.id)
-              toast('Board deleted')
+            if (await confirmDialog({ title: `Delete “${board.name}”?`, body: 'You can restore it from the Recycle Bin for 30 days.', confirmLabel: 'Delete board', danger: true })) {
+              await trashBoard(board.id)
+              toast('Moved to the Recycle Bin')
               back()
             }
           }}
