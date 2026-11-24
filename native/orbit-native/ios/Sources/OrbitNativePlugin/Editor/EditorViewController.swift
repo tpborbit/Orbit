@@ -5,7 +5,7 @@ import OrbitInk
 /// (120 Hz on ProMotion), PDF pages are drawn from their vector content, and the Apple Pencil
 /// writes with Orbit's own pens (same shapes as the web app, via OrbitInk).
 final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate {
-    enum Tool: Equatable { case ink(InkTool), eraser, lasso, text, shape, connector }
+    enum Tool: Equatable { case ink(InkTool), eraser, lasso, text, shape, connector, laser, hand }
 
     private var config: EditorConfig
     let model: EditorModel
@@ -13,6 +13,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var onClose: ((_ reason: String, _ pageId: String?, _ tools: [String: Any]) -> Void)?
     /// ask the web app for a picker (photos, stickers, cards…); the editor steps aside meanwhile
     var onRequest: (([String: Any]) -> Void)?
+    /// recording / playback commands for the web app
+    var onCommand: (([String: Any]) -> Void)?
 
     private let scroll = UIScrollView()
     private let content = UIView()
@@ -30,6 +32,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     private var selectionBar: UIView?
 
     private var tool: Tool
+    private var pencilInput: PencilInput?
     private var previousTool: Tool
     private var currentPage = 0
     private var fitScale: CGFloat = 1
@@ -69,11 +72,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         case "text": tool = .text
         case "shape": tool = .shape
         case "connector": tool = .connector
+        case "laser": tool = .laser
+        case "hand": tool = .hand
         default: tool = .ink(InkTool(rawValue: config.tool) ?? config.penType)
         }
         previousTool = .ink(config.penType)
         super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .fullScreen
+        // over the web app, which keeps running underneath (recording, playback, pickers)
+        modalPresentationStyle = .overFullScreen
         overrideUserInterfaceStyle = .dark
     }
 
@@ -114,6 +120,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         content.frame = CGRect(x: 0, y: 0, width: maxW, height: max(1, y - 5))
 
         let pencil = PencilInput(target: nil, action: nil)
+        pencilInput = pencil
         pencil.began = { [weak self] t, e in self?.pencilBegan(t, e) }
         pencil.moved = { [weak self] t, e in self?.pencilMoved(t, e) }
         pencil.ended = { [weak self] t, e in self?.pencilEnded(t, e) }
@@ -150,6 +157,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         view.addInteraction(pi)
 
         buildBars()
+        DispatchQueue.main.async { [weak self] in self?.onCommand?(["cmd": "recordings"]) }
         model.onChange = { [weak self] owners in self?.refresh(owners) }
         model.onHistory = { [weak self] in self?.updateUndo() }
         updateUndo()
@@ -319,6 +327,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         toolStack.addArrangedSubview(toolButton("textformat", "Text", active: tool == .text) { [weak self] in self?.setTool(.text) })
         toolStack.addArrangedSubview(toolButton("square.on.circle", "Shapes", active: tool == .shape) { [weak self] in self?.setTool(.shape) })
         toolStack.addArrangedSubview(toolButton("arrow.triangle.branch", "Connector", active: tool == .connector) { [weak self] in self?.setTool(.connector) })
+        toolStack.addArrangedSubview(toolButton("hand.raised", "Hand", active: tool == .hand) { [weak self] in self?.setTool(.hand) })
+        toolStack.addArrangedSubview(toolButton("light.max", "Laser pointer", active: tool == .laser, tint: tool == .laser ? .systemRed : nil) { [weak self] in self?.setTool(.laser) })
+        toolStack.addArrangedSubview(recordButton())
         toolStack.addArrangedSubview(toolButton("photo", "Add image", active: false) { [weak self] in self?.requestPicker("image") })
         toolStack.addArrangedSubview(toolButton("face.smiling", "Stickers & GIFs", active: false) { [weak self] in self?.requestPicker("sticker") })
         let insert = toolButton("plus.circle", "Insert", active: false) {}
@@ -410,6 +421,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             buildTextOptions()
         case .shape:
             buildShapeOptions()
+        case .laser:
+            optionStack.addArrangedSubview(segment([("fade", "Fade"), ("stay", "Stay")], selected: laserStay ? "stay" : "fade") { [weak self] v in self?.laserStay = v == "stay" })
+        case .hand:
+            let l = UILabel()
+            l.text = "Pencil and fingers scroll the pages"
+            l.textColor = UIColor(white: 1, alpha: 0.7)
+            l.font = .systemFont(ofSize: 14)
+            optionStack.addArrangedSubview(l)
         case .connector:
             let l = UILabel()
             l.text = connectFrom == nil ? "Tap an item, then another to join them" : "Now tap the item to join it to"
@@ -429,10 +448,17 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         case .text: config.tool = "text"
         case .shape: config.tool = "shape"
         case .connector: config.tool = "connector"
+        case .laser: config.tool = "laser"
+        case .hand: config.tool = "hand"
         }
         if t != .lasso { clearSelection() }
         if t != .text { endTextEditing() }
         if t != .connector { connectFrom = nil; clearConnectMark() }
+        // hand: the Pencil scrolls too
+        pencilInput?.isEnabled = t != .hand
+        var types = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        if t == .hand { types.append(NSNumber(value: UITouch.TouchType.pencil.rawValue)) }
+        scroll.panGestureRecognizer.allowedTouchTypes = types
         rebuildTools()
     }
 
@@ -527,6 +553,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         for v in pageViews where owners.contains(v.page.ownerId) && v.loaded {
             v.render(model.on(v.page.ownerId), snaps: model.snaps)
         }
+        if playback != nil { dimForPlayback() }
         if !selection.isEmpty { drawSelection() }
     }
 
@@ -551,6 +578,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             if let page = pageAt(t) { handleTextTap(page, t.location(in: page)) }
         case .connector:
             if let page = pageAt(t) { handleConnectorTap(page, t.location(in: page)) }
+        case .laser:
+            laserAdd(e.coalescedTouches(for: t) ?? [t], begin: true)
+        case .hand: break
         case .shape:
             guard let page = pageAt(t) else { return }
             shapeDrag = (page, t.location(in: page), t.location(in: page))
@@ -585,7 +615,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     private func pencilMoved(_ t: UITouch, _ e: UIEvent) {
         switch tool {
-        case .text, .connector: break
+        case .text, .connector, .hand: break
+        case .laser: laserAdd(e.coalescedTouches(for: t) ?? [t], begin: false)
         case .shape:
             guard let d = shapeDrag else { return }
             shapeDrag = (d.page, d.start, t.location(in: d.page))
@@ -605,7 +636,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     private func pencilEnded(_ t: UITouch, _ e: UIEvent) {
         switch tool {
-        case .text, .connector: break
+        case .text, .connector, .hand: break
+        case .laser: laserLift()
         case .shape: finishShapeDrag()
         case .ink:
             add(e.coalescedTouches(for: t) ?? [t], predicted: [])
@@ -1590,10 +1622,197 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         drawSelection()
     }
 
+    // MARK: laser pointer
+
+    private var laserStay = false
+    private let laserLayer = CAShapeLayer()
+    private var laserPts: [(CGPoint, CFTimeInterval)] = []
+    private var laserLink: CADisplayLink?
+    private var laserDown = false
+    private var laserLastUse: CFTimeInterval = 0
+
+    private func laserAdd(_ touches: [UITouch], begin: Bool) {
+        if laserLayer.superlayer == nil {
+            laserLayer.fillColor = nil
+            laserLayer.strokeColor = UIColor(red: 1, green: 0.2, blue: 0.25, alpha: 0.9).cgColor
+            laserLayer.lineWidth = 5
+            laserLayer.lineCap = .round
+            laserLayer.lineJoin = .round
+            laserLayer.shadowColor = UIColor.red.cgColor
+            laserLayer.shadowRadius = 6
+            laserLayer.shadowOpacity = 0.9
+            laserLayer.shadowOffset = .zero
+            view.layer.insertSublayer(laserLayer, below: topBar.layer)
+        }
+        laserDown = true
+        let now = CACurrentMediaTime()
+        laserLastUse = now
+        if begin && !laserStay { laserPts.removeAll() }
+        // screen points, so the trail stays put while pages scroll
+        for t in touches { laserPts.append((t.location(in: view), now)) }
+        if begin, let first = laserPts.last { laserPts.append((first.0, now)) }
+        if laserLink == nil {
+            let l = CADisplayLink(target: self, selector: #selector(laserTick))
+            l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            l.add(to: .main, forMode: .common)
+            laserLink = l
+        }
+    }
+
+    private func laserLift() { laserDown = false; laserLastUse = CACurrentMediaTime() }
+
+    @objc private func laserTick() {
+        let now = CACurrentMediaTime()
+        if laserStay {
+            // the whole trail stays while you keep pointing, then fades together
+            let idle = now - laserLastUse
+            if !laserDown && idle > 1.2 { laserLayer.opacity = Float(max(0, 1 - (idle - 1.2) / 0.5)) } else { laserLayer.opacity = 1 }
+            if !laserDown && idle > 1.7 { laserPts.removeAll() }
+        } else {
+            laserLayer.opacity = 1
+            laserPts.removeAll { now - $0.1 > 0.6 } // the tail fades as you go
+        }
+        let p = CGMutablePath()
+        if let f = laserPts.first {
+            p.move(to: f.0)
+            for q in laserPts.dropFirst() { p.addLine(to: q.0) }
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        laserLayer.path = p
+        CATransaction.commit()
+        if laserPts.isEmpty && !laserDown {
+            laserLink?.invalidate()
+            laserLink = nil
+        }
+    }
+
+    // MARK: voice recording & playback (the web app records and plays; ink fades in time)
+
+    private struct RecItem { let id: String; let title: String; let startedAt: Double; let durationMs: Double }
+    private var recording = false
+    private var recordingStarted: Double = 0
+    private var recordings: [RecItem] = []
+    private var playback: (id: String, title: String, startedAt: Double, durationMs: Double, at: Double, playing: Bool)?
+    private var playBar: UIView?
+    private var recTimer: Timer?
+
+    private func recordButton() -> UIButton {
+        let b = toolButton(recording ? "stop.circle.fill" : "mic", recording ? "Stop recording" : "Record", active: recording, tint: recording ? .systemRed : nil) {}
+        var items: [UIMenuElement] = [UIAction(title: recording ? "Stop recording" : "Start recording", image: UIImage(systemName: recording ? "stop.fill" : "record.circle"), attributes: recording ? .destructive : []) { [weak self] _ in
+            guard let self = self else { return }
+            self.onCommand?(["cmd": self.recording ? "record-stop" : "record-start"])
+        }]
+        if !recordings.isEmpty && !recording {
+            items.append(UIMenu(title: "Play a recording", options: .displayInline, children: recordings.prefix(12).map { r in
+                UIAction(title: r.title, subtitle: EditorViewController.time(r.durationMs), image: UIImage(systemName: "play.fill")) { [weak self] _ in self?.onCommand?(["cmd": "play", "id": r.id]) }
+            }))
+        }
+        b.menu = UIMenu(children: items)
+        b.showsMenuAsPrimaryAction = true
+        if recording {
+            let label = UILabel()
+            label.font = .monospacedDigitSystemFont(ofSize: 10, weight: .bold)
+            label.textColor = .systemRed
+            label.text = EditorViewController.time(Date().timeIntervalSince1970 * 1000 - recordingStarted)
+            label.frame = CGRect(x: -6, y: 30, width: 52, height: 12)
+            label.textAlignment = .center
+            b.addSubview(label)
+        }
+        return b
+    }
+
+    static func time(_ ms: Double) -> String {
+        let s = max(0, Int(ms / 1000))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    private func applyRecording(_ d: [String: Any]) {
+        if let r = d["recording"] as? [String: Any] {
+            recording = r["status"] as? String == "recording"
+            recordingStarted = num(r["startedAt"], Date().timeIntervalSince1970 * 1000)
+            recTimer?.invalidate()
+            if recording { recTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.rebuildTools() } }
+            rebuildTools()
+        }
+        if let list = d["recordings"] as? [[String: Any]] {
+            recordings = list.map { RecItem(id: $0["id"] as? String ?? "", title: $0["title"] as? String ?? "Recording", startedAt: num($0["startedAt"]), durationMs: num($0["durationMs"])) }
+            rebuildTools()
+        }
+        if d.keys.contains("playback") {
+            if let p = d["playback"] as? [String: Any] {
+                playback = (p["id"] as? String ?? "", p["title"] as? String ?? "", num(p["startedAt"]), num(p["durationMs"]), num(p["at"]), p["playing"] as? Bool ?? false)
+            } else {
+                playback = nil
+            }
+            showPlayBar()
+            dimForPlayback()
+        }
+    }
+
+    /// ink written later in the recording than the playback position is faded (like the classic editor)
+    private func dimForPlayback() {
+        for v in pageViews where v.loaded {
+            for o in model.on(v.page.ownerId) {
+                guard let l = v.layer(for: o.id) else { continue }
+                var later = false
+                if let p = playback {
+                    let t = o.createdMs
+                    later = t >= p.startedAt && t <= p.startedAt + p.durationMs + 2000 && t > p.startedAt + p.at
+                }
+                let want: Float = later ? 0.15 : 1
+                if l.opacity != want && (later || l.opacity == 0.15) { l.opacity = want }
+            }
+        }
+    }
+
+    private func showPlayBar() {
+        guard let p = playback else { playBar?.removeFromSuperview(); playBar = nil; return }
+        if playBar == nil {
+            let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+            bar.layer.cornerRadius = 18
+            bar.clipsToBounds = true
+            bar.accessibilityIdentifier = "playback-bar"
+            let play = UIButton(type: .system); play.tag = 1; play.tintColor = .white
+            play.addAction(UIAction { [weak self] _ in
+                guard let self = self, let p = self.playback else { return }
+                self.onCommand?(p.playing ? ["cmd": "pause"] : ["cmd": "play", "id": p.id, "ms": p.at])
+            }, for: .touchUpInside)
+            let slider = UISlider(); slider.tag = 2
+            slider.addAction(UIAction { [weak self, weak slider] _ in
+                guard let self = self, let s = slider, let p = self.playback else { return }
+                self.onCommand?(["cmd": "seek", "ms": Double(s.value) * p.durationMs])
+            }, for: .valueChanged)
+            let label = UILabel(); label.tag = 3; label.textColor = .white; label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+            let close = UIButton(type: .system); close.setImage(UIImage(systemName: "xmark"), for: .normal); close.tintColor = .white
+            close.addAction(UIAction { [weak self] _ in self?.onCommand?(["cmd": "stop-playback"]) }, for: .touchUpInside)
+            let row = UIStackView(arrangedSubviews: [play, slider, label, close])
+            row.spacing = 12
+            row.alignment = .center
+            row.translatesAutoresizingMaskIntoConstraints = false
+            bar.contentView.addSubview(row)
+            NSLayoutConstraint.activate([
+                row.leadingAnchor.constraint(equalTo: bar.contentView.leadingAnchor, constant: 14),
+                row.trailingAnchor.constraint(equalTo: bar.contentView.trailingAnchor, constant: -14),
+                row.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor),
+                slider.widthAnchor.constraint(equalToConstant: 280),
+            ])
+            view.addSubview(bar)
+            playBar = bar
+        }
+        guard let bar = playBar as? UIVisualEffectView else { return }
+        let w: CGFloat = 480
+        bar.frame = CGRect(x: (view.bounds.width - w) / 2, y: view.bounds.height - view.safeAreaInsets.bottom - 70, width: w, height: 52)
+        (bar.contentView.viewWithTag(1) as? UIButton)?.setImage(UIImage(systemName: p.playing ? "pause.fill" : "play.fill"), for: .normal)
+        if let s = bar.contentView.viewWithTag(2) as? UISlider, !s.isTracking { s.value = Float(p.durationMs > 0 ? p.at / p.durationMs : 0) }
+        (bar.contentView.viewWithTag(3) as? UILabel)?.text = "\(EditorViewController.time(p.at)) / \(EditorViewController.time(p.durationMs))"
+    }
+
     // MARK: links & item images from the web app
 
     /// { snaps: { id: { png, x, y, w, h } }, links: { pageId: [{ x, y, w, h, url?, pageId? }] } }
     func applyExtras(_ d: [String: Any]) {
+        applyRecording(d)
         if let links = d["links"] as? [String: [[String: Any]]] {
             for (pid, list) in links {
                 model.links[pid] = list.map { l in

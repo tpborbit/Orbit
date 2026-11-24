@@ -63,6 +63,10 @@ extension OrbitNativePlugin {
                     self?.notifyListeners("editorRequest", data: ["json": s])
                 }
             }
+            vc.onCommand = { [weak self] cmd in
+                guard let s = String(data: (try? JSONSerialization.data(withJSONObject: cmd)) ?? Data(), encoding: .utf8) else { return }
+                self?.notifyListeners("editorCommand", data: ["json": s])
+            }
             vc.onClose = { [weak self] reason, pageId, tools in
                 var r: [String: Any] = ["reason": reason, "tools": tools]
                 if let p = pageId { r["pageId"] = p }
