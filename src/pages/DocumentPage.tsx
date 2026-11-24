@@ -39,6 +39,7 @@ import { searchPdf, type SearchHit } from '../pdf/search'
 import { PageSidebar } from '../pdf/PageSidebar'
 import { closeWithZoom } from '../lib/motion'
 import { useOpenDocs } from '../features/docs/openDocs'
+import { nativeEditorCanOpen, nativeEditorEnabled, openNativeEditor } from '../features/nativeEditor/nativeEditor'
 import { useCurrentPage } from '../features/share/incoming'
 import { ExportDialog, type PresentOptions } from '../pdf/ExportDialog'
 import { PresentMode } from '../pdf/PresentMode'
@@ -109,7 +110,42 @@ export function DocumentPage() {
         </GlassButton>
       </div>
     )
-  return <DocumentEditor key={doc.id} doc={doc} />
+  return <DocumentOpener key={doc.id} doc={doc} />
+}
+
+/** iPad app with the native editor switched on: the document opens there; "Classic editor" comes back here */
+function DocumentOpener({ doc }: { doc: OrbitDocument }) {
+  const nav = useNavigate()
+  const [params] = useSearchParams()
+  const [classic, setClassic] = useState(() => params.get('classic') === '1' || !nativeEditorEnabled() || !nativeEditorCanOpen(doc))
+  const started = useRef(false)
+  useEffect(() => {
+    if (classic || started.current) return
+    started.current = true
+    useOpenDocs.getState().open(doc.id)
+    openNativeEditor(doc, params.get('pageId') ?? undefined)
+      .then((r) => {
+        if (r.reason === 'classic') {
+          // same document, same page, in the classic editor
+          nav(`/doc/${doc.id}?classic=1${r.pageId ? `&page=${r.pageId}` : ''}`, { replace: true })
+          setClassic(true)
+        }
+        else if (window.history.length > 1) nav(-1)
+        else nav('/documents')
+      })
+      .catch((e) => {
+        toast(`The native editor couldn't open this document: ${(e as Error).message}`, 'error')
+        setClassic(true)
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classic, doc.id])
+  if (!classic)
+    return (
+      <div className="flex h-full items-center justify-center text-[var(--text-2)]" data-testid="native-editor-open">
+        Opening…
+      </div>
+    )
+  return <DocumentEditor doc={doc} />
 }
 
 function DocumentEditor({ doc }: { doc: OrbitDocument }) {
