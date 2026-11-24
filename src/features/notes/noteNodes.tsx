@@ -162,17 +162,23 @@ export const NoteImage = Node.create({
   },
 })
 
-function NoteImageView({ node, deleteNode, selected }: ReactNodeViewProps) {
+function NoteImageView({ node, deleteNode, selected, editor, getPos }: ReactNodeViewProps) {
   const { img, error } = useFileImage(node.attrs.fileId as string)
+  const markup = useNoteInk((st) => st.on)
+  // tap a picture to pick it (iPad has no hover); its delete button then shows
+  const pick = () => {
+    const pos = getPos()
+    if (typeof pos === 'number') editor.commands.setNodeSelection(pos)
+  }
   return (
     <NodeViewWrapper className="note-image relative my-2" data-drag-handle="" contentEditable={false} data-testid="note-image">
       {img ? (
-        <img src={img.src} alt="Picture" draggable={false} className={`max-h-[70vh] max-w-full rounded-[10px] ${selected ? 'outline-2 outline-[var(--accent)]' : ''}`} />
+        <img src={img.src} alt="Picture" draggable={false} onClick={pick} className={`max-h-[70vh] max-w-full rounded-[10px] ${selected ? 'outline-2 outline-[var(--accent)]' : ''}`} />
       ) : (
         <div className="flex h-24 items-center justify-center rounded-[10px] bg-[var(--hover)] text-[13px] text-[var(--text-3)]">{error ? 'Picture not on this device yet' : 'Loading picture…'}</div>
       )}
-      {selected && (
-        <button type="button" aria-label="Delete picture" onClick={() => deleteNode()} className="absolute top-1.5 right-1.5 rounded-full bg-[var(--glass-bg,rgba(255,255,255,0.8))] p-1.5 text-[var(--danger)]">
+      {(selected || markup) && (
+        <button type="button" aria-label="Delete picture" onPointerDown={(e) => e.stopPropagation()} onClick={() => deleteNode()} className="absolute top-1.5 right-1.5 z-[2] rounded-full bg-[var(--glass-bg,rgba(255,255,255,0.8))] p-1.5 text-[var(--danger)]">
           <Trash2 size={14} />
         </button>
       )}

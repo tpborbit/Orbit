@@ -10,14 +10,14 @@ import { smoothInk, straightenStroke } from '../../canvas/geometry'
 import { loadToolOptions } from '../../canvas/store'
 import { GRAIN_TILE_UNITS, grainTileUrl, pencilDarkness } from '../../canvas/pencil'
 
-export type NoteInkTool = 'pen' | 'pencil' | 'highlighter' | 'eraser'
+export type NoteInkTool = 'pen' | 'pencil' | 'highlighter' | 'eraser' | 'lasso'
 
 interface NoteInkState {
   /** markup mode: the Pencil (or mouse) writes instead of placing the text cursor */
   on: boolean
   tool: NoteInkTool
   color: Record<'ink' | 'highlighter', string>
-  size: Record<Exclude<NoteInkTool, 'eraser'>, number>
+  size: Record<Exclude<NoteInkTool, 'eraser' | 'lasso'>, number>
   /** a Pencil has been used: fingers scroll / tap, only the Pencil writes */
   penSeen: boolean
   set: (p: Partial<Omit<NoteInkState, 'set'>>) => void
@@ -41,7 +41,7 @@ export function notePalettes(): { ink: string[]; highlighter: string[] } {
   }
 }
 
-const inkTool = (t: Exclude<NoteInkTool, 'eraser'>): InkTool => (t === 'pen' ? 'ballpoint' : t)
+const inkTool = (t: Exclude<NoteInkTool, 'eraser' | 'lasso'>): InkTool => (t === 'pen' ? 'ballpoint' : t)
 const inkStep = (size: number) => Math.min(2.5, Math.max(0.6, size * 0.3))
 
 /** distance from a point to a stroke's centre line */
@@ -61,6 +61,40 @@ function hits(s: StrokeData, x: number, y: number, r: number): boolean {
     }
   }
   return false
+}
+
+/** point-in-polygon (even–odd) for the lasso; poly = flat x,y */
+function inside(poly: number[], x: number, y: number) {
+  let hit = false
+  for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
+    const xi = poly[i], yi = poly[i + 1], xj = poly[j], yj = poly[j + 1]
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-9) + xi) hit = !hit
+  }
+  return hit
+}
+/** strokes the lasso goes round (at least half of their points inside it) */
+function lassoed(strokes: StrokeData[], poly: number[]): number[] {
+  if (poly.length < 6) return []
+  const out: number[] = []
+  strokes.forEach((s, i) => {
+    let n = 0
+    let k = 0
+    for (let j = 0; j < s.points.length; j += 3, n++) if (inside(poly, s.points[j], s.points[j + 1])) k++
+    if (n && k * 2 >= n) out.push(i)
+  })
+  return out
+}
+function boundsOf(strokes: StrokeData[]) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const s of strokes)
+    for (let j = 0; j < s.points.length; j += 3) {
+      const r = s.size / 2 + 2
+      x0 = Math.min(x0, s.points[j] - r)
+      y0 = Math.min(y0, s.points[j + 1] - r)
+      x1 = Math.max(x1, s.points[j] + r)
+      y1 = Math.max(y1, s.points[j + 1] + r)
+    }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
 const gid = (c: string) => 'pencil-grain-' + c.replace(/[^a-z0-9]/gi, '')
@@ -98,9 +132,33 @@ export function StrokesSvg({ strokes, live }: { strokes: StrokeData[]; live?: { 
  * A surface you can write on. `strokes` are in px from the surface's top-left.
  * Only listens while markup is on; with a Pencil in use, fingers keep scrolling.
  */
-export function InkSurface({ strokes, onChange, className, style, testid }: { strokes: StrokeData[]; onChange: (next: StrokeData[]) => void; className?: string; style?: React.CSSProperties; testid?: string }) {
+export function InkSurface({
+  strokes,
+  onChange,
+  className,
+  style,
+  testid,
+  onUndo,
+  onRedo,
+}: {
+  strokes: StrokeData[]
+  onChange: (next: StrokeData[]) => void
+  className?: string
+  style?: React.CSSProperties
+  testid?: string
+  /** two-finger tap / three-finger tap while marking up (like notebooks) */
+  onUndo?: () => void
+  onRedo?: () => void
+}) {
   const ink = useNoteInk()
   const ref = useRef<HTMLDivElement>(null)
+  /** lasso: the strokes picked (indexes into `strokes`) and the loop being drawn */
+  const [sel, setSel] = useState<number[]>([])
+  const [loop, setLoop] = useState<number[] | null>(null)
+  const loopRef = useRef<number[] | null>(null)
+  const taps = useRef<{ n: number; t: number; moved: boolean; x: number; y: number } | null>(null)
+  // a picked set no longer matches once the strokes or the tool change
+  useEffect(() => setSel([]), [strokes, ink.tool, ink.on])
   const g = useRef<{ id: number; pts: number[]; s: StrokeData; erased: boolean; list: StrokeData[] } | null>(null)
   const [live, setLive] = useState<{ d: string; s: StrokeData } | null>(null)
   const [, bump] = useState(0)
@@ -127,6 +185,13 @@ export function InkSurface({ strokes, onChange, className, style, testid }: { st
     ref.current?.setPointerCapture?.(e.pointerId)
     const [x, y] = local(e)
     const pr = e.pointerType === 'pen' ? e.pressure || 0.5 : 0.5
+    if (ink.tool === 'lasso') {
+      setSel([])
+      loopRef.current = [x, y]
+      setLoop([x, y])
+      g.current = { id: e.pointerId, pts: [], s: null as unknown as StrokeData, erased: false, list: [] }
+      return
+    }
     if (ink.tool === 'eraser') {
       const list = latest.current.filter((s) => !hits(s, x, y, 8))
       g.current = { id: e.pointerId, pts: [], s: null as unknown as StrokeData, erased: list.length !== latest.current.length, list }
@@ -144,6 +209,13 @@ export function InkSurface({ strokes, onChange, className, style, testid }: { st
     const evs = (e.nativeEvent.getCoalescedEvents?.() ?? []) as PointerEvent[]
     const list = evs.length ? evs : [e.nativeEvent]
     const r = ref.current!.getBoundingClientRect()
+    if (ink.tool === 'lasso') {
+      const lp = loopRef.current
+      if (!lp) return
+      for (const ev of list) lp.push(ev.clientX - r.left, ev.clientY - r.top)
+      setLoop([...lp])
+      return
+    }
     for (const ev of list) {
       const x = ev.clientX - r.left
       const y = ev.clientY - r.top
@@ -175,6 +247,13 @@ export function InkSurface({ strokes, onChange, className, style, testid }: { st
     g.current = null
     cancelAnimationFrame(raf.current)
     setLive(null)
+    if (ink.tool === 'lasso') {
+      const lp = loopRef.current
+      loopRef.current = null
+      setLoop(null)
+      if (lp) setSel(lassoed(latest.current, lp))
+      return
+    }
     if (ink.tool === 'eraser') {
       if (c.erased) onChange(c.list)
       return
@@ -187,8 +266,32 @@ export function InkSurface({ strokes, onChange, className, style, testid }: { st
     }
     onChange([...latest.current, { ...c.s, points: pts.map((v) => Math.round(v * 100) / 100) }])
   }
+  const removeSelected = () => {
+    const drop = new Set(sel)
+    setSel([])
+    onChange(latest.current.filter((_, i) => !drop.has(i)))
+  }
+  // two-finger tap = undo, three-finger tap = redo (fingers only; quick, without moving)
+  const touchStart = (e: React.TouchEvent) => {
+    if (!ink.on) return
+    const n = e.touches.length
+    if (n >= 2) taps.current = { n: Math.max(n, taps.current?.n ?? 0), t: taps.current?.t ?? Date.now(), moved: false, x: e.touches[0].clientX, y: e.touches[0].clientY }
+  }
+  const touchMove = (e: React.TouchEvent) => {
+    const t = taps.current
+    if (t && Math.hypot(e.touches[0].clientX - t.x, e.touches[0].clientY - t.y) > 12) t.moved = true
+  }
+  const touchEnd = (e: React.TouchEvent) => {
+    const t = taps.current
+    if (!t || e.touches.length) return
+    taps.current = null
+    if (t.moved || Date.now() - t.t > 350) return
+    if (t.n === 2) onUndo?.()
+    else if (t.n === 3) onRedo?.()
+  }
   // erasing: show what's left while the eraser moves
   const shown = g.current && ink.tool === 'eraser' ? g.current.list : strokes
+  const picked = sel.length ? boundsOf(sel.map((i) => strokes[i]).filter(Boolean)) : null
   return (
     <div
       ref={ref}
@@ -199,8 +302,41 @@ export function InkSurface({ strokes, onChange, className, style, testid }: { st
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
+      onTouchStart={touchStart}
+      onTouchMove={touchMove}
+      onTouchEnd={touchEnd}
+      onKeyDown={(e) => {
+        if (sel.length && (e.key === 'Backspace' || e.key === 'Delete')) {
+          e.preventDefault()
+          removeSelected()
+        }
+      }}
+      tabIndex={sel.length ? 0 : undefined}
     >
       <StrokesSvg strokes={shown} live={live} />
+      {loop && (
+        <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
+          <polyline points={loop.join(' ')} fill="rgba(10,132,255,0.06)" stroke="var(--accent)" strokeWidth={1.5} strokeDasharray="5 4" />
+        </svg>
+      )}
+      {picked && (
+        <>
+          <div
+            className="pointer-events-none absolute rounded-[6px] border-2 border-dashed border-[var(--accent)] bg-[rgba(10,132,255,0.06)]"
+            style={{ left: picked.x, top: picked.y, width: picked.w, height: picked.h }}
+            data-testid="note-ink-selection"
+          />
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={removeSelected}
+            className="absolute z-[3] flex items-center gap-1 rounded-full bg-[var(--danger)] px-3 py-1.5 text-[13px] font-semibold text-white shadow-lg"
+            style={{ left: picked.x + picked.w - 70, top: Math.max(0, picked.y - 40) }}
+          >
+            Delete
+          </button>
+        </>
+      )}
     </div>
   )
 }
