@@ -43,6 +43,19 @@ export const useCanvasData = () => {
 export const ViewScaleContext = createContext(1)
 export const useViewScale = () => useContext(ViewScaleContext)
 
+/** The part of the world on screen once the view has settled (pan/zoom stopped ~160 ms):
+ * world rect = (-x/scale, -y/scale, width/scale, height/scale). Used to draw just the visible
+ * part of a PDF page sharply at any zoom. */
+export interface SettledView {
+  x: number
+  y: number
+  scale: number
+  width: number
+  height: number
+}
+export const SettledViewContext = createContext<SettledView | null>(null)
+export const useSettledView = () => useContext(SettledViewContext)
+
 export const EditorStoreContext = createContext<EditorStore | null>(null)
 
 /** Set while a navigation tap is forwarded to a widget control from a non-select tool. */

@@ -199,6 +199,29 @@ export async function renderPage(fileId: string, index: number, scale: number, i
   })
 }
 
+/**
+ * Draw only part of a page (`r`, in page points as displayed) at `scale` pixels per point — the
+ * area on screen when zoomed in, so it stays sharp at any zoom without a giant whole-page image.
+ * pdf.js draws it from the PDF's own vector content (text, lines, annotations).
+ */
+export async function renderRegion(fileId: string, index: number, scale: number, r: { x: number; y: number; w: number; h: number }, isLatest?: () => boolean): Promise<HTMLCanvasElement | null> {
+  return slot(async () => {
+    if (isLatest && !isLatest()) return null // the view moved on while this waited its turn
+    const pdf = await getPdf(fileId)
+    const page = await pdf.getPage(index + 1)
+    const k = Math.min(scale, Math.sqrt(MAX_PAGE_PIXELS / Math.max(1, r.w * r.h)))
+    const vp = page.getViewport({ scale: k, offsetX: -r.x * k, offsetY: -r.y * k })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.ceil(r.w * k))
+    canvas.height = Math.max(1, Math.ceil(r.h * k))
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    await page.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: pdfjs.AnnotationMode.ENABLE }).promise
+    return canvas
+  })
+}
+
 /** Small cached JPEG thumbnail of a page (stored in IndexedDB). */
 export async function pageThumb(documentId: string, pageId: string, fileId: string, index: number): Promise<Blob> {
   const key = `${documentId}:${pageId}`
