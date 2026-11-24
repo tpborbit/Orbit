@@ -303,6 +303,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     @objc func undoTap() { clearSelection(); model.undo() }
+
+    // a hardware keyboard: the web editor's shortcuts (EditorKeys.swift)
+    override var canBecomeFirstResponder: Bool { textView == nil }
+    override var keyCommands: [UIKeyCommand]? { editorKeyCommands }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        becomeFirstResponder()
+    }
     @objc func redoTap() { clearSelection(); model.redo() }
 
     func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
@@ -1057,6 +1066,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         editingText = nil
         tv.resignFirstResponder()
         tv.removeFromSuperview()
+        becomeFirstResponder() // keyboard shortcuts again
         guard let o = model.objects[id] else { return }
         pageViews.first { $0.page.ownerId == o.ownerId }?.layer(for: id)?.isHidden = false
         let text = tv.text ?? ""
@@ -1326,6 +1336,20 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             b.addAction(UIAction { [weak self] _ in self?.setShapeOpt("strokeWidth", w) }, for: .touchUpInside)
             optionStack.addArrangedSubview(b)
         }
+        // rectangle corners (also used when a drawn box turns into a rectangle)
+        let radius = num(config.shape["radius"], 6)
+        let corners = UIButton(type: .system)
+        corners.setTitle(radius == 0 ? "Square" : "◜ \(Int(radius))", for: .normal)
+        corners.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
+        corners.tintColor = chromeInk
+        corners.accessibilityLabel = "Rectangle corners"
+        corners.widthAnchor.constraint(equalToConstant: 58).isActive = true
+        let radii: [Double] = [0, 3, 6, 12, 20, 30, 45, 60]
+        corners.menu = UIMenu(title: "Rectangle corners", children: radii.map { r in
+            UIAction(title: r == 0 ? "Square" : String(Int(r)), state: abs(r - radius) < 0.5 ? .on : .off) { [weak self] _ in self?.setShapeOpt("radius", r) }
+        })
+        corners.showsMenuAsPrimaryAction = true
+        optionStack.addArrangedSubview(corners)
     }
 
     // the connector tool: tap one item, then another
@@ -1414,32 +1438,29 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         get { config.laserMode == "stay" }
         set { config.laserMode = newValue ? "stay" : "fade" }
     }
-    let laserLayer = CAShapeLayer()
-    var laserPts: [(CGPoint, CFTimeInterval)] = []
+    /// the trail: a few bands of segments, older = thinner and fainter (like the web's laser)
+    let laserLayer = CALayer()
+    var laserPts: [(CGPoint, CFTimeInterval, Int)] = []
+    var laserStroke = 0
     var laserLink: CADisplayLink?
     var laserDown = false
     var laserLastUse: CFTimeInterval = 0
+    static let laserMs: CFTimeInterval = 0.7
+    static let laserStayMs: CFTimeInterval = 2.0
+    static let laserRed = UIColor(red: 1, green: 45 / 255, blue: 85 / 255, alpha: 1)
 
     func laserAdd(_ touches: [UITouch], begin: Bool) {
         if laserLayer.superlayer == nil {
-            laserLayer.fillColor = nil
-            laserLayer.strokeColor = UIColor(red: 1, green: 0.2, blue: 0.25, alpha: 0.9).cgColor
-            laserLayer.lineWidth = 5
-            laserLayer.lineCap = .round
-            laserLayer.lineJoin = .round
-            laserLayer.shadowColor = UIColor.red.cgColor
-            laserLayer.shadowRadius = 6
-            laserLayer.shadowOpacity = 0.9
-            laserLayer.shadowOffset = .zero
+            laserLayer.frame = view.bounds
             view.layer.insertSublayer(laserLayer, below: topBar.layer)
         }
-        laserDown = true
+        laserLayer.frame = view.bounds
         let now = CACurrentMediaTime()
+        if begin { laserStroke += 1 }
+        laserDown = true
         laserLastUse = now
-        if begin && !laserStay { laserPts.removeAll() }
         // screen points, so the trail stays put while pages scroll
-        for t in touches { laserPts.append((t.location(in: view), now)) }
-        if begin, let first = laserPts.last { laserPts.append((first.0, now)) }
+        for t in touches { laserPts.append((t.location(in: view), now, laserStroke)) }
         if laserLink == nil {
             let l = CADisplayLink(target: self, selector: #selector(laserTick))
             l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -1452,27 +1473,84 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     @objc func laserTick() {
         let now = CACurrentMediaTime()
+        var fadeAll = 1.0
+        var ageOf: (CFTimeInterval) -> Double = { (now - $0) / EditorViewController.laserMs }
         if laserStay {
-            // the whole trail stays while you keep pointing, then fades together
-            let idle = now - laserLastUse
-            if !laserDown && idle > 1.2 { laserLayer.opacity = Float(max(0, 1 - (idle - 1.2) / 0.5)) } else { laserLayer.opacity = 1 }
-            if !laserDown && idle > 1.7 { laserPts.removeAll() }
+            // "Stay": everything remains while you keep using the Pencil, then fades out together
+            let idle = laserDown ? 0 : now - laserLastUse
+            fadeAll = idle <= EditorViewController.laserStayMs ? 1 : max(0, 1 - (idle - EditorViewController.laserStayMs) / 0.45)
+            if fadeAll <= 0 { laserPts.removeAll() }
+            ageOf = { _ in 0 }
         } else {
-            laserLayer.opacity = 1
-            laserPts.removeAll { now - $0.1 > 0.6 } // the tail fades as you go
+            laserPts.removeAll { now - $0.1 >= EditorViewController.laserMs }
         }
-        let p = CGMutablePath()
-        if let f = laserPts.first {
-            p.move(to: f.0)
-            for q in laserPts.dropFirst() { p.addLine(to: q.0) }
+        // 8 bands by strength: each band one path with its width / opacity / glow
+        let bands = 8
+        var paths = (0..<bands).map { _ in CGMutablePath() }
+        if laserPts.count > 1 {
+            for i in 1..<laserPts.count {
+                let a = laserPts[i - 1], b = laserPts[i]
+                if a.2 != b.2 { continue } // separate Pencil strokes aren't joined
+                let strength = max(0, 1 - ageOf(b.1)) * fadeAll
+                guard strength > 0 else { continue }
+                let k = min(bands - 1, Int(strength * Double(bands)))
+                paths[k].move(to: a.0)
+                paths[k].addLine(to: b.0)
+            }
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        laserLayer.path = p
+        let subs = laserLayer.sublayers ?? []
+        for k in 0..<bands {
+            let l: CAShapeLayer
+            if k < subs.count, let x = subs[k] as? CAShapeLayer { l = x } else {
+                l = CAShapeLayer()
+                l.fillColor = nil
+                l.strokeColor = EditorViewController.laserRed.cgColor
+                l.lineCap = .round
+                l.lineJoin = .round
+                l.shadowColor = EditorViewController.laserRed.cgColor
+                l.shadowOffset = .zero
+                l.shadowOpacity = 0.9
+                laserLayer.addSublayer(l)
+            }
+            let a = (Double(k) + 0.5) / Double(bands)
+            l.frame = laserLayer.bounds
+            l.path = paths[k]
+            l.lineWidth = CGFloat(2 + 4 * a)
+            l.opacity = Float(a)
+            l.shadowRadius = CGFloat(6 * a)
+        }
+        // the pointer's head while the Pencil is down
+        let headIndex = bands
+        let head: CAShapeLayer
+        if headIndex < subs.count, let x = subs[headIndex] as? CAShapeLayer { head = x } else {
+            head = CAShapeLayer()
+            head.shadowColor = EditorViewController.laserRed.cgColor
+            head.shadowOffset = .zero
+            head.shadowRadius = 7
+            head.shadowOpacity = 1
+            laserLayer.addSublayer(head)
+        }
+        head.frame = laserLayer.bounds
+        if laserDown, let h = laserPts.last {
+            let p = CGMutablePath()
+            p.addEllipse(in: CGRect(x: h.0.x - 4, y: h.0.y - 4, width: 8, height: 8))
+            let halo = CGMutablePath()
+            halo.addEllipse(in: CGRect(x: h.0.x - 9, y: h.0.y - 9, width: 18, height: 18))
+            head.path = p
+            head.fillColor = EditorViewController.laserRed.cgColor
+            if head.sublayers?.first == nil { let hl = CAShapeLayer(); hl.fillColor = EditorViewController.laserRed.withAlphaComponent(0.35).cgColor; head.addSublayer(hl) }
+            (head.sublayers?.first as? CAShapeLayer)?.path = halo
+        } else {
+            head.path = nil
+            (head.sublayers?.first as? CAShapeLayer)?.path = nil
+        }
         CATransaction.commit()
         if laserPts.isEmpty && !laserDown {
             laserLink?.invalidate()
             laserLink = nil
+            laserLayer.sublayers?.forEach { ($0 as? CAShapeLayer)?.path = nil }
         }
     }
 
@@ -1483,6 +1561,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var recordingStarted: Double = 0
     var recordings: [RecItem] = []
     var playback: (id: String, title: String, startedAt: Double, durationMs: Double, at: Double, playing: Bool)?
+    var playbackRate = 1.0
     var playBar: UIView?
     var recTimer: Timer?
 
@@ -1531,6 +1610,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if d.keys.contains("playback") {
             if let p = d["playback"] as? [String: Any] {
                 playback = (p["id"] as? String ?? "", p["title"] as? String ?? "", num(p["startedAt"]), num(p["durationMs"]), num(p["at"]), p["playing"] as? Bool ?? false)
+                playbackRate = num(p["rate"], 1)
             } else {
                 playback = nil
             }
@@ -1555,6 +1635,22 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
+    /// during playback, a tap on ink written in that recording jumps the audio there (a moment before)
+    func playbackTap(_ g: UITapGestureRecognizer) -> Bool {
+        guard let pb = playback else { return false }
+        let cp = g.location(in: content)
+        guard let page = pageViews.first(where: { $0.frame.contains(cp) }) else { return false }
+        let p = g.location(in: page)
+        let r = 10 / zoom
+        let hit = model.on(page.page.ownerId)
+            .filter { $0.createdMs >= pb.startedAt && $0.createdMs <= pb.startedAt + pb.durationMs }
+            .sorted { $0.z > $1.z }
+            .first { $0.isStroke ? $0.hit(p, r: r) : $0.pageBounds.insetBy(dx: -CGFloat(r), dy: -CGFloat(r)).contains(p) }
+        guard let o = hit else { return false }
+        onCommand?(["cmd": "seek", "ms": max(0, o.createdMs - pb.startedAt - 1500), "play": true])
+        return true
+    }
+
     func showPlayBar() {
         guard let p = playback else { playBar?.removeFromSuperview(); playBar = nil; return }
         if playBar == nil {
@@ -1575,7 +1671,16 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             let label = UILabel(); label.tag = 3; label.textColor = .white; label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
             let close = UIButton(type: .system); close.setImage(UIImage(systemName: "xmark"), for: .normal); close.tintColor = .white
             close.addAction(UIAction { [weak self] _ in self?.onCommand?(["cmd": "stop-playback"]) }, for: .touchUpInside)
-            let row = UIStackView(arrangedSubviews: [play, slider, label, close])
+            // playback speed: 1× → 1.5× → 2× → 0.75×
+            let speed = UIButton(type: .system); speed.tag = 4; speed.tintColor = .white
+            speed.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+            speed.accessibilityLabel = "Playback speed"
+            speed.addAction(UIAction { [weak self] _ in
+                guard let self = self else { return }
+                let r = self.playbackRate
+                self.onCommand?(["cmd": "rate", "rate": r == 1 ? 1.5 : r == 1.5 ? 2 : r == 2 ? 0.75 : 1])
+            }, for: .touchUpInside)
+            let row = UIStackView(arrangedSubviews: [play, slider, label, speed, close])
             row.spacing = 12
             row.alignment = .center
             row.translatesAutoresizingMaskIntoConstraints = false
@@ -1590,8 +1695,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             playBar = bar
         }
         guard let bar = playBar as? UIVisualEffectView else { return }
-        let w: CGFloat = 480
+        let w: CGFloat = 540
         bar.frame = CGRect(x: (view.bounds.width - w) / 2, y: view.bounds.height - view.safeAreaInsets.bottom - 70, width: w, height: 52)
+        let rateText = playbackRate == floor(playbackRate) ? "\(Int(playbackRate))×" : "\(playbackRate)×"
+        (bar.contentView.viewWithTag(4) as? UIButton)?.setTitle(rateText, for: .normal)
         (bar.contentView.viewWithTag(1) as? UIButton)?.setImage(UIImage(systemName: p.playing ? "pause.fill" : "play.fill"), for: .normal)
         if let s = bar.contentView.viewWithTag(2) as? UISlider, !s.isTracking { s.value = Float(p.durationMs > 0 ? p.at / p.durationMs : 0) }
         (bar.contentView.viewWithTag(3) as? UILabel)?.text = "\(EditorViewController.time(p.at)) / \(EditorViewController.time(p.durationMs))"
@@ -1862,6 +1969,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     @objc func tapped(_ g: UITapGestureRecognizer) {
         if textView != nil { endTextEditing(); return }
         if let t = textSelection { t.clear(); return }
+        if playbackTap(g) { return }
         let cp = g.location(in: content)
         guard let page = pageViews.first(where: { $0.frame.contains(cp) }) else { return }
         let p = g.location(in: page)
