@@ -15,6 +15,8 @@ import { canvasToBytes, exportDocumentPdf, renderPageImage } from '../../pdf/exp
 import { paperSize } from '../../pdf/pageSizes'
 import { zipSync } from 'fflate'
 import { copyPages, pageClipboard, preparePaste } from '../../pdf/pageClipboard'
+import { addToMyStickers, builtinFile } from '../stickers/StickerPanel'
+import { PACKS, stickerPng } from '../stickers/packs'
 import type { NativeRequest } from './NativePicker'
 import { usePlayback, useRecorder } from '../recording/recorder'
 import { getSettings, updateSettings, setTaskDone, createTask, createProject } from '../../db/repo'
@@ -458,6 +460,145 @@ export async function openNativeEditor(
             send({ pages: configPages({ ...cur, pages }) })
             break
           }
+          case 'image-file': {
+            // the picture's own file (crop, GIF playback)
+            const id = (c as unknown as { fileId: string }).fileId
+            const f = await db.files.get(id)
+            if (f) send({ imageFile: { fileId: id, type: f.type, b64: bytesToBase64(new Uint8Array(await f.blob.arrayBuffer())) } })
+            break
+          }
+          case 'store-file': {
+            // a picture for Replace (or a sticker): stored, its id and size go back
+            const a = c as unknown as { reqId: string; data: string; name: string; type: string; sticker?: boolean }
+            const bytes = Uint8Array.from(atob(a.data), (ch) => ch.charCodeAt(0))
+            const file = new File([bytes], a.name || 'Photo.jpg', { type: a.type || 'image/jpeg' })
+            try {
+              if (a.sticker) {
+                await addToMyStickers([file], 'mine')
+                send({ toast: 'Added to My stickers', stickers: await stickerList() })
+              } else {
+                const img = await storeImage(file)
+                send({ stored: { reqId: a.reqId, fileId: img.id, width: img.width, height: img.height } })
+              }
+            } catch (e) {
+              send({ toast: (e as Error).message })
+            }
+            break
+          }
+          case 'save-sticker': {
+            const f = await db.files.get((c as unknown as { fileId: string }).fileId)
+            if (!f) {
+              send({ toast: 'This image’s file is missing.' })
+              break
+            }
+            await addToMyStickers([f.blob], 'mine', 'Sticker')
+            send({ toast: 'Saved to My stickers' })
+            break
+          }
+          case 'sticker-packs': {
+            const packs = []
+            for (const p of PACKS) {
+              const items = []
+              for (const st of p.items) {
+                let thumb = ''
+                if (st.svg) {
+                  try {
+                    thumb = bytesToBase64(new Uint8Array(await (await stickerPng(st)).arrayBuffer()))
+                  } catch {
+                    continue
+                  }
+                }
+                items.push({ id: st.id, name: st.name, emoji: st.emoji, thumb, w: st.w, h: st.h })
+              }
+              packs.push({ id: p.id, name: p.name, items })
+            }
+            send({ stickerPacks: packs })
+            break
+          }
+          case 'place-sticker': {
+            // a built-in sticker, one of My stickers, or a GIPHY GIF: placed centred at x, y
+            const a = c as unknown as { builtin?: string; fileId?: string; giphy?: { url: string; title: string; w: number; h: number }; ownerId: string; x: number; y: number }
+            try {
+              let fileId: string
+              let w: number
+              let h: number
+              let natural: { w: number; h: number }
+              if (a.builtin) {
+                const st = PACKS.flatMap((p) => p.items).find((x) => x.id === a.builtin)
+                if (!st) break
+                fileId = await builtinFile(st)
+                w = st.w
+                h = st.h
+                natural = { w: st.w * 2, h: st.h * 2 }
+              } else if (a.giphy) {
+                const r = await fetch(a.giphy.url)
+                if (!r.ok) throw new Error('Couldn’t download that GIF.')
+                const blob = await r.blob()
+                const [st] = await addToMyStickers([blob.type === 'image/gif' ? blob : new Blob([blob], { type: 'image/gif' })], 'giphy', a.giphy.title || 'GIF')
+                fileId = st.fileId
+                natural = { w: a.giphy.w || 240, h: a.giphy.h || 180 }
+                const k = Math.min(1, 240 / Math.max(natural.w, natural.h))
+                w = natural.w * k
+                h = natural.h * k
+              } else if (a.fileId) {
+                const f = await db.files.get(a.fileId)
+                if (!f) break
+                const bmp = await createImageBitmap(f.blob)
+                natural = { w: bmp.width || 200, h: bmp.height || 200 }
+                const k = Math.min(1, 200 / Math.max(natural.w, natural.h))
+                fileId = a.fileId
+                w = natural.w * k
+                h = natural.h * k
+              } else break
+              const o = makeObject('image', a.ownerId, Date.now() / 1e12, { x: a.x - w / 2, y: a.y - h / 2, width: w, height: h }, { fileId, naturalWidth: natural.w, naturalHeight: natural.h })
+              await db.canvasObjects.put(o)
+              known.set(o.id, o.updatedAt)
+              send({ added: [o] })
+              void renderSnapshots(doc, [o], (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+            } catch (e) {
+              send({ toast: (e as Error).message || 'Couldn’t add that sticker.' })
+            }
+            break
+          }
+          case 'giphy-key':
+            await updateSettings({ giphyKey: (c as unknown as { key?: string }).key || undefined })
+            send({ giphy: { key: !!(c as unknown as { key?: string }).key, items: [] } })
+            break
+          case 'giphy-search': {
+            const a = c as unknown as { q: string; kind: 'gifs' | 'stickers' }
+            const key = (await getSettings()).giphyKey ?? ''
+            if (!key) {
+              send({ giphy: { key: false, items: [] } })
+              break
+            }
+            const base = `https://api.giphy.com/v1/${a.kind === 'stickers' ? 'stickers' : 'gifs'}/${a.q.trim() ? 'search' : 'trending'}`
+            try {
+              const r = await fetch(`${base}?api_key=${encodeURIComponent(key)}&limit=24&rating=g${a.q.trim() ? `&q=${encodeURIComponent(a.q.trim())}` : ''}`)
+              if (!r.ok) throw new Error(String(r.status))
+              const j = (await r.json()) as { data: Array<{ id: string; title: string; images: Record<string, { url: string; width: string; height: string } | undefined> }> }
+              send({
+                giphy: {
+                  key: true,
+                  q: a.q,
+                  items: j.data.map((g) => {
+                    const big = g.images.downsized ?? g.images.original!
+                    const small = g.images.fixed_width ?? big
+                    return { id: g.id, title: g.title, preview: small.url, url: big.url, w: Number(big.width) || 240, h: Number(big.height) || 180, pw: Number(small.width) || 200, ph: Number(small.height) || 150 }
+                  }),
+                },
+              })
+            } catch {
+              send({ giphy: { key: true, q: a.q, items: [], error: true } })
+            }
+            break
+          }
+          case 'list-stickers':
+            send({ stickers: await stickerList() })
+            break
+          case 'delete-sticker':
+            await db.stickers.delete((c as unknown as { id: string }).id)
+            send({ stickers: await stickerList() })
+            break
           case 'pages-restore':
           case 'pages-redelete': {
             const t = removedPages.get((c as unknown as { token: string }).token)
@@ -709,4 +850,26 @@ function bytesToBase64(b: Uint8Array): string {
   let s = ''
   for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000))
   return btoa(s)
+}
+
+/** My stickers for the native sticker panel: small previews (first frame for GIFs is fine: the panel shows them still) */
+async function stickerList() {
+  const list = await db.stickers.orderBy('createdAt').reverse().toArray()
+  const out: Array<{ id: string; fileId: string; name: string; animated: boolean; thumb: string; width: number; height: number }> = []
+  for (const st of list) {
+    const f = await db.files.get(st.fileId)
+    if (!f) continue
+    try {
+      const bmp = await createImageBitmap(f.blob)
+      const k = Math.min(1, 160 / Math.max(bmp.width, bmp.height))
+      const cv = document.createElement('canvas')
+      cv.width = Math.max(1, Math.round(bmp.width * k))
+      cv.height = Math.max(1, Math.round(bmp.height * k))
+      cv.getContext('2d')!.drawImage(bmp, 0, 0, cv.width, cv.height)
+      out.push({ id: st.id, fileId: st.fileId, name: st.name, animated: !!st.animated, thumb: cv.toDataURL('image/png').split(',')[1] ?? '', width: bmp.width, height: bmp.height })
+    } catch {
+      /* unreadable picture: skip */
+    }
+  }
+  return out
 }

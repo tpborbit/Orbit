@@ -25,6 +25,8 @@ export interface Snapshot {
   h: number
   /** the item's version the image shows */
   updatedAt: string
+  /** an animated picture (GIF): the native editor plays it from the file */
+  animated?: boolean
 }
 
 const noop = () => {}
@@ -106,6 +108,7 @@ async function renderPage(data: CanvasData, page: { width: number; height: numbe
       st.draw()
       const canvas = st.toCanvas({ x, y, width: w, height: h, pixelRatio: scale })
       out[o.id] = { png: toBase64(canvas), x, y, w, h, updatedAt: o.updatedAt }
+      if (o.type === 'image' && (await db.files.get(o.data.fileId))?.type === 'image/gif') out[o.id].animated = true
     }
   } finally {
     root.unmount()

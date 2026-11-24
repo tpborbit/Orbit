@@ -358,14 +358,11 @@ extension EditorViewController {
         buttons["hand"] = toolButton("hand", "Pan", active: tool == .hand) { [weak self] in self?.setTool(.hand) }
         buttons["laser"] = toolButton("laser", "Laser pointer", active: tool == .laser) { [weak self] in self?.setTool(.laser) }
         buttons["record"] = recordButton()
+        // pictures: recent photos, Camera, Photos, Files (like the web's photo strip)
         let image = toolButton("image-plus", "Add image", active: false) {}
-        image.menu = UIMenu(children: [
-            UIAction(title: "Photos", image: UIImage(systemName: "photo.on.rectangle")) { [weak self] _ in self?.pickPhoto() },
-            UIAction(title: "Files", image: UIImage(systemName: "folder")) { [weak self] _ in self?.pickImageFile() },
-        ])
-        image.showsMenuAsPrimaryAction = true
+        image.addAction(UIAction { [weak self, weak image] _ in if let b = image { self?.openPhotoStrip(from: b) } }, for: .touchUpInside)
         buttons["image"] = image
-        buttons["sticker"] = toolButton("sticker", "Stickers & GIFs", active: false) { [weak self] in self?.requestPicker("sticker") }
+        buttons["sticker"] = toolButton("sticker", "Stickers & GIFs", active: false) { [weak self] in self?.openStickers() }
         let insert = toolButton("plus", "Insert", active: false) {}
         insert.menu = UIMenu(children: [("task", "Task card", "square-check-big"), ("project", "Project card", "folder-kanban"), ("goal", "Goal card", "target"), ("note", "Note card", "notebook-text"),
                                         ("calendar", "Calendar", "calendar-days"), ("focus", "Focus timer", "timer"), ("habits", "Habit tracker", "repeat")].map { k, title, ic in
