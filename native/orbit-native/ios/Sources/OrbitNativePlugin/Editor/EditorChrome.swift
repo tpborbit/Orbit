@@ -1,0 +1,697 @@
+import UIKit
+import OrbitInk
+
+/// Views of the Orbit-style chrome (kept here: extensions can't add stored properties).
+final class ChromeViews {
+    let headerLeft = UIVisualEffectView()
+    let headerRight = UIStackView()
+    let savedLabel = UILabel()
+    let zoomLabel = UILabel()
+    let toolsScroll = UIScrollView()
+    let optionsScroll = UIScrollView()
+    let row = UIStackView()
+    var paletteStack: UIStackView?
+    var paletteDrag: (from: Int, over: Int)?
+}
+
+/// Orbit's editor chrome, rebuilt natively to look and behave like the web app's (Toolbar.tsx):
+///  - header: ‹ back · page panel · title · Saved — zoom − % + fit · search · ‹ page › · •••
+///  - one glass toolbar: tools (scrolls) | the active tool's colours & sizes (fixed width) | undo · redo · settings
+///  - Pen: tap again for fountain / ballpoint / brush · Select: tap again for Box / Lasso
+///  - 3 size slots per tool (tap the selected one again to adjust it)
+///  - palette: tap the selected colour again to edit or remove it, rainbow + for sets / presets / custom colours /
+///    picker, hold a colour ~0.4 s and drag to move it
+///  - settings: show / hide / reorder tools, Pencil & touch
+extension EditorViewController {
+    var accent: UIColor { parseColor(config.accent) }
+    var accentSoft: UIColor { accent.withAlphaComponent(0.32) }
+    var chromeInk: UIColor { UIColor(white: 0.97, alpha: 0.94) }
+
+    /// Lucide icon (same as the web app) or, failing that, an SF Symbol
+    func icon(_ name: String, size: CGFloat = 20) -> UIImage? {
+        if LucideData.icons[name] != nil { return Lucide.image(name, size: size) }
+        if name == "laser" { return laserIcon(size) }
+        return UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size * 0.85, weight: .medium))
+    }
+
+    /// the web's laser icon (a red dot with a beam)
+    func laserIcon(_ size: CGFloat) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { ctx in
+            let c = ctx.cgContext
+            c.scaleBy(x: size / 24, y: size / 24)
+            c.setLineCap(.round)
+            c.setStrokeColor(UIColor(white: 0.97, alpha: 0.94).cgColor)
+            c.setLineWidth(2); c.move(to: CGPoint(x: 14, y: 10)); c.addLine(to: CGPoint(x: 20, y: 4)); c.strokePath()
+            c.setStrokeColor(UIColor(white: 0.97, alpha: 0.24).cgColor)
+            c.setLineWidth(4.5); c.move(to: CGPoint(x: 12.5, y: 11.5)); c.addLine(to: CGPoint(x: 19, y: 5)); c.strokePath()
+            c.setFillColor(UIColor(red: 1, green: 0.18, blue: 0.33, alpha: 0.25).cgColor); c.fillEllipse(in: CGRect(x: 4, y: 10, width: 10, height: 10))
+            c.setFillColor(UIColor(red: 1, green: 0.18, blue: 0.33, alpha: 1).cgColor); c.fillEllipse(in: CGRect(x: 6.4, y: 12.4, width: 5.2, height: 5.2))
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
+    /// frosted glass with the web's rim
+    func glass(_ radius: CGFloat) -> UIVisualEffectView {
+        let v = UIVisualEffectView(effect: UIBlurEffect(style: config.darkUI ? .systemThinMaterialDark : .systemThinMaterialLight))
+        v.layer.cornerRadius = radius
+        v.layer.cornerCurve = .continuous
+        v.clipsToBounds = true
+        v.layer.borderWidth = 0.5
+        v.layer.borderColor = UIColor(white: 1, alpha: 0.16).cgColor
+        v.contentView.backgroundColor = UIColor(red: 0.16, green: 0.1, blue: 0.15, alpha: config.darkUI ? 0.35 : 0)
+        return v
+    }
+
+    func barButton(_ symbol: String, _ label: String, _ action: Selector) -> UIButton {
+        let b = UIButton(type: .system)
+        b.setImage(icon(symbol, size: 21), for: .normal)
+        b.tintColor = chromeInk
+        b.accessibilityLabel = label
+        b.addTarget(self, action: action, for: .touchUpInside)
+        b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        return b
+    }
+
+    func divider() -> UIView {
+        let d = UIView()
+        d.backgroundColor = UIColor(white: 1, alpha: 0.16)
+        d.widthAnchor.constraint(equalToConstant: 1).isActive = true
+        d.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        return d
+    }
+
+    /// a round tool button (44 pt) like the web's GlassButton; active = accent-soft circle
+    func toolButton(_ symbol: String, _ label: String, active: Bool, tint: UIColor? = nil, _ handler: @escaping () -> Void) -> UIButton {
+        let b = UIButton(type: .custom)
+        b.setImage(icon(symbol, size: 21), for: .normal)
+        b.tintColor = tint ?? chromeInk
+        b.backgroundColor = active ? accentSoft : .clear
+        b.layer.cornerRadius = 22
+        b.accessibilityLabel = label
+        b.accessibilityTraits = active ? [.button, .selected] : .button
+        b.addAction(UIAction { _ in handler() }, for: .touchUpInside)
+        b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        return b
+    }
+
+    func segment(_ items: [(String, String)], selected: String, _ handler: @escaping (String) -> Void) -> UISegmentedControl {
+        let s = UISegmentedControl(items: items.map { $0.1 })
+        s.selectedSegmentIndex = items.firstIndex { $0.0 == selected } ?? 0
+        s.selectedSegmentTintColor = accentSoft
+        s.setTitleTextAttributes([.foregroundColor: chromeInk, .font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .normal)
+        s.addAction(UIAction { [weak s] _ in if let s = s { handler(items[s.selectedSegmentIndex].0) } }, for: .valueChanged)
+        return s
+    }
+
+    // MARK: building
+
+    func buildBars() {
+        topBar.effect = nil
+        topBar.isUserInteractionEnabled = true
+        view.addSubview(topBar)
+        view.addSubview(toolBar)
+        toolBar.effect = UIBlurEffect(style: config.darkUI ? .systemThinMaterialDark : .systemThinMaterialLight)
+        toolBar.layer.cornerRadius = 28
+        toolBar.layer.cornerCurve = .continuous
+        toolBar.clipsToBounds = true
+        toolBar.layer.borderWidth = 0.5
+        toolBar.layer.borderColor = UIColor(white: 1, alpha: 0.16).cgColor
+        toolBar.contentView.backgroundColor = UIColor(red: 0.16, green: 0.1, blue: 0.15, alpha: config.darkUI ? 0.35 : 0)
+
+        // header, left: ‹  ▯  title  ✓ Saved
+        let left = glass(26)
+        let back = barButton("chevron-left", "Back", #selector(back))
+        let side = barButton("panel-left", "Pages", #selector(togglePageList))
+        titleLabel.text = config.title
+        titleLabel.textColor = chromeInk
+        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        let saved = chrome.savedLabel
+        saved.font = .systemFont(ofSize: 14, weight: .medium)
+        saved.textColor = UIColor(white: 1, alpha: 0.7)
+        setSaved(true)
+        let lrow = UIStackView(arrangedSubviews: [back, side, titleLabel, saved])
+        lrow.spacing = 6
+        lrow.alignment = .center
+        lrow.setCustomSpacing(18, after: titleLabel)
+        lrow.translatesAutoresizingMaskIntoConstraints = false
+        left.contentView.addSubview(lrow)
+        NSLayoutConstraint.activate([
+            lrow.leadingAnchor.constraint(equalTo: left.contentView.leadingAnchor, constant: 4),
+            lrow.trailingAnchor.constraint(equalTo: left.contentView.trailingAnchor, constant: -16),
+            lrow.centerYAnchor.constraint(equalTo: left.contentView.centerYAnchor),
+            titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 300),
+        ])
+        topBar.contentView.addSubview(left)
+        chrome.headerLeft.removeFromSuperview()
+
+        // header, right: zoom pill · search · page pill · •••
+        func pill(_ views: [UIView]) -> UIVisualEffectView {
+            let p = glass(26)
+            let r = UIStackView(arrangedSubviews: views)
+            r.spacing = 2
+            r.alignment = .center
+            r.translatesAutoresizingMaskIntoConstraints = false
+            p.contentView.addSubview(r)
+            NSLayoutConstraint.activate([
+                r.leadingAnchor.constraint(equalTo: p.contentView.leadingAnchor, constant: 4),
+                r.trailingAnchor.constraint(equalTo: p.contentView.trailingAnchor, constant: -4),
+                r.centerYAnchor.constraint(equalTo: p.contentView.centerYAnchor),
+                p.heightAnchor.constraint(equalToConstant: 52),
+            ])
+            return p
+        }
+        let z = chrome.zoomLabel
+        z.textColor = chromeInk
+        z.font = .monospacedDigitSystemFont(ofSize: 17, weight: .medium)
+        z.textAlignment = .center
+        z.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        let zoomPill = pill([barButton("zoom-out", "Zoom out", #selector(zoomOut)), z, barButton("zoom-in", "Zoom in", #selector(zoomIn)), barButton("maximize", "Fit page", #selector(zoomFit))])
+        let searchPill = pill([barButton("search", "Search", #selector(openSearch))])
+        pageLabel.textColor = chromeInk
+        pageLabel.font = .monospacedDigitSystemFont(ofSize: 17, weight: .medium)
+        pageLabel.textAlignment = .center
+        pageLabel.isUserInteractionEnabled = true
+        pageLabel.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(askPage)))
+        let pagePill = pill([barButton("chevron-left", "Previous page", #selector(prevPage)), pageLabel, barButton("chevron-right", "Next page", #selector(nextPage))])
+        pageMenuButton.setImage(icon("ellipsis", size: 21), for: .normal)
+        pageMenuButton.tintColor = chromeInk
+        pageMenuButton.accessibilityLabel = "More"
+        pageMenuButton.showsMenuAsPrimaryAction = true
+        pageMenuButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        pageMenuButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        updatePageMenu()
+        let morePill = pill([pageMenuButton])
+        let right = chrome.headerRight
+        right.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        [zoomPill, searchPill, pagePill, morePill].forEach { right.addArrangedSubview($0) }
+        right.spacing = 10
+        right.alignment = .center
+        topBar.contentView.addSubview(right)
+        left.tag = 101
+        updateZoomLabel()
+
+        // the toolbar: tools | colours & sizes | undo · redo · settings
+        let row = chrome.row
+        row.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        row.spacing = 8
+        row.alignment = .center
+        toolStack.spacing = 2
+        toolStack.alignment = .center
+        optionStack.spacing = 2
+        optionStack.alignment = .center
+        let ts = chrome.toolsScroll
+        ts.showsHorizontalScrollIndicator = false
+        ts.subviews.forEach { $0.removeFromSuperview() }
+        toolStack.translatesAutoresizingMaskIntoConstraints = false
+        ts.addSubview(toolStack)
+        let os = chrome.optionsScroll
+        os.showsHorizontalScrollIndicator = false
+        os.subviews.forEach { $0.removeFromSuperview() }
+        optionStack.translatesAutoresizingMaskIntoConstraints = false
+        os.addSubview(optionStack)
+        NSLayoutConstraint.activate([
+            toolStack.leadingAnchor.constraint(equalTo: ts.contentLayoutGuide.leadingAnchor),
+            toolStack.trailingAnchor.constraint(equalTo: ts.contentLayoutGuide.trailingAnchor),
+            toolStack.topAnchor.constraint(equalTo: ts.contentLayoutGuide.topAnchor),
+            toolStack.bottomAnchor.constraint(equalTo: ts.contentLayoutGuide.bottomAnchor),
+            toolStack.heightAnchor.constraint(equalTo: ts.frameLayoutGuide.heightAnchor),
+            optionStack.leadingAnchor.constraint(equalTo: os.contentLayoutGuide.leadingAnchor),
+            optionStack.trailingAnchor.constraint(equalTo: os.contentLayoutGuide.trailingAnchor),
+            optionStack.topAnchor.constraint(equalTo: os.contentLayoutGuide.topAnchor),
+            optionStack.bottomAnchor.constraint(equalTo: os.contentLayoutGuide.bottomAnchor),
+            optionStack.heightAnchor.constraint(equalTo: os.frameLayoutGuide.heightAnchor),
+            // the options area keeps one width, so nothing jumps when you switch tools (web: 376 px)
+            os.widthAnchor.constraint(equalToConstant: 376),
+            ts.heightAnchor.constraint(equalToConstant: 48),
+            os.heightAnchor.constraint(equalToConstant: 48),
+        ])
+        let toolsWidth = ts.widthAnchor.constraint(equalTo: toolStack.widthAnchor)
+        toolsWidth.priority = .defaultHigh
+        toolsWidth.isActive = true
+        undoButton.setImage(icon("undo-2", size: 21), for: .normal)
+        undoButton.addTarget(self, action: #selector(undoTap), for: .touchUpInside)
+        undoButton.accessibilityLabel = "Undo"
+        redoButton.setImage(icon("redo-2", size: 21), for: .normal)
+        redoButton.addTarget(self, action: #selector(redoTap), for: .touchUpInside)
+        redoButton.accessibilityLabel = "Redo"
+        for b in [undoButton, redoButton] {
+            b.tintColor = chromeInk
+            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        }
+        let settings = barButton("sliders-horizontal", "Toolbar settings", #selector(openToolbarSettings))
+        [ts, divider(), os, divider(), undoButton, redoButton, settings].forEach { row.addArrangedSubview($0) }
+        row.translatesAutoresizingMaskIntoConstraints = false
+        toolBar.contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: toolBar.contentView.leadingAnchor, constant: 8),
+            row.trailingAnchor.constraint(equalTo: toolBar.contentView.trailingAnchor, constant: -8),
+            row.centerYAnchor.constraint(equalTo: toolBar.contentView.centerYAnchor),
+        ])
+        rebuildTools()
+        // saving status like the web header
+        let save = model.onSave
+        model.onSave = { [weak self] puts, dels in
+            save?(puts, dels)
+            self?.setSaved(true)
+        }
+    }
+
+    func setSaved(_ saved: Bool) {
+        let s = NSMutableAttributedString()
+        if saved, let img = icon("circle-check", size: 18)?.withTintColor(UIColor(red: 0.2, green: 0.78, blue: 0.35, alpha: 1), renderingMode: .alwaysOriginal) {
+            let a = NSTextAttachment(image: img)
+            a.bounds = CGRect(x: 0, y: -3, width: 18, height: 18)
+            s.append(NSAttributedString(attachment: a))
+            s.append(NSAttributedString(string: "  Saved"))
+        } else {
+            s.append(NSAttributedString(string: "Saving…"))
+        }
+        chrome.savedLabel.attributedText = s
+    }
+
+    func layoutChrome(_ safe: UIEdgeInsets) {
+        let w = view.bounds.width
+        topBar.frame = CGRect(x: 0, y: 0, width: w, height: safe.top + 70)
+        let right = chrome.headerRight
+        let rs = right.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        right.frame = CGRect(x: w - 12 - rs.width, y: safe.top + 8, width: rs.width, height: 52)
+        if let left = topBar.contentView.viewWithTag(101) {
+            let ls = left.systemLayoutSizeFitting(CGSize(width: max(200, right.frame.minX - 24), height: 52), withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .required)
+            left.frame = CGRect(x: 12, y: safe.top + 8, width: min(ls.width, right.frame.minX - 24), height: 52)
+        }
+        let rowSize = chrome.row.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        let tw = min(w - 24, rowSize.width + 16)
+        toolBar.frame = CGRect(x: (w - tw) / 2, y: safe.top + 70, width: tw, height: 58)
+    }
+
+    // MARK: zoom & page buttons
+
+    func updateZoomLabel() { chrome.zoomLabel.text = "\(Int((scroll.zoomScale * 100).rounded()))%" }
+    @objc func zoomIn() { scroll.setZoomScale(min(scroll.maximumZoomScale, scroll.zoomScale * 1.25), animated: true) }
+    @objc func zoomOut() { scroll.setZoomScale(max(scroll.minimumZoomScale, scroll.zoomScale / 1.25), animated: true) }
+    @objc func zoomFit() { scroll.setZoomScale(fitScale, animated: true) }
+    @objc func prevPage() { go(to: max(0, currentPage - 1), animated: true) }
+    @objc func nextPage() { go(to: min(pageViews.count - 1, currentPage + 1), animated: true) }
+    @objc func askPage() {
+        let a = UIAlertController(title: "Go to page", message: "1–\(pageViews.count)", preferredStyle: .alert)
+        a.addTextField { $0.keyboardType = .numberPad; $0.text = "\(self.currentPage + 1)" }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Go", style: .default) { [weak self, weak a] _ in
+            if let n = Int(a?.textFields?.first?.text ?? "") { self?.go(to: n - 1, animated: false) }
+        })
+        present(a, animated: true)
+    }
+
+    // MARK: tools
+
+    static let penTypes: [(InkTool, String, String)] = [(.fountain, "Fountain pen", "pen-tool"), (.ballpoint, "Ballpoint pen", "pen-line"), (.brush, "Brush pen", "brush")]
+
+    func rebuildTools() {
+        toolStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        optionStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        chrome.paletteStack = nil
+        let inkActive: InkTool? = { if case .ink(let t) = tool { return t }; return nil }()
+        let penActive = inkActive.map { $0 != .pencil && $0 != .highlighter } ?? false
+        func tinted(_ t: InkTool) -> UIColor? { inkActive == t ? parseColor(config.ink[t]?.color ?? "#ffffff") : nil }
+        var buttons: [String: UIView] = [:]
+        let penIcon = EditorViewController.penTypes.first { $0.0 == config.penType }?.2 ?? "pen-tool"
+        let pen = toolButton(penIcon, "Pen: \(EditorViewController.penTypes.first { $0.0 == config.penType }?.1 ?? "Pen") (tap again to change type)", active: penActive, tint: penActive ? tinted(config.penType) : nil) { [weak self] in
+            guard let self = self, !penActive else { return }
+            self.setTool(.ink(self.config.penType))
+        }
+        if penActive {
+            // tap the Pen again: choose fountain / ballpoint / brush
+            pen.menu = UIMenu(title: "Pen type", children: EditorViewController.penTypes.map { t, label, ic in
+                UIAction(title: label, image: icon(ic, size: 20), state: t == config.penType ? .on : .off) { [weak self] _ in
+                    self?.config.penType = t
+                    self?.setTool(.ink(t))
+                }
+            })
+            pen.showsMenuAsPrimaryAction = true
+        }
+        buttons["pen"] = pen
+        buttons["pencil"] = toolButton("pencil", "Pencil", active: inkActive == .pencil, tint: tinted(.pencil)) { [weak self] in self?.setTool(.ink(.pencil)) }
+        buttons["highlighter"] = toolButton("highlighter", "Highlighter", active: inkActive == .highlighter, tint: tinted(.highlighter)) { [weak self] in self?.setTool(.ink(.highlighter)) }
+        buttons["eraser"] = toolButton("eraser", "Eraser", active: tool == .eraser) { [weak self] in self?.setTool(.eraser) }
+        let sel = toolButton(boxMode ? "square-dashed-mouse-pointer" : "lasso", "Select: \(boxMode ? "Box" : "Lasso") (tap again to switch)", active: tool == .lasso) { [weak self] in
+            guard let self = self, self.tool != .lasso else { return }
+            self.setTool(.lasso)
+        }
+        if tool == .lasso {
+            // tap Select again: Box or Lasso
+            sel.menu = UIMenu(title: "Select by", children: [
+                UIAction(title: "Box", subtitle: "Drag a rectangle", image: icon("square-dashed-mouse-pointer"), state: boxMode ? .on : .off) { [weak self] _ in self?.boxMode = true; self?.config.tool = "select"; self?.rebuildTools() },
+                UIAction(title: "Lasso", subtitle: "Circle items freehand", image: icon("lasso"), state: boxMode ? .off : .on) { [weak self] _ in self?.boxMode = false; self?.config.tool = "lasso"; self?.rebuildTools() },
+            ])
+            sel.showsMenuAsPrimaryAction = true
+        }
+        buttons["select"] = sel
+        buttons["text"] = toolButton("type", "Text", active: tool == .text) { [weak self] in self?.setTool(.text) }
+        buttons["shape"] = toolButton("shapes", "Shapes", active: tool == .shape) { [weak self] in self?.setTool(.shape) }
+        buttons["connector"] = toolButton("spline", "Connector", active: tool == .connector) { [weak self] in self?.setTool(.connector) }
+        buttons["hand"] = toolButton("hand", "Pan", active: tool == .hand) { [weak self] in self?.setTool(.hand) }
+        buttons["laser"] = toolButton("laser", "Laser pointer", active: tool == .laser) { [weak self] in self?.setTool(.laser) }
+        buttons["record"] = recordButton()
+        let image = toolButton("image-plus", "Add image", active: false) {}
+        image.menu = UIMenu(children: [
+            UIAction(title: "Photos", image: UIImage(systemName: "photo.on.rectangle")) { [weak self] _ in self?.pickPhoto() },
+            UIAction(title: "Files", image: UIImage(systemName: "folder")) { [weak self] _ in self?.pickImageFile() },
+        ])
+        image.showsMenuAsPrimaryAction = true
+        buttons["image"] = image
+        buttons["sticker"] = toolButton("sticker", "Stickers & GIFs", active: false) { [weak self] in self?.requestPicker("sticker") }
+        let insert = toolButton("plus", "Insert", active: false) {}
+        insert.menu = UIMenu(children: [("task", "Task card", "square-check-big"), ("project", "Project card", "folder-kanban"), ("goal", "Goal card", "target"), ("note", "Note card", "notebook-text"),
+                                        ("calendar", "Calendar", "calendar-days"), ("focus", "Focus timer", "timer"), ("habits", "Habit tracker", "repeat")].map { k, title, ic in
+            UIAction(title: title, image: icon(ic, size: 20)) { [weak self] _ in self?.requestPicker(k) }
+        })
+        insert.showsMenuAsPrimaryAction = true
+        buttons["insert"] = insert
+        // your toolbar (toolbar settings or Settings → Toolbar): the tools you keep, in your order
+        var order = config.toolbar.filter { buttons[$0] != nil }
+        if order.isEmpty { order = EditorViewController.allToolbarItems.map { $0.0 } }
+        for k in order { if let b = buttons[k] { toolStack.addArrangedSubview(b) } }
+
+        switch tool {
+        case .ink(let t): buildInkOptions(t)
+        case .eraser:
+            optionStack.addArrangedSubview(segment([("stroke", "Whole stroke"), ("partial", "Partial")], selected: config.eraserMode) { [weak self] v in self?.config.eraserMode = v })
+            let slider = UISlider()
+            slider.minimumValue = 6
+            slider.maximumValue = 60
+            slider.value = Float(config.eraserSize)
+            slider.minimumTrackTintColor = accent
+            slider.widthAnchor.constraint(equalToConstant: 150).isActive = true
+            slider.addAction(UIAction { [weak self, weak slider] _ in if let v = slider?.value { self?.config.eraserSize = Double(v) } }, for: .valueChanged)
+            optionStack.addArrangedSubview(slider)
+        case .lasso:
+            if !EditorViewController.clipboard.isEmpty {
+                var c = UIButton.Configuration.plain()
+                c.title = "Paste"
+                c.image = icon("clipboard-paste", size: 18)
+                c.imagePadding = 6
+                c.baseForegroundColor = chromeInk
+                let b = UIButton(configuration: c)
+                b.addAction(UIAction { [weak self] _ in self?.pasteClipboard() }, for: .touchUpInside)
+                optionStack.addArrangedSubview(b)
+            }
+            optionStack.addArrangedSubview(hint(boxMode ? "Drag a box around items · drag inside to move" : "Circle items · drag inside to move"))
+        case .text: buildTextOptions()
+        case .shape: buildShapeOptions()
+        case .laser:
+            optionStack.addArrangedSubview(segment([("fade", "Fade"), ("stay", "Stay")], selected: laserStay ? "stay" : "fade") { [weak self] v in self?.laserStay = v == "stay" })
+        case .hand: optionStack.addArrangedSubview(hint("Drag to move around"))
+        case .connector: optionStack.addArrangedSubview(hint(connectFrom == nil ? "Tap one object, then another" : "Now tap the object to join it to"))
+        }
+        view.setNeedsLayout()
+    }
+
+    func hint(_ s: String) -> UILabel {
+        let l = UILabel()
+        l.text = s
+        l.textColor = UIColor(white: 1, alpha: 0.6)
+        l.font = .systemFont(ofSize: 13)
+        return l
+    }
+
+    // MARK: colours & sizes (ink tools)
+
+    func paletteKey(_ t: InkTool) -> String { t == .highlighter ? "highlighter" : "ink" }
+
+    /// the active palette set's colours for this tool
+    func palette(_ t: InkTool) -> [String] {
+        let key = paletteKey(t)
+        let sets = (config.options["paletteSets"] as? [String: Any])?[key] as? [[String: Any]] ?? []
+        let active = (config.options["activeSet"] as? [String: Any])?[key] as? String
+        if let s = sets.first(where: { $0["id"] as? String == active }) ?? sets.first, let c = s["colors"] as? [String], !c.isEmpty { return c }
+        if let c = (config.options["palettes"] as? [String: Any])?[key] as? [String], !c.isEmpty { return c }
+        return t == .highlighter ? config.highlighterPalette : config.inkPalette
+    }
+
+    func setPalette(_ colors: [String], _ t: InkTool) {
+        let key = paletteKey(t)
+        var palettes = config.options["palettes"] as? [String: Any] ?? [:]
+        palettes[key] = colors
+        config.options["palettes"] = palettes
+        var all = config.options["paletteSets"] as? [String: Any] ?? [:]
+        var sets = all[key] as? [[String: Any]] ?? [["id": "default", "name": "My palette", "colors": colors]]
+        let active = (config.options["activeSet"] as? [String: Any])?[key] as? String ?? (sets.first?["id"] as? String ?? "default")
+        if let i = sets.firstIndex(where: { $0["id"] as? String == active }) { sets[i]["colors"] = colors } else { sets.append(["id": active, "name": "My palette", "colors": colors]) }
+        all[key] = sets
+        config.options["paletteSets"] = all
+    }
+
+    static func slotScale(_ t: InkTool) -> CGFloat { t == .highlighter ? 0.75 : t == .brush ? 1.4 : 2.2 }
+
+    func buildInkOptions(_ t: InkTool) {
+        guard let o = config.ink[t] else { return }
+        let colors = palette(t)
+        let pal = UIStackView()
+        pal.spacing = 0
+        pal.alignment = .center
+        for (i, c) in colors.enumerated() {
+            let b = UIButton(type: .custom)
+            b.widthAnchor.constraint(equalToConstant: 32).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 40).isActive = true
+            let dot = UIView(frame: CGRect(x: 5, y: 9, width: 22, height: 22))
+            dot.backgroundColor = parseColor(c)
+            dot.layer.cornerRadius = 11
+            dot.layer.borderWidth = 0.5
+            dot.layer.borderColor = UIColor(white: 0, alpha: 0.12).cgColor
+            dot.isUserInteractionEnabled = false
+            let on = c.lowercased() == o.color.lowercased()
+            if on {
+                let ring = UIView(frame: CGRect(x: 1, y: 5, width: 30, height: 30))
+                ring.layer.cornerRadius = 15
+                ring.layer.borderWidth = 2
+                ring.layer.borderColor = accent.cgColor
+                ring.isUserInteractionEnabled = false
+                b.addSubview(ring)
+                dot.transform = CGAffineTransform(scaleX: 1.1, y: 1.1)
+            }
+            b.addSubview(dot)
+            b.accessibilityLabel = "Colour \(c)"
+            b.accessibilityTraits = on ? [.button, .selected] : .button
+            b.tag = i
+            b.addAction(UIAction { [weak self, weak b] _ in
+                guard let self = self else { return }
+                if on { self.openPalettePanel(t, editIndex: i, from: b) } else {
+                    self.config.ink[t]?.color = c
+                    self.rebuildTools()
+                }
+            }, for: .touchUpInside)
+            pal.addArrangedSubview(b)
+        }
+        // rainbow +: palette sets, presets, custom colours, picker
+        let add = UIButton(type: .custom)
+        add.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        add.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        let rainbow = CAGradientLayer()
+        rainbow.type = .conic
+        rainbow.colors = [UIColor.red, .yellow, .green, .cyan, .blue, .magenta, .red].map { $0.cgColor }
+        rainbow.startPoint = CGPoint(x: 0.5, y: 0.5)
+        rainbow.endPoint = CGPoint(x: 0.5, y: 0)
+        rainbow.frame = CGRect(x: 5, y: 9, width: 22, height: 22)
+        rainbow.cornerRadius = 11
+        add.layer.addSublayer(rainbow)
+        let plus = UIImageView(image: Lucide.image("plus", size: 13, weight: 3))
+        plus.tintColor = .white
+        plus.frame = CGRect(x: 9.5, y: 13.5, width: 13, height: 13)
+        add.addSubview(plus)
+        add.accessibilityLabel = "Add colour"
+        add.addAction(UIAction { [weak self, weak add] _ in self?.openPalettePanel(t, editIndex: nil, from: add) }, for: .touchUpInside)
+        pal.addArrangedSubview(add)
+        // hold a colour ~0.4 s, then drag it to a new place
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(paletteHold(_:)))
+        hold.minimumPressDuration = 0.4
+        pal.addGestureRecognizer(hold)
+        chrome.paletteStack = pal
+        optionStack.addArrangedSubview(pal)
+        optionStack.addArrangedSubview(divider())
+        // three size slots (tap the selected one again to adjust it)
+        let k = EditorViewController.slotScale(t)
+        for (i, sz) in o.sizes.enumerated() {
+            let active = abs(o.size - sz) < 0.0001
+            let b = UIButton(type: .custom)
+            b.widthAnchor.constraint(equalToConstant: 36).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 40).isActive = true
+            b.layer.cornerRadius = 12
+            b.backgroundColor = active ? accentSoft : .clear
+            let d = min(22, max(3, CGFloat(sz) * k))
+            let dot = UIView(frame: CGRect(x: (36 - d) / 2, y: (40 - d) / 2, width: d, height: d))
+            dot.backgroundColor = parseColor(o.color)
+            dot.alpha = t == .highlighter ? 0.55 : 1
+            dot.layer.cornerRadius = d / 2
+            dot.isUserInteractionEnabled = false
+            b.addSubview(dot)
+            b.accessibilityLabel = String(format: "Size %d (%.1f)", i + 1, sz)
+            b.addAction(UIAction { [weak self, weak b] _ in
+                guard let self = self else { return }
+                if active { self.openSizeEditor(t, slot: i, from: b) } else {
+                    self.config.ink[t]?.size = sz
+                    self.rebuildTools()
+                }
+            }, for: .touchUpInside)
+            optionStack.addArrangedSubview(b)
+        }
+        if t == .highlighter {
+            let straight = (config.options["highlighterStraight"] as? Bool) ?? config.highlighterStraight
+            optionStack.addArrangedSubview(toolButton("minus", straight ? "Straight lines: on" : "Straight lines: off", active: straight) { [weak self] in
+                self?.config.options["highlighterStraight"] = !straight
+                self?.rebuildTools()
+            })
+        }
+    }
+
+    @objc func paletteHold(_ g: UILongPressGestureRecognizer) {
+        guard let pal = chrome.paletteStack, case .ink(let t) = tool else { return }
+        let colors = palette(t)
+        let x = g.location(in: pal).x
+        let idx = max(0, min(colors.count - 1, Int(x / 32)))
+        switch g.state {
+        case .began:
+            chrome.paletteDrag = (idx, idx)
+            chrome.optionsScroll.isScrollEnabled = false
+            chrome.toolsScroll.isScrollEnabled = false
+            scroll.isScrollEnabled = false
+            pal.arrangedSubviews[idx].transform = CGAffineTransform(scaleX: 1.35, y: 1.35)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        case .changed:
+            guard var d = chrome.paletteDrag, idx != d.over else { return }
+            let v = pal.arrangedSubviews[d.over]
+            pal.removeArrangedSubview(v)
+            pal.insertArrangedSubview(v, at: idx)
+            d.over = idx
+            chrome.paletteDrag = d
+        default:
+            chrome.optionsScroll.isScrollEnabled = true
+            chrome.toolsScroll.isScrollEnabled = true
+            scroll.isScrollEnabled = true
+            if let d = chrome.paletteDrag, d.from != d.over {
+                var c = colors
+                let m = c.remove(at: d.from)
+                c.insert(m, at: d.over)
+                setPalette(c, t)
+            }
+            chrome.paletteDrag = nil
+            rebuildTools()
+        }
+    }
+
+    // MARK: size editor (tap the selected size again)
+
+    func openSizeEditor(_ t: InkTool, slot: Int, from anchor: UIView?) {
+        let vc = UIViewController()
+        vc.preferredContentSize = CGSize(width: 290, height: 150)
+        let title = UILabel()
+        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        let value = UILabel()
+        value.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        value.textColor = .secondaryLabel
+        let preview = UIView()
+        preview.backgroundColor = UIColor.secondarySystemFill
+        preview.layer.cornerRadius = 12
+        let dot = UIView()
+        dot.backgroundColor = parseColor(config.ink[t]?.color ?? "#000")
+        dot.alpha = t == .highlighter ? 0.55 : 1
+        preview.addSubview(dot)
+        let slider = UISlider()
+        slider.minimumValue = t == .highlighter ? 4 : 0.6
+        slider.maximumValue = t == .highlighter ? 40 : t == .brush ? 24 : 14
+        slider.minimumTrackTintColor = accent
+        let k = EditorViewController.slotScale(t)
+        func show() {
+            let v = config.ink[t]?.sizes[slot] ?? 2
+            title.text = "Size \(slot + 1)"
+            value.text = String(format: "%.1f", v)
+            slider.value = Float(v)
+            let d = max(2, CGFloat(v) * k * 1.4)
+            dot.frame = CGRect(x: 0, y: 0, width: d, height: d)
+            dot.layer.cornerRadius = d / 2
+            dot.center = CGPoint(x: 129, y: 24)
+        }
+        slider.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            let v = Double((slider.value * 10).rounded() / 10)
+            self.config.ink[t]?.sizes[slot] = v
+            self.config.ink[t]?.size = v
+            show()
+        }, for: .valueChanged)
+        let head = UIStackView(arrangedSubviews: [title, UIView(), value])
+        let stack = UIStackView(arrangedSubviews: [head, preview, slider])
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        vc.view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -14),
+            stack.topAnchor.constraint(equalTo: vc.view.topAnchor, constant: 14),
+            preview.heightAnchor.constraint(equalToConstant: 48),
+        ])
+        show()
+        popover(vc, from: anchor) { [weak self] in self?.rebuildTools() }
+    }
+
+    /// show a small panel next to a toolbar button (like the web's popovers)
+    func popover(_ vc: UIViewController, from anchor: UIView?, onClose: (() -> Void)? = nil) {
+        vc.modalPresentationStyle = .popover
+        vc.overrideUserInterfaceStyle = config.darkUI ? .dark : .light
+        vc.popoverPresentationController?.sourceView = anchor ?? toolBar
+        vc.popoverPresentationController?.sourceRect = (anchor ?? toolBar).bounds
+        vc.popoverPresentationController?.permittedArrowDirections = [.up, .down]
+        let d = PopoverCloser(onClose)
+        vc.popoverPresentationController?.delegate = d
+        objc_setAssociatedObject(vc, &PopoverCloser.key, d, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        present(vc, animated: true)
+    }
+
+    // MARK: palette panel (sets, presets, custom colours, picker)
+
+    func openPalettePanel(_ t: InkTool, editIndex: Int?, from anchor: UIView?) {
+        let panel = PalettePanelController(host: self, tool: t, editIndex: editIndex)
+        panel.preferredContentSize = CGSize(width: 340, height: editIndex == nil ? 460 : 500)
+        popover(panel, from: anchor) { [weak self] in self?.rebuildTools() }
+    }
+
+    func addColor(_ hex: String, _ t: InkTool, custom: Bool) {
+        var c = palette(t)
+        if !c.contains(where: { $0.lowercased() == hex.lowercased() }) { c.append(hex); setPalette(c, t) }
+        if custom && !PalettePanelController.presets.contains(where: { $0.lowercased() == hex.lowercased() }) { rememberCustom(hex) }
+        config.ink[t]?.color = hex
+    }
+
+    func rememberCustom(_ hex: String) {
+        var recent = config.options["recentColors"] as? [String] ?? []
+        recent.removeAll { $0.lowercased() == hex.lowercased() }
+        recent.insert(hex, at: 0)
+        config.options["recentColors"] = Array(recent.prefix(24))
+    }
+
+    // MARK: toolbar settings (show / hide / reorder tools, Pencil & touch)
+
+    static let allToolbarItems: [(String, String, String)] = [
+        ("select", "Select", "square-dashed-mouse-pointer"), ("hand", "Pan", "hand"), ("pen", "Pen", "pen-tool"), ("pencil", "Pencil", "pencil"),
+        ("highlighter", "Highlighter", "highlighter"), ("eraser", "Eraser", "eraser"), ("text", "Text", "type"), ("shape", "Shapes", "shapes"),
+        ("connector", "Connector", "spline"), ("laser", "Laser pointer", "laser"), ("record", "Record audio", "mic"), ("image", "Image", "image-plus"),
+        ("sticker", "Stickers & GIFs", "sticker"), ("insert", "Insert", "plus"),
+    ]
+
+    @objc func openToolbarSettings(_ sender: UIButton) {
+        let vc = ToolbarSettingsController(host: self)
+        vc.preferredContentSize = CGSize(width: 340, height: 600)
+        popover(vc, from: sender) { [weak self] in self?.rebuildTools() }
+    }
+}
+
+/// calls back when a popover is dismissed
+final class PopoverCloser: NSObject, UIPopoverPresentationControllerDelegate {
+    static var key = 0
+    let done: (() -> Void)?
+    init(_ done: (() -> Void)?) { self.done = done }
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { done?() }
+    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle { .none }
+}
