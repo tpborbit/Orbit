@@ -27,7 +27,7 @@ Contains **no secrets**. Never ask the owner to paste keys into chat; they go in
 
 | Thing | Detail |
 |---|---|
-| GitHub | `PonPaul/OrbitApp` (renamed from an older name; pushes via the old URL redirect and work). Branch: `main` only. |
+| GitHub | **`tpborbit/Orbit`** since 25 Nov 2026 (moved from `PonPaul/OrbitApp`, which ran out of Actions minutes; keep it as an archive). Branch: `main` only. Repo variables: `BUILD_OFFSET`=1000 (TestFlight/Android build numbers), `MAC_RUNNER`=macos-15-intel (Apple-chip Macs were never free). iPad workflow runs only by hand (check_only = compile check). |
 | Vercel | Project `orbit-app`; production domain `orbit-app-pb-e2c0.vercel.app`; every push to `main` deploys. Env vars: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (see `.env.example`; defaults are also in `src/sync/backend.ts`). |
 | Supabase | Org "PonPaul's Org"; project ref `xxpwplhjtanrtpxlfsnd` (URL `https://xxpwplhjtanrtpxlfsnd.supabase.co`). Migrations in `supabase/migrations/`. Table `public.records`, private `files` Storage bucket, Row Level Security. |
 | Apple | Owner has a **paid Apple Developer account**. Bundle ID `com.ponpaul.orbit`, name "Orbit" (fallback "Orbit Planner" if taken). |
@@ -116,8 +116,7 @@ Owner chose **option 2: hybrid** — the document editor is native on iPad (120 
   pictures (`EditorPictures.swift`: crop rect / 7 shapes / freehand, replace, save to My stickers, GIFs play via
   CGImageSource, photo strip + Camera, native sticker panel with Orbit packs / My stickers / GIPHY); laser like the
   web (700 ms, stay 2 s); playback speed + tap ink to jump; shape corner radius; keyboard shortcuts (`EditorKeys.swift`).
-  **NOT YET COMPILED:** commits from 3050398 (pictures) onward were pushed while GitHub Actions was blocked by
-  billing (24 Nov ~17:50) — first thing: run the iOS compile and fix Swift errors.
+  All of it compiled on 25 Nov; TestFlight build 1003 uploaded from tpborbit/Orbit.
   **Remaining:** calendar & habit & other cards drawn natively (now web-drawn pictures); opening a card (task
   dialog etc.); toolbar on side/bottom + grip; custom icons; UI styles / Cute mode / fonts; desk pets; open/close
   zoom transitions; Pen-type previews.
