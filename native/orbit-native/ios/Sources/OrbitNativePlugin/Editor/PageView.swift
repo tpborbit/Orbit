@@ -217,7 +217,9 @@ final class PageView: UIView {
             l.contents = snap.image
             l.contentsGravity = .resize
             l.minificationFilter = .trilinear
-            l.frame = snap.rect.offsetBy(dx: o.x - snap.ox, dy: o.y - snap.oy)
+            let sx = o.width / snap.ow, sy = o.height / snap.oh
+            l.frame = CGRect(x: o.x + (Double(snap.rect.minX) - snap.ox) * sx, y: o.y + (Double(snap.rect.minY) - snap.oy) * sy,
+                             width: Double(snap.rect.width) * sx, height: Double(snap.rect.height) * sy)
             return l
         }
         if o.type == "shape", let d = o.raw["data"] as? [String: Any] {

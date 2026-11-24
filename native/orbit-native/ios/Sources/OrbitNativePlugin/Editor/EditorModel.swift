@@ -206,6 +206,9 @@ struct Snap {
     let rect: CGRect
     let ox: Double
     let oy: Double
+    /// the item's size when drawn (a resized item is stretched until its new picture arrives)
+    let ow: Double
+    let oh: Double
 }
 
 /// A tappable link on a PDF page (planner tabs, table of contents, web links).
@@ -243,7 +246,7 @@ final class EditorModel {
         var owners = Set<String>()
         for (id, (img, rect)) in list {
             guard var o = objects[id] else { continue }
-            snaps[id] = Snap(image: img, rect: rect, ox: o.x, oy: o.y)
+            snaps[id] = Snap(image: img, rect: rect, ox: o.x, oy: o.y, ow: max(1, o.width), oh: max(1, o.height))
             o.version += 1 // rebuild its layer
             objects[id] = o
             owners.insert(o.ownerId)
@@ -355,5 +358,90 @@ final class EditorModel {
         }
         dirty.removeAll()
         onSave?(puts, dels)
+    }
+}
+
+// MARK: changing items (selection tools)
+
+extension EdObject {
+    private mutating func setData(_ key: String, _ value: Any?) {
+        var d = raw["data"] as? [String: Any] ?? [:]
+        d[key] = value
+        raw["data"] = d
+    }
+
+    /// resized by `s` about the point `a` (page units) — same rules as the classic editor's resize
+    func scaled(_ s: Double, about a: CGPoint) -> EdObject {
+        var o = self
+        o.x = Double(a.x) + (x - Double(a.x)) * s
+        o.y = Double(a.y) + (y - Double(a.y)) * s
+        o.width = max(8, width * s)
+        o.height = max(8, height * s)
+        if isStroke {
+            o.points = points.enumerated().map { i, v in i % 3 == 2 ? v : v * s }
+            o.size = size * s
+            o.setData("size", o.size)
+        } else if type == "shape", let pts = (raw["data"] as? [String: Any])?["points"] as? [Any] {
+            o.setData("points", pts.map { num($0) * s })
+        } else if type == "text" {
+            o.width = max(40, width * s)
+        }
+        o.touch()
+        return o
+    }
+
+    /// turned by `deg` degrees about the point `c`
+    func rotated(_ deg: Double, about c: CGPoint) -> EdObject {
+        var o = self
+        let r = deg * .pi / 180
+        let dx = x - Double(c.x), dy = y - Double(c.y)
+        o.x = Double(c.x) + dx * cos(r) - dy * sin(r)
+        o.y = Double(c.y) + dx * sin(r) + dy * cos(r)
+        o.rotation = (rotation + deg).truncatingRemainder(dividingBy: 360)
+        o.touch()
+        return o
+    }
+
+    func moved(_ dx: Double, _ dy: Double) -> EdObject {
+        var o = self
+        o.x += dx
+        o.y += dy
+        o.touch()
+        return o
+    }
+
+    /// new colour: ink, a shape's line, a text's letters
+    func recoloured(_ c: String) -> EdObject {
+        var o = self
+        if isStroke { o.color = c } else if type == "shape" {
+            let d = raw["data"] as? [String: Any] ?? [:]
+            if !((d["stroke"] as? String ?? "").isEmpty) { o.setData("stroke", c) }
+            if !((d["fill"] as? String ?? "").isEmpty) { o.setData("fill", c) }
+        } else if type == "text" { o.setData("color", c) } else { return self }
+        o.touch()
+        return o
+    }
+
+    func grouped(_ gid: String?) -> EdObject {
+        var o = self
+        o.raw["groupId"] = gid
+        if gid == nil { o.raw.removeValue(forKey: "groupId") }
+        o.touch()
+        return o
+    }
+
+    /// a copy on another page (or the same), shifted
+    func pasted(owner: String, dx: Double, dy: Double, z: Double, group: String?) -> EdObject {
+        var d = json()
+        let now = isoNow()
+        d["id"] = newId()
+        d["ownerId"] = owner
+        d["x"] = x + dx
+        d["y"] = y + dy
+        d["z"] = z
+        d["createdAt"] = now
+        d["updatedAt"] = now
+        if let g = group { d["groupId"] = g } else { d.removeValue(forKey: "groupId") }
+        return EdObject(d)!
     }
 }
