@@ -4,6 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { steadyLiftOff, strokeOutline } from './ink'
 import { smoothInk, straightenStroke } from './geometry'
+import { recognizeShape } from './recognize'
 import type { InkTool } from '../db/types'
 
 let seed = 11
@@ -43,7 +44,32 @@ describe('ink golden', () => {
       const pts = stroke(k)
       misc.push({ points: pts, lift: steadyLiftOff(pts), straight: straightenStroke(pts, 1.3) })
     }
-    writeFileSync('native/orbit-ink/Tests/OrbitInkTests/golden.json', JSON.stringify({ outlines, smooth, misc }))
+    // shapes drawn by hand: line, box, circle, triangle, pentagon, scribble
+    const shapes: unknown[] = []
+    const poly = (corners: number[][], n = 12) => {
+      const out: number[] = []
+      for (let k = 0; k < corners.length; k++) {
+        const [ax, ay] = corners[k]
+        const [bx, by] = corners[(k + 1) % corners.length]
+        for (let i = 0; i < n; i++) out.push(ax + ((bx - ax) * i) / n + (rnd() - 0.5) * 1.5, ay + ((by - ay) * i) / n + (rnd() - 0.5) * 1.5, 0.5)
+      }
+      out.push(corners[0][0] + 2, corners[0][1] + 1, 0.5)
+      return out
+    }
+    const circle: number[] = []
+    for (let i = 0; i <= 48; i++) circle.push(100 + Math.cos((i / 48) * Math.PI * 2) * 60 + (rnd() - 0.5) * 2, 100 + Math.sin((i / 48) * Math.PI * 2) * 40 + (rnd() - 0.5) * 2, 0.5)
+    const inputs = [
+      stroke('line'),
+      poly([[10, 10], [210, 10], [210, 130], [10, 130]]),
+      circle,
+      poly([[50, 10], [120, 140], [-20, 140]]),
+      poly([[60, 0], [120, 45], [95, 115], [25, 115], [0, 45]]),
+      stroke('wobble'),
+      stroke('loop'),
+      poly([[0, 0], [100, 30], [80, 120], [-10, 90]]),
+    ]
+    for (const pts of inputs) shapes.push({ points: pts, shape: recognizeShape(pts) })
+    writeFileSync('native/orbit-ink/Tests/OrbitInkTests/golden.json', JSON.stringify({ outlines, smooth, misc, shapes }))
     expect(outlines.length).toBe(kinds.length * tools.length * 6)
   })
 })

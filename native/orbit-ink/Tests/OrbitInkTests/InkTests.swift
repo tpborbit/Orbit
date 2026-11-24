@@ -6,7 +6,9 @@ final class InkTests: XCTestCase {
     struct OutlineCase: Decodable { let points: [Double]; let tool: String; let size: Double; let pressure: Bool; let outline: [Double] }
     struct SmoothCase: Decodable { let points: [Double]; let step: Double; let minDist: Double; let out: [Double] }
     struct MiscCase: Decodable { let points: [Double]; let lift: [Double]; let straight: [Double]? }
-    struct Golden: Decodable { let outlines: [OutlineCase]; let smooth: [SmoothCase]; let misc: [MiscCase] }
+    struct ShapeOut: Decodable { let kind: String; let points: [Double]?; let x: Double?; let y: Double?; let width: Double?; let height: Double? }
+    struct ShapeCase: Decodable { let points: [Double]; let shape: ShapeOut? }
+    struct Golden: Decodable { let outlines: [OutlineCase]; let smooth: [SmoothCase]; let misc: [MiscCase]; let shapes: [ShapeCase] }
 
     lazy var golden: Golden = {
         let url = Bundle.module.url(forResource: "golden", withExtension: "json")!
@@ -41,6 +43,20 @@ final class InkTests: XCTestCase {
             let s = Ink.straighten(c.points, scale: 1.3)
             XCTAssertEqual(s == nil, c.straight == nil, "straight #\(k) nil-ness")
             if let s = s, let g = c.straight { close(s, g, "straight #\(k)") }
+        }
+    }
+
+    func testShapeRecognition() {
+        for (k, c) in golden.shapes.enumerated() {
+            let r = Recognize.shape(c.points)
+            guard let g = c.shape else { XCTAssertNil(r, "shape #\(k) should not be recognised"); continue }
+            switch r {
+            case .line(let p)?: XCTAssertEqual(g.kind, "line", "#\(k)"); close(p, g.points ?? [], "line #\(k)")
+            case .polygon(let p)?: XCTAssertEqual(g.kind, "polygon", "#\(k)"); close(p, g.points ?? [], "polygon #\(k)")
+            case .rect(let x, let y, let w, let h)?: XCTAssertEqual(g.kind, "rect", "#\(k)"); close([x, y, w, h], [g.x!, g.y!, g.width!, g.height!], "rect #\(k)")
+            case .ellipse(let x, let y, let w, let h)?: XCTAssertEqual(g.kind, "ellipse", "#\(k)"); close([x, y, w, h], [g.x!, g.y!, g.width!, g.height!], "ellipse #\(k)")
+            case nil: XCTFail("shape #\(k) not recognised (web: \(g.kind))")
+            }
         }
     }
 
