@@ -43,7 +43,7 @@ export function PhotoPanel({ open, anchor, onClose, onImage }: { open: boolean; 
 
   return (
     <GlassPopover open={open} anchor={anchor} onClose={onClose}>
-      <div className="flex w-[340px] max-w-[calc(100vw-32px)] flex-col gap-2 p-2" data-testid="photo-panel">
+      <div className="flex w-[380px] max-w-[calc(100vw-32px)] flex-col gap-2 p-2" data-testid="photo-panel">
         <div className="flex items-center justify-between px-1 pt-0.5">
           <span className="text-[15px] font-semibold">Photos</span>
           {state.status === 'limited' && <span className="text-[12px] text-[var(--text-2)]">Showing the photos you allowed</span>}
@@ -53,17 +53,20 @@ export function PhotoPanel({ open, anchor, onClose, onImage }: { open: boolean; 
             <Loader2 size={22} className="animate-spin" />
           </div>
         ) : state.photos.length ? (
-          <div className="grid max-h-[330px] grid-cols-3 gap-1 overflow-y-auto rounded-xl" data-testid="photo-grid">
+          // square tiles, 4 across, newest first (like the Photos picker in Goodnotes / Notability).
+          // The square is made with padding, not aspect-ratio: Safari shrinks aspect-ratio rows
+          // inside a scrolling grid until the photos overlap.
+          <div className="grid max-h-[372px] grid-cols-4 content-start gap-[3px] overflow-y-auto overscroll-contain rounded-xl" data-testid="photo-grid">
             {state.photos.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 onClick={() => void choose(p)}
-                className="relative aspect-square overflow-hidden rounded-md bg-[var(--fill)] active:opacity-70"
+                className="relative block h-0 w-full overflow-hidden rounded-[6px] bg-[var(--fill)] pb-[100%] active:opacity-70"
                 aria-label="Add this photo"
                 data-testid="photo-thumb"
               >
-                {p.thumb && <img src={p.thumb} alt="" className="h-full w-full object-cover" draggable={false} />}
+                {p.thumb && <img src={p.thumb} alt="" className="absolute inset-0 h-full w-full object-cover" draggable={false} loading="lazy" decoding="async" />}
                 {busy === p.id && (
                   <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white">
                     <Loader2 size={20} className="animate-spin" />

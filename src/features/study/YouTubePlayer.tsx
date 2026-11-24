@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CircleAlert, ExternalLink } from 'lucide-react'
 import { YT_ERRORS, watchUrl } from '../../lib/youtube'
+import { WEB_ORIGIN, isNativeApp } from '../../native'
 
 interface YTPlayer {
   destroy: () => void
@@ -86,29 +87,57 @@ export function YouTubePlayer({
     mount.style.cssText = 'width:100%;height:100%'
     host.current?.appendChild(mount)
     if (!navigator.onLine) setError('You appear to be offline. Videos need an internet connection.')
-    loadApi()
-      .then((YT) => {
-        if (!alive) return
-        player = new YT.Player(mount, {
-          videoId,
-          host: 'https://www.youtube-nocookie.com',
-          playerVars: { autoplay: 0, playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
-          events: {
-            onError: (e) => alive && setError(YT_ERRORS[e.data] ?? `YouTube could not play this video (code ${e.data}).`),
-            onStateChange: (e) => {
-              if (e.data === 0) endRef.current?.()
-              if (e.data === 1 || e.data === 3) playRef.current?.(true)
-              if (e.data === 0 || e.data === 2) playRef.current?.(false)
+    const onState = (state: number) => {
+      if (state === 0) endRef.current?.()
+      if (state === 1 || state === 3) playRef.current?.(true)
+      if (state === 0 || state === 2) playRef.current?.(false)
+    }
+    const onError = (code: number | string) =>
+      alive && setError(code === 'network' ? 'Could not reach YouTube. Check your connection, or open the video on YouTube.' : (YT_ERRORS[code as number] ?? `YouTube could not play this video (code ${code}).`))
+    let detach = () => {}
+    if (isNativeApp) {
+      // the apps' own address (capacitor://localhost) is refused by YouTube (error 153): play it
+      // through Orbit's website page instead (public/yt-embed.html), controlled by postMessage
+      const frame = document.createElement('iframe')
+      frame.src = `${WEB_ORIGIN}/yt-embed.html?v=${encodeURIComponent(videoId)}`
+      frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
+      frame.allowFullscreen = true
+      frame.referrerPolicy = 'strict-origin-when-cross-origin'
+      frame.title = 'YouTube video'
+      frame.style.cssText = 'width:100%;height:100%;border:0'
+      mount.appendChild(frame)
+      const cmd = (c: 'play' | 'pause') => frame.contentWindow?.postMessage({ source: 'orbit-yt', cmd: c }, WEB_ORIGIN)
+      const onMsg = (e: MessageEvent) => {
+        if (e.origin !== WEB_ORIGIN || e.source !== frame.contentWindow) return
+        const m = e.data as { source?: string; type?: string; data?: number | string }
+        if (m?.source !== 'orbit-yt' || !alive) return
+        if (m.type === 'ready' && controlRef) controlRef.current = { play: () => cmd('play'), pause: () => cmd('pause') }
+        if (m.type === 'state') onState(m.data as number)
+        if (m.type === 'error') onError(m.data ?? 'network')
+      }
+      window.addEventListener('message', onMsg)
+      detach = () => window.removeEventListener('message', onMsg)
+    } else
+      loadApi()
+        .then((YT) => {
+          if (!alive) return
+          player = new YT.Player(mount, {
+            videoId,
+            host: 'https://www.youtube-nocookie.com',
+            playerVars: { autoplay: 0, playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
+            events: {
+              onError: (e) => onError(e.data),
+              onStateChange: (e) => onState(e.data),
+              onReady: () => {
+                if (alive && controlRef) controlRef.current = { play: () => player?.playVideo?.(), pause: () => player?.pauseVideo?.() }
+              },
             },
-            onReady: () => {
-              if (alive && controlRef) controlRef.current = { play: () => player?.playVideo?.(), pause: () => player?.pauseVideo?.() }
-            },
-          },
+          })
         })
-      })
-      .catch(() => alive && setError('Could not reach YouTube. Check your connection, or open the video on YouTube.'))
+        .catch(() => onError('network'))
     return () => {
       alive = false
+      detach()
       if (controlRef) controlRef.current = null
       playRef.current?.(false)
       try {
