@@ -7,7 +7,7 @@ import { Layer, Stage } from 'react-konva'
 import type Konva from 'konva'
 import { db } from '../../db/db'
 import type { CanvasObject, OrbitDocument } from '../../db/types'
-import { CanvasDataContext, ViewScaleContext, type CanvasData } from '../../canvas/context'
+import { CanvasDataContext, InvertContext, ViewScaleContext, type CanvasData } from '../../canvas/context'
 import { ObjectNode } from '../../canvas/nodes'
 import { paperStyle } from '../../canvas/paper'
 import { toDateKey } from '../../lib/util'
@@ -56,7 +56,7 @@ const toBase64 = (c: HTMLCanvasElement) => c.toDataURL('image/png').split(',')[1
  * Draw every item of one page that the native editor doesn't draw, each as its own image.
  * `scale` is pixels per page unit (sharp enough to zoom in).
  */
-async function renderPage(data: CanvasData, page: { width: number; height: number }, objects: CanvasObject[], scale: number): Promise<Record<string, Snapshot>> {
+async function renderPage(data: CanvasData, page: { width: number; height: number }, objects: CanvasObject[], scale: number, invert = false): Promise<Record<string, Snapshot>> {
   const host = document.createElement('div')
   host.style.cssText = 'position:fixed;left:-100000px;top:0;pointer-events:none;'
   document.body.appendChild(host)
@@ -64,16 +64,21 @@ async function renderPage(data: CanvasData, page: { width: number; height: numbe
   let stage: Konva.Stage | null = null
   const sorted = [...objects].sort((a, b) => a.z - b.z)
   root.render(
+    // inverted documents: text and cards follow the inverted page, pictures keep their colours (like the web)
     createElement(
-      CanvasDataContext.Provider,
-      { value: data },
+      InvertContext.Provider,
+      { value: invert },
       createElement(
-        ViewScaleContext.Provider,
-        { value: scale },
+        CanvasDataContext.Provider,
+        { value: data },
         createElement(
-          Stage,
-          { width: page.width, height: page.height, ref: (s: Konva.Stage | null) => void (stage = s) },
-          createElement(Layer, null, ...sorted.map((o) => createElement(ObjectNode, { key: o.id, o, draggable: false, listening: false, editing: false }))),
+          ViewScaleContext.Provider,
+          { value: scale },
+          createElement(
+            Stage,
+            { width: page.width, height: page.height, ref: (s: Konva.Stage | null) => void (stage = s) },
+            createElement(Layer, null, ...sorted.map((o) => createElement(ObjectNode, { key: o.id, o, draggable: false, listening: false, editing: false }))),
+          ),
         ),
       ),
     ),
@@ -130,7 +135,7 @@ export async function renderSnapshots(doc: OrbitDocument, objects: CanvasObject[
     if (opts.cancelled?.()) return
     const list = byPage.get(p.id)
     if (!list) continue
-    const snaps = await renderPage(data, p, list, scale)
+    const snaps = await renderPage(data, p, list, scale, !!doc.invert)
     if (Object.keys(snaps).length) onPage(snaps)
   }
 }

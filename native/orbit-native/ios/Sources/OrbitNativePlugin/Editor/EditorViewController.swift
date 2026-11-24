@@ -403,7 +403,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             let opt = config.ink[ink]!
             live = Live(page: page, raw: [], predicted: [], estimation: [:], tool: ink, color: opt.color, size: opt.size, t0: CACurrentMediaTime(), shape: nil, holdAt: t.location(in: view))
             restartHold()
-            page.liveLayer.fillColor = parseColor(opt.color).cgColor
+            page.liveLayer.fillColor = Invert.show(opt.color, config.invert && ink != .highlighter).cgColor
             page.liveLayer.strokeColor = nil // (a shape preview may have left one)
             page.liveLayer.lineWidth = 0
             page.liveLayer.opacity = Float(ink == .pencil ? 0.8 : Ink.preset(ink).opacity)
