@@ -59,9 +59,6 @@ jobs:
       contents: read
       actions: read # to know when earlier Orbit builds ran (certificate clean-up)
     steps:
-      - name: Note the start time
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
-
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -201,7 +198,7 @@ jobs:
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           test -f "$RUNNER_TEMP/keys/AuthKey_$KEY_ID.p8" && test -x "$RUNNER_TEMP/py/bin/python" || exit 0
-          "$RUNNER_TEMP/py/bin/python" .github/scripts/orbit_certs.py since "$JOB_START" || echo "::warning::Couldn't remove this build's certificate; the next build clears it"
+          "$RUNNER_TEMP/py/bin/python" .github/scripts/orbit_certs.py new || echo "::warning::Couldn't remove this build's certificate; the next build clears it"
 
       - name: Remove the key
         if: always()

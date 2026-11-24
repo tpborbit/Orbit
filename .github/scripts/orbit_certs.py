@@ -7,7 +7,7 @@ allows only a few per account. A certificate is removed only when BOTH hold:
 Certificates for other apps (e.g. made in Xcode for Pico) and API keys are never touched.
 
   python orbit_certs.py old            # those made by any earlier Orbit build
-  python orbit_certs.py since <epoch>  # those made by this build (after it started)
+  python orbit_certs.py new            # those made by this build (not there when "old" ran)
 """
 import json, os, sys, time, urllib.request, datetime as dt
 import jwt
@@ -44,9 +44,10 @@ def orbit_runs():
 
 certs = asc("GET", "/v1/certificates?limit=200")["data"]
 mode = sys.argv[1]
-since = dt.datetime.fromtimestamp(int(sys.argv[2]), dt.timezone.utc) - dt.timedelta(minutes=5) if mode == "since" else None
+SEEN = os.path.join(os.environ["RUNNER_TEMP"], "certs-before.json")
+before = set(json.load(open(SEEN))) if mode == "new" and os.path.exists(SEEN) else None
 runs = orbit_runs() if mode == "old" else []
-slack = dt.timedelta(minutes=15)
+slack = dt.timedelta(minutes=30)  # Apple dates a certificate a few minutes off its real creation
 removed = kept = 0
 for c in certs:
     a = c["attributes"]
@@ -54,11 +55,14 @@ for c in certs:
     made_by_api = "created via api" in f"{a.get('name', '')} {a.get('displayName', '')}".lower()
     exp = a.get("expirationDate")
     made = when(exp) - dt.timedelta(days=365) if exp else None
-    if made_by_api and made and (made >= since if since else any(s - slack <= made <= e + slack for s, e in runs)):
+    mine = (before is not None and c["id"] not in before) if mode == "new" else bool(made and any(s - slack <= made <= e + slack for s, e in runs))
+    if made_by_api and mine:
         asc("DELETE", f"/v1/certificates/{c['id']}")
         removed += 1
         print(f"removed  {label}")
     else:
         kept += 1
         print(f"kept     {label}")
+if mode == "old":  # what exists before this build signs anything
+    json.dump([c["id"] for c in asc("GET", "/v1/certificates?limit=200")["data"]], open(SEEN, "w"))
 print(f"{removed} removed, {kept} kept")

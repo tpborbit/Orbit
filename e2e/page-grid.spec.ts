@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { freshApp, installPointer, table } from './helpers'
+import { drawLocal, freshApp, installPointer, table, waitSaved } from './helpers'
 
 type Doc = { id: string; title: string; pages: Array<{ id: string; flagged?: boolean }> }
 
@@ -86,4 +86,21 @@ test('Open tab: stays open when switching documents, keeps its order, and reorde
   await page.mouse.move(first!.x + 30, first!.y + 2, { steps: 6 })
   await page.mouse.up()
   await expect.poll(names).toEqual(['Beta', 'Alpha'])
+})
+
+test('select menu: select everything on this page, or in the whole document', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await freshApp(page, '/documents')
+  await importPlanner(page)
+  await drawLocal(page, 0, [100, 300], [300, 320])
+  await drawLocal(page, 0, [100, 400], [300, 420])
+  await drawLocal(page, 1, [100, 300], [300, 320])
+  await waitSaved(page)
+  await page.getByTestId('select-button').click()
+  await page.getByTestId('select-button').click()
+  await page.getByTestId('select-all-page').click()
+  await expect(page.getByText('2 selected')).toBeVisible()
+  await page.getByTestId('select-button').click()
+  await page.getByTestId('select-all-all').click()
+  await expect(page.getByText('3 selected')).toBeVisible()
 })
