@@ -285,7 +285,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         const i = hasText ? glyphAt(glyphs, at.x, at.y, tol) : -1
         if (i >= 0) {
           const [a, b] = wordAt(glyphs, i)
-          setTextSel({ surfaceId, fileId: f, index, a, b })
+          setTextSel({ parts: [{ surfaceId, fileId: f, index, a, b }] })
           return
         }
         if (!hasText) toast('This page has no selectable text — its words are part of the picture (scanned or flattened PDF).', 'info')
@@ -295,7 +295,15 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     },
     [doc, pageBySurface],
   )
-  const overlay = useCallback((api: WorkspaceApi) => (textSel ? <TextSelectionLayer api={api} sel={textSel} onChange={setTextSel} /> : null), [textSel])
+  const pdfPageOf = useCallback(
+    (surfaceId: string) => {
+      const pg = pageBySurface(surfaceId)
+      const f = pg && pg.source.kind === 'pdf' ? pageFileId(doc, pg) : null
+      return pg && f && pg.source.kind === 'pdf' ? { fileId: f, index: pg.source.index } : null
+    },
+    [doc, pageBySurface],
+  )
+  const overlay = useCallback((api: WorkspaceApi) => (textSel ? <TextSelectionLayer api={api} sel={textSel} onChange={setTextSel} pageOf={pdfPageOf} /> : null), [textSel, pdfPageOf])
 
   /* ----------------------------- Page clipboard ----------------------------- */
 

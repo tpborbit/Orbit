@@ -257,6 +257,34 @@ test('PDF text: hold to select a word, drag the handle, copy, paste as text; hig
   expect(errors).toEqual([])
 })
 
+test('PDF text: select all on a page, across pages by dragging a handle, and every page; highlight them all', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await freshApp(page, '/documents')
+  await importPlanner(page)
+  const pages = (await table<{ pages: unknown[] }>(page, 'documents'))[0].pages.length
+  await longPress(page, 85, 80)
+  await expect(page.getByTestId('text-sel-menu')).toBeVisible()
+  await page.getByTestId('text-sel-menu').getByRole('menuitem', { name: 'Select All' }).click()
+  await expect(page.getByTestId('text-selection')).toHaveAttribute('data-pages', '1')
+  await expect(page.getByTestId('text-sel-menu').getByRole('menuitem', { name: 'Select All' })).toHaveCount(0) // already the whole page
+  // drag the end handle down onto page 2
+  const hb = (await page.getByTestId('text-handle-b').boundingBox())!
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2)
+  await page.mouse.down()
+  // hold near the bottom edge: the pages scroll up and the selection runs onto page 2
+  await page.mouse.move(hb.x + hb.width / 2, 790, { steps: 10 })
+  await expect(page.getByTestId('text-selection')).toHaveAttribute('data-pages', '2', { timeout: 8000 })
+  await page.mouse.up()
+  await expect(page.getByTestId('text-sel-menu')).toContainText(/[2-9] pages/)
+  // every page
+  await page.getByTestId('text-sel-menu').getByRole('menuitem', { name: 'All Pages' }).click()
+  await expect(page.getByTestId('text-selection')).toHaveAttribute('data-pages', String(pages))
+  await page.getByTestId('text-sel-menu').getByRole('menuitem', { name: 'Highlight' }).click()
+  await waitSaved(page)
+  const owners = new Set((await table<Obj>(page, 'canvasObjects')).filter((o) => o.type === 'shape').map((o) => (o as unknown as { ownerId: string }).ownerId))
+  expect(owners.size).toBe(pages)
+})
+
 test('pages: copy a PDF page with its ink and paste it into another notebook; export includes it', async ({ page }) => {
   await freshApp(page, '/documents')
   await importPlanner(page)
