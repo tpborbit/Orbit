@@ -28,7 +28,7 @@ npm run test:e2e     # end-to-end acceptance tests (Playwright; starts the dev s
 
 ## 2. Test on your iPad (no cable needed)
 
-1. Go to <https://vercel.com>, sign in with GitHub, **Add New → Project → import `PonPaul/OrbitApp`**.
+1. Go to <https://vercel.com>, sign in with GitHub, **Add New → Project → import `tpborbit/Orbit`**.
 2. Keep the detected defaults (Framework: Vite, Build: `npm run build`, Output: `dist`) and press **Deploy**.
 3. Open the `https://….vercel.app` link in **Safari on the iPad**.
 4. Optional: **Share → Add to Home Screen** for a full‑screen app that also opens offline.
