@@ -285,3 +285,37 @@ test('native editor (beta): add several pages at the end, export PDF / PNG and r
   await cmd({ cmd: 'render-page', pageId: doc.pages[0].id, scale: 1, annotations: true, background: true })
   await expect.poll(async () => (await extras()).find((e) => e.rendered)?.rendered?.pageId, { timeout: 20000 }).toBe(doc.pages[0].id)
 })
+
+test('native editor (beta): removing pages can be undone; pages copy and paste', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await installMock(page)
+  await freshApp(page, '/documents')
+  await importPlanner(page)
+  const doc = (await table<Doc>(page, 'documents'))[0]
+  await page.evaluate(() => localStorage.setItem('orbit-native-editor', 'on'))
+  await page.goto('/#/documents')
+  await page.getByRole('button', { name: `Open ${doc.title}` }).first().click()
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __orbitNativeEditorMock: { command?: unknown } }).__orbitNativeEditorMock.command)).toBe(true)
+  const cmd = (c: Record<string, unknown>) => page.evaluate((j) => (window as unknown as { __orbitNativeEditorMock: { command: (j: string) => void } }).__orbitNativeEditorMock.command(j), JSON.stringify(c))
+  type Extra = { pages?: Array<{ id: string }>; removed?: { token: string; count: number }; pageClip?: number; pasted?: number }
+  const extras = () => page.evaluate(() => ((window as unknown as { __nativeExtras?: unknown[] }).__nativeExtras ?? []) as unknown[]) as Promise<Extra[]>
+  const n = doc.pages.length
+  const docPages = async () => (await table<Doc>(page, 'documents'))[0].pages.map((p) => p.id)
+
+  await cmd({ cmd: 'pages-delete', pageIds: [doc.pages[1].id, doc.pages[2].id] })
+  await expect.poll(async () => (await extras()).find((e) => e.removed)?.removed?.count).toBe(2)
+  await expect.poll(docPages).toHaveLength(n - 2)
+  const token = (await extras()).find((e) => e.removed)!.removed!.token
+  await cmd({ cmd: 'pages-restore', token })
+  await expect.poll(docPages).toEqual(doc.pages.map((p) => p.id))
+  await cmd({ cmd: 'pages-redelete', token })
+  await expect.poll(docPages).toHaveLength(n - 2)
+  await cmd({ cmd: 'pages-restore', token })
+  await expect.poll(docPages).toHaveLength(n)
+
+  await cmd({ cmd: 'pages-copy', pageIds: [doc.pages[0].id] })
+  await expect.poll(async () => (await extras()).find((e) => e.pageClip)?.pageClip).toBe(1)
+  await cmd({ cmd: 'pages-paste', pageId: doc.pages[n - 1].id })
+  await expect.poll(async () => (await extras()).find((e) => e.pasted)?.pasted).toBe(1)
+  await expect.poll(docPages).toHaveLength(n + 1)
+})

@@ -120,6 +120,14 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         if selecting {
             selectBar.addArrangedSubview(small(host, "check", picked.count == host.config.pages.count ? "Select none" : "Select all") { [weak self] in self?.selectAll() })
             selectBar.addArrangedSubview(small(host, "flag", "Flag selected pages") { [weak self] in self?.act("pages-flag") })
+            selectBar.addArrangedSubview(small(host, "copy", "Copy selected pages") { [weak self, weak host] in
+                guard let self = self, let host = host, !self.picked.isEmpty else { return }
+                host.model.flush()
+                host.onCommand?(["cmd": "pages-copy", "pageIds": host.config.pages.map { $0.id }.filter { self.picked.contains($0) }])
+                self.selecting = false
+                self.picked = []
+                self.showTab()
+            })
             selectBar.addArrangedSubview(small(host, "share", "Export selected pages") { [weak self, weak host] in
                 guard let self = self, let host = host, !self.picked.isEmpty else { return }
                 host.openExport(selected: host.config.pages.map { $0.id }.filter { self.picked.contains($0) })
@@ -434,7 +442,7 @@ final class PageGridController: UIViewController, UICollectionViewDataSource, UI
         super.viewDidLayoutSubviews()
         collection.contentInset.top = view.safeAreaInsets.top + 60
         view.viewWithTag(55)?.frame = CGRect(x: 12, y: view.safeAreaInsets.top + 6, width: view.bounds.width - 24, height: 50)
-        view.viewWithTag(56)?.frame = CGRect(x: (view.bounds.width - 420) / 2, y: view.bounds.height - view.safeAreaInsets.bottom - 64, width: 420, height: 52)
+        view.viewWithTag(56)?.frame = CGRect(x: (view.bounds.width - 520) / 2, y: view.bounds.height - view.safeAreaInsets.bottom - 64, width: 520, height: 52)
     }
 
     private func rebuildBar() {
@@ -499,9 +507,9 @@ final class PageGridController: UIViewController, UICollectionViewDataSource, UI
                 x.addAction(UIAction { [weak self] _ in self?.act(cmd) }, for: .touchUpInside)
                 return x
             }
-            let st2 = UIStackView(arrangedSubviews: [b("Flag", "flag", "pages-flag"), b("Delete", "trash-2", "pages-delete", danger: true)])
+            let st2 = UIStackView(arrangedSubviews: [b("Copy", "copy", "pages-copy"), b("Export", "share", "export"), b("Flag", "flag", "pages-flag"), b("Delete", "trash-2", "pages-delete", danger: true)])
             st2.distribution = .fillEqually
-            st2.frame = CGRect(x: 0, y: 0, width: 420, height: 52)
+            st2.frame = CGRect(x: 0, y: 0, width: 520, height: 52)
             bar.contentView.addSubview(st2)
             view.addSubview(bar)
         } else {
@@ -519,6 +527,10 @@ final class PageGridController: UIViewController, UICollectionViewDataSource, UI
     private func act(_ cmd: String) {
         guard let host = host else { return }
         let ids = host.config.pages.map { $0.id }.filter { picked.contains($0) }
+        if cmd == "export" {
+            dismiss(animated: false) { host.openExport(selected: ids) }
+            return
+        }
         let run = { [weak self] in
             host.model.flush()
             host.onCommand?(["cmd": cmd, "pageIds": ids])

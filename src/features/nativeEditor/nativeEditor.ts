@@ -14,6 +14,7 @@ import { NATIVE_TYPES, canvasData, renderSnapshots } from './snapshots'
 import { canvasToBytes, exportDocumentPdf, renderPageImage } from '../../pdf/export'
 import { paperSize } from '../../pdf/pageSizes'
 import { zipSync } from 'fflate'
+import { copyPages, pageClipboard, preparePaste } from '../../pdf/pageClipboard'
 import type { NativeRequest } from './NativePicker'
 import { usePlayback, useRecorder } from '../recording/recorder'
 import { getSettings, updateSettings, setTaskDone, createTask, createProject } from '../../db/repo'
@@ -80,6 +81,8 @@ export interface NativeEditorConfig {
   inputMode?: string
   toolbar?: string[]
   theme?: { accent: string; dark: boolean }
+  /** pages on the page clipboard (copy pages → paste into any document) */
+  pageClip?: number
   openDocs?: Array<{ id: string; title: string }>
   objects: CanvasObject[]
   tools: Record<string, unknown>
@@ -114,6 +117,7 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     paper: doc.paper,
     invert: !!doc.invert,
     // the Open tab: documents you have open, in your order
+    pageClip: pageClipboard()?.pages.length ?? 0,
     openDocs: await Promise.all(useOpenDocs.getState().ids.map(async (id) => ({ id, title: (await db.documents.get(id))?.title ?? '' }))).then((l) => l.filter((d) => d.title)),
     inputMode: settings.inputMode,
     toolbar: settings.toolbar,
@@ -233,6 +237,28 @@ export async function openNativeEditor(
       const m = mock()
       if (m) m.snapshots?.(json)
       else void OrbitNative.editorSnapshots({ json }).catch(() => {})
+    }
+    /** remove pages with their items — undoable from the native editor (its Undo, or the toast's Undo) */
+    const removedPages = new Map<string, { removed: Array<{ pg: DocPage; i: number }>; objs: CanvasObject[] }>()
+    const removePages = async (ids: string[], token = newId()) => {
+      const d0 = await db.documents.get(doc.id)
+      if (!d0) return
+      const owners = ids.map((id) => `${doc.id}:${id}`)
+      if (!removedPages.has(token)) {
+        const removed = d0.pages.map((pg, i) => ({ pg, i })).filter((x) => ids.includes(x.pg.id))
+        const objs = (await db.canvasObjects.where('ownerId').anyOf(owners).toArray()) as CanvasObject[]
+        removedPages.set(token, { removed, objs })
+      }
+      await db.transaction('rw', db.documents, db.canvasObjects, db.thumbs, async () => {
+        await db.canvasObjects.where('ownerId').anyOf(owners).delete()
+        await db.thumbs.bulkDelete(owners)
+        const cur = await db.documents.get(doc.id)
+        if (cur) await db.documents.update(doc.id, { pages: cur.pages.filter((x) => !ids.includes(x.id)), updatedAt: nowIso() })
+      })
+      const cur = await db.documents.get(doc.id)
+      if (!cur) return
+      const first = removedPages.get(token)!.removed[0]?.i ?? 0
+      send({ pages: configPages(cur), focus: cur.pages[Math.min(first, cur.pages.length - 1)]?.id, removed: { token, count: ids.length } })
     }
     const sendSnapshots = () => {
       // tappable links of PDF planners (same rules as the classic editor)
@@ -422,14 +448,59 @@ export async function openNativeEditor(
             let pages = [...cur.pages]
             if (c.cmd === 'pages-delete') {
               if (ids.length >= pages.length) break
-              pages = pages.filter((p) => !ids.includes(p.id))
-              await db.canvasObjects.where('ownerId').anyOf(ids.map((id) => `${doc.id}:${id}`)).delete()
+              await removePages(ids)
+              break
             } else {
               const all = pages.filter((p) => ids.includes(p.id)).every((p) => p.flagged)
               pages = pages.map((p) => (ids.includes(p.id) ? { ...p, flagged: all ? undefined : true } : p))
             }
             await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
             send({ pages: configPages({ ...cur, pages }) })
+            break
+          }
+          case 'pages-restore':
+          case 'pages-redelete': {
+            const t = removedPages.get((c as unknown as { token: string }).token)
+            if (!t) break
+            if (c.cmd === 'pages-restore') {
+              await db.transaction('rw', db.documents, db.canvasObjects, async () => {
+                const cur = await db.documents.get(doc.id)
+                if (!cur) return
+                const pages = [...cur.pages]
+                for (const { pg, i } of t.removed) if (!pages.some((x) => x.id === pg.id)) pages.splice(Math.min(i, pages.length), 0, pg)
+                await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
+                if (t.objs.length) await db.canvasObjects.bulkPut(t.objs)
+              })
+              const cur = await db.documents.get(doc.id)
+              if (cur) {
+                send({ pages: configPages(cur), focus: t.removed[0]?.pg.id, objects: t.objs.filter((o) => NATIVE_TYPES.has(o.type)) })
+                void renderSnapshots(cur, t.objs, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+              }
+            } else await removePages(t.removed.map((x) => x.pg.id), (c as unknown as { token: string }).token)
+            break
+          }
+          case 'pages-copy': {
+            await chain
+            const ids = (c as unknown as { pageIds: string[] }).pageIds ?? []
+            const cur = await db.documents.get(doc.id)
+            if (!cur || !ids.length) break
+            const objs = (await db.canvasObjects.where('ownerId').anyOf(ids.map((id) => `${doc.id}:${id}`)).toArray()) as CanvasObject[]
+            send({ pageClip: copyPages(cur, ids, objs) })
+            break
+          }
+          case 'pages-paste': {
+            await chain
+            const cur = await db.documents.get(doc.id)
+            if (!cur) break
+            const after = cur.pages.findIndex((p) => p.id === (c as unknown as { pageId: string }).pageId)
+            const prep = preparePaste(cur, after < 0 ? cur.pages.length - 1 : after)
+            if (!prep) break
+            await db.documents.update(doc.id, { pages: prep.pages, updatedAt: nowIso() })
+            if (prep.objects.length) await db.canvasObjects.bulkPut(prep.objects)
+            const next = { ...cur, pages: prep.pages }
+            for (const f of new Set(configPages(next).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f).catch(() => {})
+            send({ pages: configPages(next), focus: prep.inserted[0]?.id, objects: prep.objects.filter((o) => NATIVE_TYPES.has(o.type)), pasted: prep.inserted.length })
+            if (prep.objects.length) void renderSnapshots(next, prep.objects, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
             break
           }
           case 'close-open-doc':
@@ -488,9 +559,8 @@ export async function openNativeEditor(
               focus = np.id
             } else if (a.cmd === 'page-delete') {
               if (pages.length <= 1) break
-              pages.splice(i, 1)
-              await db.canvasObjects.where('ownerId').equals(`${doc.id}:${a.pageId}`).delete()
-              focus = pages[Math.min(i, pages.length - 1)].id
+              await removePages([a.pageId])
+              break
             } else if (a.cmd === 'page-flag') {
               pages[i] = { ...pages[i], flagged: pages[i].flagged ? undefined : true }
             } else if (a.cmd === 'page-move' && a.to !== undefined) {
