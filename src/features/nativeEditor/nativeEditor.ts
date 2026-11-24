@@ -12,7 +12,7 @@ import { loadToolOptions } from '../../canvas/store'
 import { NATIVE_TYPES, renderSnapshots } from './snapshots'
 import type { NativeRequest } from './NativePicker'
 import { usePlayback, useRecorder } from '../recording/recorder'
-import { getSettings, updateSettings } from '../../db/repo'
+import { getSettings, updateSettings, setTaskDone, createTask, createProject } from '../../db/repo'
 import { useFocus, MODE_LABEL } from '../../stores/focus'
 import { remaining } from '../../lib/timer'
 import { storeImage } from '../../lib/files'
@@ -298,6 +298,57 @@ export async function openNativeEditor(
             known.set(o.id, o.updatedAt)
             send({ added: [o] })
             void renderSnapshots(doc, [o], (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+            break
+          }
+          case 'task-toggle':
+          case 'habit-toggle': {
+            // a card's checkbox tapped in the native editor: same as the classic editor, then its picture is redrawn
+            const a = c as unknown as { refId?: string; row?: number }
+            if (c.cmd === 'task-toggle' && a.refId) {
+              const t = await db.tasks.get(a.refId)
+              if (t) await setTaskDone(t.id, t.status !== 'done')
+            } else if (c.cmd === 'habit-toggle' && a.row !== undefined) {
+              const habits = (await db.habits.toArray()).filter((h) => !h.archived).slice(0, 10)
+              const h = habits[a.row]
+              if (h) {
+                const id = `${h.id}:${toDateKey()}`
+                if (await db.habitLogs.get(id)) await db.habitLogs.delete(id)
+                else await db.habitLogs.put({ id, habitId: h.id, date: toDateKey(), createdAt: nowIso() })
+              }
+            }
+            const kind = c.cmd === 'task-toggle' ? 'task' : 'habits'
+            const objs = ((await db.canvasObjects.where('ownerId').startsWith(`${doc.id}:`).toArray()) as CanvasObject[]).filter(
+              (o) => o.type === kind && (kind !== 'task' || (o.data as { refId?: string }).refId === a.refId),
+            )
+            if (objs.length) void renderSnapshots(doc, objs, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+            break
+          }
+          case 'list-refs': {
+            // the native card picker's list (same as the classic editor's)
+            const k = (c as unknown as { kind: string }).kind
+            let items: Array<{ id: string; title: string; subtitle?: string }> = []
+            if (k === 'task')
+              items = (await db.tasks.toArray())
+                .filter((t) => t.status !== 'cancelled')
+                .sort((a, b) => (a.status === 'done' ? 1 : 0) - (b.status === 'done' ? 1 : 0) || b.updatedAt.localeCompare(a.updatedAt))
+                .map((t) => ({ id: t.id, title: t.title, subtitle: [t.status === 'done' ? 'Done' : null, t.dueDate ? `Due ${t.dueDate}` : null].filter(Boolean).join(' · ') }))
+            if (k === 'project') items = (await db.projects.toArray()).map((p) => ({ id: p.id, title: `${p.icon} ${p.name}`, subtitle: p.status }))
+            if (k === 'goal') items = (await db.goals.toArray()).filter((g) => !g.archived).map((g) => ({ id: g.id, title: g.title }))
+            if (k === 'note') items = (await db.notes.toArray()).map((n) => ({ id: n.id, title: n.title || 'Untitled note', subtitle: n.body.slice(0, 60) }))
+            send({ refs: { kind: k, items } })
+            break
+          }
+          case 'create-ref': {
+            const a = c as unknown as { kind: string; title: string }
+            let id: string | undefined
+            if (a.kind === 'task') id = (await createTask({ title: a.title || 'New task' })).id
+            if (a.kind === 'project') id = (await createProject({ name: a.title || 'New project' })).id
+            if (a.kind === 'note') {
+              const now = nowIso()
+              id = newId()
+              await db.notes.add({ id, title: a.title || 'Untitled note', body: '', tags: [], taskIds: [], boardIds: [], documentIds: [], favorite: false, createdAt: now, updatedAt: now })
+            }
+            if (id) send({ refCreated: { kind: a.kind, id } })
             break
           }
           case 'focus-toggle': {

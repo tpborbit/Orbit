@@ -385,3 +385,70 @@ final class ToolbarSettingsController: UITableViewController {
         host?.rebuildTools()
     }
 }
+
+/// Choose a task / project / goal / note for a card (search, or "New") — native, the document stays on screen.
+final class RefPickerController: UITableViewController, UISearchResultsUpdating {
+    let kind: String
+    var items: [(id: String, title: String, subtitle: String)] = []
+    private var shown: [(id: String, title: String, subtitle: String)] = []
+    var onPick: ((String) -> Void)?
+    var onCreate: ((String) -> Void)?
+    private let search = UISearchController(searchResultsController: nil)
+
+    init(kind: String) {
+        self.kind = kind
+        super.init(style: .insetGrouped)
+        title = "Choose a \(kind)"
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        search.searchResultsUpdater = self
+        search.obscuresBackgroundDuringPresentation = false
+        navigationItem.searchController = search
+        navigationItem.hidesSearchBarWhenScrolling = false
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        if ["task", "project", "note"].contains(kind) {
+            navigationItem.rightBarButtonItem = UIBarButtonItem(title: "New", primaryAction: UIAction { [weak self] _ in
+                guard let self = self else { return }
+                let q = self.search.searchBar.text ?? ""
+                self.dismiss(animated: true) { self.onCreate?(q) }
+            })
+        }
+    }
+
+    func setItems(_ list: [[String: Any]]) {
+        items = list.map { ($0["id"] as? String ?? "", $0["title"] as? String ?? "", $0["subtitle"] as? String ?? "") }
+        updateSearchResults(for: search)
+    }
+
+    func updateSearchResults(for searchController: UISearchController) {
+        let q = (searchController.searchBar.text ?? "").lowercased()
+        shown = q.isEmpty ? items : items.filter { $0.title.lowercased().contains(q) }
+        tableView.reloadData()
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { max(1, shown.count) }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        if shown.isEmpty {
+            cell.textLabel?.text = kind == "goal" ? "No goals yet — create them in Projects → Goals." : "Nothing here yet."
+            cell.textLabel?.textColor = .secondaryLabel
+            cell.selectionStyle = .none
+            return cell
+        }
+        cell.textLabel?.text = shown[ip.row].title
+        cell.detailTextLabel?.text = shown[ip.row].subtitle
+        cell.detailTextLabel?.textColor = .secondaryLabel
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt ip: IndexPath) {
+        guard shown.indices.contains(ip.row) else { return }
+        let id = shown[ip.row].id
+        dismiss(animated: true) { [weak self] in self?.onPick?(id) }
+    }
+}

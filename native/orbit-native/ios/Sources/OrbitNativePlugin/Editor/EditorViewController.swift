@@ -29,6 +29,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     let pageMenuButton = UIButton(type: .system)
     /// the web-style chrome: header pills, saved status, zoom, palette (see EditorChrome.swift)
     let chrome = ChromeViews()
+    weak var refPicker: RefPickerController?
     let undoButton = UIButton(type: .system)
     let redoButton = UIButton(type: .system)
     let toolStack = UIStackView()
@@ -1343,6 +1344,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let page = pageViews[currentPage]
         let visible = scroll.convert(scroll.bounds, to: page).intersection(page.bounds)
         let c = visible.isNull ? CGPoint(x: page.bounds.midX, y: page.bounds.midY) : CGPoint(x: visible.midX, y: visible.midY)
+        if EditorViewController.cardSizes[kind] != nil { openRefPicker(kind); return }
         // widgets need no picker: made here, the document stays on screen
         let widget: [String: (Double, Double)] = ["calendar": (320, 300), "focus": (280, 140), "habits": (300, 220)]
         if let (w, h) = widget[kind] {
@@ -1761,6 +1763,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         if let sr = d["search"] as? [String: Any] { showSearchResults(sr) }
         if let f = d["focus"] as? [String: Any] { applyFocus(f) }
+        if let r = d["refs"] as? [String: Any], let list = r["items"] as? [[String: Any]] { refPicker?.setItems(list) }
+        if let r = d["refCreated"] as? [String: Any], let k = r["kind"] as? String, let id = r["id"] as? String { placeRef(k, id) }
         if let added = d["added"] as? [[String: Any]], !added.isEmpty {
             model.applyRemote(put: added, del: [])
             addObjects(added)
@@ -1796,6 +1800,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         if tool == .text { handleTextTap(page, p); return }
         if tool == .connector { handleConnectorTap(page, p); return }
+        if cardTap(page, p) { return }
         if fingerSelect(page, p) { return }
         // links on items (topmost first), then the PDF's own links
         var target: (url: String?, pageId: String?)? = nil
