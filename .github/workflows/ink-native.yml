@@ -1,0 +1,21 @@
+name: Native ink engine matches the web
+
+# The iPad's native editor draws strokes with a Swift port of the web app's ink engine.
+# These tests check it gives exactly the same shapes (golden.json is generated from the JS code).
+on:
+  push:
+    branches: [main]
+    paths: ['native/orbit-ink/**', 'src/canvas/ink.ts', 'src/canvas/geometry.ts', '.github/workflows/ink-native.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Swift tests
+        run: cd native/orbit-ink && swift test 2>&1 | tail -n 80; exit ${PIPESTATUS[0]}
