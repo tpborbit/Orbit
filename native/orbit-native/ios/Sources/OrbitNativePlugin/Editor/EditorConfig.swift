@@ -7,7 +7,11 @@ struct EditorConfig {
 
     let docId: String
     let title: String
-    let pages: [EdPage]
+    var pages: [EdPage]
+    let invert: Bool
+    let inputMode: String
+    /// the user's toolbar: tools in order (Settings → Toolbar)
+    let toolbar: [String]
     let startPageId: String?
     let paper: String
     var tool: String
@@ -28,6 +32,9 @@ struct EditorConfig {
         self.docId = docId
         title = d["title"] as? String ?? ""
         pages = pageList.compactMap { EdPage($0, docId: docId) }
+        invert = d["invert"] as? Bool ?? false
+        inputMode = d["inputMode"] as? String ?? "pencil-write-finger-nav"
+        toolbar = d["toolbar"] as? [String] ?? []
         startPageId = d["startPageId"] as? String
         paper = d["paper"] as? String ?? "white"
         let t = d["tools"] as? [String: Any] ?? [:]

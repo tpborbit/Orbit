@@ -12,6 +12,11 @@ import { loadToolOptions } from '../../canvas/store'
 import { NATIVE_TYPES, renderSnapshots } from './snapshots'
 import type { NativeRequest } from './NativePicker'
 import { usePlayback, useRecorder } from '../recording/recorder'
+import { getSettings } from '../../db/repo'
+import { searchPdf } from '../../pdf/search'
+import { liveQuery } from 'dexie'
+import { newId, nowIso } from '../../lib/util'
+import type { DocPage } from '../../db/types'
 import { measureTextHeight } from '../../canvas/text'
 
 const KEY = 'orbit-native-editor'
@@ -51,8 +56,8 @@ export function setNativeEditorEnabled(on: boolean) {
 }
 
 /** documents the native editor can't show yet open in the classic editor */
-export function nativeEditorCanOpen(doc: OrbitDocument): boolean {
-  return !doc.invert
+export function nativeEditorCanOpen(_doc: OrbitDocument): boolean {
+  return true
 }
 
 export interface NativeEditorConfig {
@@ -60,17 +65,26 @@ export interface NativeEditorConfig {
   title: string
   paper: string
   startPageId?: string
-  pages: Array<{ id: string; width: number; height: number; kind: 'pdf' | 'template'; template?: string; fileId?: string; index?: number }>
+  pages: Array<{ id: string; width: number; height: number; kind: 'pdf' | 'template'; template?: string; fileId?: string; index?: number; flagged?: boolean }>
+  invert?: boolean
+  /** Settings: how fingers behave, and the toolbar's tools in order */
+  inputMode?: string
+  toolbar?: string[]
   objects: CanvasObject[]
   tools: Record<string, unknown>
 }
 
-async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<NativeEditorConfig> {
-  const pages = doc.pages.map((p) =>
+function configPages(doc: OrbitDocument): NativeEditorConfig['pages'] {
+  return doc.pages.map((p) =>
     p.source.kind === 'pdf'
       ? { id: p.id, width: p.width, height: p.height, kind: 'pdf' as const, fileId: p.source.fileId ?? doc.fileId, index: p.source.index }
-      : { id: p.id, width: p.width, height: p.height, kind: 'template' as const, template: p.source.template },
-  )
+      : { id: p.id, width: p.width, height: p.height, kind: 'template' as const, template: p.source.template, flagged: !!p.flagged },
+  ).map((x, i) => ({ ...x, flagged: !!doc.pages[i].flagged }))
+}
+
+async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<NativeEditorConfig> {
+  const pages = configPages(doc)
+  const settings = await getSettings()
   // the device needs its own copy of each PDF (once per file)
   const files = [...new Set(pages.map((p) => p.fileId).filter(Boolean) as string[])]
   if (!mock()) await Promise.all(files.map((f) => ensureCopied(f)))
@@ -87,6 +101,9 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     docId: doc.id,
     title: doc.title,
     paper: doc.paper,
+    invert: !!doc.invert,
+    inputMode: settings.inputMode,
+    toolbar: settings.toolbar,
     startPageId: startPageId ?? doc.lastPageId,
     pages,
     objects,
@@ -161,6 +178,9 @@ export async function openNativeEditor(
       chain = chain
         .then(() => applyNativeSave(json))
         .then((stored) => {
+          // our own saves aren't sent back as "remote" changes
+          for (const o of stored) known.set(o.id, o.updatedAt)
+          for (const id of (JSON.parse(json) as { del: string[] }).del) known.delete(id)
           const rich = stored.filter((o) => !NATIVE_TYPES.has(o.type))
           if (!rich.length) return
           rich.forEach((o) => redraw.set(o.id, o))
@@ -234,7 +254,7 @@ export async function openNativeEditor(
     }
     const command = (json: string) => {
       void (async () => {
-        const c = JSON.parse(json) as { cmd: string; id?: string; ms?: number }
+        const c = JSON.parse(json) as { cmd: string; id?: string; ms?: number; q?: string }
         const rec = useRecorder.getState()
         const play = usePlayback.getState()
         switch (c.cmd) {
@@ -268,6 +288,72 @@ export async function openNativeEditor(
             play.seek(c.ms ?? 0)
             sendPlayback()
             break
+          case 'search': {
+            const q = (c as { q?: string }).q ?? ''
+            const cur = (await db.documents.get(doc.id)) ?? doc
+            const pdfPages = cur.pages.flatMap((p) => (p.source.kind === 'pdf' ? [{ id: p.id, fileId: pageFileId(cur, p)!, index: p.source.index }] : [])).filter((p) => p.fileId)
+            const hits: Array<{ pageId: string; snippet: string; rects: unknown[] }> = []
+            if (q.trim()) {
+              for (const f of [...new Set(pdfPages.map((p) => p.fileId))]) {
+                const found = await searchPdf(f, [...new Set(pdfPages.filter((p) => p.fileId === f).map((p) => p.index))], q)
+                for (const p of pdfPages.filter((x) => x.fileId === f)) {
+                  const h = found.find((x) => x.pageIndex === p.index)
+                  if (h) hits.push({ pageId: p.id, snippet: h.snippet, rects: h.rects })
+                }
+              }
+              const order = new Map(cur.pages.map((p, i) => [p.id, i]))
+              hits.sort((a, b) => order.get(a.pageId)! - order.get(b.pageId)!)
+            }
+            send({ search: { q, hits } })
+            break
+          }
+          case 'page-add':
+          case 'page-duplicate':
+          case 'page-delete':
+          case 'page-flag':
+          case 'page-move': {
+            const a = c as { cmd: string; pageId: string; template?: string; to?: number }
+            const cur = await db.documents.get(doc.id)
+            if (!cur) break
+            const pages = [...cur.pages]
+            const i = pages.findIndex((p) => p.id === a.pageId)
+            if (i < 0) break
+            let added: CanvasObject[] = []
+            let focus = a.pageId
+            if (a.cmd === 'page-add') {
+              const np: DocPage = { id: newId(), source: { kind: 'template', template: (a.template as 'blank') ?? 'blank' }, width: pages[i].width, height: pages[i].height, rotation: 0 }
+              pages.splice(i + 1, 0, np)
+              focus = np.id
+            } else if (a.cmd === 'page-duplicate') {
+              const np: DocPage = { ...structuredClone(pages[i]), id: newId(), flagged: undefined }
+              pages.splice(i + 1, 0, np)
+              const objs = (await db.canvasObjects.where('ownerId').equals(`${doc.id}:${a.pageId}`).toArray()) as CanvasObject[]
+              const now = nowIso()
+              const groups = new Map<string, string>()
+              added = objs.map((o) => ({ ...structuredClone(o), id: newId(), ownerId: `${doc.id}:${np.id}`, groupId: o.groupId ? (groups.get(o.groupId) ?? (groups.set(o.groupId, newId()), groups.get(o.groupId))) : undefined, createdAt: now, updatedAt: now }) as CanvasObject)
+              // connectors point at the copies
+              const ids = new Map(objs.map((o, k) => [o.id, added[k].id]))
+              for (const o of added) if (o.type === 'connector') o.data = { ...o.data, fromId: ids.get(o.data.fromId) ?? o.data.fromId, toId: ids.get(o.data.toId) ?? o.data.toId }
+              if (added.length) await db.canvasObjects.bulkPut(added)
+              focus = np.id
+            } else if (a.cmd === 'page-delete') {
+              if (pages.length <= 1) break
+              pages.splice(i, 1)
+              await db.canvasObjects.where('ownerId').equals(`${doc.id}:${a.pageId}`).delete()
+              focus = pages[Math.min(i, pages.length - 1)].id
+            } else if (a.cmd === 'page-flag') {
+              pages[i] = { ...pages[i], flagged: pages[i].flagged ? undefined : true }
+            } else if (a.cmd === 'page-move' && a.to !== undefined) {
+              const [p] = pages.splice(i, 1)
+              pages.splice(Math.max(0, Math.min(pages.length, a.to)), 0, p)
+            }
+            await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
+            const next = { ...cur, pages }
+            for (const f of new Set(configPages(next).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f).catch(() => {})
+            send({ pages: configPages(next), focus, objects: added })
+            if (added.length) void renderSnapshots(next, added, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+            break
+          }
           case 'stop-playback':
             play.close()
             clearInterval(playTimer)
@@ -276,6 +362,24 @@ export async function openNativeEditor(
         }
       })().catch((e) => console.error('[orbit] native editor command failed', e))
     }
+    // changes from your other devices while the native editor is open (sync writes them here)
+    const known = new Map<string, string>(config.objects.map((o) => [o.id, o.updatedAt]))
+    const sub = liveQuery(() => db.canvasObjects.where('ownerId').startsWith(`${doc.id}:`).toArray()).subscribe({
+      next: (list) => {
+        if (closed) return
+        const now = new Map(list.map((o) => [o.id, o]))
+        const put: CanvasObject[] = []
+        const del: string[] = []
+        for (const o of list as CanvasObject[]) if (known.get(o.id) !== o.updatedAt) put.push(o)
+        for (const id of known.keys()) if (!now.has(id)) del.push(id)
+        known.clear()
+        for (const o of list) known.set(o.id, o.updatedAt)
+        if (!put.length && !del.length) return
+        send({ remote: { put, del } })
+        const rich = put.filter((o) => !NATIVE_TYPES.has(o.type))
+        if (rich.length) void renderSnapshots(doc, rich, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+      },
+    })
     const result = await new Promise<{ reason: string; pageId?: string; tools?: Record<string, unknown> }>((resolve, reject) => {
       const m = mock()
       if (m) {
@@ -300,6 +404,7 @@ export async function openNativeEditor(
       })
     })
     closed = true
+    sub.unsubscribe()
     clearInterval(playTimer)
     usePlayback.getState().close()
     if (useRecorder.getState().status === 'recording') await useRecorder.getState().stop()

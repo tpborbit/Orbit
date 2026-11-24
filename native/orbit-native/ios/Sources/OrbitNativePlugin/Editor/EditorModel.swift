@@ -14,6 +14,7 @@ struct EdPage {
     let template: String
     let fileId: String?
     let pdfIndex: Int
+    let flagged: Bool
 
     init?(_ d: [String: Any], docId: String) {
         guard let id = d["id"] as? String else { return nil }
@@ -25,6 +26,7 @@ struct EdPage {
         template = d["template"] as? String ?? "blank"
         fileId = d["fileId"] as? String
         pdfIndex = Int(num(d["index"], 0))
+        flagged = d["flagged"] as? Bool ?? false
     }
 }
 
@@ -246,6 +248,21 @@ final class EditorModel {
     init(docId: String, objects list: [[String: Any]]) {
         self.docId = docId
         for d in list { if let o = EdObject(d) { objects[o.id] = o } }
+    }
+
+    /// changes from your other devices (already stored): shown, not undoable, not saved again
+    func applyRemote(put: [[String: Any]], del: [String]) {
+        var owners = Set<String>()
+        for d in put {
+            guard var o = EdObject(d) else { continue }
+            if let cur = objects[o.id], (cur.raw["updatedAt"] as? String) == (d["updatedAt"] as? String) { continue }
+            o.version = (objects[o.id]?.version ?? 0) + 1
+            if let prev = objects[o.id] { owners.insert(prev.ownerId) }
+            objects[o.id] = o
+            owners.insert(o.ownerId)
+        }
+        for id in del { if let prev = objects.removeValue(forKey: id) { owners.insert(prev.ownerId) } }
+        if !owners.isEmpty { onChange?(owners) }
     }
 
     /// item images arrived: show them

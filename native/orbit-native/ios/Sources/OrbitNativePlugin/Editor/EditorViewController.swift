@@ -24,6 +24,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     private let toolBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
     private let titleLabel = UILabel()
     private let pageLabel = UILabel()
+    private let pageMenuButton = UIButton(type: .system)
     private let undoButton = UIButton(type: .system)
     private let redoButton = UIButton(type: .system)
     private let toolStack = UIStackView()
@@ -107,20 +108,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         view.addSubview(scroll)
         scroll.addSubview(content)
 
-        let paper: UIColor = config.paper == "dark" ? UIColor(red: 0.11, green: 0.114, blue: 0.13, alpha: 1) : config.paper == "cream" ? UIColor(red: 0.984, green: 0.965, blue: 0.914, alpha: 1) : .white
-        var y: Double = 0
-        let maxW = config.pages.map { $0.width }.max() ?? 595
-        for p in config.pages {
-            let v = PageView(page: p, paper: paper, dark: config.paper == "dark") { [weak self] page in self?.pdfPage(page) }
-            v.frame.origin = CGPoint(x: (maxW - p.width) / 2, y: y)
-            content.addSubview(v)
-            pageViews.append(v)
-            y += p.height + 5 // same gap as the web app
-        }
-        content.frame = CGRect(x: 0, y: 0, width: maxW, height: max(1, y - 5))
+        layoutPages()
 
         let pencil = PencilInput(target: nil, action: nil)
         pencilInput = pencil
+        if config.inputMode == "finger-draw" {
+            // fingers write too; two fingers scroll
+            pencil.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.pencil.rawValue), NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            scroll.panGestureRecognizer.minimumNumberOfTouches = 2
+        }
         pencil.began = { [weak self] t, e in self?.pencilBegan(t, e) }
         pencil.moved = { [weak self] t, e in self?.pencilMoved(t, e) }
         pencil.ended = { [weak self] t, e in self?.pencilEnded(t, e) }
@@ -191,6 +187,28 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         layoutSelectionBar()
     }
 
+    /// (re)build the pages (after adding, removing or moving one)
+    private func layoutPages() {
+        pageViews.forEach { $0.removeFromSuperview() }
+        pageViews = []
+        let paper: UIColor = config.paper == "dark" ? UIColor(red: 0.11, green: 0.114, blue: 0.13, alpha: 1) : config.paper == "cream" ? UIColor(red: 0.984, green: 0.965, blue: 0.914, alpha: 1) : .white
+        var y: Double = 0
+        let maxW = config.pages.map { $0.width }.max() ?? 595
+        for p in config.pages {
+            let v = PageView(page: p, paper: paper, dark: config.paper == "dark", invert: config.invert) { [weak self] page in self?.pdfPage(page) }
+            v.frame.origin = CGPoint(x: (maxW - p.width) / 2, y: y)
+            content.addSubview(v)
+            pageViews.append(v)
+            y += p.height + 5 // same gap as the web app
+        }
+        let z = scroll.zoomScale
+        content.transform = .identity
+        content.frame = CGRect(x: 0, y: 0, width: maxW, height: max(1, y - 5))
+        content.transform = CGAffineTransform(scaleX: z, y: z)
+        content.frame.origin = .zero
+        scroll.contentSize = content.frame.size
+    }
+
     private func pdfPage(_ p: EdPage) -> CGPDFPage? {
         guard let id = p.fileId else { return nil }
         if pdfDocs[id] == nil, let d = CGPDFDocument(OrbitPdf.pdfURL(id) as CFURL) { pdfDocs[id] = d }
@@ -239,7 +257,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         classic.tintColor = UIColor(red: 1, green: 0.55, blue: 0.75, alpha: 1)
         classic.addTarget(self, action: #selector(openClassic), for: .touchUpInside)
         classic.accessibilityLabel = "Open in the classic editor (text, shapes, pictures…)"
-        let right = UIStackView(arrangedSubviews: [pageLabel, undoButton, redoButton, classic])
+        let search = barButton("magnifyingglass", "Search", #selector(openSearch))
+        pageMenuButton.setImage(UIImage(systemName: "ellipsis.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal)
+        pageMenuButton.tintColor = .white
+        pageMenuButton.accessibilityLabel = "Page options"
+        pageMenuButton.showsMenuAsPrimaryAction = true
+        pageMenuButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        pageMenuButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        updatePageMenu()
+        let right = UIStackView(arrangedSubviews: [pageLabel, search, undoButton, redoButton, pageMenuButton, classic])
         right.spacing = 6
         right.alignment = .center
         let row = UIStackView(arrangedSubviews: [left, UIView(), right])
@@ -316,29 +342,36 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         optionStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let penActive: Bool = { if case .ink(let t) = tool { return t != .pencil && t != .highlighter }; return false }()
         let penColor = parseColor(config.ink[config.penType]?.color ?? "#ffffff")
-        toolStack.addArrangedSubview(toolButton("pencil.tip", "Pen", active: penActive, tint: penActive ? penColor.withAlphaComponent(1) : nil) { [weak self] in
+        var buttons: [String: UIView] = [:]
+        buttons["pen"] = toolButton("pencil.tip", "Pen", active: penActive, tint: penActive ? penColor.withAlphaComponent(1) : nil) { [weak self] in
             guard let self = self else { return }
             self.setTool(.ink(self.config.penType))
-        })
-        toolStack.addArrangedSubview(toolButton("pencil", "Pencil", active: tool == .ink(.pencil)) { [weak self] in self?.setTool(.ink(.pencil)) })
-        toolStack.addArrangedSubview(toolButton("highlighter", "Highlighter", active: tool == .ink(.highlighter)) { [weak self] in self?.setTool(.ink(.highlighter)) })
-        toolStack.addArrangedSubview(toolButton("eraser", "Eraser", active: tool == .eraser) { [weak self] in self?.setTool(.eraser) })
-        toolStack.addArrangedSubview(toolButton("lasso", "Lasso", active: tool == .lasso) { [weak self] in self?.setTool(.lasso) })
-        toolStack.addArrangedSubview(toolButton("textformat", "Text", active: tool == .text) { [weak self] in self?.setTool(.text) })
-        toolStack.addArrangedSubview(toolButton("square.on.circle", "Shapes", active: tool == .shape) { [weak self] in self?.setTool(.shape) })
-        toolStack.addArrangedSubview(toolButton("arrow.triangle.branch", "Connector", active: tool == .connector) { [weak self] in self?.setTool(.connector) })
-        toolStack.addArrangedSubview(toolButton("hand.raised", "Hand", active: tool == .hand) { [weak self] in self?.setTool(.hand) })
-        toolStack.addArrangedSubview(toolButton("light.max", "Laser pointer", active: tool == .laser, tint: tool == .laser ? .systemRed : nil) { [weak self] in self?.setTool(.laser) })
-        toolStack.addArrangedSubview(recordButton())
-        toolStack.addArrangedSubview(toolButton("photo", "Add image", active: false) { [weak self] in self?.requestPicker("image") })
-        toolStack.addArrangedSubview(toolButton("face.smiling", "Stickers & GIFs", active: false) { [weak self] in self?.requestPicker("sticker") })
+        }
+        buttons["pencil"] = toolButton("pencil", "Pencil", active: tool == .ink(.pencil)) { [weak self] in self?.setTool(.ink(.pencil)) }
+        buttons["highlighter"] = toolButton("highlighter", "Highlighter", active: tool == .ink(.highlighter)) { [weak self] in self?.setTool(.ink(.highlighter)) }
+        buttons["eraser"] = toolButton("eraser", "Eraser", active: tool == .eraser) { [weak self] in self?.setTool(.eraser) }
+        buttons["select"] = toolButton("lasso", "Lasso", active: tool == .lasso) { [weak self] in self?.setTool(.lasso) }
+        buttons["text"] = toolButton("textformat", "Text", active: tool == .text) { [weak self] in self?.setTool(.text) }
+        buttons["shape"] = toolButton("square.on.circle", "Shapes", active: tool == .shape) { [weak self] in self?.setTool(.shape) }
+        buttons["connector"] = toolButton("arrow.triangle.branch", "Connector", active: tool == .connector) { [weak self] in self?.setTool(.connector) }
+        buttons["hand"] = toolButton("hand.raised", "Hand", active: tool == .hand) { [weak self] in self?.setTool(.hand) }
+        buttons["laser"] = toolButton("light.max", "Laser pointer", active: tool == .laser, tint: tool == .laser ? .systemRed : nil) { [weak self] in self?.setTool(.laser) }
+        buttons["record"] = recordButton()
+        buttons["image"] = toolButton("photo", "Add image", active: false) { [weak self] in self?.requestPicker("image") }
+        buttons["sticker"] = toolButton("face.smiling", "Stickers & GIFs", active: false) { [weak self] in self?.requestPicker("sticker") }
         let insert = toolButton("plus.circle", "Insert", active: false) {}
         insert.menu = UIMenu(children: [("task", "Task card", "checkmark.square"), ("project", "Project card", "folder"), ("goal", "Goal card", "target"), ("note", "Note card", "note.text"),
                                         ("calendar", "Calendar", "calendar"), ("focus", "Focus timer", "timer"), ("habits", "Habit tracker", "repeat")].map { k, title, icon in
             UIAction(title: title, image: UIImage(systemName: icon)) { [weak self] _ in self?.requestPicker(k) }
         })
         insert.showsMenuAsPrimaryAction = true
-        toolStack.addArrangedSubview(insert)
+        buttons["insert"] = insert
+        // your toolbar (Settings → Toolbar): the tools you chose, in your order
+        let all = ["select", "hand", "pen", "pencil", "highlighter", "eraser", "text", "shape", "connector", "laser", "record", "image", "sticker", "insert"]
+        var order = config.toolbar.filter { buttons[$0] != nil }
+        if order.isEmpty { order = all }
+        for k in ["pen", "eraser", "select"] where !order.contains(k) { order.append(k) } // always reachable
+        for k in order { if let b = buttons[k] { toolStack.addArrangedSubview(b) } }
 
         switch tool {
         case .ink(let t):
@@ -538,6 +571,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if best != currentPage || pageLabel.text == nil {
             currentPage = best
             pageLabel.text = "\(best + 1) / \(pageViews.count)"
+            updatePageMenu()
         }
     }
 
@@ -1808,11 +1842,131 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         (bar.contentView.viewWithTag(3) as? UILabel)?.text = "\(EditorViewController.time(p.at)) / \(EditorViewController.time(p.durationMs))"
     }
 
+    // MARK: page options & search
+
+    private func pageCommand(_ cmd: String, _ extra: [String: Any] = [:]) {
+        guard config.pages.indices.contains(currentPage) else { return }
+        model.flush()
+        var c = extra
+        c["cmd"] = cmd
+        c["pageId"] = config.pages[currentPage].id
+        onCommand?(c)
+    }
+
+    private func updatePageMenu() {
+        let i = currentPage
+        let flagged = config.pages.indices.contains(i) && config.pages[i].flagged
+        pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: [
+            UIMenu(title: "Add page after", image: UIImage(systemName: "doc.badge.plus"), children: [("blank", "Blank"), ("lined", "Lined"), ("dotted", "Dotted"), ("grid", "Grid")].map { k, t in
+                UIAction(title: t) { [weak self] _ in self?.pageCommand("page-add", ["template": k]) }
+            }),
+            UIAction(title: "Duplicate page", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.pageCommand("page-duplicate") },
+            UIAction(title: flagged ? "Unflag page" : "Flag page", image: UIImage(systemName: flagged ? "flag.slash" : "flag")) { [weak self] _ in self?.pageCommand("page-flag") },
+            UIAction(title: "Move page up", image: UIImage(systemName: "arrow.up"), attributes: i == 0 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i - 1]) },
+            UIAction(title: "Move page down", image: UIImage(systemName: "arrow.down"), attributes: i >= config.pages.count - 1 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i + 1]) },
+            UIAction(title: "Delete page", image: UIImage(systemName: "trash"), attributes: config.pages.count <= 1 ? [.disabled, .destructive] : .destructive) { [weak self] _ in self?.confirmDeletePage() },
+        ])
+    }
+
+    private func confirmDeletePage() {
+        let n = config.pages.indices.contains(currentPage) ? model.on(config.pages[currentPage].ownerId).count : 0
+        let a = UIAlertController(title: "Remove page \(currentPage + 1)?", message: (n > 0 ? "Its \(n) item\(n == 1 ? "" : "s") will be deleted. " : "") + "The original PDF file is not changed.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Remove page", style: .destructive) { [weak self] _ in self?.pageCommand("page-delete") })
+        present(a, animated: true)
+    }
+
+    private var searchHits: [(pageId: String, rects: [CGRect])] = []
+    private var searchIndex = 0
+    private var searchBar: UIView?
+
+    @objc private func openSearch() {
+        if let b = searchBar { b.removeFromSuperview(); searchBar = nil; clearSearch(); return }
+        let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+        bar.layer.cornerRadius = 14
+        bar.clipsToBounds = true
+        let field = UISearchTextField()
+        field.placeholder = "Search the PDF text"
+        field.returnKeyType = .search
+        field.accessibilityIdentifier = "native-search"
+        field.addAction(UIAction { [weak self, weak field] _ in
+            guard let q = field?.text else { return }
+            field?.resignFirstResponder()
+            self?.onCommand?(["cmd": "search", "q": q])
+        }, for: .editingDidEndOnExit)
+        let count = UILabel()
+        count.tag = 9
+        count.textColor = UIColor(white: 1, alpha: 0.8)
+        count.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        let prev = UIButton(type: .system); prev.setImage(UIImage(systemName: "chevron.up"), for: .normal); prev.tintColor = .white
+        prev.addAction(UIAction { [weak self] _ in self?.stepSearch(-1) }, for: .touchUpInside)
+        let next = UIButton(type: .system); next.setImage(UIImage(systemName: "chevron.down"), for: .normal); next.tintColor = .white
+        next.addAction(UIAction { [weak self] _ in self?.stepSearch(1) }, for: .touchUpInside)
+        let row = UIStackView(arrangedSubviews: [field, count, prev, next])
+        row.spacing = 10
+        row.alignment = .center
+        row.translatesAutoresizingMaskIntoConstraints = false
+        bar.contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: bar.contentView.leadingAnchor, constant: 10),
+            row.trailingAnchor.constraint(equalTo: bar.contentView.trailingAnchor, constant: -10),
+            row.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor),
+            field.widthAnchor.constraint(equalToConstant: 260),
+        ])
+        bar.frame = CGRect(x: view.bounds.width - 470, y: toolBar.frame.maxY + 8, width: 460, height: 48)
+        view.addSubview(bar)
+        searchBar = bar
+        field.becomeFirstResponder()
+    }
+
+    private func clearSearch() {
+        searchHits = []
+        pageViews.forEach { $0.searchLayer.path = nil }
+    }
+
+    private func showSearchResults(_ d: [String: Any]) {
+        clearSearch()
+        let hits = d["hits"] as? [[String: Any]] ?? []
+        searchHits = hits.map { h in
+            (h["pageId"] as? String ?? "", ((h["rects"] as? [[String: Any]]) ?? []).map { CGRect(x: num($0["x"]), y: num($0["y"]), width: num($0["width"]), height: num($0["height"])) })
+        }
+        for v in pageViews {
+            guard let h = searchHits.first(where: { $0.pageId == v.page.id }) else { continue }
+            let p = CGMutablePath()
+            for r in h.rects { p.addRect(r) }
+            v.searchLayer.path = p
+        }
+        searchIndex = 0
+        ((searchBar as? UIVisualEffectView)?.contentView.viewWithTag(9) as? UILabel)?.text = searchHits.isEmpty ? "No results" : "1 of \(searchHits.count) pages"
+        stepSearch(0)
+    }
+
+    private func stepSearch(_ by: Int) {
+        guard !searchHits.isEmpty else { return }
+        searchIndex = (searchIndex + by + searchHits.count) % searchHits.count
+        ((searchBar as? UIVisualEffectView)?.contentView.viewWithTag(9) as? UILabel)?.text = "\(searchIndex + 1) of \(searchHits.count) pages"
+        if let i = config.pages.firstIndex(where: { $0.id == searchHits[searchIndex].pageId }) { go(to: i, animated: true) }
+    }
+
     // MARK: links & item images from the web app
 
     /// { snaps: { id: { png, x, y, w, h } }, links: { pageId: [{ x, y, w, h, url?, pageId? }] } }
     func applyExtras(_ d: [String: Any]) {
         applyRecording(d)
+        if let r = d["remote"] as? [String: Any] {
+            model.applyRemote(put: r["put"] as? [[String: Any]] ?? [], del: r["del"] as? [String] ?? [])
+        }
+        if let list = d["pages"] as? [[String: Any]] {
+            model.flush()
+            config.pages = list.compactMap { EdPage($0, docId: config.docId) }
+            model.applyRemote(put: d["objects"] as? [[String: Any]] ?? [], del: [])
+            layoutPages()
+            if let f = d["focus"] as? String, let i = config.pages.firstIndex(where: { $0.id == f }) { go(to: i, animated: false) }
+            pageLabel.text = nil
+            loadVisible()
+            if sidebar != nil { togglePageList(); togglePageList() }
+        }
+        if let sr = d["search"] as? [String: Any] { showSearchResults(sr) }
         if let links = d["links"] as? [String: [[String: Any]]] {
             for (pid, list) in links {
                 model.links[pid] = list.map { l in
