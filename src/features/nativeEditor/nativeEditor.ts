@@ -9,6 +9,7 @@ import { OrbitNative, isIosApp } from '../../native'
 import { ensureCopied } from '../../pdf/nativePdf'
 import { pageFileId, pageLinks } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
+import { useOpenDocs } from '../docs/openDocs'
 import { NATIVE_TYPES, renderSnapshots } from './snapshots'
 import type { NativeRequest } from './NativePicker'
 import { usePlayback, useRecorder } from '../recording/recorder'
@@ -76,6 +77,7 @@ export interface NativeEditorConfig {
   inputMode?: string
   toolbar?: string[]
   theme?: { accent: string; dark: boolean }
+  openDocs?: Array<{ id: string; title: string }>
   objects: CanvasObject[]
   tools: Record<string, unknown>
 }
@@ -108,6 +110,8 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     title: doc.title,
     paper: doc.paper,
     invert: !!doc.invert,
+    // the Open tab: documents you have open, in your order
+    openDocs: await Promise.all(useOpenDocs.getState().ids.map(async (id) => ({ id, title: (await db.documents.get(id))?.title ?? '' }))).then((l) => l.filter((d) => d.title)),
     inputMode: settings.inputMode,
     toolbar: settings.toolbar,
     startPageId: startPageId ?? doc.lastPageId,
@@ -190,7 +194,7 @@ export async function openNativeEditor(
   startPageId?: string,
   /** show a web picker (photos, stickers, cards…) and resolve with the new items (stored here) */
   onRequest?: (req: NativeRequest) => Promise<CanvasObject[]>,
-): Promise<{ reason: 'back' | 'classic'; pageId?: string }> {
+): Promise<{ reason: 'back' | 'classic' | 'open'; pageId?: string; docId?: string }> {
   if (opening) return { reason: 'classic' }
   opening = true
   try {
@@ -407,6 +411,32 @@ export async function openNativeEditor(
             send({ search: { q, hits } })
             break
           }
+          case 'pages-delete':
+          case 'pages-flag': {
+            const ids = (c as unknown as { pageIds: string[] }).pageIds ?? []
+            const cur = await db.documents.get(doc.id)
+            if (!cur || !ids.length) break
+            let pages = [...cur.pages]
+            if (c.cmd === 'pages-delete') {
+              if (ids.length >= pages.length) break
+              pages = pages.filter((p) => !ids.includes(p.id))
+              await db.canvasObjects.where('ownerId').anyOf(ids.map((id) => `${doc.id}:${id}`)).delete()
+            } else {
+              const all = pages.filter((p) => ids.includes(p.id)).every((p) => p.flagged)
+              pages = pages.map((p) => (ids.includes(p.id) ? { ...p, flagged: all ? undefined : true } : p))
+            }
+            await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
+            send({ pages: configPages({ ...cur, pages }) })
+            break
+          }
+          case 'close-open-doc':
+            useOpenDocs.getState().close((c as unknown as { id: string }).id)
+            break
+          case 'move-open-doc': {
+            const a = c as unknown as { from: number; to: number }
+            useOpenDocs.getState().move(a.from, a.to)
+            break
+          }
           case 'page-add':
           case 'page-duplicate':
           case 'page-delete':
@@ -531,6 +561,7 @@ export async function openNativeEditor(
     const t = result.tools as { toolbar?: string[]; inputMode?: string } | undefined
     if (t?.toolbar || t?.inputMode) await updateSettings({ ...(t.toolbar ? { toolbar: t.toolbar as never } : {}), ...(t.inputMode ? { inputMode: t.inputMode as never } : {}) })
     if (result.pageId) await db.documents.update(doc.id, { lastPageId: result.pageId })
+    if (result.reason.startsWith('open:')) return { reason: 'open', docId: result.reason.slice(5), pageId: result.pageId }
     return { reason: result.reason === 'classic' ? 'classic' : 'back', pageId: result.pageId }
   } finally {
     opening = false

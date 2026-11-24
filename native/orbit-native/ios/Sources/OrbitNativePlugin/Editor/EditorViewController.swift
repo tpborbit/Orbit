@@ -34,7 +34,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     let redoButton = UIButton(type: .system)
     let toolStack = UIStackView()
     let optionStack = UIStackView()
-    var sidebar: UIScrollView?
+    var sidebar: PagePanel?
     var selectionBar: UIView?
 
     var tool: Tool
@@ -143,6 +143,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         three.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         scroll.addGestureRecognizer(three)
 
+        // swipe in from the left edge: the page panel
+        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgeSwipe(_:)))
+        edge.edges = .left
+        view.addGestureRecognizer(edge)
+
         // press and hold with a finger: the item menu, or Paste / Add comment on empty paper
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
         hold.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
@@ -192,7 +197,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             scroll.contentInset.top = top
             centerContent()
         }
-        sidebar?.frame = CGRect(x: 10, y: toolBar.frame.maxY + 8, width: 150, height: view.bounds.height - toolBar.frame.maxY - 20)
+        sidebar?.frame = CGRect(x: 12, y: toolBar.frame.maxY + 10, width: 150, height: view.bounds.height - toolBar.frame.maxY - 22 - view.safeAreaInsets.bottom)
         layoutSelectionBar()
     }
 
@@ -333,6 +338,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             currentPage = best
             pageLabel.text = "\(best + 1) / \(pageViews.count)"
             updatePageMenu()
+            sidebar?.reload()
         }
     }
 
@@ -1581,9 +1587,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let i = currentPage
         let flagged = config.pages.indices.contains(i) && config.pages[i].flagged
         pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: [
-            UIMenu(title: "Add page after", image: UIImage(systemName: "doc.badge.plus"), children: [("blank", "Blank"), ("lined", "Lined"), ("dotted", "Dotted"), ("grid", "Grid")].map { k, t in
-                UIAction(title: t) { [weak self] _ in self?.pageCommand("page-add", ["template": k]) }
-            }),
+            { let m = addPageMenu(); return UIMenu(title: "Add pages", image: UIImage(systemName: "doc.badge.plus"), children: m.children) }(),
             UIAction(title: "Duplicate page", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.pageCommand("page-duplicate") },
             UIAction(title: flagged ? "Unflag page" : "Flag page", image: UIImage(systemName: flagged ? "flag.slash" : "flag")) { [weak self] _ in self?.pageCommand("page-flag") },
             UIAction(title: "Move page up", image: UIImage(systemName: "arrow.up"), attributes: i == 0 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i - 1]) },
@@ -1759,7 +1763,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             if let f = d["focus"] as? String, let i = config.pages.firstIndex(where: { $0.id == f }) { go(to: i, animated: false) }
             pageLabel.text = nil
             loadVisible()
-            if sidebar != nil { togglePageList(); togglePageList() }
+            sidebar?.reload()
         }
         if let sr = d["search"] as? [String: Any] { showSearchResults(sr) }
         if let f = d["focus"] as? [String: Any] { applyFocus(f) }
@@ -1821,81 +1825,4 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
-    // MARK: page sidebar
-
-    @objc func togglePageList() {
-        if let s = sidebar { s.removeFromSuperview(); sidebar = nil; return }
-        let s = UIScrollView()
-        s.backgroundColor = UIColor(white: 0.12, alpha: 0.96)
-        s.layer.cornerRadius = 18
-        s.accessibilityIdentifier = "page-sidebar"
-        let stack = UIStackView()
-        stack.axis = .vertical
-        stack.spacing = 12
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        s.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: s.contentLayoutGuide.leadingAnchor, constant: 14),
-            stack.trailingAnchor.constraint(equalTo: s.contentLayoutGuide.trailingAnchor, constant: -14),
-            stack.topAnchor.constraint(equalTo: s.contentLayoutGuide.topAnchor, constant: 14),
-            stack.bottomAnchor.constraint(equalTo: s.contentLayoutGuide.bottomAnchor, constant: -14),
-            stack.widthAnchor.constraint(equalTo: s.frameLayoutGuide.widthAnchor, constant: -28),
-        ])
-        for (i, p) in config.pages.enumerated() {
-            let b = UIButton(type: .custom)
-            b.accessibilityLabel = "Go to page \(i + 1)"
-            let img = UIImageView()
-            img.contentMode = .scaleAspectFit
-            img.backgroundColor = config.paper == "dark" ? UIColor(white: 0.12, alpha: 1) : .white
-            img.layer.cornerRadius = 4
-            img.clipsToBounds = true
-            img.layer.borderWidth = i == currentPage ? 2 : 0
-            img.layer.borderColor = UIColor(red: 1, green: 0.45, blue: 0.7, alpha: 1).cgColor
-            img.translatesAutoresizingMaskIntoConstraints = false
-            img.isUserInteractionEnabled = false
-            let label = UILabel()
-            label.text = "\(i + 1)"
-            label.font = .systemFont(ofSize: 11)
-            label.textColor = UIColor(white: 1, alpha: 0.7)
-            label.textAlignment = .center
-            label.translatesAutoresizingMaskIntoConstraints = false
-            b.addSubview(img)
-            b.addSubview(label)
-            NSLayoutConstraint.activate([
-                img.topAnchor.constraint(equalTo: b.topAnchor),
-                img.leadingAnchor.constraint(equalTo: b.leadingAnchor),
-                img.trailingAnchor.constraint(equalTo: b.trailingAnchor),
-                img.heightAnchor.constraint(equalTo: img.widthAnchor, multiplier: CGFloat(p.height / max(1, p.width))),
-                label.topAnchor.constraint(equalTo: img.bottomAnchor, constant: 3),
-                label.centerXAnchor.constraint(equalTo: b.centerXAnchor),
-                label.bottomAnchor.constraint(equalTo: b.bottomAnchor),
-            ])
-            b.addAction(UIAction { [weak self] _ in self?.go(to: i, animated: false) }, for: .touchUpInside)
-            stack.addArrangedSubview(b)
-            if p.kind == "pdf", let page = pdfPage(p) {
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let w: CGFloat = 240
-                    let h = w * CGFloat(p.height / max(1, p.width))
-                    let image = UIGraphicsImageRenderer(size: CGSize(width: w, height: h)).image { r in
-                        let ctx = r.cgContext
-                        UIColor.white.setFill()
-                        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-                        ctx.translateBy(x: 0, y: h)
-                        ctx.scaleBy(x: 1, y: -1)
-                        let box = page.getBoxRect(.cropBox)
-                        let rot = abs(page.rotationAngle) % 180 == 90
-                        let pw = rot ? box.height : box.width
-                        let ph = rot ? box.width : box.height
-                        ctx.scaleBy(x: w / max(1, pw), y: h / max(1, ph))
-                        ctx.concatenate(page.getDrawingTransform(.cropBox, rect: CGRect(x: 0, y: 0, width: pw, height: ph), rotate: 0, preserveAspectRatio: true))
-                        ctx.drawPDFPage(page)
-                    }
-                    DispatchQueue.main.async { img.image = image }
-                }
-            }
-        }
-        view.addSubview(s)
-        sidebar = s
-        view.setNeedsLayout()
-    }
 }

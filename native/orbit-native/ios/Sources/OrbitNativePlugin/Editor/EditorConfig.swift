@@ -18,6 +18,8 @@ struct EditorConfig {
     let darkUI: Bool
     /// the classic toolbar's other options: palettes, palette sets, custom colours, laser…
     var options: [String: Any]
+    /// the Open tab: documents you have open, in your order
+    var openDocs: [(id: String, title: String)]
     let startPageId: String?
     let paper: String
     var tool: String
@@ -42,6 +44,7 @@ struct EditorConfig {
         invert = d["invert"] as? Bool ?? false
         inputMode = d["inputMode"] as? String ?? "pencil-write-finger-nav"
         toolbar = d["toolbar"] as? [String] ?? []
+        openDocs = (d["openDocs"] as? [[String: Any]] ?? []).map { ($0["id"] as? String ?? "", $0["title"] as? String ?? "") }
         let theme = d["theme"] as? [String: Any] ?? [:]
         accent = theme["accent"] as? String ?? "#ff5fa2"
         darkUI = theme["dark"] as? Bool ?? true
