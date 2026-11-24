@@ -55,7 +55,13 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read # to know when earlier Orbit builds ran (certificate clean-up)
     steps:
+      - name: Note the start time
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -125,6 +131,17 @@ jobs:
           echo "Team: $TEAM"
           echo "TEAM=$TEAM" >> "$GITHUB_ENV"
 
+      # Apple allows only a few signing certificates per account, and every build on a fresh GitHub Mac
+      # makes one. Remove those left by earlier Orbit builds (only those — see the script).
+      - name: Clear signing certificates left by earlier Orbit builds
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -x "$RUNNER_TEMP/py/bin/python" || { python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography; }
+          "$RUNNER_TEMP/py/bin/python" .github/scripts/orbit_certs.py old
+
       - name: Archive (signed automatically with the API key)
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -176,6 +193,15 @@ jobs:
             -authenticationKeyID "$KEY_ID" \
             -authenticationKeyIssuerID "$ISSUER"
           echo "Uploaded build ${{ github.run_number }}. It shows in TestFlight after Apple finishes processing (usually 5–30 minutes)."
+
+      - name: Remove the certificate this build made
+        if: always()
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          test -f "$RUNNER_TEMP/keys/AuthKey_$KEY_ID.p8" && test -x "$RUNNER_TEMP/py/bin/python" || exit 0
+          "$RUNNER_TEMP/py/bin/python" .github/scripts/orbit_certs.py since "$JOB_START" || echo "::warning::Couldn't remove this build's certificate; the next build clears it"
 
       - name: Remove the key
         if: always()
