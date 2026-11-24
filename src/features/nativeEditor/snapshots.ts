@@ -29,7 +29,7 @@ export interface Snapshot {
 
 const noop = () => {}
 
-async function canvasData(doc: OrbitDocument): Promise<CanvasData> {
+export async function canvasData(doc: OrbitDocument): Promise<CanvasData> {
   const [tasks, projects, goals, notes, documents, habits] = await Promise.all([db.tasks.toArray(), db.projects.toArray(), db.goals.toArray(), db.notes.toArray(), db.documents.toArray(), db.habits.toArray()])
   const today = toDateKey()
   const habitLogs = await db.habitLogs.toArray()

@@ -113,16 +113,17 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         header.addArrangedSubview(small(host, "square-check-big", "Select pages", active: selecting) { [weak self] in self?.toggleSelect() })
         if !selecting {
             header.addArrangedSubview(small(host, "layout-grid", "Show all pages") { [weak host] in host?.openGrid() })
-            let add = small(host, "file-plus-2", "Add page") {}
-            add.menu = host.addPageMenu()
-            add.showsMenuAsPrimaryAction = true
-            header.addArrangedSubview(add)
+            header.addArrangedSubview(small(host, "file-plus-2", "Add pages") { [weak host] in host?.openAddPages() })
         }
         // the multi-select bar
         selectBar.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if selecting {
             selectBar.addArrangedSubview(small(host, "check", picked.count == host.config.pages.count ? "Select none" : "Select all") { [weak self] in self?.selectAll() })
             selectBar.addArrangedSubview(small(host, "flag", "Flag selected pages") { [weak self] in self?.act("pages-flag") })
+            selectBar.addArrangedSubview(small(host, "share", "Export selected pages") { [weak self, weak host] in
+                guard let self = self, let host = host, !self.picked.isEmpty else { return }
+                host.openExport(selected: host.config.pages.map { $0.id }.filter { self.picked.contains($0) })
+            })
             let del = small(host, "trash-2", "Delete selected pages") { [weak self] in self?.act("pages-delete") }
             del.tintColor = UIColor(red: 1, green: 0.42, blue: 0.42, alpha: 1)
             selectBar.addArrangedSubview(del)
@@ -602,17 +603,5 @@ extension EditorViewController {
         let g = PageGridController(host: self)
         g.overrideUserInterfaceStyle = .dark
         present(g, animated: false)
-    }
-
-    /// Add pages: kind, before / after this page or at the end, how many
-    func addPageMenu() -> UIMenu {
-        let kinds = [("blank", "Blank"), ("lined", "Lined"), ("dotted", "Dotted"), ("grid", "Grid"), ("same", "Same as this page")]
-        return UIMenu(title: "Add pages", children: [("after", "After this page"), ("before", "Before this page"), ("end", "At the end")].map { whereKey, whereTitle in
-            UIMenu(title: whereTitle, children: kinds.map { k, t in
-                UIMenu(title: t, children: [1, 2, 3, 5, 10, 20].map { n in
-                    UIAction(title: n == 1 ? "1 page" : "\(n) pages") { [weak self] _ in self?.pageCommand("page-add", ["template": k, "where": whereKey, "count": n]) }
-                })
-            })
-        })
     }
 }
