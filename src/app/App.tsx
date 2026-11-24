@@ -18,6 +18,7 @@ import { HomePage } from '../pages/HomePage'
 
 const WorkspacePage = lazy(() => import('../pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })))
 const BoardPage = lazy(() => import('../pages/BoardPage').then((m) => ({ default: m.BoardPage })))
+import { ImportTargetDialog } from '../features/share/ImportTargetDialog'
 const SharedPage = lazy(() => import('../features/share/SharedPage').then((m) => ({ default: m.SharedPage })))
 const DocumentsPage = lazy(() => import('../pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })))
 const DocumentPage = lazy(() => import('../pages/DocumentPage').then((m) => ({ default: m.DocumentPage })))
@@ -150,6 +151,7 @@ export function App() {
           </RoutedBoundary>
         </AppShell>
         <TaskDialogHost />
+        <ImportTargetDialog />
         </AuthGate>
       </Boot>
       <ConfirmHost />
