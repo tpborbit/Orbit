@@ -85,7 +85,7 @@ extension EditorViewController {
         guard !selection.isEmpty else { return }
         let d = c.modifierFlags.contains(.shift) ? 10.0 : 1.0
         var dx = 0.0, dy = 0.0
-        switch c.input {
+        switch c.input ?? "" {
         case UIKeyCommand.inputLeftArrow: dx = -d
         case UIKeyCommand.inputRightArrow: dx = d
         case UIKeyCommand.inputUpArrow: dy = -d
