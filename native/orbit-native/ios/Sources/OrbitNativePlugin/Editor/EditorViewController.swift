@@ -1,10 +1,12 @@
 import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
 import OrbitInk
 
 /// Orbit's native document editor for iPad: pages scroll and zoom at the display's full rate
 /// (120 Hz on ProMotion), PDF pages are drawn from their vector content, and the Apple Pencil
 /// writes with Orbit's own pens (same shapes as the web app, via OrbitInk).
-final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate {
+final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
     enum Tool: Equatable { case ink(InkTool), eraser, lasso, text, shape, connector, laser, hand }
 
     private var config: EditorConfig
@@ -357,7 +359,13 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         buttons["hand"] = toolButton("hand.raised", "Hand", active: tool == .hand) { [weak self] in self?.setTool(.hand) }
         buttons["laser"] = toolButton("light.max", "Laser pointer", active: tool == .laser, tint: tool == .laser ? .systemRed : nil) { [weak self] in self?.setTool(.laser) }
         buttons["record"] = recordButton()
-        buttons["image"] = toolButton("photo", "Add image", active: false) { [weak self] in self?.requestPicker("image") }
+        let image = toolButton("photo", "Add image", active: false) {}
+        image.menu = UIMenu(children: [
+            UIAction(title: "Photos", image: UIImage(systemName: "photo.on.rectangle")) { [weak self] _ in self?.pickPhoto() },
+            UIAction(title: "Files", image: UIImage(systemName: "folder")) { [weak self] _ in self?.pickImageFile() },
+        ])
+        image.showsMenuAsPrimaryAction = true
+        buttons["image"] = image
         buttons["sticker"] = toolButton("face.smiling", "Stickers & GIFs", active: false) { [weak self] in self?.requestPicker("sticker") }
         let insert = toolButton("plus.circle", "Insert", active: false) {}
         insert.menu = UIMenu(children: [("task", "Task card", "checkmark.square"), ("project", "Project card", "folder"), ("goal", "Goal card", "target"), ("note", "Note card", "note.text"),
@@ -561,7 +569,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         var bestD = CGFloat.greatestFiniteMagnitude
         for (i, v) in pageViews.enumerated() {
             if v.frame.intersects(near) {
-                if !v.loaded { v.load(model.on(v.page.ownerId), snaps: model.snaps) }
+                if !v.loaded { v.focus = focusState; v.load(model.on(v.page.ownerId), snaps: model.snaps) }
             } else if !v.frame.intersects(far) {
                 v.unload()
             }
@@ -1633,6 +1641,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let page = pageViews[currentPage]
         let visible = scroll.convert(scroll.bounds, to: page).intersection(page.bounds)
         let c = visible.isNull ? CGPoint(x: page.bounds.midX, y: page.bounds.midY) : CGPoint(x: visible.midX, y: visible.midY)
+        // widgets need no picker: made here, the document stays on screen
+        let widget: [String: (Double, Double)] = ["calendar": (320, 300), "focus": (280, 140), "habits": (300, 220)]
+        if let (w, h) = widget[kind] {
+            let now = isoNow()
+            let d: [String: Any] = ["id": newId(), "ownerId": page.page.ownerId, "type": kind, "x": Double(c.x) - w / 2, "y": Double(c.y) - h / 2, "width": w, "height": h,
+                                    "rotation": 0, "z": model.nextZ(page.page.ownerId), "locked": false, "data": [String: Any](), "createdAt": now, "updatedAt": now]
+            addObjects([d])
+            return
+        }
         model.flush()
         onRequest?(["kind": kind, "ownerId": page.page.ownerId, "x": Double(c.x), "y": Double(c.y), "pageWidth": page.page.width])
     }
@@ -1948,6 +1965,73 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if let i = config.pages.firstIndex(where: { $0.id == searchHits[searchIndex].pageId }) { go(to: i, animated: true) }
     }
 
+    // MARK: native pickers (photos, files) and the focus timer
+
+    private var focusState: FocusState?
+    private var focusTimer: Timer?
+
+    private func pickPhoto() {
+        var c = PHPickerConfiguration(photoLibrary: .shared())
+        c.filter = .images
+        c.selectionLimit = 1
+        let p = PHPickerViewController(configuration: c)
+        p.delegate = self
+        present(p, animated: true)
+    }
+
+    private func pickImageFile() {
+        let p = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true)
+        p.delegate = self
+        present(p, animated: true)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard let item = results.first?.itemProvider, item.canLoadObject(ofClass: UIImage.self) else { return }
+        item.loadObject(ofClass: UIImage.self) { [weak self] obj, _ in
+            guard let img = obj as? UIImage else { return }
+            DispatchQueue.main.async { self?.sendImage(img, name: (item.suggestedName ?? "Photo") + ".jpg") }
+        }
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first, let data = try? Data(contentsOf: url), let img = UIImage(data: data) else { return }
+        sendImage(img, name: url.lastPathComponent)
+    }
+
+    /// hand the picture to the web app to store (like the classic editor); it comes back as an item, selected
+    private func sendImage(_ img: UIImage, name: String) {
+        guard pageViews.indices.contains(currentPage) else { return }
+        let page = pageViews[currentPage]
+        let visible = scroll.convert(scroll.bounds, to: page).intersection(page.bounds)
+        let c = visible.isNull ? CGPoint(x: page.bounds.midX, y: page.bounds.midY) : CGPoint(x: visible.midX, y: visible.midY)
+        // big camera photos are scaled down (still sharp on the page)
+        let maxSide: CGFloat = 2400
+        let k = min(1, maxSide / max(img.size.width, img.size.height))
+        let size = CGSize(width: img.size.width * k, height: img.size.height * k)
+        let scaled = k < 1 ? UIGraphicsImageRenderer(size: size).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) } : img
+        guard let data = scaled.jpegData(compressionQuality: 0.88) else { return }
+        onCommand?(["cmd": "store-image", "data": data.base64EncodedString(), "name": name, "type": "image/jpeg",
+                    "ownerId": page.page.ownerId, "x": Double(c.x), "y": Double(c.y), "pageWidth": page.page.width])
+    }
+
+    private func applyFocus(_ d: [String: Any]) {
+        focusState = FocusState(label: d["label"] as? String ?? "Focus", mode: d["mode"] as? String ?? "focus", status: d["status"] as? String ?? "idle",
+                                remainingMs: num(d["remainingMs"]), at: num(d["at"], Date().timeIntervalSince1970 * 1000), subtitle: d["subtitle"] as? String ?? "")
+        redrawFocus()
+        focusTimer?.invalidate()
+        if focusState?.status == "running" {
+            focusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.redrawFocus() }
+        }
+    }
+
+    private func redrawFocus() {
+        for v in pageViews where v.loaded {
+            v.focus = focusState
+            if model.on(v.page.ownerId).contains(where: { $0.type == "focus" }) { v.render(model.on(v.page.ownerId), snaps: model.snaps) }
+        }
+    }
+
     // MARK: links & item images from the web app
 
     /// { snaps: { id: { png, x, y, w, h } }, links: { pageId: [{ x, y, w, h, url?, pageId? }] } }
@@ -1967,6 +2051,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             if sidebar != nil { togglePageList(); togglePageList() }
         }
         if let sr = d["search"] as? [String: Any] { showSearchResults(sr) }
+        if let f = d["focus"] as? [String: Any] { applyFocus(f) }
+        if let added = d["added"] as? [[String: Any]], !added.isEmpty {
+            model.applyRemote(put: added, del: [])
+            addObjects(added)
+        }
         if let links = d["links"] as? [String: [[String: Any]]] {
             for (pid, list) in links {
                 model.links[pid] = list.map { l in
@@ -1991,6 +2080,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let cp = g.location(in: content)
         guard let page = pageViews.first(where: { $0.frame.contains(cp) }) else { return }
         let p = g.location(in: page)
+        if let f = model.on(page.page.ownerId).reversed().first(where: { $0.type == "focus" && $0.pageBounds.contains(p) }) {
+            _ = f
+            onCommand?(["cmd": "focus-toggle"])
+            return
+        }
         if tool == .text { handleTextTap(page, p); return }
         if tool == .connector { handleConnectorTap(page, p); return }
         // links on items (topmost first), then the PDF's own links

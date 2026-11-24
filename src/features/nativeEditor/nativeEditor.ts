@@ -13,6 +13,11 @@ import { NATIVE_TYPES, renderSnapshots } from './snapshots'
 import type { NativeRequest } from './NativePicker'
 import { usePlayback, useRecorder } from '../recording/recorder'
 import { getSettings } from '../../db/repo'
+import { useFocus, MODE_LABEL } from '../../stores/focus'
+import { remaining } from '../../lib/timer'
+import { storeImage } from '../../lib/files'
+import { makeObject } from '../../canvas/store'
+import { toDateKey } from '../../lib/util'
 import { searchPdf } from '../../pdf/search'
 import { liveQuery } from 'dexie'
 import { newId, nowIso } from '../../lib/util'
@@ -258,6 +263,28 @@ export async function openNativeEditor(
         const rec = useRecorder.getState()
         const play = usePlayback.getState()
         switch (c.cmd) {
+          case 'store-image': {
+            // a photo or file picked in the native editor: stored here like the classic editor's
+            const a = c as unknown as { data: string; name: string; type: string; ownerId: string; x: number; y: number; pageWidth: number }
+            const bytes = Uint8Array.from(atob(a.data), (ch) => ch.charCodeAt(0))
+            const img = await storeImage(new File([bytes], a.name || 'Photo.jpg', { type: a.type || 'image/jpeg' }))
+            const k = Math.min(1, (a.pageWidth * 0.6) / img.width)
+            const w = img.width * k
+            const h = img.height * k
+            const o = makeObject('image', a.ownerId, Date.now() / 1e12, { x: a.x - w / 2, y: a.y - h / 2, width: w, height: h }, { fileId: img.id, naturalWidth: img.width, naturalHeight: img.height })
+            await db.canvasObjects.put(o)
+            known.set(o.id, o.updatedAt)
+            send({ added: [o] })
+            void renderSnapshots(doc, [o], (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+            break
+          }
+          case 'focus-toggle': {
+            const f = useFocus.getState()
+            if (f.timer.status === 'running') f.pause()
+            else if (f.timer.status === 'paused') f.resume()
+            else f.start()
+            break
+          }
           case 'record-start':
             play.close()
             await rec.start(doc.id, doc.title)
@@ -380,6 +407,22 @@ export async function openNativeEditor(
         if (rich.length) void renderSnapshots(doc, rich, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
       },
     })
+    // the focus timer widget is drawn natively: send it the timer's state whenever it changes
+    const sendFocus = async () => {
+      const f = useFocus.getState()
+      const t = f.timer
+      const task = t.taskId ? await db.tasks.get(t.taskId) : undefined
+      const today = await db.focusSessions.where('date').equals(toDateKey()).toArray()
+      const mins = Math.round(today.filter((x) => x.mode === 'focus').reduce((a, x) => a + x.elapsedMs, 0) / 60000)
+      send({ focus: { label: MODE_LABEL[t.mode], mode: t.mode, status: t.status, remainingMs: remaining(t, Date.now()), at: Date.now(), subtitle: task ? task.title : `${mins} min focused today` } })
+    }
+    let lastTimer = useFocus.getState().timer
+    const unFocus = useFocus.subscribe((st) => {
+      if (st.timer === lastTimer) return
+      lastTimer = st.timer
+      void sendFocus()
+    })
+    setTimeout(() => void sendFocus(), 300)
     const result = await new Promise<{ reason: string; pageId?: string; tools?: Record<string, unknown> }>((resolve, reject) => {
       const m = mock()
       if (m) {
@@ -405,6 +448,7 @@ export async function openNativeEditor(
     })
     closed = true
     sub.unsubscribe()
+    unFocus()
     clearInterval(playTimer)
     usePlayback.getState().close()
     if (useRecorder.getState().status === 'recording') await useRecorder.getState().stop()

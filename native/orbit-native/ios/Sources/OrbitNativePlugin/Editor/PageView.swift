@@ -99,11 +99,16 @@ final class PageView: UIView {
     var hiddenBadge: UILabel?
     private var snaps: [String: Snap] = [:]
     private var byId: [String: EdObject] = [:]
+    /// the focus timer's state (drawn natively, updated every second while it runs)
+    var focus: FocusState?
 
     let searchLayer = CAShapeLayer()
 
+    private let dark: Bool
+
     init(page: EdPage, paper: UIColor, dark: Bool, invert: Bool = false, pdf: @escaping (EdPage) -> CGPDFPage?) {
         self.page = page
+        self.dark = dark
         pdfProvider = pdf
         super.init(frame: CGRect(x: 0, y: 0, width: page.width, height: page.height))
         backgroundColor = paper
@@ -203,7 +208,7 @@ final class PageView: UIView {
         for o in objects {
             seen.insert(o.id)
             // connectors follow the items they join, so they are always redrawn
-            if o.type != "connector", let l = layers[o.id], l.version == o.version, l.layer.superlayer != nil { l.layer.zPosition = CGFloat(o.z); continue }
+            if o.type != "connector" && o.type != "focus", let l = layers[o.id], l.version == o.version, l.layer.superlayer != nil { l.layer.zPosition = CGFloat(o.z); continue }
             layers[o.id]?.layer.removeFromSuperlayer()
             guard let l = makeLayer(o) else { layers.removeValue(forKey: o.id); continue }
             l.zPosition = CGFloat(o.z)
@@ -226,6 +231,7 @@ final class PageView: UIView {
             guard let path = p.copy(using: &t) else { return nil }
             return PageView.strokeLayer(path: path, tool: o.tool, color: o.color, opacity: o.opacity, points: o.points, pressure: o.pressure, frame: bounds)
         }
+        if o.type == "focus" { return PageView.focusLayer(o, focus, dark: dark) }
         if !o.isStroke && o.type != "shape" && o.type != "connector" {
             // text, pictures, stickers, cards, widgets, comments: the web app's own drawing
             guard let snap = snaps[o.id] else { return nil }
@@ -385,5 +391,73 @@ final class PageView: UIView {
         b.frame.origin = CGPoint(x: 8, y: 8)
         if b.superview == nil { addSubview(b) }
         hiddenBadge = b
+    }
+}
+
+/// what the focus timer widget shows (sent by the web app, which runs the timer)
+struct FocusState {
+    let label: String
+    let mode: String
+    let status: String
+    let remainingMs: Double
+    let at: Double
+    let subtitle: String
+    /// time left now (counts down locally while running)
+    var left: Double {
+        status == "running" ? max(0, remainingMs - (Date().timeIntervalSince1970 * 1000 - at)) : remainingMs
+    }
+}
+
+extension PageView {
+    static func text(_ s: String, size: CGFloat, weight: UIFont.Weight, color: UIColor, frame: CGRect, kern: CGFloat = 0) -> CATextLayer {
+        let t = CATextLayer()
+        t.frame = frame
+        t.contentsScale = 4 // sharp when zoomed in
+        t.truncationMode = .end
+        t.string = NSAttributedString(string: s, attributes: [.font: UIFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color, .kern: kern])
+        return t
+    }
+
+    /// the focus timer card, same layout as the classic editor's
+    static func focusLayer(_ o: EdObject, _ f: FocusState?, dark: Bool) -> CALayer {
+        let w = CGFloat(o.width), h = CGFloat(o.height)
+        let card = CALayer()
+        card.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        card.anchorPoint = .zero
+        card.position = CGPoint(x: o.x, y: o.y)
+        card.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(o.rotation * .pi / 180)))
+        card.backgroundColor = (dark ? UIColor(red: 0.165, green: 0.169, blue: 0.192, alpha: 1) : .white).cgColor
+        card.cornerRadius = 16
+        card.borderWidth = 1
+        card.borderColor = UIColor(white: dark ? 1 : 0, alpha: dark ? 0.1 : 0.08).cgColor
+        card.shadowColor = UIColor.black.cgColor
+        card.shadowOpacity = 0.08
+        card.shadowRadius = 7
+        card.shadowOffset = CGSize(width: 0, height: 4)
+        let ink = dark ? UIColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 1) : UIColor(red: 0.114, green: 0.114, blue: 0.122, alpha: 1)
+        let mode = f?.mode ?? "focus"
+        let accent = mode == "focus" ? UIColor(red: 0.04, green: 0.52, blue: 1, alpha: 1) : UIColor(red: 0.2, green: 0.78, blue: 0.35, alpha: 1)
+        card.addSublayer(text((f?.label ?? "Focus").uppercased(), size: 11, weight: .bold, color: accent, frame: CGRect(x: 18, y: 16, width: w - 36, height: 15), kern: 0.6))
+        let ms = f?.left ?? 25 * 60 * 1000
+        let secs = Int((ms / 1000).rounded(.up))
+        card.addSublayer(text(String(format: "%02d:%02d", secs / 60, secs % 60), size: 40, weight: .light, color: ink, frame: CGRect(x: 18, y: 34, width: w - 90, height: 50)))
+        card.addSublayer(text(f?.subtitle ?? "", size: 13, weight: .regular, color: ink.withAlphaComponent(0.6), frame: CGRect(x: 18, y: h - 30, width: w - 90, height: 18)))
+        let btn = CAShapeLayer()
+        btn.path = CGPath(ellipseIn: CGRect(x: w - 70, y: h / 2 - 24, width: 48, height: 48), transform: nil)
+        btn.fillColor = UIColor(red: 0.04, green: 0.52, blue: 1, alpha: 1).cgColor
+        card.addSublayer(btn)
+        let icon = CAShapeLayer()
+        let p = CGMutablePath()
+        let c = CGPoint(x: w - 46, y: h / 2)
+        if f?.status == "running" {
+            p.addRoundedRect(in: CGRect(x: c.x - 7, y: c.y - 8, width: 5, height: 16), cornerWidth: 1, cornerHeight: 1)
+            p.addRoundedRect(in: CGRect(x: c.x + 2, y: c.y - 8, width: 5, height: 16), cornerWidth: 1, cornerHeight: 1)
+        } else {
+            p.move(to: CGPoint(x: c.x - 5, y: c.y - 9)); p.addLine(to: CGPoint(x: c.x + 10, y: c.y)); p.addLine(to: CGPoint(x: c.x - 5, y: c.y + 9)); p.closeSubpath()
+        }
+        icon.path = p
+        icon.fillColor = UIColor.white.cgColor
+        card.addSublayer(icon)
+        return card
     }
 }
