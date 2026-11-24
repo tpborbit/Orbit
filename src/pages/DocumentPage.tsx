@@ -39,6 +39,7 @@ import { searchPdf, type SearchHit } from '../pdf/search'
 import { PageSidebar } from '../pdf/PageSidebar'
 import { closeWithZoom } from '../lib/motion'
 import { useOpenDocs } from '../features/docs/openDocs'
+import { useCurrentPage } from '../features/share/incoming'
 import { ExportDialog, type PresentOptions } from '../pdf/ExportDialog'
 import { PresentMode } from '../pdf/PresentMode'
 import { AddPageDialog, type NewPagesPlan } from '../pdf/AddPageDialog'
@@ -96,6 +97,8 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   const storeRef = useRef<EditorStore | null>(null)
   const surfaces = useMemo(() => layoutPages(doc.id, doc.pages), [doc.id, doc.pages])
   useEffect(() => useOpenDocs.getState().open(doc.id), [doc.id])
+  // a file shared into Orbit can be added before / after the page you're on
+  useEffect(() => () => useCurrentPage.getState().set(null, null), [doc.id])
   const [current, setCurrent] = useState<string | null>(null)
   const narrow = useNarrow() // phones: two-row toolbar, so pages start lower
   const phone = useMedia(PHONE_QUERY)
@@ -119,6 +122,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   const pageIndex = found >= 0 ? found : Math.min(lastIndex.current, Math.max(0, surfaces.length - 1))
   lastIndex.current = pageIndex
   const currentPage = doc.pages[pageIndex]
+  useEffect(() => useCurrentPage.getState().set(doc.id, currentPage?.id ?? null), [doc.id, currentPage?.id])
 
   const saveLast = useMemo(() => debounce((pageId: string) => void db.documents.update(doc.id, { lastPageId: pageId }), 1000), [doc.id])
   useEffect(() => {
@@ -333,7 +337,7 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
     const i = doc.pages.findIndex((p) => p.id === pageParam)
     if (i >= 0) setTimeout(() => goTo(i), 50)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageParam])
+  }, [pageParam, doc.pages.length])
 
   const onSurfaceTap = useCallback(
     (s: Surface, p: { x: number; y: number }) => {

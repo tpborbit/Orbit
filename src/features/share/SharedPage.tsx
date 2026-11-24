@@ -8,6 +8,7 @@ import { toast } from '../../components/glass'
 import { createNote } from '../notes/NotesView'
 import { appendImageHtml } from '../notes/noteNodes'
 import { storeImage } from '../../lib/files'
+import { isImageFile, useIncoming } from './incoming'
 
 const BOX = 'orbit-share'
 
@@ -38,6 +39,22 @@ export async function takeShared(): Promise<Shared | null> {
 
 /** a shared PDF waiting for the Notebooks screen to open its import dialog */
 let pendingPdf: File | null = null
+export function setSharedPdf(f: File) {
+  pendingPdf = f
+}
+
+/** a picture saved as a new typed note (the old behaviour, still offered) */
+export async function pictureToNote(f: File) {
+  try {
+    const img = await storeImage(f)
+    const title = f.name.replace(/\.[^.]+$/, '') || 'Picture'
+    const n = await createNote({ title, html: appendImageHtml(`<h1>${esc(title)}</h1>`, img.id) })
+    toast('Picture saved to a new note', 'success')
+    location.hash = `#/documents?tab=notes&note=${n.id}`
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'Couldn’t open that picture.', 'error')
+  }
+}
 export function takeSharedPdf(): File | null {
   const f = pendingPdf
   pendingPdf = null
@@ -49,23 +66,8 @@ export function takeSharedPdf(): File | null {
  * A PDF opens the import dialog; a picture becomes a new typed note.
  */
 export async function openSharedFile(f: File) {
-  if (isPdf(f)) {
-    pendingPdf = f
-    location.hash = '#/documents?shared=1'
-    return
-  }
-  if (f.type.startsWith('image/')) {
-    try {
-      const img = await storeImage(f)
-      const title = f.name.replace(/\.[^.]+$/, '') || 'Picture'
-      const n = await createNote({ title, html: appendImageHtml(`<h1>${esc(title)}</h1>`, img.id) })
-      toast('Picture saved to a new note', 'success')
-      location.hash = `#/documents?tab=notes&note=${n.id}`
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'Couldn’t open that picture.', 'error')
-    }
-    return
-  }
+  // ask where it goes: into the open notebook (before / after this page, at the end) or a new document
+  if (isPdf(f) || isImageFile(f)) return useIncoming.getState().show(f)
   toast('Orbit can open PDFs and pictures. This file type isn’t supported yet.', 'error')
 }
 
@@ -93,11 +95,11 @@ export function SharedPage() {
       }
       const s = await takeShared().catch(() => null)
       if (!s) return nav('/', { replace: true })
-      const pdfs = s.files.filter(isPdf)
-      if (pdfs.length) {
-        pendingPdf = pdfs[0]
-        if (pdfs.length > 1) toast(`Opened the first of ${pdfs.length} PDFs — share the others one at a time.`, 'info')
-        return nav('/documents?shared=1', { replace: true })
+      const usable = s.files.filter((f) => isPdf(f) || isImageFile(f))
+      if (usable.length) {
+        if (usable.length > 1) toast(`Opened the first of ${usable.length} files — share the others one at a time.`, 'info')
+        useIncoming.getState().show(usable[0])
+        return nav('/documents', { replace: true })
       }
       if (s.files.length) {
         toast('Orbit can open shared PDFs and links. This file type isn’t supported yet.', 'error')
