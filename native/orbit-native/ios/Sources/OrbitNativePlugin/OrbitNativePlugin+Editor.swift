@@ -4,7 +4,21 @@ import Capacitor
 
 /// The native document editor (beta). The web app passes the document as JSON; changes come back
 /// in small batches ("editorSave") and the web app stores and syncs them like its own.
+enum OrbitEditorHost {
+    static weak var current: EditorViewController?
+}
+
 extension OrbitNativePlugin {
+    /// item images and PDF links, sent by the web app after the editor opened
+    @objc func editorSnapshots(_ call: CAPPluginCall) {
+        guard let json = call.getString("json"), let data = json.data(using: .utf8),
+              let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { call.resolve(); return }
+        DispatchQueue.main.async {
+            OrbitEditorHost.current?.applyExtras(d)
+            call.resolve()
+        }
+    }
+
     @objc func openEditor(_ call: CAPPluginCall) {
         guard let json = call.getString("config"), let data = json.data(using: .utf8),
               let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -31,6 +45,7 @@ extension OrbitNativePlugin {
                 if let p = pageId { r["pageId"] = p }
                 self?.notifyListeners("editorClosed", data: r)
             }
+            OrbitEditorHost.current = vc
             host.present(vc, animated: false) { call.resolve() }
         }
     }

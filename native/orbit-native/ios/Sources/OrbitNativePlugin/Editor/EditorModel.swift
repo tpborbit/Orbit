@@ -199,9 +199,27 @@ private let isoFormatter: ISO8601DateFormatter = {
 func isoNow() -> String { isoFormatter.string(from: Date()) }
 
 /// The document's items, undo / redo, and saving back to the web app (in small batches).
+/// An image of an item the native editor doesn't draw itself yet, made by the web app's own drawing
+/// code (so it looks the same). `ox`/`oy`: where the item was when drawn (it can move since).
+struct Snap {
+    let image: CGImage
+    let rect: CGRect
+    let ox: Double
+    let oy: Double
+}
+
+/// A tappable link on a PDF page (planner tabs, table of contents, web links).
+struct PageLink {
+    let rect: CGRect
+    let url: String?
+    let pageId: String?
+}
+
 final class EditorModel {
     let docId: String
     private(set) var objects: [String: EdObject] = [:]
+    private(set) var snaps: [String: Snap] = [:]
+    var links: [String: [PageLink]] = [:]
     private var undoStack: [[(String, EdObject?, EdObject?)]] = []
     private var redoStack: [[(String, EdObject?, EdObject?)]] = []
     /// a gesture in progress (erasing, moving): its "before" states, so it becomes one undo step
@@ -218,6 +236,19 @@ final class EditorModel {
     init(docId: String, objects list: [[String: Any]]) {
         self.docId = docId
         for d in list { if let o = EdObject(d) { objects[o.id] = o } }
+    }
+
+    /// item images arrived: show them
+    func setSnaps(_ list: [String: (CGImage, CGRect)]) {
+        var owners = Set<String>()
+        for (id, (img, rect)) in list {
+            guard var o = objects[id] else { continue }
+            snaps[id] = Snap(image: img, rect: rect, ox: o.x, oy: o.y)
+            o.version += 1 // rebuild its layer
+            objects[id] = o
+            owners.insert(o.ownerId)
+        }
+        if !owners.isEmpty { onChange?(owners) }
     }
 
     var canUndo: Bool { !undoStack.isEmpty }

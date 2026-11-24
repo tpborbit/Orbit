@@ -1,0 +1,136 @@
+/* Items the native editor doesn't draw itself yet (text, pictures, stickers, cards, widgets,
+ * comments) are drawn here with the classic editor's own components — so they look exactly the
+ * same — and handed to the native editor as images placed where the item is. */
+import { createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Layer, Stage } from 'react-konva'
+import type Konva from 'konva'
+import { db } from '../../db/db'
+import type { CanvasObject, OrbitDocument } from '../../db/types'
+import { CanvasDataContext, ViewScaleContext, type CanvasData } from '../../canvas/context'
+import { ObjectNode } from '../../canvas/nodes'
+import { paperStyle } from '../../canvas/paper'
+import { toDateKey } from '../../lib/util'
+
+/** types the native editor draws itself */
+export const NATIVE_TYPES = new Set(['stroke', 'shape', 'connector'])
+
+export interface Snapshot {
+  /** PNG, base64 */
+  png: string
+  /** where the image goes on its page (page units) */
+  x: number
+  y: number
+  w: number
+  h: number
+  /** the item's version the image shows */
+  updatedAt: string
+}
+
+const noop = () => {}
+
+async function canvasData(doc: OrbitDocument): Promise<CanvasData> {
+  const [tasks, projects, goals, notes, documents, habits] = await Promise.all([db.tasks.toArray(), db.projects.toArray(), db.goals.toArray(), db.notes.toArray(), db.documents.toArray(), db.habits.toArray()])
+  const today = toDateKey()
+  const habitLogs = await db.habitLogs.toArray()
+  const sessionsToday = await db.focusSessions.where('date').equals(today).toArray()
+  return {
+    allTasks: tasks,
+    tasks: new Map(tasks.map((t) => [t.id, t])),
+    projects: new Map(projects.map((p) => [p.id, p])),
+    goals: new Map(goals.map((g) => [g.id, g])),
+    notes: new Map(notes.map((n) => [n.id, n])),
+    documents: new Map(documents.map((d) => [d.id, d])),
+    habits,
+    habitLogs,
+    sessionsToday,
+    paper: paperStyle(doc.paper, false),
+    interactive: false,
+    actions: { toggleTask: noop, openTask: noop, openDocument: noop, openProject: noop, openGoal: noop, openNote: noop, openPlanner: noop, toggleHabit: noop, toggleFocus: noop, toggleChecklistItem: noop },
+  } as CanvasData
+}
+
+const toBase64 = (c: HTMLCanvasElement) => c.toDataURL('image/png').split(',')[1] ?? ''
+
+/**
+ * Draw every item of one page that the native editor doesn't draw, each as its own image.
+ * `scale` is pixels per page unit (sharp enough to zoom in).
+ */
+async function renderPage(doc: OrbitDocument, data: CanvasData, page: { width: number; height: number }, objects: CanvasObject[], scale: number): Promise<Record<string, Snapshot>> {
+  const host = document.createElement('div')
+  host.style.cssText = 'position:fixed;left:-100000px;top:0;pointer-events:none;'
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  let stage: Konva.Stage | null = null
+  const sorted = [...objects].sort((a, b) => a.z - b.z)
+  root.render(
+    createElement(
+      CanvasDataContext.Provider,
+      { value: data },
+      createElement(
+        ViewScaleContext.Provider,
+        { value: scale },
+        createElement(
+          Stage,
+          { width: page.width, height: page.height, ref: (s: Konva.Stage | null) => void (stage = s) },
+          createElement(Layer, null, ...sorted.map((o) => createElement(ObjectNode, { key: o.id, o, draggable: false, listening: false, editing: false }))),
+        ),
+      ),
+    ),
+  )
+  // let pictures, fonts and nested PDF pages load
+  await new Promise((r) => setTimeout(r, 150))
+  await document.fonts?.ready
+  await new Promise((r) => setTimeout(r, 350))
+  const out: Record<string, Snapshot> = {}
+  try {
+    const st = stage as Konva.Stage | null
+    if (!st) return out
+    const nodes = st.find('.obj')
+    for (const o of sorted) {
+      const node = nodes.find((n) => n.id() === o.id)
+      if (!node) continue
+      nodes.forEach((n) => n.visible(n === node))
+      const r = node.getClientRect()
+      if (!(r.width > 0 && r.height > 0)) continue
+      const pad = 2
+      const x = Math.floor(r.x - pad)
+      const y = Math.floor(r.y - pad)
+      const w = Math.ceil(r.width + pad * 2)
+      const h = Math.ceil(r.height + pad * 2)
+      st.draw()
+      const canvas = st.toCanvas({ x, y, width: w, height: h, pixelRatio: scale })
+      out[o.id] = { png: toBase64(canvas), x, y, w, h, updatedAt: o.updatedAt }
+    }
+  } finally {
+    root.unmount()
+    host.remove()
+  }
+  return out
+}
+
+/**
+ * Images for every item the native editor doesn't draw, page by page (pages near `firstPageId`
+ * first); `onPage` receives each page's images as soon as they're ready.
+ */
+export async function renderSnapshots(doc: OrbitDocument, objects: CanvasObject[], onPage: (snaps: Record<string, Snapshot>) => void, opts: { scale?: number; firstPageId?: string; cancelled?: () => boolean } = {}) {
+  const scale = opts.scale ?? 3
+  const rich = objects.filter((o) => !NATIVE_TYPES.has(o.type))
+  if (!rich.length) return
+  const data = await canvasData(doc)
+  const byPage = new Map<string, CanvasObject[]>()
+  for (const o of rich) {
+    const pid = o.ownerId.slice(doc.id.length + 1)
+    if (!byPage.has(pid)) byPage.set(pid, [])
+    byPage.get(pid)!.push(o)
+  }
+  const start = Math.max(0, doc.pages.findIndex((p) => p.id === opts.firstPageId))
+  const order = [...doc.pages.slice(start), ...doc.pages.slice(0, start)]
+  for (const p of order) {
+    if (opts.cancelled?.()) return
+    const list = byPage.get(p.id)
+    if (!list) continue
+    const snaps = await renderPage(doc, data, p, list, scale)
+    if (Object.keys(snaps).length) onPage(snaps)
+  }
+}
