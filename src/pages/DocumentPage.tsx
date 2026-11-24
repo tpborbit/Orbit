@@ -127,6 +127,40 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
   const phoneSize = usePhoneUiSize()
   const chromeScale = phone ? PHONE_UI_SCALE[phoneSize] : 1
   const [thumbs, setThumbs] = useState(() => window.innerWidth >= 1000 && localStorage.getItem('orbit-thumbs') !== 'off')
+  // swipe in from the left edge to show the page panel; swipe it back to the left to hide it (fingers only — the pen keeps drawing)
+  useEffect(() => {
+    let start: { id: number; x: number; y: number; open: boolean } | null = null
+    const down = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch' || (e.target as HTMLElement).closest?.('[data-testid="page-grid"],[role="dialog"]')) return
+      const panel = document.querySelector('[aria-label="Pages"]')?.getBoundingClientRect()
+      if (!thumbs && e.clientX <= 28) start = { id: e.pointerId, x: e.clientX, y: e.clientY, open: true }
+      else if (thumbs && panel && e.clientX <= panel.right && e.clientY >= panel.top) start = { id: e.pointerId, x: e.clientX, y: e.clientY, open: false }
+      else start = null
+    }
+    const move = (e: PointerEvent) => {
+      if (!start || e.pointerId !== start.id) return
+      const dx = e.clientX - start.x
+      const dy = Math.abs(e.clientY - start.y)
+      if (dy > 40 && dy > Math.abs(dx)) return void (start = null) // a vertical scroll or reorder
+      if (Math.abs(dx) > 60 && Math.abs(dx) > dy * 2 && (start.open ? dx > 0 : dx < 0)) {
+        const show = start.open
+        start = null
+        setThumbs(show)
+        localStorage.setItem('orbit-thumbs', show ? 'on' : 'off')
+      }
+    }
+    const up = () => (start = null)
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+    }
+  }, [thumbs])
   const [title, setTitle] = useState(doc.title)
   const [menu, setMenu] = useState(false)
   const [info, setInfo] = useState(false)
