@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Flag, CheckSquare, ClipboardPaste, Download, Ellipsis, FilePlus2, Files, ListTodo, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Flag, CheckSquare, LayoutGrid, ClipboardPaste, Download, Ellipsis, FilePlus2, Files, ListTodo, Trash2 } from 'lucide-react'
 import { LinkToTaskDialog } from '../features/tasks/LinkToTask'
 import { OpenDocsList } from '../features/docs/OpenDocsList'
 import { useOpenDocs } from '../features/docs/openDocs'
@@ -7,8 +7,12 @@ import type { OrbitDocument } from '../db/types'
 import { GlassButton, GlassPanel, GlassPopover } from '../components/glass'
 import { cx } from '../lib/util'
 import { PageThumb } from './PageThumb'
+import { PageGrid } from './PageGrid'
 
 const HOLD_MS = 350
+
+/** the side panel's tab survives switching documents (the panel is rebuilt for each one) */
+let lastTab: 'pages' | 'open' = 'pages'
 
 interface Props {
   doc: OrbitDocument
@@ -34,7 +38,12 @@ interface Props {
  * so they never spill over the next thumbnail.
  */
 export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste, onRemove, onCopyMany, onRemoveMany, onExportMany, onFlag }: Props) {
-  const [tab, setTab] = useState<'pages' | 'open'>('pages')
+  const [tab, setTabState] = useState<'pages' | 'open'>(lastTab)
+  const setTab = (t: 'pages' | 'open') => {
+    lastTab = t
+    setTabState(t)
+  }
+  const [grid, setGrid] = useState(false)
   const openCount = useOpenDocs((s) => s.ids.length)
   const [selecting, setSelecting] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
@@ -200,12 +209,22 @@ export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste
       {tab === 'pages' && (
       <>
       <div className="flex items-center justify-between px-3 pt-2 pb-1">
-        <span className="text-[12px] font-semibold text-[var(--text-2)]">{selecting ? `${picked.length} selected` : 'Pages'}</span>
+        <span className="text-[12px] font-semibold text-[var(--text-2)]">{selecting ? `${picked.length} selected` : ''}</span>
         <div className="flex">
           <GlassButton iconOnly size="sm" aria-label={selecting ? 'Done selecting' : 'Select pages'} icon={<CheckSquare size={16} />} active={selecting} onClick={() => (selecting ? endSelect() : setSelecting(true))} data-testid="select-pages" />
+ {!selecting && <GlassButton iconOnly size="sm" aria-label="Show all pages" icon={<LayoutGrid size={16} />} onClick={() => setGrid(true)} data-testid="expand-pages" />}
           {!selecting && <GlassButton iconOnly size="sm" aria-label="Add page" icon={<FilePlus2 size={16} />} onClick={onAdd} />}
         </div>
       </div>
+      {selecting && (
+        <button
+          className="glass-control mx-3 mb-1 rounded-[9px] py-1 text-[12px] font-semibold text-[var(--accent-text)]"
+          onClick={() => setPicked(picked.length === doc.pages.length ? [] : doc.pages.map((p) => p.id))}
+          data-testid="select-all-pages"
+        >
+          {picked.length === doc.pages.length ? 'Select none' : 'Select all'}
+        </button>
+      )}
       <div ref={listRef} className="scroll-y min-h-0 flex-1 overscroll-contain px-3 pt-1 pb-3" data-testid="page-sidebar">
         {doc.pages.map((p, i) => (
           <div key={p.id}>
@@ -295,6 +314,29 @@ export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste
         </div>
       )}
       </>
+      )}
+      {grid && (
+        <PageGrid
+          doc={doc}
+          current={current}
+          picked={pickedInOrder}
+          setPicked={setPicked}
+          selecting={selecting}
+          setSelecting={setSelecting}
+          onGo={onGo}
+          onClose={() => (setGrid(false), endSelect())}
+          onFlag={() => {
+            const all = doc.pages.filter((p) => picked.includes(p.id)).every((p) => p.flagged)
+            onFlag(pickedInOrder, !all)
+            endSelect()
+          }}
+          onCopy={() => (onCopyMany(pickedInOrder), endSelect())}
+          onExport={() => onExportMany(pickedInOrder)}
+          onLink={() => setLinking(true)}
+          onDelete={async () => {
+            if (await onRemoveMany(pickedInOrder)) endSelect()
+          }}
+        />
       )}
       <LinkToTaskDialog open={linking} links={pickedInOrder.map((pageId) => ({ documentId: doc.id, pageId }))} onClose={() => setLinking(false)} onDone={endSelect} />
       {drag && (
