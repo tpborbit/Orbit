@@ -42,6 +42,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var previousTool: Tool
     var currentPage = 0
     weak var exportSheet: ExportController?
+    var textSelection: TextSelectionController?
     weak var presenter: PresentController?
     var fitScale: CGFloat = 1
     var didLayoutOnce = false
@@ -302,11 +303,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         centerContent()
         loadVisible()
         positionTextView()
+        textSelection?.placeHandles()
+        textSelection?.layoutMenu()
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         loadVisible()
         positionTextView()
+        textSelection?.layoutMenu()
     }
 
     func centerContent() {
@@ -1806,6 +1810,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     @objc func tapped(_ g: UITapGestureRecognizer) {
         if textView != nil { endTextEditing(); return }
+        if let t = textSelection { t.clear(); return }
         let cp = g.location(in: content)
         guard let page = pageViews.first(where: { $0.frame.contains(cp) }) else { return }
         let p = g.location(in: page)
