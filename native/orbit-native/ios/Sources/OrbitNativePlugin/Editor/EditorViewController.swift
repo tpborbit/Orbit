@@ -1589,6 +1589,13 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         onCommand?(c)
     }
 
+    /// a command about the current page (without the page-command extras)
+    func pageCommandRaw(_ cmd: String) {
+        guard config.pages.indices.contains(currentPage) else { return }
+        model.flush()
+        onCommand?(["cmd": cmd, "pageId": config.pages[currentPage].id])
+    }
+
     func updatePageMenu() {
         let i = currentPage
         let flagged = config.pages.indices.contains(i) && config.pages[i].flagged
@@ -1602,6 +1609,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 },
             ]),
             UIAction(title: "Add pages…", image: UIImage(systemName: "doc.badge.plus")) { [weak self] _ in self?.openAddPages() },
+            UIAction(title: "Copy page", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+                guard let self = self, self.config.pages.indices.contains(i) else { return }
+                self.model.flush()
+                self.onCommand?(["cmd": "pages-copy", "pageIds": [self.config.pages[i].id]])
+            },
+            UIAction(title: config.pageClip > 1 ? "Paste \(config.pageClip) pages after this one" : "Paste page after this one", image: UIImage(systemName: "doc.on.clipboard"), attributes: config.pageClip == 0 ? .disabled : []) { [weak self] _ in self?.pageCommandRaw("pages-paste") },
             UIAction(title: "Duplicate page", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.pageCommand("page-duplicate") },
             UIAction(title: flagged ? "Unflag page" : "Flag page", image: UIImage(systemName: flagged ? "flag.slash" : "flag")) { [weak self] _ in self?.pageCommand("page-flag") },
             UIAction(title: "Move page up", image: UIImage(systemName: "arrow.up"), attributes: i == 0 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i - 1]) },
@@ -1768,6 +1781,18 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         applyRecording(d)
         if d["exported"] != nil || d["exportProgress"] != nil { exportSheet?.handle(d) }
         if d["rendered"] != nil { presenter?.handle(d) }
+        if let r = d["removed"] as? [String: Any], let token = r["token"] as? String {
+            let n = Int(num(r["count"], 1))
+            model.pushCustom(undo: { [weak self] in self?.onCommand?(["cmd": "pages-restore", "token": token]) },
+                             redo: { [weak self] in self?.onCommand?(["cmd": "pages-redelete", "token": token]) })
+            showToast(n == 1 ? "Page removed" : "\(n) pages removed", action: ("Undo", { [weak self] in self?.model.undo() }))
+        }
+        if let n = d["pageClip"] as? Int {
+            config.pageClip = n
+            updatePageMenu()
+            showToast("\(n == 1 ? "Page" : "\(n) pages") copied — paste \(n == 1 ? "it" : "them") here or in another document")
+        }
+        if let n = d["pasted"] as? Int { showToast(n == 1 ? "Page pasted" : "\(n) pages pasted") }
         if let r = d["remote"] as? [String: Any] {
             model.applyRemote(put: r["put"] as? [[String: Any]] ?? [], del: r["del"] as? [String] ?? [])
         }

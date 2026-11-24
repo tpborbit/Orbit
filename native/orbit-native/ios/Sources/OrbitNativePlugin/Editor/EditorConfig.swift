@@ -20,6 +20,8 @@ struct EditorConfig {
     var options: [String: Any]
     /// the Open tab: documents you have open, in your order
     var openDocs: [(id: String, title: String)]
+    /// pages waiting on the page clipboard
+    var pageClip: Int
     let startPageId: String?
     let paper: String
     var tool: String
@@ -44,6 +46,7 @@ struct EditorConfig {
         invert = d["invert"] as? Bool ?? false
         inputMode = d["inputMode"] as? String ?? "pencil-write-finger-nav"
         toolbar = d["toolbar"] as? [String] ?? []
+        pageClip = Int(num(d["pageClip"], 0))
         openDocs = (d["openDocs"] as? [[String: Any]] ?? []).map { ($0["id"] as? String ?? "", $0["title"] as? String ?? "") }
         let theme = d["theme"] as? [String: Any] ?? [:]
         accent = theme["accent"] as? String ?? "#ff5fa2"

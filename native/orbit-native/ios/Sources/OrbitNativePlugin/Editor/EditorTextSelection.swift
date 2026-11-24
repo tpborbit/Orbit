@@ -360,7 +360,7 @@ extension EditorViewController {
     }
 
     /// a short message at the bottom (like the web's toasts)
-    func showToast(_ text: String) {
+    func showToast(_ text: String, action: (String, () -> Void)? = nil) {
         let v = glass(18)
         let l = UILabel()
         l.text = text
@@ -368,14 +368,25 @@ extension EditorViewController {
         l.font = .systemFont(ofSize: 14, weight: .medium)
         l.numberOfLines = 2
         l.textAlignment = .center
-        let w = min(view.bounds.width - 40, l.sizeThatFits(CGSize(width: 520, height: 80)).width + 36)
-        let h = l.sizeThatFits(CGSize(width: w - 36, height: 80)).height + 22
+        let extra: CGFloat = action == nil ? 0 : 80
+        let w = min(view.bounds.width - 40, l.sizeThatFits(CGSize(width: 520, height: 80)).width + 36 + extra)
+        let h = l.sizeThatFits(CGSize(width: w - 36 - extra, height: 80)).height + 22
         v.frame = CGRect(x: (view.bounds.width - w) / 2, y: view.bounds.height - view.safeAreaInsets.bottom - h - 24, width: w, height: h)
-        l.frame = v.bounds.insetBy(dx: 18, dy: 11)
+        l.frame = CGRect(x: 18, y: 11, width: w - 36 - extra, height: h - 22)
         v.contentView.addSubview(l)
+        if let action = action {
+            let run = action.1
+            var c = UIButton.Configuration.plain()
+            c.title = action.0
+            c.baseForegroundColor = accent
+            let b = UIButton(configuration: c)
+            b.frame = CGRect(x: w - extra - 8, y: 0, width: extra, height: h)
+            b.addAction(UIAction { [weak v] _ in run(); v?.removeFromSuperview() }, for: .touchUpInside)
+            v.contentView.addSubview(b)
+        }
         v.alpha = 0
         view.addSubview(v)
         UIView.animate(withDuration: 0.2) { v.alpha = 1 }
-        UIView.animate(withDuration: 0.3, delay: 2.6, options: []) { v.alpha = 0 } completion: { _ in v.removeFromSuperview() }
+        UIView.animate(withDuration: 0.3, delay: action == nil ? 2.6 : 8, options: [.allowUserInteraction]) { v.alpha = 0.01 } completion: { _ in v.removeFromSuperview() }
     }
 }

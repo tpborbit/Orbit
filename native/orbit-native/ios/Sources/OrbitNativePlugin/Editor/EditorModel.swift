@@ -234,6 +234,16 @@ final class EditorModel {
     var links: [String: [PageLink]] = [:]
     private var undoStack: [[(String, EdObject?, EdObject?)]] = []
     private var redoStack: [[(String, EdObject?, EdObject?)]] = []
+    /// steps that aren't item changes (a removed page): undone / redone by their own code
+    private var customSteps: [String: (undo: () -> Void, redo: () -> Void)] = [:]
+
+    func pushCustom(undo: @escaping () -> Void, redo: @escaping () -> Void) {
+        let key = "__custom:\(UUID().uuidString)"
+        customSteps[key] = (undo, redo)
+        undoStack.append([(key, nil, nil)])
+        redoStack.removeAll()
+        onHistory?()
+    }
     /// a gesture in progress (erasing, moving): its "before" states, so it becomes one undo step
     private var gesture: [String: EdObject?]? = nil
     private var dirty = Set<String>()
@@ -345,6 +355,7 @@ final class EditorModel {
 
     func undo() {
         guard let e = undoStack.popLast() else { return }
+        if let k = e.first?.0, let c = customSteps[k] { c.undo(); redoStack.append(e); onHistory?(); return }
         var owners = Set<String>()
         for (id, before, _) in e.reversed() { set(id, before.map { var o = $0; o.touch(); return o }, owners: &owners) }
         redoStack.append(e)
@@ -353,6 +364,7 @@ final class EditorModel {
 
     func redo() {
         guard let e = redoStack.popLast() else { return }
+        if let k = e.first?.0, let c = customSteps[k] { c.redo(); undoStack.append(e); onHistory?(); return }
         var owners = Set<String>()
         for (id, _, after) in e { set(id, after.map { var o = $0; o.touch(); return o }, owners: &owners) }
         undoStack.append(e)
