@@ -75,6 +75,10 @@ interface OrbitNativePlugin {
   calendarEvents(o: { from: number; to: number; calendarIds?: string[] }): Promise<{ events: DeviceEvent[] }>
   saveCalendarEvent(o: DeviceEventInput): Promise<{ id: string }>
   deleteCalendarEvent(o: { id: string }): Promise<void>
+  /** fast PDF pages (see pdf/nativePdf.ts) */
+  pdfStatus(o: { fileId: string }): Promise<{ size: number }>
+  pdfWrite(o: { fileId: string; data: string; first: boolean; last: boolean }): Promise<void>
+  pdfRender(o: { fileId: string; index: number; scale: number }): Promise<{ path: string; width: number; height: number }>
   addListener(e: 'pencilDoubleTap', cb: (d: { action: PencilAction }) => void): Promise<PluginListenerHandle>
   /** Android: a file opened with / shared to Orbit, already copied into the app's cache */
   addListener(e: 'openFile', cb: (d: { path?: string; name?: string; type?: string; error?: string }) => void): Promise<PluginListenerHandle>

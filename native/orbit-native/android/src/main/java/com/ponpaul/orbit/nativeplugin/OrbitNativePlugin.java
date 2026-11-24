@@ -311,6 +311,65 @@ public class OrbitNativePlugin extends Plugin {
         });
     }
 
+    /* ------------------------------ fast PDF pages ------------------------------ */
+
+    @PluginMethod
+    public void pdfStatus(PluginCall call) {
+        java.io.File f = OrbitPdf.pdfFile(getContext(), call.getString("fileId", ""));
+        JSObject r = new JSObject();
+        r.put("size", f.exists() ? f.length() : 0);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void pdfWrite(PluginCall call) {
+        String id = call.getString("fileId", "");
+        String b64 = call.getString("data");
+        boolean first = Boolean.TRUE.equals(call.getBoolean("first", false));
+        boolean last = Boolean.TRUE.equals(call.getBoolean("last", false));
+        if (id.isEmpty() || b64 == null) {
+            call.reject("Bad PDF data");
+            return;
+        }
+        OrbitPdf.QUEUE.execute(() -> {
+            try {
+                byte[] bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+                java.io.File part = OrbitPdf.partFile(getContext(), id);
+                try (OutputStream os = new FileOutputStream(part, !first)) {
+                    os.write(bytes);
+                }
+                if (last) {
+                    OrbitPdf.forget(id);
+                    java.io.File fin = OrbitPdf.pdfFile(getContext(), id);
+                    fin.delete();
+                    if (!part.renameTo(fin)) throw new Exception("Couldn’t store the PDF");
+                }
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "Couldn’t store the PDF" : e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void pdfRender(PluginCall call) {
+        String id = call.getString("fileId", "");
+        int index = call.getInt("index", 0);
+        double scale = call.getDouble("scale", 1.0);
+        OrbitPdf.QUEUE.execute(() -> {
+            try {
+                Object[] r = OrbitPdf.render(getContext(), id, index, scale);
+                JSObject o = new JSObject();
+                o.put("path", Uri.fromFile((java.io.File) r[0]).toString());
+                o.put("width", r[1]);
+                o.put("height", r[2]);
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "Couldn’t draw the page" : e.getMessage());
+            }
+        });
+    }
+
     /** iPad-only features: answer so the shared web code never errors */
     @PluginMethod
     public void pencilAction(PluginCall call) {
