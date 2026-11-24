@@ -11,6 +11,7 @@ import { NAV } from '../app/nav'
 import { NavCustomizer } from '../app/NavCustomizer'
 import { AccountSection } from '../sync/AccountSection'
 import { CalendarSettings } from '../features/calendar/CalendarSettings'
+import { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled } from '../features/nativeEditor/nativeEditor'
 import { AccessRequestsSection } from '../sync/Access'
 import { useToolbarSide, type ToolbarSide } from '../canvas/toolbarPosition'
 import { BREEDS, PetSprite } from '../features/pets/PetArt'
@@ -35,6 +36,23 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
       </div>
       <div className="shrink-0">{children}</div>
     </div>
+  )
+}
+
+/** iPad app: open documents in the native editor (120 fps writing and scrolling) */
+function NativeEditorRow() {
+  const [on, setOn] = useState(nativeEditorEnabled)
+  return (
+    <Row title="Native editor (beta)" hint="Documents open in the iPad's own editor: 120 fps writing, scrolling and zoom. Text, shapes and pictures still use the classic editor (one tap away).">
+      <Toggle
+        checked={on}
+        label="Native editor (beta)"
+        onChange={(v) => {
+          setNativeEditorEnabled(v)
+          setOn(v)
+        }}
+      />
+    </Row>
   )
 }
 
@@ -179,6 +197,7 @@ export function SettingsPage() {
 
       <Section title="Writing & canvas">
         <GlassPanel>
+          {nativeEditorAvailable() && <NativeEditorRow />}
           <Row title="Phone toolbar size" hint="Size of the top bar and tools in notes on phones">
             <GlassSegmentedControl
               size="sm"

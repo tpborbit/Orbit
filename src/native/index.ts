@@ -79,6 +79,10 @@ interface OrbitNativePlugin {
   pdfStatus(o: { fileId: string }): Promise<{ size: number }>
   pdfWrite(o: { fileId: string; data: string; first: boolean; last: boolean }): Promise<void>
   pdfRender(o: { fileId: string; index: number; scale: number }): Promise<{ path: string; width: number; height: number }>
+  /** iPad: the native document editor (see features/nativeEditor) */
+  openEditor(o: { config: string }): Promise<void>
+  addListener(e: 'editorSave', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
+  addListener(e: 'editorClosed', cb: (d: { reason: string; pageId?: string; tools?: Record<string, unknown> }) => void): Promise<PluginListenerHandle>
   addListener(e: 'pencilDoubleTap', cb: (d: { action: PencilAction }) => void): Promise<PluginListenerHandle>
   /** Android: a file opened with / shared to Orbit, already copied into the app's cache */
   addListener(e: 'openFile', cb: (d: { path?: string; name?: string; type?: string; error?: string }) => void): Promise<PluginListenerHandle>

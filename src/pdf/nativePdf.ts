@@ -29,7 +29,7 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 /** make sure the app has its own copy of this PDF (once per file and device) */
-function ensureCopied(fileId: string): Promise<void> {
+export function ensureCopied(fileId: string): Promise<void> {
   let p = ready.get(fileId)
   if (!p) {
     p = (async () => {
