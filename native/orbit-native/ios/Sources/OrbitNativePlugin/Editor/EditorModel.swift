@@ -1,0 +1,328 @@
+import Foundation
+import CoreGraphics
+import OrbitInk
+
+/// One page of the document, as the web app describes it.
+struct EdPage {
+    let id: String
+    /// `${docId}:${pageId}` — the ownerId of the page's objects
+    let ownerId: String
+    let width: Double
+    let height: Double
+    /// "pdf" or "template"
+    let kind: String
+    let template: String
+    let fileId: String?
+    let pdfIndex: Int
+
+    init?(_ d: [String: Any], docId: String) {
+        guard let id = d["id"] as? String else { return nil }
+        self.id = id
+        ownerId = "\(docId):\(id)"
+        width = num(d["width"], 595)
+        height = num(d["height"], 842)
+        kind = d["kind"] as? String ?? "template"
+        template = d["template"] as? String ?? "blank"
+        fileId = d["fileId"] as? String
+        pdfIndex = Int(num(d["index"], 0))
+    }
+}
+
+func num(_ v: Any?, _ fallback: Double = 0) -> Double {
+    if let n = v as? NSNumber { return n.doubleValue }
+    if let d = v as? Double { return d }
+    return fallback
+}
+
+/// A canvas item. The original JSON is kept, so fields this editor doesn't know survive untouched.
+struct EdObject {
+    var raw: [String: Any]
+    let id: String
+    let ownerId: String
+    let type: String
+    var x: Double
+    var y: Double
+    var width: Double
+    var height: Double
+    var rotation: Double
+    var z: Double
+    // strokes
+    var tool: InkTool = .pen
+    var color: String = "#1d1d1f"
+    var size: Double = 2
+    var opacity: Double = 1
+    var points: [Double] = []
+    var pressure: Bool = false
+    /// changes whenever the object changes (layers are rebuilt only then)
+    var version: Int = 0
+
+    init?(_ d: [String: Any]) {
+        guard let id = d["id"] as? String, let owner = d["ownerId"] as? String, let type = d["type"] as? String else { return nil }
+        raw = d
+        self.id = id
+        ownerId = owner
+        self.type = type
+        x = num(d["x"]); y = num(d["y"]); width = num(d["width"]); height = num(d["height"])
+        rotation = num(d["rotation"]); z = num(d["z"])
+        if type == "stroke", let data = d["data"] as? [String: Any] {
+            tool = InkTool(rawValue: data["tool"] as? String ?? "pen") ?? .pen
+            color = data["color"] as? String ?? "#1d1d1f"
+            size = num(data["size"], 2)
+            opacity = num(data["opacity"], Ink.preset(tool).opacity)
+            points = (data["points"] as? [Any])?.map { num($0) } ?? []
+            pressure = data["pressure"] as? Bool ?? false
+        }
+    }
+
+    var isStroke: Bool { type == "stroke" }
+    var locked: Bool { raw["locked"] as? Bool ?? false }
+    var groupId: String? { raw["groupId"] as? String }
+
+    static func newStroke(ownerId: String, z: Double, abs: [Double], tool: InkTool, color: String, size: Double, pressure: Bool) -> EdObject {
+        let g = Ink.geometry(abs, size: size)
+        let now = isoNow()
+        let d: [String: Any] = [
+            "id": newId(), "ownerId": ownerId, "type": "stroke",
+            "x": g.x, "y": g.y, "width": g.width, "height": g.height,
+            "rotation": 0, "z": z, "locked": false,
+            "data": ["tool": tool.rawValue, "color": color, "size": size, "opacity": Ink.preset(tool).opacity, "points": g.points, "pressure": pressure],
+            "createdAt": now, "updatedAt": now,
+        ]
+        return EdObject(d)!
+    }
+
+    /// JSON for the web app (with this editor's changes written back)
+    func json() -> [String: Any] {
+        var d = raw
+        d["x"] = x; d["y"] = y; d["width"] = width; d["height"] = height; d["rotation"] = rotation; d["z"] = z
+        if isStroke, var data = d["data"] as? [String: Any] {
+            data["points"] = points
+            data["color"] = color
+            d["data"] = data
+        }
+        return d
+    }
+
+    /// a copy with a new id (partial erase pieces)
+    func copy(newId id: String) -> EdObject {
+        var d = json()
+        d["id"] = id
+        let now = isoNow()
+        d["createdAt"] = now
+        d["updatedAt"] = now
+        var o = EdObject(d)!
+        o.version = version + 1
+        return o
+    }
+
+    mutating func touch() {
+        raw["updatedAt"] = isoNow()
+        version += 1
+    }
+
+    /// a surface-local point in the object's own (unrotated) frame
+    func local(_ p: CGPoint) -> CGPoint {
+        let dx = Double(p.x) - x, dy = Double(p.y) - y
+        if rotation == 0 { return CGPoint(x: dx, y: dy) }
+        let r = -rotation * .pi / 180
+        return CGPoint(x: dx * cos(r) - dy * sin(r), y: dx * sin(r) + dy * cos(r))
+    }
+
+    /// the object's frame on its page
+    var transform: CGAffineTransform {
+        CGAffineTransform(translationX: x, y: y).rotated(by: rotation * .pi / 180)
+    }
+
+    /// bounds on the page (rotation included)
+    var pageBounds: CGRect {
+        CGRect(x: 0, y: 0, width: width, height: height).applying(transform)
+    }
+
+    /// does a circle (page coordinates) touch this stroke?
+    func hit(_ c: CGPoint, r: Double) -> Bool {
+        guard isStroke else { return false }
+        if !pageBounds.insetBy(dx: -r, dy: -r).contains(c) { return false }
+        let p = local(c)
+        let tol = r + size / 2
+        if points.count == 3 { return hypot(Double(p.x) - points[0], Double(p.y) - points[1]) <= tol }
+        var i = 3
+        while i < points.count {
+            if distToSegment(p, CGPoint(x: points[i - 3], y: points[i - 2]), CGPoint(x: points[i], y: points[i + 1])) <= tol { return true }
+            i += 3
+        }
+        return false
+    }
+
+    /// partial erase: the pieces left outside the circle (in the stroke's own frame), or nil if untouched
+    func split(_ c: CGPoint, r: Double) -> [[Double]]? {
+        if !hit(c, r: r) { return nil }
+        let p = local(c)
+        let tol = r + size * 0.35
+        var runs: [[Double]] = []
+        var cur: [Double] = []
+        var removed = false
+        var i = 0
+        while i < points.count {
+            if hypot(points[i] - Double(p.x), points[i + 1] - Double(p.y)) <= tol {
+                removed = true
+                if !cur.isEmpty { runs.append(cur) }
+                cur = []
+            } else {
+                cur += [points[i], points[i + 1], points[i + 2]]
+            }
+            i += 3
+        }
+        if !cur.isEmpty { runs.append(cur) }
+        if !removed { return nil }
+        return runs.filter { $0.count >= 6 }
+    }
+}
+
+func distToSegment(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> Double {
+    let dx = Double(b.x - a.x), dy = Double(b.y - a.y)
+    let l2 = dx * dx + dy * dy
+    var t = l2 == 0 ? 0 : (Double(p.x - a.x) * dx + Double(p.y - a.y) * dy) / l2
+    t = max(0, min(1, t))
+    return hypot(Double(p.x) - (Double(a.x) + t * dx), Double(p.y) - (Double(a.y) + t * dy))
+}
+
+private let idAlphabet = Array("useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict")
+/// 12-character id like the web app's nanoid(12)
+func newId() -> String { String((0..<12).map { _ in idAlphabet[Int.random(in: 0..<idAlphabet.count)] }) }
+
+private let isoFormatter: ISO8601DateFormatter = {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    f.timeZone = TimeZone(identifier: "UTC")
+    return f
+}()
+func isoNow() -> String { isoFormatter.string(from: Date()) }
+
+/// The document's items, undo / redo, and saving back to the web app (in small batches).
+final class EditorModel {
+    let docId: String
+    private(set) var objects: [String: EdObject] = [:]
+    private var undoStack: [[(String, EdObject?, EdObject?)]] = []
+    private var redoStack: [[(String, EdObject?, EdObject?)]] = []
+    /// a gesture in progress (erasing, moving): its "before" states, so it becomes one undo step
+    private var gesture: [String: EdObject?]? = nil
+    private var dirty = Set<String>()
+    private var saveTimer: Timer?
+
+    /// pages whose items changed (ownerIds)
+    var onChange: ((Set<String>) -> Void)?
+    /// saves for the web app: objects to store, ids to delete
+    var onSave: (([[String: Any]], [String]) -> Void)?
+    var onHistory: (() -> Void)?
+
+    init(docId: String, objects list: [[String: Any]]) {
+        self.docId = docId
+        for d in list { if let o = EdObject(d) { objects[o.id] = o } }
+    }
+
+    var canUndo: Bool { !undoStack.isEmpty }
+    var canRedo: Bool { !redoStack.isEmpty }
+
+    func on(_ ownerId: String) -> [EdObject] {
+        objects.values.filter { $0.ownerId == ownerId }.sorted { $0.z < $1.z }
+    }
+
+    func nextZ(_ ownerId: String) -> Double {
+        (objects.values.filter { $0.ownerId == ownerId }.map { $0.z }.max() ?? 0) + 1
+    }
+
+    /// count of items on a page this editor doesn't draw (text, pictures…)
+    func hiddenCount(_ ownerId: String) -> Int {
+        objects.values.filter { $0.ownerId == ownerId && !$0.isStroke && $0.type != "shape" && $0.type != "comment" }.count
+    }
+
+    private func set(_ id: String, _ o: EdObject?, owners: inout Set<String>) {
+        if let prev = objects[id] { owners.insert(prev.ownerId) }
+        if let o = o { objects[id] = o; owners.insert(o.ownerId) } else { objects.removeValue(forKey: id) }
+        dirty.insert(id)
+    }
+
+    /// one undoable step (nil = delete)
+    func commit(_ changes: [(String, EdObject?)]) {
+        if changes.isEmpty { return }
+        var owners = Set<String>()
+        var entry: [(String, EdObject?, EdObject?)] = []
+        for (id, after) in changes {
+            entry.append((id, objects[id], after))
+            set(id, after, owners: &owners)
+        }
+        undoStack.append(entry)
+        if undoStack.count > 200 { undoStack.removeFirst() }
+        redoStack.removeAll()
+        finish(owners)
+    }
+
+    func beginGesture() { gesture = [:] }
+
+    /// a change during a gesture: shown now, undone together with the rest of the gesture
+    func live(_ changes: [(String, EdObject?)]) {
+        if gesture == nil { gesture = [:] }
+        var owners = Set<String>()
+        for (id, after) in changes {
+            if gesture![id] == nil { gesture![id] = .some(objects[id]) }
+            set(id, after, owners: &owners)
+        }
+        onChange?(owners)
+    }
+
+    func endGesture() {
+        guard let g = gesture else { return }
+        gesture = nil
+        var entry: [(String, EdObject?, EdObject?)] = []
+        for (id, before) in g {
+            let after = objects[id]
+            if before == nil && after == nil { continue }
+            entry.append((id, before, after))
+        }
+        if entry.isEmpty { return }
+        undoStack.append(entry)
+        redoStack.removeAll()
+        finish([])
+    }
+
+    func undo() {
+        guard let e = undoStack.popLast() else { return }
+        var owners = Set<String>()
+        for (id, before, _) in e.reversed() { set(id, before.map { var o = $0; o.touch(); return o }, owners: &owners) }
+        redoStack.append(e)
+        finish(owners)
+    }
+
+    func redo() {
+        guard let e = redoStack.popLast() else { return }
+        var owners = Set<String>()
+        for (id, _, after) in e { set(id, after.map { var o = $0; o.touch(); return o }, owners: &owners) }
+        undoStack.append(e)
+        finish(owners)
+    }
+
+    private func finish(_ owners: Set<String>) {
+        if !owners.isEmpty { onChange?(owners) }
+        onHistory?()
+        scheduleSave()
+    }
+
+    private func scheduleSave() {
+        saveTimer?.invalidate()
+        saveTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in self?.flush() }
+    }
+
+    /// send what changed to the web app (it stores it and syncs it)
+    func flush() {
+        saveTimer?.invalidate()
+        saveTimer = nil
+        if dirty.isEmpty { return }
+        var puts: [[String: Any]] = []
+        var dels: [String] = []
+        for id in dirty {
+            if let o = objects[id] { puts.append(o.json()) } else { dels.append(id) }
+        }
+        dirty.removeAll()
+        onSave?(puts, dels)
+    }
+}

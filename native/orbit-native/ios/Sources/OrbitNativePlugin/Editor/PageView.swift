@@ -1,0 +1,293 @@
+import UIKit
+import OrbitInk
+
+/// "#rrggbb", "#rgb", "#rrggbbaa" or "rgba(r,g,b,a)" → UIColor
+func parseColor(_ s: String) -> UIColor {
+    var t = s.trimmingCharacters(in: .whitespaces).lowercased()
+    if t.hasPrefix("rgb") {
+        let nums = t.drop(while: { $0 != "(" }).dropFirst().prefix(while: { $0 != ")" }).split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) ?? 0 }
+        if nums.count >= 3 { return UIColor(red: nums[0] / 255, green: nums[1] / 255, blue: nums[2] / 255, alpha: nums.count > 3 ? nums[3] : 1) }
+        return .black
+    }
+    if t.hasPrefix("#") { t.removeFirst() }
+    if t.count == 3 { t = t.map { "\($0)\($0)" }.joined() }
+    guard let v = UInt64(t, radix: 16) else { return .black }
+    if t.count == 8 {
+        return UIColor(red: CGFloat((v >> 24) & 255) / 255, green: CGFloat((v >> 16) & 255) / 255, blue: CGFloat((v >> 8) & 255) / 255, alpha: CGFloat(v & 255) / 255)
+    }
+    return UIColor(red: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+}
+
+/// A PDF page drawn from its vector content, in tiles, at whatever zoom it is shown — always sharp.
+final class PdfTiledView: UIView {
+    override class var layerClass: AnyClass { CATiledLayer.self }
+    let page: CGPDFPage
+
+    init(frame: CGRect, page: CGPDFPage) {
+        self.page = page
+        super.init(frame: frame)
+        isOpaque = false
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        let tiled = layer as! CATiledLayer
+        tiled.levelsOfDetail = 1
+        tiled.levelsOfDetailBias = 6 // sharp up to 64× (pages are laid out at 1 unit = 1 point)
+        tiled.tileSize = CGSize(width: 512, height: 512)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ rect: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: bounds.height)
+        ctx.scaleBy(x: 1, y: -1)
+        // the page's own rotation and crop box are applied by the drawing transform
+        let box = page.getBoxRect(.cropBox)
+        let rot = abs(page.rotationAngle) % 180 == 90
+        let w = rot ? box.height : box.width
+        let h = rot ? box.width : box.height
+        ctx.scaleBy(x: bounds.width / max(1, w), y: bounds.height / max(1, h))
+        ctx.concatenate(page.getDrawingTransform(.cropBox, rect: CGRect(x: 0, y: 0, width: w, height: h), rotate: 0, preserveAspectRatio: true))
+        ctx.interpolationQuality = .high
+        ctx.setRenderingIntent(.defaultIntent)
+        ctx.drawPDFPage(page)
+        ctx.restoreGState()
+    }
+}
+
+/// graphite grain tile (same recipe as the web app's pencil.ts), as an alpha mask
+enum Grain {
+    static let tile: UIImage = {
+        let n = 96
+        var seed: Int64 = 7
+        func rnd() -> Double { seed = (seed * 16807) % 2147483647; return Double(seed) / 2147483647 }
+        var a = [UInt8](repeating: 0, count: n * n)
+        for i in 0..<a.count {
+            let r = rnd()
+            a[i] = r < 0.2 ? 0 : r < 0.32 ? UInt8(70 + rnd() * 60) : UInt8(min(255, 150 + rnd() * 105))
+        }
+        for _ in 0..<Int(Double(n * n) * 0.05) {
+            let x = Int(rnd() * Double(n)), y = Int(rnd() * Double(n))
+            let v = UInt8(min(255, 200 + rnd() * 55))
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] { a[((y + dy) % n) * n + ((x + dx) % n)] = v }
+        }
+        for _ in 0..<Int(Double(n * n) * 0.02) {
+            let x = Int(rnd() * Double(n)), y = Int(rnd() * Double(n))
+            a[y * n + x] = 0
+            a[y * n + (x + 1) % n] = 0
+        }
+        // white with the grain as alpha; coloured per stroke by a colour layer masked with it
+        var rgba = [UInt8](repeating: 255, count: n * n * 4)
+        for i in 0..<(n * n) { rgba[i * 4 + 3] = a[i] }
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(data: &rgba, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        return UIImage(cgImage: ctx.makeImage()!, scale: 1 / 0.55, orientation: .up) // grain scale like the web
+    }()
+}
+
+/// One page: paper, PDF or template lines, and its ink (vector layers, sharp at any zoom).
+final class PageView: UIView {
+    let page: EdPage
+    private let inkHost = CALayer()
+    let liveLayer = CAShapeLayer()
+    let overlay = CAShapeLayer()
+    private var layers: [String: (version: Int, layer: CALayer)] = [:]
+    private(set) var loaded = false
+    private var pdfView: PdfTiledView?
+    private let pdfProvider: (EdPage) -> CGPDFPage?
+    var hiddenBadge: UILabel?
+
+    init(page: EdPage, paper: UIColor, dark: Bool, pdf: @escaping (EdPage) -> CGPDFPage?) {
+        self.page = page
+        pdfProvider = pdf
+        super.init(frame: CGRect(x: 0, y: 0, width: page.width, height: page.height))
+        backgroundColor = paper
+        isUserInteractionEnabled = false
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.14
+        layer.shadowRadius = 8
+        layer.shadowOffset = CGSize(width: 0, height: 2)
+        if page.kind == "template" { addTemplate(dark: dark) }
+        inkHost.frame = bounds
+        layer.addSublayer(inkHost)
+        liveLayer.frame = bounds
+        layer.addSublayer(liveLayer)
+        overlay.frame = bounds
+        overlay.fillColor = UIColor.clear.cgColor
+        overlay.lineWidth = 1
+        layer.addSublayer(overlay)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func addTemplate(dark: Bool) {
+        let w = page.width, h = page.height, step = 24.0
+        let path = CGMutablePath()
+        let l = CAShapeLayer()
+        l.frame = bounds
+        switch page.template {
+        case "lined":
+            var y = 72.0
+            while y < h - 24 { path.move(to: CGPoint(x: 36, y: y)); path.addLine(to: CGPoint(x: w - 36, y: y)); y += step }
+        case "grid":
+            var y = step
+            while y < h { path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: w, y: y)); y += step }
+            var x = step
+            while x < w { path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: h)); x += step }
+        case "dotted":
+            var x = step
+            while x < w {
+                var y = step
+                while y < h { path.addEllipse(in: CGRect(x: x - 0.9, y: y - 0.9, width: 1.8, height: 1.8)); y += step }
+                x += step
+            }
+            l.fillColor = (dark ? UIColor(white: 1, alpha: 0.25) : UIColor(red: 30 / 255, green: 40 / 255, blue: 80 / 255, alpha: 0.28)).cgColor
+        default: break
+        }
+        l.path = path
+        if page.template != "dotted" {
+            l.fillColor = nil
+            l.strokeColor = (dark ? UIColor(white: 1, alpha: 0.12) : UIColor(red: 30 / 255, green: 60 / 255, blue: 120 / 255, alpha: 0.16)).cgColor
+            l.lineWidth = 0.75
+        }
+        layer.addSublayer(l)
+    }
+
+    /// show the page's content (PDF + ink) — called when it comes near the screen
+    func load(_ objects: [EdObject]) {
+        if !loaded {
+            loaded = true
+            if page.kind == "pdf", let p = pdfProvider(page) {
+                let v = PdfTiledView(frame: bounds, page: p)
+                insertSubview(v, at: 0)
+                pdfView = v
+            }
+        }
+        render(objects)
+    }
+
+    /// free memory when the page is far from the screen
+    func unload() {
+        guard loaded else { return }
+        loaded = false
+        pdfView?.removeFromSuperview()
+        pdfView = nil
+        layers.values.forEach { $0.layer.removeFromSuperlayer() }
+        layers.removeAll()
+    }
+
+    /// (re)build the layers of changed items only
+    func render(_ objects: [EdObject]) {
+        guard loaded else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        var seen = Set<String>()
+        for o in objects {
+            seen.insert(o.id)
+            if let l = layers[o.id], l.version == o.version, l.layer.superlayer != nil { l.layer.zPosition = CGFloat(o.z); continue }
+            layers[o.id]?.layer.removeFromSuperlayer()
+            guard let l = makeLayer(o) else { continue }
+            l.zPosition = CGFloat(o.z)
+            inkHost.addSublayer(l)
+            layers[o.id] = (o.version, l)
+        }
+        for (id, l) in layers where !seen.contains(id) {
+            l.layer.removeFromSuperlayer()
+            layers.removeValue(forKey: id)
+        }
+        CATransaction.commit()
+    }
+
+    func layer(for id: String) -> CALayer? { layers[id]?.layer }
+
+    private func makeLayer(_ o: EdObject) -> CALayer? {
+        if o.isStroke {
+            let p = Ink.strokePath(points: o.points, tool: o.tool, size: o.size, pressure: o.pressure)
+            var t = o.transform
+            guard let path = p.copy(using: &t) else { return nil }
+            return PageView.strokeLayer(path: path, tool: o.tool, color: o.color, opacity: o.opacity, points: o.points, pressure: o.pressure, frame: bounds)
+        }
+        if o.type == "shape", let d = o.raw["data"] as? [String: Any] {
+            let l = CAShapeLayer()
+            l.frame = bounds
+            let kind = d["kind"] as? String ?? "rect"
+            let path = CGMutablePath()
+            let r = CGRect(x: 0, y: 0, width: o.width, height: o.height)
+            switch kind {
+            case "ellipse": path.addEllipse(in: r)
+            case "line", "arrow", "polygon":
+                let pts = (d["points"] as? [Any])?.map { num($0) } ?? [0, 0, o.width, o.height]
+                var i = 0
+                while i + 1 < pts.count { let pt = CGPoint(x: pts[i], y: pts[i + 1]); if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }; i += 2 }
+                if kind == "polygon" { path.closeSubpath() }
+            default:
+                let rad = min(num(d["radius"], 6), min(o.width, o.height) / 2)
+                path.addRoundedRect(in: r, cornerWidth: max(0, rad), cornerHeight: max(0, rad))
+            }
+            var t = o.transform
+            l.path = path.copy(using: &t)
+            let fill = d["fill"] as? String ?? ""
+            let stroke = d["stroke"] as? String ?? ""
+            l.fillColor = fill.isEmpty ? nil : parseColor(fill).cgColor
+            l.strokeColor = stroke.isEmpty ? nil : parseColor(stroke).cgColor
+            l.lineWidth = num(d["strokeWidth"], 0)
+            l.lineCap = .round
+            l.lineJoin = .round
+            l.opacity = Float(num(d["opacity"], 1))
+            return l
+        }
+        return nil
+    }
+
+    /// a stroke's layer: a filled outline, or for the pencil a graphite-grain fill shaded by pressure
+    static func strokeLayer(path: CGPath, tool: InkTool, color: String, opacity: Double, points: [Double], pressure: Bool, frame: CGRect) -> CALayer {
+        if tool == .pencil {
+            let host = CALayer()
+            host.frame = frame
+            let colorLayer = CALayer()
+            colorLayer.frame = frame
+            colorLayer.backgroundColor = parseColor(color).cgColor
+            let grain = CALayer()
+            grain.frame = frame
+            grain.backgroundColor = UIColor(patternImage: Grain.tile).cgColor
+            let shape = CAShapeLayer()
+            shape.frame = frame
+            shape.path = path
+            colorLayer.mask = grain // colour through the grain…
+            host.addSublayer(colorLayer)
+            host.mask = shape // …inside the stroke's outline
+            // darker when pressed harder
+            var avg = 0.6
+            if pressure && points.count >= 3 {
+                var s = 0.0
+                var i = 2
+                while i < points.count { s += points[i]; i += 3 }
+                avg = s / Double(points.count / 3)
+            }
+            host.opacity = Float(min(1, max(0.35, 0.35 + avg * 0.85)))
+            return host
+        }
+        let l = CAShapeLayer()
+        l.frame = frame
+        l.path = path
+        l.fillColor = parseColor(color).cgColor
+        l.opacity = Float(opacity)
+        return l
+    }
+
+    func showHiddenBadge(_ n: Int) {
+        if n == 0 { hiddenBadge?.removeFromSuperview(); hiddenBadge = nil; return }
+        let b = hiddenBadge ?? UILabel()
+        b.text = "  \(n) item\(n == 1 ? "" : "s") (text, pictures) show in the classic editor  "
+        b.font = .systemFont(ofSize: 9, weight: .semibold)
+        b.textColor = .white
+        b.backgroundColor = UIColor(white: 0, alpha: 0.55)
+        b.layer.cornerRadius = 6
+        b.clipsToBounds = true
+        b.sizeToFit()
+        b.frame.origin = CGPoint(x: 8, y: 8)
+        if b.superview == nil { addSubview(b) }
+        hiddenBadge = b
+    }
+}
