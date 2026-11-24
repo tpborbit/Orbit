@@ -9,11 +9,15 @@ export interface InkPreset {
   /** taper length at the start/end of a stroke (0 = round cap) */
   taperStart: number
   taperEnd: number
+  /** taper lengths given in pen widths instead (scale with the pen size) */
+  taperStartW?: number
+  taperEndW?: number
 }
 
 export const INK_PRESETS: Record<InkTool, InkPreset> = {
-  // Fountain: elegant; width follows nib direction (calligraphic) and pressure
-  fountain: { thinning: 0.72, smoothing: 0.62, streamline: 0.28, opacity: 1, taperStart: 0, taperEnd: 10 },
+  // Fountain: like Goodnotes' fountain pen — a round nib whose width follows pressure only,
+  // changing gently along the line, with a soft tapered finish; edges stay perfectly smooth
+  fountain: { thinning: 0.62, smoothing: 0.78, streamline: 0.3, opacity: 1, taperStart: 0, taperEnd: 0, taperEndW: 2.5 },
   pen: { thinning: 0.55, smoothing: 0.55, streamline: 0.25, opacity: 1, taperStart: 0, taperEnd: 0 },
   // Ballpoint: uniform, precise line for small handwriting and equations
   ballpoint: { thinning: 0.08, smoothing: 0.45, streamline: 0.2, opacity: 1, taperStart: 0, taperEnd: 0 },
@@ -26,8 +30,6 @@ export const INK_PRESETS: Record<InkTool, InkPreset> = {
   highlighter: { thinning: 0, smoothing: 0.6, streamline: 0.6, opacity: 0.35, taperStart: 0, taperEnd: 0 },
 }
 
-/** Nib angle for the fountain pen (radians). Strokes along this angle are thin, across it thick. */
-const NIB = (40 * Math.PI) / 180
 
 /**
  * Per-tool pressure shaping, so each pen behaves like its real counterpart.
@@ -64,24 +66,6 @@ export function smoothAlong(values: number[], points: number[], sigma: number): 
   return out
 }
 
-/** nib direction factor at each point, from the line's direction over about `span` units */
-function nibFactor(points: number[], span: number): number[] {
-  const n = points.length / 3
-  const s: number[] = [0]
-  for (let i = 1; i < n; i++) s.push(s[i - 1] + Math.hypot(points[i * 3] - points[i * 3 - 3], points[i * 3 + 1] - points[i * 3 - 2]))
-  const out: number[] = []
-  let a = 0
-  let b = 0
-  for (let i = 0; i < n; i++) {
-    while (a < i && s[i] - s[a + 1] >= span / 2) a++
-    while (b < n - 1 && s[b] - s[i] < span / 2) b++
-    const dx = points[b * 3] - points[a * 3]
-    const dy = points[b * 3 + 1] - points[a * 3 + 1]
-    out.push(dx || dy ? Math.abs(Math.sin(Math.atan2(dy, dx) - NIB)) : 0.6)
-  }
-  return out
-}
-
 function shapeInput(points: number[], data: Pick<StrokeData, 'tool' | 'pressure' | 'size'>): { input: number[][]; simulate: boolean } {
   const n = points.length / 3
   const input: number[][] = []
@@ -91,13 +75,12 @@ function shapeInput(points: number[], data: Pick<StrokeData, 'tool' | 'pressure'
     for (let i = 0; i < n; i++) raw.push(data.pressure ? points[i * 3 + 2] : 0.6)
     let width: number[]
     if (data.tool === 'fountain') {
-      // calligraphic: thin along the nib angle, thick across it; the direction is read over about
-      // two pen-widths so tight curves (Thai letter heads) don't make the width flicker
-      const dir = nibFactor(points, Math.max(1.5, size * 2))
-      width = raw.map((p, i) => Math.min(1, Math.max(0.05, p * (0.5 + 0.8 * dir[i]))))
-    } else width = raw
-    // then let the width change only gently along the line: no bumps on the edges
-    width = smoothAlong(width, points, Math.max(0.6, size * 0.9))
+      // pressure only (no nib-angle effect: it made the width jump on tight curves such as Thai
+      // letter heads, which looked shaky). A light touch still leaves a clear line.
+      width = raw.map((p) => 0.22 + 0.78 * Math.pow(Math.min(1, Math.max(0, p)), 0.85))
+      width = smoothAlong(width, points, Math.max(0.8, size * 1.4))
+    } else width = smoothAlong(raw, points, Math.max(0.6, size * 0.9))
+    // the width changes only gently along the line: no bumps on the edges
     for (let i = 0; i < n; i++) input.push([points[i * 3], points[i * 3 + 1], width[i]])
     return { input, simulate: data.tool === 'pen' ? !data.pressure : false }
   }
@@ -173,8 +156,8 @@ export function strokeOutline(points: number[], data: Pick<StrokeData, 'tool' | 
     streamline: p.streamline,
     simulatePressure: simulate,
     last: complete,
-    start: p.taperStart ? { taper: p.taperStart * K, cap: true } : { cap: true },
-    end: p.taperEnd ? { taper: p.taperEnd * K, cap: true } : { cap: true },
+    start: p.taperStartW ? { taper: p.taperStartW * data.size * K, cap: true } : p.taperStart ? { taper: p.taperStart * K, cap: true } : { cap: true },
+    end: p.taperEndW ? { taper: p.taperEndW * data.size * K, cap: true } : p.taperEnd ? { taper: p.taperEnd * K, cap: true } : { cap: true },
   }
   const sp = getStrokePoints(scaled, { ...opts, size: 1e-6 })
   if (!sp.length) return []
