@@ -456,22 +456,22 @@ final class PresentController: UIViewController {
     }
 
     override var keyCommands: [UIKeyCommand]? {
-        [UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(next)),
-         UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: [], action: #selector(next)),
-         UIKeyCommand(input: UIKeyCommand.inputPageDown, modifierFlags: [], action: #selector(next)),
-         UIKeyCommand(input: " ", modifierFlags: [], action: #selector(next)),
-         UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(prev)),
-         UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(prev)),
-         UIKeyCommand(input: UIKeyCommand.inputPageUp, modifierFlags: [], action: #selector(prev)),
-         UIKeyCommand(input: UIKeyCommand.inputHome, modifierFlags: [], action: #selector(first)),
-         UIKeyCommand(input: UIKeyCommand.inputEnd, modifierFlags: [], action: #selector(last)),
+        [UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(nextPage)),
+         UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: [], action: #selector(nextPage)),
+         UIKeyCommand(input: UIKeyCommand.inputPageDown, modifierFlags: [], action: #selector(nextPage)),
+         UIKeyCommand(input: " ", modifierFlags: [], action: #selector(nextPage)),
+         UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(prevPage)),
+         UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(prevPage)),
+         UIKeyCommand(input: UIKeyCommand.inputPageUp, modifierFlags: [], action: #selector(prevPage)),
+         UIKeyCommand(input: UIKeyCommand.inputHome, modifierFlags: [], action: #selector(firstPage)),
+         UIKeyCommand(input: UIKeyCommand.inputEnd, modifierFlags: [], action: #selector(lastPage)),
          UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(end))]
     }
 
-    @objc func next() { go(1) }
-    @objc func prev() { go(-1) }
-    @objc func first() { index = 0; show() }
-    @objc func last() { index = ids.count - 1; show() }
+    @objc func nextPage() { go(1) }
+    @objc func prevPage() { go(-1) }
+    @objc func firstPage() { index = 0; show() }
+    @objc func lastPage() { index = ids.count - 1; show() }
     @objc func end() {
         link?.invalidate()
         dismiss(animated: true)
