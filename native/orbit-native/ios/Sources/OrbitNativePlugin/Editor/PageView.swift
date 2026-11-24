@@ -98,6 +98,7 @@ final class PageView: UIView {
     private let pdfProvider: (EdPage) -> CGPDFPage?
     var hiddenBadge: UILabel?
     private var snaps: [String: Snap] = [:]
+    private var byId: [String: EdObject] = [:]
 
     init(page: EdPage, paper: UIColor, dark: Bool, pdf: @escaping (EdPage) -> CGPDFPage?) {
         self.page = page
@@ -185,11 +186,13 @@ final class PageView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         var seen = Set<String>()
+        byId = Dictionary(objects.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for o in objects {
             seen.insert(o.id)
-            if let l = layers[o.id], l.version == o.version, l.layer.superlayer != nil { l.layer.zPosition = CGFloat(o.z); continue }
+            // connectors follow the items they join, so they are always redrawn
+            if o.type != "connector", let l = layers[o.id], l.version == o.version, l.layer.superlayer != nil { l.layer.zPosition = CGFloat(o.z); continue }
             layers[o.id]?.layer.removeFromSuperlayer()
-            guard let l = makeLayer(o) else { continue }
+            guard let l = makeLayer(o) else { layers.removeValue(forKey: o.id); continue }
             l.zPosition = CGFloat(o.z)
             inkHost.addSublayer(l)
             layers[o.id] = (o.version, l)
@@ -210,7 +213,7 @@ final class PageView: UIView {
             guard let path = p.copy(using: &t) else { return nil }
             return PageView.strokeLayer(path: path, tool: o.tool, color: o.color, opacity: o.opacity, points: o.points, pressure: o.pressure, frame: bounds)
         }
-        if !o.isStroke && o.type != "shape" {
+        if !o.isStroke && o.type != "shape" && o.type != "connector" {
             // text, pictures, stickers, cards, widgets, comments: the web app's own drawing
             guard let snap = snaps[o.id] else { return nil }
             let l = CALayer()
@@ -222,15 +225,34 @@ final class PageView: UIView {
                              width: Double(snap.rect.width) * sx, height: Double(snap.rect.height) * sy)
             return l
         }
+        if o.type == "connector", let d = o.raw["data"] as? [String: Any],
+           let a = byId[d["fromId"] as? String ?? ""], let b = byId[d["toId"] as? String ?? ""] {
+            // from edge to edge of the two items, like the classic editor
+            let ra = a.pageBounds, rb = b.pageBounds
+            let p1 = PageView.edgePoint(ra, toward: CGPoint(x: rb.midX, y: rb.midY))
+            let p2 = PageView.edgePoint(rb, toward: CGPoint(x: ra.midX, y: ra.midY))
+            return PageView.arrowLayer(from: p1, to: p2, color: parseColor(d["color"] as? String ?? "#1d1d1f"), width: 2, head: (d["arrow"] as? Bool ?? true) ? 10 : 0, frame: bounds, dash: nil, opacity: 1)
+        }
         if o.type == "shape", let d = o.raw["data"] as? [String: Any] {
+            let kind = d["kind"] as? String ?? "rect"
+            let sw = num(d["strokeWidth"], 0)
+            let strokeHex = d["stroke"] as? String ?? ""
+            let dash: [NSNumber]? = (d["dash"] as? Bool ?? false) ? [NSNumber(value: sw * 3), NSNumber(value: sw * 2.2)] : nil
+            let opacity = Float(num(d["opacity"], 1))
+            var t = o.transform
+            if kind == "arrow" {
+                let pts = (d["points"] as? [Any])?.map { num($0) } ?? [0, 0, o.width, o.height]
+                guard pts.count >= 4 else { return nil }
+                let a = CGPoint(x: pts[0], y: pts[1]).applying(t), b = CGPoint(x: pts[pts.count - 2], y: pts[pts.count - 1]).applying(t)
+                return PageView.arrowLayer(from: a, to: b, color: parseColor(strokeHex.isEmpty ? "#1d1d1f" : strokeHex), width: sw, head: 8 + sw * 2, frame: bounds, dash: dash, opacity: opacity)
+            }
             let l = CAShapeLayer()
             l.frame = bounds
-            let kind = d["kind"] as? String ?? "rect"
             let path = CGMutablePath()
             let r = CGRect(x: 0, y: 0, width: o.width, height: o.height)
             switch kind {
             case "ellipse": path.addEllipse(in: r)
-            case "line", "arrow", "polygon":
+            case "line", "polygon":
                 let pts = (d["points"] as? [Any])?.map { num($0) } ?? [0, 0, o.width, o.height]
                 var i = 0
                 while i + 1 < pts.count { let pt = CGPoint(x: pts[i], y: pts[i + 1]); if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }; i += 2 }
@@ -239,19 +261,66 @@ final class PageView: UIView {
                 let rad = min(num(d["radius"], 6), min(o.width, o.height) / 2)
                 path.addRoundedRect(in: r, cornerWidth: max(0, rad), cornerHeight: max(0, rad))
             }
-            var t = o.transform
             l.path = path.copy(using: &t)
             let fill = d["fill"] as? String ?? ""
-            let stroke = d["stroke"] as? String ?? ""
-            l.fillColor = fill.isEmpty ? nil : parseColor(fill).cgColor
-            l.strokeColor = stroke.isEmpty ? nil : parseColor(stroke).cgColor
-            l.lineWidth = num(d["strokeWidth"], 0)
+            l.fillColor = fill.isEmpty || kind == "line" ? nil : parseColor(fill).cgColor
+            l.strokeColor = strokeHex.isEmpty || sw <= 0 ? nil : parseColor(strokeHex).cgColor
+            l.lineWidth = sw
             l.lineCap = .round
             l.lineJoin = .round
-            l.opacity = Float(num(d["opacity"], 1))
+            l.lineDashPattern = dash
+            l.opacity = opacity
             return l
         }
         return nil
+    }
+
+    /// where the line from the middle of `r` towards `toward` leaves `r`
+    static func edgePoint(_ r: CGRect, toward: CGPoint) -> CGPoint {
+        let dx = toward.x - r.midX, dy = toward.y - r.midY
+        if dx == 0 && dy == 0 { return CGPoint(x: r.midX, y: r.midY) }
+        let sx = dx != 0 ? r.width / 2 / abs(dx) : .greatestFiniteMagnitude
+        let sy = dy != 0 ? r.height / 2 / abs(dy) : .greatestFiniteMagnitude
+        let k = min(sx, sy)
+        return CGPoint(x: r.midX + dx * k, y: r.midY + dy * k)
+    }
+
+    /// a line with an arrow head (head 0 = plain line)
+    static func arrowLayer(from a: CGPoint, to b: CGPoint, color: UIColor, width: Double, head: Double, frame: CGRect, dash: [NSNumber]?, opacity: Float) -> CALayer {
+        let host = CALayer()
+        host.frame = frame
+        host.opacity = opacity
+        let line = CAShapeLayer()
+        line.frame = frame
+        let ang = atan2(b.y - a.y, b.x - a.x)
+        let len = hypot(b.x - a.x, b.y - a.y)
+        // the line stops where the head starts
+        let cut = head > 0 ? min(CGFloat(head) * 0.8, len) : 0
+        let end = CGPoint(x: b.x - cos(ang) * cut, y: b.y - sin(ang) * cut)
+        let p = CGMutablePath()
+        p.move(to: a)
+        p.addLine(to: end)
+        line.path = p
+        line.strokeColor = color.cgColor
+        line.fillColor = nil
+        line.lineWidth = CGFloat(width)
+        line.lineCap = .round
+        line.lineDashPattern = dash
+        host.addSublayer(line)
+        if head > 0 {
+            let h = CGFloat(head), w = CGFloat(head) / 2
+            let tri = CGMutablePath()
+            tri.move(to: b)
+            tri.addLine(to: CGPoint(x: b.x - cos(ang) * h - sin(ang) * w, y: b.y - sin(ang) * h + cos(ang) * w))
+            tri.addLine(to: CGPoint(x: b.x - cos(ang) * h + sin(ang) * w, y: b.y - sin(ang) * h - cos(ang) * w))
+            tri.closeSubpath()
+            let hl = CAShapeLayer()
+            hl.frame = frame
+            hl.path = tri
+            hl.fillColor = color.cgColor
+            host.addSublayer(hl)
+        }
+        return host
     }
 
     /// a stroke's layer: a filled outline, or for the pencil a graphite-grain fill shaded by pressure

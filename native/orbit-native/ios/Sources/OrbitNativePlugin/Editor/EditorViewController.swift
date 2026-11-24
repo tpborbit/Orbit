@@ -5,7 +5,7 @@ import OrbitInk
 /// (120 Hz on ProMotion), PDF pages are drawn from their vector content, and the Apple Pencil
 /// writes with Orbit's own pens (same shapes as the web app, via OrbitInk).
 final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate {
-    enum Tool: Equatable { case ink(InkTool), eraser, lasso, text }
+    enum Tool: Equatable { case ink(InkTool), eraser, lasso, text, shape, connector }
 
     private var config: EditorConfig
     let model: EditorModel
@@ -43,6 +43,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let color: String
         let size: Double
         let t0: CFTimeInterval
+        /// held still: the stroke became this shape
+        var shape: RecognizedShape?
+        var holdAt: CGPoint
     }
     private var live: Live?
     private var lastInk: (owner: String, x: Double, y: Double, t: CFTimeInterval)?
@@ -62,6 +65,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         case "eraser": tool = .eraser
         case "lasso", "select": tool = .lasso
         case "text": tool = .text
+        case "shape": tool = .shape
+        case "connector": tool = .connector
         default: tool = .ink(InkTool(rawValue: config.tool) ?? config.penType)
         }
         previousTool = .ink(config.penType)
@@ -310,6 +315,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         toolStack.addArrangedSubview(toolButton("eraser", "Eraser", active: tool == .eraser) { [weak self] in self?.setTool(.eraser) })
         toolStack.addArrangedSubview(toolButton("lasso", "Lasso", active: tool == .lasso) { [weak self] in self?.setTool(.lasso) })
         toolStack.addArrangedSubview(toolButton("textformat", "Text", active: tool == .text) { [weak self] in self?.setTool(.text) })
+        toolStack.addArrangedSubview(toolButton("square.on.circle", "Shapes", active: tool == .shape) { [weak self] in self?.setTool(.shape) })
+        toolStack.addArrangedSubview(toolButton("arrow.triangle.branch", "Connector", active: tool == .connector) { [weak self] in self?.setTool(.connector) })
 
         switch tool {
         case .ink(let t):
@@ -390,6 +397,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             optionStack.addArrangedSubview(l)
         case .text:
             buildTextOptions()
+        case .shape:
+            buildShapeOptions()
+        case .connector:
+            let l = UILabel()
+            l.text = connectFrom == nil ? "Tap an item, then another to join them" : "Now tap the item to join it to"
+            l.textColor = UIColor(white: 1, alpha: 0.7)
+            l.font = .systemFont(ofSize: 14)
+            optionStack.addArrangedSubview(l)
         }
     }
 
@@ -401,9 +416,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         case .eraser: config.tool = "eraser"
         case .lasso: config.tool = boxMode ? "select" : "lasso"
         case .text: config.tool = "text"
+        case .shape: config.tool = "shape"
+        case .connector: config.tool = "connector"
         }
         if t != .lasso { clearSelection() }
         if t != .text { endTextEditing() }
+        if t != .connector { connectFrom = nil; clearConnectMark() }
         rebuildTools()
     }
 
@@ -520,11 +538,19 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         switch tool {
         case .text:
             if let page = pageAt(t) { handleTextTap(page, t.location(in: page)) }
+        case .connector:
+            if let page = pageAt(t) { handleConnectorTap(page, t.location(in: page)) }
+        case .shape:
+            guard let page = pageAt(t) else { return }
+            shapeDrag = (page, t.location(in: page), t.location(in: page))
         case .ink(let ink):
             guard let page = pageAt(t) else { return }
             let opt = config.ink[ink]!
-            live = Live(page: page, raw: [], predicted: [], estimation: [:], tool: ink, color: opt.color, size: opt.size, t0: CACurrentMediaTime())
+            live = Live(page: page, raw: [], predicted: [], estimation: [:], tool: ink, color: opt.color, size: opt.size, t0: CACurrentMediaTime(), shape: nil, holdAt: t.location(in: view))
+            restartHold()
             page.liveLayer.fillColor = parseColor(opt.color).cgColor
+            page.liveLayer.strokeColor = nil // (a shape preview may have left one)
+            page.liveLayer.lineWidth = 0
             page.liveLayer.opacity = Float(ink == .pencil ? 0.8 : Ink.preset(ink).opacity)
             add(e.coalescedTouches(for: t) ?? [t], predicted: [])
         case .eraser:
@@ -548,7 +574,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     private func pencilMoved(_ t: UITouch, _ e: UIEvent) {
         switch tool {
-        case .text: break
+        case .text, .connector: break
+        case .shape:
+            guard let d = shapeDrag else { return }
+            shapeDrag = (d.page, d.start, t.location(in: d.page))
+            drawShapePreview()
         case .ink:
             add(e.coalescedTouches(for: t) ?? [t], predicted: e.predictedTouches(for: t) ?? [])
         case .eraser:
@@ -564,7 +594,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     private func pencilEnded(_ t: UITouch, _ e: UIEvent) {
         switch tool {
-        case .text: break
+        case .text, .connector: break
+        case .shape: finishShapeDrag()
         case .ink:
             add(e.coalescedTouches(for: t) ?? [t], predicted: [])
             commitStroke()
@@ -579,6 +610,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     private func pencilCancelled() {
+        holdTimer?.invalidate()
+        if let d = shapeDrag { d.page.liveLayer.path = nil; shapeDrag = nil }
         if let l = live { l.page.liveLayer.path = nil }
         live = nil
         if erasePage != nil { model.endGesture(); erasePage?.overlay.path = nil; erasePage = nil }
@@ -599,6 +632,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     private func add(_ touches: [UITouch], predicted: [UITouch]) {
         guard var l = live else { return }
+        if l.shape != nil { return } // already a shape: it stays as recognised
+        if let last = touches.last {
+            let v = last.location(in: view)
+            if hypot(v.x - l.holdAt.x, v.y - l.holdAt.y) > 5 {
+                l.holdAt = v
+                restartHold()
+            }
+        }
         for c in touches {
             let p = c.location(in: l.page)
             if let idx = c.estimationUpdateIndex, c.estimatedPropertiesExpectingUpdates.contains(.force) { l.estimation[idx] = l.raw.count / 3 }
@@ -621,8 +662,17 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     private func commitStroke() {
+        holdTimer?.invalidate()
         guard let l = live else { return }
         live = nil
+        if let shp = l.shape {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            l.page.liveLayer.path = nil
+            CATransaction.commit()
+            commitRecognized(shp, l)
+            return
+        }
         defer {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -1270,6 +1320,233 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
+    // MARK: shapes & connectors
+
+    private var holdTimer: Timer?
+    private var shapeDrag: (page: PageView, start: CGPoint, cur: CGPoint)?
+    private var connectFrom: String?
+
+    /// hold the Pencil still at the end of a stroke for about half a second → a clean shape
+    private func restartHold() {
+        holdTimer?.invalidate()
+        holdTimer = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: false) { [weak self] _ in self?.recognizeHeld() }
+    }
+
+    /// corners, edge middles and centres of shapes on a page (line ends snap to them)
+    private func anchors(_ owner: String) -> [(Double, Double)] {
+        var out: [(Double, Double)] = []
+        for o in model.on(owner) where o.type == "shape" {
+            let d = o.data
+            let k = d["kind"] as? String ?? ""
+            if ["line", "arrow", "polygon"].contains(k), let pts = (d["points"] as? [Any])?.map({ num($0) }), o.rotation == 0 {
+                var i = 0
+                while i + 1 < pts.count { out.append((o.x + pts[i], o.y + pts[i + 1])); i += 2 }
+                continue
+            }
+            let b = o.pageBounds
+            let xs = [Double(b.minX), Double(b.midX), Double(b.maxX)], ys = [Double(b.minY), Double(b.midY), Double(b.maxY)]
+            if k == "ellipse" { out += [(xs[1], ys[0]), (xs[2], ys[1]), (xs[1], ys[2]), (xs[0], ys[1]), (xs[1], ys[1])] } else { for x in xs { for y in ys { out.append((x, y)) } } }
+        }
+        return out
+    }
+
+    private func recognizeHeld() {
+        guard var l = live, l.shape == nil, var rec = Recognize.shape(l.raw) else { return }
+        if case .line(let p) = rec {
+            let a = anchors(l.page.page.ownerId), tol = 16 / zoom
+            let s1 = Recognize.snap(p[0], p[1], anchors: a, tol: tol), s2 = Recognize.snap(p[2], p[3], anchors: a, tol: tol)
+            rec = .line([s1.0, s1.1, s2.0, s2.1])
+        }
+        l.shape = rec
+        live = l
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let ll = l.page.liveLayer
+        ll.path = EditorViewController.shapePath(rec, radius: num(config.shape["radius"], 6))
+        ll.fillColor = nil
+        ll.strokeColor = parseColor(l.color).cgColor
+        ll.lineWidth = CGFloat(max(1, l.size))
+        ll.lineCap = l.tool == .highlighter ? .butt : .round
+        ll.lineJoin = .round
+        CATransaction.commit()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    static func shapePath(_ r: RecognizedShape, radius: Double) -> CGPath {
+        let p = CGMutablePath()
+        switch r {
+        case .line(let pts): p.move(to: CGPoint(x: pts[0], y: pts[1])); p.addLine(to: CGPoint(x: pts[2], y: pts[3]))
+        case .rect(let x, let y, let w, let h): p.addRoundedRect(in: CGRect(x: x, y: y, width: w, height: h), cornerWidth: CGFloat(min(radius, w / 2, h / 2)), cornerHeight: CGFloat(min(radius, w / 2, h / 2)))
+        case .ellipse(let x, let y, let w, let h): p.addEllipse(in: CGRect(x: x, y: y, width: w, height: h))
+        case .polygon(let pts):
+            var i = 0
+            while i + 1 < pts.count { let q = CGPoint(x: pts[i], y: pts[i + 1]); if i == 0 { p.move(to: q) } else { p.addLine(to: q) }; i += 2 }
+            p.closeSubpath()
+        }
+        return p
+    }
+
+    /// the held stroke becomes a shape item (same as the classic editor)
+    private func commitRecognized(_ shp: RecognizedShape, _ l: Live) {
+        let owner = l.page.page.ownerId
+        var data: [String: Any] = ["stroke": l.color, "fill": "", "strokeWidth": max(1, l.size)]
+        if l.tool == .highlighter { data["opacity"] = Ink.preset(.highlighter).opacity }
+        var geom: (Double, Double, Double, Double)
+        switch shp {
+        case .line(let pts), .polygon(let pts):
+            let xs = stride(from: 0, to: pts.count, by: 2).map { pts[$0] }, ys = stride(from: 1, to: pts.count, by: 2).map { pts[$0] }
+            let x = xs.min() ?? 0, y = ys.min() ?? 0
+            geom = (x, y, max(2, (xs.max() ?? x) - x), max(2, (ys.max() ?? y) - y))
+            if case .line = shp { data["kind"] = "line" } else { data["kind"] = "polygon" }
+            data["points"] = pts.enumerated().map { i, v in i % 2 == 0 ? v - x : v - y }
+        case .rect(let x, let y, let w, let h):
+            geom = (x, y, max(2, w), max(2, h)); data["kind"] = "rect"; data["radius"] = num(config.shape["radius"], 6)
+        case .ellipse(let x, let y, let w, let h):
+            geom = (x, y, max(2, w), max(2, h)); data["kind"] = "ellipse"
+        }
+        addShape(owner: owner, geom: geom, data: data)
+    }
+
+    private func addShape(owner: String, geom: (Double, Double, Double, Double), data: [String: Any]) {
+        let now = isoNow()
+        let d: [String: Any] = ["id": newId(), "ownerId": owner, "type": "shape", "x": geom.0, "y": geom.1, "width": geom.2, "height": geom.3,
+                                "rotation": 0, "z": model.nextZ(owner), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
+        if let o = EdObject(d) { model.commit([(o.id, o)]) }
+    }
+
+    // the shape tool: drag to draw a rectangle, ellipse, line or arrow
+    private func drawShapePreview() {
+        guard let d = shapeDrag else { return }
+        let kind = config.shape["kind"] as? String ?? "rect"
+        let r = CGRect(x: min(d.start.x, d.cur.x), y: min(d.start.y, d.cur.y), width: abs(d.cur.x - d.start.x), height: abs(d.cur.y - d.start.y))
+        let p = CGMutablePath()
+        switch kind {
+        case "ellipse": p.addEllipse(in: r)
+        case "line", "arrow": p.move(to: d.start); p.addLine(to: d.cur)
+        default: let rad = min(CGFloat(num(config.shape["radius"], 6)), r.width / 2, r.height / 2); p.addRoundedRect(in: r, cornerWidth: rad, cornerHeight: rad)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let ll = d.page.liveLayer
+        ll.path = p
+        ll.opacity = 1
+        let fill = config.shape["fill"] as? String ?? ""
+        ll.fillColor = fill.isEmpty || kind == "line" || kind == "arrow" ? nil : parseColor(fill).cgColor
+        ll.strokeColor = parseColor(config.shape["stroke"] as? String ?? "#1d1d1f").cgColor
+        ll.lineWidth = CGFloat(num(config.shape["strokeWidth"], 2))
+        CATransaction.commit()
+    }
+
+    private func finishShapeDrag() {
+        guard let d = shapeDrag else { return }
+        shapeDrag = nil
+        d.page.liveLayer.path = nil
+        let kind = config.shape["kind"] as? String ?? "rect"
+        let isLine = kind == "line" || kind == "arrow"
+        var a = d.start, b = d.cur
+        if hypot(b.x - a.x, b.y - a.y) * CGFloat(zoom) < 8 { b = CGPoint(x: a.x + 160, y: a.y + (isLine ? 0 : 110)) }
+        if isLine {
+            let s1 = Recognize.snap(Double(a.x), Double(a.y), anchors: anchors(d.page.page.ownerId), tol: 16 / zoom)
+            let s2 = Recognize.snap(Double(b.x), Double(b.y), anchors: anchors(d.page.page.ownerId), tol: 16 / zoom)
+            a = CGPoint(x: s1.0, y: s1.1); b = CGPoint(x: s2.0, y: s2.1)
+        }
+        let x = Double(min(a.x, b.x)), y = Double(min(a.y, b.y))
+        let w = max(2, Double(abs(b.x - a.x))), h = max(2, Double(abs(b.y - a.y)))
+        var data: [String: Any] = ["kind": kind, "stroke": config.shape["stroke"] as? String ?? "#1d1d1f", "fill": isLine ? "" : (config.shape["fill"] as? String ?? ""), "strokeWidth": num(config.shape["strokeWidth"], 2)]
+        if isLine { data["points"] = [Double(a.x) - x, Double(a.y) - y, Double(b.x) - x, Double(b.y) - y] }
+        if kind == "rect" { data["radius"] = num(config.shape["radius"], 6) }
+        addShape(owner: d.page.page.ownerId, geom: (x, y, w, h), data: data)
+    }
+
+    private func setShapeOpt(_ key: String, _ value: Any) {
+        config.shape[key] = value
+        rebuildTools()
+    }
+
+    private func buildShapeOptions() {
+        optionStack.addArrangedSubview(segment([("rect", "Rectangle"), ("ellipse", "Ellipse"), ("line", "Line"), ("arrow", "Arrow")], selected: config.shape["kind"] as? String ?? "rect") { [weak self] v in
+            self?.config.shape["kind"] = v
+        })
+        let stroke = (config.shape["stroke"] as? String ?? "#1d1d1f").lowercased()
+        for c in config.inkPalette {
+            let b = UIButton(type: .custom)
+            b.backgroundColor = parseColor(c)
+            b.layer.cornerRadius = 12
+            let on = c.lowercased() == stroke
+            b.layer.borderWidth = on ? 3 : 1
+            b.layer.borderColor = (on ? UIColor(red: 1, green: 0.55, blue: 0.75, alpha: 1) : UIColor(white: 1, alpha: 0.3)).cgColor
+            b.widthAnchor.constraint(equalToConstant: 24).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 24).isActive = true
+            b.accessibilityLabel = "Line colour \(c)"
+            b.addAction(UIAction { [weak self] _ in
+                guard let self = self else { return }
+                // a filled shape takes the colour as a light fill
+                if !((self.config.shape["fill"] as? String ?? "").isEmpty) { self.config.shape["fill"] = c + "33" }
+                self.setShapeOpt("stroke", c)
+            }, for: .touchUpInside)
+            optionStack.addArrangedSubview(b)
+        }
+        let filled = !((config.shape["fill"] as? String ?? "").isEmpty)
+        optionStack.addArrangedSubview(toolButton(filled ? "square.fill" : "square", filled ? "Filled" : "No fill", active: filled) { [weak self] in
+            guard let self = self else { return }
+            self.setShapeOpt("fill", filled ? "" : (self.config.shape["stroke"] as? String ?? "#1d1d1f") + "33")
+        })
+        let sw = num(config.shape["strokeWidth"], 2)
+        for (i, w) in [1.0, 2.0, 4.0, 8.0].enumerated() {
+            let b = UIButton(type: .custom)
+            b.widthAnchor.constraint(equalToConstant: 32).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 32).isActive = true
+            let bar = UIView(frame: CGRect(x: 6, y: 16 - CGFloat(1 + i), width: 20, height: CGFloat(2 + i * 2)))
+            bar.backgroundColor = .white
+            bar.layer.cornerRadius = CGFloat(1 + i)
+            bar.isUserInteractionEnabled = false
+            b.addSubview(bar)
+            b.layer.cornerRadius = 16
+            b.backgroundColor = abs(sw - w) < 0.01 ? UIColor(white: 1, alpha: 0.22) : .clear
+            b.accessibilityLabel = "Line width \(Int(w))"
+            b.addAction(UIAction { [weak self] _ in self?.setShapeOpt("strokeWidth", w) }, for: .touchUpInside)
+            optionStack.addArrangedSubview(b)
+        }
+    }
+
+    // the connector tool: tap one item, then another
+    private func handleConnectorTap(_ page: PageView, _ p: CGPoint) {
+        guard let hit = model.on(page.page.ownerId).reversed().first(where: { $0.type != "connector" && $0.pageBounds.insetBy(dx: -6, dy: -6).contains(p) }) else {
+            connectFrom = nil
+            clearConnectMark()
+            rebuildTools()
+            return
+        }
+        guard let from = connectFrom, from != hit.id, let a = model.objects[from], a.ownerId == hit.ownerId else {
+            connectFrom = hit.id
+            markConnect(hit, page)
+            rebuildTools()
+            return
+        }
+        let now = isoNow()
+        let d: [String: Any] = ["id": newId(), "ownerId": hit.ownerId, "type": "connector", "x": 0, "y": 0, "width": 0, "height": 0, "rotation": 0,
+                                "z": model.nextZ(hit.ownerId), "locked": false,
+                                "data": ["fromId": from, "toId": hit.id, "color": config.shape["stroke"] as? String ?? "#1d1d1f", "arrow": true],
+                                "createdAt": now, "updatedAt": now]
+        if let o = EdObject(d) { model.commit([(o.id, o)]) }
+        connectFrom = nil
+        clearConnectMark()
+        rebuildTools()
+    }
+
+    private func markConnect(_ o: EdObject, _ page: PageView) {
+        clearConnectMark()
+        page.overlay.path = CGPath(roundedRect: o.pageBounds.insetBy(dx: -5, dy: -5), cornerWidth: 5, cornerHeight: 5, transform: nil)
+        page.overlay.strokeColor = UIColor(red: 0.04, green: 0.52, blue: 1, alpha: 1).cgColor
+        page.overlay.fillColor = UIColor(red: 0.04, green: 0.52, blue: 1, alpha: 0.08).cgColor
+        page.overlay.lineWidth = 2 / CGFloat(zoom)
+        page.overlay.lineDashPattern = nil
+    }
+
+    private func clearConnectMark() {
+        if selection.isEmpty { pageViews.forEach { if $0.loaded { $0.overlay.path = nil } } }
+    }
+
     // MARK: links & item images from the web app
 
     /// { snaps: { id: { png, x, y, w, h } }, links: { pageId: [{ x, y, w, h, url?, pageId? }] } }
@@ -1299,6 +1576,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         guard let page = pageViews.first(where: { $0.frame.contains(cp) }) else { return }
         let p = g.location(in: page)
         if tool == .text { handleTextTap(page, p); return }
+        if tool == .connector { handleConnectorTap(page, p); return }
         // links on items (topmost first), then the PDF's own links
         var target: (url: String?, pageId: String?)? = nil
         for o in model.on(page.page.ownerId).reversed() {
