@@ -7,10 +7,10 @@ final class ChromeViews {
     let headerRight = UIStackView()
     let savedLabel = UILabel()
     let zoomLabel = UILabel()
-    let toolsScroll = UIScrollView()
-    let optionsScroll = UIScrollView()
+    let toolsScroll = ChromeScroll()
+    let optionsScroll = ChromeScroll()
     /// undo · redo · settings (scrolls too when the toolbar is narrow)
-    let actionsScroll = UIScrollView()
+    let actionsScroll = ChromeScroll()
     let actionStack = UIStackView()
     let row = UIStackView()
     /// drag to move the toolbar to any side · tap to choose (like the web's grip)
@@ -105,13 +105,38 @@ extension EditorViewController {
         return b
     }
 
-    func segment(_ items: [(String, String)], selected: String, _ handler: @escaping (String) -> Void) -> UISegmentedControl {
-        let s = UISegmentedControl(items: items.map { $0.1 })
-        s.selectedSegmentIndex = items.firstIndex { $0.0 == selected } ?? 0
-        s.selectedSegmentTintColor = accentSoft
-        s.setTitleTextAttributes([.foregroundColor: chromeInk, .font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .normal)
-        s.addAction(UIAction { [weak s] _ in if let s = s { handler(items[s.selectedSegmentIndex].0) } }, for: .valueChanged)
-        return s
+    /// choices in a row (text styles, shape kinds, eraser mode…): plain buttons, so a sideways drag scrolls
+    /// the bar instead of sliding the selection like a segmented control did
+    func segment(_ items: [(String, String)], selected: String, _ handler: @escaping (String) -> Void) -> UIView {
+        let row = UIStackView()
+        row.spacing = 4
+        row.alignment = .center
+        for (key, title) in items {
+            let on = key == selected
+            var c = UIButton.Configuration.plain()
+            c.title = title
+            c.baseForegroundColor = chromeInk
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in
+                var a = a; a.font = UIFont.systemFont(ofSize: 13, weight: .semibold); return a
+            }
+            c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
+            c.background.backgroundColor = on ? accentSoft : .clear
+            c.background.cornerRadius = 10
+            let b = UIButton(configuration: c)
+            b.accessibilityTraits = on ? [.button, .selected] : .button
+            b.heightAnchor.constraint(equalToConstant: 34).isActive = true
+            b.addAction(UIAction { [weak self] _ in
+                handler(key)
+                // show the new choice at once
+                for case let o as UIButton in row.arrangedSubviews {
+                    let sel = o === b
+                    o.configuration?.background.backgroundColor = sel ? self?.accentSoft : .clear
+                    o.accessibilityTraits = sel ? [.button, .selected] : .button
+                }
+            }, for: .touchUpInside)
+            row.addArrangedSubview(b)
+        }
+        return row
     }
 
     // MARK: building
@@ -354,6 +379,8 @@ extension EditorViewController {
                   chrome.actionStack.widthAnchor.constraint(equalTo: acs.frameLayoutGuide.widthAnchor), acs.widthAnchor.constraint(equalToConstant: 44),
                   ts.heightAnchor.constraint(greaterThanOrEqualToConstant: 100), acs.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)]
             let th = ts.heightAnchor.constraint(equalTo: toolStack.heightAnchor); th.priority = UILayoutPriority(740); c.append(th)
+            // when the window is short, tools keep room for 5 (colours & sizes scroll instead)
+            let tmin = ts.heightAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(min(5, visibleToolCount)) * 42); tmin.priority = UILayoutPriority(765); c.append(tmin)
             // the colours & sizes area keeps one size for every tool (pen, eraser… don't change the toolbar)
             let oh = os.heightAnchor.constraint(equalToConstant: EditorViewController.optionsLength(vertical: true)); oh.priority = UILayoutPriority(755); c.append(oh)
             let ah = acs.heightAnchor.constraint(equalTo: chrome.actionStack.heightAnchor); ah.priority = UILayoutPriority(760); c.append(ah)
@@ -377,6 +404,9 @@ extension EditorViewController {
                   row.trailingAnchor.constraint(equalTo: toolBar.contentView.trailingAnchor, constant: -6),
                   row.centerYAnchor.constraint(equalTo: toolBar.contentView.centerYAnchor)]
             let tw = ts.widthAnchor.constraint(equalTo: toolStack.widthAnchor); tw.priority = .defaultHigh; c.append(tw)
+            // split view / narrow window: tools keep room for 5; colours, sizes and undo/redo/settings give way and scroll
+            let tmin = ts.widthAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(min(5, visibleToolCount)) * 42); tmin.priority = UILayoutPriority(765); c.append(tmin)
+            let omin = os.widthAnchor.constraint(greaterThanOrEqualToConstant: 2 * 32 + 12); omin.priority = UILayoutPriority(764); c.append(omin)
             // just as wide as the colours + 3 sizes need (no empty space after them)
             // one width for every tool: colours (up to ~6 shown, they scroll) + 3 sizes
             let ow = os.widthAnchor.constraint(equalToConstant: EditorViewController.optionsLength(vertical: false)); ow.priority = UILayoutPriority(755); c.append(ow)
@@ -455,7 +485,7 @@ extension EditorViewController {
         let tool: CGFloat = vertical ? 42 : 42
         return 12 + 24 + 6 + CGFloat(visibleToolCount) * tool + 6 + 1 + 6 + EditorViewController.optionsLength(vertical: vertical) + 6 + 1 + 6 + 3 * 42 + 12
     }
-    static func optionsLength(vertical: Bool) -> CGFloat { vertical ? 400 : 340 }
+    static func optionsLength(vertical: Bool) -> CGFloat { vertical ? 310 : 340 } // down the side: 4 colours + 3 sizes
 
     /// (while it is being dragged the toolbar keeps its place under the finger)
     private func setToolBarFrame(_ r: CGRect) {
@@ -960,7 +990,18 @@ final class PopoverCloser: NSObject, UIPopoverPresentationControllerDelegate {
 
 /// the colours in their own little scroller: shows up to ~6 colours, scrolls for the rest
 /// the colours scroll on their own; only whole colours show (no half-cut swatch at either end)
-final class PaletteScroll: UIScrollView, UIScrollViewDelegate {
+/// toolbar scroll areas: a drag that starts on a button still scrolls (the button's tap is cancelled)
+class ChromeScroll: UIScrollView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        delaysContentTouches = false
+        canCancelContentTouches = true
+    }
+    required init?(coder: NSCoder) { super.init(coder: coder) }
+    override func touchesShouldCancel(in view: UIView) -> Bool { view is UIControl ? true : super.touchesShouldCancel(in: view) }
+}
+
+final class PaletteScroll: ChromeScroll, UIScrollViewDelegate {
     let pal: UIStackView
     private var sizeC: [NSLayoutConstraint] = []
     /// one colour's width (across) or height (down)
@@ -985,9 +1026,9 @@ final class PaletteScroll: UIScrollView, UIScrollViewDelegate {
         contentSize = full
         NSLayoutConstraint.deactivate(sizeC)
         let vertical = pal.axis == .vertical
-        // a whole number of colours fits the window (6 at most)
+        // a whole number of colours fits the window (6 across, 4 down the side)
         sizeC = vertical
-            ? [widthAnchor.constraint(equalToConstant: full.width), heightAnchor.constraint(equalToConstant: min(full.height, 6 * step))]
+            ? [widthAnchor.constraint(equalToConstant: full.width), heightAnchor.constraint(equalToConstant: min(full.height, 4 * step))]
             : [heightAnchor.constraint(equalToConstant: full.height), widthAnchor.constraint(equalToConstant: min(full.width, 6 * step))]
         NSLayoutConstraint.activate(sizeC)
         // keep the chosen colour in view, lined up on a whole colour
