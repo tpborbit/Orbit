@@ -105,6 +105,7 @@ struct EdObject {
         if isStroke, var data = d["data"] as? [String: Any] {
             data["points"] = points
             data["color"] = color
+            data["size"] = size
             d["data"] = data
         }
         return d
@@ -473,6 +474,21 @@ extension EdObject {
             if !((d["stroke"] as? String ?? "").isEmpty) { o.setData("stroke", c) }
             if !((d["fill"] as? String ?? "").isEmpty) { o.setData("fill", c) }
         } else if type == "text" { o.setData("color", c) } else { return self }
+        o.touch()
+        return o
+    }
+
+    /// ink of a new thickness (the lasso's Size, like Notability); the box grows / shrinks with it
+    func withInkSize(_ v: Double) -> EdObject {
+        guard isStroke else { return self }
+        var o = self
+        let d = max(0.3, min(60, v)) - size
+        o.size = max(0.3, min(60, v))
+        o.x -= d; o.y -= d; o.width += 2 * d; o.height += 2 * d
+        var pts = o.points
+        var i = 0
+        while i + 1 < pts.count { pts[i] += d; pts[i + 1] += d; i += 3 }
+        o.points = pts
         o.touch()
         return o
     }

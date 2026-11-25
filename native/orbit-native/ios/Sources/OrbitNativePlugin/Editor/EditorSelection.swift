@@ -106,6 +106,15 @@ extension EditorViewController {
         // ink: colour
         if types.contains("stroke") {
             views.append(button("Colour", "palette", menu: colours("Ink colour") { [weak self] c in self?.change { $0.isStroke ? $0.recoloured(c) : nil } }))
+            // size: thinner / thicker (each stroke keeps its own proportion), or one size for all
+            let cur = items.filter { $0.isStroke }.map { $0.size }
+            let avg = cur.isEmpty ? 2 : cur.reduce(0, +) / Double(cur.count)
+            views.append(button(nil, "minus") { [weak self] in self?.change { $0.isStroke ? $0.withInkSize($0.size * 0.8) : nil } })
+            let sizes: [Double] = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12]
+            views.append(button(String(format: avg < 10 ? "%.1f" : "%.0f", avg), "pen-line", menu: UIMenu(title: "Ink size", children: sizes.map { v in
+                UIAction(title: v < 1 ? String(format: "%.1f", v) : String(format: v.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", v), state: abs(v - avg) < 0.05 ? .on : .off) { [weak self] _ in self?.change { $0.isStroke ? $0.withInkSize(v) : nil } }
+            })))
+            views.append(button(nil, "plus") { [weak self] in self?.change { $0.isStroke ? $0.withInkSize($0.size * 1.25) : nil } })
         }
         // shapes: line colour, fill, width, dashed, opacity
         if types.contains("shape") {
