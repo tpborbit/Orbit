@@ -1,4 +1,5 @@
 /* The Café's own drawings (art.tsx), turned into pictures for the iPad's native Café — same artwork. */
+import { loadSvg } from './svgImage'
 import { createElement, type ReactElement } from 'react'
 import { CafeRoom, Cup, dayPart } from '../cafe/art'
 import { Patrons } from '../cafe/CafeMode'
@@ -10,19 +11,12 @@ async function svgToPng(el: ReactElement, w: number, h: number, scale = 2): Prom
   // the components size themselves with CSS classes; give the picture an explicit size
   const head = svg.slice(0, svg.indexOf('>'))
   svg = svg.replace('<svg', /\swidth=/.test(head) ? '<svg xmlns="http://www.w3.org/2000/svg"' : `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"`)
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
-  try {
-    const img = new Image()
-    img.src = url
-    await img.decode()
-    const cv = document.createElement('canvas')
-    cv.width = Math.round(w * scale)
-    cv.height = Math.round(h * scale)
-    cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
-    return cv.toDataURL('image/png').split(',')[1] ?? ''
-  } finally {
-    URL.revokeObjectURL(url)
-  }
+  const img = await loadSvg(svg)
+  const cv = document.createElement('canvas')
+  cv.width = Math.round(w * scale)
+  cv.height = Math.round(h * scale)
+  cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
+  return cv.toDataURL('image/png').split(',')[1] ?? ''
 }
 
 /** the room (sky follows the time of day, rain on the window) and the regulars, for a box of this size */

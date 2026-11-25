@@ -482,12 +482,20 @@ export async function openNativeEditor(
                 if (a.k) setLayer(a.k, a.vol ?? 0)
                 break
               case 'room': {
-                const r = await cafeRoomPngs(a.w ?? 1000, a.h ?? 620, activeLayers().includes('rain'))
-                send({ cafeRoom: { ...r, w: a.w, h: a.h } })
+                try {
+                  const r = await cafeRoomPngs(a.w ?? 1000, a.h ?? 620, activeLayers().includes('rain'))
+                  send({ cafeRoom: { ...r, w: a.w, h: a.h } })
+                } catch (e) {
+                  send({ toast: `The café couldn’t be drawn: ${(e as Error).message}` })
+                }
                 return
               }
               case 'cup':
-                if (a.drink) send({ cafeCup: { key: a.key, png: await cafeCupPng(a.drink, a.fill ?? 1, a.name || undefined, a.cupSize ?? 150) } })
+                try {
+                  if (a.drink) send({ cafeCup: { key: a.key, png: await cafeCupPng(a.drink, a.fill ?? 1, a.name || undefined, a.cupSize ?? 150) } })
+                } catch {
+                  /* the next tick asks again */
+                }
                 return
             }
             void sendFocus()
@@ -713,7 +721,15 @@ export async function openNativeEditor(
             send({ stickers: await stickerList() })
             break
           case 'pet-frames':
-            send({ petFrames: await petFrames((c as unknown as { kind: string }).kind) })
+            try {
+              send({ petFrames: await petFrames((c as unknown as { kind: string }).kind) })
+            } catch (e) {
+              send({ toast: `The pets couldn’t be drawn: ${(e as Error).message}` })
+            }
+            break
+          case 'focus-state':
+            // the editor is on screen: send the timer / player state (an earlier one may have come too soon)
+            void sendFocus()
             break
           case 'toolbar-side': {
             const side = (c as unknown as { side: string }).side
@@ -912,7 +928,14 @@ export async function openNativeEditor(
     // the focus timer widget is drawn natively: send it the timer's state whenever it changes
     // the Focus page / Café / focus pill in the native editor: the web timer stays in charge, the iPad shows it
     let logDay = toDateKey()
-    const sendFocus = async () => {
+    let focusFailed = false
+    const sendFocus = () =>
+      sendFocusNow().catch((e) => {
+        // say it once, so a broken focus state doesn't go unnoticed
+        if (!focusFailed) send({ toast: `Focus timer: ${(e as Error).message}` })
+        focusFailed = true
+      })
+    const sendFocusNow = async () => {
       const f = useFocus.getState()
       const t = f.timer
       const prefs = (await getSettings()).focus
@@ -997,7 +1020,10 @@ export async function openNativeEditor(
         }),
       )
       useNativeEditorOpen.setState({ open: true })
-      OrbitNative.openEditor({ config: JSON.stringify(config) }).then(sendSnapshots, (e) => {
+      OrbitNative.openEditor({ config: JSON.stringify(config) }).then(() => {
+        sendSnapshots()
+        void sendFocus()
+      }, (e) => {
         useNativeEditorOpen.setState({ open: false })
         handles.forEach((h) => void h.then((x) => x.remove()))
         reject(e)
