@@ -271,6 +271,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         loadVisible()
         sidebar?.reload()
         updatePageMenu()
+        rebuildTools() // the palette shows its colours as they look on the (inverted) page
     }
 
     /// (re)build the pages (after adding, removing or moving one)
@@ -1384,7 +1385,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let current = (config.text["color"] as? String ?? "#1d1d1f").lowercased()
         for c in config.inkPalette {
             let b = UIButton(type: .custom)
-            b.backgroundColor = parseColor(c)
+            b.backgroundColor = Invert.show(c, config.invert)
             b.layer.cornerRadius = 12
             b.layer.borderWidth = c.lowercased() == current ? 3 : 1
             b.layer.borderColor = (c.lowercased() == current ? UIColor(red: 1, green: 0.55, blue: 0.75, alpha: 1) : UIColor(white: 1, alpha: 0.3)).cgColor
@@ -1546,7 +1547,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let stroke = (config.shape["stroke"] as? String ?? "#1d1d1f").lowercased()
         for c in config.inkPalette {
             let b = UIButton(type: .custom)
-            b.backgroundColor = parseColor(c)
+            b.backgroundColor = Invert.show(c, config.invert)
             b.layer.cornerRadius = 12
             let on = c.lowercased() == stroke
             b.layer.borderWidth = on ? 3 : 1
