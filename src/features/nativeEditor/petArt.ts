@@ -44,7 +44,10 @@ function pose(species: string, set: string, v: number): Record<string, { t: stri
 
 async function frame(kind: string, face: Face, parts: Record<string, { t: string; o: string }>, w: number, h: number): Promise<string> {
   const { renderToStaticMarkup } = await import('react-dom/server')
-  const doc = new DOMParser().parseFromString(renderToStaticMarkup(createElement(PetSprite, { kind, face })), 'image/svg+xml')
+  // the SVG namespace has to be in the text before parsing: added afterwards, WebKit keeps every shape in no
+  // namespace and draws nothing (the pets were invisible on iPad; the café art does the same)
+  const markup = renderToStaticMarkup(createElement(PetSprite, { kind, face })).replace(/^<svg(?![^>]*xmlns=)/, '<svg xmlns="http://www.w3.org/2000/svg"')
+  const doc = new DOMParser().parseFromString(markup, 'image/svg+xml')
   const svg = doc.documentElement
   svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
   svg.setAttribute('width', String(w))
