@@ -34,7 +34,7 @@ import { storeImage } from '../../lib/files'
 import { makeObject } from '../../canvas/store'
 import { toDateKey } from '../../lib/util'
 import { searchPdf } from '../../pdf/search'
-import { liveQuery } from 'dexie'
+import type { RemoteCanvas } from '../../sync/engine'
 import { newId, nowIso } from '../../lib/util'
 import type { DocPage } from '../../db/types'
 import { measureTextHeight } from '../../canvas/text'
@@ -914,28 +914,29 @@ export async function openNativeEditor(
         }
       })().catch((e) => console.error('[orbit] native editor command failed', e))
     }
-    // changes from your other devices while the native editor is open (sync writes them here)
+    // changes from your OTHER devices while the native editor is open: only what cloud sync downloads is
+    // passed on, never what this iPad wrote itself (and only if newer than what the iPad already has)
     const known = new Map<string, string>(config.objects.map((o) => [o.id, o.updatedAt]))
-    const sub = liveQuery(() => db.canvasObjects.where('ownerId').startsWith(`${doc.id}:`).toArray()).subscribe({
-      next: (list) => {
-        if (closed) return
-        const now = new Map(list.map((o) => [o.id, o]))
-        const put: CanvasObject[] = []
-        const del: string[] = []
-        // only what is newer than what the iPad already has (an older read of our own saves is not sent back)
-        for (const o of list as CanvasObject[]) {
-          const k = known.get(o.id)
-          if (k === undefined || o.updatedAt > k) put.push(o)
-        }
-        for (const id of known.keys()) if (!now.has(id)) del.push(id)
-        for (const id of del) known.delete(id)
-        for (const o of list) if (!known.has(o.id) || o.updatedAt > known.get(o.id)!) known.set(o.id, o.updatedAt)
-        if (!put.length && !del.length) return
-        send({ remote: { put, del } })
-        const rich = put.filter((o) => !NATIVE_TYPES.has(o.type))
-        if (rich.length) void renderSnapshots(doc, rich, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
-      },
-    })
+    const onRemote = (ev: Event) => {
+      if (closed) return
+      const { changed, deleted } = (ev as CustomEvent<RemoteCanvas>).detail
+      const put: CanvasObject[] = []
+      const del: string[] = []
+      for (const o of changed) {
+        if (!o.ownerId.startsWith(`${doc.id}:`)) continue
+        const k = known.get(o.id)
+        if (k !== undefined && o.updatedAt <= k) continue
+        known.set(o.id, o.updatedAt)
+        put.push(o)
+      }
+      for (const id of deleted) if (known.delete(id)) del.push(id)
+      if (!put.length && !del.length) return
+      send({ remote: { put, del } })
+      const rich = put.filter((o) => !NATIVE_TYPES.has(o.type))
+      if (rich.length) void renderSnapshots(doc, rich, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+    }
+    window.addEventListener('orbit:remote-canvas', onRemote)
+    const sub = { unsubscribe: () => window.removeEventListener('orbit:remote-canvas', onRemote) }
     // the focus timer widget is drawn natively: send it the timer's state whenever it changes
     // the Focus page / Café / focus pill in the native editor: the web timer stays in charge, the iPad shows it
     let logDay = toDateKey()
