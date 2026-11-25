@@ -1093,19 +1093,13 @@ final class PaletteScroll: ChromeScroll, UIScrollViewDelegate {
             ? [widthAnchor.constraint(equalToConstant: full.width), heightAnchor.constraint(equalToConstant: min(full.height, 4 * step))]
             : [heightAnchor.constraint(equalToConstant: full.height), widthAnchor.constraint(equalToConstant: min(full.width, 6 * step))]
         NSLayoutConstraint.activate(sizeC)
-        // stay where you left the row; only if the chosen colour is out of sight, bring it in by the least
+        // stay where you left the row
         restoring = true
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             self.layoutIfNeeded()
-            var off = PaletteScroll.kept
-            if let on = self.pal.arrangedSubviews.first(where: { $0.accessibilityTraits.contains(.selected) }) {
-                let vis = vertical ? self.bounds.height : self.bounds.width
-                let end = vertical ? on.frame.maxY : on.frame.maxX
-                let start = vertical ? on.frame.minY : on.frame.minX
-                if start < off { off = start } else if end > off + vis { off = end - vis }
-            }
-            self.setOffset(self.snapped(off))
+            // never scrolls by itself: the row stays exactly where you left it
+            self.setOffset(self.snapped(PaletteScroll.kept))
             self.restoring = false
             PaletteScroll.kept = vertical ? self.contentOffset.y : self.contentOffset.x
         }
