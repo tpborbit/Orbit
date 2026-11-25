@@ -1096,16 +1096,18 @@ final class PaletteScroll: ChromeScroll, UIScrollViewDelegate {
             ? [widthAnchor.constraint(equalToConstant: full.width), heightAnchor.constraint(equalToConstant: min(full.height, 4 * step))]
             : [heightAnchor.constraint(equalToConstant: full.height), widthAnchor.constraint(equalToConstant: min(full.width, 6 * step))]
         NSLayoutConstraint.activate(sizeC)
-        // stay where you left the row
+        // stay where you left the row: put back once the row has its real size (in layoutSubviews)
         restoring = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-            self.layoutIfNeeded()
-            // never scrolls by itself: the row stays exactly where you left it
-            self.setOffset(self.snapped(PaletteScroll.kept))
-            self.restoring = false
-            PaletteScroll.kept = vertical ? self.contentOffset.y : self.contentOffset.x
-        }
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard restoring, bounds.width > 0, bounds.height > 0, contentSize.width > 0 else { return }
+        // never scrolls by itself: back exactly where you left it (the old way set it before the row had its
+        // size, so it fell back to the start)
+        setOffset(snapped(PaletteScroll.kept))
+        restoring = false
     }
 
     private var maxOffset: CGFloat {
@@ -1123,7 +1125,7 @@ final class PaletteScroll: ChromeScroll, UIScrollViewDelegate {
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        guard !restoring, bounds.width > 0 else { return }
+        guard !restoring, bounds.width > 0, window != nil else { return } // (a row being thrown away doesn't count)
         PaletteScroll.kept = pal.axis == .vertical ? contentOffset.y : contentOffset.x
     }
 
