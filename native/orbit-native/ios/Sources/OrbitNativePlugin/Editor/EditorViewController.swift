@@ -48,6 +48,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var didAppearOnce = false
     var toolDragStart = CGPoint.zero
     var selfTestFirstTool: Tool?
+    var sampleDone: ((CGPoint?) -> Void)?
     var focusPill: UIButton?
     var textSelection: TextSelectionController?
     var fileWaiters: [String: [(Data, String) -> Void]] = [:]

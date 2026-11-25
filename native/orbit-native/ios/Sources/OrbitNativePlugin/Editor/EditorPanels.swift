@@ -5,7 +5,7 @@ import OrbitInk
 /// PalettePanel: palette sets (switch, new = copy, rename, delete), 33 presets (✓ = in the palette),
 /// ready-made palettes (tap: a new set from it), your custom colours (newest first, all of them) and a custom picker (with the eyedropper).
 /// Opened on a colour: those choices change that colour; Save replaces it, Remove deletes it.
-final class PalettePanelController: UIViewController, UIColorPickerViewControllerDelegate {
+final class PalettePanelController: UIViewController {
     static let presets = [
         "#1d1d1f", "#48484a", "#8e8e93", "#c7c7cc", "#ffffff", "#7a5230",
         "#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#0a84ff", "#5e5ce6", "#bf5af2", "#ff2d55",
@@ -63,8 +63,15 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
         }
     }
 
+    private let header = UIView()
+    var startDraft: String?
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        if let d = startDraft { draft = d }
+        // the header stays put at the top: the colour being made, Remove (editing) and Save in the corner
+        header.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(header)
         let scroll = UIScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
@@ -73,11 +80,13 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(stack)
         NSLayoutConstraint.activate([
+            header.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12), header.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 14),
             stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -14),
-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 14),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
             stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -14),
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -28),
         ])
@@ -106,11 +115,12 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
             let b = UIButton(type: .custom)
             b.backgroundColor = parseColor(c)
             b.layer.cornerRadius = 14
-            b.layer.borderWidth = c.lowercased() == draft.lowercased() ? 2.5 : 0.5
-            b.layer.borderColor = (c.lowercased() == draft.lowercased() ? (host?.accent ?? .systemPink) : UIColor(white: 0.5, alpha: 0.4)).cgColor
+            let on = c.lowercased() == draft.lowercased()
+            b.layer.borderWidth = on ? 2.5 : 0.5
+            b.layer.borderColor = (on ? (host?.accent ?? .systemPink) : UIColor(white: 0.5, alpha: 0.4)).cgColor
             b.widthAnchor.constraint(equalToConstant: 28).isActive = true
             b.heightAnchor.constraint(equalToConstant: 28).isActive = true
-            if mark.contains(c.lowercased()) {
+            if mark.contains(c.lowercased()) || on {
                 let ck = UIImageView(image: Lucide.image("check", size: 14, weight: 3))
                 ck.tintColor = parseColor(c).isLight ? .black : .white
                 ck.frame = CGRect(x: 7, y: 7, width: 14, height: 14)
@@ -123,76 +133,140 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
         return grid
     }
 
-    private func build() {
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    /// the fixed header: swatch · title · Remove · Save (top-right corner)
+    private func buildHeader() {
+        header.subviews.forEach { $0.removeFromSuperview() }
         guard let host = host else { return }
-        let palette = host.palette(tool)
-        let inPalette = Set(palette.map { $0.lowercased() })
-
+        let card = UIView()
+        card.backgroundColor = .secondarySystemFill
+        card.layer.cornerRadius = 16
+        card.translatesAutoresizingMaskIntoConstraints = false
+        header.addSubview(card)
+        let sw = UIView()
+        sw.backgroundColor = parseColor(draft)
+        sw.layer.cornerRadius = 18
+        sw.layer.borderWidth = 0.5
+        sw.layer.borderColor = UIColor(white: 0.5, alpha: 0.4).cgColor
+        sw.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        sw.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        let t = UILabel()
+        t.text = editIndex == nil ? "Add a colour" : "Edit colour"
+        t.font = .systemFont(ofSize: 15, weight: .semibold)
+        let sub = UILabel()
+        sub.text = editIndex == nil ? "Pick a colour below, then Save" : "Pick a new colour below, then Save"
+        sub.font = .systemFont(ofSize: 12)
+        sub.textColor = .secondaryLabel
+        sub.numberOfLines = 2
+        let texts = UIStackView(arrangedSubviews: [t, sub])
+        texts.axis = .vertical
+        texts.spacing = 2
+        var row: [UIView] = [sw, texts, UIView()]
         if let ei = editIndex {
-            // editing one colour of the palette
-            let row = UIStackView()
-            row.spacing = 10
-            row.alignment = .center
-            let sw = UIView()
-            sw.backgroundColor = parseColor(draft)
-            sw.layer.cornerRadius = 16
-            sw.widthAnchor.constraint(equalToConstant: 32).isActive = true
-            sw.heightAnchor.constraint(equalToConstant: 32).isActive = true
-            let l = UILabel()
-            l.text = "Edit colour"
-            l.font = .systemFont(ofSize: 15, weight: .semibold)
-            var sc = UIButton.Configuration.filled()
-            sc.title = "Save"
-            sc.baseBackgroundColor = host.accent
-            let save = UIButton(configuration: sc)
-            save.addAction(UIAction { [weak self] _ in self?.replace(ei) }, for: .touchUpInside)
             var rc = UIButton.Configuration.plain()
             rc.title = "Remove"
             rc.baseForegroundColor = .systemRed
             let remove = UIButton(configuration: rc)
-            remove.isEnabled = palette.count > 1
+            remove.isEnabled = host.palette(tool).count > 1
             remove.addAction(UIAction { [weak self] _ in self?.remove(ei) }, for: .touchUpInside)
-            [sw, l, UIView(), remove, save].forEach { row.addArrangedSubview($0) }
-            stack.addArrangedSubview(row)
-        } else {
-            // palette sets
+            row.append(remove)
+        }
+        var sc = UIButton.Configuration.filled()
+        sc.title = "Save"
+        sc.cornerStyle = .capsule
+        sc.baseBackgroundColor = host.accent
+        sc.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 18, bottom: 8, trailing: 18)
+        let save = UIButton(configuration: sc)
+        save.accessibilityLabel = editIndex == nil ? "Save: add this colour" : "Save this colour"
+        save.addAction(UIAction { [weak self] _ in self?.save() }, for: .touchUpInside)
+        row.append(save)
+        let h = UIStackView(arrangedSubviews: row)
+        h.spacing = 10
+        h.alignment = .center
+        h.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(h)
+        texts.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: header.leadingAnchor), card.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            card.topAnchor.constraint(equalTo: header.topAnchor), card.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+            h.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12), h.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -10),
+            h.topAnchor.constraint(equalTo: card.topAnchor, constant: 10), h.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -10),
+        ])
+    }
+
+    private func save() {
+        guard let host = host else { return }
+        if let ei = editIndex { replace(ei); return }
+        // added; the panel stays open to add more
+        host.addColor(draft, tool, custom: !PalettePanelController.presets.contains { $0.lowercased() == draft.lowercased() })
+        host.rebuildTools()
+        build()
+    }
+
+    private func build() {
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        buildHeader()
+        guard let host = host else { return }
+        let palette = host.palette(tool)
+        let inPalette = Set(palette.map { $0.lowercased() })
+
+        if editIndex == nil {
+            // palette sets: tap to use · pencil: rename / delete
             stack.addArrangedSubview(heading("Palette sets"))
-            let chips = UIStackView()
-            chips.spacing = 6
-            let chipScroll = UIScrollView()
-            chipScroll.showsHorizontalScrollIndicator = false
-            chips.translatesAutoresizingMaskIntoConstraints = false
-            chipScroll.addSubview(chips)
-            NSLayoutConstraint.activate([
-                chips.leadingAnchor.constraint(equalTo: chipScroll.contentLayoutGuide.leadingAnchor), chips.trailingAnchor.constraint(equalTo: chipScroll.contentLayoutGuide.trailingAnchor),
-                chips.topAnchor.constraint(equalTo: chipScroll.contentLayoutGuide.topAnchor), chips.bottomAnchor.constraint(equalTo: chipScroll.contentLayoutGuide.bottomAnchor),
-                chipScroll.heightAnchor.constraint(equalToConstant: 34), chips.heightAnchor.constraint(equalTo: chipScroll.frameLayoutGuide.heightAnchor),
-            ])
-            for s in sets {
-                let id = s["id"] as? String ?? ""
-                var c = UIButton.Configuration.gray()
-                c.title = s["name"] as? String ?? "Palette"
-                c.cornerStyle = .capsule
-                if id == activeId { c = .filled(); c.title = s["name"] as? String ?? "Palette"; c.cornerStyle = .capsule; c.baseBackgroundColor = host.accent }
-                let b = UIButton(configuration: c)
-                b.addAction(UIAction { [weak self] _ in self?.switchSet(id) }, for: .touchUpInside)
-                if id == activeId {
-                    b.menu = UIMenu(children: [
-                        UIAction(title: "Rename…", image: Lucide.image("square-pen")) { [weak self] _ in self?.renameSet(id) },
-                        UIAction(title: "Delete set", image: Lucide.image("trash-2"), attributes: sets.count > 1 ? .destructive : [.destructive, .disabled]) { [weak self] _ in self?.deleteSet(id) },
-                    ])
+            for set in sets {
+                let id = set["id"] as? String ?? ""
+                let colors = set["colors"] as? [String] ?? []
+                let on = id == activeId
+                let rowB = UIButton(type: .system)
+                rowB.backgroundColor = on ? host.accentSoft : .secondarySystemFill
+                rowB.layer.cornerRadius = 14
+                rowB.heightAnchor.constraint(equalToConstant: 50).isActive = true
+                let check = UIImageView(image: on ? Lucide.image("check", size: 15, weight: 2.5) : nil)
+                check.tintColor = host.accent
+                check.widthAnchor.constraint(equalToConstant: 18).isActive = true
+                let name = UILabel()
+                name.text = set["name"] as? String ?? "Palette"
+                name.font = .systemFont(ofSize: 15, weight: .medium)
+                let dots = UIStackView()
+                dots.spacing = 3
+                for c in colors.prefix(14) {
+                    let d = UIView()
+                    d.backgroundColor = parseColor(c)
+                    d.layer.cornerRadius = 6
+                    d.widthAnchor.constraint(equalToConstant: 12).isActive = true
+                    d.heightAnchor.constraint(equalToConstant: 12).isActive = true
+                    dots.addArrangedSubview(d)
                 }
-                chips.addArrangedSubview(b)
+                let col = UIStackView(arrangedSubviews: [name, dots])
+                col.axis = .vertical
+                col.spacing = 4
+                col.alignment = .leading
+                let edit = UIButton(type: .system)
+                edit.setImage(Lucide.image("pencil", size: 16), for: .normal)
+                edit.tintColor = .secondaryLabel
+                edit.showsMenuAsPrimaryAction = true
+                edit.menu = UIMenu(children: [
+                    UIAction(title: "Rename…", image: Lucide.image("square-pen")) { [weak self] _ in self?.renameSet(id) },
+                    UIAction(title: "Delete set", image: Lucide.image("trash-2"), attributes: sets.count > 1 ? .destructive : [.destructive, .disabled]) { [weak self] _ in self?.deleteSet(id) },
+                ])
+                let inner = UIStackView(arrangedSubviews: [check, col, UIView(), edit])
+                inner.spacing = 8
+                inner.alignment = .center
+                inner.translatesAutoresizingMaskIntoConstraints = false
+                rowB.addSubview(inner)
+                NSLayoutConstraint.activate([inner.leadingAnchor.constraint(equalTo: rowB.leadingAnchor, constant: 12), inner.trailingAnchor.constraint(equalTo: rowB.trailingAnchor, constant: -8), inner.centerYAnchor.constraint(equalTo: rowB.centerYAnchor)])
+                rowB.accessibilityLabel = "Use the palette \(name.text ?? "")"
+                rowB.addAction(UIAction { [weak self] _ in self?.switchSet(id) }, for: .touchUpInside)
+                stack.addArrangedSubview(rowB)
             }
             var nc = UIButton.Configuration.plain()
-            nc.title = "New palette"
+            nc.title = "New set"
             nc.image = Lucide.image("plus", size: 14)
-            nc.imagePadding = 4
+            nc.imagePadding = 6
             let new = UIButton(configuration: nc)
+            new.contentHorizontalAlignment = .leading
             new.addAction(UIAction { [weak self] _ in self?.newSet() }, for: .touchUpInside)
-            chips.addArrangedSubview(new)
-            stack.addArrangedSubview(chipScroll)
+            stack.addArrangedSubview(new)
+
             // ready-made palettes
             stack.addArrangedSubview(heading("Ready-made palettes"))
             let list = UIStackView()
@@ -229,33 +303,97 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
                 list.addArrangedSubview(row)
             }
             stack.addArrangedSubview(list)
-            // the palette you're building: tap a colour to use or remove it; add more from below
-            let name = sets.first { $0["id"] as? String == activeId }?["name"] as? String ?? "My palette"
-            stack.addArrangedSubview(heading("\(name) · \(palette.count) colours — tap to use or remove"))
+
+            // the colours in the palette now: tap to use or remove
+            stack.addArrangedSubview(heading("In this palette · tap to use or remove"))
             stack.addArrangedSubview(swatchGrid(palette, mark: [], columns: 9) { [weak self] c in self?.paletteColorTapped(c) })
-            let hint = UILabel()
-            hint.text = "Add colours to this palette from Presets, your colours or Choose any colour below."
-            hint.font = .systemFont(ofSize: 12)
-            hint.textColor = .secondaryLabel
-            hint.numberOfLines = 0
-            stack.addArrangedSubview(hint)
         }
 
         stack.addArrangedSubview(heading("Presets"))
-        stack.addArrangedSubview(swatchGrid(PalettePanelController.presets, mark: inPalette) { [weak self] c in self?.pick(c, custom: false) })
+        stack.addArrangedSubview(swatchGrid(PalettePanelController.presets, mark: inPalette) { [weak self] c in self?.choose(c) })
         let recent = host.config.options["recentColors"] as? [String] ?? []
         if !recent.isEmpty {
             stack.addArrangedSubview(heading("Your custom colours"))
-            stack.addArrangedSubview(swatchGrid(recent, mark: inPalette) { [weak self] c in self?.pick(c, custom: false) })
+            stack.addArrangedSubview(swatchGrid(recent, mark: inPalette) { [weak self] c in self?.choose(c) })
         }
+        // custom: the colour square, the hue bar, the code, and picking a colour off the page
         stack.addArrangedSubview(heading("Custom"))
-        var cc = UIButton.Configuration.gray()
-        cc.title = "Choose any colour…"
-        cc.image = Lucide.image("pipette", size: 16)
-        cc.imagePadding = 8
-        let custom = UIButton(configuration: cc)
-        custom.addAction(UIAction { [weak self] _ in self?.openPicker() }, for: .touchUpInside)
-        stack.addArrangedSubview(custom)
+        let picker = HSVPicker(hex: draft) { [weak self] hex in self?.draftChanged(hex) }
+        picker.heightAnchor.constraint(equalToConstant: 250).isActive = true
+        stack.addArrangedSubview(picker)
+        hsv = picker
+        let prev = UIView()
+        prev.backgroundColor = parseColor(draft)
+        prev.layer.cornerRadius = 20
+        prev.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        prev.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        preview = prev
+        let field = UITextField()
+        field.text = draft.uppercased()
+        field.font = .monospacedSystemFont(ofSize: 15, weight: .regular)
+        field.backgroundColor = .secondarySystemFill
+        field.layer.cornerRadius = 12
+        field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
+        field.leftViewMode = .always
+        field.autocapitalizationType = .allCharacters
+        field.autocorrectionType = .no
+        field.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        field.addAction(UIAction { [weak self, weak field] _ in
+            guard let t = field?.text?.trimmingCharacters(in: .whitespaces), let hex = PalettePanelController.normalHex(t) else { return }
+            self?.draft = hex
+            self?.hsv?.set(hex: hex)
+            self?.preview?.backgroundColor = parseColor(hex)
+            self?.buildHeader()
+        }, for: .editingChanged)
+        hexField = field
+        let hrow = UIStackView(arrangedSubviews: [prev, field])
+        hrow.spacing = 10
+        hrow.alignment = .center
+        stack.addArrangedSubview(hrow)
+        var ec = UIButton.Configuration.gray()
+        ec.title = "Pick the new colour from the page"
+        ec.image = Lucide.image("pipette", size: 16)
+        ec.imagePadding = 8
+        ec.cornerStyle = .capsule
+        let eye = UIButton(configuration: ec)
+        eye.addAction(UIAction { [weak self] _ in self?.pickFromPage() }, for: .touchUpInside)
+        stack.addArrangedSubview(eye)
+    }
+
+    private weak var hsv: HSVPicker?
+    private weak var preview: UIView?
+    private weak var hexField: UITextField?
+
+    /// a swatch tapped: it becomes the colour being made (Save adds / replaces)
+    private func choose(_ c: String) {
+        draft = c
+        build()
+    }
+
+    private func draftChanged(_ hex: String) {
+        draft = hex
+        preview?.backgroundColor = parseColor(hex)
+        if hexField?.isFirstResponder != true { hexField?.text = hex.uppercased() }
+        buildHeader()
+    }
+
+    static func normalHex(_ t: String) -> String? {
+        var h = t.hasPrefix("#") ? String(t.dropFirst()) : t
+        if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
+        guard h.count == 6, h.allSatisfy({ $0.isHexDigit }) else { return nil }
+        return "#" + h.lowercased()
+    }
+
+    /// close for a moment, tap anywhere on the page, come back with that colour
+    private func pickFromPage() {
+        guard let host = host else { return }
+        let t = tool, ei = editIndex
+        dismiss(animated: true) {
+            host.samplePageColor { hex in
+                guard let hex = hex else { return }
+                host.openPalettePanel(t, editIndex: ei, from: host.chrome.paletteStack, draft: hex)
+            }
+        }
     }
 
     /// a swatch: in edit mode it becomes the draft; otherwise it's added to the palette and used
@@ -387,25 +525,6 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
         present(a, animated: true)
     }
 
-    private func openPicker() {
-        let p = UIColorPickerViewController()
-        p.selectedColor = parseColor(draft)
-        p.supportsAlpha = false
-        p.delegate = self
-        present(p, animated: true)
-    }
-
-    func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
-        let hex = viewController.selectedColor.hex
-        if editIndex != nil {
-            draft = hex
-            build()
-        } else {
-            host?.addColor(hex, tool, custom: true)
-            host?.rebuildTools()
-            build()
-        }
-    }
 }
 
 extension UIColor {
@@ -566,5 +685,153 @@ final class RefPickerController: UITableViewController, UISearchResultsUpdating 
         guard shown.indices.contains(ip.row) else { return }
         let id = shown[ip.row].id
         dismiss(animated: true) { [weak self] in self?.onPick?(id) }
+    }
+}
+
+/// the custom colour picker like the web's: a saturation / brightness square and a hue bar (drag either)
+final class HSVPicker: UIView {
+    private var h: CGFloat = 0, s: CGFloat = 1, v: CGFloat = 1
+    private let square = UIView()
+    private let hueLayer = CALayer()
+    private let whiteGrad = CAGradientLayer()
+    private let blackGrad = CAGradientLayer()
+    private let hueBar = UIView()
+    private let rainbow = CAGradientLayer()
+    private let sqThumb = UIView()
+    private let hueThumb = UIView()
+    private let onChange: (String) -> Void
+
+    init(hex: String, onChange: @escaping (String) -> Void) {
+        self.onChange = onChange
+        super.init(frame: .zero)
+        square.layer.cornerRadius = 14
+        square.clipsToBounds = true
+        square.layer.addSublayer(hueLayer)
+        whiteGrad.colors = [UIColor.white.cgColor, UIColor.white.withAlphaComponent(0).cgColor]
+        whiteGrad.startPoint = CGPoint(x: 0, y: 0.5)
+        whiteGrad.endPoint = CGPoint(x: 1, y: 0.5)
+        square.layer.addSublayer(whiteGrad)
+        blackGrad.colors = [UIColor.black.withAlphaComponent(0).cgColor, UIColor.black.cgColor]
+        square.layer.addSublayer(blackGrad)
+        addSubview(square)
+        rainbow.colors = stride(from: 0.0, through: 1.0, by: 1.0 / 6).map { UIColor(hue: $0, saturation: 1, brightness: 1, alpha: 1).cgColor }
+        rainbow.startPoint = CGPoint(x: 0, y: 0.5)
+        rainbow.endPoint = CGPoint(x: 1, y: 0.5)
+        hueBar.layer.addSublayer(rainbow)
+        hueBar.layer.cornerRadius = 14
+        hueBar.clipsToBounds = true
+        addSubview(hueBar)
+        for t in [sqThumb, hueThumb] {
+            t.layer.borderColor = UIColor.white.cgColor
+            t.layer.borderWidth = 3
+            t.layer.shadowColor = UIColor.black.cgColor
+            t.layer.shadowOpacity = 0.3
+            t.layer.shadowRadius = 3
+            t.layer.shadowOffset = .zero
+            t.isUserInteractionEnabled = false
+            addSubview(t)
+        }
+        square.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragSquare(_:))))
+        square.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(dragSquare(_:))))
+        hueBar.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragHue(_:))))
+        hueBar.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(dragHue(_:))))
+        isAccessibilityElement = false
+        set(hex: hex)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func set(hex: String) {
+        var a: CGFloat = 0
+        parseColor(hex).getHue(&h, saturation: &s, brightness: &v, alpha: &a)
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = bounds.width
+        square.frame = CGRect(x: 0, y: 0, width: w, height: bounds.height - 46)
+        hueBar.frame = CGRect(x: 0, y: bounds.height - 30, width: w, height: 28)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for l in [hueLayer, whiteGrad, blackGrad] { l.frame = square.bounds }
+        rainbow.frame = hueBar.bounds
+        hueLayer.backgroundColor = UIColor(hue: h, saturation: 1, brightness: 1, alpha: 1).cgColor
+        CATransaction.commit()
+        sqThumb.frame = CGRect(x: s * square.bounds.width - 13, y: (1 - v) * square.bounds.height - 13, width: 26, height: 26)
+        sqThumb.layer.cornerRadius = 13
+        sqThumb.backgroundColor = UIColor(hue: h, saturation: s, brightness: v, alpha: 1)
+        hueThumb.frame = CGRect(x: h * w - 16, y: hueBar.frame.midY - 16, width: 32, height: 32)
+        hueThumb.layer.cornerRadius = 16
+        hueThumb.backgroundColor = UIColor(hue: h, saturation: 1, brightness: 1, alpha: 1)
+    }
+
+    @objc private func dragSquare(_ g: UIGestureRecognizer) {
+        let p = g.location(in: square)
+        s = min(1, max(0, p.x / max(1, square.bounds.width)))
+        v = 1 - min(1, max(0, p.y / max(1, square.bounds.height)))
+        changed()
+    }
+
+    @objc private func dragHue(_ g: UIGestureRecognizer) {
+        h = min(0.999, max(0, g.location(in: hueBar).x / max(1, hueBar.bounds.width)))
+        changed()
+    }
+
+    private func changed() {
+        setNeedsLayout()
+        layoutIfNeeded()
+        onChange(UIColor(hue: h, saturation: s, brightness: v, alpha: 1).hex)
+    }
+}
+
+extension EditorViewController {
+    /// "pick the colour from the page": the next tap anywhere on screen gives its colour
+    func samplePageColor(_ done: @escaping (String?) -> Void) {
+        let cover = UIView(frame: view.bounds)
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cover.backgroundColor = UIColor.black.withAlphaComponent(0.001)
+        let hint = PaddedLabel()
+        hint.text = "Tap the colour you want"
+        hint.font = .systemFont(ofSize: 15, weight: .semibold)
+        hint.textColor = .white
+        hint.backgroundColor = UIColor.black.withAlphaComponent(0.75)
+        hint.layer.cornerRadius = 16
+        hint.clipsToBounds = true
+        let size = hint.intrinsicContentSize
+        hint.frame = CGRect(x: (view.bounds.width - size.width) / 2, y: chromeTop + 16, width: size.width, height: size.height + 8)
+        cover.addSubview(hint)
+        view.addSubview(cover)
+        let tap = UITapGestureRecognizer()
+        tap.addTarget(self, action: #selector(samplerTapped(_:)))
+        cover.addGestureRecognizer(tap)
+        sampleDone = { [weak self, weak cover] p in
+            cover?.removeFromSuperview()
+            guard let self = self, let p = p else { done(nil); return }
+            done(self.colorOnScreen(at: p))
+        }
+    }
+
+    @objc func samplerTapped(_ g: UITapGestureRecognizer) {
+        let p = g.location(in: view)
+        let f = sampleDone
+        sampleDone = nil
+        g.view?.isHidden = true
+        DispatchQueue.main.async { f?(p) }
+    }
+
+    /// the colour drawn at a point on screen (pages, PDFs, pictures, ink)
+    func colorOnScreen(at p: CGPoint) -> String? {
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        let img = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: fmt).image { ctx in
+            ctx.cgContext.translateBy(x: -p.x, y: -p.y)
+            view.drawHierarchy(in: view.bounds, afterScreenUpdates: false)
+        }
+        guard let cg = img.cgImage else { return nil }
+        var px = [UInt8](repeating: 0, count: 4)
+        guard let c = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        c.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return String(format: "#%02x%02x%02x", px[0], px[1], px[2])
     }
 }
