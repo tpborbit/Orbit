@@ -90,6 +90,10 @@ interface OrbitNativePlugin {
   petsCheer(o: { kind: string }): Promise<void>
   /** simulator self-test (CI): { on } when launched with ORBIT_SELFTEST=1 */
   selfTest(): Promise<{ on: boolean }>
+  /** Study With Me for the whole iPad app (native): { study: {...} | null } */
+  studySet(o: { json: string }): Promise<void>
+  /** the native player's buttons: { action: video-next | video-prev | video-close | video-collapse | video-size, size? } */
+  addListener(e: 'studyCommand', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   addListener(e: 'editorSave', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   /** the native editor wants a web picker: { kind, ownerId, x, y, pageWidth } */
   addListener(e: 'editorRequest', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>

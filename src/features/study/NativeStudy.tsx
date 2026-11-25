@@ -1,0 +1,62 @@
+/* In the iPad app the Study With Me player is native (OrbitStudy in Swift): one player over every screen,
+ * the native editor too, so the video and its sound carry on as you move around. This sends it the player's
+ * state (and the app's colour for its buttons) and carries out its buttons. */
+import { useEffect } from 'react'
+import { db } from '../../db/db'
+import { useFocus } from '../../stores/focus'
+import { OrbitNative, WEB_ORIGIN } from '../../native'
+
+const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff5fa2'
+
+async function send() {
+  const f = useFocus.getState()
+  const v = f.videoId && f.videoOpen ? await db.videos.get(f.videoId) : undefined
+  const idx = f.videoId ? f.queue.indexOf(f.videoId) : -1
+  const study = v
+    ? { id: v.id, yt: v.videoId, title: v.title, collapsed: f.videoCollapsed, size: f.videoSize, hasPrev: idx > 0, hasNext: idx >= 0 && idx < f.queue.length - 1, origin: WEB_ORIGIN, accent: accent() }
+    : null
+  await OrbitNative.studySet({ json: JSON.stringify({ study }) }).catch(() => {})
+}
+
+export function NativeStudy() {
+  useEffect(() => {
+    const key = () => {
+      const s = useFocus.getState()
+      return `${s.videoId}|${s.videoOpen}|${s.videoCollapsed}|${s.videoSize}|${s.queue.join(',')}|${accent()}`
+    }
+    let last = key()
+    void send()
+    const un = useFocus.subscribe(() => {
+      const k = key()
+      if (k === last) return
+      last = k
+      void send()
+    })
+    // the app's colour changed (Settings → theme)
+    const mo = new MutationObserver(() => {
+      const k = key()
+      if (k !== last) {
+        last = k
+        void send()
+      }
+    })
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] })
+    const h = OrbitNative.addListener('studyCommand', (d) => {
+      const c = JSON.parse(d.json) as { action: string; size?: 's' | 'm' | 'l' }
+      const f = useFocus.getState()
+      switch (c.action) {
+        case 'video-next': f.nextVideo(); break
+        case 'video-prev': f.prevVideo(); break
+        case 'video-close': f.openVideo(null); break
+        case 'video-collapse': f.setVideoCollapsed(!f.videoCollapsed); break
+        case 'video-size': f.setVideoSize(c.size ?? 'm'); break
+      }
+    })
+    return () => {
+      un()
+      mo.disconnect()
+      void h.then((x) => x.remove())
+    }
+  }, [])
+  return null
+}

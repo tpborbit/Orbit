@@ -317,7 +317,7 @@ enum OrbitPets {
         let w: PetsWindow
         if let x = window { w = x } else {
             w = PetsWindow(windowScene: scene)
-            w.windowLevel = .normal + 1
+            w.windowLevel = .normal + 2
             w.backgroundColor = .clear
             // the pets' layer is the window's own view, so it is always exactly the screen's size
             let vc = PetsRootController(pets: w.petsView)

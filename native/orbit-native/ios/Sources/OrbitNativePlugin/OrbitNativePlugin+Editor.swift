@@ -21,6 +21,15 @@ extension OrbitNativePlugin {
         }
     }
 
+    /// Study With Me for the whole app: { study: {...} | null }
+    @objc func studySet(_ call: CAPPluginCall) {
+        let d = call.getString("json").flatMap { $0.data(using: .utf8) }.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        DispatchQueue.main.async {
+            OrbitStudy.set(d?["study"] as? [String: Any])
+            call.resolve()
+        }
+    }
+
     /// the iPad simulator self-test (CI): launched with ORBIT_SELFTEST=1
     @objc func selfTest(_ call: CAPPluginCall) {
         call.resolve(["on": SelfTest.on])
