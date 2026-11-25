@@ -376,7 +376,8 @@ extension EditorViewController {
                   row.trailingAnchor.constraint(equalTo: toolBar.contentView.trailingAnchor, constant: -6),
                   row.centerYAnchor.constraint(equalTo: toolBar.contentView.centerYAnchor)]
             let tw = ts.widthAnchor.constraint(equalTo: toolStack.widthAnchor); tw.priority = .defaultHigh; c.append(tw)
-            let ow = os.widthAnchor.constraint(equalToConstant: 376); ow.priority = UILayoutPriority(755); c.append(ow)
+            // just as wide as the colours + 3 sizes need (no empty space after them)
+            let ow = os.widthAnchor.constraint(equalTo: optionStack.widthAnchor); ow.priority = UILayoutPriority(755); c.append(ow)
             let aw = acs.widthAnchor.constraint(equalTo: chrome.actionStack.widthAnchor); aw.priority = UILayoutPriority(760); c.append(aw)
         }
         NSLayoutConstraint.activate(c)
