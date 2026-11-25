@@ -6,6 +6,7 @@ import { db } from '../../db/db'
 import { useFocus } from '../../stores/focus'
 import { OrbitNative, WEB_ORIGIN } from '../../native'
 
+const isDark = () => document.documentElement.classList.contains('dark') || matchMedia('(prefers-color-scheme: dark)').matches
 const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff5fa2'
 
 async function send() {
@@ -13,7 +14,7 @@ async function send() {
   const v = f.videoId && f.videoOpen ? await db.videos.get(f.videoId) : undefined
   const idx = f.videoId ? f.queue.indexOf(f.videoId) : -1
   const study = v
-    ? { id: v.id, yt: v.videoId, title: v.title, collapsed: f.videoCollapsed, size: f.videoSize, hasPrev: idx >= 0 && f.queue.length > 1, hasNext: idx >= 0 && f.queue.length > 1, last: idx === f.queue.length - 1, origin: WEB_ORIGIN, accent: accent() }
+    ? { id: v.id, yt: v.videoId, title: v.title, collapsed: f.videoCollapsed, size: f.videoSize, hasPrev: idx >= 0 && f.queue.length > 1, hasNext: idx >= 0 && f.queue.length > 1, last: idx === f.queue.length - 1, origin: WEB_ORIGIN, accent: accent(), dark: isDark() }
     : null
   await OrbitNative.studySet({ json: JSON.stringify({ study }) }).catch(() => {})
 }
@@ -22,7 +23,7 @@ export function NativeStudy() {
   useEffect(() => {
     const key = () => {
       const s = useFocus.getState()
-      return `${s.videoId}|${s.videoOpen}|${s.videoCollapsed}|${s.videoSize}|${s.queue.join(',')}|${accent()}`
+      return `${s.videoId}|${s.videoOpen}|${s.videoCollapsed}|${s.videoSize}|${s.queue.join(',')}|${accent()}|${isDark()}`
     }
     let last = key()
     void send()

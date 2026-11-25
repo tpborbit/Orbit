@@ -9,8 +9,13 @@ import WebKit
 final class StudyDockView: UIView, WKScriptMessageHandler {
     /// tells the web app: video-next / video-prev / video-close / video-collapse / video-size
     var send: (String, [String: Any]) -> Void = { _, _ in }
-    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterialDark))
+    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
     private let head = UIStackView()
+    /// the controls sit in a pill, like the toolbar's tools / colours / undo pills
+    private let pill = UIView()
+    private var dark: Bool { info["dark"] as? Bool ?? true }
+    /// the toolbar's own look: same glass, tint, border, corner and height (52)
+    static let barHeight: CGFloat = 52
     private let web: WKWebView
     private var current: String?
     private var playing = false
@@ -30,15 +35,23 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         web = WKWebView(frame: .zero, configuration: cfg)
         super.init(frame: .zero)
         cfg.userContentController.add(WeakScriptHandler(self), name: "orbitYT")
-        layer.cornerRadius = 22
+        layer.cornerRadius = 24
         layer.cornerCurve = .continuous
+        layer.borderWidth = 0.5
+        layer.borderColor = UIColor(white: 1, alpha: 0.16).cgColor
         clipsToBounds = true
         blur.frame = bounds
         blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(blur)
-        head.spacing = 4
+        pill.layer.cornerRadius = 18
+        pill.layer.cornerCurve = .continuous
+        pill.layer.borderWidth = 0.5
+        pill.layer.borderColor = UIColor(white: 1, alpha: 0.14).cgColor
+        addSubview(pill)
+        head.spacing = 2
         head.alignment = .center
         addSubview(head)
+        applyLook()
         web.isOpaque = false
         web.backgroundColor = .black
         web.scrollView.isScrollEnabled = false
@@ -72,6 +85,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     func update(_ d: [String: Any]?) {
         guard let d = d else { stopVideo(); return }
         info = d
+        applyLook()
         if let yt = d["yt"] as? String, yt != current, let origin = d["origin"] as? String,
            let url = URL(string: "\(origin)/yt-embed.html?v=\(yt.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? yt)") {
             current = yt
@@ -82,13 +96,25 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         place()
     }
 
-    private func button(_ sys: String, _ label: String, _ act: @escaping () -> Void) -> UIButton {
+    /// same glass and tint as the toolbar (follows light / dark)
+    private func applyLook() {
+        blur.effect = UIBlurEffect(style: dark ? .systemThinMaterialDark : .systemThinMaterialLight)
+        blur.contentView.backgroundColor = UIColor(red: 0.16, green: 0.1, blue: 0.15, alpha: dark ? 0.35 : 0)
+        pill.backgroundColor = UIColor(white: 1, alpha: dark ? 0.08 : 0.12)
+    }
+
+    private var ink: UIColor { UIColor(white: 0.97, alpha: 0.94) }
+
+    private func button(_ sys: String, _ label: String, active: Bool = false, _ act: @escaping () -> Void) -> UIButton {
         let b = UIButton(type: .system)
-        b.setImage(UIImage(systemName: sys, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)), for: .normal)
-        b.tintColor = accent
+        b.setImage(UIImage(systemName: sys, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)), for: .normal)
+        // toolbar colours: light icons; the playing state gets the app colour's soft highlight (like a chosen tool)
+        b.tintColor = ink
+        b.backgroundColor = active ? accent.withAlphaComponent(0.32) : .clear
+        b.layer.cornerRadius = 18
         b.accessibilityLabel = label
-        b.widthAnchor.constraint(equalToConstant: 32).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        b.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 36).isActive = true
         b.addAction(UIAction { _ in act() }, for: .touchUpInside)
         return b
     }
@@ -96,25 +122,27 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     private func rebuildHead() {
         head.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let grip = UIImageView(image: UIImage(systemName: "line.3.horizontal", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12)))
-        grip.tintColor = accent.withAlphaComponent(0.6)
+        grip.tintColor = ink.withAlphaComponent(0.55)
         grip.transform = CGAffineTransform(rotationAngle: .pi / 2)
         head.addArrangedSubview(grip)
-        head.addArrangedSubview(button(playing ? "pause.fill" : "play.fill", playing ? "Pause video" : "Play video") { [weak self] in
+        head.addArrangedSubview(button(playing ? "pause.fill" : "play.fill", playing ? "Pause video" : "Play video", active: playing) { [weak self] in
             guard let self = self else { return }
             self.command(self.playing ? "pause" : "play")
         })
         let t = UILabel()
         t.text = info["title"] as? String ?? "Study With Me"
         t.font = .systemFont(ofSize: 13, weight: .semibold)
-        t.textColor = .white
+        t.textColor = ink
         t.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         head.addArrangedSubview(t)
         let collapsed = info["collapsed"] as? Bool ?? false
         if !collapsed {
             let seg = UISegmentedControl(items: ["S", "M", "L"])
             seg.selectedSegmentIndex = ["s": 0, "m": 1, "l": 2][info["size"] as? String ?? "m"] ?? 1
-            seg.selectedSegmentTintColor = accent
-            seg.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .selected)
+            seg.selectedSegmentTintColor = accent.withAlphaComponent(0.32)
+            seg.backgroundColor = .clear
+            seg.setTitleTextAttributes([.foregroundColor: ink], for: .normal)
+            seg.setTitleTextAttributes([.foregroundColor: ink], for: .selected)
             seg.accessibilityLabel = "Player size"
             seg.addAction(UIAction { [weak self] _ in self?.send("video-size", ["size": ["s", "m", "l"][seg.selectedSegmentIndex]]) }, for: .valueChanged)
             head.addArrangedSubview(seg)
@@ -133,14 +161,16 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         let safe = sup.safeAreaInsets
         let w = min(collapsed ? 280 : StudyDockView.widths[info["size"] as? String ?? "m"] ?? 420, vb.width - 24)
         let videoH = collapsed ? 0 : (w - 16) * 9 / 16
-        let h = 44 + videoH + (collapsed ? 0 : 8)
+        let bar = StudyDockView.barHeight
+        let h = bar + videoH + (collapsed ? 0 : 8)
         var o = pos ?? CGPoint(x: 12 + safe.left, y: vb.height - safe.bottom - 12 - h - 60)
         o.x = min(max(8, o.x), vb.width - w - 8)
         o.y = min(max(safe.top + 8, o.y), vb.height - h - 8)
         frame = CGRect(origin: o, size: CGSize(width: w, height: h))
-        head.frame = CGRect(x: 8, y: 6, width: w - 14, height: 32)
+        pill.frame = CGRect(x: 6, y: 4, width: w - 12, height: bar - 8)
+        head.frame = pill.frame.insetBy(dx: 6, dy: 2)
         // collapsed: keep the web view alive (sound) but out of sight
-        web.frame = collapsed ? CGRect(x: 8, y: 44, width: w - 16, height: 1) : CGRect(x: 8, y: 44, width: w - 16, height: videoH)
+        web.frame = collapsed ? CGRect(x: 8, y: bar, width: w - 16, height: 1) : CGRect(x: 8, y: bar, width: w - 16, height: videoH)
         web.alpha = collapsed ? 0.01 : 1
     }
 
