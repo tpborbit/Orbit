@@ -277,7 +277,7 @@ extension EditorViewController {
         setTool(.ink(.pen))
         let c = palette(.pen).first ?? "#1d1d1f"
         toggleInvert()
-        let dot = chrome.paletteStack?.arrangedSubviews.first?.subviews.first
+        let dot = chrome.paletteStack?.arrangedSubviews.first?.subviews.last // (the chosen colour has a ring view first)
         let shown = dot?.backgroundColor?.hex.lowercased() ?? "-"
         let want = Invert.show(c, true).hex.lowercased()
         SelfTest.log(shown == want ? "inverted palette PASS (\(c) shows \(shown))" : "inverted palette FAIL (\(c) shows \(shown), want \(want))")
