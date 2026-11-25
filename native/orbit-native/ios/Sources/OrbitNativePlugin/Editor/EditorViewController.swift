@@ -1816,6 +1816,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     struct RecItem { let id: String; let title: String; let startedAt: Double; let durationMs: Double }
     var recording = false
+    weak var recLabel: UILabel?
     var recordingStarted: Double = 0
     var recordings: [RecItem] = []
     var playback: (id: String, title: String, startedAt: Double, durationMs: Double, at: Double, playing: Bool)?
@@ -1838,10 +1839,17 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 ])
             }))
         }
-        b.menu = UIMenu(children: items)
-        b.showsMenuAsPrimaryAction = true
+        if recording {
+            // recording: one tap stops (no menu — the old menu was rebuilt every second and vanished
+            // before you could press Stop)
+            b.addAction(UIAction { [weak self] _ in self?.onCommand?(["cmd": "record-stop"]) }, for: .touchUpInside)
+        } else {
+            b.menu = UIMenu(children: items)
+            b.showsMenuAsPrimaryAction = true
+        }
         if recording {
             let label = UILabel()
+            recLabel = label
             label.font = .monospacedDigitSystemFont(ofSize: 10, weight: .bold)
             label.textColor = .systemRed
             label.text = EditorViewController.time(Date().timeIntervalSince1970 * 1000 - recordingStarted)
@@ -1862,7 +1870,13 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             recording = r["status"] as? String == "recording"
             recordingStarted = num(r["startedAt"], Date().timeIntervalSince1970 * 1000)
             recTimer?.invalidate()
-            if recording { recTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.rebuildTools() } }
+            // only the clock under the button ticks; the toolbar isn't rebuilt every second
+            if recording {
+                recTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                    guard let self = self else { return }
+                    self.recLabel?.text = EditorViewController.time(Date().timeIntervalSince1970 * 1000 - self.recordingStarted)
+                }
+            }
             rebuildTools()
         }
         if let list = d["recordings"] as? [[String: Any]] {
