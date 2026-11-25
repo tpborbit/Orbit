@@ -133,6 +133,11 @@ final class PageView: UIView {
     let page: EdPage
     private let inkHost = CALayer()
     let liveLayer = CAShapeLayer()
+    /// the pencil while it's being drawn: graphite grain from the first point (not only after lifting)
+    let livePencil = CALayer()
+    let livePencilShape = CAShapeLayer()
+    private let livePencilColor = CALayer()
+    private let livePencilGrain = CALayer()
     let overlay = CAShapeLayer()
     private var layers: [String: (version: Int, layer: CALayer)] = [:]
     private var pictureKeys: [String: String] = [:]
@@ -168,6 +173,13 @@ final class PageView: UIView {
         layer.addSublayer(inkHost)
         liveLayer.frame = bounds
         layer.addSublayer(liveLayer)
+        for l in [livePencil, livePencilShape, livePencilColor, livePencilGrain] { l.frame = bounds }
+        livePencilGrain.backgroundColor = UIColor(patternImage: Grain.tile).cgColor
+        livePencilColor.mask = livePencilGrain
+        livePencil.addSublayer(livePencilColor)
+        livePencil.mask = livePencilShape
+        livePencil.isHidden = true
+        layer.addSublayer(livePencil)
         searchLayer.frame = bounds
         searchLayer.fillColor = UIColor(red: 1, green: 0.84, blue: 0.04, alpha: 0.4).cgColor
         layer.addSublayer(searchLayer)
@@ -395,6 +407,22 @@ final class PageView: UIView {
             host.addSublayer(hl)
         }
         return host
+    }
+
+    /// start a live pencil stroke: its colour and how dark (the same look the finished stroke gets)
+    func startLivePencil(_ color: UIColor, opacity: Float) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        livePencilColor.backgroundColor = color.cgColor
+        livePencil.opacity = opacity
+        livePencilShape.path = nil
+        livePencil.isHidden = false
+        CATransaction.commit()
+    }
+
+    func endLivePencil() {
+        livePencilShape.path = nil
+        livePencil.isHidden = true
     }
 
     /// a stroke's layer: a filled outline, or for the pencil a graphite-grain fill shaded by pressure
