@@ -340,8 +340,18 @@ enum OrbitPets {
         }
         pv.start()
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-            SelfTest.log("pets window \(w.frame) hidden \(w.isHidden) view \(pv.bounds) pets \(pv.pets.map { "\($0.frame) \($0.sprite.image?.size ?? .zero)" })")
+            SelfTest.log("pets window \(w.frame) hidden \(w.isHidden) view \(pv.bounds) pets \(pv.pets.map { "\($0.frame) \($0.sprite.image?.size ?? .zero) drawn \(OrbitPets.visiblePixels($0.sprite.image))" })")
         }
+    }
+
+    /// (self-test) how many of the picture's pixels show anything
+    static func visiblePixels(_ img: UIImage?) -> Int {
+        guard let cg = img?.cgImage else { return -1 }
+        let w = cg.width, h = cg.height
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return -1 }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return stride(from: 3, to: buf.count, by: 4).reduce(0) { $0 + (buf[$1] > 0 ? 1 : 0) }
     }
 
     static func cheer(_ what: String) { window?.petsView.pets.forEach { $0.cheer(what) } }
