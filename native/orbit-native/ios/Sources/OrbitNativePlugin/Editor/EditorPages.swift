@@ -596,8 +596,15 @@ final class PageGridController: UIViewController, UICollectionViewDataSource, UI
 }
 
 extension EditorViewController {
+    /// the panel stays open across documents until you close it (like the web's sidebar)
+    static var pageListOpen: Bool {
+        get { UserDefaults.standard.bool(forKey: "orbit-page-panel-open") }
+        set { UserDefaults.standard.set(newValue, forKey: "orbit-page-panel-open") }
+    }
+
     @objc func togglePageList() {
-        if let s = sidebar { s.removeFromSuperview(); sidebar = nil; return }
+        if let s = sidebar { s.removeFromSuperview(); sidebar = nil; EditorViewController.pageListOpen = false; return }
+        EditorViewController.pageListOpen = true
         let s = PagePanel(host: self)
         view.addSubview(s)
         sidebar = s
