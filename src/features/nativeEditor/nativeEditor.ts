@@ -600,6 +600,12 @@ export async function openNativeEditor(
             send({ pages: configPages({ ...cur, pages }) })
             break
           }
+          case 'input-mode': {
+            // Pencil & touch, chosen in the native toolbar settings: the same setting as Settings → Pencil & touch
+            const mode = (c as unknown as { mode: string }).mode
+            if ((['pencil-only', 'finger-draw', 'pencil-write-finger-nav'] as const).includes(mode as never) && (await getSettings()).inputMode !== mode) await updateSettings({ inputMode: mode as never })
+            break
+          }
           case 'invert':
             // Invert colours, saved on the notebook like the web's document menu
             await db.documents.update(doc.id, { invert: !!(c as unknown as { on: boolean }).on, updatedAt: nowIso() })
