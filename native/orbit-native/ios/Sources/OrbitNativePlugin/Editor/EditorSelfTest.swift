@@ -89,6 +89,15 @@ extension EditorViewController {
         }
         endSelDrag()
         SelfTest.log(followed == 8 ? "drag check PASS (8/8 steps redrawn)" : "drag check FAIL (\(followed)/8 steps redrawn)")
+        // drag it down onto the next page
+        if pageViews.count > 1 {
+            let next = pageViews[1]
+            beginSelDrag(.move, at: CGPoint(x: 260, y: 212))
+            updateSelDrag(CGPoint(x: 260, y: 212 + Double(next.frame.minY - page.frame.minY)))
+            endSelDrag()
+            let owner = model.objects[id]?.ownerId
+            SelfTest.log(owner == next.page.ownerId ? "page move PASS (now on page 2, drawn: \(next.layer(for: id) != nil))" : "page move FAIL (owner \(owner ?? "-"))")
+        }
         model.commit([(id, nil)])
         clearSelection()
     }
