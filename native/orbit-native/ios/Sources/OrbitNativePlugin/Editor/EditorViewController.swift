@@ -1655,8 +1655,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             self.onCommand?(["cmd": self.recording ? "record-stop" : "record-start"])
         }]
         if !recordings.isEmpty && !recording {
-            items.append(UIMenu(title: "Play a recording", options: .displayInline, children: recordings.prefix(12).map { r in
-                UIAction(title: r.title, subtitle: EditorViewController.time(r.durationMs), image: UIImage(systemName: "play.fill")) { [weak self] _ in self?.onCommand?(["cmd": "play", "id": r.id]) }
+            // each recording: play it, or move it to the Recycle Bin (restore there within 30 days)
+            items.append(UIMenu(title: "Recordings", options: .displayInline, children: recordings.prefix(12).map { r in
+                UIMenu(title: r.title, subtitle: EditorViewController.time(r.durationMs), image: UIImage(systemName: "waveform"), children: [
+                    UIAction(title: "Play", image: UIImage(systemName: "play.fill")) { [weak self] _ in self?.onCommand?(["cmd": "play", "id": r.id]) },
+                    UIAction(title: "Move to Recycle Bin", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.onCommand?(["cmd": "recording-delete", "id": r.id]) },
+                ])
             }))
         }
         b.menu = UIMenu(children: items)

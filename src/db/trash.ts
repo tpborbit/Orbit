@@ -1,4 +1,4 @@
-/* Recycle Bin: deleted notebooks, PDFs, folders (with their contents), typed notes and boards are
+/* Recycle Bin: deleted notebooks, PDFs, folders (with their contents), typed notes, boards and recordings are
  * kept for 30 days, then removed for good. Restoring puts them back exactly where they were.
  *
  * Moving an item to the bin moves only its own record into the `trash` table (synced, so every
@@ -7,7 +7,7 @@
  * them too. */
 import { db } from './db'
 import { newId, nowIso } from '../lib/util'
-import type { DocFolder, Note, OrbitDocument, TrashItem } from './types'
+import type { DocFolder, Note, OrbitDocument, Recording, TrashItem } from './types'
 
 export const TRASH_DAYS = 30
 const DAY = 86_400_000
@@ -44,6 +44,14 @@ export async function trashBoard(id: string) {
   })
 }
 
+/** a voice recording goes to the bin (its audio is kept until it's removed for good) */
+export async function trashRecording(r: Recording) {
+  await db.transaction('rw', db.recordings, db.trash, async () => {
+    await db.trash.add(entry('recording', r.id, r.title || 'Recording', { recording: r }))
+    await db.recordings.delete(r.id)
+  })
+}
+
 /** a folder goes to the bin with everything inside it (sub-folders and their documents) */
 export async function trashFolder(folder: DocFolder) {
   await db.transaction('rw', db.folders, db.documents, db.trash, async () => {
@@ -69,7 +77,7 @@ export async function trashFolder(folder: DocFolder) {
 
 /** put an item back where it was (to the top level if its folder is gone) */
 export async function restoreTrash(t: TrashItem) {
-  await db.transaction('rw', [db.documents, db.folders, db.notes, db.boards, db.trash], async () => {
+  await db.transaction('rw', [db.documents, db.folders, db.notes, db.boards, db.recordings, db.trash], async () => {
     const folderExists = async (id?: string) => !id || !!(await db.folders.get(id))
     const p = t.payload
     if (p.document) {
@@ -78,6 +86,7 @@ export async function restoreTrash(t: TrashItem) {
     }
     if (p.note) await db.notes.put({ ...p.note, updatedAt: nowIso() })
     if (p.board) await db.boards.put({ ...p.board, updatedAt: nowIso() })
+    if (p.recording) await db.recordings.put({ ...p.recording, updatedAt: nowIso() })
     if (p.folders?.length) {
       const top = p.folders.find((f) => f.id === t.itemId)
       for (const f of p.folders) {
@@ -116,6 +125,7 @@ export async function purgeTrash(t: TrashItem) {
   await db.transaction('rw', [db.trash, db.documents, db.files, db.canvasObjects, db.thumbs, db.dayPlans], async () => {
     const p = t.payload
     for (const d of [p.document, ...(p.documents ?? [])]) if (d) await eraseDocumentData(d, t.id)
+    if (p.recording) await db.files.delete(p.recording.fileId)
     if (p.board) {
       const id = p.board.id
       await db.canvasObjects.where('ownerId').equals(id).delete()
