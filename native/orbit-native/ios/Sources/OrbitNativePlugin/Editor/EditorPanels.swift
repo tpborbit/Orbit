@@ -14,6 +14,23 @@ final class PalettePanelController: UIViewController {
     ]
 
     /// ready-made palettes: tap one to make it a palette set of your own (then rename / change it)
+    /// a palette's colours as overlapping dots (for the drop-down)
+    static func dotsImage(_ colors: [String]) -> UIImage {
+        let d: CGFloat = 16, step: CGFloat = 11
+        let size = CGSize(width: d + step * CGFloat(max(0, colors.count - 1)) + 2, height: d + 2)
+        let img = UIGraphicsImageRenderer(size: size).image { r in
+            for (i, c) in colors.enumerated() {
+                let rect = CGRect(x: 1 + CGFloat(i) * step, y: 1, width: d, height: d)
+                r.cgContext.setFillColor(parseColor(c).cgColor)
+                r.cgContext.fillEllipse(in: rect)
+                r.cgContext.setStrokeColor(UIColor(white: 0.15, alpha: 1).cgColor)
+                r.cgContext.setLineWidth(1.2)
+                r.cgContext.strokeEllipse(in: rect)
+            }
+        }
+        return img.withRenderingMode(.alwaysOriginal)
+    }
+
     static let readyMade: [(String, [String])] = [
         ("Classic", ["#1d1d1f", "#ff3b30", "#0a84ff", "#34c759", "#ff9500", "#bf5af2"]),
         ("Pastel", ["#ffadad", "#ffd6a5", "#fdffb6", "#caffbf", "#9bf6ff", "#a0c4ff", "#bdb2ff", "#ffc6ff"]),
@@ -278,7 +295,9 @@ final class PalettePanelController: UIViewController {
             let list = UIStackView()
             list.axis = .vertical
             list.spacing = 6
-            for (name, colors) in (tool == .highlighter ? PalettePanelController.readyMadeHighlight : []) + PalettePanelController.readyMade {
+            let all = (tool == .highlighter ? PalettePanelController.readyMadeHighlight : []) + PalettePanelController.readyMade
+            // the top three as rows; the rest in a drop-down, so the panel stays short
+            for (name, colors) in all.prefix(3) {
                 let row = UIButton(type: .system)
                 row.backgroundColor = .secondarySystemFill
                 row.layer.cornerRadius = 12
@@ -307,6 +326,22 @@ final class PalettePanelController: UIViewController {
                 row.accessibilityLabel = "Use the \(name) palette"
                 row.addAction(UIAction { [weak self] _ in self?.useReadyMade(name, colors) }, for: .touchUpInside)
                 list.addArrangedSubview(row)
+            }
+            if all.count > 3 {
+                var mc = UIButton.Configuration.gray()
+                mc.title = "More palettes"
+                mc.image = UIImage(systemName: "chevron.down")
+                mc.imagePlacement = .trailing
+                mc.imagePadding = 6
+                mc.cornerStyle = .large
+                let more = UIButton(configuration: mc)
+                more.contentHorizontalAlignment = .leading
+                more.heightAnchor.constraint(equalToConstant: 40).isActive = true
+                more.menu = UIMenu(children: all.dropFirst(3).map { name, colors in
+                    UIAction(title: name, image: PalettePanelController.dotsImage(colors)) { [weak self] _ in self?.useReadyMade(name, colors) }
+                })
+                more.showsMenuAsPrimaryAction = true
+                list.addArrangedSubview(more)
             }
             stack.addArrangedSubview(list)
 
