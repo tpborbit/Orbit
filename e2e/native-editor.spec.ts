@@ -366,3 +366,37 @@ test('native editor (beta): stickers, My stickers, picture files and replace sto
   await expect.poll(async () => (await extras()).find((e) => e.stored)?.stored?.reqId).toBe('r1')
   expect((await extras()).find((e) => e.stored)!.stored!.width).toBe(1)
 })
+
+test('native editor (beta): Focus page and Café run through the web timer; café art comes back as pictures', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await installMock(page)
+  await freshApp(page, '/documents')
+  await importPlanner(page)
+  const doc = (await table<Doc>(page, 'documents'))[0]
+  await page.evaluate(() => localStorage.setItem('orbit-native-editor', 'on'))
+  await page.goto('/#/documents')
+  await page.getByRole('button', { name: `Open ${doc.title}` }).first().click()
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __orbitNativeEditorMock: { command?: unknown } }).__orbitNativeEditorMock.command)).toBe(true)
+  const cmd = (c: Record<string, unknown>) => page.evaluate((j) => (window as unknown as { __orbitNativeEditorMock: { command: (j: string) => void } }).__orbitNativeEditorMock.command(j), JSON.stringify(c))
+  type Extra = { focus?: { status: string; mode: string; prefs: { preset: string }; cafe: { drink: string } | null }; cafeRoom?: { room: string; people: string }; cafeCup?: { key: string; png: string } }
+  const extras = () => page.evaluate(() => ((window as unknown as { __nativeExtras?: unknown[] }).__nativeExtras ?? []) as unknown[]) as Promise<Extra[]>
+  const lastFocus = async () => (await extras()).filter((e) => e.focus).pop()?.focus
+
+  await cmd({ cmd: 'focus', action: 'preset', preset: '50/10' })
+  await expect.poll(async () => (await lastFocus())?.prefs.preset).toBe('50/10')
+  await cmd({ cmd: 'focus', action: 'start' })
+  await expect.poll(async () => (await lastFocus())?.status).toBe('running')
+  await cmd({ cmd: 'focus', action: 'pause' })
+  await expect.poll(async () => (await lastFocus())?.status).toBe('paused')
+  await cmd({ cmd: 'focus', action: 'reset' })
+  await expect.poll(async () => (await lastFocus())?.status).toBe('idle')
+
+  await cmd({ cmd: 'cafe', action: 'start', drink: 'latte', size: 'tall', name: 'Pon', intent: 'read', taskId: '' })
+  await expect.poll(async () => (await lastFocus())?.cafe?.drink).toBe('latte')
+  await expect.poll(async () => (await lastFocus())?.status).toBe('running')
+  await cmd({ cmd: 'cafe', action: 'room', w: 600, h: 400 })
+  await expect.poll(async () => ((await extras()).find((e) => e.cafeRoom)?.cafeRoom?.room.length ?? 0) > 1000, { timeout: 15000 }).toBe(true)
+  await cmd({ cmd: 'cafe', action: 'cup', drink: 'latte', fill: 0.5, name: 'Pon', cupSize: 150, key: 'k1' })
+  await expect.poll(async () => ((await extras()).find((e) => e.cafeCup)?.cafeCup?.png.length ?? 0) > 500, { timeout: 15000 }).toBe(true)
+  await cmd({ cmd: 'focus', action: 'reset' })
+})
