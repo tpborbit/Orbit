@@ -19,6 +19,7 @@ final class ChromeViews {
     let optionsBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
     var axisConstraints: [NSLayoutConstraint] = []
     var paletteStack: UIStackView?
+    var gripReady = false
     var paletteDrag: (from: Int, over: Int)?
 }
 
@@ -71,12 +72,12 @@ extension EditorViewController {
 
     func barButton(_ symbol: String, _ label: String, _ action: Selector) -> UIButton {
         let b = UIButton(type: .system)
-        b.setImage(icon(symbol, size: 19), for: .normal)
+        b.setImage(icon(symbol, size: 16), for: .normal)
         b.tintColor = chromeInk
         b.accessibilityLabel = label
         b.addTarget(self, action: action, for: .touchUpInside)
-        b.widthAnchor.constraint(equalToConstant: 40).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        b.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 32).isActive = true
         return b
     }
 
@@ -129,15 +130,15 @@ extension EditorViewController {
         toolBar.contentView.backgroundColor = UIColor(red: 0.16, green: 0.1, blue: 0.15, alpha: config.darkUI ? 0.35 : 0)
 
         // header, left: ‹  ▯  title  ✓ Saved
-        let left = glass(26)
+        let left = glass(19)
         let back = barButton("chevron-left", "Back", #selector(back))
         let side = barButton("panel-left", "Pages", #selector(togglePageList))
         titleLabel.text = config.title
         titleLabel.textColor = chromeInk
-        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingTail
         let saved = chrome.savedLabel
-        saved.font = .systemFont(ofSize: 14, weight: .medium)
+        saved.font = .systemFont(ofSize: 12, weight: .medium)
         saved.textColor = UIColor(white: 1, alpha: 0.7)
         setSaved(true)
         let lrow = UIStackView(arrangedSubviews: [back, side, titleLabel, saved])
@@ -148,7 +149,7 @@ extension EditorViewController {
         left.contentView.addSubview(lrow)
         NSLayoutConstraint.activate([
             lrow.leadingAnchor.constraint(equalTo: left.contentView.leadingAnchor, constant: 4),
-            lrow.trailingAnchor.constraint(equalTo: left.contentView.trailingAnchor, constant: -16),
+            lrow.trailingAnchor.constraint(equalTo: left.contentView.trailingAnchor, constant: -12),
             lrow.centerYAnchor.constraint(equalTo: left.contentView.centerYAnchor),
             titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 300),
         ])
@@ -157,7 +158,7 @@ extension EditorViewController {
 
         // header, right: zoom pill · search · page pill · •••
         func pill(_ views: [UIView]) -> UIVisualEffectView {
-            let p = glass(26)
+            let p = glass(19)
             let r = UIStackView(arrangedSubviews: views)
             r.spacing = 2
             r.alignment = .center
@@ -167,35 +168,35 @@ extension EditorViewController {
                 r.leadingAnchor.constraint(equalTo: p.contentView.leadingAnchor, constant: 4),
                 r.trailingAnchor.constraint(equalTo: p.contentView.trailingAnchor, constant: -4),
                 r.centerYAnchor.constraint(equalTo: p.contentView.centerYAnchor),
-                p.heightAnchor.constraint(equalToConstant: 52),
+                p.heightAnchor.constraint(equalToConstant: 38),
             ])
             return p
         }
         let z = chrome.zoomLabel
         z.textColor = chromeInk
-        z.font = .monospacedDigitSystemFont(ofSize: 17, weight: .medium)
+        z.font = .monospacedDigitSystemFont(ofSize: 14, weight: .medium)
         z.textAlignment = .center
-        z.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        z.widthAnchor.constraint(equalToConstant: 48).isActive = true
         let zoomPill = pill([barButton("zoom-out", "Zoom out", #selector(zoomOut)), z, barButton("zoom-in", "Zoom in", #selector(zoomIn)), barButton("maximize", "Fit page", #selector(zoomFit))])
         let searchPill = pill([barButton("search", "Search", #selector(openSearch))])
         pageLabel.textColor = chromeInk
-        pageLabel.font = .monospacedDigitSystemFont(ofSize: 17, weight: .medium)
+        pageLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .medium)
         pageLabel.textAlignment = .center
         pageLabel.isUserInteractionEnabled = true
         pageLabel.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(askPage)))
         let pagePill = pill([barButton("chevron-left", "Previous page", #selector(prevPage)), pageLabel, barButton("chevron-right", "Next page", #selector(nextPage))])
-        pageMenuButton.setImage(icon("ellipsis", size: 21), for: .normal)
+        pageMenuButton.setImage(icon("ellipsis", size: 17), for: .normal)
         pageMenuButton.tintColor = chromeInk
         pageMenuButton.accessibilityLabel = "More"
         pageMenuButton.showsMenuAsPrimaryAction = true
-        pageMenuButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        pageMenuButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        pageMenuButton.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        pageMenuButton.heightAnchor.constraint(equalToConstant: 32).isActive = true
         updatePageMenu()
         let morePill = pill([pageMenuButton])
         let right = chrome.headerRight
         right.arrangedSubviews.forEach { $0.removeFromSuperview() }
         [zoomPill, searchPill, pagePill, morePill].forEach { right.addArrangedSubview($0) }
-        right.spacing = 10
+        right.spacing = 8
         right.alignment = .center
         topBar.contentView.addSubview(right)
         focusPill = nil
@@ -250,13 +251,14 @@ extension EditorViewController {
         let grip = chrome.grip
         grip.tintColor = chromeInk.withAlphaComponent(0.55)
         grip.accessibilityLabel = "Move toolbar"
-        if grip.gestureRecognizers?.isEmpty ?? true {
+        if !chrome.gripReady { // (a system button already has gesture recognizers of its own)
+            chrome.gripReady = true
             let pan = UIPanGestureRecognizer(target: self, action: #selector(dragToolbar(_:)))
             grip.addGestureRecognizer(pan)
             grip.addAction(UIAction { [weak self] _ in self?.chooseToolbarSide() }, for: .touchUpInside)
-            // or hold the toolbar anywhere that isn't a button, then drag
+            // or hold the toolbar anywhere (tools too; not the colours, they reorder), then drag
             let hold = UILongPressGestureRecognizer(target: self, action: #selector(dragToolbar(_:)))
-            hold.minimumPressDuration = 0.3
+            hold.minimumPressDuration = 0.45
             hold.delegate = self
             hold.name = "toolbar-hold"
             toolBar.addGestureRecognizer(hold)
@@ -435,13 +437,13 @@ extension EditorViewController {
 
     func layoutChrome(_ safe: UIEdgeInsets) {
         let w = view.bounds.width
-        topBar.frame = CGRect(x: 0, y: 0, width: w, height: safe.top + 70)
+        topBar.frame = CGRect(x: 0, y: 0, width: w, height: safe.top + 50)
         let right = chrome.headerRight
         let rs = right.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        right.frame = CGRect(x: w - 12 - rs.width, y: safe.top + 8, width: rs.width, height: 52)
+        right.frame = CGRect(x: w - 12 - rs.width, y: safe.top + 6, width: rs.width, height: 38)
         if let left = topBar.contentView.viewWithTag(101) {
-            let ls = left.systemLayoutSizeFitting(CGSize(width: max(200, right.frame.minX - 24), height: 52), withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .required)
-            left.frame = CGRect(x: 12, y: safe.top + 8, width: min(ls.width, right.frame.minX - 24), height: 52)
+            let ls = left.systemLayoutSizeFitting(CGSize(width: max(200, right.frame.minX - 24), height: 38), withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .required)
+            left.frame = CGRect(x: 12, y: safe.top + 6, width: min(ls.width, right.frame.minX - 24), height: 38)
         }
         let rowSize = chrome.row.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         let h = view.bounds.height
@@ -456,7 +458,7 @@ extension EditorViewController {
             setToolBarFrame(CGRect(x: (w - tw) / 2, y: h - safe.bottom - 10 - 52, width: tw, height: 52))
         default:
             let tw = min(w - 24, rowSize.width + 12)
-            setToolBarFrame(CGRect(x: (w - tw) / 2, y: safe.top + 70, width: tw, height: 52))
+            setToolBarFrame(CGRect(x: (w - tw) / 2, y: safe.top + 50, width: tw, height: 52))
         }
     }
 
@@ -493,6 +495,7 @@ extension EditorViewController {
         optionStack.axis = .vertical
         if case .ink = tool {
             chrome.paletteStack?.axis = .vertical
+            (chrome.paletteStack?.superview as? PaletteScroll)?.refit()
             for v in optionStack.arrangedSubviews where v.tag == 9001 {
                 v.constraints.forEach { $0.isActive = false }
                 v.widthAnchor.constraint(equalToConstant: 26).isActive = true
@@ -729,7 +732,9 @@ extension EditorViewController {
         hold.minimumPressDuration = 0.4
         pal.addGestureRecognizer(hold)
         chrome.paletteStack = pal
-        optionStack.addArrangedSubview(pal)
+        // the colours scroll on their own, apart from the sizes (like the web)
+        let palScroll = PaletteScroll(pal)
+        optionStack.addArrangedSubview(palScroll)
         optionStack.addArrangedSubview(divider())
         // three size slots (tap the selected one again to adjust it)
         let k = EditorViewController.slotScale(t)
@@ -775,6 +780,7 @@ extension EditorViewController {
         case .began:
             chrome.paletteDrag = (idx, idx)
             chrome.optionsScroll.isScrollEnabled = false
+            (pal.superview as? UIScrollView)?.isScrollEnabled = false
             chrome.toolsScroll.isScrollEnabled = false
             scroll.isScrollEnabled = false
             pal.arrangedSubviews[idx].transform = CGAffineTransform(scaleX: 1.35, y: 1.35)
@@ -788,6 +794,7 @@ extension EditorViewController {
             chrome.paletteDrag = d
         default:
             chrome.optionsScroll.isScrollEnabled = true
+            (pal.superview as? UIScrollView)?.isScrollEnabled = true
             chrome.toolsScroll.isScrollEnabled = true
             scroll.isScrollEnabled = true
             if let d = chrome.paletteDrag, d.from != d.over {
@@ -914,4 +921,37 @@ final class PopoverCloser: NSObject, UIPopoverPresentationControllerDelegate {
     init(_ done: (() -> Void)?) { self.done = done }
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { done?() }
     func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle { .none }
+}
+
+/// the colours in their own little scroller: shows up to ~6 colours, scrolls for the rest
+final class PaletteScroll: UIScrollView {
+    let pal: UIStackView
+    private var sizeC: [NSLayoutConstraint] = []
+    init(_ pal: UIStackView) {
+        self.pal = pal
+        super.init(frame: .zero)
+        showsHorizontalScrollIndicator = false
+        showsVerticalScrollIndicator = false
+        pal.translatesAutoresizingMaskIntoConstraints = true
+        addSubview(pal)
+        translatesAutoresizingMaskIntoConstraints = false
+        refit()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func refit() {
+        let full = pal.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        pal.frame = CGRect(origin: .zero, size: full)
+        contentSize = full
+        NSLayoutConstraint.deactivate(sizeC)
+        let vertical = pal.axis == .vertical
+        sizeC = vertical
+            ? [widthAnchor.constraint(equalToConstant: full.width), heightAnchor.constraint(equalToConstant: min(full.height, 6 * 40 + 20))]
+            : [heightAnchor.constraint(equalToConstant: full.height), widthAnchor.constraint(equalToConstant: min(full.width, 6 * 32 + 16))]
+        NSLayoutConstraint.activate(sizeC)
+        // keep the chosen colour in view
+        if let on = pal.arrangedSubviews.first(where: { $0.accessibilityTraits.contains(.selected) }) {
+            DispatchQueue.main.async { [weak self] in self?.scrollRectToVisible(on.frame.insetBy(dx: -8, dy: -8), animated: false) }
+        }
+    }
 }

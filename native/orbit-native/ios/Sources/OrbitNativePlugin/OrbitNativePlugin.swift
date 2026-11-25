@@ -31,7 +31,8 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "editorResume", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "petsSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "petsCheer", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "selfTest", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "selfTest", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "studySet", returnType: CAPPluginReturnPromise)
     ]
 
     private var pencil: UIPencilInteraction?
@@ -44,6 +45,13 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
             p.delegate = self
             view.addInteraction(p)
             self.pencil = p
+            // the app-wide Study With Me player's buttons go to the web app
+            OrbitStudy.send = { [weak self] action, extra in
+                var d = extra
+                d["action"] = action
+                let json = (try? JSONSerialization.data(withJSONObject: d)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                self?.notifyListeners("studyCommand", data: ["json": json])
+            }
         }
     }
 

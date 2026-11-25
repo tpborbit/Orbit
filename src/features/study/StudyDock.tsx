@@ -7,6 +7,7 @@ import { GlassButton, GlassSegmentedControl, toast } from '../../components/glas
 import { YouTubePlayer, type PlayerControl } from './YouTubePlayer'
 import { cx } from '../../lib/util'
 import { useNativeEditorOpen } from '../nativeEditor/openState'
+import { isIosApp } from '../../native'
 
 const WIDTH = { s: 300, m: 420, l: 620 }
 
@@ -16,7 +17,9 @@ const WIDTH = { s: 300, m: 420, l: 620 }
  */
 export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
   // the iPad's native editor shows its own player meanwhile (one sound, never two)
-  if (useNativeEditorOpen((s) => s.open)) return null
+  // the iPad app has a native player everywhere (NativeStudy.tsx)
+  const nativeOpen = useNativeEditorOpen((s) => s.open)
+  if (isIosApp || nativeOpen) return null
   return <StudyDockInner bottomOffset={bottomOffset} />
 }
 

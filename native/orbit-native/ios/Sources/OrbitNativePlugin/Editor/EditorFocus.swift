@@ -64,36 +64,36 @@ extension EditorViewController {
         if let p = focusPill { pill = p } else {
             var c = UIButton.Configuration.plain()
             c.imagePadding = 8
-            c.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 18)
+            c.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 12)
             pill = UIButton(configuration: c)
             pill.accessibilityLabel = "Open focus timer"
             pill.addAction(UIAction { [weak self] _ in self?.openFocusPanel() }, for: .touchUpInside)
-            pill.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            pill.heightAnchor.constraint(equalToConstant: 32).isActive = true
             let wrap = pillWrap(pill)
             right.insertArrangedSubview(wrap, at: 0)
             focusPill = pill
         }
         let color = info.mode == "focus" ? UIColor.systemGreen : FocusText.modeColor["short_break"]!
-        let a = NSMutableAttributedString(string: FocusText.clock(info.left) + "  ", attributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 16, weight: .semibold), .foregroundColor: chromeInk])
-        a.append(NSAttributedString(string: info.status == "paused" ? "Paused" : (FocusText.modeLabel[info.mode] ?? ""), attributes: [.font: UIFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: chromeInk.withAlphaComponent(0.7)]))
+        let a = NSMutableAttributedString(string: FocusText.clock(info.left) + "  ", attributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold), .foregroundColor: chromeInk])
+        a.append(NSAttributedString(string: info.status == "paused" ? "Paused" : (FocusText.modeLabel[info.mode] ?? ""), attributes: [.font: UIFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: chromeInk.withAlphaComponent(0.7)]))
         // only a new pill or a wider / narrower label needs the header laid out again (never every tick:
         // this runs from the 1 s timer, and laying out from here in a loop froze the app)
         let grew = pill.configuration?.attributedTitle.map { NSAttributedString($0).length } != a.length || pill.configuration?.image == nil
         pill.configuration?.attributedTitle = AttributedString(a)
-        pill.configuration?.image = icon("timer", size: 18)?.withTintColor(color, renderingMode: .alwaysOriginal)
+        pill.configuration?.image = icon("timer", size: 15)?.withTintColor(color, renderingMode: .alwaysOriginal)
         if grew { view.setNeedsLayout() }
     }
 
     /// a glass pill like the header's others
     private func pillWrap(_ b: UIView) -> UIView {
-        let g = glass(26)
-        g.layer.cornerRadius = 26
+        let g = glass(19)
+        g.layer.cornerRadius = 19
         g.clipsToBounds = true
         b.translatesAutoresizingMaskIntoConstraints = false
         g.contentView.addSubview(b)
         NSLayoutConstraint.activate([
             b.leadingAnchor.constraint(equalTo: g.contentView.leadingAnchor, constant: 4), b.trailingAnchor.constraint(equalTo: g.contentView.trailingAnchor, constant: -4),
-            b.centerYAnchor.constraint(equalTo: g.contentView.centerYAnchor), g.heightAnchor.constraint(equalToConstant: 52),
+            b.centerYAnchor.constraint(equalTo: g.contentView.centerYAnchor), g.heightAnchor.constraint(equalToConstant: 38),
         ])
         return g
     }

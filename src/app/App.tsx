@@ -5,6 +5,7 @@ import { initCloud } from '../sync/auth'
 import { noteRoute } from '../lib/backTarget'
 import { Pets } from '../features/pets/Pets'
 import { NativePets } from '../features/pets/NativePets'
+import { NativeStudy } from '../features/study/NativeStudy'
 import { isIosApp } from '../native'
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -160,6 +161,7 @@ export function App() {
       <LookUpHost />
       <GlassToastHost />
       {isIosApp ? <NativePets /> : <Pets />}
+      {isIosApp && <NativeStudy />}
     </HashRouter>
   )
 }

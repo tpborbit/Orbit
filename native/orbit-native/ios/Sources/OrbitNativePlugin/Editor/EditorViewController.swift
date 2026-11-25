@@ -45,7 +45,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// the web app's focus timer state (Focus page, Café, pill)
     var focusInfo: [String: Any] = [:]
     weak var focusPanel: FocusPanelController?
-    var studyDock: StudyDockView?
     var didAppearOnce = false
     var toolDragStart = CGPoint.zero
     var selfTestFirstTool: Tool?
@@ -311,7 +310,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     @objc func openClassic() { close("classic") }
 
     func close(_ reason: String) {
-        studyDock?.stop()
         endTextEditing()
         model.flush()
         let pid = config.pages.indices.contains(currentPage) ? config.pages[currentPage].id : nil
@@ -960,7 +958,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         // holding the toolbar to move it: only on its background, buttons keep their own long press
-        if g.name == "toolbar-hold" { var v = touch.view; while let x = v, x !== toolBar { if x is UIControl { return false }; v = x.superview }; return true }
+        if g.name == "toolbar-hold" { if let pal = chrome.paletteStack, let v = touch.view, v.isDescendant(of: pal) { return false }; return true }
         return true
     }
 
@@ -1921,7 +1919,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         focusInfo = d
         focusPanel?.update()
         updateFocusPill()
-        updateStudyDock()
         focusState = FocusState(label: d["label"] as? String ?? "Focus", mode: d["mode"] as? String ?? "focus", status: d["status"] as? String ?? "idle",
                                 remainingMs: num(d["remainingMs"]), at: num(d["at"], Date().timeIntervalSince1970 * 1000), subtitle: d["subtitle"] as? String ?? "")
         redrawFocus()

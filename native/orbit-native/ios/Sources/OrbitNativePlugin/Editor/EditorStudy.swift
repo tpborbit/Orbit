@@ -1,12 +1,14 @@
 import UIKit
 import WebKit
 
-/// The Study With Me player over the native editor, translated from the web (StudyDock.tsx): drag it by the
+/// The Study With Me player for the whole iPad app (home, planner, the native editor…: one player, one sound),
+/// in its own see-through window. Translated from the web (StudyDock.tsx): drag it by the
 /// handle, play / pause, sizes S / M / L, previous / next in the playlist, collapse (the sound keeps
 /// playing), close. The video itself is YouTube's player on Orbit's website page (public/yt-embed.html),
 /// the same one the apps use, because YouTube only plays through its own player.
 final class StudyDockView: UIView, WKScriptMessageHandler {
-    weak var host: EditorViewController?
+    /// tells the web app: video-next / video-prev / video-close / video-collapse / video-size
+    var send: (String, [String: Any]) -> Void = { _, _ in }
     private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterialDark))
     private let head = UIStackView()
     private let web: WKWebView
@@ -14,10 +16,11 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     private var playing = false
     private var info: [String: Any] = [:]
     private var pos: CGPoint?
+    /// the app's colour (Settings → theme)
+    private var accent: UIColor { parseColor(info["accent"] as? String ?? "#ff5fa2") }
     static let widths: [String: CGFloat] = ["s": 300, "m": 420, "l": 620]
 
-    init(host: EditorViewController) {
-        self.host = host
+    init() {
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
         cfg.mediaTypesRequiringUserActionForPlayback = []
@@ -54,7 +57,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         if type == "state" {
             let s = Int(num(m["data"], -1))
             playing = s == 1 || s == 3
-            if s == 0, info["hasNext"] as? Bool == true { host?.focusAction("video-next") } // ended: the next one
+            if s == 0, info["hasNext"] as? Bool == true { send("video-next", [:]) } // ended: the next one
             rebuildHead()
         } else if type == "ready" {
             command("play")
@@ -67,7 +70,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
 
     /// new player state from the web app (nil = closed)
     func update(_ d: [String: Any]?) {
-        guard let d = d else { removeFromSuperview(); current = nil; return }
+        guard let d = d else { stopVideo(); return }
         info = d
         if let yt = d["yt"] as? String, yt != current, let origin = d["origin"] as? String,
            let url = URL(string: "\(origin)/yt-embed.html?v=\(yt.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? yt)") {
@@ -82,7 +85,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     private func button(_ sys: String, _ label: String, _ act: @escaping () -> Void) -> UIButton {
         let b = UIButton(type: .system)
         b.setImage(UIImage(systemName: sys, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)), for: .normal)
-        b.tintColor = .white
+        b.tintColor = accent
         b.accessibilityLabel = label
         b.widthAnchor.constraint(equalToConstant: 32).isActive = true
         b.heightAnchor.constraint(equalToConstant: 32).isActive = true
@@ -93,7 +96,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     private func rebuildHead() {
         head.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let grip = UIImageView(image: UIImage(systemName: "line.3.horizontal", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12)))
-        grip.tintColor = UIColor(white: 1, alpha: 0.45)
+        grip.tintColor = accent.withAlphaComponent(0.6)
         grip.transform = CGAffineTransform(rotationAngle: .pi / 2)
         head.addArrangedSubview(grip)
         head.addArrangedSubview(button(playing ? "pause.fill" : "play.fill", playing ? "Pause video" : "Play video") { [weak self] in
@@ -110,33 +113,35 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         if !collapsed {
             let seg = UISegmentedControl(items: ["S", "M", "L"])
             seg.selectedSegmentIndex = ["s": 0, "m": 1, "l": 2][info["size"] as? String ?? "m"] ?? 1
+            seg.selectedSegmentTintColor = accent
+            seg.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .selected)
             seg.accessibilityLabel = "Player size"
-            seg.addAction(UIAction { [weak self] _ in self?.host?.focusAction("video-size", ["size": ["s", "m", "l"][seg.selectedSegmentIndex]]) }, for: .valueChanged)
+            seg.addAction(UIAction { [weak self] _ in self?.send("video-size", ["size": ["s", "m", "l"][seg.selectedSegmentIndex]]) }, for: .valueChanged)
             head.addArrangedSubview(seg)
         }
-        if info["hasPrev"] as? Bool == true { head.addArrangedSubview(button("backward.end.fill", "Previous video") { [weak self] in self?.host?.focusAction("video-prev") }) }
-        if info["hasNext"] as? Bool == true { head.addArrangedSubview(button("forward.end.fill", "Next video") { [weak self] in self?.host?.focusAction("video-next") }) }
-        head.addArrangedSubview(button(collapsed ? "chevron.up" : "chevron.down", collapsed ? "Expand player" : "Collapse player") { [weak self] in self?.host?.focusAction("video-collapse") })
-        head.addArrangedSubview(button("xmark", "Close player") { [weak self] in self?.host?.focusAction("video-close") })
+        if info["hasPrev"] as? Bool == true { head.addArrangedSubview(button("backward.end.fill", "Previous video") { [weak self] in self?.send("video-prev", [:]) }) }
+        if info["hasNext"] as? Bool == true { head.addArrangedSubview(button("forward.end.fill", "Next video") { [weak self] in self?.send("video-next", [:]) }) }
+        head.addArrangedSubview(button(collapsed ? "chevron.up" : "chevron.down", collapsed ? "Expand player" : "Collapse player") { [weak self] in self?.send("video-collapse", [:]) })
+        head.addArrangedSubview(button("xmark", "Close player") { [weak self] in self?.send("video-close", [:]) })
     }
 
     /// size and place (kept on screen); collapsed: just the bar, the video keeps playing out of sight
     func place() {
-        guard let host = host else { return }
+        guard let sup = superview else { return }
         let collapsed = info["collapsed"] as? Bool ?? false
-        let vb = host.view.bounds
+        let vb = sup.bounds
+        let safe = sup.safeAreaInsets
         let w = min(collapsed ? 280 : StudyDockView.widths[info["size"] as? String ?? "m"] ?? 420, vb.width - 24)
         let videoH = collapsed ? 0 : (w - 16) * 9 / 16
         let h = 44 + videoH + (collapsed ? 0 : 8)
-        var o = pos ?? CGPoint(x: 12 + host.view.safeAreaInsets.left, y: vb.height - host.view.safeAreaInsets.bottom - 12 - h - (host.toolbarSide == "bottom" ? 62 : 0) - 48)
+        var o = pos ?? CGPoint(x: 12 + safe.left, y: vb.height - safe.bottom - 12 - h - 60)
         o.x = min(max(8, o.x), vb.width - w - 8)
-        o.y = min(max(host.view.safeAreaInsets.top + 8, o.y), vb.height - h - 8)
+        o.y = min(max(safe.top + 8, o.y), vb.height - h - 8)
         frame = CGRect(origin: o, size: CGSize(width: w, height: h))
         head.frame = CGRect(x: 8, y: 6, width: w - 14, height: 32)
         // collapsed: keep the web view alive (sound) but out of sight
         web.frame = collapsed ? CGRect(x: 8, y: 44, width: w - 16, height: 1) : CGRect(x: 8, y: 44, width: w - 16, height: videoH)
         web.alpha = collapsed ? 0.01 : 1
-        host.view.bringSubviewToFront(self)
     }
 
     @objc private func drag(_ g: UIPanGestureRecognizer) {
@@ -147,10 +152,13 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         place()
     }
 
-    func stop() {
+    /// closed: stop the sound, keep the player for the next video
+    func stopVideo() {
+        current = nil
+        playing = false
         web.stopLoading()
         web.loadHTMLString("", baseURL: nil)
-        web.configuration.userContentController.removeScriptMessageHandler(forName: "orbitYT")
+        superview?.window?.isHidden = true
     }
 }
 
@@ -161,16 +169,41 @@ final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { target?.userContentController(c, didReceive: m) }
 }
 
-extension EditorViewController {
-    func updateStudyDock() {
-        let d = focusInfo["study"] as? [String: Any]
-        if d == nil { studyDock?.update(nil); return }
-        let dock: StudyDockView
-        if let s = studyDock { dock = s } else {
-            dock = StudyDockView(host: self)
-            studyDock = dock
+/// the player's own window above the app (pets above it); only the player itself catches touches
+final class StudyWindow: UIWindow {
+    let dock = StudyDockView()
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !dock.isHidden, dock.superview != nil, dock.frame.contains(point) else { return nil }
+        return super.hitTest(point, with: event)
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        dock.place()
+    }
+}
+
+enum OrbitStudy {
+    static var window: StudyWindow?
+    static var send: (String, [String: Any]) -> Void = { _, _ in }
+
+    /// the player's state from the web app (nil = closed)
+    static func set(_ d: [String: Any]?) {
+        guard let d = d else { window?.dock.update(nil); window?.isHidden = true; return }
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let w: StudyWindow
+        if let x = window { w = x } else {
+            w = StudyWindow(windowScene: scene)
+            w.windowLevel = .normal + 1
+            w.backgroundColor = .clear
+            let vc = UIViewController()
+            vc.view.backgroundColor = .clear
+            w.rootViewController = vc
+            w.frame = scene.coordinateSpace.bounds
+            vc.view.addSubview(w.dock)
+            w.dock.send = { a, x in OrbitStudy.send(a, x) }
+            window = w
         }
-        if dock.superview == nil { view.addSubview(dock) }
-        dock.update(d)
+        w.isHidden = false
+        w.dock.update(d)
     }
 }
