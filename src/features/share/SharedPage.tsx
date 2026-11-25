@@ -68,7 +68,21 @@ export function takeSharedPdf(): File | null {
 export async function openSharedFile(f: File) {
   // ask where it goes: into the open notebook (before / after this page, at the end) or a new document
   if (isPdf(f) || isImageFile(f)) return useIncoming.getState().show(f)
-  toast('Orbit can open PDFs and pictures. This file type isn’t supported yet.', 'error')
+  const nb = await import('../../import/notebookImport')
+  if (nb.isForeignNotebook(f)) {
+    // a Notability / GoodNotes notebook opened with Orbit: it becomes a new notebook in the library
+    toast('Importing notebook…', 'info')
+    try {
+      const { currentLibraryFolder } = await import('../folders/folders')
+      const doc = await nb.importForeignNotebook(f, currentLibraryFolder() || undefined)
+      toast(`Imported “${doc.title}” (${doc.pages.length} page${doc.pages.length === 1 ? '' : 's'})`, 'success')
+      location.hash = `#/doc/${doc.id}`
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Couldn’t import that notebook.', 'error')
+    }
+    return
+  }
+  toast('Orbit can open PDFs, pictures, Notability and GoodNotes files. This file type isn’t supported yet.', 'error')
 }
 
 const isPdf = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
