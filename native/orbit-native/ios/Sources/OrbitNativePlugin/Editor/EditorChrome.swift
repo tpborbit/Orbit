@@ -9,6 +9,9 @@ final class ChromeViews {
     let zoomLabel = UILabel()
     let toolsScroll = UIScrollView()
     let optionsScroll = UIScrollView()
+    /// undo · redo · settings (scrolls too when the toolbar is narrow)
+    let actionsScroll = UIScrollView()
+    let actionStack = UIStackView()
     let row = UIStackView()
     var paletteStack: UIStackView?
     var paletteDrag: (from: Int, over: Int)?
@@ -222,14 +225,18 @@ extension EditorViewController {
             optionStack.topAnchor.constraint(equalTo: os.contentLayoutGuide.topAnchor),
             optionStack.bottomAnchor.constraint(equalTo: os.contentLayoutGuide.bottomAnchor),
             optionStack.heightAnchor.constraint(equalTo: os.frameLayoutGuide.heightAnchor),
-            // the options area keeps one width, so nothing jumps when you switch tools (web: 376 px)
-            os.widthAnchor.constraint(equalToConstant: 376),
+            // the options area keeps one width, so nothing jumps when you switch tools (web: 376 px);
+            // when the toolbar is narrow (Split View) all three parts shrink and scroll
+            os.widthAnchor.constraint(lessThanOrEqualToConstant: 376),
             ts.heightAnchor.constraint(equalToConstant: 48),
             os.heightAnchor.constraint(equalToConstant: 48),
         ])
         let toolsWidth = ts.widthAnchor.constraint(equalTo: toolStack.widthAnchor)
         toolsWidth.priority = .defaultHigh
         toolsWidth.isActive = true
+        let optionsWidth = os.widthAnchor.constraint(equalToConstant: 376)
+        optionsWidth.priority = UILayoutPriority(755)
+        optionsWidth.isActive = true
         undoButton.setImage(icon("undo-2", size: 21), for: .normal)
         undoButton.addTarget(self, action: #selector(undoTap), for: .touchUpInside)
         undoButton.accessibilityLabel = "Undo"
@@ -242,7 +249,29 @@ extension EditorViewController {
             b.heightAnchor.constraint(equalToConstant: 44).isActive = true
         }
         let settings = barButton("sliders-horizontal", "Toolbar settings", #selector(openToolbarSettings))
-        [ts, divider(), os, divider(), undoButton, redoButton, settings].forEach { row.addArrangedSubview($0) }
+        let acs = chrome.actionsScroll
+        let acts = chrome.actionStack
+        acs.showsHorizontalScrollIndicator = false
+        acs.subviews.forEach { $0.removeFromSuperview() }
+        acts.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        acts.spacing = 2
+        acts.alignment = .center
+        [undoButton, redoButton, settings].forEach { acts.addArrangedSubview($0) }
+        acts.translatesAutoresizingMaskIntoConstraints = false
+        acs.addSubview(acts)
+        NSLayoutConstraint.activate([
+            acts.leadingAnchor.constraint(equalTo: acs.contentLayoutGuide.leadingAnchor),
+            acts.trailingAnchor.constraint(equalTo: acs.contentLayoutGuide.trailingAnchor),
+            acts.topAnchor.constraint(equalTo: acs.contentLayoutGuide.topAnchor),
+            acts.bottomAnchor.constraint(equalTo: acs.contentLayoutGuide.bottomAnchor),
+            acts.heightAnchor.constraint(equalTo: acs.frameLayoutGuide.heightAnchor),
+            acs.heightAnchor.constraint(equalToConstant: 48),
+            acs.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        ])
+        let actionsWidth = acs.widthAnchor.constraint(equalTo: acts.widthAnchor)
+        actionsWidth.priority = UILayoutPriority(760)
+        actionsWidth.isActive = true
+        [ts, divider(), os, divider(), acs].forEach { row.addArrangedSubview($0) }
         row.translatesAutoresizingMaskIntoConstraints = false
         toolBar.contentView.addSubview(row)
         NSLayoutConstraint.activate([
