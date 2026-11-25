@@ -1,19 +1,20 @@
-/* Recycle Bin: deleted notebooks, PDFs, folders, typed notes and boards, kept for 30 days. */
+/* Recycle Bin: deleted notebooks, PDFs, folders, typed notes, boards and recordings, kept for 30 days. */
 import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
-import { FileText, Folder, LayoutGrid, NotebookPen, NotebookText, RotateCcw, Trash2 } from 'lucide-react'
+import { FileText, Folder, LayoutGrid, Mic, NotebookPen, NotebookText, RotateCcw, Trash2 } from 'lucide-react'
 import { db } from '../db/db'
 import type { TrashItem } from '../db/types'
 import { TRASH_DAYS, daysLeft, emptyTrash, purgeTrash, restoreTrash } from '../db/trash'
 import { Page, PageHeader } from '../components/Page'
 import { EmptyState, GlassButton, GlassPanel, confirmDialog, toast } from '../components/glass'
 
-const KIND: Record<TrashItem['kind'], string> = { document: 'Document', folder: 'Folder', note: 'Note', board: 'Board' }
+const KIND: Record<TrashItem['kind'], string> = { document: 'Document', folder: 'Folder', note: 'Note', board: 'Board', recording: 'Recording' }
 
 function icon(t: TrashItem) {
   if (t.kind === 'folder') return <Folder size={20} />
   if (t.kind === 'note') return <NotebookText size={20} />
   if (t.kind === 'board') return <LayoutGrid size={20} />
+  if (t.kind === 'recording') return <Mic size={20} />
   return t.payload.document?.kind === 'pdf' ? <FileText size={20} /> : <NotebookPen size={20} />
 }
 

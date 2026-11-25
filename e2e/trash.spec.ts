@@ -97,3 +97,23 @@ test('items older than 30 days are removed for good when Orbit starts', async ({
   await page.reload()
   await expect.poll(async () => (await table<Trash>(page, 'trash')).length).toBe(0)
 })
+
+test('a deleted recording waits in the Recycle Bin and comes back with its audio', async ({ page }) => {
+  await freshApp(page, '/trash')
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts')
+    const { deleteRecording } = await import('/src/features/recording/recorder.ts')
+    const now = new Date().toISOString()
+    await db.files.add({ id: 'aud1', name: 'recording', type: 'audio/mp4', size: 3, blob: new Blob(['abc']), createdAt: now })
+    const r = { id: 'rec1', ownerKey: 'doc1', fileId: 'aud1', title: 'Lecture audio', startedAt: Date.now(), durationMs: 5000, createdAt: now, updatedAt: now }
+    await db.recordings.add(r)
+    await deleteRecording(r)
+  })
+  await expect.poll(async () => (await table<{ id: string }>(page, 'recordings')).length).toBe(0)
+  await expect(page.getByTestId('trash-item')).toHaveCount(1)
+  await expect(page.getByTestId('trash-item')).toContainText('Lecture audio')
+  await expect(page.getByTestId('trash-item')).toContainText('Recording')
+  await page.getByTestId('trash-item').getByRole('button', { name: /Restore/ }).click()
+  await expect.poll(async () => (await table<{ id: string }>(page, 'recordings')).map((r) => r.id)).toEqual(['rec1'])
+  expect((await table<{ id: string }>(page, 'files')).map((f) => f.id)).toContain('aud1')
+})

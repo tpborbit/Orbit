@@ -109,7 +109,7 @@ export function RecordButton({ recordKey, recordTitle }: { recordKey: string; re
                   aria-label="Delete recording"
                   icon={<Trash2 size={15} className="text-[var(--danger)]" />}
                   onClick={async () => {
-                    if (await confirmDialog({ title: 'Delete this recording?', body: 'Your notes stay; only the audio is removed.', confirmLabel: 'Delete', danger: true })) await deleteRecording(r)
+                    if (await confirmDialog({ title: 'Move this recording to the Recycle Bin?', body: 'Your notes stay. You can restore it from the Recycle Bin for 30 days.', confirmLabel: 'Delete', danger: true })) await deleteRecording(r)
                   }}
                 />
               </div>

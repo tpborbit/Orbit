@@ -19,7 +19,7 @@ import { copyPages, pageClipboard, preparePaste } from '../../pdf/pageClipboard'
 import { addToMyStickers, builtinFile } from '../stickers/StickerPanel'
 import { PACKS, stickerPng } from '../stickers/packs'
 import type { NativeRequest } from './NativePicker'
-import { usePlayback, useRecorder } from '../recording/recorder'
+import { usePlayback, useRecorder, deleteRecording } from '../recording/recorder'
 import { getSettings, updateSettings, setTaskDone, createTask, createProject } from '../../db/repo'
 import { useFocus, MODE_LABEL, type CupSize, type DrinkId } from '../../stores/focus'
 import type { FocusMode, FocusPrefs } from '../../db/types'
@@ -524,6 +524,20 @@ export async function openNativeEditor(
           case 'recordings':
             await sendRecordings()
             break
+          case 'recording-delete': {
+            // to the Recycle Bin (restore it there within 30 days)
+            const r = c.id ? await db.recordings.get(c.id) : undefined
+            if (r) {
+              if (play.rec?.id === r.id) {
+                play.close()
+                send({ playback: null })
+              }
+              await deleteRecording(r)
+              send({ toast: `“${r.title || 'Recording'}” moved to the Recycle Bin` })
+            }
+            await sendRecordings()
+            break
+          }
           case 'play': {
             const r = c.id ? await db.recordings.get(c.id) : undefined
             if (!r) break

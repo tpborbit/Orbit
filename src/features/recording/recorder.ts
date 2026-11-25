@@ -95,12 +95,11 @@ export const useRecorder = create<RecorderState>((set, get) => ({
   },
 }))
 
+/** to the Recycle Bin (restore it from there within 30 days) */
 export async function deleteRecording(r: Recording) {
   if (usePlayback.getState().rec?.id === r.id) usePlayback.getState().close()
-  await db.transaction('rw', db.files, db.recordings, async () => {
-    await db.recordings.delete(r.id)
-    await db.files.delete(r.fileId)
-  })
+  const { trashRecording } = await import('../../db/trash')
+  await trashRecording(r)
 }
 
 export const formatTime = (ms: number) => {
