@@ -26,6 +26,8 @@ import type { FocusMode, FocusPrefs } from '../../db/types'
 import { elapsed, remaining } from '../../lib/timer'
 import { activeLayers, onAmbienceChange, setLayer, stopAll, type AmbienceKind } from '../cafe/ambience'
 import { cafeCupPng, cafeRoomPngs } from './cafeArt'
+import { knownPet, petFrames } from './petArt'
+import { uiStyleOf } from '../../lib/accent'
 import { storeImage } from '../../lib/files'
 import { makeObject } from '../../canvas/store'
 import { toDateKey } from '../../lib/util'
@@ -91,6 +93,7 @@ export interface NativeEditorConfig {
   pageClip?: number
   /** where the toolbar sits on this device (shared with the web editor) */
   toolbarSide?: string
+  pets?: string[]
   openDocs?: Array<{ id: string; title: string }>
   objects: CanvasObject[]
   tools: Record<string, unknown>
@@ -127,6 +130,8 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     // the Open tab: documents you have open, in your order
     pageClip: pageClipboard()?.pages.length ?? 0,
     toolbarSide: useToolbarSide.getState().side,
+    // desk pets (Cute mode) walk over the native editor too
+    pets: uiStyleOf(settings) === 'cute' ? (settings.pets ?? []).filter(knownPet) : [],
     openDocs: await Promise.all(useOpenDocs.getState().ids.map(async (id) => ({ id, title: (await db.documents.get(id))?.title ?? '' }))).then((l) => l.filter((d) => d.title)),
     inputMode: settings.inputMode,
     toolbar: settings.toolbar,
@@ -701,6 +706,9 @@ export async function openNativeEditor(
             await db.stickers.delete((c as unknown as { id: string }).id)
             send({ stickers: await stickerList() })
             break
+          case 'pet-frames':
+            send({ petFrames: await petFrames((c as unknown as { kind: string }).kind) })
+            break
           case 'toolbar-side': {
             const side = (c as unknown as { side: string }).side
             if (side === 'top' || side === 'bottom' || side === 'left' || side === 'right') useToolbarSide.getState().setSide(side)
@@ -941,6 +949,9 @@ export async function openNativeEditor(
       })
     }
     const unAmbience = onAmbienceChange(() => void sendFocus())
+    // the focus timer's "well done" / "back to it" for the pets
+    const onCheer = (e: Event) => send({ petCheer: (e as CustomEvent<string>).detail })
+    window.addEventListener('orbit:pet-cheer', onCheer)
     let lastTimer = useFocus.getState().timer
     let lastCafe = useFocus.getState().cafe
     const unFocus = useFocus.subscribe((st) => {
@@ -977,6 +988,7 @@ export async function openNativeEditor(
     sub.unsubscribe()
     unFocus()
     unAmbience()
+    window.removeEventListener('orbit:pet-cheer', onCheer)
     clearInterval(playTimer)
     usePlayback.getState().close()
     if (useRecorder.getState().status === 'recording') await useRecorder.getState().stop()

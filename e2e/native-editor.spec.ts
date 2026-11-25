@@ -400,3 +400,24 @@ test('native editor (beta): Focus page and CafÃ© run through the web timer; cafÃ
   await expect.poll(async () => ((await extras()).find((e) => e.cafeCup)?.cafeCup?.png.length ?? 0) > 500, { timeout: 15000 }).toBe(true)
   await cmd({ cmd: 'focus', action: 'reset' })
 })
+
+test('native editor (beta): desk pets get their picture frames from the web drawings', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await installMock(page)
+  await freshApp(page, '/documents')
+  await importPlanner(page)
+  const doc = (await table<Doc>(page, 'documents'))[0]
+  await page.evaluate(() => localStorage.setItem('orbit-native-editor', 'on'))
+  await page.goto('/#/documents')
+  await page.getByRole('button', { name: `Open ${doc.title}` }).first().click()
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __orbitNativeEditorMock: { command?: unknown } }).__orbitNativeEditorMock.command)).toBe(true)
+  await page.evaluate((j) => (window as unknown as { __orbitNativeEditorMock: { command: (j: string) => void } }).__orbitNativeEditorMock.command(j), JSON.stringify({ cmd: 'pet-frames', kind: 'goose' }))
+  type Extra = { petFrames?: { kind: string; sets: Record<string, string[]>; w: number } }
+  await expect
+    .poll(async () => {
+      const e = (await page.evaluate(() => ((window as unknown as { __nativeExtras?: unknown[] }).__nativeExtras ?? []) as unknown[])) as Extra[]
+      const f = e.find((x) => x.petFrames)?.petFrames
+      return f ? `${f.kind}:${Object.keys(f.sets).length}:${f.sets.walk.length}:${f.sets.walk[0].length > 500}` : ''
+    }, { timeout: 20000 })
+    .toBe('goose:6:6:true')
+})
