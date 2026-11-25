@@ -567,7 +567,15 @@ extension EditorViewController {
         // your toolbar (toolbar settings or Settings → Toolbar): the tools you keep, in your order
         var order = config.toolbar.filter { buttons[$0] != nil }
         if order.isEmpty { order = EditorViewController.allToolbarItems.map { $0.0 } }
-        for k in order { if let b = buttons[k] { toolStack.addArrangedSubview(b) } }
+        for k in order {
+            guard let b = buttons[k] else { continue }
+            // your own icon for this tool (Settings → icons: a built-in icon, emoji or your picture)
+            if let img = config.customIcons["tool:\(k)"] {
+                let r = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { _ in img.draw(in: CGRect(x: 0, y: 0, width: 24, height: 24)) }
+                b.setImage(r.withRenderingMode(.alwaysOriginal), for: .normal)
+            }
+            toolStack.addArrangedSubview(b)
+        }
 
         switch tool {
         case .ink(let t): buildInkOptions(t)

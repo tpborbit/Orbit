@@ -4,6 +4,8 @@ import { ApprovePage } from '../sync/Access'
 import { initCloud } from '../sync/auth'
 import { noteRoute } from '../lib/backTarget'
 import { Pets } from '../features/pets/Pets'
+import { NativePets } from '../features/pets/NativePets'
+import { isIosApp } from '../native'
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AppShell } from './AppShell'
@@ -157,7 +159,7 @@ export function App() {
       <ConfirmHost />
       <LookUpHost />
       <GlassToastHost />
-      <Pets />
+      {isIosApp ? <NativePets /> : <Pets />}
     </HashRouter>
   )
 }

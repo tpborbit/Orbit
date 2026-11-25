@@ -27,6 +27,7 @@ import { elapsed, remaining } from '../../lib/timer'
 import { activeLayers, onAmbienceChange, setLayer, stopAll, type AmbienceKind } from '../cafe/ambience'
 import { cafeCupPng, cafeRoomPngs } from './cafeArt'
 import { knownPet, petFrames } from './petArt'
+import { toolIconPngs } from './iconPng'
 import { useNativeEditorOpen } from './openState'
 import { uiStyleOf } from '../../lib/accent'
 import { storeImage } from '../../lib/files'
@@ -95,6 +96,7 @@ export interface NativeEditorConfig {
   /** where the toolbar sits on this device (shared with the web editor) */
   toolbarSide?: string
   pets?: string[]
+  customIcons?: Record<string, string>
   openDocs?: Array<{ id: string; title: string }>
   objects: CanvasObject[]
   tools: Record<string, unknown>
@@ -133,6 +135,7 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     toolbarSide: useToolbarSide.getState().side,
     // desk pets (Cute mode) walk over the native editor too
     pets: uiStyleOf(settings) === 'cute' ? (settings.pets ?? []).filter(knownPet) : [],
+    customIcons: await toolIconPngs(settings.customIcons),
     openDocs: await Promise.all(useOpenDocs.getState().ids.map(async (id) => ({ id, title: (await db.documents.get(id))?.title ?? '' }))).then((l) => l.filter((d) => d.title)),
     inputMode: settings.inputMode,
     toolbar: settings.toolbar,

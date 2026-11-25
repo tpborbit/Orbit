@@ -45,8 +45,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// the web app's focus timer state (Focus page, Café, pill)
     var focusInfo: [String: Any] = [:]
     weak var focusPanel: FocusPanelController?
-    let petsView = PetsView()
     var studyDock: StudyDockView?
+    var didAppearOnce = false
     var focusPill: UIButton?
     var textSelection: TextSelectionController?
     var fileWaiters: [String: [(Data, String) -> Void]] = [:]
@@ -310,7 +310,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     @objc func openClassic() { close("classic") }
 
     func close(_ reason: String) {
-        petsView.stop()
         studyDock?.stop()
         endTextEditing()
         model.flush()
@@ -328,8 +327,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
-        if petsView.superview == nil {
-            startPets()
+        if !didAppearOnce {
+            didAppearOnce = true
             if EditorViewController.pageListOpen && sidebar == nil { togglePageList() }
             onCommand?(["cmd": "focus-state"]) // timer, Study With Me: ask now that the editor is on screen
         }
@@ -1968,8 +1967,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if let f = d["focus"] as? [String: Any] { applyFocus(f) }
         if let r = d["cafeRoom"] as? [String: Any] { focusPanel?.cafeView?.setRoom(r) }
         if let c = d["cafeCup"] as? [String: Any] { focusPanel?.cafeView?.setCup(c) }
-        if let p = d["petFrames"] as? [String: Any] { addPet(p) }
-        if let c = d["petCheer"] as? String { petsView.pets.forEach { $0.cheer(c) } }
         if let r = d["refs"] as? [String: Any], let list = r["items"] as? [[String: Any]] { refPicker?.setItems(list) }
         if let r = d["refCreated"] as? [String: Any], let k = r["kind"] as? String, let id = r["id"] as? String { placeRef(k, id) }
         if let added = d["added"] as? [[String: Any]], !added.isEmpty {

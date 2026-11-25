@@ -172,6 +172,5 @@ extension EditorViewController {
         }
         if dock.superview == nil { view.addSubview(dock) }
         dock.update(d)
-        if petsView.superview != nil { view.bringSubviewToFront(petsView) }
     }
 }
