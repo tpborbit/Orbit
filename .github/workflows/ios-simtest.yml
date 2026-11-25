@@ -43,6 +43,16 @@ jobs:
           xcrun simctl install "$UDID" "$APP"
           xcrun simctl spawn "$UDID" log stream --style compact --level debug --predicate 'process == "App"' > out/device.log 2>&1 &
           SIMCTL_CHILD_ORBIT_SELFTEST=1 xcrun simctl launch --console-pty "$UDID" com.ponpaul.orbit > out/console.log 2>&1 &
+          # a CPU sample of the app at every step: shows what the main thread is busy with when it freezes
+          ( seen=0; mkdir -p out/samples
+            while sleep 1; do
+              n=$(grep -c "ORBITTEST step" out/console.log 2>/dev/null || echo 0)
+              if [ "$n" -gt "$seen" ]; then seen=$n
+                PID=$(pgrep -f "App.app/App" | head -1)
+                [ -n "$PID" ] && sample "$PID" 5 -mayDie -file "out/samples/step$n.txt" >/dev/null 2>&1
+              fi
+              grep -q "ORBITTEST done" out/console.log 2>/dev/null && break
+            done ) &
           for i in $(seq -w 1 75); do
             sleep 4
             xcrun simctl io "$UDID" screenshot --type=jpeg "out/shots/$i.jpg" >/dev/null 2>&1 || true
