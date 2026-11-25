@@ -47,6 +47,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     weak var focusPanel: FocusPanelController?
     var studyDock: StudyDockView?
     var didAppearOnce = false
+    var toolDragStart = CGPoint.zero
+    var selfTestFirstTool: Tool?
     var focusPill: UIButton?
     var textSelection: TextSelectionController?
     var fileWaiters: [String: [(Data, String) -> Void]] = [:]
@@ -235,7 +237,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let sBottom = toolbarSide == "bottom" ? toolBar.frame.minY - 10 : view.bounds.height - 12 - view.safeAreaInsets.bottom
         sidebar?.frame = CGRect(x: sx, y: chromeTop + 10, width: 150, height: sBottom - chromeTop - 10)
         layoutSelectionBar()
-        updateFocusPill()
     }
 
     /// (re)build the pages (after adding, removing or moving one)
@@ -331,6 +332,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             didAppearOnce = true
             if EditorViewController.pageListOpen && sidebar == nil { togglePageList() }
             onCommand?(["cmd": "focus-state"]) // timer, Study With Me: ask now that the editor is on screen
+            runSelfTest()
         }
     }
     @objc func redoTap() { clearSelection(); model.redo() }
@@ -954,6 +956,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         case .changed: updateSelDrag(p)
         default: endSelDrag()
         }
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        // holding the toolbar to move it: only on its background, buttons keep their own long press
+        if g.name == "toolbar-hold" { var v = touch.view; while let x = v, x !== toolBar { if x is UIControl { return false }; v = x.superview }; return true }
+        return true
     }
 
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {

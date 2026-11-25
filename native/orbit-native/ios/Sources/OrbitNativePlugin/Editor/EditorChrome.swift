@@ -198,6 +198,8 @@ extension EditorViewController {
         right.spacing = 10
         right.alignment = .center
         topBar.contentView.addSubview(right)
+        focusPill = nil
+        updateFocusPill() // the running timer goes back left of zoom
         left.tag = 101
         updateZoomLabel()
 
@@ -252,6 +254,12 @@ extension EditorViewController {
             let pan = UIPanGestureRecognizer(target: self, action: #selector(dragToolbar(_:)))
             grip.addGestureRecognizer(pan)
             grip.addAction(UIAction { [weak self] _ in self?.chooseToolbarSide() }, for: .touchUpInside)
+            // or hold the toolbar anywhere that isn't a button, then drag
+            let hold = UILongPressGestureRecognizer(target: self, action: #selector(dragToolbar(_:)))
+            hold.minimumPressDuration = 0.3
+            hold.delegate = self
+            hold.name = "toolbar-hold"
+            toolBar.addGestureRecognizer(hold)
         }
         row.translatesAutoresizingMaskIntoConstraints = false
         toolBar.contentView.addSubview(row)
@@ -393,27 +401,37 @@ extension EditorViewController {
         UIView.animate(withDuration: 0.25) { self.view.layoutIfNeeded() }
     }
 
-    /// drag the grip: the toolbar follows your finger, then snaps to the nearest side
-    @objc func dragToolbar(_ g: UIPanGestureRecognizer) {
+    /// drag the grip (or hold the toolbar and drag): the toolbar follows your finger, then snaps to the nearest side
+    @objc func dragToolbar(_ g: UIGestureRecognizer) {
+        let p = g.location(in: view)
         switch g.state {
-        case .changed:
-            let t = g.translation(in: view)
-            toolBar.transform = CGAffineTransform(translationX: t.x, y: t.y)
+        case .began:
+            toolDragStart = p
             toolBar.alpha = 0.85
-        case .ended, .cancelled:
-            let p = g.location(in: view)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        case .changed:
+            toolBar.transform = CGAffineTransform(translationX: p.x - toolDragStart.x, y: p.y - toolDragStart.y)
+            toolBar.alpha = 0.85
+        case .ended, .cancelled, .failed:
             let b = view.bounds
+            let moved = hypot(p.x - toolDragStart.x, p.y - toolDragStart.y) > 30
             let d = [("top", p.y / b.height), ("bottom", (b.height - p.y) / b.height), ("left", p.x / b.width), ("right", (b.width - p.x) / b.width)]
             let side = d.min { $0.1 < $1.1 }!.0
             toolBar.transform = .identity
             toolBar.alpha = 1
-            if g.state == .ended { setToolbarSide(side) }
+            if g.state == .ended && moved && side != toolbarSide { setToolbarSide(side) } else { view.setNeedsLayout() }
         default: break
         }
     }
 
     /// where the page area starts below the header / toolbar (selection bar, panels use it)
     var chromeTop: CGFloat { toolbarSide == "top" ? toolBar.frame.maxY : topBar.frame.maxY }
+
+    /// (while it is being dragged the toolbar keeps its place under the finger)
+    private func setToolBarFrame(_ r: CGRect) {
+        guard toolBar.transform == .identity else { return }
+        toolBar.frame = r
+    }
 
     func layoutChrome(_ safe: UIEdgeInsets) {
         let w = view.bounds.width
@@ -432,13 +450,13 @@ extension EditorViewController {
             let top = safe.top + 76, bottom = h - safe.bottom - 12
             let th = min(bottom - top, rowSize.height + 12)
             let x = toolbarSide == "left" ? 10 + safe.left : w - 10 - safe.right - 56
-            toolBar.frame = CGRect(x: x, y: top + (bottom - top - th) / 2, width: 56, height: th)
+            setToolBarFrame(CGRect(x: x, y: top + (bottom - top - th) / 2, width: 56, height: th))
         case "bottom":
             let tw = min(w - 24, rowSize.width + 12)
-            toolBar.frame = CGRect(x: (w - tw) / 2, y: h - safe.bottom - 10 - 52, width: tw, height: 52)
+            setToolBarFrame(CGRect(x: (w - tw) / 2, y: h - safe.bottom - 10 - 52, width: tw, height: 52))
         default:
             let tw = min(w - 24, rowSize.width + 12)
-            toolBar.frame = CGRect(x: (w - tw) / 2, y: safe.top + 70, width: tw, height: 52)
+            setToolBarFrame(CGRect(x: (w - tw) / 2, y: safe.top + 70, width: tw, height: 52))
         }
     }
 
