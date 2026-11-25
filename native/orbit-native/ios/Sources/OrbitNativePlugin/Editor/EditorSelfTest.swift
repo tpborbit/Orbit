@@ -27,6 +27,8 @@ extension EditorViewController {
             ("page panel open", { [weak self] in self?.togglePageList() }),
             ("page panel close", { [weak self] in self?.togglePageList() }),
             ("page grid", { [weak self] in self?.openGrid() }),
+            ("invert colours on", { [weak self] in self?.toggleInvert() }),
+            ("invert colours off", { [weak self] in self?.toggleInvert() }),
             ("focus start", { [weak self] in self?.focusAction("start") }),
             ("focus panel (timer)", { [weak self] in self?.openFocusPanel(tab: 0) }),
             ("focus pause", { [weak self] in self?.focusAction("pause") }),
