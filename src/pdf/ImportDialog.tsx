@@ -11,6 +11,7 @@ import { makeObject } from '../canvas/store'
 import { cx, formatBytes, newId, nowIso } from '../lib/util'
 import { pickFile } from '../lib/files'
 import { FolderSelect, currentLibraryFolder } from '../features/folders/folders'
+import { importForeignNotebook, isForeignNotebook } from '../import/notebookImport'
 
 type Mode = 'planner' | 'document' | 'board'
 type Step = 'pick' | 'reading' | 'review' | 'importing' | 'error'
@@ -95,8 +96,23 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
   const load = async (f: File) => {
     setFile(f)
     setError(null)
+    if (isForeignNotebook(f)) {
+      // a Notability or GoodNotes notebook: pages, PDFs, pictures, text and handwriting come in as a new notebook
+      setStep('importing')
+      setProgress(0.3)
+      try {
+        const doc = await importForeignNotebook(f, folderId || undefined)
+        toast(`Imported “${doc.title}” (${doc.pages.length} page${doc.pages.length === 1 ? '' : 's'})`, 'success')
+        onClose()
+        nav(`/doc/${doc.id}`)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+        setStep('error')
+      }
+      return
+    }
     if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') {
-      setError('Please choose a PDF file.')
+      setError('Please choose a PDF, Notability (.note) or GoodNotes (.goodnotes) file.')
       setStep('error')
       return
     }
@@ -124,7 +140,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
   }, [open, initialFile])
 
   const choose = async () => {
-    const [f] = await pickFile('application/pdf,.pdf')
+    const [f] = await pickFile('application/pdf,.pdf,.note,.goodnotes')
     if (f) await load(f)
   }
 
