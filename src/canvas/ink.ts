@@ -202,7 +202,7 @@ export function strokeOutline(points: number[], data: Pick<StrokeData, 'tool' | 
   const scaled = input.map(([x, y, pr]) => [x * K, y * K, pr])
   const opts = {
     size: data.size * K,
-    thinning: data.tool === 'highlighter' ? 0 : p.thinning,
+    thinning: p.thinning,
     smoothing: p.smoothing,
     streamline: p.streamline,
     simulatePressure: simulate,
