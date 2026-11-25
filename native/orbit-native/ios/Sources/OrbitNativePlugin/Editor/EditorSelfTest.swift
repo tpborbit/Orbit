@@ -25,6 +25,13 @@ extension EditorViewController {
             ("tool hand", { [weak self] in self?.setTool(.hand) }),
             ("tool back to the first", { [weak self] in guard let s = self else { return }; s.setTool(s.selfTestFirstTool ?? .hand) }),
             ("drag check", { [weak self] in self?.selfTestDrag() }),
+            ("picture: web-style bars + properties", { [weak self] in self?.selfTestPicture() }),
+            ("lasso ink size + colour", { [weak self] in self?.selfTestInk() }),
+            ("record start (microphone)", { [weak self] in self?.onCommand?(["cmd": "record-start"]) }),
+            ("recording runs", { SelfTest.log("recording still alive") }),
+            ("record stop", { [weak self] in self?.onCommand?(["cmd": "record-stop"]) }),
+            ("colour panel + presets", { [weak self] in self?.selfTestPalette() }),
+            ("toolbar size", { [weak self] in guard let s = self else { return }; SelfTest.log("toolbar frame \(s.toolBar.frame) tools seen \(s.visibleToolCount)") }),
             ("page panel open", { [weak self] in self?.togglePageList() }),
             ("page panel close", { [weak self] in self?.togglePageList() }),
             ("page grid", { [weak self] in self?.openGrid() }),
@@ -100,5 +107,74 @@ extension EditorViewController {
         }
         model.commit([(id, nil)])
         clearSelection()
+    }
+
+    /// a picture: select it → the web's two bars and the Image properties card; arrange, rotate, opacity, lock
+    func selfTestPicture() {
+        guard let page = pageViews.first else { SelfTest.log("picture FAIL no page"); return }
+        let a = newId(), b = newId(), now = isoNow()
+        func pic(_ id: String, _ x: Double, _ z: Double) -> [String: Any] {
+            ["id": id, "ownerId": page.page.ownerId, "type": "image", "x": x, "y": 120.0, "width": 160.0, "height": 120.0, "rotation": 0, "z": z,
+             "locked": false, "data": ["fileId": "", "opacity": 1], "createdAt": now, "updatedAt": now]
+        }
+        addObjects([pic(a, 80, 1), pic(b, 140, 2)])
+        selection = [a]
+        selectionOwner = page.page.ownerId
+        EditorViewController.imagePropsOpen = true
+        drawSelection()
+        showSelectionBar()
+        var ok = true
+        func check(_ name: String, _ pass: Bool) { SelfTest.log("picture \(name) \(pass ? "PASS" : "FAIL")"); if !pass { ok = false } }
+        let bars = (selectionBar as? UIStackView)?.arrangedSubviews.count ?? 0
+        check("two bars", bars == 2)
+        check("properties card", view.viewWithTag(7310) != nil)
+        stepZ(up: true)
+        check("forward one (above the other)", (model.objects[a]?.z ?? 0) > (model.objects[b]?.z ?? 0))
+        stepZ(up: false)
+        check("backward one (below the other)", (model.objects[a]?.z ?? 0) < (model.objects[b]?.z ?? 0))
+        setRotation(30)
+        check("rotation 30°", abs((model.objects[a]?.rotation ?? 0) - 30) < 0.5)
+        setRotation(0)
+        setOpacity(0.5)
+        check("opacity 50%", abs(num(model.objects[a]?.data["opacity"], 1) - 0.5) < 0.01)
+        check("layer drawn", page.layer(for: a) != nil)
+        setLocked(true)
+        check("lock (selection closed, card gone)", (model.objects[a]?.locked ?? false) && selection.isEmpty && view.viewWithTag(7310) == nil)
+        SelfTest.log(ok ? "picture check PASS" : "picture check FAIL")
+        model.commit([(a, nil), (b, nil)])
+    }
+
+    /// lasso a stroke: change its size like Notability, then its colour from the pen's palette
+    func selfTestInk() {
+        guard let page = pageViews.first else { SelfTest.log("ink FAIL no page"); return }
+        let id = newId(), now = isoNow()
+        addObjects([["id": id, "ownerId": page.page.ownerId, "type": "stroke", "x": 98.0, "y": 298.0, "width": 104.0, "height": 44.0, "rotation": 0, "z": 5,
+                     "locked": false, "data": ["tool": "pen", "color": "#000000", "size": 2.0, "points": [2.0, 2.0, 0.5, 52.0, 42.0, 0.5, 102.0, 2.0, 0.5]],
+                     "createdAt": now, "updatedAt": now]])
+        selection = [id]
+        selectionOwner = page.page.ownerId
+        drawSelection()
+        showSelectionBar()
+        change { $0.isStroke ? $0.withInkSize(6) : nil }
+        let size = model.objects[id]?.size ?? 0
+        change { $0.recoloured("#ff3b30") }
+        let colour = (model.objects[id]?.color ?? "").lowercased()
+        SelfTest.log(abs(size - 6) < 0.01 ? "ink size PASS (2 → \(size))" : "ink size FAIL (\(size))")
+        SelfTest.log(colour == "#ff3b30" ? "ink colour PASS" : "ink colour FAIL (\(colour))")
+        clearSelection()
+        model.commit([(id, nil)])
+    }
+
+    /// the colour panel opens; a preset can be added and removed again
+    func selfTestPalette() {
+        let before = presetColors
+        presetColors = before + ["#123456"]
+        let added = presetColors.last == "#123456"
+        presetColors = before
+        SelfTest.log(added ? "presets edit PASS" : "presets edit FAIL")
+        openPalettePanel(.pen, editIndex: nil, from: toolBar)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            SelfTest.log(self?.presentedViewController is PalettePanelController ? "colour panel PASS" : "colour panel FAIL (\(String(describing: self?.presentedViewController)))")
+        }
     }
 }
