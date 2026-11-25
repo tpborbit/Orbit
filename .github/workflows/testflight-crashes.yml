@@ -1,0 +1,54 @@
+name: TestFlight crash reports
+
+# Downloads the crash reports testers sent from TestFlight ("Share crash with developer") through the
+# App Store Connect API, using the same key as the TestFlight upload. Read-only. Runs on Linux (cheap).
+on:
+  workflow_dispatch:
+
+jobs:
+  crashes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch crash reports
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography
+          mkdir -p crashes
+          "$RUNNER_TEMP/py/bin/python" - <<'PY'
+          import json, os, time, urllib.error, urllib.request, jwt
+          now = int(time.time())
+          token = jwt.encode({"iss": os.environ["ISSUER"], "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"},
+                             os.environ["ASC_KEY_P8"], algorithm="ES256", headers={"kid": os.environ["KEY_ID"], "typ": "JWT"})
+          def get(path):
+              url = path if path.startswith("http") else "https://api.appstoreconnect.apple.com" + path
+              req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+              try:
+                  return json.load(urllib.request.urlopen(req))
+              except urllib.error.HTTPError as e:
+                  print("HTTP", e.code, path, e.read().decode()[:500])
+                  return None
+          apps = get("/v1/apps?filter[bundleId]=com.ponpaul.orbit")["data"]
+          app = apps[0]["id"]
+          subs = get(f"/v1/apps/{app}/betaFeedbackCrashSubmissions?limit=20&sort=-createdDate&include=build")
+          if not subs:
+              raise SystemExit(1)
+          builds = {b["id"]: b["attributes"].get("version") for b in subs.get("included", []) if b["type"] == "builds"}
+          for s in subs["data"]:
+              a = s["attributes"]
+              bid = (s.get("relationships", {}).get("build", {}).get("data") or {}).get("id")
+              name = f"crashes/{a.get('createdDate','')[:19].replace(':','-')}_build{builds.get(bid,'?')}_{s['id'][:8]}"
+              print(name, "|", a.get("deviceModel"), a.get("osVersion"), "|", a.get("comment") or "")
+              json.dump(a, open(name + ".json", "w"), indent=1)
+              log = get(f"/v1/betaFeedbackCrashSubmissions/{s['id']}/crashLog")
+              if log:
+                  open(name + ".crash", "w").write(log["data"]["attributes"].get("logText") or "")
+          PY
+          ls -la crashes
+      - uses: actions/upload-artifact@v4
+        with:
+          name: testflight-crashes
+          path: crashes
