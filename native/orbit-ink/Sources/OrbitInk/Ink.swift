@@ -102,6 +102,7 @@ public enum Ink {
 
     /// Outline polygon of a stroke (same as the web app's strokeOutline).
     public static func outline(_ points: [Double], tool: InkTool, size: Double, pressure: Bool, complete: Bool = true) -> [V] {
+        if tool == .highlighter { return highlighterOutline(points, size: size) }
         let p = preset(tool)
         let (input, simulate) = shapeInput(points, tool: tool, pressure: pressure, size: size)
         let scaled = input.map { PF.In(x: $0.0 * K, y: $0.1 * K, p: $0.2) }
@@ -110,6 +111,40 @@ public enum Ink {
         let o = PF.Options(size: size * K, thinning: tool == .highlighter ? 0 : p.thinning, smoothing: p.smoothing, simulate: simulate,
                            taperStart: p.taperStart * K, taperEnd: p.taperEnd * K, last: complete)
         return PF.outline(sp, o).map { V($0.x / K, $0.y / K) }
+    }
+
+    /// Highlighter: a flat chisel marker — the same width all along with square ends (no big round blob at
+    /// the start that then narrows). Same as the web's highlighterOutline (ink.ts).
+    public static func highlighterOutline(_ points: [Double], size: Double) -> [V] {
+        var xy: [(Double, Double)] = []
+        var i = 0
+        while i + 1 < points.count {
+            if let last = xy.last, hypot(points[i] - last.0, points[i + 1] - last.1) < 0.3 { i += 3; continue }
+            xy.append((points[i], points[i + 1]))
+            i += 3
+        }
+        let h = max(0.5, size) / 2
+        if xy.count < 2 {
+            let (x, y) = xy.first ?? (points.first ?? 0, points.count > 1 ? points[1] : 0)
+            return [V(x - h / 2, y - h), V(x + h / 2, y - h), V(x + h / 2, y + h), V(x - h / 2, y + h)]
+        }
+        var c = xy
+        for _ in 0..<2 {
+            let prev = c
+            c = prev.enumerated().map { k, q in
+                k == 0 || k == prev.count - 1 ? q : ((prev[k - 1].0 + 2 * q.0 + prev[k + 1].0) / 4, (prev[k - 1].1 + 2 * q.1 + prev[k + 1].1) / 4)
+            }
+        }
+        var left: [V] = [], right: [V] = []
+        for k in 0..<c.count {
+            let a = c[max(0, k - 1)], b = c[min(c.count - 1, k + 1)]
+            var l = hypot(b.0 - a.0, b.1 - a.1)
+            if l == 0 { l = 1 }
+            let dx = (b.0 - a.0) / l, dy = (b.1 - a.1) / l
+            left.append(V(c[k].0 - dy * h, c[k].1 + dx * h))
+            right.append(V(c[k].0 + dy * h, c[k].1 - dx * h))
+        }
+        return left + right.reversed()
     }
 
     /// Outline → closed path, with the same quadratic smoothing as the web's SVG path.
