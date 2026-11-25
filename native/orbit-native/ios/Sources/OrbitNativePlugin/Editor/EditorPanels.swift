@@ -296,8 +296,11 @@ final class PalettePanelController: UIViewController {
             list.axis = .vertical
             list.spacing = 6
             let all = (tool == .highlighter ? PalettePanelController.readyMadeHighlight : []) + PalettePanelController.readyMade
-            // the top three as rows; the rest in a drop-down, so the panel stays short
-            for (name, colors) in all.prefix(3) {
+            // your top three (you tick them) as rows; the rest in a drop-down, so the panel stays short
+            let pins = pinnedNames(all)
+            let top = pins.compactMap { n in all.first { $0.0 == n } }
+            let rest = all.filter { !pins.contains($0.0) }
+            for (name, colors) in top {
                 let row = UIButton(type: .system)
                 row.backgroundColor = .secondarySystemFill
                 row.layer.cornerRadius = 12
@@ -327,7 +330,7 @@ final class PalettePanelController: UIViewController {
                 row.addAction(UIAction { [weak self] _ in self?.useReadyMade(name, colors) }, for: .touchUpInside)
                 list.addArrangedSubview(row)
             }
-            if all.count > 3 {
+            do {
                 var mc = UIButton.Configuration.gray()
                 mc.title = "More palettes"
                 mc.image = UIImage(systemName: "chevron.down")
@@ -337,9 +340,14 @@ final class PalettePanelController: UIViewController {
                 let more = UIButton(configuration: mc)
                 more.contentHorizontalAlignment = .leading
                 more.heightAnchor.constraint(equalToConstant: 40).isActive = true
-                more.menu = UIMenu(children: all.dropFirst(3).map { name, colors in
+                let use = UIMenu(title: "", options: .displayInline, children: rest.map { name, colors in
                     UIAction(title: name, image: PalettePanelController.dotsImage(colors)) { [weak self] _ in self?.useReadyMade(name, colors) }
                 })
+                // tick your top three (a fourth tick replaces the oldest)
+                let pick = UIMenu(title: "Choose top three", image: UIImage(systemName: "pin"), children: all.map { name, colors in
+                    UIAction(title: name, image: PalettePanelController.dotsImage(colors), state: pins.contains(name) ? .on : .off) { [weak self] _ in self?.togglePin(name, all) }
+                })
+                more.menu = UIMenu(children: [use, pick])
                 more.showsMenuAsPrimaryAction = true
                 list.addArrangedSubview(more)
             }
@@ -563,6 +571,25 @@ final class PalettePanelController: UIViewController {
         }
         build()
         host?.rebuildTools()
+    }
+
+    /// the pinned palettes (names, at most three; none chosen = the first three)
+    private func pinnedNames(_ all: [(String, [String])]) -> [String] {
+        let saved = (host?.config.options["pinnedPalettes"] as? [String] ?? []).filter { n in all.contains { $0.0 == n } }
+        return saved.isEmpty ? all.prefix(3).map { $0.0 } : Array(saved.prefix(3))
+    }
+
+    private func togglePin(_ name: String, _ all: [(String, [String])]) {
+        var pins = pinnedNames(all)
+        if let i = pins.firstIndex(of: name) {
+            guard pins.count > 1 else { return } // keep at least one
+            pins.remove(at: i)
+        } else {
+            pins.append(name)
+            if pins.count > 3 { pins.removeFirst() }
+        }
+        host?.config.options["pinnedPalettes"] = pins
+        build()
     }
 
     /// a ready-made palette becomes one of your sets (or switches to it if you already have it)
