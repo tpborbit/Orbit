@@ -1014,6 +1014,8 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               onAddColor={addColor}
               onSwitchSet={(id) => switchSet(id)}
               onSetsChange={(sets, id) => switchSet(id, sets)}
+              presets={opts.presetColors}
+              onPresetsChange={(list) => set((x) => ({ ...x, presetColors: list ?? [] }))}
               onEyedropper={() => {
                 setEdit(null)
                 requestEyedropper((hex) => addColor(hex, true))
@@ -1034,6 +1036,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
                 switchSet(id)
                 setEdit(null)
               }}
+              presets={opts.presetColors}
               onSetsChange={(sets, id) => {
                 switchSet(id, sets)
                 setEdit(null)

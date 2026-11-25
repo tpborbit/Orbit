@@ -90,7 +90,7 @@ extension EditorViewController {
             return b
         }
         func colours(_ title: String, _ apply: @escaping (String) -> Void, none: Bool = false) -> UIMenu {
-            var acts: [UIMenuElement] = (config.inkPalette + PalettePanelController.presets.prefix(12)).reduce(into: [String]()) { r, c in if !r.contains(c) { r.append(c) } }.map { c in
+            var acts: [UIMenuElement] = (config.inkPalette + presetColors.prefix(12)).reduce(into: [String]()) { r, c in if !r.contains(c) { r.append(c) } }.map { c in
                 UIAction(title: c, image: UIImage(systemName: "circle.fill")?.withTintColor(parseColor(c), renderingMode: .alwaysOriginal)) { _ in apply(c) }
             }
             if none { acts.insert(UIAction(title: "None", image: UIImage(systemName: "circle.slash")) { _ in apply("") }, at: 0) }
