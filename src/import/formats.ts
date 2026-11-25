@@ -97,6 +97,39 @@ export function parseBplist(buf: Uint8Array): PlistValue {
   return obj(top)
 }
 
+/** an XML property list (or a binary one) → values */
+export function parsePlist(buf: Uint8Array): PlistValue {
+  if (buf[0] === 0x62) return parseBplist(buf)
+  const doc = new DOMParser().parseFromString(new TextDecoder().decode(buf), 'application/xml')
+  const val = (el: Element): PlistValue => {
+    switch (el.tagName) {
+      case 'dict': {
+        const out: { [k: string]: PlistValue } = {}
+        const kids = [...el.children]
+        for (let i = 0; i + 1 < kids.length; i += 2) out[kids[i].textContent ?? ''] = val(kids[i + 1])
+        return out
+      }
+      case 'array':
+        return [...el.children].map(val)
+      case 'string':
+        return el.textContent ?? ''
+      case 'integer':
+      case 'real':
+        return Number(el.textContent)
+      case 'true':
+        return true
+      case 'false':
+        return false
+      case 'date':
+        return new Date(el.textContent ?? '')
+      default:
+        return null
+    }
+  }
+  const root = doc.documentElement?.firstElementChild
+  return root ? val(root) : null
+}
+
 /** NSKeyedArchiver: follow UIDs into $objects, unwrap NSArray / NSDictionary / NSData / NSString */
 export class Archive {
   readonly objects: PlistValue[]
@@ -345,13 +378,87 @@ export function tpl(u: Uint8Array): { sig: string; vals: TplValue[] } {
   return { sig, vals: types.map(read) }
 }
 
-/** plain text from simple RTF (GoodNotes text boxes) */
+/** plain text from RTF (GoodNotes text boxes): paragraphs, tabs, bullets, unicode; tables of fonts / colours / lists skipped */
 export function rtfText(rtf: string): string {
-  let s = rtf.replace(/\\'([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
-  s = s.replace(/\\u(-?\d+)\??/g, (_, n) => String.fromCharCode((Number(n) + 65536) % 65536))
-  // drop the font / colour tables and other groups that start with a control word
-  s = s.replace(/\{\\\*?\\(fonttbl|colortbl|expandedcolortbl|stylesheet|info)[^{}]*(\{[^{}]*\}[^{}]*)*\}/g, '')
-  s = s.replace(/\\(par|line)\b ?/g, '\n').replace(/\\tab\b ?/g, '\t')
-  s = s.replace(/\\[a-z]+-?\d* ?/gi, '').replace(/[{}]/g, '')
-  return s.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim()
+  const skipDest = new Set(['fonttbl', 'colortbl', 'expandedcolortbl', 'stylesheet', 'info', 'listtable', 'listoverridetable', 'pict', 'header', 'footer'])
+  const cp1252: Record<number, string> = { 0x95: '•', 0x96: '–', 0x97: '—', 0x91: '‘', 0x92: '’', 0x93: '“', 0x94: '”', 0x85: '…' }
+  let out = ''
+  // per group: skipping? how many fallback characters follow \uN
+  const stack: Array<{ skip: boolean; uc: number }> = []
+  let st = { skip: false, uc: 1 }
+  let pendingSkip = 0
+  let i = 0
+  const emit = (t: string) => {
+    if (pendingSkip > 0) {
+      pendingSkip--
+      return
+    }
+    if (!st.skip) out += t
+  }
+  while (i < rtf.length) {
+    const c = rtf[i]
+    if (c === '{') {
+      stack.push(st)
+      st = { ...st }
+      i++
+      // a destination group: {\* ...} or {\fonttbl ...}
+      const m = /^\\(\*|[a-z]+)/i.exec(rtf.slice(i, i + 24))
+      if (m && (m[1] === '*' || skipDest.has(m[1]))) st.skip = true
+      continue
+    }
+    if (c === '}') {
+      st = stack.pop() ?? { skip: false, uc: 1 }
+      i++
+      continue
+    }
+    if (c === '\\') {
+      const n = rtf[i + 1]
+      if (n === '\\' || n === '{' || n === '}') {
+        emit(n)
+        i += 2
+        continue
+      }
+      if (n === '\n' || n === '\r') {
+        emit('\n')
+        i += 2
+        continue
+      }
+      if (n === "'") {
+        const code = parseInt(rtf.slice(i + 2, i + 4), 16)
+        emit(cp1252[code] ?? String.fromCharCode(code))
+        i += 4
+        continue
+      }
+      const m = /^\\([a-z]+)(-?\d+)? ?/i.exec(rtf.slice(i, i + 40))
+      if (!m) {
+        i += 2
+        continue
+      }
+      i += m[0].length
+      const word = m[1]
+      const num = m[2] !== undefined ? Number(m[2]) : undefined
+      if (word === 'par' || word === 'line') emit('\n')
+      else if (word === 'tab') emit('\t')
+      else if (word === 'uc') st.uc = num ?? 1
+      else if (word === 'u' && num !== undefined) {
+        if (!st.skip) out += String.fromCharCode((num + 65536) % 65536)
+        pendingSkip = st.uc
+      } else if (word === 'listtext') {
+        /* the bullet in front of a list item: keep it (it follows as \'95) */
+      }
+      continue
+    }
+    if (c === '\n' || c === '\r') {
+      i++
+      continue
+    }
+    emit(c)
+    i++
+  }
+  return out
+    .split('\n')
+    .map((l) => l.replace(/\s+$/, ''))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
 }
