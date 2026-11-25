@@ -897,7 +897,14 @@ export async function openNativeEditor(
               let name: string
               let bytes: Uint8Array
               let mime: string
-              if (a.format === 'pdf') {
+              if (a.format === 'pdf' && a.mode === 'vector' && a.background && sub.pages.some((p) => p.source.kind === 'pdf')) {
+                // large PDFs: only the annotations are made here; the app puts them over the original pages
+                // one page at a time from the file on disk (the whole PDF in memory ran the app out of memory)
+                const overlay = await exportDocumentPdf(sub, data, { mode: 'vector', annotations: a.annotations, background: true, overlay: true, onProgress: (d, t) => send({ exportProgress: (d / t) * 0.5 }) })
+                const merge = sub.pages.map((p) => (p.source.kind === 'pdf' ? { fileId: p.source.fileId ?? cur.fileId ?? '', index: p.source.index } : null))
+                send({ exported: { name: `${base}.pdf`, mime: 'application/pdf', b64: bytesToBase64(overlay), merge } })
+                break
+              } else if (a.format === 'pdf') {
                 bytes = await exportDocumentPdf(sub, data, { mode: a.mode, annotations: a.annotations, background: a.background, onProgress: (d, t) => send({ exportProgress: d / t }) })
                 name = `${base}${a.mode === 'flatten' ? ' (flattened)' : ''}.pdf`
                 mime = 'application/pdf'

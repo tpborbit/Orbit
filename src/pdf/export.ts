@@ -45,6 +45,9 @@ export interface ExportOptions {
   background?: boolean
   onProgress?: (done: number, total: number) => void
   signal?: { cancelled: boolean }
+  /** iPad: only the annotations (and paper pages) — the app lays them over the original PDF pages itself,
+   * page by page from the file on disk, so a very large PDF never has to fit in memory here */
+  overlay?: boolean
 }
 
 const RASTER_SCALE = 3 // ~216 dpi for text/widgets
@@ -367,7 +370,7 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
   // Standard export: original page content untouched + annotations drawn on top.
   let pdf: PDFDocument
   let originals: PDFPage[] = []
-  if (doc.fileId && withBg) {
+  if (doc.fileId && withBg && !opts.overlay) {
     const f = await db.files.get(doc.fileId)
     if (!f) throw new Error('The original PDF is missing from local storage.')
     pdf = await PDFDocument.load(await f.blob.arrayBuffer(), { ignoreEncryption: true, updateMetadata: false })
@@ -380,8 +383,8 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
   const used = new Set<PDFPage>()
   const foreign = new Map<string, PDFDocument>()
   for (const p of doc.pages) {
-    if (!withBg) {
-      // annotations only: a plain white page of the same size
+    if (!withBg || (opts.overlay && p.source.kind === 'pdf')) {
+      // annotations only: a plain page of the same size (overlay: see-through, laid over the original)
       finalPages.push(pdf.addPage([p.width, p.height]))
       continue
     }
