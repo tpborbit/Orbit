@@ -161,8 +161,42 @@ export function steadyLiftOff(points: number[], tail = 8): number[] {
  */
 const K = 16
 
+/** Highlighter: a flat chisel marker — the same width all along with square ends, so it doesn't start
+ * with a big round blob and then narrow (the old round-capped outline did). Same on iPad (Ink.swift). */
+export function highlighterOutline(points: number[], size: number): number[][] {
+  const xy: number[][] = []
+  for (let i = 0; i + 1 < points.length; i += 3) {
+    const last = xy[xy.length - 1]
+    if (!last || Math.hypot(points[i] - last[0], points[i + 1] - last[1]) >= 0.3) xy.push([points[i], points[i + 1]])
+  }
+  const h = Math.max(0.5, size) / 2
+  if (xy.length < 2) {
+    const [x, y] = xy[0] ?? [points[0] ?? 0, points[1] ?? 0]
+    return [[x - h / 2, y - h], [x + h / 2, y - h], [x + h / 2, y + h], [x - h / 2, y + h]]
+  }
+  // a light smoothing of the centre line; the ends stay where the stroke began and ended
+  let c = xy
+  for (let pass = 0; pass < 2; pass++) {
+    const prev = c
+    c = prev.map((q, i) => (i === 0 || i === prev.length - 1 ? q : [(prev[i - 1][0] + 2 * q[0] + prev[i + 1][0]) / 4, (prev[i - 1][1] + 2 * q[1] + prev[i + 1][1]) / 4]))
+  }
+  const left: number[][] = []
+  const right: number[][] = []
+  for (let i = 0; i < c.length; i++) {
+    const a = c[Math.max(0, i - 1)]
+    const b = c[Math.min(c.length - 1, i + 1)]
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+    const dx = (b[0] - a[0]) / l
+    const dy = (b[1] - a[1]) / l
+    left.push([c[i][0] - dy * h, c[i][1] + dx * h])
+    right.push([c[i][0] + dy * h, c[i][1] - dx * h])
+  }
+  return [...left, ...right.reverse()]
+}
+
 /** Outline polygon for a stroke (flat x,y,pressure points). */
 export function strokeOutline(points: number[], data: Pick<StrokeData, 'tool' | 'size' | 'pressure'>, complete = true) {
+  if (data.tool === 'highlighter') return highlighterOutline(points, data.size)
   const p = INK_PRESETS[data.tool] ?? INK_PRESETS.pen
   const { input, simulate } = shapeInput(points, data)
   const scaled = input.map(([x, y, pr]) => [x * K, y * K, pr])
