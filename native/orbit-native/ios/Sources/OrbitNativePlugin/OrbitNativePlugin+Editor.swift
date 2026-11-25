@@ -21,6 +21,11 @@ extension OrbitNativePlugin {
         }
     }
 
+    /// the iPad simulator self-test (CI): launched with ORBIT_SELFTEST=1
+    @objc func selfTest(_ call: CAPPluginCall) {
+        call.resolve(["on": SelfTest.on])
+    }
+
     /// the focus timer: "focus-done" / "break-done"
     @objc func petsCheer(_ call: CAPPluginCall) {
         let k = call.getString("kind") ?? ""

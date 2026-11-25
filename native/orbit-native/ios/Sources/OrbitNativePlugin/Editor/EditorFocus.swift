@@ -76,9 +76,12 @@ extension EditorViewController {
         let color = info.mode == "focus" ? UIColor.systemGreen : FocusText.modeColor["short_break"]!
         let a = NSMutableAttributedString(string: FocusText.clock(info.left) + "  ", attributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 16, weight: .semibold), .foregroundColor: chromeInk])
         a.append(NSAttributedString(string: info.status == "paused" ? "Paused" : (FocusText.modeLabel[info.mode] ?? ""), attributes: [.font: UIFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: chromeInk.withAlphaComponent(0.7)]))
+        // only a new pill or a wider / narrower label needs the header laid out again (never every tick:
+        // this runs from the 1 s timer, and laying out from here in a loop froze the app)
+        let grew = pill.configuration?.attributedTitle.map { NSAttributedString($0).length } != a.length || pill.configuration?.image == nil
         pill.configuration?.attributedTitle = AttributedString(a)
         pill.configuration?.image = icon("timer", size: 18)?.withTintColor(color, renderingMode: .alwaysOriginal)
-        view.setNeedsLayout()
+        if grew { view.setNeedsLayout() }
     }
 
     /// a glass pill like the header's others

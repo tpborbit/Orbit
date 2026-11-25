@@ -302,6 +302,7 @@ enum OrbitPets {
 
     /// show exactly these pets (from the web app: their frames, size and speed); [] hides them
     static func set(_ list: [[String: Any]]) {
+        SelfTest.log("pets set \(list.count): " + list.map { "\($0["kind"] ?? "?") \(($0["sets"] as? [String: [String]])?.mapValues { $0.count } ?? [:])" }.joined(separator: ", "))
         guard !list.isEmpty else { window?.petsView.stop(); window?.isHidden = true; window?.petsView.pets.forEach { $0.removeFromSuperview() }; window?.petsView.pets = []; return }
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         let w: PetsWindow
