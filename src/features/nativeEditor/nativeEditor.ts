@@ -922,10 +922,14 @@ export async function openNativeEditor(
         const now = new Map(list.map((o) => [o.id, o]))
         const put: CanvasObject[] = []
         const del: string[] = []
-        for (const o of list as CanvasObject[]) if (known.get(o.id) !== o.updatedAt) put.push(o)
+        // only what is newer than what the iPad already has (an older read of our own saves is not sent back)
+        for (const o of list as CanvasObject[]) {
+          const k = known.get(o.id)
+          if (k === undefined || o.updatedAt > k) put.push(o)
+        }
         for (const id of known.keys()) if (!now.has(id)) del.push(id)
-        known.clear()
-        for (const o of list) known.set(o.id, o.updatedAt)
+        for (const id of del) known.delete(id)
+        for (const o of list) if (!known.has(o.id) || o.updatedAt > known.get(o.id)!) known.set(o.id, o.updatedAt)
         if (!put.length && !del.length) return
         send({ remote: { put, del } })
         const rich = put.filter((o) => !NATIVE_TYPES.has(o.type))
