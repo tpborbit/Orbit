@@ -221,8 +221,10 @@ final class CafeView: UIView {
         c.cornerStyle = .capsule
         if primary, let a = host?.accent { c.baseBackgroundColor = a }
         if let i = icon { c.image = UIImage(systemName: i); c.imagePadding = 6 }
-        if small { c.buttonSize = .small }
+        if small { c.buttonSize = .small; c.titleLineBreakMode = .byClipping }
         let b = UIButton(configuration: c)
+        // one line, never squeezed: the control bar scrolls instead
+        if small { b.titleLabel?.numberOfLines = 1; b.setContentCompressionResistancePriority(.required, for: .horizontal) }
         b.addAction(UIAction { _ in act() }, for: .touchUpInside)
         if !small { b.heightAnchor.constraint(greaterThanOrEqualToConstant: 46).isActive = true }
         return b
@@ -508,6 +510,7 @@ final class CafeView: UIView {
         vol.value = Float(Cafe.volume)
         vol.accessibilityLabel = "Ambience volume"
         vol.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        vol.setContentCompressionResistancePriority(.required, for: .horizontal)
         vol.addAction(UIAction { _ in
             Cafe.volume = Double(vol.value)
             for k in on { host.onCommand?(["cmd": "cafe", "action": "ambience", "k": k, "vol": Double(vol.value)]) }
