@@ -138,6 +138,32 @@ extension EditorViewController {
         setOpacity(0.5)
         check("opacity 50%", abs(num(model.objects[a]?.data["opacity"], 1) - 0.5) < 0.01)
         check("layer drawn", page.layer(for: a) != nil)
+        // GoodNotes handles: right edge = wider, top edge = taller, corner = bigger + turned
+        selection = [a]; selectionOwner = page.page.ownerId; drawSelection()
+        if let o = model.objects[a] {
+            let h = pictureHandles(o)
+            check("hit right edge", selHit(h.right) == .stretchW)
+            check("hit top edge", selHit(h.top) == .stretchH)
+            check("hit corner", selHit(h.corner) == .corner)
+            check("hit ×", selHit(h.remove) == .remove)
+            beginSelDrag(.stretchW, at: h.right); updateSelDrag(CGPoint(x: h.right.x + 80, y: h.right.y)); endSelDrag()
+            check("landscape (width 160 → 240)", abs((model.objects[a]?.width ?? 0) - 240) < 1)
+            let bottom = (model.objects[a]?.y ?? 0) + (model.objects[a]?.height ?? 0)
+            beginSelDrag(.stretchH, at: h.top); updateSelDrag(CGPoint(x: h.top.x, y: h.top.y - 100)); endSelDrag()
+            let n = model.objects[a]
+            check("portrait (height 120 → 220, bottom stays)", abs((n?.height ?? 0) - 220) < 1 && abs(((n?.y ?? 0) + (n?.height ?? 0)) - bottom) < 1)
+            if let n = n {
+                let c = CGPoint(x: n.width / 2, y: n.height / 2).applying(n.transform)
+                let k = pictureHandles(n).corner
+                // drag the corner to the point turned 45° about the middle, twice as far
+                let v = CGPoint(x: k.x - c.x, y: k.y - c.y), r = CGFloat.pi / 4
+                let to = CGPoint(x: c.x + 2 * (v.x * cos(r) - v.y * sin(r)), y: c.y + 2 * (v.x * sin(r) + v.y * cos(r)))
+                beginSelDrag(.corner, at: k); updateSelDrag(to); endSelDrag()
+                let m = model.objects[a]
+                let c2 = m.map { CGPoint(x: $0.width / 2, y: $0.height / 2).applying($0.transform) } ?? .zero
+                check("corner resize ×2 + turn 45° (middle stays)", abs((m?.width ?? 0) - n.width * 2) < 1 && abs((m?.rotation ?? 0) - 45) < 0.5 && hypot(c2.x - c.x, c2.y - c.y) < 1)
+            }
+        }
         setLocked(true)
         check("lock (selection closed, card gone)", (model.objects[a]?.locked ?? false) && selection.isEmpty && view.viewWithTag(7310) == nil)
         SelfTest.log(ok ? "picture check PASS" : "picture check FAIL")

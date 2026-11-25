@@ -692,7 +692,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: selection (lasso or box)
 
-    enum SelDrag { case move, resize, rotate }
+    /// a single picture works like GoodNotes: right edge = width, top edge = height (portrait / landscape),
+    /// the bottom-right corner resizes and turns at once, × deletes
+    enum SelDrag { case move, resize, rotate, stretchW, stretchH, corner, remove }
     var selDrag: SelDrag?
     var selStart: CGPoint = .zero
     var selOrig: [String: EdObject] = [:]
@@ -710,6 +712,18 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// what a touch at `p` on the selection's page grabs
     func selHit(_ p: CGPoint) -> SelDrag? {
         guard !selection.isEmpty else { return nil }
+        if let o = singlePicture {
+            let h = pictureHandles(o)
+            let r = CGFloat(26 / zoom)
+            func near(_ q: CGPoint) -> Bool { hypot(p.x - q.x, p.y - q.y) <= r }
+            if near(h.corner) { return .corner }
+            if near(h.remove) { return .remove }
+            if near(h.right) { return .stretchW }
+            if near(h.top) { return .stretchH }
+            let l = o.local(p)
+            let pad = CGFloat(12 / zoom)
+            return CGRect(x: 0, y: 0, width: o.width, height: o.height).insetBy(dx: -pad, dy: -pad).contains(l) ? .move : nil
+        }
         let b = selectionBounds().insetBy(dx: -6, dy: -6)
         let h = handles(b)
         let r = CGFloat(24 / zoom)
@@ -719,7 +733,21 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return nil
     }
 
+    /// the one selected picture (handles follow its turn)
+    var singlePicture: EdObject? {
+        guard selection.count == 1, let o = model.objects[selection[0]], o.type == "image" else { return nil }
+        return o
+    }
+
+    func pictureHandles(_ o: EdObject) -> (remove: CGPoint, top: CGPoint, right: CGPoint, corner: CGPoint, outline: [CGPoint]) {
+        let t = o.transform
+        let w = CGFloat(o.width), h = CGFloat(o.height)
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y).applying(t) }
+        return (at(0, 0), at(w / 2, 0), at(w, h / 2), at(w, h), [at(0, 0), at(w, 0), at(w, h), at(0, h)])
+    }
+
     func beginSelDrag(_ kind: SelDrag, at p: CGPoint) {
+        if kind == .remove { deleteSelection(); return }
         selDrag = kind
         selStart = p
         selBox = selectionBounds()
@@ -748,6 +776,40 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             let c = CGPoint(x: selBox.midX, y: selBox.midY)
             let deg = Double(atan2(p.y - c.y, p.x - c.x) - atan2(selStart.y - c.y, selStart.x - c.x)) * 180 / .pi
             for (id, o) in selOrig { changes.append((id, o.rotated(deg, about: c))) }
+        case .stretchW, .stretchH, .corner:
+            guard let (id, o) = selOrig.first else { return }
+            var n = o
+            let l = o.local(p)
+            let rad = o.rotation * .pi / 180
+            if kind == .stretchW {
+                n.width = max(20, Double(l.x))
+            } else if kind == .stretchH {
+                // the top edge moves; the bottom stays put
+                let dy = min(Double(l.y), o.height - 20)
+                n.height = o.height - dy
+                n.x = o.x - dy * sin(rad)
+                n.y = o.y + dy * cos(rad)
+            } else {
+                // corner: grow / shrink (same shape) and turn about the middle, together
+                let c = CGPoint(x: o.width / 2, y: o.height / 2).applying(o.transform)
+                let d0 = hypot(selStart.x - c.x, selStart.y - c.y)
+                guard d0 > 1 else { return }
+                let s = max(0.1, Double(hypot(p.x - c.x, p.y - c.y) / d0))
+                let deg = Double(atan2(p.y - c.y, p.x - c.x) - atan2(selStart.y - c.y, selStart.x - c.x)) * 180 / .pi
+                n.width = max(16, o.width * s)
+                n.height = max(16, o.height * s)
+                var rot = (o.rotation + deg).truncatingRemainder(dividingBy: 360)
+                // snaps to straight (0/90/180/270) within 3°
+                for k in [-360.0, -270, -180, -90, 0, 90, 180, 270, 360] where abs(rot - k) < 3 { rot = k == 360 || k == -360 ? 0 : k }
+                n.rotation = rot
+                let r = rot * .pi / 180
+                let hw = n.width / 2, hh = n.height / 2
+                n.x = Double(c.x) - (hw * cos(r) - hh * sin(r))
+                n.y = Double(c.y) - (hw * sin(r) + hh * cos(r))
+            }
+            n.touch()
+            changes.append((id, n))
+        case .remove: return
         }
         model.live(changes)
         drawSelection()
@@ -783,6 +845,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             changes.append((id, n))
         }
         guard !changes.isEmpty else { return }
+        removePictureKnobs(from)
         from.overlay.path = nil
         model.live(changes)
         selectionOwner = to.page.ownerId
@@ -862,6 +925,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         guard let page = selPage else { return }
         selection = selection.filter { model.objects[$0] != nil }
         if selection.isEmpty { clearSelection(keepArea: true); return }
+        if let o = singlePicture { drawPictureSelection(o, page); return }
+        removePictureKnobs(page)
         let b = selectionBounds().insetBy(dx: -6, dy: -6)
         let h = handles(b)
         let r = CGFloat(7 / zoom)
@@ -882,7 +947,88 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         showSelectionBar()
     }
 
+    /// GoodNotes-style frame: blue dashed outline turned with the picture, × top-left, edge tabs top and right,
+    /// one round resize-and-turn handle bottom-right
+    func drawPictureSelection(_ o: EdObject, _ page: PageView) {
+        let h = pictureHandles(o)
+        let path = CGMutablePath()
+        path.addLines(between: h.outline + [h.outline[0]])
+        let blue = UIColor(red: 0.16, green: 0.47, blue: 1, alpha: 1)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        page.overlay.path = path
+        page.overlay.fillColor = nil
+        page.overlay.strokeColor = blue.cgColor
+        page.overlay.lineWidth = 1.5 / CGFloat(zoom)
+        page.overlay.lineDashPattern = [NSNumber(value: 6 / zoom), NSNumber(value: 4 / zoom)]
+        // the handles: a layer of their own, a constant size on screen
+        let knobs: CAShapeLayer
+        if let k = page.overlay.sublayers?.first(where: { $0.name == "picture-knobs" }) as? CAShapeLayer { knobs = k } else {
+            knobs = CAShapeLayer()
+            knobs.name = "picture-knobs"
+            page.overlay.addSublayer(knobs)
+        }
+        let z = CGFloat(zoom)
+        let kp = CGMutablePath()
+        let rot = CGFloat(o.rotation * .pi / 180)
+        func tab(_ c: CGPoint, _ w: CGFloat, _ hgt: CGFloat) {
+            let t = CGAffineTransform(translationX: c.x, y: c.y).rotated(by: rot)
+            kp.addRoundedRect(in: CGRect(x: -w / 2 / z, y: -hgt / 2 / z, width: w / z, height: hgt / z), cornerWidth: 3 / z, cornerHeight: 3 / z, transform: t)
+        }
+        tab(h.top, 30, 12)
+        tab(h.right, 12, 30)
+        kp.addEllipse(in: CGRect(x: h.corner.x - 13 / z, y: h.corner.y - 13 / z, width: 26 / z, height: 26 / z))
+        knobs.path = kp
+        knobs.fillColor = UIColor.white.cgColor
+        knobs.strokeColor = blue.cgColor
+        knobs.lineWidth = 2 / z
+        knobs.lineDashPattern = nil
+        // red ×
+        let x: CAShapeLayer
+        if let k = page.overlay.sublayers?.first(where: { $0.name == "picture-x" }) as? CAShapeLayer { x = k } else {
+            x = CAShapeLayer()
+            x.name = "picture-x"
+            page.overlay.addSublayer(x)
+        }
+        let xp = CGMutablePath()
+        xp.addEllipse(in: CGRect(x: h.remove.x - 13 / z, y: h.remove.y - 13 / z, width: 26 / z, height: 26 / z))
+        x.path = xp
+        x.fillColor = UIColor.systemRed.cgColor
+        let cross = CAShapeLayer()
+        let cp = CGMutablePath()
+        let a = 5 / z
+        cp.move(to: CGPoint(x: h.remove.x - a, y: h.remove.y - a)); cp.addLine(to: CGPoint(x: h.remove.x + a, y: h.remove.y + a))
+        cp.move(to: CGPoint(x: h.remove.x + a, y: h.remove.y - a)); cp.addLine(to: CGPoint(x: h.remove.x - a, y: h.remove.y + a))
+        cross.path = cp
+        cross.strokeColor = UIColor.white.cgColor
+        cross.lineWidth = 2 / z
+        cross.lineCap = .round
+        x.sublayers = [cross]
+        // the corner's resize-and-turn arrows
+        let arr = CAShapeLayer()
+        let ap = CGMutablePath()
+        let c = h.corner, e = 5 / z
+        ap.move(to: CGPoint(x: c.x - e, y: c.y - e)); ap.addLine(to: CGPoint(x: c.x + e, y: c.y + e))
+        ap.move(to: CGPoint(x: c.x - e, y: c.y - e)); ap.addLine(to: CGPoint(x: c.x - e, y: c.y - e + 4 / z))
+        ap.move(to: CGPoint(x: c.x - e, y: c.y - e)); ap.addLine(to: CGPoint(x: c.x - e + 4 / z, y: c.y - e))
+        ap.move(to: CGPoint(x: c.x + e, y: c.y + e)); ap.addLine(to: CGPoint(x: c.x + e, y: c.y + e - 4 / z))
+        ap.move(to: CGPoint(x: c.x + e, y: c.y + e)); ap.addLine(to: CGPoint(x: c.x + e - 4 / z, y: c.y + e))
+        arr.path = ap
+        arr.strokeColor = blue.cgColor
+        arr.fillColor = nil
+        arr.lineWidth = 1.6 / z
+        arr.lineCap = .round
+        knobs.sublayers = [arr]
+        CATransaction.commit()
+        showSelectionBar()
+    }
+
+    func removePictureKnobs(_ page: PageView?) {
+        page?.overlay.sublayers?.filter { $0.name == "picture-knobs" || $0.name == "picture-x" }.forEach { $0.removeFromSuperlayer() }
+    }
+
     func clearSelection(keepArea: Bool = false) {
+        removePictureKnobs(selPage)
         selPage?.overlay.path = nil
         selection = []
         selectionOwner = nil
