@@ -224,10 +224,16 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let safe = view.safeAreaInsets
+        // entering / leaving split view: rebuild the toolbar (two rows ↔ one) and the header's ⋯ menu
+        if chrome.compact != compactWidth {
+            applyToolbarSide()
+            updatePageMenu()
+            updateFocusPill()
+        }
         layoutChrome(safe)
         scroll.frame = view.bounds
         let top = chromeTop + 12
-        let bottomInset = safe.bottom + 40 + (toolbarSide == "bottom" ? 62 : 0)
+        let bottomInset = safe.bottom + 40 + (toolbarSide == "bottom" ? toolbarHeight + 10 : 0)
         let oldFit = fitScale
         fitScale = max(0.05, (view.bounds.width - 32) / max(1, content.bounds.width))
         scroll.minimumZoomScale = fitScale * 0.5
@@ -1961,7 +1967,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func updatePageMenu() {
         let i = currentPage
         let flagged = config.pages.indices.contains(i) && config.pages[i].flagged
-        pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: [
+        // split view: zoom and search live in here (their header pills are folded away)
+        let compactItems: [UIMenuElement] = compactWidth ? [UIMenu(options: .displayInline, children: [
+            UIAction(title: "Search", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in self?.openSearch() },
+            UIAction(title: "Zoom in", image: UIImage(systemName: "plus.magnifyingglass")) { [weak self] _ in self?.zoomIn() },
+            UIAction(title: "Zoom out", image: UIImage(systemName: "minus.magnifyingglass")) { [weak self] _ in self?.zoomOut() },
+            UIAction(title: "Fit page", image: UIImage(systemName: "arrow.up.left.and.arrow.down.right")) { [weak self] _ in self?.zoomFit() },
+        ])] : []
+        pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: compactItems + [
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
                 UIAction(title: "Focus timer & Café", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
