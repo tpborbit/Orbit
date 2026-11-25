@@ -1061,6 +1061,10 @@ class ChromeScroll: UIScrollView {
 
 final class PaletteScroll: ChromeScroll, UIScrollViewDelegate {
     let pal: UIStackView
+    /// where the colours were scrolled to: tapping a colour rebuilds the toolbar, and the row stays put
+    /// (it used to jump so the chosen colour sat at the end)
+    static var kept: CGFloat = 0
+    private var restoring = false
     private var sizeC: [NSLayoutConstraint] = []
     /// one colour's width (across) or height (down)
     private var step: CGFloat { pal.axis == .vertical ? 40 : 32 }
@@ -1089,20 +1093,21 @@ final class PaletteScroll: ChromeScroll, UIScrollViewDelegate {
             ? [widthAnchor.constraint(equalToConstant: full.width), heightAnchor.constraint(equalToConstant: min(full.height, 4 * step))]
             : [heightAnchor.constraint(equalToConstant: full.height), widthAnchor.constraint(equalToConstant: min(full.width, 6 * step))]
         NSLayoutConstraint.activate(sizeC)
-        // keep the chosen colour in view, lined up on a whole colour
-        if let on = pal.arrangedSubviews.first(where: { $0.accessibilityTraits.contains(.selected) }) {
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                self.layoutIfNeeded()
+        // stay where you left the row; only if the chosen colour is out of sight, bring it in by the least
+        restoring = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.layoutIfNeeded()
+            var off = PaletteScroll.kept
+            if let on = self.pal.arrangedSubviews.first(where: { $0.accessibilityTraits.contains(.selected) }) {
                 let vis = vertical ? self.bounds.height : self.bounds.width
                 let end = vertical ? on.frame.maxY : on.frame.maxX
                 let start = vertical ? on.frame.minY : on.frame.minX
-                var off = vertical ? self.contentOffset.y : self.contentOffset.x
                 if start < off { off = start } else if end > off + vis { off = end - vis }
-                self.setOffset(self.snapped(off))
             }
-        } else {
-            DispatchQueue.main.async { [weak self] in guard let self = self else { return }; self.setOffset(self.snapped(self.pal.axis == .vertical ? self.contentOffset.y : self.contentOffset.x)) }
+            self.setOffset(self.snapped(off))
+            self.restoring = false
+            PaletteScroll.kept = vertical ? self.contentOffset.y : self.contentOffset.x
         }
     }
 
@@ -1118,6 +1123,11 @@ final class PaletteScroll: ChromeScroll, UIScrollViewDelegate {
 
     private func setOffset(_ v: CGFloat) {
         contentOffset = pal.axis == .vertical ? CGPoint(x: 0, y: v) : CGPoint(x: v, y: 0)
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard !restoring, bounds.width > 0 else { return }
+        PaletteScroll.kept = pal.axis == .vertical ? contentOffset.y : contentOffset.x
     }
 
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
