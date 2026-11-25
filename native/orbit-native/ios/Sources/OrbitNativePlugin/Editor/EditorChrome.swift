@@ -885,9 +885,10 @@ extension EditorViewController {
 
     // MARK: palette panel (sets, presets, custom colours, picker)
 
-    func openPalettePanel(_ t: InkTool, editIndex: Int?, from anchor: UIView?) {
+    func openPalettePanel(_ t: InkTool, editIndex: Int?, from anchor: UIView?, draft: String? = nil) {
         let panel = PalettePanelController(host: self, tool: t, editIndex: editIndex)
-        panel.preferredContentSize = CGSize(width: 340, height: editIndex == nil ? 640 : 500)
+        panel.startDraft = draft
+        panel.preferredContentSize = CGSize(width: 360, height: 700)
         popover(panel, from: anchor) { [weak self] in self?.rebuildTools() }
     }
 
