@@ -202,7 +202,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let safe = view.safeAreaInsets
         layoutChrome(safe)
         scroll.frame = view.bounds
-        let top = toolBar.frame.maxY + 12
+        let top = chromeTop + 12
+        let bottomInset = safe.bottom + 40 + (toolbarSide == "bottom" ? 62 : 0)
         let oldFit = fitScale
         fitScale = max(0.05, (view.bounds.width - 32) / max(1, content.bounds.width))
         scroll.minimumZoomScale = fitScale * 0.5
@@ -210,7 +211,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if !didLayoutOnce {
             didLayoutOnce = true
             scroll.zoomScale = fitScale
-            scroll.contentInset = UIEdgeInsets(top: top, left: 0, bottom: safe.bottom + 40, right: 0)
+            scroll.contentInset = UIEdgeInsets(top: top, left: 0, bottom: bottomInset, right: 0)
             centerContent()
             if let id = config.startPageId, let i = config.pages.firstIndex(where: { $0.id == id }) { go(to: i, animated: false) } else { scroll.contentOffset = CGPoint(x: scroll.contentOffset.x, y: -top) }
             loadVisible()
@@ -219,8 +220,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             scroll.zoomScale = scroll.zoomScale * fitScale / max(0.0001, oldFit)
             scroll.contentInset.top = top
             centerContent()
+        } else if abs(scroll.contentInset.top - top) > 0.5 || abs(scroll.contentInset.bottom - bottomInset) > 0.5 {
+            // the toolbar moved to another side
+            scroll.contentInset.top = top
+            scroll.contentInset.bottom = bottomInset
         }
-        sidebar?.frame = CGRect(x: 12, y: toolBar.frame.maxY + 10, width: 150, height: view.bounds.height - toolBar.frame.maxY - 22 - view.safeAreaInsets.bottom)
+        let sx: CGFloat = toolbarSide == "left" ? toolBar.frame.maxX + 10 : 12
+        let sBottom = toolbarSide == "bottom" ? toolBar.frame.minY - 10 : view.bounds.height - 12 - view.safeAreaInsets.bottom
+        sidebar?.frame = CGRect(x: sx, y: chromeTop + 10, width: 150, height: sBottom - chromeTop - 10)
         layoutSelectionBar()
     }
 
@@ -818,7 +825,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         guard let bar = selectionBar else { return }
         let size = bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         let w = min(size.width, view.bounds.width - 20)
-        bar.frame = CGRect(x: (view.bounds.width - w) / 2, y: toolBar.frame.maxY + 10, width: w, height: max(44, size.height))
+        bar.frame = CGRect(x: (view.bounds.width - w) / 2, y: chromeTop + (verticalToolbar ? 66 : 10), width: w, height: max(44, size.height))
     }
 
     func deleteSelection() {
@@ -1798,7 +1805,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             row.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor),
             field.widthAnchor.constraint(equalToConstant: 260),
         ])
-        bar.frame = CGRect(x: view.bounds.width - 470, y: toolBar.frame.maxY + 8, width: 460, height: 48)
+        bar.frame = CGRect(x: view.bounds.width - 470, y: chromeTop + 8, width: 460, height: 48)
         view.addSubview(bar)
         searchBar = bar
         field.becomeFirstResponder()

@@ -13,6 +13,11 @@ final class ChromeViews {
     let actionsScroll = UIScrollView()
     let actionStack = UIStackView()
     let row = UIStackView()
+    /// drag to move the toolbar to any side · tap to choose (like the web's grip)
+    let grip = UIButton(type: .system)
+    /// left / right toolbar: the active tool's options float in their own bar beside it
+    let optionsBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+    var axisConstraints: [NSLayoutConstraint] = []
     var paletteStack: UIStackView?
     var paletteDrag: (from: Int, over: Int)?
 }
@@ -66,12 +71,12 @@ extension EditorViewController {
 
     func barButton(_ symbol: String, _ label: String, _ action: Selector) -> UIButton {
         let b = UIButton(type: .system)
-        b.setImage(icon(symbol, size: 21), for: .normal)
+        b.setImage(icon(symbol, size: 19), for: .normal)
         b.tintColor = chromeInk
         b.accessibilityLabel = label
         b.addTarget(self, action: action, for: .touchUpInside)
-        b.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        b.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 40).isActive = true
         return b
     }
 
@@ -86,15 +91,15 @@ extension EditorViewController {
     /// a round tool button (44 pt) like the web's GlassButton; active = accent-soft circle
     func toolButton(_ symbol: String, _ label: String, active: Bool, tint: UIColor? = nil, _ handler: @escaping () -> Void) -> UIButton {
         let b = UIButton(type: .custom)
-        b.setImage(icon(symbol, size: 21), for: .normal)
+        b.setImage(icon(symbol, size: 20), for: .normal)
         b.tintColor = tint ?? chromeInk
         b.backgroundColor = active ? accentSoft : .clear
-        b.layer.cornerRadius = 22
+        b.layer.cornerRadius = 20
         b.accessibilityLabel = label
         b.accessibilityTraits = active ? [.button, .selected] : .button
         b.addAction(UIAction { _ in handler() }, for: .touchUpInside)
-        b.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        b.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 40).isActive = true
         return b
     }
 
@@ -115,7 +120,7 @@ extension EditorViewController {
         view.addSubview(topBar)
         view.addSubview(toolBar)
         toolBar.effect = UIBlurEffect(style: config.darkUI ? .systemThinMaterialDark : .systemThinMaterialLight)
-        toolBar.layer.cornerRadius = 28
+        toolBar.layer.cornerRadius = 24
         toolBar.layer.cornerCurve = .continuous
         toolBar.clipsToBounds = true
         toolBar.layer.borderWidth = 0.5
@@ -206,6 +211,7 @@ extension EditorViewController {
         optionStack.alignment = .center
         let ts = chrome.toolsScroll
         ts.showsHorizontalScrollIndicator = false
+        ts.showsVerticalScrollIndicator = false
         ts.subviews.forEach { $0.removeFromSuperview() }
         toolStack.translatesAutoresizingMaskIntoConstraints = false
         ts.addSubview(toolStack)
@@ -214,44 +220,22 @@ extension EditorViewController {
         os.subviews.forEach { $0.removeFromSuperview() }
         optionStack.translatesAutoresizingMaskIntoConstraints = false
         os.addSubview(optionStack)
-        NSLayoutConstraint.activate([
-            toolStack.leadingAnchor.constraint(equalTo: ts.contentLayoutGuide.leadingAnchor),
-            toolStack.trailingAnchor.constraint(equalTo: ts.contentLayoutGuide.trailingAnchor),
-            toolStack.topAnchor.constraint(equalTo: ts.contentLayoutGuide.topAnchor),
-            toolStack.bottomAnchor.constraint(equalTo: ts.contentLayoutGuide.bottomAnchor),
-            toolStack.heightAnchor.constraint(equalTo: ts.frameLayoutGuide.heightAnchor),
-            optionStack.leadingAnchor.constraint(equalTo: os.contentLayoutGuide.leadingAnchor),
-            optionStack.trailingAnchor.constraint(equalTo: os.contentLayoutGuide.trailingAnchor),
-            optionStack.topAnchor.constraint(equalTo: os.contentLayoutGuide.topAnchor),
-            optionStack.bottomAnchor.constraint(equalTo: os.contentLayoutGuide.bottomAnchor),
-            optionStack.heightAnchor.constraint(equalTo: os.frameLayoutGuide.heightAnchor),
-            // the options area keeps one width, so nothing jumps when you switch tools (web: 376 px);
-            // when the toolbar is narrow (Split View) all three parts shrink and scroll
-            os.widthAnchor.constraint(lessThanOrEqualToConstant: 376),
-            ts.heightAnchor.constraint(equalToConstant: 48),
-            os.heightAnchor.constraint(equalToConstant: 48),
-        ])
-        let toolsWidth = ts.widthAnchor.constraint(equalTo: toolStack.widthAnchor)
-        toolsWidth.priority = .defaultHigh
-        toolsWidth.isActive = true
-        let optionsWidth = os.widthAnchor.constraint(equalToConstant: 376)
-        optionsWidth.priority = UILayoutPriority(755)
-        optionsWidth.isActive = true
-        undoButton.setImage(icon("undo-2", size: 21), for: .normal)
+        undoButton.setImage(icon("undo-2", size: 20), for: .normal)
         undoButton.addTarget(self, action: #selector(undoTap), for: .touchUpInside)
         undoButton.accessibilityLabel = "Undo"
-        redoButton.setImage(icon("redo-2", size: 21), for: .normal)
+        redoButton.setImage(icon("redo-2", size: 20), for: .normal)
         redoButton.addTarget(self, action: #selector(redoTap), for: .touchUpInside)
         redoButton.accessibilityLabel = "Redo"
         for b in [undoButton, redoButton] {
             b.tintColor = chromeInk
-            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
-            b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            b.widthAnchor.constraint(equalToConstant: 40).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 40).isActive = true
         }
         let settings = barButton("sliders-horizontal", "Toolbar settings", #selector(openToolbarSettings))
         let acs = chrome.actionsScroll
         let acts = chrome.actionStack
         acs.showsHorizontalScrollIndicator = false
+        acs.showsVerticalScrollIndicator = false
         acs.subviews.forEach { $0.removeFromSuperview() }
         acts.arrangedSubviews.forEach { $0.removeFromSuperview() }
         acts.spacing = 2
@@ -259,26 +243,24 @@ extension EditorViewController {
         [undoButton, redoButton, settings].forEach { acts.addArrangedSubview($0) }
         acts.translatesAutoresizingMaskIntoConstraints = false
         acs.addSubview(acts)
-        NSLayoutConstraint.activate([
-            acts.leadingAnchor.constraint(equalTo: acs.contentLayoutGuide.leadingAnchor),
-            acts.trailingAnchor.constraint(equalTo: acs.contentLayoutGuide.trailingAnchor),
-            acts.topAnchor.constraint(equalTo: acs.contentLayoutGuide.topAnchor),
-            acts.bottomAnchor.constraint(equalTo: acs.contentLayoutGuide.bottomAnchor),
-            acts.heightAnchor.constraint(equalTo: acs.frameLayoutGuide.heightAnchor),
-            acs.heightAnchor.constraint(equalToConstant: 48),
-            acs.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
-        ])
-        let actionsWidth = acs.widthAnchor.constraint(equalTo: acts.widthAnchor)
-        actionsWidth.priority = UILayoutPriority(760)
-        actionsWidth.isActive = true
-        [ts, divider(), os, divider(), acs].forEach { row.addArrangedSubview($0) }
+        // the grip: drag the toolbar to any side, or tap to choose
+        let grip = chrome.grip
+        grip.tintColor = chromeInk.withAlphaComponent(0.55)
+        grip.accessibilityLabel = "Move toolbar"
+        grip.showsMenuAsPrimaryAction = true
+        if grip.gestureRecognizers?.isEmpty ?? true {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(dragToolbar(_:)))
+            grip.addGestureRecognizer(pan)
+        }
         row.translatesAutoresizingMaskIntoConstraints = false
         toolBar.contentView.addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: toolBar.contentView.leadingAnchor, constant: 8),
-            row.trailingAnchor.constraint(equalTo: toolBar.contentView.trailingAnchor, constant: -8),
-            row.centerYAnchor.constraint(equalTo: toolBar.contentView.centerYAnchor),
-        ])
+        chrome.optionsBar.layer.cornerRadius = 24
+        chrome.optionsBar.layer.cornerCurve = .continuous
+        chrome.optionsBar.clipsToBounds = true
+        chrome.optionsBar.layer.borderWidth = 0.5
+        chrome.optionsBar.layer.borderColor = UIColor(white: 1, alpha: 0.16).cgColor
+        chrome.optionsBar.effect = toolBar.effect
+        applyToolbarSide()
         rebuildTools()
         // saving status like the web header
         let save = model.onSave
@@ -301,6 +283,130 @@ extension EditorViewController {
         chrome.savedLabel.attributedText = s
     }
 
+    // MARK: toolbar side (top · bottom · left · right), like the web's toolbarPosition.ts
+
+    var toolbarSide: String {
+        get { config.toolbarSide }
+        set {
+            config.toolbarSide = newValue
+            onCommand?(["cmd": "toolbar-side", "side": newValue]) // remembered by the web app on this device
+        }
+    }
+    var verticalToolbar: Bool { toolbarSide == "left" || toolbarSide == "right" }
+
+    /// lay the toolbar out along its side: one row (top / bottom) or one column (left / right)
+    func applyToolbarSide() {
+        let vertical = verticalToolbar
+        let row = chrome.row
+        let ts = chrome.toolsScroll, os = chrome.optionsScroll, acs = chrome.actionsScroll
+        NSLayoutConstraint.deactivate(chrome.axisConstraints)
+        chrome.axisConstraints = []
+        row.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        os.removeFromSuperview()
+        chrome.optionsBar.removeFromSuperview()
+        row.axis = vertical ? .vertical : .horizontal
+        toolStack.axis = vertical ? .vertical : .horizontal
+        chrome.actionStack.axis = vertical ? .vertical : .horizontal
+        row.spacing = 6
+        row.alignment = .center
+        toolStack.spacing = 2
+        toolStack.alignment = .center
+        optionStack.spacing = 2
+        optionStack.alignment = .center
+        chrome.grip.setImage(icon(vertical ? "grip-horizontal" : "grip-vertical", size: 16), for: .normal)
+        chrome.grip.menu = UIMenu(title: "Toolbar position", children: [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")].map { k, t in
+            UIAction(title: t, state: toolbarSide == k ? .on : .off) { [weak self] _ in self?.setToolbarSide(k) }
+        })
+        let grip = chrome.grip
+        let ts1 = divider(), ts2 = divider()
+        for d in [ts1, ts2] where vertical {
+            d.constraints.forEach { $0.isActive = false }
+            d.widthAnchor.constraint(equalToConstant: 26).isActive = true
+            d.heightAnchor.constraint(equalToConstant: 1).isActive = true
+        }
+        var c: [NSLayoutConstraint] = []
+        func pin(_ stack: UIStackView, in sc: UIScrollView) {
+            c += [stack.leadingAnchor.constraint(equalTo: sc.contentLayoutGuide.leadingAnchor),
+                  stack.trailingAnchor.constraint(equalTo: sc.contentLayoutGuide.trailingAnchor),
+                  stack.topAnchor.constraint(equalTo: sc.contentLayoutGuide.topAnchor),
+                  stack.bottomAnchor.constraint(equalTo: sc.contentLayoutGuide.bottomAnchor)]
+        }
+        pin(toolStack, in: ts)
+        pin(chrome.actionStack, in: acs)
+        if vertical {
+            [grip, ts, ts1, acs].forEach { row.addArrangedSubview($0) }
+            c += [grip.widthAnchor.constraint(equalToConstant: 40), grip.heightAnchor.constraint(equalToConstant: 24),
+                  toolStack.widthAnchor.constraint(equalTo: ts.frameLayoutGuide.widthAnchor), ts.widthAnchor.constraint(equalToConstant: 44),
+                  chrome.actionStack.widthAnchor.constraint(equalTo: acs.frameLayoutGuide.widthAnchor), acs.widthAnchor.constraint(equalToConstant: 44),
+                  ts.heightAnchor.constraint(greaterThanOrEqualToConstant: 88), acs.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)]
+            let th = ts.heightAnchor.constraint(equalTo: toolStack.heightAnchor); th.priority = .defaultHigh; c.append(th)
+            let ah = acs.heightAnchor.constraint(equalTo: chrome.actionStack.heightAnchor); ah.priority = UILayoutPriority(760); c.append(ah)
+            c += [row.topAnchor.constraint(equalTo: toolBar.contentView.topAnchor, constant: 6),
+                  row.bottomAnchor.constraint(equalTo: toolBar.contentView.bottomAnchor, constant: -6),
+                  row.centerXAnchor.constraint(equalTo: toolBar.contentView.centerXAnchor)]
+            // the options get their own little bar beside the toolbar
+            chrome.optionsBar.contentView.addSubview(os)
+            view.addSubview(chrome.optionsBar)
+            os.translatesAutoresizingMaskIntoConstraints = false
+            pin(optionStack, in: os)
+            c += [optionStack.heightAnchor.constraint(equalTo: os.frameLayoutGuide.heightAnchor),
+                  os.leadingAnchor.constraint(equalTo: chrome.optionsBar.contentView.leadingAnchor, constant: 8),
+                  os.trailingAnchor.constraint(equalTo: chrome.optionsBar.contentView.trailingAnchor, constant: -8),
+                  os.topAnchor.constraint(equalTo: chrome.optionsBar.contentView.topAnchor, constant: 4),
+                  os.bottomAnchor.constraint(equalTo: chrome.optionsBar.contentView.bottomAnchor, constant: -4)]
+        } else {
+            os.translatesAutoresizingMaskIntoConstraints = false
+            [grip, ts, ts1, os, ts2, acs].forEach { row.addArrangedSubview($0) }
+            pin(optionStack, in: os)
+            c += [grip.widthAnchor.constraint(equalToConstant: 24), grip.heightAnchor.constraint(equalToConstant: 40),
+                  toolStack.heightAnchor.constraint(equalTo: ts.frameLayoutGuide.heightAnchor),
+                  optionStack.heightAnchor.constraint(equalTo: os.frameLayoutGuide.heightAnchor),
+                  chrome.actionStack.heightAnchor.constraint(equalTo: acs.frameLayoutGuide.heightAnchor),
+                  // the options area keeps one width so nothing jumps when you switch tools (web: 376 px);
+                  // when the toolbar is narrow all three parts shrink and scroll
+                  os.widthAnchor.constraint(lessThanOrEqualToConstant: 376),
+                  ts.heightAnchor.constraint(equalToConstant: 44), os.heightAnchor.constraint(equalToConstant: 44), acs.heightAnchor.constraint(equalToConstant: 44),
+                  acs.widthAnchor.constraint(greaterThanOrEqualToConstant: 40),
+                  row.leadingAnchor.constraint(equalTo: toolBar.contentView.leadingAnchor, constant: 6),
+                  row.trailingAnchor.constraint(equalTo: toolBar.contentView.trailingAnchor, constant: -6),
+                  row.centerYAnchor.constraint(equalTo: toolBar.contentView.centerYAnchor)]
+            let tw = ts.widthAnchor.constraint(equalTo: toolStack.widthAnchor); tw.priority = .defaultHigh; c.append(tw)
+            let ow = os.widthAnchor.constraint(equalToConstant: 376); ow.priority = UILayoutPriority(755); c.append(ow)
+            let aw = acs.widthAnchor.constraint(equalTo: chrome.actionStack.widthAnchor); aw.priority = UILayoutPriority(760); c.append(aw)
+        }
+        NSLayoutConstraint.activate(c)
+        chrome.axisConstraints = c
+        view.setNeedsLayout()
+    }
+
+    func setToolbarSide(_ side: String) {
+        toolbarSide = side
+        applyToolbarSide()
+        UIView.animate(withDuration: 0.25) { self.view.layoutIfNeeded() }
+    }
+
+    /// drag the grip: the toolbar follows your finger, then snaps to the nearest side
+    @objc func dragToolbar(_ g: UIPanGestureRecognizer) {
+        switch g.state {
+        case .changed:
+            let t = g.translation(in: view)
+            toolBar.transform = CGAffineTransform(translationX: t.x, y: t.y)
+            toolBar.alpha = 0.85
+        case .ended, .cancelled:
+            let p = g.location(in: view)
+            let b = view.bounds
+            let d = [("top", p.y / b.height), ("bottom", (b.height - p.y) / b.height), ("left", p.x / b.width), ("right", (b.width - p.x) / b.width)]
+            let side = d.min { $0.1 < $1.1 }!.0
+            toolBar.transform = .identity
+            toolBar.alpha = 1
+            if g.state == .ended { setToolbarSide(side) }
+        default: break
+        }
+    }
+
+    /// where the page area starts below the header / toolbar (selection bar, panels use it)
+    var chromeTop: CGFloat { toolbarSide == "top" ? toolBar.frame.maxY : topBar.frame.maxY }
+
     func layoutChrome(_ safe: UIEdgeInsets) {
         let w = view.bounds.width
         topBar.frame = CGRect(x: 0, y: 0, width: w, height: safe.top + 70)
@@ -312,8 +418,23 @@ extension EditorViewController {
             left.frame = CGRect(x: 12, y: safe.top + 8, width: min(ls.width, right.frame.minX - 24), height: 52)
         }
         let rowSize = chrome.row.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        let tw = min(w - 24, rowSize.width + 16)
-        toolBar.frame = CGRect(x: (w - tw) / 2, y: safe.top + 70, width: tw, height: 58)
+        let h = view.bounds.height
+        switch toolbarSide {
+        case "left", "right":
+            let top = safe.top + 76, bottom = h - safe.bottom - 12
+            let th = min(bottom - top, rowSize.height + 12)
+            let x = toolbarSide == "left" ? 10 + safe.left : w - 10 - safe.right - 56
+            toolBar.frame = CGRect(x: x, y: top + (bottom - top - th) / 2, width: 56, height: th)
+            let ow = min(392, w - 56 - 40)
+            let ox = toolbarSide == "left" ? toolBar.frame.maxX + 8 : toolBar.frame.minX - 8 - ow
+            chrome.optionsBar.frame = CGRect(x: ox, y: safe.top + 76, width: ow, height: 52)
+        case "bottom":
+            let tw = min(w - 24, rowSize.width + 12)
+            toolBar.frame = CGRect(x: (w - tw) / 2, y: h - safe.bottom - 10 - 52, width: tw, height: 52)
+        default:
+            let tw = min(w - 24, rowSize.width + 12)
+            toolBar.frame = CGRect(x: (w - tw) / 2, y: safe.top + 70, width: tw, height: 52)
+        }
     }
 
     // MARK: zoom & page buttons

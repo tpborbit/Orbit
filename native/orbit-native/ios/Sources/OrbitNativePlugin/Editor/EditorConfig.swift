@@ -22,6 +22,8 @@ struct EditorConfig {
     var openDocs: [(id: String, title: String)]
     /// pages waiting on the page clipboard
     var pageClip: Int
+    /// where the toolbar sits (the web's choice on this device): top / bottom / left / right
+    var toolbarSide: String
     let startPageId: String?
     let paper: String
     var tool: String
@@ -47,6 +49,7 @@ struct EditorConfig {
         inputMode = d["inputMode"] as? String ?? "pencil-write-finger-nav"
         toolbar = d["toolbar"] as? [String] ?? []
         pageClip = Int(num(d["pageClip"], 0))
+        toolbarSide = d["toolbarSide"] as? String ?? "top"
         openDocs = (d["openDocs"] as? [[String: Any]] ?? []).map { ($0["id"] as? String ?? "", $0["title"] as? String ?? "") }
         let theme = d["theme"] as? [String: Any] ?? [:]
         accent = theme["accent"] as? String ?? "#ff5fa2"
