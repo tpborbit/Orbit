@@ -37,10 +37,18 @@ export async function takeShared(): Promise<Shared | null> {
   return { title: m.title ?? '', text: m.text ?? '', url: m.url ?? '', files }
 }
 
-/** a shared PDF waiting for the Notebooks screen to open its import dialog */
-let pendingPdf: File | null = null
+/** shared files waiting for the Notebooks screen to open its import dialog */
+let pendingFiles: File[] = []
 export function setSharedPdf(f: File) {
-  pendingPdf = f
+  pendingFiles = [f]
+}
+export function setSharedFiles(fs: File[]) {
+  pendingFiles = fs
+}
+export function takeSharedFiles(): File[] {
+  const f = pendingFiles
+  pendingFiles = []
+  return f
 }
 
 /** a picture saved as a new typed note (the old behaviour, still offered) */
@@ -56,9 +64,7 @@ export async function pictureToNote(f: File) {
   }
 }
 export function takeSharedPdf(): File | null {
-  const f = pendingPdf
-  pendingPdf = null
-  return f
+  return takeSharedFiles()[0] ?? null
 }
 
 /**
@@ -111,8 +117,8 @@ export function SharedPage() {
       if (!s) return nav('/', { replace: true })
       const usable = s.files.filter((f) => isPdf(f) || isImageFile(f))
       if (usable.length) {
-        if (usable.length > 1) toast(`Opened the first of ${usable.length} files — share the others one at a time.`, 'info')
-        useIncoming.getState().show(usable[0])
+        // all of them, one question
+        useIncoming.getState().showMany(usable)
         return nav('/documents', { replace: true })
       }
       if (s.files.length) {

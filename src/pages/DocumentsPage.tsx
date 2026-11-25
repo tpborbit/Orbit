@@ -16,7 +16,7 @@ import { ImportPdfDialog } from '../pdf/ImportDialog'
 import { PageThumb } from '../pdf/PageThumb'
 import { DocInfoDialog } from './DocumentPage'
 import { NotesView } from '../features/notes/NotesView'
-import { takeSharedPdf } from '../features/share/SharedPage'
+import { takeSharedFiles } from '../features/share/SharedPage'
 import { PROJECT_COLORS, cx, formatBytes, newId, nowIso } from '../lib/util'
 import { LinkToTaskDialog } from '../features/tasks/LinkToTask'
 import { openWithZoom } from '../lib/motion'
@@ -38,12 +38,11 @@ export function DocumentsPage() {
   // a PDF shared to Orbit from another app (Android): straight into the import dialog
   useEffect(() => {
     if (!params.get('shared')) return
-    const f = takeSharedPdf()
+    const fs = takeSharedFiles()
     setParams({}, { replace: true })
-    if (f) {
-      setDropped(f)
-      setImportOpen(true)
-    }
+    if (fs.length === 1) setDropped(fs[0])
+    else if (fs.length > 1) setDroppedMany(fs)
+    if (fs.length) setImportOpen(true)
   }, [params, setParams])
 
   return (
@@ -51,7 +50,7 @@ export function DocumentsPage() {
       <div
         onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
         onDrop={(e) => {
-          const files = [...e.dataTransfer.files].filter((x) => /\.(pdf|note|goodnotes)$/i.test(x.name) || x.type === 'application/pdf')
+          const files = [...e.dataTransfer.files].filter((x) => /\.(pdf|note|goodnotes|png|jpe?g|heic|heif|gif|webp)$/i.test(x.name) || x.type === 'application/pdf' || x.type.startsWith('image/'))
           if (!files.length) return
           e.preventDefault()
           if (files.length === 1) setDropped(files[0])
