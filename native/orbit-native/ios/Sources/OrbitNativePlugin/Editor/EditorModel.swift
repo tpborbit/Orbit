@@ -267,7 +267,10 @@ final class EditorModel {
         var owners = Set<String>()
         for d in put {
             guard var o = EdObject(d) else { continue }
-            if let cur = objects[o.id], (cur.raw["updatedAt"] as? String) == (d["updatedAt"] as? String) { continue }
+            // never step back: an item you're moving right now, or one already newer here, keeps its place
+            // (an older copy of your own save coming back made pictures jump behind your finger)
+            if gesture?[o.id] != nil { continue }
+            if let cur = objects[o.id], let lu = cur.raw["updatedAt"] as? String, let ru = d["updatedAt"] as? String, ru <= lu { continue }
             o.version = (objects[o.id]?.version ?? 0) + 1
             if let prev = objects[o.id] { owners.insert(prev.ownerId) }
             objects[o.id] = o
