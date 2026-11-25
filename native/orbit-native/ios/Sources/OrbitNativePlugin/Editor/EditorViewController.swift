@@ -159,6 +159,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         scroll.addSubview(content)
 
         layoutPages()
+        setUpDrops() // pictures dragged in from Safari, Photos, Files…
 
         let pencil = PencilInput(target: nil, action: nil)
         pencilInput = pencil
