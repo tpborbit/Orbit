@@ -24,6 +24,7 @@ extension EditorViewController {
             ("tool laser", { [weak self] in self?.setTool(.laser) }),
             ("tool hand", { [weak self] in self?.setTool(.hand) }),
             ("tool back to the first", { [weak self] in guard let s = self else { return }; s.setTool(s.selfTestFirstTool ?? .hand) }),
+            ("drag check", { [weak self] in self?.selfTestDrag() }),
             ("page panel open", { [weak self] in self?.togglePageList() }),
             ("page panel close", { [weak self] in self?.togglePageList() }),
             ("page grid", { [weak self] in self?.openGrid() }),
@@ -70,5 +71,25 @@ extension EditorViewController {
             } else { go() }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { next() }
+    }
+
+    /// add a box, select it, drag it in steps like a finger: the drawing on the page must follow every step
+    func selfTestDrag() {
+        guard let page = pageViews.first else { SelfTest.log("drag check FAIL no page"); return }
+        let id = newId()
+        let now = isoNow()
+        addObjects([["id": id, "ownerId": page.page.ownerId, "type": "shape", "x": 100.0, "y": 100.0, "width": 120.0, "height": 80.0, "rotation": 0, "z": 1,
+                     "locked": false, "data": ["kind": "rect", "stroke": "#ff3b30", "fill": "", "strokeWidth": 3, "opacity": 1], "createdAt": now, "updatedAt": now]])
+        beginSelDrag(.move, at: CGPoint(x: 160, y: 140))
+        var followed = 0
+        for k in 1...8 {
+            let before = page.layer(for: id)
+            updateSelDrag(CGPoint(x: 160 + Double(k) * 12, y: 140 + Double(k) * 9))
+            if let after = page.layer(for: id), after !== before || after.affineTransform() != before?.affineTransform() { followed += 1 }
+        }
+        endSelDrag()
+        SelfTest.log(followed == 8 ? "drag check PASS (8/8 steps redrawn)" : "drag check FAIL (\(followed)/8 steps redrawn)")
+        model.commit([(id, nil)])
+        clearSelection()
     }
 }

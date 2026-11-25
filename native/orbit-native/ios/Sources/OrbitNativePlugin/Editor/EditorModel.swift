@@ -318,7 +318,14 @@ final class EditorModel {
 
     private func set(_ id: String, _ o: EdObject?, owners: inout Set<String>) {
         if let prev = objects[id] { owners.insert(prev.ownerId) }
-        if let o = o { objects[id] = o; owners.insert(o.ownerId) } else { objects.removeValue(forKey: id) }
+        if var o = o {
+            // always a newer version than what's drawn: a drag rebuilds each step from the item as it was at
+            // the start (same version + 1 every time), and the page then kept the first step's drawing —
+            // the selection frame followed your finger but the picture didn't
+            if let prev = objects[id], o.version <= prev.version { o.version = prev.version + 1 }
+            objects[id] = o
+            owners.insert(o.ownerId)
+        } else { objects.removeValue(forKey: id) }
         dirty.insert(id)
     }
 
