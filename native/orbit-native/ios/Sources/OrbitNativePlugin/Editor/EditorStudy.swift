@@ -57,7 +57,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         if type == "state" {
             let s = Int(num(m["data"], -1))
             playing = s == 1 || s == 3
-            if s == 0, info["hasNext"] as? Bool == true { send("video-next", [:]) } // ended: the next one
+            if s == 0, info["hasNext"] as? Bool == true, info["last"] as? Bool != true { send("video-next", [:]) } // ended: the next one
             rebuildHead()
         } else if type == "ready" {
             command("play")

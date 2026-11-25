@@ -202,12 +202,14 @@ export const useFocus = create<FocusStore>()(
       nextVideo: () => {
         const { queue, videoId } = get()
         const i = queue.indexOf(videoId ?? '')
-        if (i >= 0 && i < queue.length - 1) set({ videoId: queue[i + 1] })
+        // wraps around: after the last comes the first
+        if (i >= 0 && queue.length > 1) set({ videoId: queue[(i + 1) % queue.length] })
       },
       prevVideo: () => {
         const { queue, videoId } = get()
         const i = queue.indexOf(videoId ?? '')
-        if (i > 0) set({ videoId: queue[i - 1] })
+        // wraps around: before the first comes the last
+        if (i >= 0 && queue.length > 1) set({ videoId: queue[(i - 1 + queue.length) % queue.length] })
       },
       setVideoCollapsed: (c) => set({ videoCollapsed: c }),
       setVideoSize: (videoSize) => set({ videoSize }),

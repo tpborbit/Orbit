@@ -13,7 +13,7 @@ async function send() {
   const v = f.videoId && f.videoOpen ? await db.videos.get(f.videoId) : undefined
   const idx = f.videoId ? f.queue.indexOf(f.videoId) : -1
   const study = v
-    ? { id: v.id, yt: v.videoId, title: v.title, collapsed: f.videoCollapsed, size: f.videoSize, hasPrev: idx > 0, hasNext: idx >= 0 && idx < f.queue.length - 1, origin: WEB_ORIGIN, accent: accent() }
+    ? { id: v.id, yt: v.videoId, title: v.title, collapsed: f.videoCollapsed, size: f.videoSize, hasPrev: idx >= 0 && f.queue.length > 1, hasNext: idx >= 0 && f.queue.length > 1, last: idx === f.queue.length - 1, origin: WEB_ORIGIN, accent: accent() }
     : null
   await OrbitNative.studySet({ json: JSON.stringify({ study }) }).catch(() => {})
 }
