@@ -750,11 +750,38 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func endSelDrag() {
-        guard selDrag != nil else { return }
+        guard let kind = selDrag else { return }
         selDrag = nil
         selOrig = [:]
+        if kind == .move { moveSelectionToPageUnderIt() }
         model.endGesture()
         drawSelection()
+    }
+
+    /// dropped on another page: the items move onto that page (same place on screen), one undo step
+    func moveSelectionToPageUnderIt() {
+        guard let from = selPage, !selection.isEmpty else { return }
+        let b = selectionBounds()
+        let center = CGPoint(x: from.frame.minX + b.midX, y: from.frame.minY + b.midY)
+        guard let to = pageViews.first(where: { $0.frame.contains(center) }), to !== from else { return }
+        let dx = Double(from.frame.minX - to.frame.minX), dy = Double(from.frame.minY - to.frame.minY)
+        var changes: [(String, EdObject?)] = []
+        for id in selection {
+            guard let o = model.objects[id] else { continue }
+            var d = o.json()
+            d["ownerId"] = to.page.ownerId
+            d["x"] = o.x + dx
+            d["y"] = o.y + dy
+            d["z"] = model.nextZ(to.page.ownerId) + Double(changes.count)
+            guard var n = EdObject(d) else { continue }
+            n.version = o.version + 1
+            n.touch()
+            changes.append((id, n))
+        }
+        guard !changes.isEmpty else { return }
+        from.overlay.path = nil
+        model.live(changes)
+        selectionOwner = to.page.ownerId
     }
 
     func drawLasso(_ page: PageView) {
