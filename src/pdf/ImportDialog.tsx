@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { FileUp, LayoutGrid, NotebookPen, FolderOpen, CircleAlert } from 'lucide-react'
+import { FileUp, LayoutGrid, NotebookPen, FolderOpen, CircleAlert, Image as ImageIcon } from 'lucide-react'
 import { db } from '../db/db'
 import { createBoard } from '../db/repo'
 import type { DocPage, OrbitDocument } from '../db/types'
@@ -12,12 +12,13 @@ import { cx, formatBytes, newId, nowIso } from '../lib/util'
 import { pickFile } from '../lib/files'
 import { FolderSelect, currentLibraryFolder } from '../features/folders/folders'
 import { importForeignNotebook, isForeignNotebook } from '../import/notebookImport'
+import { isImageFile, notebookFromPictures } from '../features/share/incoming'
 
 type Mode = 'planner' | 'document' | 'board'
 type Step = 'pick' | 'reading' | 'review' | 'importing' | 'error' | 'batch' | 'batchDone'
 
 const isPdfFile = (f: File) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'
-const supported = (f: File) => isPdfFile(f) || isForeignNotebook(f)
+const supported = (f: File) => isPdfFile(f) || isForeignNotebook(f) || isImageFile(f)
 
 /** one PDF straight into the library (no review step): used when several files are imported together */
 async function importPdfQuick(f: File, opts: { planner: boolean; folderId?: string; workspaceId?: string; projectId?: string }) {
@@ -116,6 +117,8 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
   const [previewCount, setPreviewCount] = useState(12)
   const cancelled = useRef(false)
   const [batch, setBatch] = useState<BatchItem[]>([])
+  /** pictures: one notebook with a page each (default), or a notebook per picture */
+  const [picturesTogether, setPicturesTogether] = useState(true)
   const workspaces = useLiveQuery(() => db.workspaces.toArray(), []) ?? []
   const projects = useLiveQuery(() => db.projects.toArray(), []) ?? []
   const boards = useLiveQuery(() => db.boards.filter((b) => !b.plannerDate).toArray(), []) ?? []
@@ -181,9 +184,9 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
 
   /** one file: the usual review; several: a list, imported one after another */
   const take = async (files: File[]) => {
-    if (files.length === 1) return load(files[0])
+    if (files.length === 1 && !isImageFile(files[0])) return load(files[0])
     if (!files.length) return
-    setBatch(files.map((file) => (supported(file) ? { file, state: 'waiting' } : { file, state: 'skipped', message: 'Not a PDF, .note or .goodnotes file' })))
+    setBatch(files.map((file) => (supported(file) ? { file, state: 'waiting' } : { file, state: 'skipped', message: 'Not a PDF, picture, .note or .goodnotes file' })))
     setStep('batch')
   }
 
@@ -194,7 +197,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
   }, [open, initialFile, initialFiles])
 
   const choose = async () => {
-    const files = await pickFile('application/pdf,.pdf,.note,.goodnotes', true)
+    const files = await pickFile('application/pdf,.pdf,.note,.goodnotes,image/*', true)
     if (files.length) await take(files)
   }
 
@@ -205,15 +208,23 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
     const items = batch.slice()
     const todo = items.filter((b) => b.state === 'waiting').length
     let n = 0
+    const pics: number[] = []
     for (let i = 0; i < items.length; i++) {
       if (items[i].state !== 'waiting') continue
+      // pictures together: gathered, made into one notebook after the loop
+      if (picturesTogether && isImageFile(items[i].file)) {
+        pics.push(i)
+        continue
+      }
       if (cancelled.current) break
       items[i] = { ...items[i], state: 'working' }
       setBatch(items.slice())
       setTitle(items[i].file.name)
       try {
         const f = items[i].file
-        const doc = isForeignNotebook(f)
+        const doc = isImageFile(f)
+          ? await notebookFromPictures([f], f.name.replace(/\.[^.]+$/, ''), folderId || undefined)
+          : isForeignNotebook(f)
           ? await importForeignNotebook(f, folderId || undefined)
           : await importPdfQuick(f, { planner: mode !== 'document', folderId, workspaceId: mode === 'document' ? workspaceId : undefined, projectId })
         items[i] = { ...items[i], state: 'done', docId: doc.id, message: `${doc.pages.length} page${doc.pages.length === 1 ? '' : 's'}` }
@@ -222,6 +233,20 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
       }
       n++
       setProgress(n / Math.max(1, todo))
+      setBatch(items.slice())
+    }
+    if (pics.length && !cancelled.current) {
+      pics.forEach((i) => (items[i] = { ...items[i], state: 'working' }))
+      setBatch(items.slice())
+      try {
+        const first = items[pics[0]].file.name.replace(/\.[^.]+$/, '')
+        const doc = await notebookFromPictures(pics.map((i) => items[i].file), pics.length > 1 ? `${first} + ${pics.length - 1} more` : first, folderId || undefined)
+        pics.forEach((i, k) => (items[i] = { ...items[i], state: 'done', docId: doc.id, message: `page ${k + 1} of “${doc.title}”` }))
+      } catch (e) {
+        pics.forEach((i) => (items[i] = { ...items[i], state: 'failed', message: e instanceof Error ? e.message : String(e) }))
+      }
+      n += pics.length
+      setProgress(1)
       setBatch(items.slice())
     }
     const ok = items.filter((b) => b.state === 'done').length
@@ -332,7 +357,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
             </GlassButton>
             <GlassButton onClick={close}>Cancel</GlassButton>
             <GlassButton variant="primary" onClick={importAll} disabled={!batch.some((b) => b.state === 'waiting')} data-testid="import-all">
-              Import {batch.filter((b) => b.state === 'waiting').length} files
+              Import {((n) => `${n} file${n === 1 ? "" : "s"}`)(batch.filter((b) => b.state === "waiting").length)}
             </GlassButton>
           </>
         ) : step === 'batchDone' ? (
@@ -365,7 +390,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
             <FileUp size={26} />
           </div>
           <div>
-            <div className="text-[17px] font-semibold">Choose PDF, Notability (.note) or GoodNotes (.goodnotes) files</div>
+            <div className="text-[17px] font-semibold">Choose PDFs, pictures, Notability (.note) or GoodNotes (.goodnotes) files</div>
             <div className="mt-1 text-[14px] text-[var(--text-2)]">Pick one or several at once. On iPad this opens the Files app (tap Select to choose several). On a computer you can also drop files here.</div>
           </div>
           <GlassButton variant="primary" onClick={choose} data-testid="choose-pdf">
@@ -479,7 +504,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
           <ul className="flex max-h-[44vh] flex-col gap-1.5 overflow-auto" data-testid="import-list">
             {batch.map((b, i) => (
               <li key={i} className="glass-control hairline flex items-center gap-3 rounded-[14px] border px-3 py-2">
-                <span className="text-[var(--text-2)]">{isForeignNotebook(b.file) ? <NotebookPen size={18} /> : <FileUp size={18} />}</span>
+                <span className="text-[var(--text-2)]">{isForeignNotebook(b.file) ? <NotebookPen size={18} /> : isImageFile(b.file) ? <ImageIcon size={18} /> : <FileUp size={18} />}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14px] font-medium">{b.file.name}</span>
                   <span className={cx('block text-[12px]', b.state === 'failed' || b.state === 'skipped' ? 'text-[var(--danger)]' : 'text-[var(--text-2)]')}>
@@ -504,6 +529,14 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
           </ul>
           {step === 'batch' && (
             <div className="grid gap-3 sm:grid-cols-2">
+              {batch.filter((b) => b.state === 'waiting' && isImageFile(b.file)).length > 1 && (
+                <Field label="Pictures import as">
+                  <select className="field" value={picturesTogether ? 'one' : 'each'} onChange={(e) => setPicturesTogether(e.target.value === 'one')} data-testid="pictures-as">
+                    <option value="one">One notebook, a page per picture</option>
+                    <option value="each">A notebook for each picture</option>
+                  </select>
+                </Field>
+              )}
               <Field label="PDFs import as">
                 <select className="field" value={mode === 'board' ? 'planner' : mode} onChange={(e) => setMode(e.target.value as Mode)}>
                   <option value="planner">Planner notebooks</option>

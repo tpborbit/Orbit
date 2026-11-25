@@ -9,15 +9,19 @@ import { FileText, Image as ImageIcon } from 'lucide-react'
 import { db } from '../../db/db'
 import { Field, GlassButton, GlassDialog, GlassSegmentedControl, toast } from '../../components/glass'
 import { FolderSelect, currentLibraryFolder } from '../folders/folders'
-import { addToDocument, isPdfFile, notebookFromPicture, useCurrentPage, useIncoming, type Where } from './incoming'
+import { addManyToDocument, isPdfFile, notebookFromPictures, useCurrentPage, useIncoming, type Where } from './incoming'
 
 export function ImportTargetDialog() {
-  const file = useIncoming((s) => s.file)
+  const files = useIncoming((s) => s.files)
+  const file = files[0] ?? null
+  const many = files.length > 1
   const clear = useIncoming((s) => s.clear)
   const cur = useCurrentPage()
   const doc = useLiveQuery(() => (cur.docId ? db.documents.get(cur.docId) : undefined), [cur.docId])
   const nav = useNavigate()
-  const pdf = !!file && isPdfFile(file)
+  // any PDF among them: a new document goes through the import dialog; only pictures: one notebook, a page each
+  const pdf = files.some(isPdfFile)
+  const allPdf = files.length > 0 && files.every(isPdfFile)
   const [mode, setMode] = useState<'here' | 'new'>('here')
   const [where, setWhere] = useState<Where>('after')
   const [title, setTitle] = useState('')
@@ -26,6 +30,7 @@ export function ImportTargetDialog() {
   useEffect(() => {
     if (!file) return
     setTitle(file.name.replace(/\.[^.]+$/, ''))
+    // (more files may still be arriving; the title stays the first one's)
     setFolderId(currentLibraryFolder())
     setWhere('after')
   }, [file])
@@ -38,19 +43,19 @@ export function ImportTargetDialog() {
     setBusy(true)
     try {
       if (m === 'here' && doc) {
-        const first = await addToDocument(doc, file, where, cur.pageId)
-        toast(pdf ? 'PDF pages added' : 'Picture added as a page', 'success')
+        const first = await addManyToDocument(doc.id, files, where, cur.pageId)
+        toast(many ? `${files.length} files added` : allPdf ? 'PDF pages added' : 'Picture added as a page', 'success')
         clear()
-        nav(`/doc/${doc.id}?page=${first}`)
+        nav(first ? `/doc/${doc.id}?page=${first}` : `/doc/${doc.id}`)
       } else if (pdf) {
-        // the usual import dialog (title, folder, where it goes) with this file
-        const { setSharedPdf } = await import('./SharedPage')
-        setSharedPdf(file)
+        // the usual import dialog (title, folder, where it goes) with these files
+        const { setSharedFiles } = await import('./SharedPage')
+        setSharedFiles(files)
         clear()
         nav('/documents?shared=1')
       } else {
-        const d = await notebookFromPicture(file, title, folderId)
-        toast('New notebook created', 'success')
+        const d = await notebookFromPictures(files, title, folderId)
+        toast(many ? `New notebook with ${files.length} pages` : 'New notebook created', 'success')
         clear()
         nav(`/doc/${d.id}`)
       }
@@ -71,11 +76,11 @@ export function ImportTargetDialog() {
     <GlassDialog
       open={!!file}
       onClose={clear}
-      title={pdf ? 'Add PDF' : 'Add picture'}
+      title={many ? `Add ${files.length} files` : allPdf ? 'Add PDF' : 'Add picture'}
       width={480}
       footer={
         <>
-          {!pdf && (
+          {!pdf && !many && (
             <GlassButton variant="ghost" className="mr-auto" onClick={() => void asNote()} data-testid="incoming-note">
               Save as typed note
             </GlassButton>
@@ -88,10 +93,14 @@ export function ImportTargetDialog() {
       }
     >
       <div className="flex flex-col gap-4" data-testid="incoming-dialog">
-        <div className="flex items-center gap-2 text-[14px] text-[var(--text-2)]">
-          {pdf ? <FileText size={18} /> : <ImageIcon size={18} />}
-          <span className="truncate">{file?.name}</span>
-        </div>
+        <ul className="flex max-h-40 flex-col gap-1 overflow-auto" data-testid="incoming-files">
+          {files.map((f, i) => (
+            <li key={i} className="flex items-center gap-2 text-[14px] text-[var(--text-2)]">
+              {isPdfFile(f) ? <FileText size={18} /> : <ImageIcon size={18} />}
+              <span className="truncate">{f.name}</span>
+            </li>
+          ))}
+        </ul>
         {canAddHere && (
           <GlassSegmentedControl
             value={m}
@@ -115,7 +124,7 @@ export function ImportTargetDialog() {
             />
           </Field>
         ) : pdf ? (
-          <p className="text-[13px] text-[var(--text-2)]">Next you’ll choose its title and folder.</p>
+          <p className="text-[13px] text-[var(--text-2)]">{many ? 'Next you’ll choose how they’re imported and the folder.' : 'Next you’ll choose its title and folder.'}</p>
         ) : (
           <>
             <Field label="Notebook title">

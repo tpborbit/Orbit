@@ -7,10 +7,14 @@ import { storeImage } from '../../lib/files'
 import { newId, nowIso } from '../../lib/util'
 import { makeObject } from '../../canvas/store'
 
-export const useIncoming = create<{ file: File | null; show: (f: File) => void; clear: () => void }>((set) => ({
+/** files waiting for "where should these go?" — several can arrive together ("Open in Orbit" with
+ * many selected sends them one by one, a moment apart): they gather into one list, one question */
+export const useIncoming = create<{ file: File | null; files: File[]; show: (f: File) => void; showMany: (fs: File[]) => void; clear: () => void }>((set) => ({
   file: null,
-  show: (file) => set({ file }),
-  clear: () => set({ file: null }),
+  files: [],
+  show: (f) => set((s) => (s.files.some((x) => x.name === f.name && x.size === f.size) ? s : { files: [...s.files, f], file: s.file ?? f })),
+  showMany: (fs) => set((s) => ({ files: [...s.files, ...fs], file: s.file ?? fs[0] ?? null })),
+  clear: () => set({ file: null, files: [] }),
 }))
 
 /** the notebook and page open right now (set by the notebook screen) */
@@ -67,6 +71,42 @@ export async function addToDocument(doc: OrbitDocument, file: File, where: Where
     await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
   })
   return added[0].id
+}
+
+/** several PDFs / pictures into a document, in the order given, all at one spot; returns the first new page */
+export async function addManyToDocument(docId: string, files: File[], where: Where, pageId: string | null): Promise<string | null> {
+  let first: string | null = null
+  let anchor = pageId
+  let w = where
+  for (const f of files) {
+    const doc = await db.documents.get(docId)
+    if (!doc) break
+    const id = await addToDocument(doc, f, w, anchor)
+    first ??= id
+    // the next file goes right after the one just added (before / after keep their order)
+    if (w !== 'end') {
+      const now = await db.documents.get(docId)
+      const pdfCount = now ? now.pages.length - doc.pages.length : 1
+      const i = now?.pages.findIndex((p) => p.id === id) ?? -1
+      anchor = now && i >= 0 ? now.pages[i + pdfCount - 1].id : anchor
+      w = 'after'
+    }
+  }
+  return first
+}
+
+/** a new notebook from pictures: one page per picture, in order */
+export async function notebookFromPictures(files: File[], title: string, folderId?: string): Promise<OrbitDocument> {
+  const id = newId()
+  const made: Array<{ page: DocPage; obj: CanvasObject }> = []
+  for (const f of files) made.push(await picturePage(id, f))
+  const now = nowIso()
+  const doc: OrbitDocument = { id, title: title.trim() || 'Pictures', kind: 'notebook', pages: made.map((m) => m.page), favorite: false, paper: 'white', isPlanner: false, folderId: folderId || undefined, createdAt: now, updatedAt: now }
+  await db.transaction('rw', db.documents, db.canvasObjects, async () => {
+    await db.documents.add(doc)
+    await db.canvasObjects.bulkAdd(made.map((m) => m.obj))
+  })
+  return doc
 }
 
 /** a new notebook made from a picture (one page), in a folder */

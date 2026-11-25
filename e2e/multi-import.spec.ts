@@ -35,3 +35,74 @@ test('import several files at once', async ({ page }) => {
   })
   expect(titles).toEqual(['Week A.pdf', 'Week B.pdf'])
 })
+
+async function png(page: import('@playwright/test').Page) {
+  const b64 = await page.evaluate(async () => {
+    const c = document.createElement('canvas')
+    c.width = 300
+    c.height = 200
+    c.getContext('2d')!.fillRect(0, 0, 300, 200)
+    const b = await new Promise<Blob>((r) => c.toBlob((x) => r(x!), 'image/png'))
+    return btoa(String.fromCharCode(...new Uint8Array(await b.arrayBuffer())))
+  })
+  return Buffer.from(b64, 'base64')
+}
+
+test('pictures import as a notebook: one page per picture', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await freshApp(page, '/documents')
+  const img = await png(page)
+  await page.getByTestId('import-pdf').click()
+  const fc = page.waitForEvent('filechooser')
+  await page.getByTestId('choose-pdf').click()
+  await (await fc).setFiles([
+    { name: 'Board 1.png', mimeType: 'image/png', buffer: img },
+    { name: 'Board 2.png', mimeType: 'image/png', buffer: img },
+    { name: 'Board 3.png', mimeType: 'image/png', buffer: img },
+  ])
+  await expect(page.getByTestId('pictures-as')).toHaveValue('one')
+  await expect(page.getByTestId('import-all')).toHaveText('Import 3 files')
+  await page.getByTestId('import-all').click()
+  await expect(page.getByTestId('import-done')).toBeVisible({ timeout: 20000 })
+  const docs = await page.evaluate(async () => {
+    const req = indexedDB.open('orbit')
+    const db: IDBDatabase = await new Promise((r) => (req.onsuccess = () => r(req.result)))
+    const all: Array<{ title: string; pages: unknown[] }> = await new Promise((r) => {
+      const q = db.transaction('documents').objectStore('documents').getAll()
+      q.onsuccess = () => r(q.result)
+    })
+    return all.map((d) => ({ title: d.title, pages: d.pages.length }))
+  })
+  expect(docs).toEqual([{ title: 'Board 1 + 2 more', pages: 3 }])
+})
+
+test('several files opened in Orbit together: one question, all go into the notebook', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await freshApp(page, '/documents')
+  await page.evaluate(async () => {
+    const mk = async (name: string) => {
+      const c = document.createElement('canvas')
+      c.width = 200
+      c.height = 100
+      c.getContext('2d')!.fillRect(0, 0, 200, 100)
+      return new File([await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'))], name, { type: 'image/png' })
+    }
+    const m = await import('/src/features/share/SharedPage.tsx' as string)
+    // "Open in Orbit" with several selected: they arrive one by one
+    for (const n of ['A.png', 'B.png']) await m.openSharedFile(await mk(n))
+  })
+  await expect(page.getByTestId('incoming-dialog')).toBeVisible()
+  await expect(page.getByTestId('incoming-files').locator('li')).toHaveCount(2)
+  await page.getByTestId('incoming-go').click()
+  await expect(page).toHaveURL(/#\/doc\//)
+  const pages = await page.evaluate(async () => {
+    const req = indexedDB.open('orbit')
+    const db: IDBDatabase = await new Promise((r) => (req.onsuccess = () => r(req.result)))
+    const all: Array<{ pages: unknown[] }> = await new Promise((r) => {
+      const q = db.transaction('documents').objectStore('documents').getAll()
+      q.onsuccess = () => r(q.result)
+    })
+    return all.map((d) => d.pages.length)
+  })
+  expect(pages).toEqual([2])
+})
