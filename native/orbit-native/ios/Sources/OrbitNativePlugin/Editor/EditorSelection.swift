@@ -105,7 +105,55 @@ extension EditorViewController {
 
         // ink: colour
         if types.contains("stroke") {
-            views.append(button("Colour", "palette", menu: colours("Ink colour") { [weak self] c in self?.change { $0.isStroke ? $0.recoloured(c) : nil } }))
+            // the same colours as the toolbar (the palette of the pen you use / the selected ink), as swatches
+            let inkTool: InkTool = { if case .ink(let t) = tool { return t == .highlighter ? .pen : t }; return items.first { $0.isStroke }?.tool ?? .pen }()
+            let selColors = Set(items.filter { $0.isStroke }.map { $0.color.lowercased() })
+            let strip = UIStackView()
+            strip.spacing = 2
+            strip.alignment = .center
+            for c in palette(inkTool) {
+                let b = UIButton(type: .custom)
+                b.widthAnchor.constraint(equalToConstant: 30).isActive = true
+                b.heightAnchor.constraint(equalToConstant: 34).isActive = true
+                let dot = UIView(frame: CGRect(x: 4, y: 6, width: 22, height: 22))
+                dot.backgroundColor = parseColor(c)
+                dot.layer.cornerRadius = 11
+                dot.layer.borderWidth = 0.5
+                dot.layer.borderColor = UIColor(white: 0, alpha: 0.15).cgColor
+                dot.isUserInteractionEnabled = false
+                b.addSubview(dot)
+                if selColors.count == 1 && selColors.contains(c.lowercased()) {
+                    let ring = UIView(frame: CGRect(x: 1, y: 3, width: 28, height: 28))
+                    ring.layer.cornerRadius = 14
+                    ring.layer.borderWidth = 2
+                    ring.layer.borderColor = accent.cgColor
+                    ring.isUserInteractionEnabled = false
+                    b.addSubview(ring)
+                }
+                b.accessibilityLabel = "Ink colour \(c)"
+                b.addAction(UIAction { [weak self] _ in self?.change { $0.isStroke ? $0.recoloured(c) : nil } }, for: .touchUpInside)
+                strip.addArrangedSubview(b)
+            }
+            // more colours: the full colour panel (it adds to the palette, then tap the swatch here)
+            let more = UIButton(type: .system)
+            more.setImage(icon("plus", size: 15), for: .normal)
+            more.tintColor = chromeInk
+            more.widthAnchor.constraint(equalToConstant: 30).isActive = true
+            more.accessibilityLabel = "More colours"
+            more.addAction(UIAction { [weak self, weak more] _ in self?.openPalettePanel(inkTool, editIndex: nil, from: more) }, for: .touchUpInside)
+            strip.addArrangedSubview(more)
+            let sc = UIScrollView()
+            sc.showsHorizontalScrollIndicator = false
+            strip.translatesAutoresizingMaskIntoConstraints = false
+            sc.addSubview(strip)
+            let fit = CGFloat(palette(inkTool).count + 1) * 32
+            NSLayoutConstraint.activate([
+                strip.leadingAnchor.constraint(equalTo: sc.contentLayoutGuide.leadingAnchor), strip.trailingAnchor.constraint(equalTo: sc.contentLayoutGuide.trailingAnchor),
+                strip.topAnchor.constraint(equalTo: sc.contentLayoutGuide.topAnchor), strip.bottomAnchor.constraint(equalTo: sc.contentLayoutGuide.bottomAnchor),
+                strip.heightAnchor.constraint(equalTo: sc.frameLayoutGuide.heightAnchor),
+                sc.heightAnchor.constraint(equalToConstant: 34), sc.widthAnchor.constraint(equalToConstant: min(fit, 8 * 32)),
+            ])
+            views.append(sc)
             // size: thinner / thicker (each stroke keeps its own proportion), or one size for all
             let cur = items.filter { $0.isStroke }.map { $0.size }
             let avg = cur.isEmpty ? 2 : cur.reduce(0, +) / Double(cur.count)
