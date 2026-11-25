@@ -1,4 +1,5 @@
 import UIKit
+import OrbitInk
 
 /// iPad simulator self-test (CI only: the app is launched with ORBIT_SELFTEST=1). Walks through the native
 /// editor's features one by one, logging "ORBITTEST step …" before each, so a crash or a freeze shows exactly
@@ -28,6 +29,15 @@ extension EditorViewController {
             ("picture: web-style bars + properties", { [weak self] in self?.selfTestPicture() }),
             ("lasso ink size + colour", { [weak self] in self?.selfTestInk() }),
             ("shape: stretch + corner like pictures", { [weak self] in self?.selfTestShapeFrame() }),
+            ("since 1026: text & shape options scroll (buttons)", { [weak self] in self?.selfTestOptionButtons() }),
+            ("since 1026: colour row stays put", { [weak self] in self?.selfTestPaletteStays() }),
+            ("since 1026: inverted palette colours", { [weak self] in self?.selfTestInvertPalette() }),
+            ("since 1026: recording stops with one tap", { [weak self] in self?.selfTestRecordTap() }),
+            ("since 1026: pencil & touch modes", { [weak self] in self?.selfTestInputModes() }),
+            ("since 1026: pencil grain while drawing", { [weak self] in self?.selfTestLivePencil() }),
+            ("since 1026: round highlighter, same width", { SelfTest.highlighterCheck() }),
+            ("since 1026: split view two rows", { [weak self] in self?.selfTestCompact(true) }),
+            ("since 1026: split view back to one row", { [weak self] in self?.selfTestCompact(false) }),
             ("record start (microphone)", { [weak self] in self?.onCommand?(["cmd": "record-start"]) }),
             ("recording runs", { SelfTest.log("recording still alive") }),
             ("record stop", { [weak self] in self?.onCommand?(["cmd": "record-stop"]) }),
@@ -225,5 +235,120 @@ extension EditorViewController {
         SelfTest.log(ok ? "shape frame PASS" : "shape frame FAIL (\(model.objects[id]?.width ?? 0) × \(model.objects[id]?.height ?? 0))")
         clearSelection()
         model.commit([(id, nil)])
+    }
+
+    // MARK: what changed since build 1026
+
+    private func allViews(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap { allViews($0) } }
+
+    /// text styles and shape kinds are plain buttons now (a sideways drag scrolls the bar)
+    func selfTestOptionButtons() {
+        var ok = true
+        for t in [Tool.text, Tool.shape] {
+            setTool(t)
+            let views = allViews(optionStack)
+            let seg = views.contains { $0 is UISegmentedControl }
+            let titles = views.compactMap { ($0 as? UIButton)?.configuration?.title }
+            SelfTest.log("options \(t == .text ? "text" : "shape"): segmented=\(seg) buttons=\(titles.prefix(5))")
+            if seg || titles.isEmpty { ok = false }
+        }
+        SelfTest.log(ok ? "option buttons PASS" : "option buttons FAIL")
+        setTool(.ink(.pen))
+    }
+
+    /// tap a colour (toolbar rebuilt): the colour row stays where it was scrolled to
+    func selfTestPaletteStays() {
+        setTool(.ink(.pen))
+        guard let sc = chrome.paletteStack?.superview as? UIScrollView else { SelfTest.log("colour row FAIL (no row)"); return }
+        sc.layoutIfNeeded()
+        let room = sc.contentSize.width - sc.bounds.width
+        guard room >= 32 else { SelfTest.log("colour row SKIP (all colours fit: \(Int(sc.contentSize.width)) in \(Int(sc.bounds.width)))"); return }
+        sc.setContentOffset(CGPoint(x: 32, y: 0), animated: false)
+        rebuildTools()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let sc2 = self?.chrome.paletteStack?.superview as? UIScrollView else { return }
+            SelfTest.log(abs(sc2.contentOffset.x - 32) < 1 ? "colour row PASS (still at 32 after rebuild)" : "colour row FAIL (now \(sc2.contentOffset.x))")
+        }
+    }
+
+    /// invert on: the toolbar's colours show as they'll look on the page
+    func selfTestInvertPalette() {
+        setTool(.ink(.pen))
+        let c = palette(.pen).first ?? "#1d1d1f"
+        toggleInvert()
+        let dot = chrome.paletteStack?.arrangedSubviews.first?.subviews.first
+        let shown = dot?.backgroundColor?.hex.lowercased() ?? "-"
+        let want = Invert.show(c, true).hex.lowercased()
+        SelfTest.log(shown == want ? "inverted palette PASS (\(c) shows \(shown))" : "inverted palette FAIL (\(c) shows \(shown), want \(want))")
+        toggleInvert()
+    }
+
+    /// while recording, the red button stops in one tap (no menu that the clock rebuilt away)
+    func selfTestRecordTap() {
+        recording = true
+        recordingStarted = Date().timeIntervalSince1970 * 1000
+        rebuildTools()
+        let b = allViews(toolBar).compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "Stop recording" }
+        let ok = b != nil && b?.menu == nil && b?.showsMenuAsPrimaryAction == false
+        SelfTest.log(ok ? "record one-tap stop PASS" : "record one-tap stop FAIL (button \(b != nil), menu \(b?.menu != nil))")
+        recording = false
+        rebuildTools()
+    }
+
+    func selfTestInputModes() {
+        let was = config.inputMode
+        var ok = true
+        for (m, tapOn, minT) in [("pencil-only", false, 2), ("finger-draw", true, 2), ("pencil-write-finger-nav", true, 1)] {
+            config.inputMode = m
+            applyInputMode()
+            let good = fingerTap?.isEnabled == tapOn && scroll.panGestureRecognizer.minimumNumberOfTouches == minT
+            SelfTest.log("input mode \(m): finger tap \(fingerTap?.isEnabled ?? false), scroll fingers \(scroll.panGestureRecognizer.minimumNumberOfTouches) \(good ? "ok" : "wrong")")
+            if !good { ok = false }
+        }
+        config.inputMode = was
+        applyInputMode()
+        SelfTest.log(ok ? "pencil & touch PASS" : "pencil & touch FAIL")
+    }
+
+    func selfTestLivePencil() {
+        guard let page = pageViews.first else { return }
+        setTool(.ink(.pencil))
+        page.startLivePencil(.black, opacity: 0.86)
+        let p = CGMutablePath()
+        p.addEllipse(in: CGRect(x: 100, y: 100, width: 80, height: 20))
+        page.livePencilShape.path = p
+        let ok = !page.livePencil.isHidden && page.livePencil.mask === page.livePencilShape
+        page.endLivePencil()
+        SelfTest.log(ok && page.livePencil.isHidden ? "live pencil grain PASS" : "live pencil grain FAIL")
+        setTool(.ink(.pen))
+    }
+
+    func selfTestCompact(_ on: Bool) {
+        EditorViewController.forceCompact = on ? true : nil
+        applyToolbarSide()
+        updatePageMenu()
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        let h = toolBar.frame.height
+        let zoomHidden = chrome.headerRight.viewWithTag(201)?.isHidden ?? false
+        if on {
+            let ok = chrome.thinRow != nil && h > 60 && zoomHidden
+            SelfTest.log(ok ? "split view PASS (two rows, toolbar \(Int(h)) tall, zoom in ⋯)" : "split view FAIL (thin row \(chrome.thinRow != nil), height \(Int(h)), zoom hidden \(zoomHidden))")
+        } else {
+            let ok = chrome.thinRow == nil && abs(h - 52) < 1 && !zoomHidden
+            SelfTest.log(ok ? "full width PASS (one row, 52 tall)" : "full width FAIL (height \(Int(h)))")
+        }
+    }
+}
+
+extension SelfTest {
+    /// the highlighter: same width all along, round ends as wide as the line (no bigger start blob)
+    static func highlighterCheck() {
+        var pts: [Double] = []
+        for i in 0...20 { pts += [Double(i) * 5, 50, 0.5] }
+        let o = Ink.outline(pts, tool: .highlighter, size: 10, pressure: true)
+        let xs = o.map { $0.x }, ys = o.map { $0.y }
+        let ok = (xs.max() ?? 0) > 104.5 && (xs.min() ?? 0) < -4.5 && abs(((ys.max() ?? 0) - (ys.min() ?? 0)) - 10) < 0.2
+        log(ok ? "highlighter PASS (round ends, 10 wide all along)" : "highlighter FAIL x \(xs.min() ?? 0)…\(xs.max() ?? 0) y \(ys.min() ?? 0)…\(ys.max() ?? 0)")
     }
 }
