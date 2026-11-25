@@ -420,7 +420,7 @@ final class EditorModel {
 // MARK: changing items (selection tools)
 
 extension EdObject {
-    private mutating func setData(_ key: String, _ value: Any?) {
+    mutating func setData(_ key: String, _ value: Any?) {
         var d = raw["data"] as? [String: Any] ?? [:]
         d[key] = value
         raw["data"] = d
