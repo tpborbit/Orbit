@@ -121,12 +121,12 @@ final class PetView: UIView {
         sprite.layer.position = CGPoint(x: bounds.midX, y: bounds.maxY)
         switch m {
         case "walk":
-            if species == "penguin" { anim("transform.rotation.z", [-6 * .pi / 180, 6 * .pi / 180], 0.5, auto: true) } else { anim("transform.translation.y", [0, -2], 0.42, auto: true) }
+            if species == "penguin" { anim("transform.rotation.z", [-6 * Double.pi / 180, 6 * Double.pi / 180], 0.5, auto: true) } else { anim("transform.translation.y", [0, -2], 0.42, auto: true) }
         case "happy": anim("transform.translation.y", [0, -9, 0], 0.45, rep: 3)
         case "proud": anim("transform.translation.y", [0, -9, 0], 0.5)
         case "cheer":
             anim("transform.translation.y", [0, -5, 0, 0], 0.6)
-            anim("transform.rotation.z", [0, -5 * .pi / 180, 4 * .pi / 180, 0], 0.6)
+            anim("transform.rotation.z", [0, -5 * Double.pi / 180, 4 * Double.pi / 180, 0], 0.6)
         case "sleep": anim("transform.scale.y", [1, 0.95, 1], 2.4)
         default: break
         }

@@ -6,6 +6,7 @@ import { useFocus } from '../../stores/focus'
 import { GlassButton, GlassSegmentedControl, toast } from '../../components/glass'
 import { YouTubePlayer, type PlayerControl } from './YouTubePlayer'
 import { cx } from '../../lib/util'
+import { useNativeEditorOpen } from '../nativeEditor/openState'
 
 const WIDTH = { s: 300, m: 420, l: 620 }
 
@@ -14,6 +15,12 @@ const WIDTH = { s: 300, m: 420, l: 620 }
  * playing while you move between sections; collapsing hides it without unmounting.
  */
 export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
+  // the iPad's native editor shows its own player meanwhile (one sound, never two)
+  if (useNativeEditorOpen((s) => s.open)) return null
+  return <StudyDockInner bottomOffset={bottomOffset} />
+}
+
+function StudyDockInner({ bottomOffset }: { bottomOffset: number }) {
   const { videoId, videoOpen, videoCollapsed, videoSize, videoPos, queue, openVideo, setVideoCollapsed, setVideoSize, setVideoPos, nextVideo, prevVideo } = useFocus()
   const video = useLiveQuery(() => (videoId ? db.videos.get(videoId) : undefined), [videoId])
   const boxRef = useRef<HTMLDivElement>(null)
