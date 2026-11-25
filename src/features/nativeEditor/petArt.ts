@@ -56,7 +56,18 @@ async function frame(kind: string, face: Face, parts: Record<string, { t: string
   const cv = document.createElement('canvas')
   cv.width = w * 2
   cv.height = h * 2
-  cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
+  const ctx = cv.getContext('2d', { willReadFrequently: true })!
+  // WebKit can hand over an SVG that draws as nothing yet (the pets were invisible on iPad): draw until
+  // something is on the canvas
+  for (let tries = 0; tries < 8; tries++) {
+    ctx.clearRect(0, 0, cv.width, cv.height)
+    ctx.drawImage(img, 0, 0, cv.width, cv.height)
+    const px = ctx.getImageData(0, 0, cv.width, cv.height).data
+    let seen = false
+    for (let i = 3; i < px.length; i += 16) if (px[i] > 0) { seen = true; break }
+    if (seen) break
+    await new Promise((r) => setTimeout(r, 80))
+  }
   return cv.toDataURL('image/png').split(',')[1] ?? ''
 }
 
