@@ -11,6 +11,25 @@ enum OrbitEditorHost {
 }
 
 extension OrbitNativePlugin {
+    /// desk pets for the whole app: { pets: [{ kind, species, speed, w, h, sets: { walk: [png…] … } }] }
+    @objc func petsSet(_ call: CAPPluginCall) {
+        let d = call.getString("json").flatMap { $0.data(using: .utf8) }.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        let list = d?["pets"] as? [[String: Any]] ?? []
+        DispatchQueue.main.async {
+            OrbitPets.set(list)
+            call.resolve()
+        }
+    }
+
+    /// the focus timer: "focus-done" / "break-done"
+    @objc func petsCheer(_ call: CAPPluginCall) {
+        let k = call.getString("kind") ?? ""
+        DispatchQueue.main.async {
+            OrbitPets.cheer(k)
+            call.resolve()
+        }
+    }
+
     /// item images and PDF links, sent by the web app after the editor opened
     @objc func editorSnapshots(_ call: CAPPluginCall) {
         guard let json = call.getString("json"), let data = json.data(using: .utf8),

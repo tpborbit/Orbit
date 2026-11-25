@@ -15,7 +15,7 @@ import { cx } from '../../lib/util'
 import { PACKS, svgDataUrl, type BuiltInSticker } from '../stickers/packs'
 
 const ICON_PACKS = PACKS.filter((p) => p.id === 'icons' || p.id === 'emoji')
-const BUILTIN = new Map<string, BuiltInSticker>(ICON_PACKS.flatMap((p) => p.items.map((i) => [i.id, i] as const)))
+export const BUILTIN = new Map<string, BuiltInSticker>(ICON_PACKS.flatMap((p) => p.items.map((i) => [i.id, i] as const)))
 
 /** Draw an icon choice at a given size (square). */
 export function IconView({ choice, size, className, fit = 'contain' }: { choice: IconChoice; size: number | string; className?: string; fit?: 'contain' | 'cover' }) {

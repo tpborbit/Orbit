@@ -85,6 +85,9 @@ interface OrbitNativePlugin {
   editorSnapshots(o: { json: string }): Promise<void>
   /** the native editor is back after a web picker, with the new items: { objects } */
   editorResume(o: { json: string }): Promise<void>
+  /** desk pets for the whole app (native): { pets: [{ kind, species, speed, w, h, sets }] } */
+  petsSet(o: { json: string }): Promise<void>
+  petsCheer(o: { kind: string }): Promise<void>
   addListener(e: 'editorSave', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   /** the native editor wants a web picker: { kind, ownerId, x, y, pageWidth } */
   addListener(e: 'editorRequest', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>

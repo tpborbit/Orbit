@@ -1,3 +1,4 @@
+import UIKit
 import Foundation
 import OrbitInk
 
@@ -26,6 +27,8 @@ struct EditorConfig {
     var toolbarSide: String
     /// desk pets walking over the editor (Cute mode)
     var pets: [String]
+    /// your own toolbar icons ("tool:pen" → picture)
+    var customIcons: [String: UIImage]
     let startPageId: String?
     let paper: String
     var tool: String
@@ -53,6 +56,7 @@ struct EditorConfig {
         pageClip = Int(num(d["pageClip"], 0))
         toolbarSide = d["toolbarSide"] as? String ?? "top"
         pets = d["pets"] as? [String] ?? []
+        customIcons = (d["customIcons"] as? [String: String] ?? [:]).compactMapValues { Data(base64Encoded: $0).flatMap { UIImage(data: $0) } }
         openDocs = (d["openDocs"] as? [[String: Any]] ?? []).map { ($0["id"] as? String ?? "", $0["title"] as? String ?? "") }
         let theme = d["theme"] as? [String: Any] ?? [:]
         accent = theme["accent"] as? String ?? "#ff5fa2"

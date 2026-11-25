@@ -287,25 +287,51 @@ final class PaddedLabel: UILabel {
     override func drawText(in rect: CGRect) { super.drawText(in: rect.insetBy(dx: 10, dy: 4)) }
 }
 
-extension EditorViewController {
-    /// ask the web app for each pet's pictures (Cute mode)
-    func startPets() {
-        guard !config.pets.isEmpty else { return }
-        let v = petsView
-        v.frame = view.bounds
-        v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(v)
-        for k in config.pets { onCommand?(["cmd": "pet-frames", "kind": k]) }
-        v.start()
+/// Pets live in their own see-through window above the whole app (home, planner, the native editor…),
+/// so they keep walking when screens change. Only a finger on a pet is caught; everything else and the
+/// Apple Pencil go straight through.
+final class PetsWindow: UIWindow {
+    let petsView = PetsView()
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        petsView.hitTest(convert(point, to: petsView), with: event)
+    }
+}
+
+enum OrbitPets {
+    static var window: PetsWindow?
+
+    /// show exactly these pets (from the web app: their frames, size and speed); [] hides them
+    static func set(_ list: [[String: Any]]) {
+        guard !list.isEmpty else { window?.petsView.stop(); window?.isHidden = true; window?.petsView.pets.forEach { $0.removeFromSuperview() }; window?.petsView.pets = []; return }
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let w: PetsWindow
+        if let x = window { w = x } else {
+            w = PetsWindow(windowScene: scene)
+            w.windowLevel = .normal + 1
+            w.backgroundColor = .clear
+            let vc = UIViewController()
+            vc.view.backgroundColor = .clear
+            w.rootViewController = vc
+            w.petsView.frame = vc.view.bounds
+            w.petsView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            vc.view.addSubview(w.petsView)
+            window = w
+        }
+        w.isHidden = false
+        let pv = w.petsView
+        let kinds = list.compactMap { $0["kind"] as? String }
+        // gone from Settings: remove; new: add (pets already walking keep their place)
+        for p in pv.pets where !kinds.contains(p.kind) { p.removeFromSuperview() }
+        pv.pets.removeAll { !kinds.contains($0.kind) }
+        for (i, d) in list.enumerated() {
+            guard let kind = d["kind"] as? String, !pv.pets.contains(where: { $0.kind == kind }) else { continue }
+            let p = PetView(kind: kind, species: d["species"] as? String ?? "cat", speed: num(d["speed"], 26), w: CGFloat(num(d["w"], 76)), h: CGFloat(num(d["h"], 62)),
+                            index: i, sets: d["sets"] as? [String: [String]] ?? [:], screen: w.bounds.size)
+            pv.pets.append(p)
+            pv.addSubview(p)
+        }
+        pv.start()
     }
 
-    func addPet(_ d: [String: Any]) {
-        guard let kind = d["kind"] as? String, !petsView.pets.contains(where: { $0.kind == kind }) else { return }
-        let i = config.pets.firstIndex(of: kind) ?? petsView.pets.count
-        let p = PetView(kind: kind, species: d["species"] as? String ?? "cat", speed: num(d["speed"], 26), w: CGFloat(num(d["w"], 76)), h: CGFloat(num(d["h"], 62)),
-                        index: i, sets: d["sets"] as? [String: [String]] ?? [:], screen: view.bounds.size)
-        petsView.pets.append(p)
-        petsView.addSubview(p)
-        view.bringSubviewToFront(petsView)
-    }
+    static func cheer(_ what: String) { window?.petsView.pets.forEach { $0.cheer(what) } }
 }
