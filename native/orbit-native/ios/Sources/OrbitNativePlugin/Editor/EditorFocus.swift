@@ -78,8 +78,10 @@ extension EditorViewController {
         a.append(NSAttributedString(string: info.status == "paused" ? "Paused" : (FocusText.modeLabel[info.mode] ?? ""), attributes: [.font: UIFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: chromeInk.withAlphaComponent(0.7)]))
         // only a new pill or a wider / narrower label needs the header laid out again (never every tick:
         // this runs from the 1 s timer, and laying out from here in a loop froze the app)
-        let grew = pill.configuration?.attributedTitle.map { NSAttributedString($0).length } != a.length || pill.configuration?.image == nil
-        pill.configuration?.attributedTitle = AttributedString(a)
+        // split view: just the timer icon (tap still opens Focus)
+        let shown = compactWidth ? NSAttributedString() : a
+        let grew = pill.configuration?.attributedTitle.map { NSAttributedString($0).length } != shown.length || pill.configuration?.image == nil
+        pill.configuration?.attributedTitle = shown.length == 0 ? nil : AttributedString(shown)
         pill.configuration?.image = icon("timer", size: 15)?.withTintColor(color, renderingMode: .alwaysOriginal)
         if grew { view.setNeedsLayout() }
     }

@@ -13,6 +13,9 @@ final class ChromeViews {
     let actionsScroll = ChromeScroll()
     let actionStack = UIStackView()
     let row = UIStackView()
+    /// split view: the thin second row of the toolbar, and whether the compact layout is in use
+    var thinRow: UIView?
+    var compact = false
     /// drag to move the toolbar to any side · tap to choose (like the web's grip)
     let grip = UIButton(type: .system)
     /// left / right toolbar: the active tool's options float in their own bar beside it
@@ -220,6 +223,8 @@ extension EditorViewController {
         let morePill = pill([pageMenuButton])
         let right = chrome.headerRight
         right.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        zoomPill.tag = 201
+        searchPill.tag = 202
         [zoomPill, searchPill, pagePill, morePill].forEach { right.addArrangedSubview($0) }
         right.spacing = 8
         right.alignment = .center
@@ -330,6 +335,12 @@ extension EditorViewController {
     }
     var verticalToolbar: Bool { toolbarSide == "left" || toolbarSide == "right" }
 
+    /// split view / Slide Over: a narrow window gets the compact layout — the toolbar in two rows
+    /// (tools on top, a thin row of colours · sizes · undo / redo / settings under it) and a short header
+    var compactWidth: Bool { view.bounds.width < 760 }
+    /// the thin second row is the normal row drawn at this scale
+    static let thinScale: CGFloat = 0.74
+
     /// lay the toolbar out along its side: one row (top / bottom) or one column (left / right)
     func applyToolbarSide() {
         let vertical = verticalToolbar
@@ -338,6 +349,9 @@ extension EditorViewController {
         NSLayoutConstraint.deactivate(chrome.axisConstraints)
         chrome.axisConstraints = []
         row.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        chrome.thinRow?.removeFromSuperview()
+        chrome.thinRow = nil
+        chrome.compact = compactWidth
         os.removeFromSuperview()
         chrome.optionsBar.removeFromSuperview()
         row.axis = vertical ? .vertical : .horizontal
@@ -387,6 +401,45 @@ extension EditorViewController {
             c += [row.topAnchor.constraint(equalTo: toolBar.contentView.topAnchor, constant: 6),
                   row.bottomAnchor.constraint(equalTo: toolBar.contentView.bottomAnchor, constant: -6),
                   row.centerXAnchor.constraint(equalTo: toolBar.contentView.centerXAnchor)]
+        } else if chrome.compact {
+            // two rows: tools · then a thin row (the colours / sizes and undo / redo / settings, drawn smaller)
+            os.translatesAutoresizingMaskIntoConstraints = false
+            row.axis = .vertical
+            row.spacing = 4
+            row.alignment = .fill
+            let top = UIStackView(arrangedSubviews: [grip, ts])
+            top.spacing = 6
+            top.alignment = .center
+            let k = EditorViewController.thinScale
+            let thin = UIView()
+            thin.translatesAutoresizingMaskIntoConstraints = false
+            let inner = UIStackView(arrangedSubviews: [os, acs])
+            inner.spacing = 6
+            inner.alignment = .center
+            inner.translatesAutoresizingMaskIntoConstraints = false
+            thin.addSubview(inner)
+            inner.transform = CGAffineTransform(scaleX: k, y: k)
+            chrome.thinRow = thin
+            [top, thin].forEach { row.addArrangedSubview($0) }
+            pin(optionStack, in: os)
+            c += [grip.widthAnchor.constraint(equalToConstant: 24), grip.heightAnchor.constraint(equalToConstant: 40),
+                  toolStack.heightAnchor.constraint(equalTo: ts.frameLayoutGuide.heightAnchor),
+                  optionStack.heightAnchor.constraint(equalTo: os.frameLayoutGuide.heightAnchor),
+                  chrome.actionStack.heightAnchor.constraint(equalTo: acs.frameLayoutGuide.heightAnchor),
+                  ts.heightAnchor.constraint(equalToConstant: 44), os.heightAnchor.constraint(equalToConstant: 44), acs.heightAnchor.constraint(equalToConstant: 44),
+                  acs.widthAnchor.constraint(greaterThanOrEqualToConstant: 40),
+                  // the inner row is laid out full size and scaled down to fill the thin row exactly
+                  thin.heightAnchor.constraint(equalToConstant: (44 * k).rounded()),
+                  inner.centerXAnchor.constraint(equalTo: thin.centerXAnchor), inner.centerYAnchor.constraint(equalTo: thin.centerYAnchor),
+                  inner.widthAnchor.constraint(equalTo: thin.widthAnchor, multiplier: 1 / k), inner.heightAnchor.constraint(equalToConstant: 44),
+                  row.leadingAnchor.constraint(equalTo: toolBar.contentView.leadingAnchor, constant: 6),
+                  row.trailingAnchor.constraint(equalTo: toolBar.contentView.trailingAnchor, constant: -6),
+                  row.topAnchor.constraint(equalTo: toolBar.contentView.topAnchor, constant: 5)]
+            // tools take the whole first row; colours & sizes fill the thin row, undo / redo / settings at its end
+            let tw = ts.widthAnchor.constraint(equalTo: toolStack.widthAnchor); tw.priority = UILayoutPriority(740); c.append(tw)
+            ts.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            os.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            let aw = acs.widthAnchor.constraint(equalTo: chrome.actionStack.widthAnchor); aw.priority = UILayoutPriority(760); c.append(aw)
         } else {
             os.translatesAutoresizingMaskIntoConstraints = false
             [grip, ts, ts1, os, ts2, acs].forEach { row.addArrangedSubview($0) }
@@ -485,6 +538,8 @@ extension EditorViewController {
         let tool: CGFloat = vertical ? 42 : 42
         return 12 + 24 + 6 + CGFloat(visibleToolCount) * tool + 6 + 1 + 6 + EditorViewController.optionsLength(vertical: vertical) + 6 + 1 + 6 + 3 * 42 + 12
     }
+    /// one row (52) or, in split view, tools + the thin row
+    var toolbarHeight: CGFloat { chrome.compact && !verticalToolbar ? 5 + 44 + 4 + (44 * EditorViewController.thinScale).rounded() + 5 : 52 }
     static func optionsLength(vertical: Bool) -> CGFloat { vertical ? 310 : 340 } // down the side: 4 colours + 3 sizes
 
     /// (while it is being dragged the toolbar keeps its place under the finger)
@@ -497,6 +552,7 @@ extension EditorViewController {
         let w = view.bounds.width
         topBar.frame = CGRect(x: 0, y: 0, width: w, height: safe.top + 50)
         let right = chrome.headerRight
+        for tag in [201, 202] { right.viewWithTag(tag)?.isHidden = compactWidth }
         let rs = right.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         right.frame = CGRect(x: w - 12 - rs.width, y: safe.top + 6, width: rs.width, height: 38)
         if let left = topBar.contentView.viewWithTag(101) {
@@ -512,12 +568,14 @@ extension EditorViewController {
             let x = toolbarSide == "left" ? 10 + safe.left : w - 10 - safe.right - 56
             setToolBarFrame(CGRect(x: x, y: top + (bottom - top - th) / 2, width: 56, height: th))
         case "bottom":
-            let tw = min(w - 24, toolbarLength)
-            setToolBarFrame(CGRect(x: (w - tw) / 2, y: h - safe.bottom - 10 - 52, width: tw, height: 52))
+            let tw = chrome.compact ? w - 16 : min(w - 24, toolbarLength)
+            let th = toolbarHeight
+            setToolBarFrame(CGRect(x: (w - tw) / 2, y: h - safe.bottom - 10 - th, width: tw, height: th))
         default:
-            let tw = min(w - 24, toolbarLength)
-            setToolBarFrame(CGRect(x: (w - tw) / 2, y: safe.top + 50, width: tw, height: 52))
+            let tw = chrome.compact ? w - 16 : min(w - 24, toolbarLength)
+            setToolBarFrame(CGRect(x: (w - tw) / 2, y: safe.top + 50, width: tw, height: toolbarHeight))
         }
+
     }
 
     // MARK: zoom & page buttons
