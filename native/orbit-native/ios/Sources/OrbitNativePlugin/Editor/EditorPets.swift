@@ -51,7 +51,7 @@ final class PetView: UIView {
     let species: String
     let speed: CGFloat
     let index: Int
-    private let sprite = UIImageView()
+    let sprite = UIImageView()
     private let body = UIView()
     private var frames: [String: [UIImage]] = [:]
     private var mode = "walk"
@@ -297,6 +297,15 @@ final class PetsWindow: UIWindow {
     }
 }
 
+final class PetsRootController: UIViewController {
+    let pets: PetsView
+    init(pets: PetsView) { self.pets = pets; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError() }
+    override func loadView() { view = pets; pets.backgroundColor = .clear }
+    // never take the status bar / rotation from the app below
+    override var prefersStatusBarHidden: Bool { false }
+}
+
 enum OrbitPets {
     static var window: PetsWindow?
 
@@ -310,12 +319,10 @@ enum OrbitPets {
             w = PetsWindow(windowScene: scene)
             w.windowLevel = .normal + 1
             w.backgroundColor = .clear
-            let vc = UIViewController()
-            vc.view.backgroundColor = .clear
+            // the pets' layer is the window's own view, so it is always exactly the screen's size
+            let vc = PetsRootController(pets: w.petsView)
             w.rootViewController = vc
-            w.petsView.frame = vc.view.bounds
-            w.petsView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            vc.view.addSubview(w.petsView)
+            w.frame = scene.coordinateSpace.bounds
             window = w
         }
         w.isHidden = false
@@ -332,6 +339,9 @@ enum OrbitPets {
             pv.addSubview(p)
         }
         pv.start()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            SelfTest.log("pets window \(w.frame) hidden \(w.isHidden) view \(pv.bounds) pets \(pv.pets.map { "\($0.frame) \($0.sprite.image?.size ?? .zero)" })")
+        }
     }
 
     static func cheer(_ what: String) { window?.petsView.pets.forEach { $0.cheer(what) } }
