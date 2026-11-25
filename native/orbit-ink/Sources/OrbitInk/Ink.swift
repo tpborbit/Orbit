@@ -125,21 +125,34 @@ public enum Ink {
         }
         let h = max(0.5, size) / 2
         func cap(_ cx: Double, _ cy: Double, _ from: Double, _ steps: Int = 8) -> [V] {
-            (0..<(steps - 1)).map { k in
-                let a = from - Double.pi * Double(k + 1) / Double(steps)
-                return V(cx + cos(a) * h, cy + sin(a) * h)
+            var out: [V] = []
+            for k in 0..<(steps - 1) {
+                let a: Double = from - Double.pi * Double(k + 1) / Double(steps)
+                out.append(V(cx + cos(a) * h, cy + sin(a) * h))
             }
+            return out
         }
         if xy.count < 2 {
             let (x, y) = xy.first ?? (points.first ?? 0, points.count > 1 ? points[1] : 0)
-            return (0..<16).map { k in V(x + cos(Double(k) / 16 * 2 * .pi) * h, y + sin(Double(k) / 16 * 2 * .pi) * h) }
+            var dot: [V] = []
+            for k in 0..<16 {
+                let a: Double = Double(k) / 16 * 2 * Double.pi
+                dot.append(V(x + cos(a) * h, y + sin(a) * h))
+            }
+            return dot
         }
         var c = xy
         for _ in 0..<2 {
             let prev = c
-            c = prev.enumerated().map { k, q in
-                k == 0 || k == prev.count - 1 ? q : ((prev[k - 1].0 + 2 * q.0 + prev[k + 1].0) / 4, (prev[k - 1].1 + 2 * q.1 + prev[k + 1].1) / 4)
+            var next: [(Double, Double)] = prev
+            if prev.count > 2 {
+                for k in 1..<(prev.count - 1) {
+                    let sx: Double = prev[k - 1].0 + 2 * prev[k].0 + prev[k + 1].0
+                    let sy: Double = prev[k - 1].1 + 2 * prev[k].1 + prev[k + 1].1
+                    next[k] = (sx / 4, sy / 4)
+                }
             }
+            c = next
         }
         var left: [V] = [], right: [V] = []
         for k in 0..<c.count {
