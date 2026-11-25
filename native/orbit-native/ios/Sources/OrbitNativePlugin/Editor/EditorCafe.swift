@@ -493,7 +493,11 @@ final class CafeView: UIView {
             let a = UIAlertController(title: "Leave without finishing?", message: "Time so far is still saved in your focus log (if over 30 seconds).", preferredStyle: .alert)
             a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
             a.addAction(UIAlertAction(title: "Leave", style: .destructive) { _ in host.focusAction("reset") })
-            self?.window?.rootViewController?.presentedViewController?.present(a, animated: true)
+            // present from the top-most screen (the Focus panel is itself shown over the editor; presenting
+            // from the editor did nothing, so Stop seemed not to work)
+            var top = self?.window?.rootViewController
+            while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+            top?.present(a, animated: true)
         })
         let sep = UIView(); sep.backgroundColor = .separator; sep.widthAnchor.constraint(equalToConstant: 1).isActive = true; sep.heightAnchor.constraint(equalToConstant: 24).isActive = true
         items.append(sep)
