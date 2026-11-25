@@ -24,6 +24,8 @@ struct EditorConfig {
     var pageClip: Int
     /// where the toolbar sits (the web's choice on this device): top / bottom / left / right
     var toolbarSide: String
+    /// desk pets walking over the editor (Cute mode)
+    var pets: [String]
     let startPageId: String?
     let paper: String
     var tool: String
@@ -50,6 +52,7 @@ struct EditorConfig {
         toolbar = d["toolbar"] as? [String] ?? []
         pageClip = Int(num(d["pageClip"], 0))
         toolbarSide = d["toolbarSide"] as? String ?? "top"
+        pets = d["pets"] as? [String] ?? []
         openDocs = (d["openDocs"] as? [[String: Any]] ?? []).map { ($0["id"] as? String ?? "", $0["title"] as? String ?? "") }
         let theme = d["theme"] as? [String: Any] ?? [:]
         accent = theme["accent"] as? String ?? "#ff5fa2"
