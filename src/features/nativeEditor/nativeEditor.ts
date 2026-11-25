@@ -14,6 +14,7 @@ import { NATIVE_TYPES, canvasData, renderSnapshots } from './snapshots'
 import { canvasToBytes, exportDocumentPdf, renderPageImage } from '../../pdf/export'
 import { paperSize } from '../../pdf/pageSizes'
 import { zipSync } from 'fflate'
+import { useToolbarSide } from '../../canvas/toolbarPosition'
 import { copyPages, pageClipboard, preparePaste } from '../../pdf/pageClipboard'
 import { addToMyStickers, builtinFile } from '../stickers/StickerPanel'
 import { PACKS, stickerPng } from '../stickers/packs'
@@ -85,6 +86,8 @@ export interface NativeEditorConfig {
   theme?: { accent: string; dark: boolean }
   /** pages on the page clipboard (copy pages → paste into any document) */
   pageClip?: number
+  /** where the toolbar sits on this device (shared with the web editor) */
+  toolbarSide?: string
   openDocs?: Array<{ id: string; title: string }>
   objects: CanvasObject[]
   tools: Record<string, unknown>
@@ -120,6 +123,7 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     invert: !!doc.invert,
     // the Open tab: documents you have open, in your order
     pageClip: pageClipboard()?.pages.length ?? 0,
+    toolbarSide: useToolbarSide.getState().side,
     openDocs: await Promise.all(useOpenDocs.getState().ids.map(async (id) => ({ id, title: (await db.documents.get(id))?.title ?? '' }))).then((l) => l.filter((d) => d.title)),
     inputMode: settings.inputMode,
     toolbar: settings.toolbar,
@@ -605,6 +609,11 @@ export async function openNativeEditor(
             await db.stickers.delete((c as unknown as { id: string }).id)
             send({ stickers: await stickerList() })
             break
+          case 'toolbar-side': {
+            const side = (c as unknown as { side: string }).side
+            if (side === 'top' || side === 'bottom' || side === 'left' || side === 'right') useToolbarSide.getState().setSide(side)
+            break
+          }
           case 'pages-restore':
           case 'pages-redelete': {
             const t = removedPages.get((c as unknown as { token: string }).token)
