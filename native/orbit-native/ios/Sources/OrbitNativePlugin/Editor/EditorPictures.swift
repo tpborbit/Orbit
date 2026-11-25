@@ -110,6 +110,25 @@ final class CropCanvas: UIView {
     var onChange: (() -> Void)?
     private var drag: (kind: String, start: CGPoint, c0: CGRect)?
 
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        // a recogniser on the canvas wins over the sheet's own swipe-down (which cancelled the drag half way)
+        let g = UILongPressGestureRecognizer(target: self, action: #selector(track(_:)))
+        g.minimumPressDuration = 0
+        g.allowableMovement = .greatestFiniteMagnitude
+        addGestureRecognizer(g)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func track(_ g: UILongPressGestureRecognizer) {
+        let p = g.location(in: self)
+        switch g.state {
+        case .began: begin(p)
+        case .changed: move(p)
+        default: end()
+        }
+    }
+
     var k: CGFloat { min(bounds.width / nw, bounds.height / nh) }
     var origin: CGPoint { CGPoint(x: (bounds.width - nw * k) / 2, y: (bounds.height - nh * k) / 2) }
     var isShape: Bool { mode != "rect" && mode != "free" }
@@ -162,9 +181,7 @@ final class CropCanvas: UIView {
                 ("t", CGPoint(x: r.midX, y: r.minY)), ("b", CGPoint(x: r.midX, y: r.maxY)), ("l", CGPoint(x: r.minX, y: r.midY)), ("r", CGPoint(x: r.maxX, y: r.midY))]
     }
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first else { return }
-        let p = t.location(in: self)
+    private func begin(_ p: CGPoint) {
         if mode == "free" {
             tracing = true
             let n = toNatural(p)
@@ -172,13 +189,12 @@ final class CropCanvas: UIView {
             setNeedsDisplay()
             return
         }
+        // bigger grab area for the handles (corners first)
         let hit = handles().min { hypot($0.1.x - p.x, $0.1.y - p.y) < hypot($1.1.x - p.x, $1.1.y - p.y) }
-        if let h = hit, hypot(h.1.x - p.x, h.1.y - p.y) < 30 { drag = (h.0, p, crop) } else if toView(crop).contains(p) { drag = ("move", p, crop) }
+        if let h = hit, hypot(h.1.x - p.x, h.1.y - p.y) < 40 { drag = (h.0, p, crop) } else if toView(crop).insetBy(dx: -12, dy: -12).contains(p) { drag = ("move", p, crop) }
     }
 
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first else { return }
-        let p = t.location(in: self)
+    private func move(_ p: CGPoint) {
         if mode == "free" {
             guard tracing else { return }
             let n = toNatural(p)
@@ -196,7 +212,7 @@ final class CropCanvas: UIView {
         onChange?()
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+    private func end() {
         drag = nil
         if tracing {
             tracing = false
@@ -206,7 +222,6 @@ final class CropCanvas: UIView {
         }
     }
 
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { touchesEnded(touches, with: event) }
 
     static func area(_ p: [Double]) -> Double {
         var a = 0.0
@@ -220,7 +235,7 @@ final class CropCanvas: UIView {
     }
 
     /// ItemMenus.tsx CropDialog onMove
-    private func moved(_ kind: String, _ c0: CGRect, dx: CGFloat, dy: CGFloat) -> CGRect {
+    func moved(_ kind: String, _ c0: CGRect, dx: CGFloat, dy: CGFloat) -> CGRect {
         var x = c0.minX, y = c0.minY, w = c0.width, h = c0.height
         let mn = max(8, min(nw, nh) * 0.04)
         if kind == "move" {
@@ -237,7 +252,12 @@ final class CropCanvas: UIView {
             let left = kind.contains("l"), top = kind.contains("t")
             let ax = left ? x + w : x, ay = top ? y + h : y
             let maxW = min(left ? ax : nw - ax, (top ? ay : nh - ay) * a)
-            let nw2 = max(mn, min(maxW, max(w, h * a)))
+            // the side you drag decides the size (before, the larger side always won, so a locked shape could
+            // grow but hardly shrink); a corner follows whichever side moved more
+            let horiz = kind.contains("l") || kind.contains("r"), vert = kind.contains("t") || kind.contains("b")
+            let want: CGFloat
+            if horiz && !vert { want = w } else if vert && !horiz { want = h * a } else { want = abs(w - c0.width) >= abs(h - c0.height) * a ? w : h * a }
+            let nw2 = max(mn, min(maxW, want))
             let nh2 = nw2 / a
             x = left ? ax - nw2 : ax
             y = top ? ay - nh2 : ay
@@ -279,7 +299,8 @@ final class CropController: OrbitSheet {
         canvas.lock = clipShape.map { CropShapes.lockByDefault.contains($0) } ?? true
         canvas.round = num(d["clipRound"], CropShapes.defaultRound)
         canvas.accent = host.accent
-        preferredContentSize = CGSize(width: 540, height: 700)
+        preferredContentSize = CGSize(width: 760, height: 900) // room to see and grab the handles
+        isModalInPresentation = true // a swipe down mustn't close it mid-crop
     }
 
     required init?(coder: NSCoder) { fatalError() }

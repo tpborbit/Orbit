@@ -36,6 +36,7 @@ extension EditorViewController {
             ("since 1026: pencil & touch modes", { [weak self] in self?.selfTestInputModes() }),
             ("since 1026: pencil grain while drawing", { [weak self] in self?.selfTestLivePencil() }),
             ("since 1026: round highlighter, same width", { SelfTest.highlighterCheck() }),
+            ("crop: heart shrinks and grows from any handle", { SelfTest.cropCheck() }),
             ("since 1026: split view two rows", { [weak self] in self?.selfTestCompact(true) }),
             ("since 1026: split view back to one row", { [weak self] in self?.selfTestCompact(false) }),
             ("record start (microphone)", { [weak self] in self?.onCommand?(["cmd": "record-start"]) }),
@@ -350,5 +351,18 @@ extension SelfTest {
         let xs = o.map { $0.x }, ys = o.map { $0.y }
         let ok = (xs.max() ?? 0) > 104.5 && (xs.min() ?? 0) < -4.5 && abs(((ys.max() ?? 0) - (ys.min() ?? 0)) - 10) < 0.2
         log(ok ? "highlighter PASS (round ends, 10 wide all along)" : "highlighter FAIL x \(xs.min() ?? 0)…\(xs.max() ?? 0) y \(ys.min() ?? 0)…\(ys.max() ?? 0)")
+    }
+
+    /// crop with a locked shape (heart): dragging a side handle in makes it smaller, out makes it bigger
+    static func cropCheck() {
+        let c = CropCanvas(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
+        c.nw = 1000; c.nh = 1400
+        c.mode = "heart"; c.lock = true
+        let c0 = CGRect(x: 100, y: 100, width: 600, height: 600)
+        let smaller = c.moved("r", c0, dx: -200, dy: 0)
+        let bigger = c.moved("b", c0, dx: 0, dy: 150)
+        let corner = c.moved("tl", c0, dx: 120, dy: 20)
+        let ok = smaller.width < c0.width - 150 && bigger.width > c0.width + 100 && corner.width < c0.width - 80
+        log(ok ? "crop PASS (shrink \(Int(smaller.width)), grow \(Int(bigger.width)), corner \(Int(corner.width)))" : "crop FAIL (shrink \(Int(smaller.width)), grow \(Int(bigger.width)), corner \(Int(corner.width)))")
     }
 }
