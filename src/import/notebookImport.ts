@@ -9,7 +9,7 @@ import { strokeGeometry } from '../canvas/geometry'
 import { INK_PRESETS } from '../canvas/ink'
 import { storeImage } from '../lib/files'
 import { newId, nowIso } from '../lib/util'
-import { Archive, bv41, nums, parseBplist, pbF32, pbFields, pbRecords, pbStr, rtfText, tpl, type TplValue } from './formats'
+import { Archive, bv41, nums, parseBplist, parsePlist, pbF32, pbFields, pbRecords, pbStr, rtfText, tpl, type TplValue } from './formats'
 
 export const isForeignNotebook = (f: File) => /\.(note|goodnotes)$/i.test(f.name)
 
@@ -27,7 +27,19 @@ interface Built {
   title: string
   pages: DocPage[]
   objects: CanvasObject[]
+  /** voice recordings: the audio is stored already, they're added to the notebook */
+  recordings: Array<{ fileId: string; title: string; startedAt: number; durationMs: number }>
 }
+
+async function storeAudio(bytes: Uint8Array, name: string) {
+  const id = newId()
+  const blob = new Blob([bytes as BlobPart], { type: 'audio/mp4' })
+  await db.files.add({ id, name, type: 'audio/mp4', size: bytes.length, blob, createdAt: nowIso() })
+  return id
+}
+
+const textObject = (owner: string, z: number, x: number, y: number, w: number, h: number, text: string, fontSize: number, color = '#1d1d1f') =>
+  makeObject('text', owner, z, { x, y, width: Math.max(40, w), height: Math.max(20, h) }, { variant: 'text', text, fontSize: Math.max(8, Math.round(fontSize * 10) / 10), color, fill: '', align: 'left', bold: false }) as CanvasObject
 
 const hex2 = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0')
 const rgbHex = (r: number, g: number, b: number) => `#${hex2(r)}${hex2(g)}${hex2(b)}`
@@ -65,6 +77,8 @@ function inkObjects(owner: string, list: Ink[], z: { n: number }): CanvasObject[
 }
 
 // ---------------- Notability ----------------
+
+type PlistValue = import('./formats').PlistValue
 
 async function fromNotability(zip: Zip, fileName: string, docId: string): Promise<Built> {
   const sessionPath = Object.keys(zip).find((k) => /(^|\/)Session\.plist$/.test(k))
@@ -104,7 +118,11 @@ async function fromNotability(zip: Zip, fileName: string, docId: string): Promis
 
   // handwriting
   const ink: Ink[][] = pages.map(() => [])
-  const cur = a.withKey('curvespoints')[0]
+  // the note itself (not a text box's own text store): its handwriting and typed text
+  const media = a.withKey('mediaObjects').find((o) => Array.isArray(a.array(o.mediaObjects)) && a.array(o.mediaObjects).length) ?? a.withKey('mediaObjects')[0]
+  const boxStores = new Set(a.withKey('textStore').map((m) => a.obj(m.textStore)))
+  const mainNote = a.withKey('NBAttributedBackingString').find((o) => !boxStores.has(o)) ?? null
+  const cur = a.obj(a.obj(mainNote?.['Handwriting Overlay'])?.SpatialHash) ?? a.withKey('curvespoints').sort((x, y) => Number(a.get(y.numcurves)) - Number(a.get(x.numcurves)))[0]
   const extra = (doc: number) => {
     // past the last page (older notes have no page list): add blank pages as needed
     while (doc >= y) {
@@ -147,7 +165,6 @@ async function fromNotability(zip: Zip, fileName: string, docId: string): Promis
   const objects: CanvasObject[] = []
   const z = { n: 1 }
   // pictures
-  const media = a.withKey('mediaObjects')[0]
   for (const m of a.array(media?.mediaObjects).map((x) => a.obj(x))) {
     if (!m || !('documentOrigin' in m)) continue
     const [x, yy] = nums(a.str(m.documentOrigin))
@@ -169,9 +186,57 @@ async function fromNotability(zip: Zip, fileName: string, docId: string): Promis
       /* a picture that won't open is skipped */
     }
   }
+  // typed text: the note's own text (top of the first page) and text boxes
+  const textOf = (store: Record<string, PlistValue> | null) => {
+    const as = a.dict(store?.attributedString)
+    const text = (a.str(as.stringKey) ?? '').replace(/\uFFFC/g, '').trim()
+    // the first run's font size and colour
+    const run = a.dict(a.array(as.subRangesKey)[0])
+    const font = a.dict(run.subRangeFontKey)
+    const size = Object.values(font).map((v) => a.get(v)).find((v): v is number => typeof v === 'number') ?? 16
+    const rgb = nums(a.str(run.subRangeColorCrossPlatformKey))
+    const color = rgb.length >= 3 ? rgbHex(rgb[0] * 255, rgb[1] * 255, rgb[2] * 255) : '#1d1d1f'
+    return { text, size, color }
+  }
+  const main = textOf(mainNote)
+  if (main.text && pages[0]) {
+    const s0 = scale[0]
+    objects.push(textObject(`${docId}:${pages[0].id}`, z.n++, 24 * s0, 24 * s0, (pw - 48) * s0, Math.min(main.text.split('\n').length * 24, 600) * s0, main.text, main.size * s0, main.color))
+  }
+  for (const m of a.array(media?.mediaObjects).map((x) => a.obj(x))) {
+    if (!m || !('textStore' in m)) continue
+    const t = textOf(a.obj(m.textStore))
+    if (!t.text) continue
+    const [x, yy] = nums(a.str(m.documentOrigin))
+    const [w, h] = nums(a.str(m.unscaledContentSize))
+    extra(yy)
+    let pi = 0
+    while (pi + 1 < tops.length && yy >= tops[pi + 1]) pi++
+    const s = scale[pi]
+    objects.push(textObject(`${docId}:${pages[pi].id}`, z.n++, x * s, (yy - tops[pi]) * s, w * s, h * s, t.text, t.size * s, t.color))
+  }
   pages.forEach((p, i) => objects.push(...inkObjects(`${docId}:${p.id}`, ink[i], z)))
   if (!pages.length) pages.push({ id: newId(), source: { kind: 'template', template: 'blank' }, width: paperW, height: paperH, rotation: 0 })
-  return { title: root.replace(/\/$/, '').split('/').pop() || fileName.replace(/\.note$/i, ''), pages, objects }
+
+  // voice recordings
+  const recordings: Built['recordings'] = []
+  const lib = zip[`${root}Recordings/library.plist`]
+  if (lib) {
+    try {
+      const recs = ((parsePlist(lib) as Record<string, PlistValue>)?.recordings ?? {}) as Record<string, Record<string, PlistValue>>
+      for (const r of Object.values(recs)) {
+        const path = typeof r.filepath === 'string' ? r.filepath : ''
+        const bytes = zip[`${root}Recordings/${path}`]
+        if (!bytes) continue
+        const name = (typeof r.userFacingName === 'string' && r.userFacingName) || (typeof r.name === 'string' && r.name) || 'Recording'
+        const started = r.createddate instanceof Date ? r.createddate.getTime() : Date.now()
+        recordings.push({ fileId: await storeAudio(bytes, path), title: name, startedAt: started, durationMs: Math.round(Number(r.duration ?? 0) * 1000) })
+      }
+    } catch {
+      /* recordings that can't be read are left out */
+    }
+  }
+  return { title: root.replace(/\/$/, '').split('/').pop() || fileName.replace(/\.note$/i, ''), pages, objects, recordings }
 }
 
 // ---------------- GoodNotes ----------------
@@ -201,6 +266,7 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
   const papers = new Map<string, { att: string | null; page: number; w: number; h: number }>()
   const pageDefs = new Map<string, { paper: string; key: string }>()
   const deleted = new Set<string>()
+  const audio: Array<{ att: string; created: number; units: number }> = []
   let title = ''
   for (const r of pbRecords(zip[evPath])) {
     const d = pbFields(r)
@@ -226,6 +292,12 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
     if (d.has(56)) {
       const e = pbFields(one(56))
       if (Number(pbFields(e.get(3)?.[0]).get(1)?.[0]) === 1) deleted.add(pbStr(e.get(2)?.[0]))
+    }
+    if (d.has(160)) {
+      // a voice recording: its audio attachment, length (1/705600000 s) and when it was made
+      const e = pbFields(one(160))
+      const created = e.get(10)?.[0]
+      audio.push({ att: pbStr(e.get(2)?.[0]), units: Number(e.get(4)?.[0] ?? 0), created: created instanceof Uint8Array && created.length === 8 ? new DataView(created.buffer, created.byteOffset, 8).getFloat64(0, true) : Date.now() })
     }
     if (d.has(30) || d.has(31)) {
       const name = pbStr(pbFields(pbFields(one(d.has(31) ? 31 : 30)).get(2)?.[0]).get(1)?.[0])
@@ -319,7 +391,7 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
       if (t.gone || removed.has(id) || !text) continue
       const size = Number(t.rtf.match(/\\fs(\d+)/)?.[1] ?? 24) / 2
       objects.push(
-        makeObject('text', owner, z.n++, { x: t.x * k, y: t.y * k, width: Math.max(40, t.w * k), height: Math.max(20, Math.min(t.h, 2000) * k) }, {
+        makeObject('text', owner, z.n++, { x: Math.max(0, t.x * k), y: Math.max(0, t.y * k), width: Math.max(40, t.w * k), height: Math.max(20, Math.min(t.h, 2000) * k) }, {
           variant: 'text',
           text,
           fontSize: Math.max(8, Math.round(size * k * 10) / 10),
@@ -356,7 +428,15 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
     objects.push(...inkObjects(owner, ink, z))
   }
   if (!pages.length) throw new Error('No pages could be read from this GoodNotes file.')
-  return { title: title || fileName.replace(/\.goodnotes$/i, ''), pages, objects }
+  const recordings: Built['recordings'] = []
+  let n = 0
+  for (const r of audio.sort((x, y) => x.created - y.created)) {
+    const bytes = zip[`${root}attachments/${files.get(r.att) ?? r.att}`]
+    if (!bytes) continue
+    const durationMs = Math.round(r.units / 705600)
+    recordings.push({ fileId: await storeAudio(bytes, `Recording ${++n}.m4a`), title: `Recording ${n}`, startedAt: Math.round(r.created - durationMs), durationMs })
+  }
+  return { title: title || fileName.replace(/\.goodnotes$/i, ''), pages, objects, recordings }
 }
 
 /** a Notability or GoodNotes file → a new Orbit notebook (in a folder) */
@@ -382,9 +462,10 @@ export async function importForeignNotebook(file: File, folderId?: string, title
     createdAt: now,
     updatedAt: now,
   }
-  await db.transaction('rw', db.documents, db.canvasObjects, async () => {
+  await db.transaction('rw', db.documents, db.canvasObjects, db.recordings, async () => {
     await db.documents.add(doc)
     if (built.objects.length) await db.canvasObjects.bulkAdd(built.objects)
+    for (const r of built.recordings) await db.recordings.add({ id: newId(), ownerKey: docId, fileId: r.fileId, title: r.title, startedAt: r.startedAt, durationMs: r.durationMs, createdAt: now, updatedAt: now })
   })
   return doc
 }
