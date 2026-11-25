@@ -959,14 +959,19 @@ final class PopoverCloser: NSObject, UIPopoverPresentationControllerDelegate {
 }
 
 /// the colours in their own little scroller: shows up to ~6 colours, scrolls for the rest
-final class PaletteScroll: UIScrollView {
+/// the colours scroll on their own; only whole colours show (no half-cut swatch at either end)
+final class PaletteScroll: UIScrollView, UIScrollViewDelegate {
     let pal: UIStackView
     private var sizeC: [NSLayoutConstraint] = []
+    /// one colour's width (across) or height (down)
+    private var step: CGFloat { pal.axis == .vertical ? 40 : 32 }
     init(_ pal: UIStackView) {
         self.pal = pal
         super.init(frame: .zero)
         showsHorizontalScrollIndicator = false
         showsVerticalScrollIndicator = false
+        decelerationRate = .fast
+        delegate = self
         pal.translatesAutoresizingMaskIntoConstraints = true
         addSubview(pal)
         translatesAutoresizingMaskIntoConstraints = false
@@ -980,13 +985,43 @@ final class PaletteScroll: UIScrollView {
         contentSize = full
         NSLayoutConstraint.deactivate(sizeC)
         let vertical = pal.axis == .vertical
+        // a whole number of colours fits the window (6 at most)
         sizeC = vertical
-            ? [widthAnchor.constraint(equalToConstant: full.width), heightAnchor.constraint(equalToConstant: min(full.height, 6 * 40 + 20))]
-            : [heightAnchor.constraint(equalToConstant: full.height), widthAnchor.constraint(equalToConstant: min(full.width, 6 * 32 + 16))]
+            ? [widthAnchor.constraint(equalToConstant: full.width), heightAnchor.constraint(equalToConstant: min(full.height, 6 * step))]
+            : [heightAnchor.constraint(equalToConstant: full.height), widthAnchor.constraint(equalToConstant: min(full.width, 6 * step))]
         NSLayoutConstraint.activate(sizeC)
-        // keep the chosen colour in view
+        // keep the chosen colour in view, lined up on a whole colour
         if let on = pal.arrangedSubviews.first(where: { $0.accessibilityTraits.contains(.selected) }) {
-            DispatchQueue.main.async { [weak self] in self?.scrollRectToVisible(on.frame.insetBy(dx: -8, dy: -8), animated: false) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.layoutIfNeeded()
+                let vis = vertical ? self.bounds.height : self.bounds.width
+                let end = vertical ? on.frame.maxY : on.frame.maxX
+                let start = vertical ? on.frame.minY : on.frame.minX
+                var off = vertical ? self.contentOffset.y : self.contentOffset.x
+                if start < off { off = start } else if end > off + vis { off = end - vis }
+                self.setOffset(self.snapped(off))
+            }
+        } else {
+            DispatchQueue.main.async { [weak self] in guard let self = self else { return }; self.setOffset(self.snapped(self.pal.axis == .vertical ? self.contentOffset.y : self.contentOffset.x)) }
         }
+    }
+
+    private var maxOffset: CGFloat {
+        pal.axis == .vertical ? max(0, contentSize.height - bounds.height) : max(0, contentSize.width - bounds.width)
+    }
+
+    private func snapped(_ v: CGFloat) -> CGFloat {
+        let m = maxOffset
+        if v >= m - 1 { return m }
+        return min(m, max(0, (v / step).rounded() * step))
+    }
+
+    private func setOffset(_ v: CGFloat) {
+        contentOffset = pal.axis == .vertical ? CGPoint(x: 0, y: v) : CGPoint(x: v, y: 0)
+    }
+
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        if pal.axis == .vertical { targetContentOffset.pointee.y = snapped(targetContentOffset.pointee.y) } else { targetContentOffset.pointee.x = snapped(targetContentOffset.pointee.x) }
     }
 }
