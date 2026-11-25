@@ -5,7 +5,10 @@
 // ---------- binary plist (bplist00) ----------
 
 export class Uid {
-  constructor(readonly id: number) {}
+  readonly id: number
+  constructor(id: number) {
+    this.id = id
+  }
 }
 export type PlistValue = null | boolean | number | bigint | string | Uint8Array | Date | Uid | PlistValue[] | { [k: string]: PlistValue }
 
