@@ -890,14 +890,3 @@ html.ui-midnight .page-title {
   background-clip: text;
   color: transparent;
 }
-
-/* iPad native editor open: the web app floats over it, transparent — only pets, Study With Me, the focus
-   pill and the Focus panel show (see features/nativeEditor/overlay.ts) */
-html.native-editor-open,
-html.native-editor-open body,
-html.native-editor-open #root {
-  background: transparent !important;
-}
-html.native-editor-open .native-hide {
-  visibility: hidden !important;
-}
