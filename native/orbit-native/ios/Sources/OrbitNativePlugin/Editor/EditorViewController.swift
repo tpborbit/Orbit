@@ -178,6 +178,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         selPan.maximumNumberOfTouches = 1
         selPan.delegate = self
         content.addGestureRecognizer(selPan)
+        fingerSelPan = selPan
         scroll.panGestureRecognizer.require(toFail: selPan)
 
         // two-finger tap: undo; three-finger tap: redo (like Goodnotes)
@@ -200,12 +201,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         hold.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         hold.minimumPressDuration = 0.5
         content.addGestureRecognizer(hold)
+        fingerHold = hold
 
         // a finger tap: PDF links (planner tabs…) and links on items
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         tap.require(toFail: two)
         content.addGestureRecognizer(tap)
+        fingerTap = tap
 
         let pi = UIPencilInteraction()
         pi.delegate = self
@@ -302,11 +305,20 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return pdfDocs[id]?.page(at: p.pdfIndex + 1)
     }
 
-    /// Pencil & touch: "Finger draws too" → fingers write and two fingers scroll
+    /// Pencil & touch, like the web:
+    ///  - Pencil writes, finger navigates: one finger scrolls, taps and holds items
+    ///  - Pencil only: single fingers do nothing on the page; two fingers scroll, pinch zooms
+    ///  - Finger draws too: fingers write; two fingers scroll, pinch zooms
     func applyInputMode() {
         let fingers = config.inputMode == "finger-draw"
+        let pencilOnly = config.inputMode == "pencil-only"
         pencilInput?.allowedTouchTypes = fingers ? [NSNumber(value: UITouch.TouchType.pencil.rawValue), NSNumber(value: UITouch.TouchType.direct.rawValue)] : [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
-        scroll.panGestureRecognizer.minimumNumberOfTouches = fingers ? 2 : 1
+        scroll.panGestureRecognizer.minimumNumberOfTouches = fingers || pencilOnly ? 2 : 1
+        fingerTap?.isEnabled = !pencilOnly
+        fingerHold?.isEnabled = !pencilOnly
+        fingerSelPan?.isEnabled = !pencilOnly
+        // remembered by the web app too (Settings → Pencil & touch)
+        onCommand?(["cmd": "input-mode", "mode": config.inputMode])
     }
 
     func setTool(_ t: Tool) {
@@ -1816,6 +1828,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     struct RecItem { let id: String; let title: String; let startedAt: Double; let durationMs: Double }
     var recording = false
+    weak var fingerTap: UITapGestureRecognizer?
+    weak var fingerHold: UILongPressGestureRecognizer?
+    weak var fingerSelPan: UIPanGestureRecognizer?
     weak var recLabel: UILabel?
     var recordingStarted: Double = 0
     var recordings: [RecItem] = []

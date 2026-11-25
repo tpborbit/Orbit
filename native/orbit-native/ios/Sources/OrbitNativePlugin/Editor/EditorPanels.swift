@@ -745,7 +745,12 @@ final class ToolbarSettingsController: UITableViewController {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         if ip.section == 0 {
             cell.textLabel?.text = modes[ip.row].1
-            cell.accessoryType = host?.config.inputMode == modes[ip.row].0 ? .checkmark : .none
+            // (the list is in edit mode for the reorder section: there the tick is the *editing* accessory —
+            // the plain one never showed, so it looked as if choosing did nothing)
+            let on = host?.config.inputMode == modes[ip.row].0
+            cell.accessoryType = on ? .checkmark : .none
+            cell.editingAccessoryType = on ? .checkmark : .none
+            cell.tintColor = host?.accent
             return cell
         }
         if ip.section == 1 {
