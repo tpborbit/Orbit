@@ -42,6 +42,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var previousTool: Tool
     var currentPage = 0
     weak var exportSheet: ExportController?
+    /// the web app's focus timer state (Focus page, Café, pill)
+    var focusInfo: [String: Any] = [:]
+    weak var focusPanel: FocusPanelController?
+    var focusPill: UIButton?
     var textSelection: TextSelectionController?
     var fileWaiters: [String: [(Data, String) -> Void]] = [:]
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
@@ -229,6 +233,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let sBottom = toolbarSide == "bottom" ? toolBar.frame.minY - 10 : view.bounds.height - 12 - view.safeAreaInsets.bottom
         sidebar?.frame = CGRect(x: sx, y: chromeTop + 10, width: 150, height: sBottom - chromeTop - 10)
         layoutSelectionBar()
+        updateFocusPill()
     }
 
     /// (re)build the pages (after adding, removing or moving one)
@@ -1736,6 +1741,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: [
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
+                UIAction(title: "Focus timer & Café", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
                 UIAction(title: "Present", image: UIImage(systemName: "play.rectangle")) { [weak self] _ in
                     guard let self = self else { return }
                     self.model.flush()
@@ -1896,12 +1902,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func applyFocus(_ d: [String: Any]) {
+        focusInfo = d
+        focusPanel?.update()
+        updateFocusPill()
         focusState = FocusState(label: d["label"] as? String ?? "Focus", mode: d["mode"] as? String ?? "focus", status: d["status"] as? String ?? "idle",
                                 remainingMs: num(d["remainingMs"]), at: num(d["at"], Date().timeIntervalSince1970 * 1000), subtitle: d["subtitle"] as? String ?? "")
         redrawFocus()
         focusTimer?.invalidate()
         if focusState?.status == "running" {
-            focusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.redrawFocus() }
+            focusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.redrawFocus(); self?.updateFocusPill() }
         }
     }
 
@@ -1947,6 +1956,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         if let sr = d["search"] as? [String: Any] { showSearchResults(sr) }
         if let f = d["focus"] as? [String: Any] { applyFocus(f) }
+        if let r = d["cafeRoom"] as? [String: Any] { focusPanel?.cafeView?.setRoom(r) }
+        if let c = d["cafeCup"] as? [String: Any] { focusPanel?.cafeView?.setCup(c) }
         if let r = d["refs"] as? [String: Any], let list = r["items"] as? [[String: Any]] { refPicker?.setItems(list) }
         if let r = d["refCreated"] as? [String: Any], let k = r["kind"] as? String, let id = r["id"] as? String { placeRef(k, id) }
         if let added = d["added"] as? [[String: Any]], !added.isEmpty {

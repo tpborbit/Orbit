@@ -67,7 +67,7 @@ export function CafeMode() {
 
 /* -------------------------------- People -------------------------------- */
 
-function Patrons({ dim, aspect }: { dim: boolean; aspect: number }) {
+export function Patrons({ dim, aspect }: { dim: boolean; aspect: number }) {
   // Same 1000×620 space as the room ("slice": narrow screens crop the sides),
   // so place people inside the part that is actually visible.
   const vis = Math.min(1000, 620 * aspect)
