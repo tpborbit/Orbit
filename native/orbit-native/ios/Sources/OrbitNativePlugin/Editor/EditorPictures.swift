@@ -398,8 +398,11 @@ enum Gif {
         let n = CGImageSourceGetCount(src)
         guard n > 1 else { return nil }
         var frames: [CGImage] = [], durs: [Double] = []
+        // decoded now (off the main thread) and at most 1024 px, so playing and moving never decode
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: 1024, kCGImageSourceShouldCacheImmediately: true]
         for i in 0..<min(n, 300) {
-            guard let img = CGImageSourceCreateImageAtIndex(src, i, nil) else { continue }
+            guard let img = CGImageSourceCreateThumbnailAtIndex(src, i, opts as CFDictionary) else { continue }
             let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]
             let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
             var d = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
@@ -421,6 +424,8 @@ enum Gif {
         play.position = .zero
         play.setAffineTransform(o.transform)
         play.contentsGravity = .resize
+        play.minificationFilter = .trilinear
+        play.name = "picture"
         play.contentsRect = CGRect(x: crop.minX / CGFloat(nw), y: crop.minY / CGFloat(nh), width: crop.width / CGFloat(nw), height: crop.height / CGFloat(nh))
         play.contents = gif.frames[0]
         play.opacity = Float(num(d["opacity"], 1))
@@ -481,6 +486,43 @@ enum Gif {
     }
 
     static var stills: [String: CGImage] = [:]
+
+    /// what a picture shows apart from where it is (file, crop, clip, opacity, loaded or not): when only the
+    /// place / size / angle changes, the same layer is moved instead of drawn again (smooth dragging)
+    static func contentKey(_ o: EdObject) -> String {
+        let fid = o.data["fileId"] as? String ?? ""
+        let state = cache[fid] != nil ? "g" : stills[fid] != nil ? "s" : "-"
+        return "\(fid)|\(state)|\(String(describing: o.data["crop"]))|\(String(describing: o.data["clip"]))|\(num(o.data["opacity"], 1))"
+    }
+
+    /// move / resize / turn an existing picture layer to the item's new geometry
+    static func update(_ host: CALayer, _ o: EdObject) -> Bool {
+        guard let play = host.sublayers?.first else { return false }
+        play.bounds = CGRect(x: 0, y: 0, width: o.width, height: o.height)
+        play.setAffineTransform(o.transform)
+        if let m = play.mask as? CAShapeLayer, let clip = (o.data["clip"] as? [Any])?.map({ num($0) }), clip.count >= 6 {
+            let nw = num(o.data["naturalWidth"], 1), nh = num(o.data["naturalHeight"], 1)
+            let crop = (o.data["crop"] as? [String: Any]).map { CGRect(x: num($0["x"]), y: num($0["y"]), width: num($0["width"]), height: num($0["height"])) } ?? CGRect(x: 0, y: 0, width: nw, height: nh)
+            m.frame = play.bounds
+            var t = CGAffineTransform(scaleX: CGFloat(o.width) / crop.width, y: CGFloat(o.height) / crop.height).translatedBy(x: -crop.minX, y: -crop.minY)
+            m.path = CropShapes.path(clip).copy(using: &t)
+        }
+        return true
+    }
+
+    /// pictures kept on the iPad after the first time (opening a notebook again shows them at once)
+    static let diskDir: URL = {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("orbit-pictures", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+    static func diskURL(_ fid: String) -> URL { diskDir.appendingPathComponent(fid.replacingOccurrences(of: "/", with: "_")) }
+
+    /// decode a picture's bytes into the caches (off the main thread); true when it worked
+    static func decode(_ fid: String, _ data: Data) -> (gif: (frames: [CGImage], durations: [Double])?, still: CGImage?) {
+        let g = frames(data)
+        return (g, g == nil ? still(data) : nil)
+    }
 
     /// decoded GIFs by file id (shared by all pages)
     static var cache: [String: (frames: [CGImage], durations: [Double])] = [:]
