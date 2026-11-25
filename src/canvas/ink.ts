@@ -161,8 +161,8 @@ export function steadyLiftOff(points: number[], tail = 8): number[] {
  */
 const K = 16
 
-/** Highlighter: a flat chisel marker — the same width all along with square ends, so it doesn't start
- * with a big round blob and then narrow (the old round-capped outline did). Same on iPad (Ink.swift). */
+/** Highlighter: the same width all along with round ends exactly as wide as the line, so it doesn't
+ * start with a big blob and then narrow (the old outline did). Same on iPad (Ink.swift). */
 export function highlighterOutline(points: number[], size: number): number[][] {
   const xy: number[][] = []
   for (let i = 0; i + 1 < points.length; i += 3) {
@@ -170,9 +170,13 @@ export function highlighterOutline(points: number[], size: number): number[][] {
     if (!last || Math.hypot(points[i] - last[0], points[i + 1] - last[1]) >= 0.3) xy.push([points[i], points[i + 1]])
   }
   const h = Math.max(0.5, size) / 2
+  const cap = (cx: number, cy: number, from: number, steps = 8) => Array.from({ length: steps - 1 }, (_, k) => {
+    const a = from - (Math.PI * (k + 1)) / steps
+    return [cx + Math.cos(a) * h, cy + Math.sin(a) * h]
+  })
   if (xy.length < 2) {
     const [x, y] = xy[0] ?? [points[0] ?? 0, points[1] ?? 0]
-    return [[x - h / 2, y - h], [x + h / 2, y - h], [x + h / 2, y + h], [x - h / 2, y + h]]
+    return Array.from({ length: 16 }, (_, k) => [x + Math.cos((k / 16) * 2 * Math.PI) * h, y + Math.sin((k / 16) * 2 * Math.PI) * h])
   }
   // a light smoothing of the centre line; the ends stay where the stroke began and ended
   let c = xy
@@ -191,7 +195,12 @@ export function highlighterOutline(points: number[], size: number): number[][] {
     left.push([c[i][0] - dy * h, c[i][1] + dx * h])
     right.push([c[i][0] + dy * h, c[i][1] - dx * h])
   }
-  return [...left, ...right.reverse()]
+  // round ends: half circles of the line's own width, around the last and the first point
+  const n = c.length
+  const aL = (i: number) => Math.atan2(left[i][1] - c[i][1], left[i][0] - c[i][0])
+  const endCap = cap(c[n - 1][0], c[n - 1][1], aL(n - 1))
+  const startCap = cap(c[0][0], c[0][1], aL(0) + Math.PI)
+  return [...left, ...endCap, ...right.reverse(), ...startCap]
 }
 
 /** Outline polygon for a stroke (flat x,y,pressure points). */
