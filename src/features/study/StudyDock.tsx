@@ -97,8 +97,10 @@ function StudyDockInner({ bottomOffset }: { bottomOffset: number }) {
     }, 1500)
   }
   const idx = queue.indexOf(videoId)
-  const hasNext = idx >= 0 && idx < queue.length - 1
-  const hasPrev = idx > 0
+  // previous / next go round the playlist; a finished video only moves on until the last one
+  const hasNext = idx >= 0 && queue.length > 1
+  const hasPrev = hasNext
+  const last = idx === queue.length - 1
   return (
     <div
       ref={boxRef}
@@ -157,7 +159,7 @@ function StudyDockInner({ bottomOffset }: { bottomOffset: number }) {
       {/* Kept mounted (height 0) while collapsed so audio keeps playing */}
       <div className={cx('px-2 pb-2', videoCollapsed && 'pointer-events-none h-0 overflow-hidden p-0 opacity-0')} style={videoCollapsed ? { width: WIDTH[videoSize] } : undefined} aria-hidden={videoCollapsed}>
         {video ? (
-          <YouTubePlayer videoId={video.videoId} onEnded={hasNext ? nextVideo : undefined} controlRef={control} onPlayingChange={setPlaying} />
+          <YouTubePlayer videoId={video.videoId} onEnded={hasNext && !last ? nextVideo : undefined} controlRef={control} onPlayingChange={setPlaying} />
         ) : video === undefined ? (
           <div className="aspect-video" />
         ) : (
