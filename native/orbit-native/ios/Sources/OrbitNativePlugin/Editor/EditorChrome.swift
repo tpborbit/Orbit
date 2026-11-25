@@ -646,7 +646,7 @@ extension EditorViewController {
         chrome.paletteStack = nil
         let inkActive: InkTool? = { if case .ink(let t) = tool { return t }; return nil }()
         let penActive = inkActive.map { $0 != .pencil && $0 != .highlighter } ?? false
-        func tinted(_ t: InkTool) -> UIColor? { inkActive == t ? parseColor(config.ink[t]?.color ?? "#ffffff") : nil }
+        func tinted(_ t: InkTool) -> UIColor? { inkActive == t ? Invert.show(config.ink[t]?.color ?? "#ffffff", config.invert && t != .highlighter) : nil }
         var buttons: [String: UIView] = [:]
         let penIcon = EditorViewController.penTypes.first { $0.0 == config.penType }?.2 ?? "pen-tool"
         let pen = toolButton(penIcon, "Pen: \(EditorViewController.penTypes.first { $0.0 == config.penType }?.1 ?? "Pen") (tap again to change type)", active: penActive, tint: penActive ? tinted(config.penType) : nil) { [weak self] in
@@ -796,7 +796,8 @@ extension EditorViewController {
             b.widthAnchor.constraint(equalToConstant: 32).isActive = true
             b.heightAnchor.constraint(equalToConstant: 40).isActive = true
             let dot = UIView(frame: CGRect(x: 5, y: 9, width: 22, height: 22))
-            dot.backgroundColor = parseColor(c)
+            // inverted pages: the colours show as they'll look on the page
+            dot.backgroundColor = Invert.show(c, config.invert && t != .highlighter)
             dot.layer.cornerRadius = 11
             dot.layer.borderWidth = 0.5
             dot.layer.borderColor = UIColor(white: 0, alpha: 0.12).cgColor
@@ -863,7 +864,7 @@ extension EditorViewController {
             b.backgroundColor = active ? accentSoft : .clear
             let d = min(22, max(3, CGFloat(sz) * k))
             let dot = UIView(frame: CGRect(x: (36 - d) / 2, y: (40 - d) / 2, width: d, height: d))
-            dot.backgroundColor = parseColor(o.color)
+            dot.backgroundColor = Invert.show(o.color, config.invert && t != .highlighter)
             dot.alpha = t == .highlighter ? 0.55 : 1
             dot.layer.cornerRadius = d / 2
             dot.isUserInteractionEnabled = false
