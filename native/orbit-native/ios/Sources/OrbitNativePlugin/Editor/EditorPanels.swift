@@ -493,12 +493,12 @@ final class PalettePanelController: UIViewController {
         hrow.spacing = 10
         hrow.alignment = .center
         stack.addArrangedSubview(hrow)
-        var ec = UIButton.Configuration.gray()
-        ec.title = "Pick the new colour from the page"
-        ec.image = Lucide.image("pipette", size: 16)
-        ec.imagePadding = 8
-        ec.cornerStyle = .capsule
-        let eye = UIButton(configuration: ec)
+        var eyeC = UIButton.Configuration.gray()
+        eyeC.title = "Pick the new colour from the page"
+        eyeC.image = Lucide.image("pipette", size: 16)
+        eyeC.imagePadding = 8
+        eyeC.cornerStyle = .capsule
+        let eye = UIButton(configuration: eyeC)
         eye.addAction(UIAction { [weak self] _ in self?.pickFromPage() }, for: .touchUpInside)
         stack.addArrangedSubview(eye)
     }
