@@ -584,6 +584,10 @@ export async function openNativeEditor(
             send({ pages: configPages({ ...cur, pages }) })
             break
           }
+          case 'invert':
+            // Invert colours, saved on the notebook like the web's document menu
+            await db.documents.update(doc.id, { invert: !!(c as unknown as { on: boolean }).on, updatedAt: nowIso() })
+            break
           case 'image-file': {
             // the picture's own file (crop, GIF playback)
             const id = (c as unknown as { fileId: string }).fileId

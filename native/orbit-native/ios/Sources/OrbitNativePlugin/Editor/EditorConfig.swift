@@ -9,7 +9,7 @@ struct EditorConfig {
     let docId: String
     let title: String
     var pages: [EdPage]
-    let invert: Bool
+    var invert: Bool
     var inputMode: String
     /// the user's toolbar: tools in order (Settings → Toolbar)
     var toolbar: [String]

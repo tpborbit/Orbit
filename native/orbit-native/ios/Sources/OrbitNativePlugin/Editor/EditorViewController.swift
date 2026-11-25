@@ -253,6 +253,18 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         layoutSelectionBar()
     }
 
+    /// Invert colours (like the web's document menu): saved with the notebook, pages redrawn now
+    func toggleInvert() {
+        config.invert.toggle()
+        onCommand?(["cmd": "invert", "on": config.invert])
+        let page = currentPage
+        layoutPages()
+        go(to: page, animated: false)
+        loadVisible()
+        sidebar?.reload()
+        updatePageMenu()
+    }
+
     /// (re)build the pages (after adding, removing or moving one)
     func layoutPages() {
         pageViews.forEach { $0.removeFromSuperview() }
@@ -1777,6 +1789,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                     self.startPresenting(self.config.pages.map { $0.id }, annotations: true, background: true, start: i)
                 },
             ]),
+            UIAction(title: "Invert colours", image: UIImage(systemName: "circle.lefthalf.filled"), state: config.invert ? .on : .off) { [weak self] _ in self?.toggleInvert() },
             UIAction(title: "Add pages…", image: UIImage(systemName: "doc.badge.plus")) { [weak self] _ in self?.openAddPages() },
             UIAction(title: "Copy page", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
                 guard let self = self, self.config.pages.indices.contains(i) else { return }
