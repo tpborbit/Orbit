@@ -192,6 +192,7 @@ function saveTools(tools: Record<string, unknown> | undefined) {
       ...(full.activeSet ? { activeSet: full.activeSet } : {}),
       ...(full.recentColors ? { recentColors: full.recentColors } : {}),
       ...(full.presetColors ? { presetColors: full.presetColors } : {}),
+      ...(full.pinnedPalettes ? { pinnedPalettes: full.pinnedPalettes } : {}),
       ...(full.laser ? { laser: full.laser } : {}),
       ...(full.highlighterStraight !== undefined ? { highlighterStraight: full.highlighterStraight } : {}),
     })
