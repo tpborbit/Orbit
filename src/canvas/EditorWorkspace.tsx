@@ -905,7 +905,7 @@ export function EditorWorkspace(props: EditorWorkspaceProps) {
           onVisibleSurfacesChange={props.onVisibleSurfacesChange}
           onObjectsDropped={(files, world) => {
             const imgs = files.filter((f) => f.type.startsWith('image/'))
-            if (!imgs.length) toast('Drop images here. Import PDFs from Notebooks & Docs.', 'info')
+            if (!imgs.length) toast('Drop images here. Import PDFs, Notability and GoodNotes files from Notebooks & Docs.', 'info')
             imgs.forEach((f) => void insertImageFile(f, world))
           }}
         />

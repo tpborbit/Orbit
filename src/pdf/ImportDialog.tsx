@@ -225,7 +225,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
     <GlassDialog
       open={open}
       onClose={step === 'importing' ? () => (cancelled.current = true) : close}
-      title="Import a PDF"
+      title="Import files"
       width={720}
       dismissible={step !== 'importing'}
       footer={
@@ -265,11 +265,11 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
             <FileUp size={26} />
           </div>
           <div>
-            <div className="text-[17px] font-semibold">Choose a PDF planner or document</div>
+            <div className="text-[17px] font-semibold">Choose a PDF, Notability (.note) or GoodNotes (.goodnotes) file</div>
             <div className="mt-1 text-[14px] text-[var(--text-2)]">On iPad this opens the Files app. On a computer you can also drop a file here.</div>
           </div>
           <GlassButton variant="primary" onClick={choose} data-testid="choose-pdf">
-            Choose PDF…
+            Choose file…
           </GlassButton>
           <div className="text-[12px] text-[var(--text-3)]">The file stays on this device. Up to {formatBytes(MAX_PDF_BYTES)}.</div>
         </div>
