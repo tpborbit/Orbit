@@ -328,7 +328,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
-        if petsView.superview == nil { startPets() }
+        if petsView.superview == nil {
+            startPets()
+            onCommand?(["cmd": "focus-state"]) // timer, Study With Me: ask now that the editor is on screen
+        }
     }
     @objc func redoTap() { clearSelection(); model.redo() }
 

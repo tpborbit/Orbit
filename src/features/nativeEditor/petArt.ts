@@ -1,6 +1,7 @@
 /* Desk pets for the iPad's native editor: the web's own pet drawings (PetArt.tsx) turned into picture
  * frames, with the legs / tail / wings posed the way index.css animates them (pet-step, pet-wag, pet-dangle,
  * pet-flap, pet-flipper, pet-shuffle). The iPad plays the frames and does the walking, hopping and bubbles. */
+import { loadSvg } from './svgImage'
 import { createElement } from 'react'
 import { BREEDS, PetSprite, breedOf, type Face } from '../pets/PetArt'
 
@@ -51,19 +52,12 @@ async function frame(kind: string, face: Face, parts: Record<string, { t: string
   for (const [cls, p] of Object.entries(parts)) {
     doc.querySelectorAll(`.${cls}`).forEach((el) => el.setAttribute('style', `transform-box: fill-box; transform-origin: ${p.o}; transform: ${p.t};`))
   }
-  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(doc)], { type: 'image/svg+xml' }))
-  try {
-    const img = new Image()
-    img.src = url
-    await img.decode()
-    const cv = document.createElement('canvas')
-    cv.width = w * 2
-    cv.height = h * 2
-    cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
-    return cv.toDataURL('image/png').split(',')[1] ?? ''
-  } finally {
-    URL.revokeObjectURL(url)
-  }
+  const img = await loadSvg(new XMLSerializer().serializeToString(doc))
+  const cv = document.createElement('canvas')
+  cv.width = w * 2
+  cv.height = h * 2
+  cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
+  return cv.toDataURL('image/png').split(',')[1] ?? ''
 }
 
 /** every frame of one pet: { walk: [png…], idle: […], … } plus its size and walking speed */

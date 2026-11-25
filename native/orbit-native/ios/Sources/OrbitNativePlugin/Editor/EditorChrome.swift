@@ -82,6 +82,7 @@ extension EditorViewController {
 
     func divider() -> UIView {
         let d = UIView()
+        d.tag = 9001
         d.backgroundColor = UIColor(white: 1, alpha: 0.16)
         d.widthAnchor.constraint(equalToConstant: 1).isActive = true
         d.heightAnchor.constraint(equalToConstant: 26).isActive = true
@@ -247,10 +248,10 @@ extension EditorViewController {
         let grip = chrome.grip
         grip.tintColor = chromeInk.withAlphaComponent(0.55)
         grip.accessibilityLabel = "Move toolbar"
-        grip.showsMenuAsPrimaryAction = true
         if grip.gestureRecognizers?.isEmpty ?? true {
             let pan = UIPanGestureRecognizer(target: self, action: #selector(dragToolbar(_:)))
             grip.addGestureRecognizer(pan)
+            grip.addAction(UIAction { [weak self] _ in self?.chooseToolbarSide() }, for: .touchUpInside)
         }
         row.translatesAutoresizingMaskIntoConstraints = false
         toolBar.contentView.addSubview(row)
@@ -307,6 +308,8 @@ extension EditorViewController {
         row.axis = vertical ? .vertical : .horizontal
         toolStack.axis = vertical ? .vertical : .horizontal
         chrome.actionStack.axis = vertical ? .vertical : .horizontal
+        optionStack.axis = vertical ? .vertical : .horizontal
+        os.showsVerticalScrollIndicator = false
         row.spacing = 6
         row.alignment = .center
         toolStack.spacing = 2
@@ -314,9 +317,6 @@ extension EditorViewController {
         optionStack.spacing = 2
         optionStack.alignment = .center
         chrome.grip.setImage(icon(vertical ? "grip-horizontal" : "grip-vertical", size: 16), for: .normal)
-        chrome.grip.menu = UIMenu(title: "Toolbar position", children: [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")].map { k, t in
-            UIAction(title: t, state: toolbarSide == k ? .on : .off) { [weak self] _ in self?.setToolbarSide(k) }
-        })
         let grip = chrome.grip
         let ts1 = divider(), ts2 = divider()
         for d in [ts1, ts2] where vertical {
@@ -334,26 +334,21 @@ extension EditorViewController {
         pin(toolStack, in: ts)
         pin(chrome.actionStack, in: acs)
         if vertical {
-            [grip, ts, ts1, acs].forEach { row.addArrangedSubview($0) }
+            // one column like the web: grip · tools (scroll, give up space first) · colours & sizes · undo / redo / settings
+            os.translatesAutoresizingMaskIntoConstraints = false
+            [grip, ts, ts1, os, ts2, acs].forEach { row.addArrangedSubview($0) }
+            pin(optionStack, in: os)
             c += [grip.widthAnchor.constraint(equalToConstant: 40), grip.heightAnchor.constraint(equalToConstant: 24),
                   toolStack.widthAnchor.constraint(equalTo: ts.frameLayoutGuide.widthAnchor), ts.widthAnchor.constraint(equalToConstant: 44),
+                  optionStack.widthAnchor.constraint(equalTo: os.frameLayoutGuide.widthAnchor), os.widthAnchor.constraint(equalToConstant: 44),
                   chrome.actionStack.widthAnchor.constraint(equalTo: acs.frameLayoutGuide.widthAnchor), acs.widthAnchor.constraint(equalToConstant: 44),
-                  ts.heightAnchor.constraint(greaterThanOrEqualToConstant: 88), acs.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)]
-            let th = ts.heightAnchor.constraint(equalTo: toolStack.heightAnchor); th.priority = .defaultHigh; c.append(th)
+                  ts.heightAnchor.constraint(greaterThanOrEqualToConstant: 100), acs.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)]
+            let th = ts.heightAnchor.constraint(equalTo: toolStack.heightAnchor); th.priority = UILayoutPriority(740); c.append(th)
+            let oh = os.heightAnchor.constraint(equalTo: optionStack.heightAnchor); oh.priority = UILayoutPriority(755); c.append(oh)
             let ah = acs.heightAnchor.constraint(equalTo: chrome.actionStack.heightAnchor); ah.priority = UILayoutPriority(760); c.append(ah)
             c += [row.topAnchor.constraint(equalTo: toolBar.contentView.topAnchor, constant: 6),
                   row.bottomAnchor.constraint(equalTo: toolBar.contentView.bottomAnchor, constant: -6),
                   row.centerXAnchor.constraint(equalTo: toolBar.contentView.centerXAnchor)]
-            // the options get their own little bar beside the toolbar
-            chrome.optionsBar.contentView.addSubview(os)
-            view.addSubview(chrome.optionsBar)
-            os.translatesAutoresizingMaskIntoConstraints = false
-            pin(optionStack, in: os)
-            c += [optionStack.heightAnchor.constraint(equalTo: os.frameLayoutGuide.heightAnchor),
-                  os.leadingAnchor.constraint(equalTo: chrome.optionsBar.contentView.leadingAnchor, constant: 8),
-                  os.trailingAnchor.constraint(equalTo: chrome.optionsBar.contentView.trailingAnchor, constant: -8),
-                  os.topAnchor.constraint(equalTo: chrome.optionsBar.contentView.topAnchor, constant: 4),
-                  os.bottomAnchor.constraint(equalTo: chrome.optionsBar.contentView.bottomAnchor, constant: -4)]
         } else {
             os.translatesAutoresizingMaskIntoConstraints = false
             [grip, ts, ts1, os, ts2, acs].forEach { row.addArrangedSubview($0) }
@@ -379,9 +374,22 @@ extension EditorViewController {
         view.setNeedsLayout()
     }
 
+    /// tap the grip: Top · Bottom · Left · Right (drag it for the same)
+    func chooseToolbarSide() {
+        let a = UIAlertController(title: "Toolbar position", message: "Tip: drag the grip to any side. Remembered on this device.", preferredStyle: .actionSheet)
+        for (k, t) in [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")] {
+            a.addAction(UIAlertAction(title: toolbarSide == k ? "✓ \(t)" : t, style: .default) { [weak self] _ in self?.setToolbarSide(k) })
+        }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.popoverPresentationController?.sourceView = chrome.grip
+        a.popoverPresentationController?.sourceRect = chrome.grip.bounds
+        present(a, animated: true)
+    }
+
     func setToolbarSide(_ side: String) {
         toolbarSide = side
         applyToolbarSide()
+        rebuildTools()
         UIView.animate(withDuration: 0.25) { self.view.layoutIfNeeded() }
     }
 
@@ -425,9 +433,6 @@ extension EditorViewController {
             let th = min(bottom - top, rowSize.height + 12)
             let x = toolbarSide == "left" ? 10 + safe.left : w - 10 - safe.right - 56
             toolBar.frame = CGRect(x: x, y: top + (bottom - top - th) / 2, width: 56, height: th)
-            let ow = min(392, w - 56 - 40)
-            let ox = toolbarSide == "left" ? toolBar.frame.maxX + 8 : toolBar.frame.minX - 8 - ow
-            chrome.optionsBar.frame = CGRect(x: ox, y: safe.top + 76, width: ow, height: 52)
         case "bottom":
             let tw = min(w - 24, rowSize.width + 12)
             toolBar.frame = CGRect(x: (w - tw) / 2, y: h - safe.bottom - 10 - 52, width: tw, height: 52)
@@ -460,6 +465,45 @@ extension EditorViewController {
     static let penTypes: [(InkTool, String, String)] = [(.fountain, "Fountain pen", "pen-tool"), (.ballpoint, "Ballpoint pen", "pen-line"), (.brush, "Brush pen", "brush")]
 
     func rebuildTools() {
+        rebuildToolsBase()
+        if verticalToolbar { adaptOptionsVertical() }
+    }
+
+    /// left / right toolbar, like the web: pens show their colours and sizes inline in the column;
+    /// other tools get one "options" button with their options in a popover
+    func adaptOptionsVertical() {
+        optionStack.axis = .vertical
+        if case .ink = tool {
+            chrome.paletteStack?.axis = .vertical
+            for v in optionStack.arrangedSubviews where v.tag == 9001 {
+                v.constraints.forEach { $0.isActive = false }
+                v.widthAnchor.constraint(equalToConstant: 26).isActive = true
+                v.heightAnchor.constraint(equalToConstant: 1).isActive = true
+            }
+            return
+        }
+        let items = optionStack.arrangedSubviews
+        guard !items.isEmpty else { return }
+        items.forEach { $0.removeFromSuperview() }
+        let b = toolButton("sliders-horizontal", "Tool options", active: false) {}
+        b.addAction(UIAction { [weak self, weak b] _ in
+            guard let self = self else { return }
+            let vc = UIViewController()
+            let st = UIStackView(arrangedSubviews: items)
+            st.spacing = 4
+            st.alignment = .center
+            st.translatesAutoresizingMaskIntoConstraints = false
+            vc.view.addSubview(st)
+            NSLayoutConstraint.activate([st.centerXAnchor.constraint(equalTo: vc.view.centerXAnchor), st.centerYAnchor.constraint(equalTo: vc.view.centerYAnchor)])
+            let size = st.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+            vc.preferredContentSize = CGSize(width: min(380, size.width + 24), height: size.height + 20)
+            self.popover(vc, from: b)
+            vc.popoverPresentationController?.permittedArrowDirections = [.left, .right]
+        }, for: .touchUpInside)
+        optionStack.addArrangedSubview(b)
+    }
+
+    func rebuildToolsBase() {
         toolStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         optionStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         chrome.paletteStack = nil
@@ -699,8 +743,8 @@ extension EditorViewController {
     @objc func paletteHold(_ g: UILongPressGestureRecognizer) {
         guard let pal = chrome.paletteStack, case .ink(let t) = tool else { return }
         let colors = palette(t)
-        let x = g.location(in: pal).x
-        let idx = max(0, min(colors.count - 1, Int(x / 32)))
+        let along = pal.axis == .vertical ? g.location(in: pal).y / 40 : g.location(in: pal).x / 32
+        let idx = max(0, min(colors.count - 1, Int(along)))
         switch g.state {
         case .began:
             chrome.paletteDrag = (idx, idx)
