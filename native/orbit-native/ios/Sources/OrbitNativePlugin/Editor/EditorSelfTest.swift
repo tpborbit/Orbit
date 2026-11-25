@@ -275,12 +275,16 @@ extension EditorViewController {
     /// invert on: the toolbar's colours show as they'll look on the page
     func selfTestInvertPalette() {
         setTool(.ink(.pen))
-        let c = palette(.pen).first ?? "#1d1d1f"
-        toggleInvert()
-        let dot = chrome.paletteStack?.arrangedSubviews.first?.subviews.last // (the chosen colour has a ring view first)
-        let shown = dot?.backgroundColor?.hex.lowercased() ?? "-"
-        let want = Invert.show(c, true).hex.lowercased()
-        SelfTest.log(shown == want ? "inverted palette PASS (\(c) shows \(shown))" : "inverted palette FAIL (\(c) shows \(shown), want \(want))")
+        if !config.invert { toggleInvert() }
+        let swatches = (chrome.paletteStack?.arrangedSubviews ?? []).compactMap { $0 as? UIButton }.filter { $0.accessibilityLabel?.hasPrefix("Colour ") == true }
+        var bad: [String] = []
+        for b in swatches {
+            let c = String(b.accessibilityLabel?.dropFirst(7) ?? "")
+            guard let dot = b.subviews.first(where: { abs($0.bounds.width - 22) < 0.5 }) else { bad.append("\(c): no dot"); continue }
+            let shown = dot.backgroundColor?.hex.lowercased() ?? "-"
+            if shown != Invert.show(c, true).hex.lowercased() { bad.append("\(c) shows \(shown)") }
+        }
+        SelfTest.log(!swatches.isEmpty && bad.isEmpty ? "inverted palette PASS (\(swatches.count) colours shown inverted)" : "inverted palette FAIL (\(swatches.count) swatches, tool \(config.tool), \(bad.prefix(3)))")
         toggleInvert()
     }
 
