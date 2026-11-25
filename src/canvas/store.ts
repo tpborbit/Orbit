@@ -39,6 +39,8 @@ export interface ToolOptions {
   activeSet: { ink: string; highlighter: string }
   /** custom colours the user has added before (newest first) */
   recentColors: string[]
+  /** your own preset colours in the colour panel (empty = Orbit's) */
+  presetColors: string[]
   /** highlighter: a roughly straight stroke becomes a perfectly straight line when you lift */
   highlighterStraight: boolean
   /** the pen type the single Pen button uses */
@@ -71,6 +73,7 @@ export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
   },
   activeSet: { ink: 'default', highlighter: 'default' },
   recentColors: [],
+  presetColors: [],
   highlighterStraight: true,
   penType: 'fountain',
   selectMode: 'box',
@@ -424,6 +427,7 @@ export function loadToolOptions(): ToolOptions {
         paletteSets,
         activeSet: { ink: active('ink'), highlighter: active('highlighter') },
         recentColors: Array.isArray(p.recentColors) ? p.recentColors : [],
+        presetColors: Array.isArray(p.presetColors) ? p.presetColors : [],
         highlighterStraight: p.highlighterStraight ?? true,
         penType: p.penType ?? DEFAULT_TOOL_OPTIONS.penType,
         selectMode: p.selectMode ?? DEFAULT_TOOL_OPTIONS.selectMode,

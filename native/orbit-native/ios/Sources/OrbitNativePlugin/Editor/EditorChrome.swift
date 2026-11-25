@@ -895,8 +895,14 @@ extension EditorViewController {
     func addColor(_ hex: String, _ t: InkTool, custom: Bool) {
         var c = palette(t)
         if !c.contains(where: { $0.lowercased() == hex.lowercased() }) { c.append(hex); setPalette(c, t) }
-        if custom && !PalettePanelController.presets.contains(where: { $0.lowercased() == hex.lowercased() }) { rememberCustom(hex) }
+        if custom && !presetColors.contains(where: { $0.lowercased() == hex.lowercased() }) { rememberCustom(hex) }
         config.ink[t]?.color = hex
+    }
+
+    /// your presets (the panel's preset colours): you can add and remove them; Reset brings back Orbit's own
+    var presetColors: [String] {
+        get { (config.options["presetColors"] as? [String]).flatMap { $0.isEmpty ? nil : $0 } ?? PalettePanelController.presets }
+        set { config.options["presetColors"] = newValue }
     }
 
     func rememberCustom(_ hex: String) {

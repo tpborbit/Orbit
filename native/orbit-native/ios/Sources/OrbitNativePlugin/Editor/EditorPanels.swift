@@ -101,7 +101,7 @@ final class PalettePanelController: UIViewController {
         return l
     }
 
-    private func swatchGrid(_ colors: [String], mark: Set<String>, columns: Int = 9, tap: @escaping (String) -> Void) -> UIView {
+    private func swatchGrid(_ colors: [String], mark: Set<String>, columns: Int = 9, removable: Bool = false, tap: @escaping (String) -> Void) -> UIView {
         let grid = UIStackView()
         grid.axis = .vertical
         grid.spacing = 6
@@ -120,13 +120,19 @@ final class PalettePanelController: UIViewController {
             b.layer.borderColor = (on ? (host?.accent ?? .systemPink) : UIColor(white: 0.5, alpha: 0.4)).cgColor
             b.widthAnchor.constraint(equalToConstant: 28).isActive = true
             b.heightAnchor.constraint(equalToConstant: 28).isActive = true
-            if mark.contains(c.lowercased()) || on {
+            b.accessibilityLabel = c
+            if removable {
+                let x = UIImageView(image: Lucide.image("x", size: 14, weight: 3))
+                x.tintColor = parseColor(c).isLight ? .black : .white
+                x.frame = CGRect(x: 7, y: 7, width: 14, height: 14)
+                b.addSubview(x)
+                b.accessibilityLabel = "Remove \(c) from presets"
+            } else if mark.contains(c.lowercased()) || on {
                 let ck = UIImageView(image: Lucide.image("check", size: 14, weight: 3))
                 ck.tintColor = parseColor(c).isLight ? .black : .white
                 ck.frame = CGRect(x: 7, y: 7, width: 14, height: 14)
                 b.addSubview(ck)
             }
-            b.accessibilityLabel = c
             b.addAction(UIAction { _ in tap(c) }, for: .touchUpInside)
             row?.addArrangedSubview(b)
         }
@@ -197,7 +203,7 @@ final class PalettePanelController: UIViewController {
         guard let host = host else { return }
         if let ei = editIndex { replace(ei); return }
         // added; the panel stays open to add more
-        host.addColor(draft, tool, custom: !PalettePanelController.presets.contains { $0.lowercased() == draft.lowercased() })
+        host.addColor(draft, tool, custom: !host.presetColors.contains { $0.lowercased() == draft.lowercased() })
         host.rebuildTools()
         build()
     }
@@ -309,8 +315,54 @@ final class PalettePanelController: UIViewController {
             stack.addArrangedSubview(swatchGrid(palette, mark: [], columns: 9) { [weak self] c in self?.paletteColorTapped(c) })
         }
 
-        stack.addArrangedSubview(heading("Presets"))
-        stack.addArrangedSubview(swatchGrid(PalettePanelController.presets, mark: inPalette) { [weak self] c in self?.choose(c) })
+        // presets: yours to change — Edit: tap one to remove it, + adds the colour you're making, Reset = Orbit's own
+        let ph = UIStackView()
+        ph.alignment = .center
+        ph.addArrangedSubview(heading(editingPresets ? "Presets · tap one to remove it" : "Presets"))
+        ph.addArrangedSubview(UIView())
+        if editingPresets {
+            var rc = UIButton.Configuration.plain()
+            rc.title = "Reset"
+            rc.baseForegroundColor = .secondaryLabel
+            rc.buttonSize = .small
+            let reset = UIButton(configuration: rc)
+            reset.addAction(UIAction { [weak self] _ in self?.resetPresets() }, for: .touchUpInside)
+            ph.addArrangedSubview(reset)
+        }
+        var ec = UIButton.Configuration.plain()
+        ec.title = editingPresets ? "Done" : "Edit"
+        ec.buttonSize = .small
+        let edit = UIButton(configuration: ec)
+        edit.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            self.editingPresets.toggle()
+            self.build()
+        }, for: .touchUpInside)
+        ph.addArrangedSubview(edit)
+        stack.addArrangedSubview(ph)
+        let presets = host.presetColors
+        if editingPresets {
+            stack.addArrangedSubview(swatchGrid(presets, mark: [], removable: true) { [weak self] c in
+                guard let host = self?.host else { return }
+                host.presetColors = host.presetColors.filter { $0.lowercased() != c.lowercased() }
+                self?.build()
+            })
+            var ac = UIButton.Configuration.gray()
+            ac.title = "Add the colour above to presets"
+            ac.image = Lucide.image("plus", size: 14)
+            ac.imagePadding = 6
+            ac.cornerStyle = .capsule
+            let add = UIButton(configuration: ac)
+            add.isEnabled = !presets.contains { $0.lowercased() == draft.lowercased() }
+            add.addAction(UIAction { [weak self] _ in
+                guard let self = self, let host = self.host else { return }
+                host.presetColors = host.presetColors + [self.draft]
+                self.build()
+            }, for: .touchUpInside)
+            stack.addArrangedSubview(add)
+        } else {
+            stack.addArrangedSubview(swatchGrid(presets, mark: inPalette) { [weak self] c in self?.choose(c) })
+        }
         let recent = host.config.options["recentColors"] as? [String] ?? []
         if !recent.isEmpty {
             stack.addArrangedSubview(heading("Your custom colours"))
@@ -358,6 +410,18 @@ final class PalettePanelController: UIViewController {
         let eye = UIButton(configuration: ec)
         eye.addAction(UIAction { [weak self] _ in self?.pickFromPage() }, for: .touchUpInside)
         stack.addArrangedSubview(eye)
+    }
+
+    private var editingPresets = false
+
+    private func resetPresets() {
+        let a = UIAlertController(title: "Bring back Orbit's presets?", message: "Your own preset colours will be replaced.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Reset", style: .destructive) { [weak self] _ in
+            self?.host?.config.options["presetColors"] = [String]() // empty = Orbit's own
+            self?.build()
+        })
+        present(a, animated: true)
     }
 
     private weak var hsv: HSVPicker?
@@ -440,7 +504,7 @@ final class PalettePanelController: UIViewController {
         var p = host.palette(tool)
         if p.indices.contains(i) { p[i] = draft }
         host.setPalette(p, tool)
-        if !PalettePanelController.presets.contains(where: { $0.lowercased() == draft.lowercased() }) { host.rememberCustom(draft) }
+        if !host.presetColors.contains(where: { $0.lowercased() == draft.lowercased() }) { host.rememberCustom(draft) }
         host.config.ink[tool]?.color = draft
         dismiss(animated: true) { host.rebuildTools() }
     }

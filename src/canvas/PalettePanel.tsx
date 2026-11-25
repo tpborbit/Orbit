@@ -30,6 +30,8 @@ export function PalettePanel({
   onAddColor,
   onSwitchSet,
   onSetsChange,
+  presets,
+  onPresetsChange,
   editing,
   onEyedropper,
   display = (c: string) => c,
@@ -50,7 +52,13 @@ export function PalettePanel({
   onAddColor: (hex: string, custom: boolean) => void
   onSwitchSet: (id: string) => void
   onSetsChange: (sets: PaletteSet[], activeId: string) => void
+  /** your own preset colours (empty / missing = Orbit's) */
+  presets?: string[]
+  /** change your presets; null = back to Orbit's */
+  onPresetsChange?: (list: string[] | null) => void
 }) {
+  const presetList = presets?.length ? presets : PRESET_COLORS
+  const [editPresets, setEditPresets] = useState(false)
   const [draft, setDraft] = useState(editing?.color ?? current)
   // bumps when a swatch sets the draft, so the picker re-syncs to it
   const [pickKey, setPickKey] = useState(0)
@@ -181,8 +189,43 @@ export function PalettePanel({
         </div>
       </Section>
 
-      <Section title="Presets">
-        <div className="flex flex-wrap">{PRESET_COLORS.map((c) => swatch(c, c, 'preset-colour'))}</div>
+      <Section title={editPresets ? 'Presets · tap one to remove it' : 'Presets'}>
+        {onPresetsChange && (
+          <div className="mb-1 flex justify-end gap-1">
+            {editPresets && (
+              <GlassButton size="sm" variant="ghost" onClick={() => onPresetsChange(null)} data-testid="presets-reset">
+                Reset
+              </GlassButton>
+            )}
+            <GlassButton size="sm" variant="ghost" onClick={() => setEditPresets((v) => !v)} data-testid="presets-edit">
+              {editPresets ? 'Done' : 'Edit'}
+            </GlassButton>
+          </div>
+        )}
+        {editPresets && onPresetsChange ? (
+          <>
+            <div className="flex flex-wrap">
+              {presetList.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className="m-1 flex h-7 w-7 items-center justify-center rounded-full border border-black/15 text-[13px] font-bold"
+                  style={{ background: display(c), color: '#fff', textShadow: '0 0 2px rgba(0,0,0,.6)' }}
+                  aria-label={`Remove ${c} from presets`}
+                  data-testid="preset-remove"
+                  onClick={() => onPresetsChange(presetList.filter((x) => !same(x, c)))}
+                >
+                  ×
+                </button>
+              ))}
+            </div>
+            <GlassButton size="sm" variant="glass" disabled={presetList.some((x) => same(x, draft))} onClick={() => onPresetsChange([...presetList, draft])} data-testid="presets-add">
+              Add the colour being made to presets
+            </GlassButton>
+          </>
+        ) : (
+          <div className="flex flex-wrap">{presetList.map((c) => swatch(c, c, 'preset-colour'))}</div>
+        )}
       </Section>
 
       {recent.length > 0 && (
