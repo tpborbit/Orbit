@@ -492,6 +492,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             page.liveLayer.strokeColor = nil // (a shape preview may have left one)
             page.liveLayer.lineWidth = 0
             page.liveLayer.opacity = Float(ink == .pencil ? 0.8 : Ink.preset(ink).opacity)
+            // the pencil shows its graphite grain while drawing, like the finished stroke
+            if ink == .pencil { page.startLivePencil(Invert.show(opt.color, config.invert), opacity: 0.86) } else { page.endLivePencil() }
             add(e.coalescedTouches(for: t) ?? [t], predicted: [])
         case .eraser:
             guard let page = pageAt(t) else { return }
@@ -556,7 +558,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func pencilCancelled() {
         holdTimer?.invalidate()
         if let d = shapeDrag { d.page.liveLayer.path = nil; shapeDrag = nil }
-        if let l = live { l.page.liveLayer.path = nil }
+        if let l = live { l.page.liveLayer.path = nil; l.page.endLivePencil() }
         live = nil
         if erasePage != nil { model.endGesture(); erasePage?.overlay.path = nil; erasePage = nil }
         if selDrag != nil { endSelDrag() }
@@ -601,7 +603,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let path = Ink.path(Ink.outline(pts, tool: l.tool, size: l.size, pressure: true, complete: true))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        l.page.liveLayer.path = path
+        if l.tool == .pencil && l.shape == nil {
+            l.page.livePencilShape.path = path
+            l.page.liveLayer.path = nil
+        } else {
+            l.page.liveLayer.path = path
+        }
         CATransaction.commit()
     }
 
@@ -613,6 +620,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             l.page.liveLayer.path = nil
+            l.page.endLivePencil()
             CATransaction.commit()
             commitRecognized(shp, l)
             return
@@ -621,6 +629,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             l.page.liveLayer.path = nil
+            l.page.endLivePencil()
             CATransaction.commit()
         }
         let n = l.raw.count / 3
@@ -1439,6 +1448,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let ll = l.page.liveLayer
+        l.page.endLivePencil() // the recognised shape replaces the grainy pencil preview
         ll.path = EditorViewController.shapePath(rec, radius: num(config.shape["radius"], 6))
         ll.fillColor = nil
         ll.strokeColor = parseColor(l.color).cgColor
