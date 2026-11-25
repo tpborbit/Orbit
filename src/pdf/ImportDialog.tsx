@@ -14,7 +14,50 @@ import { FolderSelect, currentLibraryFolder } from '../features/folders/folders'
 import { importForeignNotebook, isForeignNotebook } from '../import/notebookImport'
 
 type Mode = 'planner' | 'document' | 'board'
-type Step = 'pick' | 'reading' | 'review' | 'importing' | 'error'
+type Step = 'pick' | 'reading' | 'review' | 'importing' | 'error' | 'batch' | 'batchDone'
+
+const isPdfFile = (f: File) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'
+const supported = (f: File) => isPdfFile(f) || isForeignNotebook(f)
+
+/** one PDF straight into the library (no review step): used when several files are imported together */
+async function importPdfQuick(f: File, opts: { planner: boolean; folderId?: string; workspaceId?: string; projectId?: string }) {
+  if (f.size > MAX_PDF_BYTES) throw new Error(`${formatBytes(f.size)} — the limit is ${formatBytes(MAX_PDF_BYTES)}`)
+  const pdf = await openPdfBlob(f)
+  try {
+    if (pdf.numPages < 1) throw new PdfError('empty', 'This PDF has no pages.')
+    const title = await pdfTitle(pdf, f.name)
+    const info = await readPageInfo(pdf)
+    const pages: DocPage[] = info.map((pi, index) => ({ id: newId(), source: { kind: 'pdf', index }, width: pi.width, height: pi.height, rotation: pi.rotation }))
+    const fileId = newId()
+    const now = nowIso()
+    const doc: OrbitDocument = {
+      id: newId(),
+      title: title.trim() || f.name.replace(/\.pdf$/i, ''),
+      kind: 'pdf',
+      fileId,
+      fileName: f.name,
+      fileSize: f.size,
+      pages,
+      workspaceId: opts.workspaceId || undefined,
+      projectId: opts.projectId || undefined,
+      favorite: false,
+      paper: 'white',
+      isPlanner: opts.planner,
+      folderId: opts.folderId || undefined,
+      createdAt: now,
+      updatedAt: now,
+    }
+    await db.transaction('rw', db.files, db.documents, async () => {
+      await db.files.add({ id: fileId, name: f.name, type: 'application/pdf', size: f.size, blob: f, createdAt: now })
+      await db.documents.add(doc)
+    })
+    return doc
+  } finally {
+    void pdf.loadingTask.destroy()
+  }
+}
+
+type BatchItem = { file: File; state: 'waiting' | 'working' | 'done' | 'failed' | 'skipped'; message?: string; docId?: string }
 
 function Preview({ pdf, index }: { pdf: PDFDocumentProxy; index: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
@@ -53,7 +96,7 @@ function Preview({ pdf, index }: { pdf: PDFDocumentProxy; index: number }) {
   )
 }
 
-export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: { open: boolean; onClose: () => void; initialFile?: File | null; defaultBoardId?: string }) {
+export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defaultBoardId }: { open: boolean; onClose: () => void; initialFile?: File | null; initialFiles?: File[] | null; defaultBoardId?: string }) {
   const nav = useNavigate()
   const [step, setStep] = useState<Step>('pick')
   const [file, setFile] = useState<File | null>(null)
@@ -72,6 +115,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
   const [progress, setProgress] = useState(0)
   const [previewCount, setPreviewCount] = useState(12)
   const cancelled = useRef(false)
+  const [batch, setBatch] = useState<BatchItem[]>([])
   const workspaces = useLiveQuery(() => db.workspaces.toArray(), []) ?? []
   const projects = useLiveQuery(() => db.projects.toArray(), []) ?? []
   const boards = useLiveQuery(() => db.boards.filter((b) => !b.plannerDate).toArray(), []) ?? []
@@ -84,6 +128,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
     setError(null)
     setProgress(0)
     setPreviewCount(12)
+    setBatch([])
     cancelled.current = false
   }
 
@@ -134,14 +179,55 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
     }
   }
 
+  /** one file: the usual review; several: a list, imported one after another */
+  const take = async (files: File[]) => {
+    if (files.length === 1) return load(files[0])
+    if (!files.length) return
+    setBatch(files.map((file) => (supported(file) ? { file, state: 'waiting' } : { file, state: 'skipped', message: 'Not a PDF, .note or .goodnotes file' })))
+    setStep('batch')
+  }
+
   useEffect(() => {
-    if (open && initialFile) void load(initialFile)
+    if (open && initialFiles?.length) void take(initialFiles)
+    else if (open && initialFile) void load(initialFile)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialFile])
+  }, [open, initialFile, initialFiles])
 
   const choose = async () => {
-    const [f] = await pickFile('application/pdf,.pdf,.note,.goodnotes')
-    if (f) await load(f)
+    const files = await pickFile('application/pdf,.pdf,.note,.goodnotes', true)
+    if (files.length) await take(files)
+  }
+
+  const importAll = async () => {
+    cancelled.current = false
+    setStep('importing')
+    setProgress(0)
+    const items = batch.slice()
+    const todo = items.filter((b) => b.state === 'waiting').length
+    let n = 0
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].state !== 'waiting') continue
+      if (cancelled.current) break
+      items[i] = { ...items[i], state: 'working' }
+      setBatch(items.slice())
+      setTitle(items[i].file.name)
+      try {
+        const f = items[i].file
+        const doc = isForeignNotebook(f)
+          ? await importForeignNotebook(f, folderId || undefined)
+          : await importPdfQuick(f, { planner: mode !== 'document', folderId, workspaceId: mode === 'document' ? workspaceId : undefined, projectId })
+        items[i] = { ...items[i], state: 'done', docId: doc.id, message: `${doc.pages.length} page${doc.pages.length === 1 ? '' : 's'}` }
+      } catch (e) {
+        items[i] = { ...items[i], state: 'failed', message: e instanceof Error ? e.message : String(e) }
+      }
+      n++
+      setProgress(n / Math.max(1, todo))
+      setBatch(items.slice())
+    }
+    const ok = items.filter((b) => b.state === 'done').length
+    const bad = items.filter((b) => b.state === 'failed').length
+    toast(`Imported ${ok} file${ok === 1 ? '' : 's'}${bad ? ` · ${bad} couldn't be imported` : ''}`, bad ? 'info' : 'success')
+    setStep('batchDone')
   }
 
   const doImport = async () => {
@@ -239,6 +325,20 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
               Import
             </GlassButton>
           </>
+        ) : step === 'batch' ? (
+          <>
+            <GlassButton variant="ghost" className="mr-auto" onClick={reset}>
+              Choose others
+            </GlassButton>
+            <GlassButton onClick={close}>Cancel</GlassButton>
+            <GlassButton variant="primary" onClick={importAll} disabled={!batch.some((b) => b.state === 'waiting')} data-testid="import-all">
+              Import {batch.filter((b) => b.state === 'waiting').length} files
+            </GlassButton>
+          </>
+        ) : step === 'batchDone' ? (
+          <GlassButton variant="primary" onClick={close} data-testid="import-done">
+            Done
+          </GlassButton>
         ) : step === 'importing' ? (
           <GlassButton onClick={() => (cancelled.current = true)}>Cancel</GlassButton>
         ) : step === 'error' ? (
@@ -257,19 +357,19 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault()
-            const f = e.dataTransfer.files[0]
-            if (f) void load(f)
+            const files = [...e.dataTransfer.files]
+            if (files.length) void take(files)
           }}
         >
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent-text)]">
             <FileUp size={26} />
           </div>
           <div>
-            <div className="text-[17px] font-semibold">Choose a PDF, Notability (.note) or GoodNotes (.goodnotes) file</div>
-            <div className="mt-1 text-[14px] text-[var(--text-2)]">On iPad this opens the Files app. On a computer you can also drop a file here.</div>
+            <div className="text-[17px] font-semibold">Choose PDF, Notability (.note) or GoodNotes (.goodnotes) files</div>
+            <div className="mt-1 text-[14px] text-[var(--text-2)]">Pick one or several at once. On iPad this opens the Files app (tap Select to choose several). On a computer you can also drop files here.</div>
           </div>
           <GlassButton variant="primary" onClick={choose} data-testid="choose-pdf">
-            Choose file…
+            Choose files…
           </GlassButton>
           <div className="text-[12px] text-[var(--text-3)]">The file stays on this device. Up to {formatBytes(MAX_PDF_BYTES)}.</div>
         </div>
@@ -371,6 +471,61 @@ export function ImportPdfDialog({ open, onClose, initialFile, defaultBoardId }: 
           </div>
           {mode === 'board' && pdf.numPages > 40 && (
             <p className="text-[12px] text-[var(--text-2)]">Large documents work better as a planner notebook; you can still place individual pages on boards later.</p>
+          )}
+        </div>
+      )}
+      {(step === 'batch' || step === 'batchDone' || (step === 'importing' && batch.length > 0)) && (
+        <div className="flex flex-col gap-4">
+          <ul className="flex max-h-[44vh] flex-col gap-1.5 overflow-auto" data-testid="import-list">
+            {batch.map((b, i) => (
+              <li key={i} className="glass-control hairline flex items-center gap-3 rounded-[14px] border px-3 py-2">
+                <span className="text-[var(--text-2)]">{isForeignNotebook(b.file) ? <NotebookPen size={18} /> : <FileUp size={18} />}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-medium">{b.file.name}</span>
+                  <span className={cx('block text-[12px]', b.state === 'failed' || b.state === 'skipped' ? 'text-[var(--danger)]' : 'text-[var(--text-2)]')}>
+                    {b.state === 'waiting' && formatBytes(b.file.size)}
+                    {b.state === 'working' && 'Importing…'}
+                    {b.state === 'done' && `Imported · ${b.message}`}
+                    {(b.state === 'failed' || b.state === 'skipped') && b.message}
+                  </span>
+                </span>
+                {b.state === 'done' && b.docId && step === 'batchDone' && (
+                  <GlassButton size="sm" variant="glass" onClick={() => (close(), nav(`/doc/${b.docId}`))}>
+                    Open
+                  </GlassButton>
+                )}
+                {step === 'batch' && (
+                  <button className="text-[12px] text-[var(--text-2)] underline" onClick={() => setBatch((all) => all.filter((_, j) => j !== i))} aria-label={`Remove ${b.file.name}`}>
+                    Remove
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {step === 'batch' && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="PDFs import as">
+                <select className="field" value={mode === 'board' ? 'planner' : mode} onChange={(e) => setMode(e.target.value as Mode)}>
+                  <option value="planner">Planner notebooks</option>
+                  <option value="document">Documents</option>
+                </select>
+              </Field>
+              <Field label="Folder">
+                <FolderSelect value={folderId} onChange={setFolderId} />
+              </Field>
+              {mode === 'document' && (
+                <Field label="Workspace">
+                  <select className="field" value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)}>
+                    <option value="">No workspace</option>
+                    {workspaces.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+            </div>
           )}
         </div>
       )}
