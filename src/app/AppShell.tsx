@@ -1,13 +1,14 @@
 import { CustomIcon } from '../features/icons/customIcons'
-import { useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Ellipsis, PanelLeftClose, PanelLeftOpen, Timer } from 'lucide-react'
+import { Ellipsis, PanelLeftClose, PanelLeftOpen, Timer, X } from 'lucide-react'
 import { orderNav } from './nav'
 import { useSettings as useNavSettings } from '../stores/settings'
-import { GlassFloatingDock, GlassPopover } from '../components/glass'
+import { GlassButton, GlassFloatingDock, GlassPopover } from '../components/glass'
 import { useLayoutSize } from '../lib/useMedia'
 import { cx, formatClock } from '../lib/util'
 import { MODE_LABEL, useFocus } from '../stores/focus'
+import { useNativeOverlay } from '../features/nativeEditor/overlay'
 import { remaining } from '../lib/timer'
 import { StudyDock } from '../features/study/StudyDock'
 import { RecordingPill } from '../features/recording/RecordingUI'
@@ -152,10 +153,13 @@ export function FocusPill({ className }: { className?: string }) {
   const timer = useFocus((s) => s.timer)
   const now = useFocus((s) => s.now)
   const nav = useNavigate()
+  const native = useNativeOverlay((s) => s.open)
   if (timer.status === 'idle') return null
   return (
     <button
-      onClick={() => nav('/focus')}
+      data-native-overlay
+      // over the iPad's native editor: open the Focus panel on top (leaving the page would close the editor)
+      onClick={() => (native ? useNativeOverlay.getState().setFocusPanel(true) : nav('/focus'))}
       className={cx(
         'glass glass-lg glass-control anim-pop flex h-10 items-center gap-2 rounded-full px-4 text-[14px] font-semibold tabular-nums',
         className,
@@ -171,11 +175,32 @@ export function FocusPill({ className }: { className?: string }) {
   )
 }
 
+const FocusPage = lazy(() => import('../pages/FocusPage').then((m) => ({ default: m.FocusPage })))
+
+/** The Focus page (timer, Cafe mode) over the iPad's native editor, opened from its ••• menu or the focus pill. */
+function NativeFocusPanel() {
+  const open = useNativeOverlay((s) => s.focusPanel)
+  if (!open) return null
+  return (
+    <div data-native-overlay className="fixed inset-0 z-[65] flex flex-col bg-[var(--bg)]" data-testid="native-focus-panel">
+      <div className="flex shrink-0 justify-end p-3">
+        <GlassButton iconOnly aria-label="Back to the document" icon={<X size={20} />} onClick={() => useNativeOverlay.getState().setFocusPanel(false)} />
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <Suspense fallback={null}>
+          <FocusPage />
+        </Suspense>
+      </div>
+    </div>
+  )
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const size = useLayoutSize()
   const [expanded, setExpanded] = useState(() => localStorage.getItem('orbit-sidebar') !== 'collapsed')
   const loc = useLocation()
   const activeRecordKey = useActiveRecordKey((s) => s.key)
+  const nativeOpen = useNativeOverlay((s) => s.open)
   // Editors (boards & documents) take the full screen; they render their own back button.
   const immersive = /^\/(board|doc)\//.test(loc.pathname)
   const toggle = () => {
@@ -187,14 +212,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex h-dvh overflow-hidden">
       {size !== 'phone' && !immersive && <Sidebar expanded={expanded} onToggle={toggle} />}
       <main className={cx('relative min-w-0 flex-1 overflow-hidden', size === 'phone' && !immersive && 'pb-[76px]')}>
-        <div key={loc.pathname.split('/')[1]} className="page-enter h-full">
+        <div key={loc.pathname.split('/')[1]} className="page-enter native-hide h-full">
           {children}
         </div>
         {!loc.pathname.startsWith('/focus') && !immersive && <FocusPill className="absolute top-3 right-4 z-30" />}
+        {nativeOpen && <FocusPill className="fixed bottom-5 left-5 z-[57]" />}
       </main>
       {size === 'phone' && !immersive && <PhoneDock />}
       <StudyDock bottomOffset={size === 'phone' && !immersive ? 84 : 12} />
       <RecordingPill hiddenFor={activeRecordKey} />
+      {nativeOpen && <NativeFocusPanel />}
     </div>
   )
 }
