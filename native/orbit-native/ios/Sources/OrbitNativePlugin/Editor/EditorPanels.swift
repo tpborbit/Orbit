@@ -118,7 +118,7 @@ final class PalettePanelController: UIViewController {
         return l
     }
 
-    private func swatchGrid(_ colors: [String], mark: Set<String>, columns: Int = 9, removable: Bool = false, tap: @escaping (String) -> Void) -> UIView {
+    private func swatchGrid(_ colors: [String], mark: Set<String>, columns: Int = 9, removable: Bool = false, remove: ((String) -> Void)? = nil, tap: @escaping (String) -> Void) -> UIView {
         let grid = UIStackView()
         grid.axis = .vertical
         grid.spacing = 6
@@ -151,6 +151,10 @@ final class PalettePanelController: UIViewController {
                 b.addSubview(ck)
             }
             b.addAction(UIAction { _ in tap(c) }, for: .touchUpInside)
+            // hold a swatch: Delete
+            if let remove = remove, !removable {
+                b.menu = UIMenu(title: c.uppercased(), children: [UIAction(title: "Delete", image: Lucide.image("trash-2"), attributes: .destructive) { _ in remove(c) }])
+            }
             row?.addArrangedSubview(b)
         }
         return grid
@@ -372,7 +376,7 @@ final class PalettePanelController: UIViewController {
         // presets: yours to change — Edit: tap one to remove it, + adds the colour you're making, Reset = Orbit's own
         let ph = UIStackView()
         ph.alignment = .center
-        ph.addArrangedSubview(heading(editingPresets ? "Presets · tap one to remove it" : "Presets"))
+        ph.addArrangedSubview(heading(editingPresets ? "Presets · tap one to delete it" : "Presets · hold one to delete"))
         ph.addArrangedSubview(UIView())
         if editingPresets {
             var rc = UIButton.Configuration.plain()
@@ -415,12 +419,20 @@ final class PalettePanelController: UIViewController {
             }, for: .touchUpInside)
             stack.addArrangedSubview(add)
         } else {
-            stack.addArrangedSubview(swatchGrid(presets, mark: inPalette) { [weak self] c in self?.choose(c) })
+            stack.addArrangedSubview(swatchGrid(presets, mark: inPalette, remove: { [weak self] c in
+                guard let host = self?.host else { return }
+                host.presetColors = host.presetColors.filter { $0.lowercased() != c.lowercased() }
+                self?.build()
+            }) { [weak self] c in self?.choose(c) })
         }
         let recent = host.config.options["recentColors"] as? [String] ?? []
         if !recent.isEmpty {
-            stack.addArrangedSubview(heading("Your custom colours"))
-            stack.addArrangedSubview(swatchGrid(recent, mark: inPalette) { [weak self] c in self?.choose(c) })
+            stack.addArrangedSubview(heading("Your custom colours · hold one to delete"))
+            stack.addArrangedSubview(swatchGrid(recent, mark: inPalette, remove: { [weak self] c in
+                guard let host = self?.host else { return }
+                host.config.options["recentColors"] = recent.filter { $0.lowercased() != c.lowercased() }
+                self?.build()
+            }) { [weak self] c in self?.choose(c) })
         }
         // custom: the colour square, the hue bar, the code, and picking a colour off the page
         stack.addArrangedSubview(heading("Custom"))
