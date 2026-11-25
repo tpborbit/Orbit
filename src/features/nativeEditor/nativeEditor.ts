@@ -15,7 +15,6 @@ import { canvasToBytes, exportDocumentPdf, renderPageImage } from '../../pdf/exp
 import { paperSize } from '../../pdf/pageSizes'
 import { zipSync } from 'fflate'
 import { useToolbarSide } from '../../canvas/toolbarPosition'
-import { startNativeOverlay, stopNativeOverlay, useNativeOverlay } from './overlay'
 import { copyPages, pageClipboard, preparePaste } from '../../pdf/pageClipboard'
 import { addToMyStickers, builtinFile } from '../stickers/StickerPanel'
 import { PACKS, stickerPng } from '../stickers/packs'
@@ -293,8 +292,6 @@ export async function openNativeEditor(
     const request = (json: string) => {
       void (async () => {
         let objs: CanvasObject[] = []
-        // the editor steps aside for a web picker: show the web page normally meanwhile
-        if (!mock()) stopNativeOverlay()
         try {
           const req = JSON.parse(json) as NativeRequest
           objs = (await onRequest?.(req)) ?? []
@@ -305,10 +302,7 @@ export async function openNativeEditor(
         const out = JSON.stringify({ objects: objs })
         const m = mock()
         if (m) m.resume?.(out)
-        else {
-          await OrbitNative.editorResume({ json: out }).catch(() => {})
-          if (!closed) startNativeOverlay()
-        }
+        else await OrbitNative.editorResume({ json: out }).catch(() => {})
         if (objs.length) void renderSnapshots(doc, objs, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
       })()
     }
@@ -615,9 +609,6 @@ export async function openNativeEditor(
             await db.stickers.delete((c as unknown as { id: string }).id)
             send({ stickers: await stickerList() })
             break
-          case 'open-focus':
-            useNativeOverlay.getState().setFocusPanel(true)
-            break
           case 'toolbar-side': {
             const side = (c as unknown as { side: string }).side
             if (side === 'top' || side === 'bottom' || side === 'left' || side === 'right') useToolbarSide.getState().setSide(side)
@@ -846,15 +837,12 @@ export async function openNativeEditor(
           resolve(d)
         }),
       )
-      startNativeOverlay()
       OrbitNative.openEditor({ config: JSON.stringify(config) }).then(sendSnapshots, (e) => {
         handles.forEach((h) => void h.then((x) => x.remove()))
-        stopNativeOverlay()
         reject(e)
       })
     })
     closed = true
-    stopNativeOverlay()
     sub.unsubscribe()
     unFocus()
     clearInterval(playTimer)

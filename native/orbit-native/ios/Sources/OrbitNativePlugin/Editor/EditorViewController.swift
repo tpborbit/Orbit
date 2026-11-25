@@ -319,13 +319,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
-        // the web app's pets / Study With Me / focus pill float above the editor
-        OrbitEditorHost.attachWeb(into: view)
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        if isBeingDismissed || presentedViewController?.modalPresentationStyle == .fullScreen { OrbitEditorHost.detachWeb() }
     }
     @objc func redoTap() { clearSelection(); model.redo() }
 
@@ -1743,7 +1736,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: [
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
-                UIAction(title: "Focus timer & Cafe", image: UIImage(systemName: "timer")) { [weak self] _ in self?.onCommand?(["cmd": "open-focus"]) },
                 UIAction(title: "Present", image: UIImage(systemName: "play.rectangle")) { [weak self] _ in
                     guard let self = self else { return }
                     self.model.flush()

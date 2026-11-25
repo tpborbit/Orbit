@@ -92,7 +92,6 @@ export function StudyDock({ bottomOffset }: { bottomOffset: number }) {
   return (
     <div
       ref={boxRef}
-      data-native-overlay
       className="glass glass-strong glass-lg anim-pop fixed z-50 overflow-hidden rounded-[22px]"
       style={{
         ...(videoPos ? { left: videoPos.x, top: videoPos.y } : { left: 12, bottom: bottomOffset }),
