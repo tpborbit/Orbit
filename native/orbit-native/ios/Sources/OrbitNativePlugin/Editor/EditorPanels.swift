@@ -85,7 +85,7 @@ final class PalettePanelController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        if let d = startDraft { draft = d }
+        if let d = startDraft { draft = d; if editIndex != nil { applyNow() } }
         // the header stays put at the top: the colour being made, Remove (editing) and Save in the corner
         header.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(header)
@@ -180,7 +180,8 @@ final class PalettePanelController: UIViewController {
         t.text = editIndex == nil ? "Add a colour" : "Edit colour"
         t.font = .systemFont(ofSize: 15, weight: .semibold)
         let sub = UILabel()
-        sub.text = editIndex == nil ? "Pick a colour below, then Save" : "Pick a new colour below, then Save"
+        let isNew = !host.presetColors.contains { $0.lowercased() == draft.lowercased() }
+        sub.text = editIndex == nil ? (isNew ? "New colour: Save adds it to your presets" : "Tap a colour to use it") : (isNew ? "Changed · Save also keeps it in presets" : "Changes apply right away")
         sub.font = .systemFont(ofSize: 12)
         sub.textColor = .secondaryLabel
         sub.numberOfLines = 2
@@ -197,6 +198,8 @@ final class PalettePanelController: UIViewController {
             remove.addAction(UIAction { [weak self] _ in self?.remove(ei) }, for: .touchUpInside)
             row.append(remove)
         }
+        // Save only for a new colour (one that isn't in your presets yet): it goes into the presets
+        if isNew {
         var sc = UIButton.Configuration.filled()
         sc.title = "Save"
         sc.cornerStyle = .capsule
@@ -204,8 +207,10 @@ final class PalettePanelController: UIViewController {
         sc.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 18, bottom: 8, trailing: 18)
         let save = UIButton(configuration: sc)
         save.accessibilityLabel = editIndex == nil ? "Save: add this colour" : "Save this colour"
+        save.accessibilityLabel = "Save: add this colour to presets"
         save.addAction(UIAction { [weak self] _ in self?.save() }, for: .touchUpInside)
         row.append(save)
+        }
         let h = UIStackView(arrangedSubviews: row)
         h.spacing = 10
         h.alignment = .center
@@ -220,13 +225,32 @@ final class PalettePanelController: UIViewController {
         ])
     }
 
+    /// Save = a new colour into your presets (and in use on the toolbar)
     private func save() {
         guard let host = host else { return }
-        if let ei = editIndex { replace(ei); return }
-        // added; the panel stays open to add more
-        host.addColor(draft, tool, custom: !host.presetColors.contains { $0.lowercased() == draft.lowercased() })
-        host.rebuildTools()
+        if !host.presetColors.contains(where: { $0.lowercased() == draft.lowercased() }) { host.presetColors = host.presetColors + [draft] }
+        applyNow()
         build()
+    }
+
+    /// the toolbar colour changes as you pick — no Save needed (the toolbar redraws when the panel closes)
+    private func applyNow() {
+        guard let host = host else { return }
+        if let i = editIndex {
+            var p = host.palette(tool)
+            if p.indices.contains(i) { p[i] = draft }
+            host.setPalette(p, tool)
+            host.config.ink[tool]?.color = draft
+        } else {
+            host.addColor(draft, tool, custom: false)
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        // a colour made with the picker (not saved to presets) is still kept under Your custom colours
+        guard let host = host, editIndex != nil || host.palette(tool).contains(where: { $0.lowercased() == draft.lowercased() }) else { return }
+        if !host.presetColors.contains(where: { $0.lowercased() == draft.lowercased() }) { host.rememberCustom(draft) }
     }
 
     private func build() {
@@ -459,6 +483,7 @@ final class PalettePanelController: UIViewController {
         field.addAction(UIAction { [weak self, weak field] _ in
             guard let t = field?.text?.trimmingCharacters(in: .whitespaces), let hex = PalettePanelController.normalHex(t) else { return }
             self?.draft = hex
+            if self?.editIndex != nil { self?.applyNow() }
             self?.hsv?.set(hex: hex)
             self?.preview?.backgroundColor = parseColor(hex)
             self?.buildHeader()
@@ -497,11 +522,14 @@ final class PalettePanelController: UIViewController {
     /// a swatch tapped: it becomes the colour being made (Save adds / replaces)
     private func choose(_ c: String) {
         draft = c
+        applyNow()
         build()
     }
 
     private func draftChanged(_ hex: String) {
         draft = hex
+        // editing a toolbar colour: it follows the picker live
+        if editIndex != nil { applyNow() }
         preview?.backgroundColor = parseColor(hex)
         if hexField?.isFirstResponder != true { hexField?.text = hex.uppercased() }
         buildHeader()
@@ -530,6 +558,7 @@ final class PalettePanelController: UIViewController {
     private func pick(_ c: String, custom: Bool) {
         if editIndex != nil {
             draft = c
+            applyNow()
             build()
             return
         }
