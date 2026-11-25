@@ -56,7 +56,7 @@ export function HomePage() {
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <QuickAction icon={<LayoutGrid size={20} />} label="Today’s canvas" onClick={async () => nav(`/board/${(await getDayBoard(today)).id}`)} />
         <QuickAction icon={<Plus size={20} />} label="New board" onClick={async () => nav(`/board/${(await createBoard({ name: 'Untitled board' })).id}`)} />
-        <QuickAction icon={<FileUp size={20} />} label="Import PDF" onClick={() => nav('/documents')} />
+        <QuickAction icon={<FileUp size={20} />} label="Import files" onClick={() => nav('/documents')} />
         <QuickAction icon={<Timer size={20} />} label={timer.status === 'idle' ? 'Start focus' : `${formatClock(remaining(timer, now))} ${MODE_LABEL[timer.mode]}`} onClick={() => nav('/focus')} accent={timer.status !== 'idle'} />
       </div>
 

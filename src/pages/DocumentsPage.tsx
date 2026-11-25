@@ -67,7 +67,7 @@ export function DocumentsPage() {
                   New notebook
                 </GlassButton>
                 <GlassButton variant="primary" icon={<FileUp size={18} />} onClick={() => (setDropped(null), setImportOpen(true))} data-testid="import-pdf">
-                  Import PDF
+                  Import files
                 </GlassButton>
               </>
             ) : undefined
@@ -181,7 +181,7 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
             body={current && browsing ? 'Move documents here from their ••• menu, or import a PDF.' : 'Bring in any PDF planner from the Files app and write on it with Apple Pencil. Your original file is kept unchanged.'}
             action={
               <GlassButton variant="primary" icon={<FileUp size={18} />} onClick={onImport}>
-                Import PDF
+                Import files
               </GlassButton>
             }
           />
