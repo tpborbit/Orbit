@@ -337,7 +337,9 @@ extension EditorViewController {
 
     /// split view / Slide Over: a narrow window gets the compact layout — the toolbar in two rows
     /// (tools on top, a thin row of colours · sizes · undo / redo / settings under it) and a short header
-    var compactWidth: Bool { view.bounds.width < 760 }
+    var compactWidth: Bool { EditorViewController.forceCompact ?? (view.bounds.width < 760) }
+    /// the self-test can try the split-view layout without resizing the window
+    static var forceCompact: Bool?
     /// the thin second row is the normal row drawn at this scale
     static let thinScale: CGFloat = 0.74
 
