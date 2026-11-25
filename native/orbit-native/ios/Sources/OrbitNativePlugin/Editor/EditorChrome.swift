@@ -354,7 +354,8 @@ extension EditorViewController {
                   chrome.actionStack.widthAnchor.constraint(equalTo: acs.frameLayoutGuide.widthAnchor), acs.widthAnchor.constraint(equalToConstant: 44),
                   ts.heightAnchor.constraint(greaterThanOrEqualToConstant: 100), acs.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)]
             let th = ts.heightAnchor.constraint(equalTo: toolStack.heightAnchor); th.priority = UILayoutPriority(740); c.append(th)
-            let oh = os.heightAnchor.constraint(equalTo: optionStack.heightAnchor); oh.priority = UILayoutPriority(755); c.append(oh)
+            // the colours & sizes area keeps one size for every tool (pen, eraser… don't change the toolbar)
+            let oh = os.heightAnchor.constraint(equalToConstant: EditorViewController.optionsLength(vertical: true)); oh.priority = UILayoutPriority(755); c.append(oh)
             let ah = acs.heightAnchor.constraint(equalTo: chrome.actionStack.heightAnchor); ah.priority = UILayoutPriority(760); c.append(ah)
             c += [row.topAnchor.constraint(equalTo: toolBar.contentView.topAnchor, constant: 6),
                   row.bottomAnchor.constraint(equalTo: toolBar.contentView.bottomAnchor, constant: -6),
@@ -377,7 +378,8 @@ extension EditorViewController {
                   row.centerYAnchor.constraint(equalTo: toolBar.contentView.centerYAnchor)]
             let tw = ts.widthAnchor.constraint(equalTo: toolStack.widthAnchor); tw.priority = .defaultHigh; c.append(tw)
             // just as wide as the colours + 3 sizes need (no empty space after them)
-            let ow = os.widthAnchor.constraint(equalTo: optionStack.widthAnchor); ow.priority = UILayoutPriority(755); c.append(ow)
+            // one width for every tool: colours (up to ~6 shown, they scroll) + 3 sizes
+            let ow = os.widthAnchor.constraint(equalToConstant: EditorViewController.optionsLength(vertical: false)); ow.priority = UILayoutPriority(755); c.append(ow)
             let aw = acs.widthAnchor.constraint(equalTo: chrome.actionStack.widthAnchor); aw.priority = UILayoutPriority(760); c.append(aw)
         }
         NSLayoutConstraint.activate(c)
@@ -430,6 +432,10 @@ extension EditorViewController {
     /// where the page area starts below the header / toolbar (selection bar, panels use it)
     var chromeTop: CGFloat { toolbarSide == "top" ? toolBar.frame.maxY : topBar.frame.maxY }
 
+    /// the toolbar is one fixed length on every side (tools scroll inside it)
+    static let toolbarLength: CGFloat = 920
+    static func optionsLength(vertical: Bool) -> CGFloat { vertical ? 400 : 340 }
+
     /// (while it is being dragged the toolbar keeps its place under the finger)
     private func setToolBarFrame(_ r: CGRect) {
         guard toolBar.transform == .identity else { return }
@@ -446,19 +452,19 @@ extension EditorViewController {
             let ls = left.systemLayoutSizeFitting(CGSize(width: max(200, right.frame.minX - 24), height: 38), withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .required)
             left.frame = CGRect(x: 12, y: safe.top + 6, width: min(ls.width, right.frame.minX - 24), height: 38)
         }
-        let rowSize = chrome.row.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         let h = view.bounds.height
         switch toolbarSide {
         case "left", "right":
             let top = safe.top + 76, bottom = h - safe.bottom - 12
-            let th = min(bottom - top, rowSize.height + 12)
+            // the same length on every side, whatever tool is chosen
+            let th = min(bottom - top, EditorViewController.toolbarLength)
             let x = toolbarSide == "left" ? 10 + safe.left : w - 10 - safe.right - 56
             setToolBarFrame(CGRect(x: x, y: top + (bottom - top - th) / 2, width: 56, height: th))
         case "bottom":
-            let tw = min(w - 24, rowSize.width + 12)
+            let tw = min(w - 24, EditorViewController.toolbarLength)
             setToolBarFrame(CGRect(x: (w - tw) / 2, y: h - safe.bottom - 10 - 52, width: tw, height: 52))
         default:
-            let tw = min(w - 24, rowSize.width + 12)
+            let tw = min(w - 24, EditorViewController.toolbarLength)
             setToolBarFrame(CGRect(x: (w - tw) / 2, y: safe.top + 50, width: tw, height: 52))
         }
     }
