@@ -136,6 +136,7 @@ final class PageView: UIView {
     let liveLayer = CAShapeLayer()
     let overlay = CAShapeLayer()
     private var layers: [String: (version: Int, layer: CALayer)] = [:]
+    private var pictureKeys: [String: String] = [:]
     private(set) var loaded = false
     private var pdfView: PdfTiledView?
     private let pdfProvider: (EdPage) -> CGPDFPage?
@@ -249,11 +250,18 @@ final class PageView: UIView {
             seen.insert(o.id)
             // connectors follow the items they join, so they are always redrawn
             if o.type != "connector" && o.type != "focus", let l = layers[o.id], l.version == o.version, l.layer.superlayer != nil { l.layer.zPosition = CGFloat(o.z); continue }
+            // a picture that only moved / resized / turned: move the same layer (no redraw, GIFs keep playing)
+            if o.type == "image", let l = layers[o.id], l.layer.superlayer != nil, pictureKeys[o.id] == Gif.contentKey(o), Gif.update(l.layer, o) {
+                l.layer.zPosition = CGFloat(o.z)
+                layers[o.id] = (o.version, l.layer)
+                continue
+            }
             layers[o.id]?.layer.removeFromSuperlayer()
             guard let l = makeLayer(o) else { layers.removeValue(forKey: o.id); continue }
             l.zPosition = CGFloat(o.z)
             inkHost.addSublayer(l)
             layers[o.id] = (o.version, l)
+            if o.type == "image" { pictureKeys[o.id] = Gif.contentKey(o) }
         }
         for (id, l) in layers where !seen.contains(id) {
             l.layer.removeFromSuperlayer()

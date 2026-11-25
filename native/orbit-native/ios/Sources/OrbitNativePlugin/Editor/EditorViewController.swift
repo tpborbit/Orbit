@@ -116,17 +116,32 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // GIFs play: fetch the file once, decode its frames, redraw the items that show it
         Gif.asked = Set(Gif.cache.keys).union(Gif.stills.keys)
         Gif.request = { [weak self] fid in
-            self?.requestImageFile(fid) { data, _ in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let g = Gif.frames(data)
-                    let still = g == nil ? Gif.still(data) : nil
-                    DispatchQueue.main.async {
-                        guard let self = self else { return }
-                        if let g = g { Gif.cache[fid] = g } else if let s = still { Gif.stills[fid] = s } else { return }
-                        self.model.redraw(self.model.objects.values.filter { $0.type == "image" && ($0.data["fileId"] as? String) == fid }.map { $0.id })
+            let done: (String, (frames: [CGImage], durations: [Double])?, CGImage?) -> Void = { fid, g, still in
+                guard let self = self else { return }
+                if let g = g { Gif.cache[fid] = g } else if let s = still { Gif.stills[fid] = s } else { return }
+                self.model.redraw(self.model.objects.values.filter { $0.type == "image" && ($0.data["fileId"] as? String) == fid }.map { $0.id })
+            }
+            // kept on the iPad from before: no trip through the web app
+            DispatchQueue.global(qos: .userInitiated).async {
+                if let data = try? Data(contentsOf: Gif.diskURL(fid)) {
+                    let r = Gif.decode(fid, data)
+                    if r.gif != nil || r.still != nil { DispatchQueue.main.async { done(fid, r.gif, r.still) }; return }
+                }
+                DispatchQueue.main.async {
+                    self?.requestImageFile(fid) { data, _ in
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            try? data.write(to: Gif.diskURL(fid), options: .atomic)
+                            let r = Gif.decode(fid, data)
+                            DispatchQueue.main.async { done(fid, r.gif, r.still) }
+                        }
                     }
                 }
             }
+        }
+        // every picture in the notebook starts loading now, not when its page scrolls into view
+        for fid in Set(model.objects.values.compactMap { $0.type == "image" ? $0.data["fileId"] as? String : nil }) where !Gif.asked.contains(fid) {
+            Gif.asked.insert(fid)
+            Gif.request?(fid)
         }
         view.backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1)
 
