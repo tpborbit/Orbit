@@ -5,7 +5,7 @@
  * would (same objects in db.canvasObjects), so sync, Android and the web see the changes. */
 import { db } from '../../db/db'
 import type { CanvasObject, InkTool, OrbitDocument } from '../../db/types'
-import { OrbitNative, isIosApp } from '../../native'
+import { OrbitNative, WEB_ORIGIN, isIosApp } from '../../native'
 import { ensureCopied } from '../../pdf/nativePdf'
 import { pageFileId, pageLinks } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
@@ -27,6 +27,7 @@ import { elapsed, remaining } from '../../lib/timer'
 import { activeLayers, onAmbienceChange, setLayer, stopAll, type AmbienceKind } from '../cafe/ambience'
 import { cafeCupPng, cafeRoomPngs } from './cafeArt'
 import { knownPet, petFrames } from './petArt'
+import { useNativeEditorOpen } from './openState'
 import { uiStyleOf } from '../../lib/accent'
 import { storeImage } from '../../lib/files'
 import { makeObject } from '../../canvas/store'
@@ -439,6 +440,11 @@ export async function openNativeEditor(
               case 'video':
                 if (a.videoId) f.openVideo(a.videoId, (await db.videos.toArray()).map((v) => v.id))
                 break
+              case 'video-next': f.nextVideo(); break
+              case 'video-prev': f.prevVideo(); break
+              case 'video-close': f.openVideo(null); break
+              case 'video-collapse': f.setVideoCollapsed(!f.videoCollapsed); break
+              case 'video-size': f.setVideoSize(((c as unknown as { size: 's' | 'm' | 'l' }).size) ?? 'm'); break
             }
             void sendFocus()
             break
@@ -945,6 +951,14 @@ export async function openNativeEditor(
           ambience: activeLayers(),
           cafeName: (() => { try { return localStorage.getItem('orbit-cafe-name') ?? '' } catch { return '' } })(),
           sessionId: t.sessionId ?? null,
+          // the Study With Me player (drawn natively over the editor)
+          study: await (async () => {
+            const v = f.videoId && f.videoOpen ? await db.videos.get(f.videoId) : undefined
+            const idx = f.videoId ? f.queue.indexOf(f.videoId) : -1
+            return v
+              ? { id: v.id, yt: v.videoId, title: v.title, collapsed: f.videoCollapsed, size: f.videoSize, hasPrev: idx > 0, hasNext: idx >= 0 && idx < f.queue.length - 1, origin: WEB_ORIGIN }
+              : null
+          })(),
         },
       })
     }
@@ -954,10 +968,13 @@ export async function openNativeEditor(
     window.addEventListener('orbit:pet-cheer', onCheer)
     let lastTimer = useFocus.getState().timer
     let lastCafe = useFocus.getState().cafe
+    let lastVideo = `${useFocus.getState().videoId}|${useFocus.getState().videoOpen}|${useFocus.getState().videoCollapsed}|${useFocus.getState().videoSize}`
     const unFocus = useFocus.subscribe((st) => {
-      if (st.timer === lastTimer && st.cafe === lastCafe) return
+      const v = `${st.videoId}|${st.videoOpen}|${st.videoCollapsed}|${st.videoSize}`
+      if (st.timer === lastTimer && st.cafe === lastCafe && v === lastVideo) return
       lastTimer = st.timer
       lastCafe = st.cafe
+      lastVideo = v
       void sendFocus()
     })
     setTimeout(() => void sendFocus(), 300)
@@ -979,12 +996,15 @@ export async function openNativeEditor(
           resolve(d)
         }),
       )
+      useNativeEditorOpen.setState({ open: true })
       OrbitNative.openEditor({ config: JSON.stringify(config) }).then(sendSnapshots, (e) => {
+        useNativeEditorOpen.setState({ open: false })
         handles.forEach((h) => void h.then((x) => x.remove()))
         reject(e)
       })
     })
     closed = true
+    useNativeEditorOpen.setState({ open: false })
     sub.unsubscribe()
     unFocus()
     unAmbience()

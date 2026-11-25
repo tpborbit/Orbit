@@ -46,6 +46,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var focusInfo: [String: Any] = [:]
     weak var focusPanel: FocusPanelController?
     let petsView = PetsView()
+    var studyDock: StudyDockView?
     var focusPill: UIButton?
     var textSelection: TextSelectionController?
     var fileWaiters: [String: [(Data, String) -> Void]] = [:]
@@ -310,6 +311,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     func close(_ reason: String) {
         petsView.stop()
+        studyDock?.stop()
         endTextEditing()
         model.flush()
         let pid = config.pages.indices.contains(currentPage) ? config.pages[currentPage].id : nil
@@ -1908,6 +1910,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         focusInfo = d
         focusPanel?.update()
         updateFocusPill()
+        updateStudyDock()
         focusState = FocusState(label: d["label"] as? String ?? "Focus", mode: d["mode"] as? String ?? "focus", status: d["status"] as? String ?? "idle",
                                 remainingMs: num(d["remainingMs"]), at: num(d["at"], Date().timeIntervalSince1970 * 1000), subtitle: d["subtitle"] as? String ?? "")
         redrawFocus()
