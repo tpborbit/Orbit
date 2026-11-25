@@ -881,7 +881,7 @@ extension EditorViewController {
 
     func openPalettePanel(_ t: InkTool, editIndex: Int?, from anchor: UIView?) {
         let panel = PalettePanelController(host: self, tool: t, editIndex: editIndex)
-        panel.preferredContentSize = CGSize(width: 340, height: editIndex == nil ? 460 : 500)
+        panel.preferredContentSize = CGSize(width: 340, height: editIndex == nil ? 640 : 500)
         popover(panel, from: anchor) { [weak self] in self?.rebuildTools() }
     }
 

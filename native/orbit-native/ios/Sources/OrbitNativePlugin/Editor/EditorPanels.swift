@@ -186,7 +186,7 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
                 chips.addArrangedSubview(b)
             }
             var nc = UIButton.Configuration.plain()
-            nc.title = "New set"
+            nc.title = "New palette"
             nc.image = Lucide.image("plus", size: 14)
             nc.imagePadding = 4
             let new = UIButton(configuration: nc)
@@ -229,6 +229,16 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
                 list.addArrangedSubview(row)
             }
             stack.addArrangedSubview(list)
+            // the palette you're building: tap a colour to use or remove it; add more from below
+            let name = sets.first { $0["id"] as? String == activeId }?["name"] as? String ?? "My palette"
+            stack.addArrangedSubview(heading("\(name) · \(palette.count) colours — tap to use or remove"))
+            stack.addArrangedSubview(swatchGrid(palette, mark: [], columns: 9) { [weak self] c in self?.paletteColorTapped(c) })
+            let hint = UILabel()
+            hint.text = "Add colours to this palette from Presets, your colours or Choose any colour below."
+            hint.font = .systemFont(ofSize: 12)
+            hint.textColor = .secondaryLabel
+            hint.numberOfLines = 0
+            stack.addArrangedSubview(hint)
         }
 
         stack.addArrangedSubview(heading("Presets"))
@@ -255,8 +265,36 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
             build()
             return
         }
+        // stays open so you can add several colours to your palette in a row
         host?.addColor(c, tool, custom: custom)
-        dismiss(animated: true) { [weak self] in self?.host?.rebuildTools() }
+        host?.rebuildTools()
+        build()
+    }
+
+    /// a colour of the palette tapped in the panel: use it or take it out
+    private func paletteColorTapped(_ c: String) {
+        guard let host = host else { return }
+        let a = UIAlertController(title: c.uppercased(), message: nil, preferredStyle: .actionSheet)
+        a.addAction(UIAlertAction(title: "Use this colour", style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            host.config.ink[self.tool]?.color = c
+            host.rebuildTools()
+            self.build()
+        })
+        a.addAction(UIAlertAction(title: "Remove from palette", style: .destructive) { [weak self] _ in
+            guard let self = self else { return }
+            var p = host.palette(self.tool)
+            guard p.count > 1 else { return }
+            p.removeAll { $0.lowercased() == c.lowercased() }
+            host.setPalette(p, self.tool)
+            if host.config.ink[self.tool].map({ i in !p.contains { $0.lowercased() == i.color.lowercased() } }) == true, let f = p.first { host.config.ink[self.tool]?.color = f }
+            host.rebuildTools()
+            self.build()
+        })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.popoverPresentationController?.sourceView = view
+        a.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        present(a, animated: true)
     }
 
     private func replace(_ i: Int) {
@@ -304,12 +342,24 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
         if let first = colors.first, host.map({ h in !colors.contains { $0.lowercased() == (h.config.ink[tool]?.color ?? "").lowercased() } }) == true { host?.config.ink[tool]?.color = first }
     }
 
+    /// your own palette: name it, start from just one colour (then add yours) or from a copy of this one
     private func newSet() {
-        let id = newId()
-        var s = sets
-        s.append(["id": id, "name": "Palette \(s.count + 1)", "colors": host?.palette(tool) ?? []])
-        sets = s
-        switchSet(id)
+        let a = UIAlertController(title: "New palette", message: "Name it, then add your colours.", preferredStyle: .alert)
+        a.addTextField { $0.placeholder = "Palette \(self.sets.count + 1)"; $0.autocapitalizationType = .words }
+        let make: (Bool) -> Void = { [weak self, weak a] copy in
+            guard let self = self else { return }
+            let typed = a?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            let cur = self.host?.config.ink[self.tool]?.color ?? "#1d1d1f"
+            let id = newId()
+            var s = self.sets
+            s.append(["id": id, "name": typed.isEmpty ? "Palette \(s.count + 1)" : typed, "colors": copy ? (self.host?.palette(self.tool) ?? [cur]) : [cur]])
+            self.sets = s
+            self.switchSet(id)
+        }
+        a.addAction(UIAlertAction(title: "Start with 1 colour", style: .default) { _ in make(false) })
+        a.addAction(UIAlertAction(title: "Copy this palette", style: .default) { _ in make(true) })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(a, animated: true)
     }
 
     private func renameSet(_ id: String) {
@@ -352,7 +402,8 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
             build()
         } else {
             host?.addColor(hex, tool, custom: true)
-            dismiss(animated: true) { [weak self] in self?.host?.rebuildTools() }
+            host?.rebuildTools()
+            build()
         }
     }
 }
