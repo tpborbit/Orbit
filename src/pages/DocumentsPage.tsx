@@ -33,6 +33,7 @@ export function DocumentsPage() {
   const tab = params.get('tab') === 'notes' ? 'notes' : 'docs'
   const [importOpen, setImportOpen] = useState(false)
   const [dropped, setDropped] = useState<File | null>(null)
+  const [droppedMany, setDroppedMany] = useState<File[] | null>(null)
   const [newNb, setNewNb] = useState(false)
   // a PDF shared to Orbit from another app (Android): straight into the import dialog
   useEffect(() => {
@@ -50,10 +51,11 @@ export function DocumentsPage() {
       <div
         onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
         onDrop={(e) => {
-          const f = [...e.dataTransfer.files].find((x) => /\.pdf$/i.test(x.name) || x.type === 'application/pdf')
-          if (!f) return
+          const files = [...e.dataTransfer.files].filter((x) => /\.(pdf|note|goodnotes)$/i.test(x.name) || x.type === 'application/pdf')
+          if (!files.length) return
           e.preventDefault()
-          setDropped(f)
+          if (files.length === 1) setDropped(files[0])
+          else setDroppedMany(files)
           setImportOpen(true)
         }}
       >
@@ -66,7 +68,7 @@ export function DocumentsPage() {
                 <GlassButton variant="glass" icon={<NotebookPen size={18} />} onClick={() => setNewNb(true)}>
                   New notebook
                 </GlassButton>
-                <GlassButton variant="primary" icon={<FileUp size={18} />} onClick={() => (setDropped(null), setImportOpen(true))} data-testid="import-pdf">
+                <GlassButton variant="primary" icon={<FileUp size={18} />} onClick={() => (setDropped(null), setDroppedMany(null), setImportOpen(true))} data-testid="import-pdf">
                   Import files
                 </GlassButton>
               </>
@@ -84,7 +86,7 @@ export function DocumentsPage() {
         />
         {tab === 'docs' ? <DocLibrary onImport={() => setImportOpen(true)} /> : <NotesView />}
       </div>
-      <ImportPdfDialog open={importOpen} onClose={() => (setImportOpen(false), setDropped(null))} initialFile={dropped} />
+      <ImportPdfDialog open={importOpen} onClose={() => (setImportOpen(false), setDropped(null), setDroppedMany(null))} initialFile={dropped} initialFiles={droppedMany} />
       <NewNotebookDialog open={newNb} onClose={() => setNewNb(false)} />
     </Page>
   )
