@@ -16,6 +16,7 @@ extension EditorViewController {
 
     /// finger tap: select the item (with its group); returns false when nothing was hit
     func fingerSelect(_ page: PageView, _ p: CGPoint) -> Bool {
+        if singlePicture != nil, selectionOwner == page.page.ownerId, selHit(p) == .remove { deleteSelection(); return true }
         guard let o = itemAt(page, p), o.raw["link"] == nil || (o.raw["link"] as? [String: Any])?.isEmpty == true else {
             if !selection.isEmpty { clearSelection(); return true }
             return false
