@@ -190,7 +190,14 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-5">
           {shownFolders.map((f) => (
-            <FolderCard key={f.id} folder={f} folders={folders} count={docs.filter((d) => d.folderId === f.id).length + folders.filter((x) => x.parentId === f.id).length} onOpen={() => openFolder(f.id)} />
+            <FolderCard
+              key={f.id}
+              folder={f}
+              folders={folders}
+              count={docs.filter((d) => d.folderId === f.id).length + folders.filter((x) => x.parentId === f.id).length}
+              previews={docs.filter((d) => d.folderId === f.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)}
+              onOpen={() => openFolder(f.id)}
+            />
           ))}
           {shown.map((d) => (
             <DocCard
@@ -300,7 +307,42 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
   )
 }
 
-function FolderCard({ folder, folders, count, onOpen }: { folder: DocFolder; folders: DocFolder[]; count: number; onOpen: () => void }) {
+/** a pocket folder: the back with its tab, the newest files peeking out, the front pocket over them */
+function FolderPocket({ folder, count, previews }: { folder: DocFolder; count: number; previews: OrbitDocument[] }) {
+  const c = folder.color
+  const tilt = previews.length === 1 ? [0] : previews.length === 2 ? [-5, 5] : [-7, 0, 7]
+  const left = previews.length === 1 ? [33] : previews.length === 2 ? [20, 46] : [12, 33, 54]
+  return (
+    <div className="relative aspect-[4/3] w-full" data-testid="folder-pocket">
+      {/* back panel with the tab */}
+      <svg viewBox="0 0 160 120" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
+        <path d="M4 14 Q4 6 12 6 L54 6 Q60 6 64 12 L68 18 L148 18 Q156 18 156 26 L156 110 Q156 118 148 118 L12 118 Q4 118 4 110 Z" fill={c} />
+        <path d="M4 14 Q4 6 12 6 L54 6 Q60 6 64 12 L68 18 L148 18 Q156 18 156 26 L156 110 Q156 118 148 118 L12 118 Q4 118 4 110 Z" fill="black" opacity="0.22" />
+      </svg>
+      {/* the newest files inside, peeking out of the pocket */}
+      {previews.map((d, i) => {
+        const page = d.pages[0]
+        return (
+          <div key={d.id} className="absolute top-[14%] w-[34%] overflow-hidden rounded-[4px] bg-white shadow-[0_2px_6px_rgba(0,0,0,0.18)]" style={{ left: `${left[i]}%`, transform: `rotate(${tilt[i]}deg)`, height: '58%' }}>
+            {page ? <PageThumb doc={d} page={page} className="w-full" /> : null}
+          </div>
+        )
+      })}
+      {/* front pocket */}
+      <div className="absolute inset-x-[2.5%] top-[36%] bottom-[1.5%] rounded-[12px] shadow-[0_-2px_8px_rgba(0,0,0,0.12)]" style={{ background: c }}>
+        <div className="absolute inset-x-0 top-0 h-px rounded-t-[12px] bg-white/35" />
+        {folder.icon && (
+          <div className="absolute inset-0 flex items-center justify-center" data-testid="folder-icon">
+            <IconView choice={folder.icon} size="46%" fit="cover" className="drop-shadow-[0_3px_6px_rgba(0,0,0,0.18)]" />
+          </div>
+        )}
+        <span className="absolute right-2.5 bottom-1.5 text-[12px] font-semibold text-white/90">{count}</span>
+      </div>
+    </div>
+  )
+}
+
+function FolderCard({ folder, folders, count, previews, onOpen }: { folder: DocFolder; folders: DocFolder[]; count: number; previews: OrbitDocument[]; onOpen: () => void }) {
   const ref = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -310,17 +352,8 @@ function FolderCard({ folder, folders, count, onOpen }: { folder: DocFolder; fol
   return (
     <div className={cx('relative rounded-[16px] transition-transform', over && 'scale-[1.04] ring-2 ring-[var(--accent)] ring-offset-4 ring-offset-transparent')} data-testid="folder-card" data-drop-folder={folder.id}>
       <button onClick={onOpen} className="group block w-full text-left" aria-label={`Open folder ${folder.name}`}>
-        <div className="flex aspect-[3/4] items-center justify-center rounded-[18px] p-3 transition-transform group-hover:-translate-y-1">
-          <div className="relative h-[70%] w-full">
-            <div className="absolute top-0 left-0 h-[18%] w-[45%] rounded-t-[12px]" style={{ background: folder.color, opacity: 0.85 }} />
-            <div className="absolute inset-x-0 top-[12%] bottom-0 rounded-[14px] shadow-[0_10px_24px_rgba(0,0,0,0.16)]" style={{ background: `linear-gradient(160deg, ${folder.color}, ${folder.color}cc)` }} />
-            {folder.icon && (
-              <div className="absolute inset-x-0 top-[22%] bottom-[30%] flex items-center justify-center" data-testid="folder-icon">
-                <IconView choice={folder.icon} size="62%" fit="cover" className="drop-shadow-[0_3px_6px_rgba(0,0,0,0.18)]" />
-              </div>
-            )}
-            <div className="absolute inset-x-[10%] bottom-[12%] text-center text-[12px] font-semibold text-white/90">{count} item{count === 1 ? '' : 's'}</div>
-          </div>
+        <div className="flex aspect-[4/3] items-center justify-center rounded-[14px] p-1.5 transition-transform group-hover:-translate-y-1">
+          <FolderPocket folder={folder} count={count} previews={previews} />
         </div>
       </button>
       <div className="mt-1.5 flex items-start gap-1 px-1">
@@ -339,7 +372,9 @@ function FolderCard({ folder, folders, count, onOpen }: { folder: DocFolder; fol
           ) : (
             <div className="truncate text-[14px] font-semibold">{folder.name}</div>
           )}
-          <div className="text-[12px] text-[var(--text-2)]">Folder</div>
+          <div className="text-[12px] text-[var(--text-2)]">
+            {count} item{count === 1 ? '' : 's'}
+          </div>
         </div>
         <GlassButton ref={ref} iconOnly size="sm" aria-label="Folder options" icon={<Ellipsis size={18} />} onClick={() => setMenu((m) => !m)} />
       </div>
@@ -442,11 +477,15 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
             {picked ? '✓' : ''}
           </span>
         )}
-        <div ref={coverRef} data-doc-cover-of={doc.id} className="flex aspect-[3/4] items-end justify-center rounded-[14px] p-2 transition-transform group-hover:-translate-y-1">
+        <div ref={coverRef} data-doc-cover-of={doc.id} className="flex aspect-[4/3] items-center justify-center rounded-[14px] p-1.5 transition-transform group-hover:-translate-y-1">
           {doc.cover ? (
             <DocCover doc={doc} />
           ) : first ? (
-            <PageThumb doc={doc} page={first} className="max-h-full w-full overflow-hidden rounded-[6px] border border-black/10 shadow-[0_8px_24px_rgba(0,0,0,0.14)]" />
+            <PageThumb
+              doc={doc}
+              page={first}
+              className={cx('max-h-full max-w-full overflow-hidden rounded-[6px] border border-black/10 shadow-[0_6px_18px_rgba(0,0,0,0.14)]', first.width / Math.max(1, first.height) >= 4 / 3 ? 'w-full' : 'h-full')}
+            />
           ) : (
             <div className="h-full w-full rounded-md bg-white" />
           )}
