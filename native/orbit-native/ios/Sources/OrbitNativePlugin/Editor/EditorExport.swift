@@ -320,6 +320,28 @@ final class ExportController: OrbitSheet, UITextFieldDelegate {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(name)
         try? FileManager.default.removeItem(at: url)
+        if let merge = e["merge"] as? [Any] {
+            // the annotations came as their own PDF: lay them over the original pages here, one page at a
+            // time, straight into the file (the original PDF is read from disk, never held in memory whole)
+            progress.isHidden = false
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let ok = ExportMerge.write(overlay: data, merge: merge, to: url) { f in
+                    DispatchQueue.main.async { self?.progress.setProgress(Float(0.5 + f * 0.5), animated: true) }
+                }
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    self.progress.isHidden = true
+                    guard ok, let mapped = try? Data(contentsOf: url, options: .alwaysMapped) else {
+                        let a = UIAlertController(title: "Export failed", message: "Couldn’t write the PDF.", preferredStyle: .alert)
+                        a.addAction(UIAlertAction(title: "OK", style: .default))
+                        self.present(a, animated: true)
+                        return
+                    }
+                    then?(url, mapped, "application/pdf")
+                }
+            }
+            return
+        }
         do { try data.write(to: url) } catch { return }
         then?(url, data, e["mime"] as? String ?? "")
     }
@@ -586,5 +608,45 @@ extension EditorViewController {
         let p = PresentController(host: self, ids: ids, annotations: annotations, background: background, start: start)
         presenter = p
         present(p, animated: true)
+    }
+}
+
+
+/// Big PDFs: the original pages are drawn from the file on disk one at a time (vector, nothing rasterised),
+/// with the annotations PDF from the web app laid on top, into a PDF written straight to disk.
+enum ExportMerge {
+    static func write(overlay: Data, merge: [Any], to url: URL, progress: (Double) -> Void) -> Bool {
+        guard let provider = CGDataProvider(data: overlay as CFData), let over = CGPDFDocument(provider) else { return false }
+        guard let ctx = CGContext(url as CFURL, mediaBox: nil, nil) else { return false }
+        var sources: [String: CGPDFDocument] = [:]
+        let n = over.numberOfPages
+        for i in 0..<n {
+            autoreleasepool {
+                guard let top = over.page(at: i + 1) else { return }
+                let box = top.getBoxRect(.mediaBox)
+                var media = CGRect(origin: .zero, size: box.size)
+                let info = [kCGPDFContextMediaBox as String: NSData(bytes: &media, length: MemoryLayout<CGRect>.size)] as CFDictionary
+                ctx.beginPDFPage(info)
+                if i < merge.count, let m = merge[i] as? [String: Any], let fid = m["fileId"] as? String, !fid.isEmpty {
+                    let idx = Int(num(m["index"]))
+                    if sources[fid] == nil { sources[fid] = CGPDFDocument(OrbitPdf.pdfURL(fid) as CFURL) }
+                    if let src = sources[fid]?.page(at: idx + 1) {
+                        ctx.saveGState()
+                        ctx.concatenate(src.getDrawingTransform(.cropBox, rect: media, rotate: 0, preserveAspectRatio: true))
+                        ctx.clip(to: src.getBoxRect(.cropBox))
+                        ctx.drawPDFPage(src)
+                        ctx.restoreGState()
+                    }
+                }
+                ctx.saveGState()
+                ctx.concatenate(top.getDrawingTransform(.mediaBox, rect: media, rotate: 0, preserveAspectRatio: true))
+                ctx.drawPDFPage(top)
+                ctx.restoreGState()
+                ctx.endPDFPage()
+            }
+            progress(Double(i + 1) / Double(max(1, n)))
+        }
+        ctx.closePDF()
+        return true
     }
 }
