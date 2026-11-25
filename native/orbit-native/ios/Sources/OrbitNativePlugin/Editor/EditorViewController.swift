@@ -723,6 +723,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         selBox = selectionBounds()
         selOrig = [:]
         for id in selection { if let o = model.objects[id] { selOrig[id] = o } }
+        // the page being dragged from sits above the others, so items stay visible over the next page
+        if let page = selPage { content.bringSubviewToFront(page) }
         model.beginGesture()
     }
 
