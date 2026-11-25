@@ -259,6 +259,7 @@ function Pet({ kind, index }: { kind: PetKind; index: number }) {
     <div
       ref={el}
       className={`pet pet-${breed.species} pet-${mode} fixed bottom-0 left-0 z-[58] touch-none select-none`}
+      data-native-overlay
       style={{ width: W, height: H, cursor: mode === 'held' ? 'grabbing' : 'grab' }}
       onPointerDown={onPointerDown}
       onContextMenu={(e) => e.preventDefault()}
