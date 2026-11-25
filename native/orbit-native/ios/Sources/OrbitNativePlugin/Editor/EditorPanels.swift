@@ -261,135 +261,41 @@ final class PalettePanelController: UIViewController {
         let inPalette = Set(palette.map { $0.lowercased() })
 
         if editIndex == nil {
-            // palette sets: tap to use · pencil: rename / delete
-            stack.addArrangedSubview(heading("Palette sets"))
-            for set in sets {
-                let id = set["id"] as? String ?? ""
-                let colors = set["colors"] as? [String] ?? []
-                let on = id == activeId
-                let rowB = UIButton(type: .system)
-                rowB.backgroundColor = on ? host.accentSoft : .secondarySystemFill
-                rowB.layer.cornerRadius = 14
-                rowB.heightAnchor.constraint(equalToConstant: 50).isActive = true
-                let check = UIImageView(image: on ? Lucide.image("check", size: 15, weight: 2.5) : nil)
-                check.tintColor = host.accent
-                check.widthAnchor.constraint(equalToConstant: 18).isActive = true
-                let name = UILabel()
-                name.text = set["name"] as? String ?? "Palette"
-                name.font = .systemFont(ofSize: 15, weight: .medium)
-                let dots = UIStackView()
-                dots.spacing = 3
-                for c in colors.prefix(14) {
-                    let d = UIView()
-                    d.backgroundColor = parseColor(c)
-                    d.layer.cornerRadius = 6
-                    d.widthAnchor.constraint(equalToConstant: 12).isActive = true
-                    d.heightAnchor.constraint(equalToConstant: 12).isActive = true
-                    dots.addArrangedSubview(d)
-                }
-                let col = UIStackView(arrangedSubviews: [name, dots])
-                col.axis = .vertical
-                col.spacing = 4
-                col.alignment = .leading
-                let edit = UIButton(type: .system)
-                edit.setImage(Lucide.image("pencil", size: 16), for: .normal)
-                edit.tintColor = .secondaryLabel
-                edit.showsMenuAsPrimaryAction = true
-                edit.menu = UIMenu(children: [
-                    UIAction(title: "Rename…", image: Lucide.image("square-pen")) { [weak self] _ in self?.renameSet(id) },
-                    UIAction(title: "Delete set", image: Lucide.image("trash-2"), attributes: sets.count > 1 ? .destructive : [.destructive, .disabled]) { [weak self] _ in self?.deleteSet(id) },
-                ])
-                // a set you made: a bin right on the row (Orbit's own "My palette" stays)
-                var trailing: [UIView] = [edit]
-                if id != "default" && sets.count > 1 {
-                    let bin = UIButton(type: .system)
-                    bin.setImage(Lucide.image("trash-2", size: 16), for: .normal)
-                    bin.tintColor = .systemRed
-                    bin.accessibilityLabel = "Delete \(set["name"] as? String ?? "palette")"
-                    bin.addAction(UIAction { [weak self] _ in self?.deleteSet(id) }, for: .touchUpInside)
-                    bin.widthAnchor.constraint(equalToConstant: 34).isActive = true
-                    trailing.insert(bin, at: 0)
-                }
-                let inner = UIStackView(arrangedSubviews: ([check, col, UIView()] as [UIView]) + trailing)
-                inner.spacing = 8
-                inner.alignment = .center
-                inner.translatesAutoresizingMaskIntoConstraints = false
-                rowB.addSubview(inner)
-                NSLayoutConstraint.activate([inner.leadingAnchor.constraint(equalTo: rowB.leadingAnchor, constant: 12), inner.trailingAnchor.constraint(equalTo: rowB.trailingAnchor, constant: -8), inner.centerYAnchor.constraint(equalTo: rowB.centerYAnchor)])
-                rowB.accessibilityLabel = "Use the palette \(name.text ?? "")"
-                rowB.addAction(UIAction { [weak self] _ in self?.switchSet(id) }, for: .touchUpInside)
-                stack.addArrangedSubview(rowB)
-            }
-            var nc = UIButton.Configuration.plain()
-            nc.title = "New set"
-            nc.image = Lucide.image("plus", size: 14)
-            nc.imagePadding = 6
-            let new = UIButton(configuration: nc)
-            new.contentHorizontalAlignment = .leading
-            new.addAction(UIAction { [weak self] _ in self?.newSet() }, for: .touchUpInside)
-            stack.addArrangedSubview(new)
-
-            // ready-made palettes
-            stack.addArrangedSubview(heading("Ready-made palettes"))
+            // palettes: your top three as rows (you choose them); everything else — your other sets, the
+            // ready-made ones, a new set — in the "More palettes" drop-down
+            stack.addArrangedSubview(heading("Palettes"))
+            let all = paletteEntries()
+            let pins = pinnedIds(all)
             let list = UIStackView()
             list.axis = .vertical
             list.spacing = 6
-            let all = (tool == .highlighter ? PalettePanelController.readyMadeHighlight : []) + PalettePanelController.readyMade
-            // your top three (you tick them) as rows; the rest in a drop-down, so the panel stays short
-            let pins = pinnedNames(all)
-            let top = pins.compactMap { n in all.first { $0.0 == n } }
-            let rest = all.filter { !pins.contains($0.0) }
-            for (name, colors) in top {
-                let row = UIButton(type: .system)
-                row.backgroundColor = .secondarySystemFill
-                row.layer.cornerRadius = 12
-                row.heightAnchor.constraint(equalToConstant: 40).isActive = true
-                let l = UILabel()
-                l.text = name
-                l.font = .systemFont(ofSize: 14, weight: .medium)
-                let dots = UIStackView()
-                dots.spacing = -6
-                for c in colors {
-                    let d = UIView()
-                    d.backgroundColor = parseColor(c)
-                    d.layer.cornerRadius = 10
-                    d.layer.borderWidth = 1.5
-                    d.layer.borderColor = UIColor.systemBackground.cgColor
-                    d.widthAnchor.constraint(equalToConstant: 20).isActive = true
-                    d.heightAnchor.constraint(equalToConstant: 20).isActive = true
-                    dots.addArrangedSubview(d)
-                }
-                let inner = UIStackView(arrangedSubviews: [l, UIView(), dots])
-                inner.alignment = .center
-                inner.isUserInteractionEnabled = false
-                inner.translatesAutoresizingMaskIntoConstraints = false
-                row.addSubview(inner)
-                NSLayoutConstraint.activate([inner.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 12), inner.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -12), inner.centerYAnchor.constraint(equalTo: row.centerYAnchor)])
-                row.accessibilityLabel = "Use the \(name) palette"
-                row.addAction(UIAction { [weak self] _ in self?.useReadyMade(name, colors) }, for: .touchUpInside)
-                list.addArrangedSubview(row)
-            }
-            do {
-                var mc = UIButton.Configuration.gray()
-                mc.title = "More palettes"
-                mc.image = UIImage(systemName: "chevron.down")
-                mc.imagePlacement = .trailing
-                mc.imagePadding = 6
-                mc.cornerStyle = .large
-                let more = UIButton(configuration: mc)
-                more.contentHorizontalAlignment = .leading
-                more.heightAnchor.constraint(equalToConstant: 40).isActive = true
-                let use = UIMenu(title: "", options: .displayInline, children: rest.map { name, colors in
-                    UIAction(title: name, image: PalettePanelController.dotsImage(colors)) { [weak self] _ in self?.useReadyMade(name, colors) }
-                })
-                // tick your top three (a fourth tick replaces the oldest)
-                let pick = UIMenu(title: "Choose top three", image: UIImage(systemName: "pin"), children: all.map { name, colors in
-                    UIAction(title: name, image: PalettePanelController.dotsImage(colors), state: pins.contains(name) ? .on : .off) { [weak self] _ in self?.togglePin(name, all) }
-                })
-                more.menu = UIMenu(children: [use, pick])
-                more.showsMenuAsPrimaryAction = true
-                list.addArrangedSubview(more)
-            }
+            for e in pins.compactMap({ id in all.first { $0.id == id } }) { list.addArrangedSubview(paletteRow(e)) }
+            var mc = UIButton.Configuration.gray()
+            let activeHidden = !pins.contains("set:\(activeId)")
+            mc.title = "More palettes"
+            if activeHidden, let cur = all.first(where: { $0.id == "set:\(activeId)" }) { mc.subtitle = "Using “\(cur.name)”" }
+            mc.image = UIImage(systemName: "chevron.down")
+            mc.imagePlacement = .trailing
+            mc.imagePadding = 6
+            mc.cornerStyle = .large
+            let more = UIButton(configuration: mc)
+            more.contentHorizontalAlignment = .leading
+            more.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            let others = all.filter { !pins.contains($0.id) }
+            let use = UIMenu(title: "", options: .displayInline, children: others.map { e in
+                UIAction(title: e.name, subtitle: e.isSet ? nil : "Ready-made", image: PalettePanelController.dotsImage(Array(e.colors.prefix(8))), state: e.id == "set:\(activeId)" ? .on : .off) { [weak self] _ in self?.usePalette(e) }
+            })
+            let make = UIMenu(title: "", options: .displayInline, children: [
+                UIAction(title: "New set…", image: UIImage(systemName: "plus")) { [weak self] _ in self?.newSet() },
+            ])
+            // tick your top three (a fourth tick replaces the oldest)
+            let pick = UIMenu(title: "Choose top three", image: UIImage(systemName: "pin"), children: all.map { e in
+                UIAction(title: e.name, subtitle: e.isSet ? nil : "Ready-made", image: PalettePanelController.dotsImage(Array(e.colors.prefix(8))), state: pins.contains(e.id) ? .on : .off) { [weak self] _ in self?.togglePin(e.id, all) }
+            })
+            more.menu = UIMenu(children: [use, make, pick])
+            more.showsMenuAsPrimaryAction = true
+            more.accessibilityIdentifier = "more-palettes"
+            list.addArrangedSubview(more)
             stack.addArrangedSubview(list)
 
             // the colours in the palette now: tap to use or remove
@@ -625,23 +531,101 @@ final class PalettePanelController: UIViewController {
         host?.rebuildTools()
     }
 
-    /// the pinned palettes (names, at most three; none chosen = the first three)
-    private func pinnedNames(_ all: [(String, [String])]) -> [String] {
-        let saved = (host?.config.options["pinnedPalettes"] as? [String] ?? []).filter { n in all.contains { $0.0 == n } }
-        return saved.isEmpty ? all.prefix(3).map { $0.0 } : Array(saved.prefix(3))
+    /// one palette in the list: one of your sets, or a ready-made one you haven't made a set from yet
+    struct PaletteEntry { let id: String; let name: String; let colors: [String]; let isSet: Bool }
+
+    private func paletteEntries() -> [PaletteEntry] {
+        let mine = sets.map { PaletteEntry(id: "set:\($0["id"] as? String ?? "")", name: $0["name"] as? String ?? "Palette", colors: $0["colors"] as? [String] ?? [], isSet: true) }
+        let have = Set(mine.map { $0.colors.map { $0.lowercased() } })
+        let ready = ((tool == .highlighter ? PalettePanelController.readyMadeHighlight : []) + PalettePanelController.readyMade)
+            .filter { !have.contains($0.1.map { $0.lowercased() }) }
+            .map { PaletteEntry(id: "rm:\($0.0)", name: $0.0, colors: $0.1, isSet: false) }
+        return mine + ready
     }
 
-    private func togglePin(_ name: String, _ all: [(String, [String])]) {
-        var pins = pinnedNames(all)
-        if let i = pins.firstIndex(of: name) {
+    /// your top three (ids); none chosen yet: the palette in use, then the first others
+    private func pinnedIds(_ all: [PaletteEntry]) -> [String] {
+        let saved = (host?.config.options["pinnedPalettes"] as? [String] ?? [])
+            .map { $0.hasPrefix("set:") || $0.hasPrefix("rm:") ? $0 : "rm:\($0)" } // (older: ready-made names)
+            .filter { id in all.contains { $0.id == id } }
+        if !saved.isEmpty { return Array(saved.prefix(3)) }
+        var out = ["set:\(activeId)"].filter { id in all.contains { $0.id == id } }
+        for e in all where out.count < 3 && !out.contains(e.id) { out.append(e.id) }
+        return out
+    }
+
+    private func togglePin(_ id: String, _ all: [PaletteEntry]) {
+        var pins = pinnedIds(all)
+        if let i = pins.firstIndex(of: id) {
             guard pins.count > 1 else { return } // keep at least one
             pins.remove(at: i)
         } else {
-            pins.append(name)
+            pins.append(id)
             if pins.count > 3 { pins.removeFirst() }
         }
         host?.config.options["pinnedPalettes"] = pins
         build()
+    }
+
+    private func usePalette(_ e: PaletteEntry) {
+        if e.isSet { switchSet(String(e.id.dropFirst(4))) } else { useReadyMade(e.name, e.colors) }
+    }
+
+    /// a row: name and colours, ✓ when in use; your sets also get delete and rename
+    private func paletteRow(_ e: PaletteEntry) -> UIView {
+        guard let host = host else { return UIView() }
+        let on = e.id == "set:\(activeId)"
+        let row = UIButton(type: .system)
+        row.backgroundColor = on ? host.accentSoft : .secondarySystemFill
+        row.layer.cornerRadius = 14
+        row.heightAnchor.constraint(equalToConstant: 50).isActive = true
+        let check = UIImageView(image: on ? Lucide.image("check", size: 15, weight: 2.5) : nil)
+        check.tintColor = host.accent
+        check.widthAnchor.constraint(equalToConstant: 18).isActive = true
+        let name = UILabel()
+        name.text = e.name
+        name.font = .systemFont(ofSize: 15, weight: .medium)
+        let dots = UIImageView(image: PalettePanelController.dotsImage(Array(e.colors.prefix(12))))
+        dots.contentMode = .left
+        let col = UIStackView(arrangedSubviews: [name, dots])
+        col.axis = .vertical
+        col.spacing = 4
+        col.alignment = .leading
+        var trailing: [UIView] = []
+        if e.isSet {
+            let id = String(e.id.dropFirst(4))
+            if id != "default" && sets.count > 1 {
+                let bin = UIButton(type: .system)
+                bin.setImage(Lucide.image("trash-2", size: 16), for: .normal)
+                bin.tintColor = .systemRed
+                bin.accessibilityLabel = "Delete \(e.name)"
+                bin.addAction(UIAction { [weak self] _ in self?.deleteSet(id) }, for: .touchUpInside)
+                bin.widthAnchor.constraint(equalToConstant: 34).isActive = true
+                trailing.append(bin)
+            }
+            let edit = UIButton(type: .system)
+            edit.setImage(Lucide.image("pencil", size: 16), for: .normal)
+            edit.tintColor = .secondaryLabel
+            edit.accessibilityLabel = "Rename \(e.name)"
+            edit.addAction(UIAction { [weak self] _ in self?.renameSet(id) }, for: .touchUpInside)
+            edit.widthAnchor.constraint(equalToConstant: 34).isActive = true
+            trailing.append(edit)
+        } else {
+            let tag = UILabel()
+            tag.text = "Ready-made"
+            tag.font = .systemFont(ofSize: 11, weight: .medium)
+            tag.textColor = .secondaryLabel
+            trailing.append(tag)
+        }
+        let inner = UIStackView(arrangedSubviews: ([check, col, UIView()] as [UIView]) + trailing)
+        inner.spacing = 8
+        inner.alignment = .center
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(inner)
+        NSLayoutConstraint.activate([inner.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 12), inner.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8), inner.centerYAnchor.constraint(equalTo: row.centerYAnchor)])
+        row.accessibilityLabel = "Use the palette \(e.name)"
+        row.addAction(UIAction { [weak self] _ in self?.usePalette(e) }, for: .touchUpInside)
+        return row
     }
 
     /// a ready-made palette becomes one of your sets (or switches to it if you already have it)
@@ -654,6 +638,11 @@ final class PalettePanelController: UIViewController {
         var s = sets
         s.append(["id": id, "name": name, "colors": colors])
         sets = s
+        // a pinned ready-made palette stays pinned as the set made from it
+        if var pins = host?.config.options["pinnedPalettes"] as? [String], let i = pins.firstIndex(where: { $0 == "rm:\(name)" || $0 == name }) {
+            pins[i] = "set:\(id)"
+            host?.config.options["pinnedPalettes"] = pins
+        }
         switchSet(id)
         if let first = colors.first, host.map({ h in !colors.contains { $0.lowercased() == (h.config.ink[tool]?.color ?? "").lowercased() } }) == true { host?.config.ink[tool]?.color = first }
     }
