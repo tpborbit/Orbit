@@ -896,7 +896,7 @@ extension EditorViewController {
         var recent = config.options["recentColors"] as? [String] ?? []
         recent.removeAll { $0.lowercased() == hex.lowercased() }
         recent.insert(hex, at: 0)
-        config.options["recentColors"] = Array(recent.prefix(24))
+        config.options["recentColors"] = recent // no limit: every colour you made stays (the toolbar scrolls)
     }
 
     // MARK: toolbar settings (show / hide / reorder tools, Pencil & touch)

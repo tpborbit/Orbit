@@ -860,7 +860,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
           ...x,
           palettes: { ...x.palettes, [paletteKey]: next },
           paletteSets: { ...x.paletteSets, [paletteKey]: x.paletteSets[paletteKey].map((ps) => (ps.id === x.activeSet[paletteKey] ? { ...ps, colors: next } : ps)) },
-          recentColors: custom ? [hex, ...x.recentColors.filter((c) => c.toLowerCase() !== hex.toLowerCase())].slice(0, 24) : x.recentColors,
+          recentColors: custom ? [hex, ...x.recentColors.filter((c) => c.toLowerCase() !== hex.toLowerCase())] : x.recentColors,
         }
       })
       setInk({ color: hex })
@@ -1043,7 +1043,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
                 setEdit(null)
                 requestEyedropper((hex) => {
                   setPalette(palette.map((c, j) => (j === at ? hex : c)))
-                  set((x) => ({ ...x, recentColors: [hex, ...x.recentColors.filter((c) => c.toLowerCase() !== hex.toLowerCase())].slice(0, 24) }))
+                  set((x) => ({ ...x, recentColors: [hex, ...x.recentColors.filter((c) => c.toLowerCase() !== hex.toLowerCase())] }))
                   setInk({ color: hex })
                 })
               }}
@@ -1052,7 +1052,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
                 onReplace: (hex) => {
                   setPalette(palette.map((c, j) => (j === edit.index ? hex : c)))
                   if (!PRESET_COLORS.some((p) => p.toLowerCase() === hex.toLowerCase()))
-                    set((x) => ({ ...x, recentColors: [hex, ...x.recentColors.filter((c) => c.toLowerCase() !== hex.toLowerCase())].slice(0, 24) }))
+                    set((x) => ({ ...x, recentColors: [hex, ...x.recentColors.filter((c) => c.toLowerCase() !== hex.toLowerCase())] }))
                   setInk({ color: hex })
                   setEdit(null)
                 },

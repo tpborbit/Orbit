@@ -3,7 +3,7 @@ import OrbitInk
 
 /// The colour panel from the palette's rainbow + (or the selected colour tapped again), like the web's
 /// PalettePanel: palette sets (switch, new = copy, rename, delete), 33 presets (✓ = in the palette),
-/// your custom colours (newest first, up to 24) and a custom picker (with the eyedropper).
+/// ready-made palettes (tap: a new set from it), your custom colours (newest first, all of them) and a custom picker (with the eyedropper).
 /// Opened on a colour: those choices change that colour; Save replaces it, Remove deletes it.
 final class PalettePanelController: UIViewController, UIColorPickerViewControllerDelegate {
     static let presets = [
@@ -11,6 +11,21 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
         "#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#0a84ff", "#5e5ce6", "#bf5af2", "#ff2d55",
         "#a3123f", "#b3261e", "#c4651a", "#8a5a00", "#2f8a3a", "#0b6b78", "#1f4fa8", "#3a2d8a", "#6a1b9a",
         "#ffadad", "#ffd6a5", "#fdffb6", "#caffbf", "#9bf6ff", "#a0c4ff", "#bdb2ff", "#ffc6ff", "#e4c1f9",
+    ]
+
+    /// ready-made palettes: tap one to make it a palette set of your own (then rename / change it)
+    static let readyMade: [(String, [String])] = [
+        ("Classic", ["#1d1d1f", "#ff3b30", "#0a84ff", "#34c759", "#ff9500", "#bf5af2"]),
+        ("Pastel", ["#ffadad", "#ffd6a5", "#fdffb6", "#caffbf", "#9bf6ff", "#a0c4ff", "#bdb2ff", "#ffc6ff"]),
+        ("Vivid", ["#ff2d55", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#0a84ff", "#5e5ce6", "#bf5af2"]),
+        ("Study", ["#1d1d1f", "#1f4fa8", "#b3261e", "#2f8a3a", "#c4651a", "#6a1b9a"]),
+        ("Earth", ["#7a5230", "#8a5a00", "#c4651a", "#2f8a3a", "#0b6b78", "#48484a"]),
+        ("Ocean", ["#0b6b78", "#00c7be", "#9bf6ff", "#0a84ff", "#1f4fa8", "#3a2d8a"]),
+        ("Mono", ["#1d1d1f", "#48484a", "#8e8e93", "#c7c7cc", "#ffffff"]),
+    ]
+    static let readyMadeHighlight: [(String, [String])] = [
+        ("Highlighters", ["#ffe94d", "#7cf5a0", "#7cc8ff", "#ff9ad5", "#ffb347"]),
+        ("Soft", ["#fdffb6", "#caffbf", "#9bf6ff", "#ffc6ff", "#ffd6a5"]),
     ]
 
     weak var host: EditorViewController?
@@ -178,6 +193,42 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
             new.addAction(UIAction { [weak self] _ in self?.newSet() }, for: .touchUpInside)
             chips.addArrangedSubview(new)
             stack.addArrangedSubview(chipScroll)
+            // ready-made palettes
+            stack.addArrangedSubview(heading("Ready-made palettes"))
+            let list = UIStackView()
+            list.axis = .vertical
+            list.spacing = 6
+            for (name, colors) in (tool == .highlighter ? PalettePanelController.readyMadeHighlight : []) + PalettePanelController.readyMade {
+                let row = UIButton(type: .system)
+                row.backgroundColor = .secondarySystemFill
+                row.layer.cornerRadius = 12
+                row.heightAnchor.constraint(equalToConstant: 40).isActive = true
+                let l = UILabel()
+                l.text = name
+                l.font = .systemFont(ofSize: 14, weight: .medium)
+                let dots = UIStackView()
+                dots.spacing = -6
+                for c in colors {
+                    let d = UIView()
+                    d.backgroundColor = parseColor(c)
+                    d.layer.cornerRadius = 10
+                    d.layer.borderWidth = 1.5
+                    d.layer.borderColor = UIColor.systemBackground.cgColor
+                    d.widthAnchor.constraint(equalToConstant: 20).isActive = true
+                    d.heightAnchor.constraint(equalToConstant: 20).isActive = true
+                    dots.addArrangedSubview(d)
+                }
+                let inner = UIStackView(arrangedSubviews: [l, UIView(), dots])
+                inner.alignment = .center
+                inner.isUserInteractionEnabled = false
+                inner.translatesAutoresizingMaskIntoConstraints = false
+                row.addSubview(inner)
+                NSLayoutConstraint.activate([inner.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 12), inner.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -12), inner.centerYAnchor.constraint(equalTo: row.centerYAnchor)])
+                row.accessibilityLabel = "Use the \(name) palette"
+                row.addAction(UIAction { [weak self] _ in self?.useReadyMade(name, colors) }, for: .touchUpInside)
+                list.addArrangedSubview(row)
+            }
+            stack.addArrangedSubview(list)
         }
 
         stack.addArrangedSubview(heading("Presets"))
@@ -237,6 +288,20 @@ final class PalettePanelController: UIViewController, UIColorPickerViewControlle
         }
         build()
         host?.rebuildTools()
+    }
+
+    /// a ready-made palette becomes one of your sets (or switches to it if you already have it)
+    private func useReadyMade(_ name: String, _ colors: [String]) {
+        if let same = sets.first(where: { ($0["colors"] as? [String])?.map { $0.lowercased() } == colors.map { $0.lowercased() } }), let id = same["id"] as? String {
+            switchSet(id)
+            return
+        }
+        let id = newId()
+        var s = sets
+        s.append(["id": id, "name": name, "colors": colors])
+        sets = s
+        switchSet(id)
+        if let first = colors.first, host.map({ h in !colors.contains { $0.lowercased() == (h.config.ink[tool]?.color ?? "").lowercased() } }) == true { host?.config.ink[tool]?.color = first }
     }
 
     private func newSet() {
