@@ -41,6 +41,7 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" "$APP"
+          xcrun simctl privacy "$UDID" grant microphone com.ponpaul.orbit || true
           xcrun simctl spawn "$UDID" log stream --style compact --level debug --predicate 'process == "App"' > out/device.log 2>&1 &
           SIMCTL_CHILD_ORBIT_SELFTEST=1 xcrun simctl launch --console-pty "$UDID" com.ponpaul.orbit > out/console.log 2>&1 &
           # a CPU sample of the app at every step: shows what the main thread is busy with when it freezes
@@ -61,7 +62,7 @@ jobs:
           echo "running: $(xcrun simctl spawn "$UDID" launchctl list | grep -c com.ponpaul.orbit)"
           cp ~/Library/Logs/DiagnosticReports/App* out/ 2>/dev/null || true
           find ~/Library/Logs/DiagnosticReports -newer out/console.log -name "*.ips" -exec cp {} out/ \; 2>/dev/null || true
-          grep -h "ORBITTEST" out/console.log out/device.log | cut -c1-300 | tail -80 || true
+          grep -h "ORBITTEST" out/console.log out/device.log | cut -c1-300 | tail -160 || true
           echo "--- errors"; grep -hiE "fatal|error|exception|crash|terminat" out/console.log | cut -c1-300 | tail -40 || true
       - uses: actions/upload-artifact@v4
         if: always()

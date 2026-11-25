@@ -889,6 +889,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if !keepArea { captureArea = nil }
         selectionBar?.removeFromSuperview()
         selectionBar = nil
+        view.viewWithTag(7310)?.removeFromSuperview()
     }
 
     // the menu above the page while items are selected

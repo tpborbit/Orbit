@@ -74,6 +74,9 @@ extension EditorViewController {
         selectionBar?.removeFromSuperview()
         let items = selected()
         let types = Set(items.map { $0.type })
+        // only pictures: the web's layout (two bars + the properties card)
+        if types == ["image"] { showImageBars(items); return }
+        view.viewWithTag(7310)?.removeFromSuperview()
         let bar = glass(22)
         bar.accessibilityIdentifier = "selection-bar"
         func button(_ title: String?, _ ic: String, danger: Bool = false, menu: UIMenu? = nil, _ act: (() -> Void)? = nil) -> UIButton {
