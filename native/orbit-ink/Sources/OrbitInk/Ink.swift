@@ -113,8 +113,8 @@ public enum Ink {
         return PF.outline(sp, o).map { V($0.x / K, $0.y / K) }
     }
 
-    /// Highlighter: a flat chisel marker — the same width all along with square ends (no big round blob at
-    /// the start that then narrows). Same as the web's highlighterOutline (ink.ts).
+    /// Highlighter: the same width all along with round ends exactly as wide as the line (no big blob at the
+    /// start that then narrows). Same as the web's highlighterOutline (ink.ts).
     public static func highlighterOutline(_ points: [Double], size: Double) -> [V] {
         var xy: [(Double, Double)] = []
         var i = 0
@@ -124,9 +124,15 @@ public enum Ink {
             i += 3
         }
         let h = max(0.5, size) / 2
+        func cap(_ cx: Double, _ cy: Double, _ from: Double, _ steps: Int = 8) -> [V] {
+            (0..<(steps - 1)).map { k in
+                let a = from - Double.pi * Double(k + 1) / Double(steps)
+                return V(cx + cos(a) * h, cy + sin(a) * h)
+            }
+        }
         if xy.count < 2 {
             let (x, y) = xy.first ?? (points.first ?? 0, points.count > 1 ? points[1] : 0)
-            return [V(x - h / 2, y - h), V(x + h / 2, y - h), V(x + h / 2, y + h), V(x - h / 2, y + h)]
+            return (0..<16).map { k in V(x + cos(Double(k) / 16 * 2 * .pi) * h, y + sin(Double(k) / 16 * 2 * .pi) * h) }
         }
         var c = xy
         for _ in 0..<2 {
@@ -144,7 +150,12 @@ public enum Ink {
             left.append(V(c[k].0 - dy * h, c[k].1 + dx * h))
             right.append(V(c[k].0 + dy * h, c[k].1 - dx * h))
         }
-        return left + right.reversed()
+        // round ends: half circles of the line's own width, around the last and the first point
+        let n = c.count
+        func aL(_ i: Int) -> Double { atan2(left[i].y - c[i].1, left[i].x - c[i].0) }
+        let endCap = cap(c[n - 1].0, c[n - 1].1, aL(n - 1))
+        let startCap = cap(c[0].0, c[0].1, aL(0) + .pi)
+        return left + endCap + right.reversed() + startCap
     }
 
     /// Outline → closed path, with the same quadratic smoothing as the web's SVG path.
