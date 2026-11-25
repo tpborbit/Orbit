@@ -271,7 +271,18 @@ final class PalettePanelController: UIViewController {
                     UIAction(title: "Rename…", image: Lucide.image("square-pen")) { [weak self] _ in self?.renameSet(id) },
                     UIAction(title: "Delete set", image: Lucide.image("trash-2"), attributes: sets.count > 1 ? .destructive : [.destructive, .disabled]) { [weak self] _ in self?.deleteSet(id) },
                 ])
-                let inner = UIStackView(arrangedSubviews: [check, col, UIView(), edit])
+                // a set you made: a bin right on the row (Orbit's own "My palette" stays)
+                var trailing: [UIView] = [edit]
+                if id != "default" && sets.count > 1 {
+                    let bin = UIButton(type: .system)
+                    bin.setImage(Lucide.image("trash-2", size: 16), for: .normal)
+                    bin.tintColor = .systemRed
+                    bin.accessibilityLabel = "Delete \(set["name"] as? String ?? "palette")"
+                    bin.addAction(UIAction { [weak self] _ in self?.deleteSet(id) }, for: .touchUpInside)
+                    bin.widthAnchor.constraint(equalToConstant: 34).isActive = true
+                    trailing.insert(bin, at: 0)
+                }
+                let inner = UIStackView(arrangedSubviews: [check, col, UIView()] + trailing)
                 inner.spacing = 8
                 inner.alignment = .center
                 inner.translatesAutoresizingMaskIntoConstraints = false
@@ -639,7 +650,8 @@ final class PalettePanelController: UIViewController {
     }
 
     private func deleteSet(_ id: String) {
-        let a = UIAlertController(title: "Delete this palette set?", message: "Its colours are removed from the set list.", preferredStyle: .alert)
+        let name = sets.first { $0["id"] as? String == id }?["name"] as? String ?? "this palette"
+        let a = UIAlertController(title: "Delete “\(name)”?", message: "Ink already on your pages keeps its colour.", preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
             guard let self = self else { return }
