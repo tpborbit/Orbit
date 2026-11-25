@@ -740,8 +740,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// the one selected picture (handles follow its turn)
+    /// one picture or one shape (a drawn box, circle, line…): the GoodNotes frame — stretch either way, corner resizes + turns
     var singlePicture: EdObject? {
-        guard selection.count == 1, let o = model.objects[selection[0]], o.type == "image" else { return nil }
+        guard selection.count == 1, let o = model.objects[selection[0]], o.type == "image" || o.type == "shape" else { return nil }
         return o
     }
 
@@ -787,14 +788,21 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             var n = o
             let l = o.local(p)
             let rad = o.rotation * .pi / 180
+            // a shape made of points (line, arrow, polygon) stretches its points with the box
+            func scalePoints(_ sx: Double, _ sy: Double) {
+                guard o.type == "shape", let pts = o.data["points"] as? [Any] else { return }
+                n.setData("points", pts.enumerated().map { i, v in num(v) * (i % 2 == 0 ? sx : sy) })
+            }
             if kind == .stretchW {
                 n.width = max(20, Double(l.x))
+                scalePoints(n.width / max(1, o.width), 1)
             } else if kind == .stretchH {
                 // the top edge moves; the bottom stays put
                 let dy = min(Double(l.y), o.height - 20)
                 n.height = o.height - dy
                 n.x = o.x - dy * sin(rad)
                 n.y = o.y + dy * cos(rad)
+                scalePoints(1, n.height / max(1, o.height))
             } else {
                 // corner: grow / shrink (same shape) and turn about the middle, together
                 let c = CGPoint(x: o.width / 2, y: o.height / 2).applying(o.transform)
@@ -804,6 +812,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 let deg = Double(atan2(p.y - c.y, p.x - c.x) - atan2(selStart.y - c.y, selStart.x - c.x)) * 180 / .pi
                 n.width = max(16, o.width * s)
                 n.height = max(16, o.height * s)
+                scalePoints(n.width / max(1, o.width), n.height / max(1, o.height))
                 var rot = (o.rotation + deg).truncatingRemainder(dividingBy: 360)
                 // snaps to straight (0/90/180/270) within 3°
                 for k in [-360.0, -270, -180, -90, 0, 90, 180, 270, 360] where abs(rot - k) < 3 { rot = k == 360 || k == -360 ? 0 : k }

@@ -27,6 +27,7 @@ extension EditorViewController {
             ("drag check", { [weak self] in self?.selfTestDrag() }),
             ("picture: web-style bars + properties", { [weak self] in self?.selfTestPicture() }),
             ("lasso ink size + colour", { [weak self] in self?.selfTestInk() }),
+            ("shape: stretch + corner like pictures", { [weak self] in self?.selfTestShapeFrame() }),
             ("record start (microphone)", { [weak self] in self?.onCommand?(["cmd": "record-start"]) }),
             ("recording runs", { SelfTest.log("recording still alive") }),
             ("record stop", { [weak self] in self?.onCommand?(["cmd": "record-stop"]) }),
@@ -202,5 +203,27 @@ extension EditorViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             SelfTest.log(self?.presentedViewController is PalettePanelController ? "colour panel PASS" : "colour panel FAIL (\(String(describing: self?.presentedViewController)))")
         }
+    }
+
+    /// a drawn box gets the picture frame too: wider, taller, corner = bigger + turned
+    func selfTestShapeFrame() {
+        guard let page = pageViews.first else { SelfTest.log("shape frame FAIL no page"); return }
+        let id = newId(), now = isoNow()
+        addObjects([["id": id, "ownerId": page.page.ownerId, "type": "shape", "x": 200.0, "y": 300.0, "width": 120.0, "height": 60.0, "rotation": 0, "z": 3,
+                     "locked": false, "data": ["kind": "rect", "stroke": "#0a84ff", "fill": "", "strokeWidth": 2, "opacity": 1], "createdAt": now, "updatedAt": now]])
+        selection = [id]; selectionOwner = page.page.ownerId; drawSelection()
+        guard let o = model.objects[id] else { return }
+        let h = pictureHandles(o)
+        var ok = selHit(h.right) == .stretchW && selHit(h.top) == .stretchH && selHit(h.corner) == .corner
+        beginSelDrag(.stretchW, at: h.right); updateSelDrag(CGPoint(x: h.right.x + 60, y: h.right.y)); endSelDrag()
+        ok = ok && abs((model.objects[id]?.width ?? 0) - 180) < 1
+        if let n = model.objects[id] {
+            let t = pictureHandles(n).top
+            beginSelDrag(.stretchH, at: t); updateSelDrag(CGPoint(x: t.x, y: t.y - 40)); endSelDrag()
+        }
+        ok = ok && abs((model.objects[id]?.height ?? 0) - 100) < 1
+        SelfTest.log(ok ? "shape frame PASS" : "shape frame FAIL (\(model.objects[id]?.width ?? 0) × \(model.objects[id]?.height ?? 0))")
+        clearSelection()
+        model.commit([(id, nil)])
     }
 }
