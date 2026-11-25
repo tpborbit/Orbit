@@ -44,37 +44,55 @@ struct FocusInfo {
 // MARK: the pill (a running session, anywhere in the editor)
 
 extension EditorViewController {
+    /// the running timer in the top bar, left of the zoom controls (like the web's header pill); tap: Focus
     func updateFocusPill() {
         let info = FocusInfo(d: focusInfo)
-        guard !focusInfo.isEmpty, info.status != "idle" else { focusPill?.removeFromSuperview(); focusPill = nil; return }
+        let right = chrome.headerRight
+        // the header may have been rebuilt: then make the pill again
+        if let p = focusPill, !p.isDescendant(of: right) { focusPill = nil }
+        guard !focusInfo.isEmpty, info.status != "idle" else {
+            if let p = focusPill {
+                var v: UIView? = p
+                while let x = v, !(x is UIVisualEffectView) { v = x.superview }
+                v?.removeFromSuperview()
+                focusPill = nil
+                view.setNeedsLayout()
+            }
+            return
+        }
         let pill: UIButton
         if let p = focusPill { pill = p } else {
             var c = UIButton.Configuration.plain()
             c.imagePadding = 8
-            c.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
+            c.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 18)
             pill = UIButton(configuration: c)
-            let blur = glass(20)
-            blur.isUserInteractionEnabled = false
-            blur.frame = pill.bounds
-            blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            pill.insertSubview(blur, at: 0)
-            pill.layer.cornerRadius = 20
-            pill.clipsToBounds = true
             pill.accessibilityLabel = "Open focus timer"
             pill.addAction(UIAction { [weak self] _ in self?.openFocusPanel() }, for: .touchUpInside)
-            view.addSubview(pill)
+            pill.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            let wrap = pillWrap(pill)
+            right.insertArrangedSubview(wrap, at: 0)
             focusPill = pill
         }
-        let color = info.mode == "focus" ? accent : FocusText.modeColor["short_break"]!
-        let a = NSMutableAttributedString(string: FocusText.clock(info.left) + "  ", attributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold), .foregroundColor: chromeInk])
-        a.append(NSAttributedString(string: info.status == "paused" ? "Paused" : (FocusText.modeLabel[info.mode] ?? ""), attributes: [.font: UIFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: chromeInk.withAlphaComponent(0.7)]))
+        let color = info.mode == "focus" ? UIColor.systemGreen : FocusText.modeColor["short_break"]!
+        let a = NSMutableAttributedString(string: FocusText.clock(info.left) + "  ", attributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 16, weight: .semibold), .foregroundColor: chromeInk])
+        a.append(NSAttributedString(string: info.status == "paused" ? "Paused" : (FocusText.modeLabel[info.mode] ?? ""), attributes: [.font: UIFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: chromeInk.withAlphaComponent(0.7)]))
         pill.configuration?.attributedTitle = AttributedString(a)
-        pill.configuration?.image = icon("timer", size: 16)?.withTintColor(color, renderingMode: .alwaysOriginal)
-        let size = pill.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        let bottom = toolbarSide == "bottom" ? toolBar.frame.minY - 10 : view.bounds.height - view.safeAreaInsets.bottom - 16
-        let x: CGFloat = toolbarSide == "left" ? toolBar.frame.maxX + 12 : 16 + view.safeAreaInsets.left
-        pill.frame = CGRect(x: x, y: bottom - 40, width: max(120, size.width), height: 40)
-        view.bringSubviewToFront(pill)
+        pill.configuration?.image = icon("timer", size: 18)?.withTintColor(color, renderingMode: .alwaysOriginal)
+        view.setNeedsLayout()
+    }
+
+    /// a glass pill like the header's others
+    private func pillWrap(_ b: UIView) -> UIView {
+        let g = glass(26)
+        g.layer.cornerRadius = 26
+        g.clipsToBounds = true
+        b.translatesAutoresizingMaskIntoConstraints = false
+        g.contentView.addSubview(b)
+        NSLayoutConstraint.activate([
+            b.leadingAnchor.constraint(equalTo: g.contentView.leadingAnchor, constant: 4), b.trailingAnchor.constraint(equalTo: g.contentView.trailingAnchor, constant: -4),
+            b.centerYAnchor.constraint(equalTo: g.contentView.centerYAnchor), g.heightAnchor.constraint(equalToConstant: 52),
+        ])
+        return g
     }
 
     func openFocusPanel(tab: Int? = nil) {

@@ -330,6 +330,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         becomeFirstResponder()
         if petsView.superview == nil {
             startPets()
+            if EditorViewController.pageListOpen && sidebar == nil { togglePageList() }
             onCommand?(["cmd": "focus-state"]) // timer, Study With Me: ask now that the editor is on screen
         }
     }
