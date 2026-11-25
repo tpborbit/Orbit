@@ -310,7 +310,7 @@ final class PalettePanelController: UIViewController {
                     bin.widthAnchor.constraint(equalToConstant: 34).isActive = true
                     trailing.insert(bin, at: 0)
                 }
-                let inner = UIStackView(arrangedSubviews: [check, col, UIView()] + trailing)
+                let inner = UIStackView(arrangedSubviews: ([check, col, UIView()] as [UIView]) + trailing)
                 inner.spacing = 8
                 inner.alignment = .center
                 inner.translatesAutoresizingMaskIntoConstraints = false
