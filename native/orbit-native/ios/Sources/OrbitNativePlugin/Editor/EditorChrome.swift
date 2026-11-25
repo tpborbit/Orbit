@@ -384,6 +384,17 @@ extension EditorViewController {
         }
         NSLayoutConstraint.activate(c)
         chrome.axisConstraints = c
+        // the three parts look like three separate pills: tools · colours & sizes · undo / redo / settings
+        for sc in [ts, os, acs] {
+            sc.backgroundColor = UIColor(white: 1, alpha: config.darkUI ? 0.08 : 0.12)
+            sc.layer.cornerRadius = 18
+            sc.layer.cornerCurve = .continuous
+            sc.layer.borderWidth = 0.5
+            sc.layer.borderColor = UIColor(white: 1, alpha: 0.14).cgColor
+            sc.clipsToBounds = true
+        }
+        // the gaps between the pills separate them now (no thin lines)
+        for d in [ts1, ts2] { d.alpha = 0 }
         view.setNeedsLayout()
     }
 
@@ -432,8 +443,18 @@ extension EditorViewController {
     /// where the page area starts below the header / toolbar (selection bar, panels use it)
     var chromeTop: CGFloat { toolbarSide == "top" ? toolBar.frame.maxY : topBar.frame.maxY }
 
-    /// the toolbar is one fixed length on every side (tools scroll inside it)
-    static let toolbarLength: CGFloat = 920
+    /// the toolbar is one fixed length on every side (tools scroll inside it): long enough for the number of
+    /// tools you chose to see at once (Toolbar settings → Toolbar size), the colours & sizes, and undo / redo / settings
+    var visibleToolCount: Int {
+        let all = max(2, (config.toolbar.isEmpty ? EditorViewController.allToolbarItems.map { $0.0 } : config.toolbar).count)
+        let n = Int(num(config.options["toolbarVisibleTools"], 0))
+        return n > 0 ? min(n, all) : all
+    }
+    var toolbarLength: CGFloat {
+        let vertical = toolbarSide == "left" || toolbarSide == "right"
+        let tool: CGFloat = vertical ? 42 : 42
+        return 12 + 24 + 6 + CGFloat(visibleToolCount) * tool + 6 + 1 + 6 + EditorViewController.optionsLength(vertical: vertical) + 6 + 1 + 6 + 3 * 42 + 12
+    }
     static func optionsLength(vertical: Bool) -> CGFloat { vertical ? 400 : 340 }
 
     /// (while it is being dragged the toolbar keeps its place under the finger)
@@ -457,14 +478,14 @@ extension EditorViewController {
         case "left", "right":
             let top = safe.top + 76, bottom = h - safe.bottom - 12
             // the same length on every side, whatever tool is chosen
-            let th = min(bottom - top, EditorViewController.toolbarLength)
+            let th = min(bottom - top, toolbarLength)
             let x = toolbarSide == "left" ? 10 + safe.left : w - 10 - safe.right - 56
             setToolBarFrame(CGRect(x: x, y: top + (bottom - top - th) / 2, width: 56, height: th))
         case "bottom":
-            let tw = min(w - 24, EditorViewController.toolbarLength)
+            let tw = min(w - 24, toolbarLength)
             setToolBarFrame(CGRect(x: (w - tw) / 2, y: h - safe.bottom - 10 - 52, width: tw, height: 52))
         default:
-            let tw = min(w - 24, EditorViewController.toolbarLength)
+            let tw = min(w - 24, toolbarLength)
             setToolBarFrame(CGRect(x: (w - tw) / 2, y: safe.top + 50, width: tw, height: 52))
         }
     }

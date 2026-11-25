@@ -628,9 +628,12 @@ final class ToolbarSettingsController: UITableViewController {
         tableView.allowsSelectionDuringEditing = true
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
-    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { section == 0 ? "Pencil & touch" : "Toolbar — drag to reorder" }
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { section == 0 ? 3 : items.count }
+    override func numberOfSections(in tableView: UITableView) -> Int { 3 }
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { ["Pencil & touch", "Toolbar size", "Toolbar — drag to reorder"][section] }
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        section == 1 ? "How many tools the toolbar shows at once; the rest scroll inside it. The toolbar is this length on every side, for every tool." : nil
+    }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { section == 0 ? 3 : section == 1 ? 1 : items.count }
 
     private let modes = [("pencil-write-finger-nav", "Pencil writes, finger navigates"), ("pencil-only", "Pencil only"), ("finger-draw", "Finger draws too")]
 
@@ -639,6 +642,28 @@ final class ToolbarSettingsController: UITableViewController {
         if ip.section == 0 {
             cell.textLabel?.text = modes[ip.row].1
             cell.accessoryType = host?.config.inputMode == modes[ip.row].0 ? .checkmark : .none
+            return cell
+        }
+        if ip.section == 1 {
+            // tools seen at once (the rest scroll)
+            let total = max(2, shown.count)
+            let n = host?.visibleToolCount ?? total
+            cell.textLabel?.text = n >= total ? "Tools seen at once: all (\(total))" : "Tools seen at once: \(n) of \(total)"
+            let st = UIStepper()
+            st.minimumValue = 3
+            st.maximumValue = Double(total)
+            st.value = Double(min(n, total))
+            st.addAction(UIAction { [weak self, weak st, weak cell] _ in
+                guard let self = self, let st = st, let host = self.host else { return }
+                let v = Int(st.value)
+                host.config.options["toolbarVisibleTools"] = v >= total ? 0 : v
+                cell?.textLabel?.text = v >= total ? "Tools seen at once: all (\(total))" : "Tools seen at once: \(v) of \(total)"
+                host.view.setNeedsLayout()
+                UIView.animate(withDuration: 0.2) { host.view.layoutIfNeeded() }
+            }, for: .valueChanged)
+            cell.accessoryView = st
+            cell.editingAccessoryView = st
+            cell.selectionStyle = .none
             return cell
         }
         let it = items[ip.row]
@@ -669,9 +694,9 @@ final class ToolbarSettingsController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, editingStyleForRowAt indexPath: IndexPath) -> UITableViewCell.EditingStyle { .none }
     override func tableView(_ tableView: UITableView, shouldIndentWhileEditingRowAt indexPath: IndexPath) -> Bool { false }
-    override func tableView(_ tableView: UITableView, canMoveRowAt ip: IndexPath) -> Bool { ip.section == 1 }
+    override func tableView(_ tableView: UITableView, canMoveRowAt ip: IndexPath) -> Bool { ip.section == 2 }
     override func tableView(_ tableView: UITableView, targetIndexPathForMoveFromRowAt source: IndexPath, toProposedIndexPath proposed: IndexPath) -> IndexPath {
-        proposed.section == 1 ? proposed : IndexPath(row: 0, section: 1)
+        proposed.section == 2 ? proposed : IndexPath(row: 0, section: 2)
     }
     override func tableView(_ tableView: UITableView, moveRowAt from: IndexPath, to: IndexPath) {
         let m = items.remove(at: from.row)
@@ -682,6 +707,7 @@ final class ToolbarSettingsController: UITableViewController {
     private func save() {
         host?.config.toolbar = items.map { $0.0 }.filter { shown.contains($0) }
         host?.rebuildTools()
+        tableView.reloadSections([1], with: .none)
     }
 }
 

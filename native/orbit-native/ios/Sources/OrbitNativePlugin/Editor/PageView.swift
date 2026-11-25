@@ -79,8 +79,7 @@ final class PdfTiledView: UIView {
             c.translateBy(x: 0, y: CGFloat(h))
             c.scaleBy(x: s, y: -s)
             c.translateBy(x: -rect.minX, y: -rect.minY)
-            c.translateBy(x: 0, y: self.bounds.height)
-            c.scaleBy(x: 1, y: -1)
+            // (drawPage turns the PDF's bottom-up coordinates itself: flipping here too drew inverted pages upside down)
         }
         bmp.saveGState()
         toView(bmp)
