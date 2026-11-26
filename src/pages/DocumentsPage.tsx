@@ -50,7 +50,7 @@ export function DocumentsPage() {
       <div
         onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
         onDrop={(e) => {
-          const files = [...e.dataTransfer.files].filter((x) => /\.(pdf|note|goodnotes|png|jpe?g|heic|heif|gif|webp)$/i.test(x.name) || x.type === 'application/pdf' || x.type.startsWith('image/'))
+          const files = [...e.dataTransfer.files].filter((x) => /\.(pdf|note|goodnotes|png|jpe?g|heic|heif|gif|webp|docx?|pptx?)$/i.test(x.name) || x.type === 'application/pdf' || x.type.startsWith('image/'))
           if (!files.length) return
           e.preventDefault()
           if (files.length === 1) setDropped(files[0])

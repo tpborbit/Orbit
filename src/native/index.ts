@@ -75,6 +75,8 @@ interface OrbitNativePlugin {
   calendarEvents(o: { from: number; to: number; calendarIds?: string[] }): Promise<{ events: DeviceEvent[] }>
   saveCalendarEvent(o: DeviceEventInput): Promise<{ id: string }>
   deleteCalendarEvent(o: { id: string }): Promise<void>
+  /** iPad: Word / PowerPoint (.doc .docx .ppt .pptx) → PDF with iPadOS's Office viewer */
+  officeToPdf(o: { data: string; name: string }): Promise<{ data: string }>
   /** fast PDF pages (see pdf/nativePdf.ts) */
   pdfStatus(o: { fileId: string }): Promise<{ size: number }>
   pdfWrite(o: { fileId: string; data: string; first: boolean; last: boolean }): Promise<void>

@@ -32,7 +32,8 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "petsSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "petsCheer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "selfTest", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "studySet", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "studySet", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "officeToPdf", returnType: CAPPluginReturnPromise)
     ]
 
     private var pencil: UIPencilInteraction?

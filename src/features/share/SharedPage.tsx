@@ -74,6 +74,13 @@ export function takeSharedPdf(): File | null {
 export async function openSharedFile(f: File) {
   // ask where it goes: into the open notebook (before / after this page, at the end) or a new document
   if (isPdf(f) || isImageFile(f)) return useIncoming.getState().show(f)
+  // Word / PowerPoint opened with Orbit: the import dialog (it's made into a PDF there)
+  const office = await import('../../import/office')
+  if (office.isOfficeFile(f)) {
+    setSharedFiles([f])
+    location.hash = '#/documents?shared=1'
+    return
+  }
   const nb = await import('../../import/notebookImport')
   if (nb.isForeignNotebook(f)) {
     // a Notability / GoodNotes notebook opened with Orbit: it becomes a new notebook in the library

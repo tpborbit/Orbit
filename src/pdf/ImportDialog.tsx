@@ -13,12 +13,13 @@ import { pickFile } from '../lib/files'
 import { FolderSelect, currentLibraryFolder } from '../features/folders/folders'
 import { importForeignNotebook, isForeignNotebook } from '../import/notebookImport'
 import { isImageFile, notebookFromPictures } from '../features/share/incoming'
+import { isOfficeFile, officeToPdf } from '../import/office'
 
 type Mode = 'planner' | 'document' | 'board'
 type Step = 'pick' | 'reading' | 'review' | 'importing' | 'error' | 'batch' | 'batchDone'
 
 const isPdfFile = (f: File) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'
-const supported = (f: File) => isPdfFile(f) || isForeignNotebook(f) || isImageFile(f)
+const supported = (f: File) => isPdfFile(f) || isForeignNotebook(f) || isImageFile(f) || isOfficeFile(f)
 
 /** one PDF straight into the library (no review step): used when several files are imported together */
 async function importPdfQuick(f: File, opts: { planner: boolean; folderId?: string; workspaceId?: string; projectId?: string }) {
@@ -184,9 +185,20 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
 
   /** one file: the usual review; several: a list, imported one after another */
   const take = async (files: File[]) => {
+    if (files.length === 1 && isOfficeFile(files[0])) {
+      // Word / PowerPoint: made into a PDF first, then the usual review
+      setStep('reading')
+      try {
+        return await load(await officeToPdf(files[0]))
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+        setStep('error')
+        return
+      }
+    }
     if (files.length === 1 && !isImageFile(files[0])) return load(files[0])
     if (!files.length) return
-    setBatch(files.map((file) => (supported(file) ? { file, state: 'waiting' } : { file, state: 'skipped', message: 'Not a PDF, picture, .note or .goodnotes file' })))
+    setBatch(files.map((file) => (supported(file) ? { file, state: 'waiting' } : { file, state: 'skipped', message: 'Not a PDF, Word, PowerPoint, picture, .note or .goodnotes file' })))
     setStep('batch')
   }
 
@@ -197,7 +209,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
   }, [open, initialFile, initialFiles])
 
   const choose = async () => {
-    const files = await pickFile('application/pdf,.pdf,.note,.goodnotes,image/*', true)
+    const files = await pickFile('application/pdf,.pdf,.note,.goodnotes,image/*,.doc,.docx,.ppt,.pptx', true)
     if (files.length) await take(files)
   }
 
@@ -221,7 +233,8 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
       setBatch(items.slice())
       setTitle(items[i].file.name)
       try {
-        const f = items[i].file
+        let f = items[i].file
+        if (isOfficeFile(f)) f = await officeToPdf(f)
         const doc = isImageFile(f)
           ? await notebookFromPictures([f], f.name.replace(/\.[^.]+$/, ''), folderId || undefined)
           : isForeignNotebook(f)
@@ -390,7 +403,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
             <FileUp size={26} />
           </div>
           <div>
-            <div className="text-[17px] font-semibold">Choose PDFs, pictures, Notability (.note) or GoodNotes (.goodnotes) files</div>
+            <div className="text-[17px] font-semibold">Choose PDFs, Word, PowerPoint, pictures, Notability (.note) or GoodNotes (.goodnotes) files</div>
             <div className="mt-1 text-[14px] text-[var(--text-2)]">Pick one or several at once. On iPad this opens the Files app (tap Select to choose several). On a computer you can also drop files here.</div>
           </div>
           <GlassButton variant="primary" onClick={choose} data-testid="choose-pdf">
