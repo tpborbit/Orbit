@@ -45,6 +45,9 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" "$APP"
           xcrun simctl privacy "$UDID" grant microphone com.ponpaul.orbit || true
+          # Word / PowerPoint samples for the Office → PDF check
+          DATA=$(xcrun simctl get_app_container "$UDID" com.ponpaul.orbit data)
+          mkdir -p "$DATA/Documents" && cp "$GITHUB_WORKSPACE/e2e/fixtures/selftest.docx" "$GITHUB_WORKSPACE/e2e/fixtures/selftest.pptx" "$DATA/Documents/" || true
           xcrun simctl spawn "$UDID" log stream --style compact --level debug --predicate 'process == "App"' > out/device.log 2>&1 &
           SIMCTL_CHILD_ORBIT_SELFTEST=1 xcrun simctl launch --console-pty "$UDID" com.ponpaul.orbit > out/console.log 2>&1 &
           # a CPU sample of the app at every step: shows what the main thread is busy with when it freezes

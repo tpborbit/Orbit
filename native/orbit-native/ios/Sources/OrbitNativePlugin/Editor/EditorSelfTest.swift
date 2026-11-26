@@ -37,6 +37,8 @@ extension EditorViewController {
             ("since 1026: pencil grain while drawing", { [weak self] in self?.selfTestLivePencil() }),
             ("since 1026: round highlighter, same width", { SelfTest.highlighterCheck() }),
             ("crop: heart shrinks and grows from any handle", { SelfTest.cropCheck() }),
+            ("Word → PDF", { SelfTest.officeCheck("selftest.docx") }),
+            ("PowerPoint → PDF", { SelfTest.officeCheck("selftest.pptx") }),
             ("toolbar minimised (settings)", { [weak self] in self?.setToolbarMinimized(true) }),
             ("toolbar minimised check", { [weak self] in guard let s = self else { return }; SelfTest.log(s.toolBar.isHidden && s.chrome.mini?.isHidden == false && (s.chrome.mini?.frame.width ?? 0) == 52 ? "minimised toolbar PASS (round button at \(s.chrome.mini!.frame.origin))" : "minimised toolbar FAIL (toolbar hidden \(s.toolBar.isHidden), mini \(String(describing: s.chrome.mini?.frame)))"); s.setToolbarMinimized(false) }),
             ("toolbar back", { [weak self] in guard let s = self else { return }; SelfTest.log(!s.toolBar.isHidden && s.toolBar.alpha > 0.9 ? "toolbar back PASS" : "toolbar back FAIL") }),
@@ -371,5 +373,19 @@ extension SelfTest {
         let corner = c.moved("tl", c0, dx: 120, dy: 20)
         let ok = smaller.width < c0.width - 150 && bigger.width > c0.width + 100 && corner.width < c0.width - 80
         log(ok ? "crop PASS (shrink \(Int(smaller.width)), grow \(Int(bigger.width)), corner \(Int(corner.width)))" : "crop FAIL (shrink \(Int(smaller.width)), grow \(Int(bigger.width)), corner \(Int(corner.width)))")
+    }
+
+    /// .docx / .pptx samples (copied in by the test run) turn into PDFs with pages
+    static func officeCheck(_ name: String) {
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: url.path) else { log("office \(name) SKIP (no sample)"); return }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("st-\(name)")
+        try? FileManager.default.removeItem(at: tmp)
+        try? FileManager.default.copyItem(at: url, to: tmp)
+        let win = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+        OfficeConverter.convert(tmp, slides: name.hasSuffix("pptx"), in: win) { pdf in
+            let pages = pdf.flatMap { CGDataProvider(data: $0 as CFData) }.flatMap { CGPDFDocument($0) }?.numberOfPages ?? 0
+            log(pages > 0 ? "office \(name) PASS (\(pages) pages, \(pdf?.count ?? 0) bytes)" : "office \(name) FAIL (no PDF)")
+        }
     }
 }
