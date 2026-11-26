@@ -469,17 +469,18 @@ extension EditorViewController {
         }
         NSLayoutConstraint.activate(c)
         chrome.axisConstraints = c
-        // the three parts look like three separate pills: tools · colours & sizes · undo / redo / settings
+        // one colour all over (no boxes inside); small thin lines separate tools · colours & sizes · undo / redo / settings
         for sc in [ts, os, acs] {
-            sc.backgroundColor = UIColor(white: 1, alpha: config.darkUI ? 0.08 : 0.12)
-            sc.layer.cornerRadius = 18
-            sc.layer.cornerCurve = .continuous
-            sc.layer.borderWidth = 0.5
-            sc.layer.borderColor = UIColor(white: 1, alpha: 0.14).cgColor
+            sc.backgroundColor = .clear
+            sc.layer.borderWidth = 0
+            sc.layer.cornerRadius = 12
             sc.clipsToBounds = true
         }
-        // the gaps between the pills separate them now (no thin lines)
-        for d in [ts1, ts2] { d.alpha = 0 }
+        for d in [ts1, ts2] {
+            d.alpha = 1
+            d.backgroundColor = UIColor(white: 1, alpha: 0.22)
+            if !vertical { d.constraints.forEach { if $0.firstAttribute == .height { $0.constant = 22 } } }
+        }
         view.setNeedsLayout()
     }
 
