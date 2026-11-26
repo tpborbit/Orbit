@@ -1,7 +1,7 @@
 /* Colour panel opened from the toolbar palette's "+" button:
  * saved palette sets (switch / new / rename / delete), preset swatches,
  * custom colours added before, and a custom picker. Palettes have no size limit. */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Check, Pencil, Pipette, Plus, Trash2 } from 'lucide-react'
 import { GlassButton, confirmDialog } from '../components/glass'
 import { cx, newId } from '../lib/util'
@@ -32,6 +32,7 @@ export function PalettePanel({
   onSetsChange,
   presets,
   onPresetsChange,
+  onRecentChange,
   editing,
   onEyedropper,
   display = (c: string) => c,
@@ -41,7 +42,7 @@ export function PalettePanel({
   /** pick a colour from the page */
   onEyedropper?: () => void
   /** opened by tapping the selected colour: edit or remove that colour */
-  editing?: { color: string; onReplace: (hex: string) => void; onRemove?: () => void }
+  editing?: { color: string; onReplace: (hex: string) => void; onRemove?: () => void; /** the colour changes as you pick (no Save needed) */ onLive?: (hex: string) => void }
   palette: string[]
   sets: PaletteSet[]
   activeId: string
@@ -56,10 +57,35 @@ export function PalettePanel({
   presets?: string[]
   /** change your presets; null = back to Orbit's */
   onPresetsChange?: (list: string[] | null) => void
+  /** change your custom colours (add / delete) */
+  onRecentChange?: (list: string[]) => void
 }) {
   const presetList = presets?.length ? presets : PRESET_COLORS
   const [editPresets, setEditPresets] = useState(false)
-  const [draft, setDraft] = useState(editing?.color ?? current)
+  const [editRecent, setEditRecent] = useState(false)
+  const pickerRef = useRef<HTMLDivElement>(null)
+  // "+" at the end of a list: adds the colour in the Custom picker below (or shows the picker if it's already there)
+  const plus = (list: string[], add: (l: string[]) => void, testid: string) => (
+    <button
+      key="+"
+      type="button"
+      aria-label="Add the colour from the picker below"
+      data-testid={testid}
+      onClick={() => {
+        if (list.some((x) => same(x, draft))) pickerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        else add([...list, draft])
+      }}
+      className="m-1 flex h-[24px] w-[24px] items-center justify-center rounded-full border border-dashed border-[var(--text-3)] text-[var(--text-2)]"
+    >
+      <Plus size={14} />
+    </button>
+  )
+  const [draft, setDraftState] = useState(editing?.color ?? current)
+  // editing a toolbar colour: it follows the choice at once, like the iPad app (no Save needed)
+  const setDraft = (c: string) => {
+    setDraftState(c)
+    if (editing?.onLive) editing.onLive(c)
+  }
   // bumps when a swatch sets the draft, so the picker re-syncs to it
   const [pickKey, setPickKey] = useState(0)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -96,7 +122,7 @@ export function PalettePanel({
           <span className="block h-7 w-7 shrink-0 rounded-full border border-black/15" style={{ background: display(draft) }} />
           <span className="min-w-0 flex-1 text-[13px]">
             <span className="block font-semibold">Edit colour</span>
-            <span className="block text-[12px] text-[var(--text-2)]">Pick a new colour below, then Save</span>
+            <span className="block text-[12px] text-[var(--text-2)]">Changes apply right away</span>
           </span>
           {editing.onRemove && (
             <GlassButton size="sm" variant="ghost" className="text-[var(--danger)]" onClick={editing.onRemove}>
@@ -224,28 +250,52 @@ export function PalettePanel({
             </GlassButton>
           </>
         ) : (
-          <div className="flex flex-wrap">{presetList.map((c) => swatch(c, c, 'preset-colour'))}</div>
+          <div className="flex flex-wrap items-center">
+            {presetList.map((c) => swatch(c, c, 'preset-colour'))}
+            {onPresetsChange && plus(presetList, (l) => onPresetsChange(l), 'presets-plus')}
+          </div>
         )}
       </Section>
 
-      {recent.length > 0 && (
-        <Section title="Your custom colours">
-          <div className="flex flex-wrap">{recent.map((c) => swatch(c, c, 'recent-colour'))}</div>
+      {(recent.length > 0 || onRecentChange) && (
+        <Section title={editRecent ? 'Your custom colours · tap one to delete it' : 'Your custom colours'}>
+          {onRecentChange && recent.length > 0 && (
+            <div className="mb-1 flex justify-end">
+              <GlassButton size="sm" variant="ghost" onClick={() => setEditRecent((v) => !v)} data-testid="recent-edit">
+                {editRecent ? 'Done' : 'Edit'}
+              </GlassButton>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center">
+            {editRecent && onRecentChange
+              ? recent.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className="m-1 flex h-7 w-7 items-center justify-center rounded-full border border-black/15 text-[13px] font-bold"
+                    style={{ background: display(c), color: '#fff', textShadow: '0 0 2px rgba(0,0,0,.6)' }}
+                    aria-label={`Delete ${c} from your colours`}
+                    data-testid="recent-remove"
+                    onClick={() => onRecentChange(recent.filter((x) => !same(x, c)))}
+                  >
+                    ×
+                  </button>
+                ))
+              : recent.map((c) => swatch(c, c, 'recent-colour'))}
+            {onRecentChange && !editRecent && plus(recent, (l) => onRecentChange(l), 'recent-plus')}
+          </div>
         </Section>
       )}
 
       <Section title="Custom">
+        <div ref={pickerRef} />
         <ColorEditor key={pickKey} value={draft} onChange={setDraft} />
         {onEyedropper && (
           <GlassButton size="sm" variant="glass" className="mt-3 w-full" icon={<Pipette size={15} />} onClick={onEyedropper} data-testid="eyedropper-button">
             {editing ? 'Pick the new colour from the page' : 'Pick a colour from the page'}
           </GlassButton>
         )}
-        {editing ? (
-          <GlassButton size="sm" variant="primary" className="mt-3 w-full" data-testid="colour-save" onClick={() => editing.onReplace(draft)}>
-            Save
-          </GlassButton>
-        ) : (
+        {editing ? null /* a bar colour changes as you pick: no Save button */ : (
           <GlassButton size="sm" variant="primary" className="mt-3 w-full" data-testid="colour-save" onClick={() => onAddColor(draft, true)}>
             Add to palette
           </GlassButton>

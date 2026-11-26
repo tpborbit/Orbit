@@ -1009,6 +1009,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               sets={opts.paletteSets[paletteKey]}
               activeId={opts.activeSet[paletteKey]}
               recent={opts.recentColors}
+              onRecentChange={(list) => set((x) => ({ ...x, recentColors: list }))}
               current={o.color}
               display={show}
               onAddColor={addColor}
@@ -1029,6 +1030,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               sets={opts.paletteSets[paletteKey]}
               activeId={opts.activeSet[paletteKey]}
               recent={opts.recentColors}
+              onRecentChange={(list) => set((x) => ({ ...x, recentColors: list }))}
               current={o.color}
               display={show}
               onAddColor={addColor}
@@ -1058,6 +1060,10 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
                     set((x) => ({ ...x, recentColors: [hex, ...x.recentColors.filter((c) => c.toLowerCase() !== hex.toLowerCase())] }))
                   setInk({ color: hex })
                   setEdit(null)
+                },
+                onLive: (hex) => {
+                  setPalette(palette.map((c, j) => (j === edit.index ? hex : c)))
+                  setInk({ color: hex })
                 },
                 onRemove:
                   palette.length > 1
