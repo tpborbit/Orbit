@@ -24,6 +24,9 @@ final class ChromeViews {
     var paletteStack: UIStackView?
     var gripReady = false
     var paletteDrag: (from: Int, over: Int)?
+    /// the toolbar minimised to one round button (like Notes on iPad)
+    var mini: UIVisualEffectView?
+    var miniButton: UIButton?
 }
 
 /// Orbit's editor chrome, rebuilt natively to look and behave like the web app's (Toolbar.tsx):
@@ -527,7 +530,7 @@ extension EditorViewController {
     }
 
     /// where the page area starts below the header / toolbar (selection bar, panels use it)
-    var chromeTop: CGFloat { toolbarSide == "top" ? toolBar.frame.maxY : topBar.frame.maxY }
+    var chromeTop: CGFloat { toolbarSide == "top" && !toolbarMinimized ? toolBar.frame.maxY : topBar.frame.maxY }
 
     /// the toolbar is one fixed length on every side (tools scroll inside it): long enough for the number of
     /// tools you chose to see at once (Toolbar settings → Toolbar size), the colours & sizes, and undo / redo / settings
@@ -578,6 +581,7 @@ extension EditorViewController {
             let tw = chrome.compact ? w - 16 : min(w - 24, toolbarLength)
             setToolBarFrame(CGRect(x: (w - tw) / 2, y: safe.top + 50, width: tw, height: toolbarHeight))
         }
+        layoutMini()
 
     }
 
@@ -606,6 +610,87 @@ extension EditorViewController {
     func rebuildTools() {
         rebuildToolsBase()
         if verticalToolbar { adaptOptionsVertical() }
+        updateMini()
+    }
+
+    // MARK: minimised toolbar (Settings → Minimise toolbar): one round button showing the tool in use;
+    // tap it to bring the toolbar back, hold it to switch tools
+
+    var toolbarMinimized: Bool {
+        get { config.options["toolbarMinimized"] as? Bool ?? false }
+        set { config.options["toolbarMinimized"] = newValue }
+    }
+
+    func setToolbarMinimized(_ on: Bool) {
+        toolbarMinimized = on
+        updateMini()
+        UIView.animate(withDuration: 0.22) {
+            self.toolBar.alpha = on ? 0 : 1
+            self.chrome.mini?.alpha = on ? 1 : 0
+            self.view.setNeedsLayout()
+            self.view.layoutIfNeeded()
+        } completion: { _ in
+            self.toolBar.isHidden = on
+        }
+        if !on { toolBar.isHidden = false }
+    }
+
+    private func currentToolIcon() -> String {
+        switch tool {
+        case .ink(let t):
+            switch t {
+            case .pencil: return "pencil"
+            case .highlighter: return "highlighter"
+            default: return EditorViewController.penTypes.first { $0.0 == t }?.2 ?? "pen-tool"
+            }
+        case .eraser: return "eraser"
+        case .lasso: return boxMode ? "square-dashed-mouse-pointer" : "lasso"
+        case .text: return "type"
+        case .shape: return "shapes"
+        case .connector: return "spline"
+        case .laser: return "laser"
+        case .hand: return "hand"
+        }
+    }
+
+    func updateMini() {
+        if chrome.mini == nil {
+            let g = glass(26)
+            g.alpha = toolbarMinimized ? 1 : 0
+            let b = UIButton(type: .system)
+            b.frame = CGRect(x: 0, y: 0, width: 52, height: 52)
+            b.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            b.accessibilityLabel = "Show the toolbar"
+            b.addAction(UIAction { [weak self] _ in self?.setToolbarMinimized(false) }, for: .touchUpInside)
+            g.contentView.addSubview(b)
+            view.addSubview(g)
+            chrome.mini = g
+            chrome.miniButton = b
+        }
+        guard let b = chrome.miniButton else { return }
+        b.setImage(icon(currentToolIcon(), size: 22), for: .normal)
+        if case .ink(let t) = tool { b.tintColor = Invert.show(config.ink[t]?.color ?? "#ffffff", config.invert && t != .highlighter) } else { b.tintColor = chromeInk }
+        // hold: switch tools without opening the toolbar
+        let pick: [(String, Tool, String)] = [("Pen", .ink(config.penType), "pen-tool"), ("Pencil", .ink(.pencil), "pencil"), ("Highlighter", .ink(.highlighter), "highlighter"),
+                                             ("Eraser", .eraser, "eraser"), ("Lasso", .lasso, "lasso"), ("Text", .text, "type"), ("Pan", .hand, "hand")]
+        b.menu = UIMenu(title: "Tool", children: pick.map { name, t, ic in
+            UIAction(title: name, image: icon(ic, size: 18), state: t == tool ? .on : .off) { [weak self] _ in self?.setTool(t) }
+        } + [UIAction(title: "Show the toolbar", image: UIImage(systemName: "arrow.up.left.and.arrow.down.right")) { [weak self] _ in self?.setToolbarMinimized(false) }])
+        b.showsMenuAsPrimaryAction = false
+        chrome.mini?.isHidden = !toolbarMinimized && (chrome.mini?.alpha ?? 0) == 0
+        if toolbarMinimized { toolBar.isHidden = true; toolBar.alpha = 0; chrome.mini?.alpha = 1; chrome.mini?.isHidden = false }
+        view.bringSubviewToFront(chrome.mini!)
+    }
+
+    /// the round button sits where the toolbar starts (its grip end)
+    func layoutMini() {
+        guard let m = chrome.mini else { return }
+        let r = toolBar.frame
+        let s: CGFloat = 52
+        switch toolbarSide {
+        case "left", "right": m.frame = CGRect(x: r.midX - s / 2, y: r.minY, width: s, height: s)
+        default: m.frame = CGRect(x: r.minX, y: r.midY - s / 2, width: s, height: s)
+        }
     }
 
     /// left / right toolbar, like the web: pens show their colours and sizes inline in the column;

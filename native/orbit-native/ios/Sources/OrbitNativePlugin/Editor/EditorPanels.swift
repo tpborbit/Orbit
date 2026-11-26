@@ -770,9 +770,9 @@ final class ToolbarSettingsController: UITableViewController {
     override func numberOfSections(in tableView: UITableView) -> Int { 3 }
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { ["Pencil & touch", "Toolbar size", "Toolbar — drag to reorder"][section] }
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        section == 1 ? "How many tools the toolbar shows at once; the rest scroll inside it. The toolbar is this length on every side, for every tool." : nil
+        section == 1 ? "How many tools the toolbar shows at once; the rest scroll inside it. Minimise: the toolbar becomes one round button showing your tool — tap it to bring the toolbar back, hold it to switch tools." : nil
     }
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { section == 0 ? 3 : section == 1 ? 1 : items.count }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { section == 0 ? 3 : section == 1 ? 2 : items.count }
 
     private let modes = [("pencil-write-finger-nav", "Pencil writes, finger navigates"), ("pencil-only", "Pencil only"), ("finger-draw", "Finger draws too")]
 
@@ -786,6 +786,14 @@ final class ToolbarSettingsController: UITableViewController {
             cell.accessoryType = on ? .checkmark : .none
             cell.editingAccessoryType = on ? .checkmark : .none
             cell.tintColor = host?.accent
+            return cell
+        }
+        if ip.section == 1 && ip.row == 1 {
+            // minimise: the toolbar becomes one round button (tap it to bring the toolbar back)
+            cell.textLabel?.text = "Minimise toolbar"
+            cell.imageView?.image = UIImage(systemName: "arrow.down.right.and.arrow.up.left")
+            cell.textLabel?.textColor = host?.accent
+            cell.imageView?.tintColor = host?.accent
             return cell
         }
         if ip.section == 1 {
@@ -830,6 +838,10 @@ final class ToolbarSettingsController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt ip: IndexPath) {
+        if ip.section == 1 && ip.row == 1, let host = host {
+            dismiss(animated: true) { host.setToolbarMinimized(true) }
+            return
+        }
         guard ip.section == 0, let host = host else { return }
         host.config.inputMode = modes[ip.row].0
         host.applyInputMode()
