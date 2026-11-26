@@ -112,15 +112,15 @@ test('tapping the selected colour shows the full panel: edit, remove, palettes a
   await expect(page.getByTestId('palette-set')).toHaveCount(1)
   await expect(page.getByTestId('preset-colour').first()).toBeVisible()
   await page.getByLabel('Hex colour').fill('#123456')
-  await page.getByTestId('colour-save').click()
-  expect(await colours(page)).toEqual([before[0], '#123456', ...before.slice(2)])
+  // no Save: the bar colour changes as you pick
+  await expect(page.getByTestId('colour-save')).toHaveCount(0)
+  await expect.poll(() => colours(page)).toEqual([before[0], '#123456', ...before.slice(2)])
   // editing with a preset swatch changes the selected colour instead of adding one
   await sw.nth(1).click()
   await page.getByRole('button', { name: 'Change to #00c7be' }).click()
-  expect(await colours(page)).toHaveLength(before.length) // nothing added yet
+  expect(await colours(page)).toHaveLength(before.length) // changed in place, nothing added
   await expect(page.getByLabel('Hex colour')).toHaveValue(/00c7be/i)
-  await page.getByTestId('colour-save').click()
-  expect(await colours(page)).toEqual([before[0], '#00c7be', ...before.slice(2)])
+  await expect.poll(() => colours(page)).toEqual([before[0], '#00c7be', ...before.slice(2)])
   await expect(sw.nth(1)).toHaveAttribute('aria-pressed', 'true')
   // remove from the same panel
   await sw.nth(1).click()
@@ -146,4 +146,23 @@ test('presets are yours to change: remove one, add your own, reset to Orbit’s'
   await page.getByTestId('presets-edit').click()
   await expect(page.getByTestId('preset-colour')).toHaveCount(n)
   expect((await saved(page)).presetColors).toEqual([])
+})
+
+test('colour panel: + adds the picker colour to presets and your colours; Edit deletes', async ({ page }) => {
+  await newBoard(page)
+  await page.getByTestId('add-colour').click()
+  await expect(page.getByTestId('palette-panel')).toBeVisible()
+  const presetCount = await page.getByTestId('preset-colour').count()
+  await page.getByLabel('Hex colour').fill('#3a7a5c')
+  await page.getByTestId('presets-plus').click()
+  await expect(page.getByTestId('preset-colour')).toHaveCount(presetCount + 1)
+  await page.getByTestId('recent-plus').click()
+  await expect(page.getByTestId('recent-colour')).toHaveCount(1)
+  await page.getByTestId('recent-edit').click()
+  await page.getByTestId('recent-remove').first().click()
+  await expect(page.getByTestId('recent-remove')).toHaveCount(0)
+  await page.getByTestId('presets-edit').click()
+  await page.getByRole('button', { name: 'Remove #3a7a5c from presets' }).click()
+  await page.getByTestId('presets-edit').click()
+  await expect(page.getByTestId('preset-colour')).toHaveCount(presetCount)
 })
