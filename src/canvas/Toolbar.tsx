@@ -1045,6 +1045,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
                 setEdit(null)
               }}
               presets={opts.presetColors}
+              onPresetsChange={(list) => set((x) => ({ ...x, presetColors: list ?? [] }))}
               onSetsChange={(sets, id) => {
                 switchSet(id, sets)
                 setEdit(null)
