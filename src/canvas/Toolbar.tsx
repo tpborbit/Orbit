@@ -1010,6 +1010,9 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               activeId={opts.activeSet[paletteKey]}
               recent={opts.recentColors}
               onRecentChange={(list) => set((x) => ({ ...x, recentColors: list }))}
+              pinned={opts.pinnedPalettes}
+              onPinnedChange={(ids) => set((x) => ({ ...x, pinnedPalettes: ids }))}
+              highlighter={paletteKey === 'highlighter'}
               current={o.color}
               display={show}
               onAddColor={addColor}
@@ -1031,6 +1034,9 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
               activeId={opts.activeSet[paletteKey]}
               recent={opts.recentColors}
               onRecentChange={(list) => set((x) => ({ ...x, recentColors: list }))}
+              pinned={opts.pinnedPalettes}
+              onPinnedChange={(ids) => set((x) => ({ ...x, pinnedPalettes: ids }))}
+              highlighter={paletteKey === 'highlighter'}
               current={o.color}
               display={show}
               onAddColor={addColor}

@@ -2,7 +2,7 @@
  * saved palette sets (switch / new / rename / delete), preset swatches,
  * custom colours added before, and a custom picker. Palettes have no size limit. */
 import { useRef, useState } from 'react'
-import { Check, Pencil, Pipette, Plus, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Pencil, Pin, Pipette, Plus, Trash2 } from 'lucide-react'
 import { GlassButton, confirmDialog } from '../components/glass'
 import { cx, newId } from '../lib/util'
 import { ColorEditor } from './ColorEditor'
@@ -21,6 +21,20 @@ export const PRESET_COLORS = [
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+export const READY_MADE: Array<{ name: string; colors: string[] }> = [
+  { name: 'Classic', colors: ['#1d1d1f', '#ff3b30', '#0a84ff', '#34c759', '#ff9500', '#bf5af2'] },
+  { name: 'Pastel', colors: ['#ffadad', '#ffd6a5', '#fdffb6', '#caffbf', '#9bf6ff', '#a0c4ff', '#bdb2ff', '#ffc6ff'] },
+  { name: 'Vivid', colors: ['#ff2d55', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#0a84ff', '#5e5ce6', '#bf5af2'] },
+  { name: 'Study', colors: ['#1d1d1f', '#1f4fa8', '#b3261e', '#2f8a3a', '#c4651a', '#6a1b9a'] },
+  { name: 'Earth', colors: ['#7a5230', '#8a5a00', '#c4651a', '#2f8a3a', '#0b6b78', '#48484a'] },
+  { name: 'Ocean', colors: ['#0b6b78', '#00c7be', '#9bf6ff', '#0a84ff', '#1f4fa8', '#3a2d8a'] },
+  { name: 'Mono', colors: ['#1d1d1f', '#48484a', '#8e8e93', '#c7c7cc', '#ffffff'] },
+]
+export const READY_MADE_HIGHLIGHT: Array<{ name: string; colors: string[] }> = [
+  { name: 'Highlighters', colors: ['#ffe94d', '#7cf5a0', '#7cc8ff', '#ff9ad5', '#ffb347'] },
+  { name: 'Soft', colors: ['#fdffb6', '#caffbf', '#9bf6ff', '#ffc6ff', '#ffd6a5'] },
+]
+
 export function PalettePanel({
   palette,
   sets,
@@ -33,6 +47,9 @@ export function PalettePanel({
   presets,
   onPresetsChange,
   onRecentChange,
+  pinned = [],
+  onPinnedChange,
+  highlighter,
   editing,
   onEyedropper,
   display = (c: string) => c,
@@ -59,6 +76,11 @@ export function PalettePanel({
   onPresetsChange?: (list: string[] | null) => void
   /** change your custom colours (add / delete) */
   onRecentChange?: (list: string[]) => void
+  /** your top three palettes (ids "set:<id>" or "rm:<name>"); empty = the one in use and the next two */
+  pinned?: string[]
+  onPinnedChange?: (ids: string[]) => void
+  /** highlighter: its own ready-made palettes come first */
+  highlighter?: boolean
 }) {
   const presetList = presets?.length ? presets : PRESET_COLORS
   const [editPresets, setEditPresets] = useState(false)
@@ -115,27 +137,58 @@ export function PalettePanel({
     )
   }
 
-  return (
-    <div className="max-h-[min(70vh,560px)] overflow-y-auto pr-1" data-testid="palette-panel">
-      {editing && (
-        <div className="mb-3 flex items-center gap-2 rounded-[12px] bg-[var(--hover)] p-2" data-testid="editing-colour">
-          <span className="block h-7 w-7 shrink-0 rounded-full border border-black/15" style={{ background: display(draft) }} />
-          <span className="min-w-0 flex-1 text-[13px]">
-            <span className="block font-semibold">Edit colour</span>
-            <span className="block text-[12px] text-[var(--text-2)]">Changes apply right away</span>
-          </span>
-          {editing.onRemove && (
-            <GlassButton size="sm" variant="ghost" className="text-[var(--danger)]" onClick={editing.onRemove}>
-              Remove
-            </GlassButton>
-          )}
-        </div>
-      )}
-      <Section title="Palette sets">
-        <div className="flex flex-col gap-1">
-          {sets.map((s) => {
+  // palettes: your sets + the ready-made ones you haven't made a set from yet; your top three show as rows,
+  // the rest in "More palettes" (same as the iPad app)
+  type Entry = { id: string; name: string; colors: string[]; set?: PaletteSet }
+  const key = (cs: string[]) => cs.map((c) => c.toLowerCase()).join(',')
+  const have = new Set(sets.map((x) => key(x.colors)))
+  const ready = [...(highlighter ? READY_MADE_HIGHLIGHT : []), ...READY_MADE].filter((r) => !have.has(key(r.colors)))
+  const entries: Entry[] = [...sets.map((x) => ({ id: `set:${x.id}`, name: x.name, colors: x.colors, set: x })), ...ready.map((r) => ({ id: `rm:${r.name}`, name: r.name, colors: r.colors }))]
+  const savedPins = pinned.filter((id) => entries.some((e) => e.id === id)).slice(0, 3)
+  const pins = savedPins.length ? savedPins : [`set:${activeId}`, ...entries.map((e) => e.id).filter((id) => id !== `set:${activeId}`)].filter((id) => entries.some((e) => e.id === id)).slice(0, 3)
+  const others = entries.filter((e) => !pins.includes(e.id))
+  const activeHidden = !pins.includes(`set:${activeId}`)
+  const [more, setMore] = useState(false)
+  const [choosing, setChoosing] = useState(false)
+  const togglePin = (id: string) => {
+    let next = [...pins]
+    if (next.includes(id)) {
+      if (next.length <= 1) return
+      next = next.filter((x) => x !== id)
+    } else {
+      next.push(id)
+      if (next.length > 3) next.shift()
+    }
+    onPinnedChange?.(next)
+  }
+  const useReady = (e: Entry) => {
+    const same0 = sets.find((x) => key(x.colors) === key(e.colors))
+    if (same0) return onSwitchSet(same0.id)
+    const ns: PaletteSet = { id: newId(), name: e.name, colors: [...e.colors] }
+    // a pinned ready-made palette stays pinned as the set made from it
+    if (savedPins.includes(e.id)) onPinnedChange?.(savedPins.map((x) => (x === e.id ? `set:${ns.id}` : x)))
+    onSetsChange([...sets, ns], ns.id)
+  }
+  const dots = (cs: string[]) => (
+    <span className="flex gap-0.5">
+      {cs.slice(0, 8).map((c, i) => (
+        <span key={c + i} className="block h-3 w-3 rounded-full border border-black/10" style={{ background: display(c) }} />
+      ))}
+    </span>
+  )
+  const readyRow = (e: Entry) => (
+    <button key={e.id} type="button" className="flex min-h-11 items-center gap-2 rounded-[12px] px-2 text-left hover:bg-[var(--hover)]" aria-label={`Use the ${e.name} palette`} data-testid="ready-palette" onClick={() => useReady(e)}>
+      <span className="w-4 shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] font-medium">{e.name}</span>
+        <span className="mt-0.5 block">{dots(e.colors)}</span>
+      </span>
+      <span className="text-[11px] text-[var(--text-2)]">Ready-made</span>
+    </button>
+  )
+  const setRow = (s: PaletteSet) => {
             const active = s.id === activeId
-            return (
+    return (
               <div key={s.id} className={cx('flex items-center gap-1 rounded-[12px] pr-1', active && 'bg-[var(--accent-soft)]')} data-testid="palette-set">
                 {renaming === s.id ? (
                   <form
@@ -195,23 +248,85 @@ export function PalettePanel({
                 )}
               </div>
             )
-          })}
-          <GlassButton
-            size="sm"
-            variant="ghost"
-            className="self-start"
-            icon={<Plus size={15} />}
-            data-testid="new-palette-set"
-            onClick={() => {
-              // starts as a copy of the current palette, ready to edit
-              const s: PaletteSet = { id: newId(), name: `Palette ${sets.length + 1}`, colors: [...palette] }
-              onSetsChange([...sets, s], s.id)
-              setName(s.name)
-              setRenaming(s.id)
-            }}
+  }
+
+  return (
+    <div className="max-h-[min(70vh,560px)] overflow-y-auto pr-1" data-testid="palette-panel">
+      {editing && (
+        <div className="mb-3 flex items-center gap-2 rounded-[12px] bg-[var(--hover)] p-2" data-testid="editing-colour">
+          <span className="block h-7 w-7 shrink-0 rounded-full border border-black/15" style={{ background: display(draft) }} />
+          <span className="min-w-0 flex-1 text-[13px]">
+            <span className="block font-semibold">Edit colour</span>
+            <span className="block text-[12px] text-[var(--text-2)]">Changes apply right away</span>
+          </span>
+          {editing.onRemove && (
+            <GlassButton size="sm" variant="ghost" className="text-[var(--danger)]" onClick={editing.onRemove}>
+              Remove
+            </GlassButton>
+          )}
+        </div>
+      )}
+      <Section title="Palettes">
+        <div className="flex flex-col gap-1" data-testid="palettes">
+          {pins.map((id) => entries.find((e) => e.id === id)).filter((e): e is Entry => !!e).map((e) => (e.set ? setRow(e.set) : readyRow(e)))}
+          <button
+            type="button"
+            className="glass-control flex min-h-11 items-center justify-between rounded-[12px] px-3 text-left text-[14px] text-[var(--accent-text)]"
+            aria-expanded={more}
+            data-testid="more-palettes"
+            onClick={() => setMore((v) => !v)}
           >
-            New set
-          </GlassButton>
+            <span>
+              More palettes
+              {activeHidden && <span className="ml-2 text-[12px] text-[var(--text-2)]">Using “{sets.find((x) => x.id === activeId)?.name}”</span>}
+            </span>
+            <ChevronDown size={16} className={cx('transition-transform', more && 'rotate-180')} />
+          </button>
+          {more && (
+            <div className="flex flex-col gap-1 rounded-[12px] bg-[var(--hover)] p-1" data-testid="more-palettes-list">
+              {choosing ? (
+                <>
+                  <div className="px-2 pt-1 text-[12px] text-[var(--text-2)]">Tick your top three (a fourth replaces the oldest)</div>
+                  {entries.map((e) => (
+                    <button key={e.id} type="button" className="flex min-h-10 items-center gap-2 rounded-[10px] px-2 text-left" aria-pressed={pins.includes(e.id)} data-testid="pin-palette" onClick={() => togglePin(e.id)}>
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] border border-[var(--separator)]">{pins.includes(e.id) && <Check size={14} className="text-[var(--accent-text)]" />}</span>
+                      <span className="min-w-0 flex-1 truncate text-[14px]">{e.name}</span>
+                      {dots(e.colors)}
+                    </button>
+                  ))}
+                  <GlassButton size="sm" variant="ghost" className="self-end" onClick={() => setChoosing(false)}>
+                    Done
+                  </GlassButton>
+                </>
+              ) : (
+                <>
+                  {others.map((e) => (e.set ? setRow(e.set) : readyRow(e)))}
+                  <div className="flex flex-wrap gap-1">
+                    <GlassButton
+                      size="sm"
+                      variant="ghost"
+                      icon={<Plus size={15} />}
+                      data-testid="new-palette-set"
+                      onClick={() => {
+                        // starts as a copy of the current palette, ready to edit
+                        const s: PaletteSet = { id: newId(), name: `Palette ${sets.length + 1}`, colors: [...palette] }
+                        onSetsChange([...sets, s], s.id)
+                        setName(s.name)
+                        setRenaming(s.id)
+                      }}
+                    >
+                      New set
+                    </GlassButton>
+                    {onPinnedChange && (
+                      <GlassButton size="sm" variant="ghost" icon={<Pin size={15} />} data-testid="choose-top-three" onClick={() => setChoosing(true)}>
+                        Choose top three
+                      </GlassButton>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
       </Section>
 
