@@ -170,14 +170,9 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         o.x = min(max(8, o.x), vb.width - w - 8)
         o.y = min(max(safe.top + 8, o.y), vb.height - h - 8)
         frame = CGRect(origin: o, size: CGSize(width: w, height: h))
-        if collapsed {
-            // minimised: one glass bar like the header pills (no inner pill at this height)
-            pill.frame = .zero
-            head.frame = CGRect(x: 8, y: 3, width: w - 14, height: bar - 6)
-        } else {
-            pill.frame = CGRect(x: 6, y: 4, width: w - 12, height: bar - 8)
-            head.frame = pill.frame.insetBy(dx: 6, dy: 2)
-        }
+        // one colour all over, like the header pills: no box inside
+        pill.isHidden = true
+        head.frame = CGRect(x: 10, y: (bar - 32) / 2, width: w - 18, height: 32)
         // collapsed: keep the web view alive (sound) but out of sight
         web.frame = collapsed ? CGRect(x: 8, y: bar, width: w - 16, height: 1) : CGRect(x: 8, y: bar, width: w - 16, height: videoH)
         web.alpha = collapsed ? 0.01 : 1
