@@ -42,7 +42,7 @@ export interface ToolOptions {
   /** your own preset colours in the colour panel (empty = Orbit's) */
   presetColors: string[]
   /** the ready-made palettes shown at the top of the colour panel (names; empty = the first three) */
-  pinnedPalettes: string[]
+  pinnedPalettes: Record<string, string[]>
   /** highlighter: a roughly straight stroke becomes a perfectly straight line when you lift */
   highlighterStraight: boolean
   /** the pen type the single Pen button uses */
@@ -76,7 +76,7 @@ export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
   activeSet: { ink: 'default', highlighter: 'default' },
   recentColors: [],
   presetColors: [],
-  pinnedPalettes: [],
+  pinnedPalettes: {},
   highlighterStraight: true,
   penType: 'fountain',
   selectMode: 'box',
@@ -431,7 +431,8 @@ export function loadToolOptions(): ToolOptions {
         activeSet: { ink: active('ink'), highlighter: active('highlighter') },
         recentColors: Array.isArray(p.recentColors) ? p.recentColors : [],
         presetColors: Array.isArray(p.presetColors) ? p.presetColors : [],
-        pinnedPalettes: Array.isArray(p.pinnedPalettes) ? p.pinnedPalettes : [],
+        // each pen keeps its own top three (pen ≠ highlighter); older saves were one list, for the pens
+        pinnedPalettes: Array.isArray(p.pinnedPalettes) ? { ink: p.pinnedPalettes } : p.pinnedPalettes && typeof p.pinnedPalettes === 'object' ? p.pinnedPalettes : {},
         highlighterStraight: p.highlighterStraight ?? true,
         penType: p.penType ?? DEFAULT_TOOL_OPTIONS.penType,
         selectMode: p.selectMode ?? DEFAULT_TOOL_OPTIONS.selectMode,

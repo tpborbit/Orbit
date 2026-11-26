@@ -118,7 +118,7 @@ final class PalettePanelController: UIViewController {
         return l
     }
 
-    private func swatchGrid(_ colors: [String], mark: Set<String>, columns: Int = 9, removable: Bool = false, remove: ((String) -> Void)? = nil, tap: @escaping (String) -> Void) -> UIView {
+    private func swatchGrid(_ colors: [String], mark: Set<String>, columns: Int = 9, removable: Bool = false, remove: ((String) -> Void)? = nil, plus: (() -> Void)? = nil, tap: @escaping (String) -> Void) -> UIView {
         let grid = UIStackView()
         grid.axis = .vertical
         grid.spacing = 6
@@ -155,6 +155,25 @@ final class PalettePanelController: UIViewController {
             if let remove = remove, !removable {
                 b.menu = UIMenu(title: c.uppercased(), children: [UIAction(title: "Delete", image: Lucide.image("trash-2"), attributes: .destructive) { _ in remove(c) }])
             }
+            row?.addArrangedSubview(b)
+        }
+        // "+" at the end: adds the colour being made in the picker below (same as the web panel)
+        if let plus = plus {
+            if colors.count % columns == 0 || row == nil {
+                row = UIStackView()
+                row!.spacing = 6
+                grid.addArrangedSubview(row!)
+            }
+            let b = UIButton(type: .system)
+            b.setImage(Lucide.image("plus", size: 14, weight: 2.5), for: .normal)
+            b.tintColor = .secondaryLabel
+            b.layer.cornerRadius = 14
+            b.layer.borderWidth = 1
+            b.layer.borderColor = UIColor.secondaryLabel.cgColor
+            b.widthAnchor.constraint(equalToConstant: 28).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            b.accessibilityLabel = "Add the colour from the picker below"
+            b.addAction(UIAction { _ in plus() }, for: .touchUpInside)
             row?.addArrangedSubview(b)
         }
         return grid
@@ -353,15 +372,23 @@ final class PalettePanelController: UIViewController {
                 guard let host = self?.host else { return }
                 host.presetColors = host.presetColors.filter { $0.lowercased() != c.lowercased() }
                 self?.build()
+            }, plus: { [weak self] in
+                guard let self = self, let host = self.host, !host.presetColors.contains(where: { $0.lowercased() == self.draft.lowercased() }) else { return }
+                host.presetColors = host.presetColors + [self.draft]
+                self.build()
             }) { [weak self] c in self?.choose(c) })
         }
         let recent = host.config.options["recentColors"] as? [String] ?? []
-        if !recent.isEmpty {
-            stack.addArrangedSubview(heading("Your custom colours · hold one to delete"))
+        do {
+            stack.addArrangedSubview(heading(recent.isEmpty ? "Your custom colours" : "Your custom colours · hold one to delete"))
             stack.addArrangedSubview(swatchGrid(recent, mark: inPalette, remove: { [weak self] c in
                 guard let host = self?.host else { return }
                 host.config.options["recentColors"] = recent.filter { $0.lowercased() != c.lowercased() }
                 self?.build()
+            }, plus: { [weak self] in
+                guard let self = self, let host = self.host, !recent.contains(where: { $0.lowercased() == self.draft.lowercased() }) else { return }
+                host.config.options["recentColors"] = recent + [self.draft]
+                self.build()
             }) { [weak self] c in self?.choose(c) })
         }
         // custom: the colour square, the hue bar, the code, and picking a colour off the page
@@ -545,13 +572,20 @@ final class PalettePanelController: UIViewController {
 
     /// your top three (ids); none chosen yet: the palette in use, then the first others
     private func pinnedIds(_ all: [PaletteEntry]) -> [String] {
-        let saved = (host?.config.options["pinnedPalettes"] as? [String] ?? [])
+        // each pen keeps its own top three (pen ≠ highlighter)
+        let saved = (((host?.config.options["pinnedPalettes"] as? [String: Any])?[key] as? [String]) ?? (key == "ink" ? host?.config.options["pinnedPalettes"] as? [String] : nil) ?? [])
             .map { $0.hasPrefix("set:") || $0.hasPrefix("rm:") ? $0 : "rm:\($0)" } // (older: ready-made names)
             .filter { id in all.contains { $0.id == id } }
         if !saved.isEmpty { return Array(saved.prefix(3)) }
         var out = ["set:\(activeId)"].filter { id in all.contains { $0.id == id } }
         for e in all where out.count < 3 && !out.contains(e.id) { out.append(e.id) }
         return out
+    }
+
+    private func setPins(_ pins: [String]) {
+        var all = host?.config.options["pinnedPalettes"] as? [String: Any] ?? [:]
+        all[key] = pins
+        host?.config.options["pinnedPalettes"] = all
     }
 
     private func togglePin(_ id: String, _ all: [PaletteEntry]) {
@@ -563,7 +597,7 @@ final class PalettePanelController: UIViewController {
             pins.append(id)
             if pins.count > 3 { pins.removeFirst() }
         }
-        host?.config.options["pinnedPalettes"] = pins
+        setPins(pins)
         build()
     }
 
@@ -639,9 +673,10 @@ final class PalettePanelController: UIViewController {
         s.append(["id": id, "name": name, "colors": colors])
         sets = s
         // a pinned ready-made palette stays pinned as the set made from it
-        if var pins = host?.config.options["pinnedPalettes"] as? [String], let i = pins.firstIndex(where: { $0 == "rm:\(name)" || $0 == name }) {
+        var pins = pinnedIds(paletteEntries())
+        if let i = pins.firstIndex(where: { $0 == "rm:\(name)" }) {
             pins[i] = "set:\(id)"
-            host?.config.options["pinnedPalettes"] = pins
+            setPins(pins)
         }
         switchSet(id)
         if let first = colors.first, host.map({ h in !colors.contains { $0.lowercased() == (h.config.ink[tool]?.color ?? "").lowercased() } }) == true { host?.config.ink[tool]?.color = first }
