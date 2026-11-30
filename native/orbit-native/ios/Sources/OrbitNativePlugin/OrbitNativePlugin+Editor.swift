@@ -128,11 +128,7 @@ extension OrbitNativePlugin {
         let docId = call.getString("docId") ?? ""
         DispatchQueue.main.async {
             guard UIApplication.shared.supportsMultipleScenes else { return call.reject("This iPad can't open another window.") }
-            OrbitWindows.pending.append(docId)
-            let activity = NSUserActivity(activityType: "com.ponpaul.orbit.document")
-            activity.userInfo = ["docId": docId]
-            UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: nil) { e in
-                OrbitWindows.pending.removeAll { $0 == docId }
+            UIApplication.shared.requestSceneSessionActivation(nil, userActivity: OrbitWindows.activity(docId), options: nil) { e in
                 call.reject(e.localizedDescription)
             }
             call.resolve()
@@ -141,13 +137,24 @@ extension OrbitNativePlugin {
 
     /// asked by a window's web app when it starts: the document it was opened for, if any
     @objc func windowStart(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            call.resolve(["docId": OrbitWindows.pending.isEmpty ? "" : OrbitWindows.pending.removeFirst()])
+        DispatchQueue.main.async { [weak self] in
+            // the scene remembers which document it was opened for (see SceneDelegate)
+            let session = self?.bridge?.viewController?.view.window?.windowScene?.session
+            let id = session?.userInfo?["docId"] as? String ?? ""
+            if !id.isEmpty { session?.userInfo?["docId"] = nil }
+            call.resolve(["docId": id])
         }
     }
 }
 
 enum OrbitWindows {
-    /// documents waiting for the window that was just asked for
-    static var pending: [String] = []
+    static let activityType = "com.ponpaul.orbit.document"
+    /// "open this document": what a new window is asked for with (and what a dragged notebook carries)
+    static func activity(_ docId: String, title: String? = nil) -> NSUserActivity {
+        let a = NSUserActivity(activityType: activityType)
+        a.userInfo = ["docId": docId]
+        a.title = title
+        a.targetContentIdentifier = docId
+        return a
+    }
 }

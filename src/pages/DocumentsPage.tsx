@@ -211,7 +211,9 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
                 // in Select mode, dragging a picked card moves every picked document
                 const ids = selecting && picked.includes(d.id) ? picked : [d.id]
                 const label = ids.length > 1 ? `${ids.length} documents` : d.title
-                startDocDrag(e, label, (target) => void moveDocs(ids, target))
+                // iPad app: drop one document at the screen's side to open it in a new window, next to this one
+                const toWindow = isIosApp && ids.length === 1 ? () => void import('../native').then((m) => m.openInNewWindow(ids[0])).catch((err) => toast(err instanceof Error ? err.message : String(err), 'error')) : undefined
+                startDocDrag(e, label, (target) => void moveDocs(ids, target), toWindow)
               }}
             />
           ))}

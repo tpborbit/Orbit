@@ -265,6 +265,7 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             }
         case .changed:
             guard openDrag != nil, let cur = rows.firstIndex(of: row) else { return }
+            if let win = window { host.showWindowEdgeHint(g.location(in: win).x > win.bounds.width - 80) }
             let y = g.location(in: openList).y
             // the row under the finger: swap with it
             if let target = rows.firstIndex(where: { $0 !== row && $0.frame.minY < y && y < $0.frame.maxY }), target != cur {
@@ -279,8 +280,17 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
                 row.transform = .identity
                 row.layer.shadowOpacity = 0
             }
+            host.showWindowEdgeHint(nil)
             guard openDrag != nil else { return }
             openDrag = nil
+            // let go out at the right side of the screen: that notebook opens in a window of its own, side by side
+            if g.state == .ended, let win = window, UIApplication.shared.supportsMultipleScenes {
+                let p = g.location(in: win)
+                if p.x > win.bounds.width - 80, let id = row.accessibilityIdentifier {
+                    host.onCommand?(["cmd": "new-window", "docId": id])
+                    return
+                }
+            }
             let ids = openList.arrangedSubviews.compactMap { $0.accessibilityIdentifier }
             guard ids != host.config.openDocs.map({ $0.id }) else { return }
             var byId: [String: (id: String, title: String)] = [:]
@@ -670,5 +680,37 @@ extension EditorViewController {
         let g = PageGridController(host: self)
         g.overrideUserInterfaceStyle = .dark
         present(g, animated: false)
+    }
+}
+
+extension EditorViewController {
+    /// while an open notebook is dragged: a strip on the right side "New window" (nil = hide)
+    func showWindowEdgeHint(_ hot: Bool?) {
+        let tag = 7811
+        guard let hot = hot else { view.viewWithTag(tag)?.removeFromSuperview(); return }
+        let strip: UIView
+        if let v = view.viewWithTag(tag) { strip = v } else {
+            strip = UIView(frame: CGRect(x: view.bounds.width - 80, y: 0, width: 80, height: view.bounds.height))
+            strip.tag = tag
+            strip.autoresizingMask = [.flexibleLeftMargin, .flexibleHeight]
+            strip.isUserInteractionEnabled = false
+            strip.layer.borderColor = accent.cgColor
+            strip.layer.borderWidth = 2
+            let l = UILabel()
+            l.text = "New window"
+            l.font = .systemFont(ofSize: 12, weight: .semibold)
+            l.textColor = .white
+            l.backgroundColor = accent
+            l.textAlignment = .center
+            l.layer.cornerRadius = 10
+            l.clipsToBounds = true
+            l.frame = CGRect(x: 0, y: 0, width: 92, height: 22)
+            l.transform = CGAffineTransform(rotationAngle: .pi / 2)
+            l.center = CGPoint(x: 40, y: strip.bounds.midY)
+            l.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin]
+            strip.addSubview(l)
+            view.addSubview(strip)
+        }
+        strip.backgroundColor = accent.withAlphaComponent(hot ? 0.3 : 0.08)
     }
 }
