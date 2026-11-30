@@ -10,7 +10,7 @@ import { INK_PRESETS } from '../canvas/ink'
 import { storeImage } from '../lib/files'
 import { newId, nowIso } from '../lib/util'
 import { Archive, bv41, nums, parseBplist, parsePlist, pbF32, pbFields, pbRecords, pbStr, rtfText, tpl, type TplValue } from './formats'
-import { pushAll } from '../lib/arr'
+import { maxOf, minOf, pushAll } from '../lib/arr'
 import { uniqueDocTitle } from '../db/uniqueTitle'
 
 export const isForeignNotebook = (f: File) => /\.(note|goodnotes)$/i.test(f.name)
@@ -344,9 +344,11 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
     if (!notes) continue
     // the page's items, latest version of each; "removed" marks (field 3 = 1) hide erased ones
     const removed = new Set<string>()
-    const strokes = new Map<string, { vals: TplValue[]; rgba: number[]; gone: boolean }>()
+    const strokes = new Map<string, { vals: TplValue[]; rgba: number[]; gone: boolean; dx: number; dy: number }>()
+    // GoodNotes' shapes (held / shape tool): circles and ellipses, lines and polygons
+    const gnShapes = new Map<string, { ellipse?: { cx: number; cy: number; rx: number; ry: number; rot: number }; pts?: number[]; width: number; rgba: number[]; gone: boolean; dx: number; dy: number }>()
     const pictures = new Map<string, { att: string; x: number; y: number; w: number; h: number; gone: boolean }>()
-    const texts = new Map<string, { rtf: string; x: number; y: number; w: number; h: number; gone: boolean }>()
+    const texts = new Map<string, { rtf: string; x: number; y: number; w: number; h: number; gone: boolean; fill: string }>()
     const rect = (b: number | Uint8Array | undefined) => {
       const r = pbFields(b)
       const o = pbFields(r.get(1)?.[0])
@@ -362,19 +364,48 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
       try {
         if (d.has(7)) {
           const e = pbFields(d.get(7)![0])
+          const c = pbFields(e.get(4)?.[0])
+          const rgba = [1, 2, 3, 4].map((f) => (c.has(f) ? pbF32(c.get(f)![0]) : f === 4 ? 1 : 0))
+          // moved with the lasso: the whole item is offset by field 6 (x, y)
+          const off = pbFields(e.get(6)?.[0])
+          const dx = off.has(1) ? pbF32(off.get(1)![0]) : 0
+          const dy = off.has(2) ? pbF32(off.get(2)![0]) : 0
+          const gone = Number(e.get(14)?.[0]) === 1
+          const sh = e.get(9)?.[0]
+          if (sh instanceof Uint8Array && sh.length) {
+            const g = pbFields(sh)
+            const width = g.has(15) ? pbF32(g.get(15)![0]) : 2
+            const pt = (b: number | Uint8Array | undefined) => {
+              const q = pbFields(b)
+              return [pbF32(q.get(1)?.[0]), pbF32(q.get(2)?.[0])]
+            }
+            if (g.has(4)) {
+              const el = pbFields(g.get(4)![0])
+              const [cx, cy] = pt(el.get(1)?.[0])
+              const [rx, ry] = pt(el.get(2)?.[0])
+              gnShapes.set(pbStr(e.get(1)?.[0]), { ellipse: { cx, cy, rx, ry, rot: el.has(3) ? pbF32(el.get(3)![0]) : 0 }, width, rgba, gone, dx, dy })
+            } else if (g.has(1)) {
+              const pts: number[] = []
+              for (const v of g.get(1)!) pushAll(pts, pt(v))
+              if (pts.length >= 4) gnShapes.set(pbStr(e.get(1)?.[0]), { pts, width, rgba, gone, dx, dy })
+            }
+            continue
+          }
           const path = e.get(2)?.[0]
           if (!(path instanceof Uint8Array) || path.length < 4) continue
           const raw = path[0] === 0x62 ? bv41(path) : path
-          const c = pbFields(e.get(4)?.[0])
-          const rgba = [1, 2, 3, 4].map((f) => (c.has(f) ? pbF32(c.get(f)![0]) : f === 4 ? 1 : 0))
-          strokes.set(pbStr(e.get(1)?.[0]), { vals: tpl(raw).vals, rgba, gone: Number(e.get(14)?.[0]) === 1 })
+          strokes.set(pbStr(e.get(1)?.[0]), { vals: tpl(raw).vals, rgba, gone, dx, dy })
         } else if (d.size === 1 && d.has(1) && d.get(1)![0] instanceof Uint8Array) {
           const e = pbFields(d.get(1)![0])
           if (!e.has(2) || !e.has(4)) continue
           pictures.set(pbStr(e.get(1)?.[0]), { att: pbStr(e.get(4)![0]), ...rect(e.get(2)![0]), gone: Number(e.get(14)?.[0]) === 1 })
         } else if (d.size === 1 && d.has(8) && d.get(8)![0] instanceof Uint8Array) {
           const e = pbFields(d.get(8)![0])
-          texts.set(pbStr(e.get(1)?.[0]), { rtf: pbStr(e.get(6)?.[0]), ...rect(e.get(2)?.[0]), gone: Number(e.get(14)?.[0]) === 1 })
+          // field 9: the box's background colour (r, g, b, a)
+          const bg = pbFields(e.get(9)?.[0])
+          const ba = bg.has(4) ? pbF32(bg.get(4)![0]) : 0
+          const fill = bg.size && ba > 0.05 ? rgbHex(pbF32(bg.get(1)?.[0]) * 255, pbF32(bg.get(2)?.[0]) * 255, pbF32(bg.get(3)?.[0]) * 255) : ''
+          texts.set(pbStr(e.get(1)?.[0]), { rtf: pbStr(e.get(6)?.[0]), ...rect(e.get(2)?.[0]), gone: Number(e.get(14)?.[0]) === 1, fill })
         }
       } catch {
         /* an item this importer can't read is left out */
@@ -400,7 +431,7 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
           text,
           fontSize: Math.max(8, Math.round(size * k * 10) / 10),
           color: '#1d1d1f',
-          fill: '',
+          fill: t.fill,
           align: 'left',
           bold: false,
         }) as CanvasObject,
@@ -423,7 +454,7 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
         if (!cur || cur.length < 2) return
         // the pencil's line is the base width times its points' pressure
         const w = rich ? width * (wN ? wSum / wN : 0.33) : width
-        ink.push({ pts: cur.map((v) => v * k), color, alpha: s.rgba[3], width: w * k, tool: rich ? 'pencil' : undefined })
+        ink.push({ pts: cur.map((v, j) => (v + (j % 2 === 0 ? s.dx : s.dy)) * k), color, alpha: s.rgba[3], width: w * k, tool: rich ? 'pencil' : undefined })
       }
       for (const kd of kinds) {
         if (kd === 0 && starts[si]) {
@@ -444,6 +475,37 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
       flush()
     }
     pushAll(objects, inkObjects(owner, ink, z))
+    for (const [id, g] of gnShapes) {
+      if (g.gone || removed.has(id)) continue
+      const color = rgbHex(g.rgba[0] * 255, g.rgba[1] * 255, g.rgba[2] * 255)
+      const base = { stroke: color, fill: '', strokeWidth: Math.max(0.5, g.width * k), opacity: g.rgba[3] < 0.95 ? Math.max(0.2, g.rgba[3]) : 1 }
+      if (g.ellipse) {
+        const e = g.ellipse
+        const rx = Math.abs(e.rx) * k
+        const ry = Math.abs(e.ry) * k
+        const cx = (e.cx + g.dx) * k
+        const cy = (e.cy + g.dy) * k
+        // turned about its middle: Orbit turns about the top-left corner, so place that corner accordingly
+        const r = e.rot
+        const x = cx - (rx * Math.cos(r) - ry * Math.sin(r))
+        const y = cy - (rx * Math.sin(r) + ry * Math.cos(r))
+        const o = makeObject('shape', owner, z.n++, { x, y, width: rx * 2, height: ry * 2 }, { kind: 'ellipse', ...base }) as CanvasObject
+        o.rotation = (r * 180) / Math.PI
+        objects.push(o)
+      } else if (g.pts) {
+        const xs: number[] = []
+        const ys: number[] = []
+        for (let i = 0; i < g.pts.length; i += 2) xs.push((g.pts[i] + g.dx) * k), ys.push((g.pts[i + 1] + g.dy) * k)
+        const x0 = minOf(xs)
+        const y0 = minOf(ys)
+        const x1 = maxOf(xs)
+        const y1 = maxOf(ys)
+        const rel: number[] = []
+        for (let i = 0; i < xs.length; i++) rel.push(xs[i] - x0, ys[i] - y0)
+        const closed = xs.length > 2 && Math.hypot(xs[0] - xs[xs.length - 1], ys[0] - ys[ys.length - 1]) < 2
+        objects.push(makeObject('shape', owner, z.n++, { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) }, { kind: xs.length === 2 ? 'line' : closed ? 'polygon' : 'line', points: rel, ...base }) as CanvasObject)
+      }
+    }
   }
   if (!pages.length) throw new Error('No pages could be read from this GoodNotes file.')
   const recordings: Built['recordings'] = []

@@ -10,7 +10,7 @@ final class LookUpController: UIViewController {
     private let stack = UIStackView()
     private let dictBox = UIStackView()
     private let wikiBox = UIStackView()
-    /// Google Translate, shown at the top (Thai ↔ English), loaded right away
+    /// Google Translate (Thai ↔ English), under Wikipedia, loaded right away
     private let transBox = UIStackView()
     private let speech = AVSpeechSynthesizer()
     private var dictDone = false
@@ -73,16 +73,17 @@ final class LookUpController: UIViewController {
         title.font = .systemFont(ofSize: 22, weight: .semibold)
         title.numberOfLines = 0
         stack.addArrangedSubview(title)
-        transBox.axis = .vertical
-        transBox.spacing = 6
-        stack.addArrangedSubview(transBox)
-        loadTranslation()
         dictBox.axis = .vertical
         dictBox.spacing = 6
         wikiBox.axis = .vertical
         wikiBox.spacing = 8
         stack.addArrangedSubview(dictBox)
         stack.addArrangedSubview(wikiBox)
+        // Google Translate under the dictionary and Wikipedia
+        transBox.axis = .vertical
+        transBox.spacing = 6
+        stack.addArrangedSubview(transBox)
+        loadTranslation()
         nothing.text = "Nothing found in the dictionary or Wikipedia. Try the links below."
         nothing.font = .systemFont(ofSize: 14)
         nothing.textColor = .secondaryLabel
@@ -97,7 +98,7 @@ final class LookUpController: UIViewController {
         load()
     }
 
-    /// the translation itself, inline (Google Translate), above the dictionary
+    /// the translation itself, inline (Google Translate), under the dictionary and Wikipedia
     private func loadTranslation() {
         let toThai = !LookUpController.isThai(term)
         transBox.addArrangedSubview(section(toThai ? "Google Translate · Thai" : "Google Translate · English", "languages"))

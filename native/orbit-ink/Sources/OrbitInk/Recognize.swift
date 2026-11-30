@@ -55,6 +55,13 @@ public enum Recognize {
         let start = pts[0], end = pts[pts.count - 1]
         let D = d(start, end)
         if D / L > 0.9 { return .line([start.x, start.y, end.x, end.y]) }
+        // a hand-drawn line with a little wobble (and the jitter of holding still): every point stays close
+        // to the straight line from start to end
+        if D > 20 {
+            var far = 0.0
+            for p in pts { far = max(far, perpDist(p, start, end)) }
+            if far < max(5, 0.07 * D) { return .line([start.x, start.y, end.x, end.y]) }
+        }
         let closed = D < max(0.22 * diag, 14) && L > diag * 1.6
         if !closed { return nil }
         var simple = rdp(pts + [start], max(4, 0.07 * diag))

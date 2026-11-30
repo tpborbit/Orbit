@@ -1514,7 +1514,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// hold the Pencil still at the end of a stroke for about half a second → a clean shape
     func restartHold() {
         holdTimer?.invalidate()
-        holdTimer = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: false) { [weak self] _ in self?.recognizeHeld() }
+        // (in the common run-loop modes: while a touch is being tracked the default mode doesn't run, and the
+        // timer only fired after the Pencil lifted — holding still never made the shape)
+        let t = Timer(timeInterval: 0.55, repeats: false) { [weak self] _ in self?.recognizeHeld() }
+        RunLoop.main.add(t, forMode: .common)
+        holdTimer = t
     }
 
     /// corners, edge middles and centres of shapes on a page (line ends snap to them)
