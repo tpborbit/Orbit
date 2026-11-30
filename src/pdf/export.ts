@@ -246,6 +246,15 @@ function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperato
       }
       return ops
     }
+    if (d.kind === 'tape') {
+      // study tape: printed covering (an opened one leaves nothing)
+      if (d.revealed) return []
+      const [fr, fg, fb] = rgb(d.fill || d.stroke || '#ff9f0a')
+      const out: PDFOperator[] = [setFillingRgbColor(fr, fg, fb)]
+      pushAll(out, roundRectOps(o.width, o.height, 4))
+      out.push(fill())
+      return out
+    }
     if (d.kind === 'rect' || d.kind === 'ellipse') {
       const path = d.kind === 'rect' ? roundRectOps(o.width, o.height, d.radius ?? 6) : ellipseOps(o.width / 2, o.height / 2, o.width / 2, o.height / 2)
       if (d.fill) {

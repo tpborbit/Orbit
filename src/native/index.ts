@@ -79,6 +79,10 @@ interface OrbitNativePlugin {
   officeToPdf(o: { data: string; name: string }): Promise<{ data: string }>
   /** iPad: a password-protected PDF → the same pages without the lock (wrong password: rejects "wrong-password") */
   unlockPdf(o: { data: string; password: string }): Promise<{ data: string }>
+  /** iPad: this document in a new Orbit window (side by side) */
+  openWindow(o: { docId: string }): Promise<void>
+  /** a window's web app starting: the document it was opened for ('' = none) */
+  windowStart(): Promise<{ docId: string }>
   /** fast PDF pages (see pdf/nativePdf.ts) */
   pdfStatus(o: { fileId: string }): Promise<{ size: number }>
   pdfWrite(o: { fileId: string; data: string; first: boolean; last: boolean }): Promise<void>
@@ -203,6 +207,12 @@ export async function initNative() {
   const launch = await App.getLaunchUrl().catch(() => undefined)
   if (launch?.url) void route(launch.url)
   if (isIosApp) {
+    // a window opened for a document ("Open in New Window"): show it
+    void OrbitNative.windowStart()
+      .then((r) => {
+        if (r?.docId) location.hash = `#/doc/${r.docId}`
+      })
+      .catch(() => {})
     void OrbitNative.addListener('pencilDoubleTap', (d) => {
       window.dispatchEvent(new CustomEvent('orbit:pencil-tap', { detail: d.action }))
     })
@@ -261,4 +271,9 @@ export async function openInAppBrowser(url: string) {
 export async function closeInAppBrowser() {
   const { Browser } = await import('@capacitor/browser')
   await Browser.close().catch(() => {})
+}
+
+/** iPad: open a document in a new Orbit window, next to this one */
+export async function openInNewWindow(docId: string) {
+  await OrbitNative.openWindow({ docId })
 }

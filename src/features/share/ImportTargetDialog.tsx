@@ -8,7 +8,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { FileText, Image as ImageIcon } from 'lucide-react'
 import { db } from '../../db/db'
 import { Field, GlassButton, GlassDialog, GlassSegmentedControl, toast } from '../../components/glass'
-import { FolderSelect, currentLibraryFolder } from '../folders/folders'
+import { LocationPicker, currentLibraryFolder } from '../folders/folders'
 import { addManyToDocument, isPdfFile, notebookFromPictures, useCurrentPage, useIncoming, type Where } from './incoming'
 
 export function ImportTargetDialog() {
@@ -33,7 +33,12 @@ export function ImportTargetDialog() {
     // (more files may still be arriving; the title stays the first one's)
     setFolderId(currentLibraryFolder())
     setWhere('after')
+    if (useIncoming.getState().preferNew) setMode('new')
   }, [file])
+  const preferNew = useIncoming((s) => s.preferNew)
+  useEffect(() => {
+    if (preferNew) setMode('new')
+  }, [preferNew])
   const canAddHere = !!doc && !doc.isPlanner
   const m = canAddHere ? mode : 'new'
   const pageNo = doc ? doc.pages.findIndex((p) => p.id === cur.pageId) + 1 : 0
@@ -130,9 +135,10 @@ export function ImportTargetDialog() {
             <Field label="Notebook title">
               <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} data-testid="incoming-title" />
             </Field>
-            <Field label="Folder">
-              <FolderSelect value={folderId} onChange={setFolderId} />
-            </Field>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[13px] font-medium text-[var(--text-2)]">Location</span>
+              <LocationPicker value={folderId} onChange={setFolderId} />
+            </div>
           </>
         )}
       </div>

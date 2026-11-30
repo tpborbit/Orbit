@@ -112,7 +112,7 @@ export interface TextData {
 export type FontKey = 'sans' | 'serif' | 'rounded' | 'mono' | 'hand' | 'marker' | 'elegant'
 
 /** polygon: closed shape from `points` (e.g. triangles from hold-to-shape) */
-export type ShapeKind = 'rect' | 'ellipse' | 'line' | 'arrow' | 'polygon'
+export type ShapeKind = 'rect' | 'ellipse' | 'line' | 'arrow' | 'polygon' | 'tape'
 
 export interface ShapeData {
   kind: ShapeKind
@@ -126,6 +126,8 @@ export interface ShapeData {
   dash?: boolean
   /** rectangle corner radius (canvas units); missing = 6 */
   radius?: number
+  /** study tape: covering what's under it (tap to peek / cover again); missing = covering */
+  revealed?: boolean
 }
 
 export interface ImageData {

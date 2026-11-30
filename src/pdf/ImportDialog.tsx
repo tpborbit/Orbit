@@ -10,7 +10,7 @@ import { openPdfBlob, pdfTitle, readPageInfo, PdfError, MAX_PDF_BYTES, type PDFD
 import { makeObject } from '../canvas/store'
 import { cx, formatBytes, newId, nowIso } from '../lib/util'
 import { pickFile } from '../lib/files'
-import { FolderSelect, currentLibraryFolder } from '../features/folders/folders'
+import { LocationPicker, currentLibraryFolder } from '../features/folders/folders'
 import { importForeignNotebook, isForeignNotebook } from '../import/notebookImport'
 import { isImageFile, notebookFromPictures } from '../features/share/incoming'
 import { isOfficeFile, officeToPdf } from '../import/office'
@@ -541,9 +541,10 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
               </Field>
             )}
             {mode !== 'board' && (
-              <Field label="Folder">
-                <FolderSelect value={folderId} onChange={setFolderId} />
-              </Field>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[13px] font-medium text-[var(--text-2)]">Location</span>
+                <LocationPicker value={folderId} onChange={setFolderId} />
+              </div>
             )}
             <Field label="Project (optional)">
               <select className="field" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
@@ -605,9 +606,10 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
                   <option value="document">Documents</option>
                 </select>
               </Field>
-              <Field label="Folder">
-                <FolderSelect value={folderId} onChange={setFolderId} />
-              </Field>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[13px] font-medium text-[var(--text-2)]">Location</span>
+                <LocationPicker value={folderId} onChange={setFolderId} />
+              </div>
               {mode === 'document' && (
                 <Field label="Workspace">
                   <select className="field" value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)}>

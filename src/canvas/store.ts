@@ -45,6 +45,8 @@ export interface ToolOptions {
   pinnedPalettes: Record<string, string[]>
   /** highlighter: a roughly straight stroke becomes a perfectly straight line when you lift */
   highlighterStraight: boolean
+  /** Stabilization 0…1 (iPad editor's pen settings): steadies the line while writing */
+  stabilization?: number
   /** the pen type the single Pen button uses */
   penType: PenType
   /** what the single Select button does: box (marquee) or freehand lasso */
@@ -434,6 +436,7 @@ export function loadToolOptions(): ToolOptions {
         // each pen keeps its own top three (pen ≠ highlighter); older saves were one list, for the pens
         pinnedPalettes: Array.isArray(p.pinnedPalettes) ? { ink: p.pinnedPalettes } : p.pinnedPalettes && typeof p.pinnedPalettes === 'object' ? p.pinnedPalettes : {},
         highlighterStraight: p.highlighterStraight ?? true,
+        stabilization: typeof p.stabilization === 'number' ? p.stabilization : 0,
         penType: p.penType ?? DEFAULT_TOOL_OPTIONS.penType,
         selectMode: p.selectMode ?? DEFAULT_TOOL_OPTIONS.selectMode,
         eraser: { ...DEFAULT_TOOL_OPTIONS.eraser, ...p.eraser },
