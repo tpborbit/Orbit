@@ -3,6 +3,7 @@ import { newId, nowIso } from '../lib/util'
 import type { EditorStore } from './store'
 import type { Surface } from './surface'
 import { isBounded } from './surface'
+import { minOf, maxOf } from '../lib/arr'
 
 /** In-memory clipboard shared by all editors in this tab. Holds either items or text (latest copy wins). */
 let clipboard: CanvasObject[] = []
@@ -185,10 +186,10 @@ export function paste(store: EditorStore, surfaces: Surface[], target: Surface |
   let dy = 24
   if (at) {
     const items = clipboard.filter((o) => o.type !== 'connector')
-    const x1 = Math.min(...items.map((o) => o.x))
-    const y1 = Math.min(...items.map((o) => o.y))
-    const x2 = Math.max(...items.map((o) => o.x + o.width))
-    const y2 = Math.max(...items.map((o) => o.y + o.height))
+    const x1 = minOf(items.map((o) => o.x))
+    const y1 = minOf(items.map((o) => o.y))
+    const x2 = maxOf(items.map((o) => o.x + o.width))
+    const y2 = maxOf(items.map((o) => o.y + o.height))
     dx = at.x - (x1 + x2) / 2
     dy = at.y - (y1 + y2) / 2
   }

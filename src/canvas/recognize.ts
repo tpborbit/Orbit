@@ -1,5 +1,6 @@
 import type { CanvasObject } from '../db/types'
 import { objectBounds, type Pt } from './geometry'
+import { minOf, maxOf } from '../lib/arr'
 
 /** Result of turning a held stroke into a clean shape (surface-local coordinates). */
 export type RecognizedShape =
@@ -54,10 +55,10 @@ export function recognizeShape(flat: number[]): RecognizedShape | null {
   for (let i = 1; i < pts.length; i++) L += dist(pts[i - 1], pts[i])
   const xs = pts.map((p) => p.x)
   const ys = pts.map((p) => p.y)
-  const minX = Math.min(...xs)
-  const maxX = Math.max(...xs)
-  const minY = Math.min(...ys)
-  const maxY = Math.max(...ys)
+  const minX = minOf(xs)
+  const maxX = maxOf(xs)
+  const minY = minOf(ys)
+  const maxY = maxOf(ys)
   const w = maxX - minX
   const h = maxY - minY
   const diag = Math.hypot(w, h)

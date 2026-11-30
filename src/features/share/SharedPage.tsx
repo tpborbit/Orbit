@@ -73,6 +73,17 @@ export function takeSharedPdf(): File | null {
  */
 export async function openSharedFile(f: File) {
   // ask where it goes: into the open notebook (before / after this page, at the end) or a new document
+  if (isPdf(f)) {
+    // an Orbit file (….orbit.pdf): straight back in, fully editable
+    const of = await import('../../import/orbitFile')
+    const bundle = await of.readOrbitBundle(f).catch(() => null)
+    if (bundle) {
+      const doc = await of.importOrbitBundle(bundle)
+      toast(`Opened “${doc.title}” from the Orbit file — fully editable`, 'success')
+      location.hash = `#/doc/${doc.id}`
+      return
+    }
+  }
   if (isPdf(f) || isImageFile(f)) return useIncoming.getState().show(f)
   // Word / PowerPoint opened with Orbit: the import dialog (it's made into a PDF there)
   const office = await import('../../import/office')

@@ -43,6 +43,7 @@ import { TextEditOverlay } from './TextEditOverlay'
 import { recognizeShape, snapAnchors, snapPoint, type RecognizedShape } from './recognize'
 import { clamp, newId } from '../lib/util'
 import { toast } from '../components/glass'
+import { minOf, maxOf } from '../lib/arr'
 
 Konva.dragDistance = 4
 Konva.hitOnDragEnabled = false
@@ -1524,9 +1525,9 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         const pts = shp.points
         const xs = pts.filter((_, i) => i % 2 === 0)
         const ys = pts.filter((_, i) => i % 2 === 1)
-        const x = Math.min(...xs)
-        const y = Math.min(...ys)
-        obj = makeObject('shape', g.surface.id, z, { x, y, width: Math.max(2, Math.max(...xs) - x), height: Math.max(2, Math.max(...ys) - y) }, {
+        const x = minOf(xs)
+        const y = minOf(ys)
+        obj = makeObject('shape', g.surface.id, z, { x, y, width: Math.max(2, maxOf(xs) - x), height: Math.max(2, maxOf(ys) - y) }, {
           ...base,
           kind: shp.kind,
           points: pts.map((v, i) => (i % 2 === 0 ? v - x : v - y)),
@@ -2099,10 +2100,10 @@ export const CanvasEditor = forwardRef<EditorHandle, CanvasEditorProps>(function
         const scr: number[] = poly.map((v, i) => (i % 2 ? v * s + st.y() : v * s + st.x()))
         const xs = scr.filter((_, i) => i % 2 === 0)
         const ys = scr.filter((_, i) => i % 2 === 1)
-        const x0 = Math.max(0, Math.floor(Math.min(...xs)))
-        const y0 = Math.max(0, Math.floor(Math.min(...ys)))
-        const x1 = Math.min(st.width(), Math.ceil(Math.max(...xs)))
-        const y1 = Math.min(st.height(), Math.ceil(Math.max(...ys)))
+        const x0 = Math.max(0, Math.floor(minOf(xs)))
+        const y0 = Math.max(0, Math.floor(minOf(ys)))
+        const x1 = Math.min(st.width(), Math.ceil(maxOf(xs)))
+        const y1 = Math.min(st.height(), Math.ceil(maxOf(ys)))
         const w = x1 - x0
         const h = y1 - y0
         if (w < 4 || h < 4) return null

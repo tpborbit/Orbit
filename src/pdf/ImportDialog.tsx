@@ -14,6 +14,7 @@ import { FolderSelect, currentLibraryFolder } from '../features/folders/folders'
 import { importForeignNotebook, isForeignNotebook } from '../import/notebookImport'
 import { isImageFile, notebookFromPictures } from '../features/share/incoming'
 import { isOfficeFile, officeToPdf } from '../import/office'
+import { importOrbitBundle, readOrbitBundle } from '../import/orbitFile'
 
 type Mode = 'planner' | 'document' | 'board'
 type Step = 'pick' | 'reading' | 'review' | 'importing' | 'error' | 'batch' | 'batchDone'
@@ -160,6 +161,24 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
       }
       return
     }
+    if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+      // an Orbit file (….orbit.pdf): opens fully editable, exactly as it was saved
+      const bundle = await readOrbitBundle(f).catch(() => null)
+      if (bundle) {
+        setStep('importing')
+        setProgress(0.5)
+        try {
+          const doc = await importOrbitBundle(bundle, folderId || undefined)
+          toast(`Opened “${doc.title}” from the Orbit file — fully editable`, 'success')
+          onClose()
+          nav(`/doc/${doc.id}`)
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e))
+          setStep('error')
+        }
+        return
+      }
+    }
     if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') {
       setError('Please choose a PDF, Notability (.note) or GoodNotes (.goodnotes) file.')
       setStep('error')
@@ -235,7 +254,10 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
       try {
         let f = items[i].file
         if (isOfficeFile(f)) f = await officeToPdf(f)
-        const doc = isImageFile(f)
+        const bundle = isPdfFile(f) ? await readOrbitBundle(f).catch(() => null) : null
+        const doc = bundle
+          ? await importOrbitBundle(bundle, folderId || undefined)
+          : isImageFile(f)
           ? await notebookFromPictures([f], f.name.replace(/\.[^.]+$/, ''), folderId || undefined)
           : isForeignNotebook(f)
           ? await importForeignNotebook(f, folderId || undefined)

@@ -10,6 +10,7 @@ import type { CanvasObject } from '../db/types'
 import { toast } from '../components/glass'
 import { newId } from '../lib/util'
 import { cachedGlyphs, glyphAt, loadGlyphs, selectedText, selectionRects, type PageGlyphs } from './textSelect'
+import { minOf, maxOf } from '../lib/arr'
 
 /** The selected text on one page: glyphs a..b. */
 export interface TextPart {
@@ -121,9 +122,9 @@ export function TextSelectionLayer({ api, sel, onChange, pageOf }: { api: Worksp
   const hA = toScreen(first.surface, ga.x, ga.y)
   const hB = toScreen(last.surface, gb.x + gb.w, gb.y + gb.h)
   const allScreen = shown.flatMap(({ surface, rects }) => rects.map((r) => ({ a: toScreen(surface, r.x, r.y), b: toScreen(surface, r.x + r.width, r.y + r.height) })))
-  const top = Math.min(...allScreen.map((r) => r.a.y))
-  const bottom = Math.max(...allScreen.map((r) => r.b.y))
-  const midX = (Math.min(...allScreen.map((r) => r.a.x)) + Math.max(...allScreen.map((r) => r.b.x))) / 2
+  const top = minOf(allScreen.map((r) => r.a.y))
+  const bottom = maxOf(allScreen.map((r) => r.b.y))
+  const midX = (minOf(allScreen.map((r) => r.a.x)) + maxOf(allScreen.map((r) => r.b.x))) / 2
   const text = shown.map(({ p, pg }) => selectedText(pg, p.a, p.b)).join('\n\n')
   const multi = shown.length > 1
   const wholeFirstPage = !multi && first.p.a === 0 && first.p.b === lastGlyph(first.pg)

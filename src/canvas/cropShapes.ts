@@ -2,6 +2,7 @@
  * frame and saved as the image's clip polygon (the same mechanism freehand crop uses). */
 
 export type CropShape = 'rounded' | 'circle' | 'heart' | 'star' | 'flower' | 'hexagon' | 'triangle'
+import { minOf, maxOf } from '../lib/arr'
 
 export const CROP_SHAPES: Array<{ id: CropShape; label: string }> = [
   { id: 'rounded', label: 'Rounded' },
@@ -17,10 +18,10 @@ export const CROP_SHAPES: Array<{ id: CropShape; label: string }> = [
 function normalize(pts: Array<[number, number]>): { pts: number[]; aspect: number } {
   const xs = pts.map((p) => p[0])
   const ys = pts.map((p) => p[1])
-  const x0 = Math.min(...xs)
-  const y0 = Math.min(...ys)
-  const w = Math.max(...xs) - x0 || 1
-  const h = Math.max(...ys) - y0 || 1
+  const x0 = minOf(xs)
+  const y0 = minOf(ys)
+  const w = maxOf(xs) - x0 || 1
+  const h = maxOf(ys) - y0 || 1
   return { pts: pts.flatMap(([x, y]) => [(x - x0) / w, (y - y0) / h]), aspect: w / h }
 }
 

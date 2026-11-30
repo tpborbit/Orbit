@@ -140,7 +140,12 @@ function ellipseOps(cx: number, cy: number, rx: number, ry: number): PDFOperator
 }
 
 const gsCache = new WeakMap<PDFPage, Map<number, string>>()
+function pushAll<T>(to: T[], items: T[]) {
+  for (const x of items) to.push(x)
+}
+
 function opacityState(pdf: PDFDocument, page: PDFPage, alpha: number) {
+  if (!Number.isFinite(alpha)) alpha = 1 // (an item without an opacity wrote /ca NaN — a broken PDF)
   const a = Math.round(alpha * 100) / 100
   let m = gsCache.get(page)
   if (!m) gsCache.set(page, (m = new Map()))
@@ -211,7 +216,9 @@ function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperato
     const [r, g, b] = rgb(o.data.color)
     // pencil grain can't be drawn as PDF vectors: a soft graphite grey instead
     const op = o.data.tool === 'pencil' ? Math.min(o.data.opacity ?? 1, 0.8) : o.data.opacity
-    return [opacityState(pdf, page, op), setFillingRgbColor(r, g, b), ...outlineOps(outline)]
+    const out: PDFOperator[] = [opacityState(pdf, page, op), setFillingRgbColor(r, g, b)]
+    pushAll(out, outlineOps(outline))
+    return out
   }
   if (o.type === 'shape') {
     const d = o.data
@@ -227,18 +234,32 @@ function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperato
       path.push(closePath())
       if (d.fill) {
         const [fr, fg, fb] = rgb(d.fill)
-        ops.push(setFillingRgbColor(fr, fg, fb), ...path, fill())
+        {
+          ops.push(setFillingRgbColor(fr, fg, fb))
+          pushAll(ops, path)
+          ops.push(fill())
+        }
       }
-      if (d.stroke) ops.push(...path, stroke())
+      if (d.stroke) {
+        pushAll(ops, path)
+        ops.push(stroke())
+      }
       return ops
     }
     if (d.kind === 'rect' || d.kind === 'ellipse') {
       const path = d.kind === 'rect' ? roundRectOps(o.width, o.height, d.radius ?? 6) : ellipseOps(o.width / 2, o.height / 2, o.width / 2, o.height / 2)
       if (d.fill) {
         const [fr, fg, fb] = rgb(d.fill)
-        ops.push(setFillingRgbColor(fr, fg, fb), ...path, fill())
+        {
+          ops.push(setFillingRgbColor(fr, fg, fb))
+          pushAll(ops, path)
+          ops.push(fill())
+        }
       }
-      if (d.stroke) ops.push(...path, stroke())
+      if (d.stroke) {
+        pushAll(ops, path)
+        ops.push(stroke())
+      }
       return ops
     }
     const p = d.points ?? [0, 0, o.width, o.height]
@@ -426,7 +447,7 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
       }
       if (p.source.template === 'dotted') for (let x = 24; x < p.width; x += 24) for (let y = 24; y < p.height; y += 24) ops.push(...ellipseOps(x, y, 0.9, 0.9), fill())
       ops.push(popGraphicsState())
-      np.pushOperators(...ops)
+      for (let k = 0; k < ops.length; k += 4000) np.pushOperators(...ops.slice(k, k + 4000))
       finalPages.push(np)
     }
   }
@@ -453,8 +474,10 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
     for (const o of objs) {
       if (!VECTOR_TYPES.has(o.type)) continue
       ops.push(pushGraphicsState(), concatTransformationMatrix(...objectMatrix(o)))
-      if (o.type === 'image') ops.push(...(await imageObjectOps(pdf, page, o)))
-      else ops.push(...vectorOps(pdf, page, o))
+      // (pushAll, not push(...x): a long stroke has tens of thousands of drawing steps — spreading them overflowed
+      // the stack: "Maximum call stack size exceeded")
+      if (o.type === 'image') pushAll(ops, await imageObjectOps(pdf, page, o))
+      else pushAll(ops, vectorOps(pdf, page, o))
       ops.push(popGraphicsState())
     }
     if (raster.length) {
@@ -467,7 +490,8 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
       ops.push(pushGraphicsState(), concatTransformationMatrix(r.width, 0, 0, -r.height, r.x, r.y + r.height), drawObject(name), popGraphicsState())
     }
     ops.push(popGraphicsState())
-    page.pushOperators(...ops)
+    // in chunks: pdf-lib spreads them again inside, and one page can hold hundreds of thousands of steps
+    for (let k = 0; k < ops.length; k += 4000) page.pushOperators(...ops.slice(k, k + 4000))
     opts.onProgress?.(i + 1, total)
   }
   // exporting only some pages: copy them into a fresh file so unused pages don't add to its size
