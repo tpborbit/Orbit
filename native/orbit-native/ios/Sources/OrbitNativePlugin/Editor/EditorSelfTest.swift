@@ -98,6 +98,19 @@ extension EditorViewController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { SelfTest.log(((self?.presentedViewController as? UINavigationController)?.viewControllers.first is IncomingSheet) ? "import sheet PASS" : "import sheet FAIL") }
             }),
             ("since 1027: more than one window", { SelfTest.log(UIApplication.shared.supportsMultipleScenes ? "multi-window PASS" : "multi-window FAIL (one window only)") }),
+            ("since 1027: eraser clear page (one undo brings it back)", { [weak self] in
+                guard let s = self, let page = s.pageViews.first else { return }
+                s.go(to: 0, animated: false)
+                let now = isoNow(), id = newId()
+                s.addObjects([["id": id, "ownerId": page.page.ownerId, "type": "stroke", "x": 50.0, "y": 50.0, "width": 40.0, "height": 40.0, "rotation": 0, "z": 9, "locked": false,
+                               "data": ["tool": "pen", "color": "#000000", "size": 2.0, "points": [0.0, 0.0, 0.5, 40.0, 40.0, 0.5]], "createdAt": now, "updatedAt": now]])
+                s.clearPage(page, inkOnly: true)
+                let cleared = s.model.objects[id] == nil
+                s.model.undo()
+                let back = s.model.objects[id] != nil
+                SelfTest.log(cleared && back ? "clear page PASS" : "clear page FAIL (cleared \(cleared), undo \(back))")
+                s.model.commit([(id, nil)])
+            }),
             ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
             ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
             ("close editor → home (pets)", { [weak self] in self?.close("back") }),
