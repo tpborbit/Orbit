@@ -10,6 +10,8 @@ import { ensureCopied } from '../../pdf/nativePdf'
 import { pageFileId, pageLinks } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
 import { useOpenDocs } from '../docs/openDocs'
+import { addManyToDocument, useIncoming } from '../share/incoming'
+import { pushAll } from '../../lib/arr'
 import { NATIVE_TYPES, canvasData, renderSnapshots } from './snapshots'
 import { canvasToBytes, exportDocumentPdf, renderPageImage } from '../../pdf/export'
 import { paperSize } from '../../pdf/pageSizes'
@@ -195,6 +197,8 @@ function saveTools(tools: Record<string, unknown> | undefined) {
       ...(full.pinnedPalettes ? { pinnedPalettes: full.pinnedPalettes } : {}),
       ...(full.laser ? { laser: full.laser } : {}),
       ...(full.highlighterStraight !== undefined ? { highlighterStraight: full.highlighterStraight } : {}),
+      // Stabilization (pen settings in the native editor)
+      ...(full.stabilization !== undefined ? { stabilization: full.stabilization } : {}),
     })
     for (const k of Object.keys(ink) as InkTool[]) {
       const sizes = (got[k] as { sizes?: number[] } | undefined)?.sizes
@@ -816,6 +820,53 @@ export async function openNativeEditor(
             if (prep.objects.length) void renderSnapshots(next, prep.objects, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
             break
           }
+          case 'incoming': {
+            // a file opened from another app while the editor is open: the native "Import to Orbit" sheet's answer
+            const a = c as unknown as { action: 'here' | 'new' | 'cancel'; where?: 'before' | 'after' | 'end'; pageId?: string }
+            const inc = useIncoming.getState()
+            if (a.action === 'cancel') {
+              inc.clear()
+              break
+            }
+            if (a.action === 'new') {
+              // the editor closes; the usual "where should it go" (with Select a Location) takes over
+              useIncoming.setState({ preferNew: true })
+              break
+            }
+            const files = inc.files
+            if (!files.length) break
+            try {
+              const before = new Set((await db.documents.get(doc.id))?.pages.map((p) => p.id) ?? [])
+              const first = await addManyToDocument(doc.id, files, a.where ?? 'after', a.pageId ?? null)
+              inc.clear()
+              const next = await db.documents.get(doc.id)
+              if (!next) break
+              const fresh = next.pages.filter((p) => !before.has(p.id))
+              const objs: CanvasObject[] = []
+              for (const p of fresh) pushAll(objs, (await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()) as CanvasObject[])
+              for (const f of new Set(configPages(next).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f).catch(() => {})
+              send({ pages: configPages(next), focus: first ?? undefined, objects: objs.filter((o) => NATIVE_TYPES.has(o.type)), toast: files.length > 1 ? `${files.length} files added` : 'Added to this notebook' })
+              const rich = objs.filter((o) => !NATIVE_TYPES.has(o.type))
+              if (rich.length) void renderSnapshots(next, rich, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+            } catch (e) {
+              send({ toast: e instanceof Error ? e.message : 'Couldn’t add that file.' })
+            }
+            break
+          }
+          case 'new-window': {
+            // this notebook (or another) in a second Orbit window, side by side
+            const id = (c as unknown as { docId?: string }).docId || doc.id
+            await OrbitNative.openWindow({ docId: id }).catch((e) => send({ toast: e instanceof Error ? e.message : String(e) }))
+            break
+          }
+          case 'order-open-docs': {
+            // the Open tab rearranged by hold and drag: the new order (documents not shown keep their place at the end)
+            const order = (c as unknown as { ids: string[] }).ids ?? []
+            const cur = useOpenDocs.getState().ids
+            const next = [...order.filter((id) => cur.includes(id)), ...cur.filter((id) => !order.includes(id))]
+            useOpenDocs.setState({ ids: next })
+            break
+          }
           case 'close-open-doc':
             useOpenDocs.getState().close((c as unknown as { id: string }).id)
             break
@@ -1045,6 +1096,19 @@ export async function openNativeEditor(
     let lastTimer = useFocus.getState().timer
     let lastCafe = useFocus.getState().cafe
     let lastVideo = `${useFocus.getState().videoId}|${useFocus.getState().videoOpen}|${useFocus.getState().videoCollapsed}|${useFocus.getState().videoSize}`
+    // files opened from another app while the editor is open: ask there (the web's dialog is hidden behind it)
+    let incomingAsked = 0
+    const askIncoming = (files: File[]) => {
+      if (!files.length) {
+        incomingAsked = 0
+        return
+      }
+      if (files.length === incomingAsked) return
+      incomingAsked = files.length
+      send({ incoming: { names: files.map((f) => f.name), count: files.length, planner: !!doc.isPlanner } })
+    }
+    const unIncoming = useIncoming.subscribe((st) => askIncoming(st.files))
+    askIncoming(useIncoming.getState().files)
     const unFocus = useFocus.subscribe((st) => {
       const v = `${st.videoId}|${st.videoOpen}|${st.videoCollapsed}|${st.videoSize}`
       if (st.timer === lastTimer && st.cafe === lastCafe && v === lastVideo) return
@@ -1085,6 +1149,7 @@ export async function openNativeEditor(
     closed = true
     useNativeEditorOpen.setState({ open: false })
     sub.unsubscribe()
+    unIncoming()
     unFocus()
     unAmbience()
     window.removeEventListener('orbit:pet-cheer', onCheer)

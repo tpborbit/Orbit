@@ -75,6 +75,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         var holdAt: CGPoint
     }
     var live: Live?
+    /// Stabilization 0…1 (pen settings), saved with the tool options
+    var stabilization: Double { min(1, max(0, num(config.options["stabilization"], 0))) }
+    /// how much of each step toward the Pencil is held back (0 = none; the most keeps a little life in the line)
+    static func stabilizationPull(_ v: Double) -> Double { v <= 0 ? 0 : 0.82 * pow(v, 0.8) }
     var lastInk: (owner: String, x: Double, y: Double, t: CFTimeInterval)?
     // erasing
     var erasePage: PageView?
@@ -618,12 +622,21 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 restartHold()
             }
         }
+        let k = EditorViewController.stabilizationPull(stabilization)
         for c in touches {
             let p = c.location(in: l.page)
             if let idx = c.estimationUpdateIndex, c.estimatedPropertiesExpectingUpdates.contains(.force) { l.estimation[idx] = l.raw.count / 3 }
-            l.raw += [Double(p.x), Double(p.y), pressure(c)]
+            var x = Double(p.x), y = Double(p.y)
+            // stabilization: each point is pulled only part of the way toward the Pencil (a steadier line)
+            if k > 0, l.raw.count >= 3 {
+                let px = l.raw[l.raw.count - 3], py = l.raw[l.raw.count - 2]
+                x = px + (x - px) * (1 - k)
+                y = py + (y - py) * (1 - k)
+            }
+            l.raw += [x, y, pressure(c)]
         }
-        l.predicted = predicted.flatMap { c -> [Double] in let p = c.location(in: l.page); return [Double(p.x), Double(p.y), pressure(c)] }
+        // (predicted points would run ahead of the steadied line)
+        l.predicted = k > 0 ? [] : predicted.flatMap { c -> [Double] in let p = c.location(in: l.page); return [Double(p.x), Double(p.y), pressure(c)] }
         live = l
         drawLive()
     }
@@ -672,6 +685,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if n > 1 { for i in 1..<n { len += hypot(l.raw[i * 3] - l.raw[i * 3 - 3], l.raw[i * 3 + 1] - l.raw[i * 3 - 2]) } }
         let now = CACurrentMediaTime()
         if let prev = lastInk, prev.owner == owner, hypot(l.raw[0] - prev.x, l.raw[1] - prev.y) * zoom < 6, l.t0 - prev.t < 0.09, now - l.t0 < 0.09, len * zoom < 3.5 { return }
+        // a quick Pencil tap on study tape opens / covers it (no dot left behind)
+        if len * zoom < 3, now - l.t0 < 0.3, toggleTape(l.page, CGPoint(x: l.raw[0], y: l.raw[1])) { return }
         lastInk = (owner, l.raw[(n - 1) * 3], l.raw[(n - 1) * 3 + 1], now)
         let straight = l.tool == .highlighter && config.highlighterStraight ? Ink.straighten(l.raw, scale: zoom) : nil
         let pts = straight ?? (n == 1 ? l.raw + [l.raw[0] + 0.1, l.raw[1], l.raw[2]] : Ink.smooth(Ink.steadyLiftOff(l.raw), step: Ink.step(for: l.size), minDist: 0.6 / zoom))
@@ -1594,6 +1609,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         switch kind {
         case "ellipse": p.addEllipse(in: r)
         case "line", "arrow": p.move(to: d.start); p.addLine(to: d.cur)
+        case "tape": p.addRoundedRect(in: r, cornerWidth: min(4, r.width / 2), cornerHeight: min(4, r.height / 2))
         default: let rad = min(CGFloat(num(config.shape["radius"], 6)), r.width / 2, r.height / 2); p.addRoundedRect(in: r, cornerWidth: rad, cornerHeight: rad)
         }
         CATransaction.begin()
@@ -1603,6 +1619,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         ll.opacity = 1
         let fill = config.shape["fill"] as? String ?? ""
         ll.fillColor = fill.isEmpty || kind == "line" || kind == "arrow" ? nil : parseColor(fill).cgColor
+        if kind == "tape" { ll.fillColor = parseColor(config.shape["stroke"] as? String ?? "#ff9f0a").cgColor }
         ll.strokeColor = parseColor(config.shape["stroke"] as? String ?? "#1d1d1f").cgColor
         ll.lineWidth = CGFloat(num(config.shape["strokeWidth"], 2))
         CATransaction.commit()
@@ -1626,7 +1643,21 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         var data: [String: Any] = ["kind": kind, "stroke": config.shape["stroke"] as? String ?? "#1d1d1f", "fill": isLine ? "" : (config.shape["fill"] as? String ?? ""), "strokeWidth": num(config.shape["strokeWidth"], 2)]
         if isLine { data["points"] = [Double(a.x) - x, Double(a.y) - y, Double(b.x) - x, Double(b.y) - y] }
         if kind == "rect" { data["radius"] = num(config.shape["radius"], 6) }
+        // study tape: covers in the chosen colour; tap it to peek, tap again to cover
+        if kind == "tape" { data = ["kind": "tape", "stroke": "", "fill": config.shape["stroke"] as? String ?? "#ff9f0a", "strokeWidth": 0, "radius": 4, "revealed": false] }
         addShape(owner: d.page.page.ownerId, geom: (x, y, w, h), data: data)
+    }
+
+    /// study tape under `p`: tap to peek (it turns to an outline), tap again to cover — with any tool
+    @discardableResult
+    func toggleTape(_ page: PageView, _ p: CGPoint) -> Bool {
+        guard let o = model.on(page.page.ownerId).reversed().first(where: { $0.type == "shape" && ($0.data["kind"] as? String) == "tape" && !$0.locked && CGRect(x: 0, y: 0, width: $0.width, height: $0.height).contains($0.local(p)) }) else { return false }
+        var n = o
+        n.setData("revealed", !(o.data["revealed"] as? Bool ?? false))
+        n.touch()
+        model.commit([(o.id, n)])
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        return true
     }
 
     func setShapeOpt(_ key: String, _ value: Any) {
@@ -1635,7 +1666,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func buildShapeOptions() {
-        optionStack.addArrangedSubview(segment([("rect", "Rectangle"), ("ellipse", "Ellipse"), ("line", "Line"), ("arrow", "Arrow")], selected: config.shape["kind"] as? String ?? "rect") { [weak self] v in
+        optionStack.addArrangedSubview(segment([("rect", "Rectangle"), ("ellipse", "Ellipse"), ("line", "Line"), ("arrow", "Arrow"), ("tape", "Tape")], selected: config.shape["kind"] as? String ?? "rect") { [weak self] v in
             self?.config.shape["kind"] = v
         })
         let stroke = (config.shape["stroke"] as? String ?? "#1d1d1f").lowercased()
@@ -2098,6 +2129,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: compactItems + [
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
+                UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus"), attributes: UIApplication.shared.supportsMultipleScenes ? [] : .disabled) { [weak self] _ in self?.onCommand?(["cmd": "new-window"]) },
                 UIAction(title: "Focus timer & Café", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
                 UIAction(title: "Present", image: UIImage(systemName: "play.rectangle")) { [weak self] _ in
                     guard let self = self else { return }
@@ -2355,6 +2387,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             onCommand?(["cmd": "focus-toggle"])
             return
         }
+        if toggleTape(page, p) { return }
         if tool == .text { handleTextTap(page, p); return }
         if tool == .connector { handleConnectorTap(page, p); return }
         if cardTap(page, p) { return }

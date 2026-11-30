@@ -5,9 +5,20 @@ import Capacitor
 /// The native document editor (beta). The web app passes the document as JSON; changes come back
 /// in small batches ("editorSave") and the web app stores and syncs them like its own.
 enum OrbitEditorHost {
-    static weak var current: EditorViewController?
-    /// the editor while it has stepped aside for a web picker (kept alive here)
-    static var parked: EditorViewController?
+    /// one per window (each Orbit window has its own web app and plugin): the editor open there, and the editor
+    /// while it has stepped aside for a web picker (kept alive here)
+    final class Slot {
+        weak var current: EditorViewController?
+        var parked: EditorViewController?
+    }
+    private static var slots: [ObjectIdentifier: Slot] = [:]
+    static func slot(_ plugin: AnyObject) -> Slot {
+        let k = ObjectIdentifier(plugin)
+        if let s = slots[k] { return s }
+        let s = Slot()
+        slots[k] = s
+        return s
+    }
 }
 
 extension OrbitNativePlugin {
@@ -49,7 +60,7 @@ extension OrbitNativePlugin {
         guard let json = call.getString("json"), let data = json.data(using: .utf8),
               let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { call.resolve(); return }
         DispatchQueue.main.async {
-            OrbitEditorHost.current?.applyExtras(d)
+            OrbitEditorHost.slot(self).current?.applyExtras(d)
             call.resolve()
         }
     }
@@ -59,8 +70,8 @@ extension OrbitNativePlugin {
         let d = call.getString("json").flatMap { $0.data(using: .utf8) }.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
         let objects = d?["objects"] as? [[String: Any]] ?? []
         DispatchQueue.main.async { [weak self] in
-            guard let vc = OrbitEditorHost.parked, let host = self?.bridge?.viewController else { call.resolve(); return }
-            OrbitEditorHost.parked = nil
+            guard let self = self, let vc = OrbitEditorHost.slot(self).parked, let host = self.bridge?.viewController else { call.resolve(); return }
+            OrbitEditorHost.slot(self).parked = nil
             host.present(vc, animated: false) {
                 vc.addObjects(objects)
                 call.resolve()
@@ -91,7 +102,7 @@ extension OrbitNativePlugin {
             }
             vc.onRequest = { [weak self, weak vc] req in
                 guard let vc = vc, let s = String(data: (try? JSONSerialization.data(withJSONObject: req)) ?? Data(), encoding: .utf8) else { return }
-                OrbitEditorHost.parked = vc
+                if let me = self { OrbitEditorHost.slot(me).parked = vc }
                 vc.dismiss(animated: false) {
                     self?.notifyListeners("editorRequest", data: ["json": s])
                 }
@@ -105,8 +116,38 @@ extension OrbitNativePlugin {
                 if let p = pageId { r["pageId"] = p }
                 self?.notifyListeners("editorClosed", data: r)
             }
-            OrbitEditorHost.current = vc
+            OrbitEditorHost.slot(self).current = vc
             host.present(vc, animated: false) { call.resolve() }
         }
     }
+
+    // MARK: more than one window (iPad): two notebooks side by side, each window its own Orbit
+
+    /// a new Orbit window showing this document (Split View / Stage Manager)
+    @objc func openWindow(_ call: CAPPluginCall) {
+        let docId = call.getString("docId") ?? ""
+        DispatchQueue.main.async {
+            guard UIApplication.shared.supportsMultipleScenes else { return call.reject("This iPad can't open another window.") }
+            OrbitWindows.pending.append(docId)
+            let activity = NSUserActivity(activityType: "com.ponpaul.orbit.document")
+            activity.userInfo = ["docId": docId]
+            UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: nil) { e in
+                OrbitWindows.pending.removeAll { $0 == docId }
+                call.reject(e.localizedDescription)
+            }
+            call.resolve()
+        }
+    }
+
+    /// asked by a window's web app when it starts: the document it was opened for, if any
+    @objc func windowStart(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            call.resolve(["docId": OrbitWindows.pending.isEmpty ? "" : OrbitWindows.pending.removeFirst()])
+        }
+    }
+}
+
+enum OrbitWindows {
+    /// documents waiting for the window that was just asked for
+    static var pending: [String] = []
 }

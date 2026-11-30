@@ -1037,7 +1037,7 @@ extension EditorViewController {
 
     func openSizeEditor(_ t: InkTool, slot: Int, from anchor: UIView?) {
         let vc = UIViewController()
-        vc.preferredContentSize = CGSize(width: 290, height: 150)
+        vc.preferredContentSize = CGSize(width: 290, height: 236)
         let title = UILabel()
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         let value = UILabel()
@@ -1073,7 +1073,28 @@ extension EditorViewController {
             show()
         }, for: .valueChanged)
         let head = UIStackView(arrangedSubviews: [title, UIView(), value])
-        let stack = UIStackView(arrangedSubviews: [head, preview, slider])
+        // Stabilization (like GoodNotes): steadies the line while you write — 0 follows the Pencil exactly
+        let stabTitle = UILabel()
+        stabTitle.font = .systemFont(ofSize: 13, weight: .semibold)
+        stabTitle.text = "Stabilization"
+        let stabValue = UILabel()
+        stabValue.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        stabValue.textColor = .secondaryLabel
+        let stab = UISlider()
+        stab.minimumValue = 0
+        stab.maximumValue = 1
+        stab.minimumTrackTintColor = accent
+        stab.value = Float(stabilization)
+        stab.accessibilityLabel = "Stabilization"
+        stabValue.text = "\(Int((stabilization * 100).rounded()))%"
+        stab.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            let v = Double((stab.value * 20).rounded() / 20)
+            self.config.options["stabilization"] = v
+            stabValue.text = "\(Int((v * 100).rounded()))%"
+        }, for: .valueChanged)
+        let stabHead = UIStackView(arrangedSubviews: [stabTitle, UIView(), stabValue])
+        let stack = UIStackView(arrangedSubviews: [head, preview, slider, stabHead, stab])
         stack.axis = .vertical
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false

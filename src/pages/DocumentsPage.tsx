@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Breadcrumb, FolderPickerDialog, FolderSelect, createFolder, currentLibraryFolder, descendants, folderPath } from '../features/folders/folders'
+import { Breadcrumb, FolderPickerDialog, LocationPicker, createFolder, currentLibraryFolder, descendants, folderPath } from '../features/folders/folders'
 import { IconPickerDialog, IconView } from '../features/icons/customIcons'
 import { DocDragGhost, consumeDragClick, startDocDrag, useDocDrag } from '../features/folders/docDrag'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
 import { CheckSquare, Ellipsis, Flag, FileUp, FolderInput, FolderPlus, ListTodo, NotebookPen, Plus, Star, Trash2 } from 'lucide-react'
 import { db } from '../db/db'
+import { isIosApp } from '../native'
 import { duplicateDocument } from '../db/repo'
 import { trashDocument, trashFolder } from '../db/trash'
 import type { DocFolder, OrbitDocument, PageTemplate, PaperColor } from '../db/types'
@@ -532,6 +533,7 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
       <GlassPopover anchor={ref.current} open={menu} onClose={() => setMenu(false)} className="w-56">
         {[
           ['Open', () => nav(`/doc/${doc.id}`)],
+          ...(isIosApp ? [['Open in New Window', () => void import('../native').then((m) => m.openInNewWindow(doc.id)).catch((e) => toast(e instanceof Error ? e.message : String(e), 'error'))]] : []),
           ['Rename', () => setRenaming(true)],
           [doc.favorite ? 'Remove from favourites' : 'Add to favourites', () => void db.documents.update(doc.id, { favorite: !doc.favorite })],
           ['Move to folder…', () => setMoving(true)],
@@ -660,9 +662,10 @@ function NewNotebookDialog({ open, onClose }: { open: boolean; onClose: () => vo
             <input type="number" min={1} max={200} className="field" value={count} onChange={(e) => setCount(Number(e.target.value) || 1)} />
           </Field>
         </div>
-        <Field label="Folder">
-          <FolderSelect value={folderId} onChange={setFolderId} />
-        </Field>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-medium text-[var(--text-2)]">Location</span>
+          <LocationPicker value={folderId} onChange={setFolderId} />
+        </div>
       </div>
     </GlassDialog>
   )

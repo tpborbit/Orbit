@@ -10,6 +10,8 @@ final class LookUpController: UIViewController {
     private let stack = UIStackView()
     private let dictBox = UIStackView()
     private let wikiBox = UIStackView()
+    /// Google Translate, shown at the top (Thai ↔ English), loaded right away
+    private let transBox = UIStackView()
     private let speech = AVSpeechSynthesizer()
     private var dictDone = false
     private var wikiDone = false
@@ -71,6 +73,10 @@ final class LookUpController: UIViewController {
         title.font = .systemFont(ofSize: 22, weight: .semibold)
         title.numberOfLines = 0
         stack.addArrangedSubview(title)
+        transBox.axis = .vertical
+        transBox.spacing = 6
+        stack.addArrangedSubview(transBox)
+        loadTranslation()
         dictBox.axis = .vertical
         dictBox.spacing = 6
         wikiBox.axis = .vertical
@@ -89,6 +95,55 @@ final class LookUpController: UIViewController {
         stack.addArrangedSubview(link("Search the web", "globe", "https://www.google.com/search?q=\(q)"))
         stack.addArrangedSubview(link(toThai ? "Translate to Thai" : "Translate to English", "languages", "https://translate.google.com/?sl=auto&tl=\(toThai ? "th" : "en")&text=\(q)&op=translate"))
         load()
+    }
+
+    /// the translation itself, inline (Google Translate), above the dictionary
+    private func loadTranslation() {
+        let toThai = !LookUpController.isThai(term)
+        transBox.addArrangedSubview(section(toThai ? "Google Translate · Thai" : "Google Translate · English", "languages"))
+        let wait = placeholder()
+        transBox.addArrangedSubview(wait)
+        var c = URLComponents(string: "https://translate.googleapis.com/translate_a/single")!
+        c.queryItems = [URLQueryItem(name: "client", value: "gtx"), URLQueryItem(name: "sl", value: "auto"), URLQueryItem(name: "tl", value: toThai ? "th" : "en"),
+                        URLQueryItem(name: "dt", value: "t"), URLQueryItem(name: "q", value: term)]
+        guard let url = c.url else { return }
+        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+            let text = data.flatMap { LookUpController.parseTranslation($0) }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                wait.removeFromSuperview()
+                guard let t = text, !t.isEmpty else {
+                    self.transBox.addArrangedSubview(self.label("Couldn’t translate right now — use the Translate button below.", size: 14, color: .secondaryLabel))
+                    return
+                }
+                let box = UIView()
+                box.backgroundColor = .secondarySystemBackground
+                box.layer.cornerRadius = 12
+                let l = self.label(t, size: 18, weight: .medium)
+                l.isUserInteractionEnabled = true
+                l.accessibilityIdentifier = "lookup-translation"
+                l.translatesAutoresizingMaskIntoConstraints = false
+                box.addSubview(l)
+                NSLayoutConstraint.activate([
+                    l.topAnchor.constraint(equalTo: box.topAnchor, constant: 12), l.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -12),
+                    l.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 14), l.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -14),
+                ])
+                // hold to copy
+                l.addInteraction(UIContextMenuInteraction(delegate: self))
+                self.translation = t
+                self.transBox.addArrangedSubview(box)
+            }
+        }.resume()
+    }
+
+    private var translation = ""
+
+    /// Google's reply: [[["translated part","original part",…],…],…] → the parts joined
+    static func parseTranslation(_ data: Data) -> String? {
+        guard let a = try? JSONSerialization.jsonObject(with: data) as? [Any], let parts = a.first as? [Any] else { return nil }
+        var out = ""
+        for p in parts { if let seg = p as? [Any], let t = seg.first as? String { out += t } }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func section(_ title: String, _ icon: String) -> UIView {
@@ -252,5 +307,13 @@ final class LookUpController: UIViewController {
 
     private func checkNothing() {
         nothing.isHidden = !(dictDone && wikiDone && dictBox.arrangedSubviews.isEmpty && wikiBox.arrangedSubviews.isEmpty)
+    }
+}
+
+extension LookUpController: UIContextMenuInteractionDelegate {
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            UIMenu(children: [UIAction(title: "Copy translation", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = self?.translation }])
+        }
     }
 }

@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ChevronRight, Folder, FolderPlus } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Folder, FolderPlus, LayoutGrid } from 'lucide-react'
 import { db } from '../../db/db'
 import type { DocFolder } from '../../db/types'
 import { GlassButton, GlassDialog, Field } from '../../components/glass'
@@ -47,6 +47,112 @@ export function folderPath(folders: DocFolder[], id?: string): DocFolder[] {
     cur = cur.parentId ? map.get(cur.parentId) : undefined
   }
   return path
+}
+
+/** a folder's colour, softened like the library's folders */
+function soft(c: string) {
+  const h = c.replace('#', '')
+  const n = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) || 0)
+  return '#' + n.map((v) => Math.round(v + (255 - v) * 0.42).toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * "Select a Location" (like GoodNotes): the folder tree to browse, one level at a time. Tap a folder to choose
+ * it (and see what's inside), ‹ to go back up, + for a new folder here. '' = Documents (top level).
+ */
+export function LocationPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const folders = useLiveQuery(() => db.folders.toArray(), []) ?? []
+  const byId = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
+  // start inside the chosen folder's parent, so the chosen one shows with its tick
+  const [browse, setBrowse] = useState<string>('')
+  const [started, setStarted] = useState(false)
+  useEffect(() => {
+    if (started || (value && !byId.has(value))) return
+    setBrowse(value ? (byId.get(value)?.parentId ?? '') : '')
+    setStarted(true)
+  }, [value, byId, started])
+  const [naming, setNaming] = useState<string | null>(null)
+  const here = folders.filter((f) => (f.parentId ?? '') === browse).sort((a, b) => a.name.localeCompare(b.name))
+  const hasKids = (id: string) => folders.some((f) => f.parentId === id)
+  const cur = browse ? byId.get(browse) : undefined
+  const path = folderPath(folders, value)
+  const add = async () => {
+    const name = (naming ?? '').trim()
+    setNaming(null)
+    if (!name) return
+    const f = await createFolder(name, browse || undefined, PROJECT_COLORS[folders.length % PROJECT_COLORS.length])
+    onChange(f.id)
+  }
+  return (
+    <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--hover)]" data-testid="location-picker">
+      <div className="flex h-11 items-center gap-1 border-b border-[var(--border)] px-2">
+        {browse ? (
+          <button type="button" className="flex h-8 items-center gap-0.5 rounded-lg px-1.5 text-[14px] text-[var(--accent)]" onClick={() => setBrowse(cur?.parentId ?? '')} aria-label="Back" data-testid="location-back">
+            <ChevronLeft size={18} />
+            {cur?.parentId ? (byId.get(cur.parentId)?.name ?? 'Back') : 'Documents'}
+          </button>
+        ) : (
+          <span className="w-2" />
+        )}
+        <span className="flex-1 truncate text-center text-[14px] font-semibold">{cur ? cur.name : 'Select a Location'}</span>
+        <button type="button" className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--accent)]" onClick={() => setNaming('')} aria-label="New folder here" data-testid="location-new">
+          <FolderPlus size={18} />
+        </button>
+      </div>
+      <ul className="max-h-[232px] overflow-y-auto">
+        {!browse && (
+          <li>
+            <button type="button" onClick={() => onChange('')} className={cx('flex h-11 w-full items-center gap-3 px-3 text-left text-[14px]', value === '' && 'bg-[var(--accent-soft,rgba(10,132,255,0.12))]')} data-testid="location-top">
+              <LayoutGrid size={18} className="text-[var(--accent)]" />
+              <span className="flex-1 font-medium">Documents</span>
+              {value === '' && <Check size={17} className="text-[var(--accent)]" />}
+            </button>
+          </li>
+        )}
+        {here.map((f) => (
+          <li key={f.id} className="border-t border-[var(--border)]">
+            <button
+              type="button"
+              onClick={() => {
+                onChange(f.id)
+                if (hasKids(f.id)) setBrowse(f.id)
+              }}
+              className={cx('flex h-11 w-full items-center gap-3 px-3 text-left text-[14px]', value === f.id && 'bg-[var(--accent-soft,rgba(10,132,255,0.12))]')}
+              aria-label={`Folder ${f.name}`}
+              data-testid="location-folder"
+            >
+              <Folder size={18} fill={soft(f.color)} color={soft(f.color)} />
+              <span className="flex-1 truncate">{f.name}</span>
+              {value === f.id && <Check size={17} className="text-[var(--accent)]" />}
+              {hasKids(f.id) && <ChevronRight size={16} className="text-[var(--text-3,var(--text-2))]" />}
+            </button>
+          </li>
+        ))}
+        {naming !== null && (
+          <li className="flex items-center gap-2 border-t border-[var(--border)] px-3 py-2">
+            <Folder size={18} className="text-[var(--text-2)]" />
+            <input
+              autoFocus
+              className="field h-9 flex-1"
+              placeholder="New folder"
+              value={naming}
+              onChange={(e) => setNaming(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void add()
+                if (e.key === 'Escape') setNaming(null)
+              }}
+              onBlur={() => void add()}
+              data-testid="location-new-name"
+            />
+          </li>
+        )}
+        {!here.length && browse && naming === null && <li className="border-t border-[var(--border)] px-3 py-3 text-[13px] text-[var(--text-2)]">No folders inside. Imports go into “{cur?.name}”.</li>}
+      </ul>
+      <div className="border-t border-[var(--border)] px-3 py-2 text-[12px] text-[var(--text-2)]" data-testid="location-path">
+        Saving to: {['Documents', ...path.map((x) => x.name)].join(' › ')}
+      </div>
+    </div>
+  )
 }
 
 /** Folder dropdown with full paths ("Year 1 / Physics"); '' = top level. */

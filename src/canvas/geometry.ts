@@ -201,7 +201,7 @@ export function shapeHit(o: CanvasObject & { type: 'shape' }, c: Pt, r: number):
     }
     return segs(pts, true)
   }
-  if (d.kind === 'rect') {
+  if (d.kind === 'rect' || d.kind === 'tape') {
     if (d.fill && p.x >= 0 && p.x <= o.width && p.y >= 0 && p.y <= o.height) return true
     return segs([0, 0, o.width, 0, o.width, o.height, 0, o.height], true)
   }

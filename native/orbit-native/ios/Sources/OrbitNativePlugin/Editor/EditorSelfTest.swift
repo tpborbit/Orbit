@@ -75,6 +75,7 @@ extension EditorViewController {
             ("focus reset (end)", { [weak self] in self?.focusAction("reset") }),
             ("since 1027: edited toolbar colour shows at once", { [weak self] in self?.selfTestLiveColour() }),
             ("since 1027: lasso ink + text use the picture frame", { [weak self] in self?.selfTestGroupFrame() }),
+            ("since 1027: study tape", { [weak self] in self?.selfTestTape() }),
             ("since 1027: line across pages erases from the next page", { [weak self] in self?.selfTestCrossPageErase() }),
             ("since 1027: pasted picture beats the [obj] placeholder", { [weak self] in
                 guard let s = self else { return }
@@ -84,6 +85,19 @@ extension EditorViewController {
                 SelfTest.log(ok ? "paste PASS" : "paste FAIL (kind \(s.systemPasteKind ?? "-"))")
                 UIPasteboard.general.items = []
             }),
+            ("since 1027: translation reads Google's reply", { let d = "[[[\"อุปกรณ์ต่อพ่วง\",\"peripheral\",null,null,10]],null,\"en\"]".data(using: .utf8)!; let t = LookUpController.parseTranslation(d); SelfTest.log(t == "อุปกรณ์ต่อพ่วง" ? "translate parse PASS" : "translate parse FAIL (\(t ?? "nil"))") }),
+            ("since 1027: stabilization steadies a shaky line", {
+                // a zig-zag at 50 %: the steadied line wobbles far less
+                let k = EditorViewController.stabilizationPull(0.5)
+                var last = 0.0, wob = 0.0
+                for i in 1...40 { let y = i % 2 == 0 ? 4.0 : -4.0; last = last + (y - last) * (1 - k); wob = max(wob, abs(last)) }
+                SelfTest.log(EditorViewController.stabilizationPull(0) == 0 && wob < 3 ? "stabilization PASS (wobble 8 → \(String(format: "%.1f", wob * 2)))" : "stabilization FAIL (\(wob))")
+            }),
+            ("since 1027: file opened from another app asks here", { [weak self] in
+                self?.showIncoming(["names": ["Assignment.pdf"], "count": 1, "planner": false])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { SelfTest.log(((self?.presentedViewController as? UINavigationController)?.viewControllers.first is IncomingSheet) ? "import sheet PASS" : "import sheet FAIL") }
+            }),
+            ("since 1027: more than one window", { SelfTest.log(UIApplication.shared.supportsMultipleScenes ? "multi-window PASS" : "multi-window FAIL (one window only)") }),
             ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
             ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
             ("close editor → home (pets)", { [weak self] in self?.close("back") }),
@@ -249,6 +263,22 @@ extension EditorViewController {
         SelfTest.log(tf != nil && size > 30 ? "text frame PASS (font 18 → \(Int(size)))" : "text frame FAIL (frame \(tf != nil), font \(size))")
         clearSelection()
         model.commit([(a, nil), (b, nil), (t, nil)])
+    }
+
+    /// study tape: drawn with the shape tool's Tape, a tap opens it, another covers it again
+    func selfTestTape() {
+        guard let page = pageViews.first else { SelfTest.log("tape FAIL no page"); return }
+        let kind = config.shape["kind"]
+        config.shape["kind"] = "tape"
+        shapeDrag = (page, CGPoint(x: 120, y: 620), CGPoint(x: 320, y: 650))
+        drawShapePreview()
+        finishShapeDrag()
+        config.shape["kind"] = kind
+        guard let o = model.on(page.page.ownerId).last(where: { ($0.data["kind"] as? String) == "tape" }) else { SelfTest.log("tape FAIL (not made)"); return }
+        let opened = toggleTape(page, CGPoint(x: 200, y: 635)) && (model.objects[o.id]?.data["revealed"] as? Bool) == true
+        let covered = toggleTape(page, CGPoint(x: 200, y: 635)) && (model.objects[o.id]?.data["revealed"] as? Bool) == false
+        SelfTest.log(opened && covered ? "study tape PASS (tap opens, tap covers)" : "study tape FAIL (open \(opened), cover \(covered))")
+        model.commit([(o.id, nil)])
     }
 
     /// a line drawn from page 1 down onto page 2 erases from page 2

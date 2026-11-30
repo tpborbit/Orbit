@@ -216,6 +216,15 @@ export const ShapeNode = memo(function ShapeNode({ o }: { o: Obj<'shape'> }) {
   switch (d.kind) {
     case 'rect':
       return <Rect width={o.width} height={o.height} cornerRadius={Math.min(d.radius ?? 6, o.width / 2, o.height / 2)} {...common} fillEnabled={!!d.fill} />
+    case 'tape': {
+      // study tape: solid while it covers; tapped open it's a faint outline of where it was
+      const c = d.fill || d.stroke || '#ff9f0a'
+      return d.revealed ? (
+        <Rect width={o.width} height={o.height} cornerRadius={4} fill={c} opacity={0.14} stroke={c} strokeWidth={1.2} dash={[5, 4]} perfectDrawEnabled={false} />
+      ) : (
+        <Rect width={o.width} height={o.height} cornerRadius={4} fill={c} perfectDrawEnabled={false} shadowColor="black" shadowOpacity={0.12} shadowBlur={3} shadowOffsetY={1} />
+      )
+    }
     case 'ellipse':
       return <Ellipse x={o.width / 2} y={o.height / 2} radiusX={o.width / 2} radiusY={o.height / 2} {...common} />
     case 'line':

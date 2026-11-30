@@ -344,6 +344,7 @@ final class PageView: UIView {
                 let a = CGPoint(x: pts[0], y: pts[1]).applying(t), b = CGPoint(x: pts[pts.count - 2], y: pts[pts.count - 1]).applying(t)
                 return PageView.arrowLayer(from: a, to: b, color: Invert.show(strokeHex.isEmpty ? "#1d1d1f" : strokeHex, inv), width: sw, head: 8 + sw * 2, frame: bounds, dash: dash, opacity: opacity)
             }
+            if kind == "tape" { return PageView.tapeLayer(o, d, frame: bounds, invert: invert) }
             let l = CAShapeLayer()
             l.frame = bounds
             let path = CGMutablePath()
@@ -371,6 +372,46 @@ final class PageView: UIView {
             return l
         }
         return nil
+    }
+
+    /// study tape: solid (with faint diagonal stripes, like masking tape) while it covers; a dashed outline once
+    /// tapped open
+    static func tapeLayer(_ o: EdObject, _ d: [String: Any], frame: CGRect, invert: Bool) -> CALayer {
+        let hex = (d["fill"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (d["stroke"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "#ff9f0a"
+        let color = parseColor(hex)
+        var t = o.transform
+        let r = CGRect(x: 0, y: 0, width: o.width, height: o.height)
+        let shape = CGPath(roundedRect: r, cornerWidth: min(4, r.width / 2), cornerHeight: min(4, r.height / 2), transform: &t)
+        let l = CAShapeLayer()
+        l.frame = frame
+        l.path = shape
+        if d["revealed"] as? Bool == true {
+            l.fillColor = color.withAlphaComponent(0.14).cgColor
+            l.strokeColor = color.cgColor
+            l.lineWidth = 1.2
+            l.lineDashPattern = [5, 4]
+            return l
+        }
+        l.fillColor = color.cgColor
+        l.shadowColor = UIColor.black.cgColor
+        l.shadowOpacity = 0.12
+        l.shadowRadius = 2
+        l.shadowOffset = CGSize(width: 0, height: 1)
+        // stripes, clipped to the tape
+        let stripes = CAShapeLayer()
+        stripes.frame = frame
+        let sp = CGMutablePath()
+        var x = -o.height
+        while x < o.width { sp.move(to: CGPoint(x: x, y: o.height)); sp.addLine(to: CGPoint(x: x + o.height, y: 0)); x += 9 }
+        stripes.path = sp.copy(using: &t)
+        stripes.strokeColor = UIColor(white: 1, alpha: 0.18).cgColor
+        stripes.lineWidth = 3
+        let mask = CAShapeLayer()
+        mask.frame = frame
+        mask.path = shape
+        stripes.mask = mask
+        l.addSublayer(stripes)
+        return l
     }
 
     /// where the line from the middle of `r` towards `toward` leaves `r`

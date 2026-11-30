@@ -10,12 +10,14 @@ import { uniqueDocTitle } from '../../db/uniqueTitle'
 
 /** files waiting for "where should these go?" — several can arrive together ("Open in Orbit" with
  * many selected sends them one by one, a moment apart): they gather into one list, one question */
-export const useIncoming = create<{ file: File | null; files: File[]; show: (f: File) => void; showMany: (fs: File[]) => void; clear: () => void }>((set) => ({
+export const useIncoming = create<{ file: File | null; files: File[]; preferNew?: boolean; show: (f: File) => void; showMany: (fs: File[]) => void; clear: () => void }>((set) => ({
   file: null,
   files: [],
+  /** "Import as New Document" was chosen in the iPad editor: the dialog opens on that choice */
+  preferNew: false,
   show: (f) => set((s) => (s.files.some((x) => x.name === f.name && x.size === f.size) ? s : { files: [...s.files, f], file: s.file ?? f })),
   showMany: (fs) => set((s) => ({ files: [...s.files, ...fs], file: s.file ?? fs[0] ?? null })),
-  clear: () => set({ file: null, files: [] }),
+  clear: () => set({ file: null, files: [], preferNew: false }),
 }))
 
 /** the notebook and page open right now (set by the notebook screen) */

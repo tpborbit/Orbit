@@ -238,7 +238,55 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             }, for: .touchUpInside)
             row.addArrangedSubview(open)
             row.addArrangedSubview(x)
+            row.accessibilityIdentifier = d.id
+            // hold, then drag up or down to put it somewhere else
+            let hold = UILongPressGestureRecognizer(target: self, action: #selector(openHold(_:)))
+            hold.minimumPressDuration = 0.35
+            row.addGestureRecognizer(hold)
             openList.addArrangedSubview(row)
+        }
+    }
+
+    private var openDrag: (row: UIView, startY: CGFloat, startIndex: Int)?
+
+    @objc private func openHold(_ g: UILongPressGestureRecognizer) {
+        guard let row = g.view, let host = host else { return }
+        let rows = openList.arrangedSubviews
+        switch g.state {
+        case .began:
+            guard let i = rows.firstIndex(of: row) else { return }
+            openDrag = (row, g.location(in: openList).y, i)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            UIView.animate(withDuration: 0.15) {
+                row.transform = CGAffineTransform(scaleX: 1.04, y: 1.04)
+                row.layer.shadowOpacity = 0.25
+                row.layer.shadowRadius = 8
+                row.layer.shadowOffset = CGSize(width: 0, height: 3)
+            }
+        case .changed:
+            guard openDrag != nil, let cur = rows.firstIndex(of: row) else { return }
+            let y = g.location(in: openList).y
+            // the row under the finger: swap with it
+            if let target = rows.firstIndex(where: { $0 !== row && $0.frame.minY < y && y < $0.frame.maxY }), target != cur {
+                UIView.animate(withDuration: 0.18) {
+                    self.openList.removeArrangedSubview(row)
+                    self.openList.insertArrangedSubview(row, at: target)
+                    self.openList.layoutIfNeeded()
+                }
+            }
+        default:
+            UIView.animate(withDuration: 0.15) {
+                row.transform = .identity
+                row.layer.shadowOpacity = 0
+            }
+            guard openDrag != nil else { return }
+            openDrag = nil
+            let ids = openList.arrangedSubviews.compactMap { $0.accessibilityIdentifier }
+            guard ids != host.config.openDocs.map({ $0.id }) else { return }
+            var byId: [String: (id: String, title: String)] = [:]
+            for d in host.config.openDocs { byId[d.id] = (d.id, d.title) }
+            host.config.openDocs = ids.compactMap { id in byId[id].map { (id: $0.id, title: $0.title) } }
+            host.onCommand?(["cmd": "order-open-docs", "ids": ids])
         }
     }
 
