@@ -84,8 +84,8 @@ export function LocationPicker({ value, onChange }: { value: string; onChange: (
     onChange(f.id)
   }
   return (
-    <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--hover)]" data-testid="location-picker">
-      <div className="flex h-11 items-center gap-1 border-b border-[var(--border)] px-2">
+    <div className="overflow-hidden rounded-2xl border border-[var(--separator)] bg-[var(--hover)]" data-testid="location-picker">
+      <div className="flex h-11 items-center gap-1 border-b border-[var(--separator)] px-2">
         {browse ? (
           <button type="button" className="flex h-8 items-center gap-0.5 rounded-lg px-1.5 text-[14px] text-[var(--accent)]" onClick={() => setBrowse(cur?.parentId ?? '')} aria-label="Back" data-testid="location-back">
             <ChevronLeft size={18} />
@@ -110,7 +110,7 @@ export function LocationPicker({ value, onChange }: { value: string; onChange: (
           </li>
         )}
         {here.map((f) => (
-          <li key={f.id} className="border-t border-[var(--border)]">
+          <li key={f.id} className="border-t border-[var(--separator)]">
             <button
               type="button"
               onClick={() => {
@@ -129,7 +129,7 @@ export function LocationPicker({ value, onChange }: { value: string; onChange: (
           </li>
         ))}
         {naming !== null && (
-          <li className="flex items-center gap-2 border-t border-[var(--border)] px-3 py-2">
+          <li className="flex items-center gap-2 border-t border-[var(--separator)] px-3 py-2">
             <Folder size={18} className="text-[var(--text-2)]" />
             <input
               autoFocus
@@ -146,9 +146,9 @@ export function LocationPicker({ value, onChange }: { value: string; onChange: (
             />
           </li>
         )}
-        {!here.length && browse && naming === null && <li className="border-t border-[var(--border)] px-3 py-3 text-[13px] text-[var(--text-2)]">No folders inside. Imports go into “{cur?.name}”.</li>}
+        {!here.length && browse && naming === null && <li className="border-t border-[var(--separator)] px-3 py-3 text-[13px] text-[var(--text-2)]">No folders inside. Imports go into “{cur?.name}”.</li>}
       </ul>
-      <div className="border-t border-[var(--border)] px-3 py-2 text-[12px] text-[var(--text-2)]" data-testid="location-path">
+      <div className="border-t border-[var(--separator)] px-3 py-2 text-[12px] text-[var(--text-2)]" data-testid="location-path">
         Saving to: {['Documents', ...path.map((x) => x.name)].join(' › ')}
       </div>
     </div>
