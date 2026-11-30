@@ -820,6 +820,16 @@ extension EditorViewController {
             slider.widthAnchor.constraint(equalToConstant: 150).isActive = true
             slider.addAction(UIAction { [weak self, weak slider] _ in if let v = slider?.value { self?.config.eraserSize = Double(v) } }, for: .valueChanged)
             optionStack.addArrangedSubview(slider)
+            // Clear page: everything on the page you're on, in one go (one Undo brings it back)
+            var cc = UIButton.Configuration.plain()
+            cc.title = "Clear page"
+            cc.image = icon("trash-2", size: 17)
+            cc.imagePadding = 6
+            cc.baseForegroundColor = chromeInk
+            let clear = UIButton(configuration: cc)
+            clear.accessibilityIdentifier = "clear-page"
+            clear.addAction(UIAction { [weak self, weak clear] _ in self?.askClearPage(from: clear) }, for: .touchUpInside)
+            optionStack.addArrangedSubview(clear)
         case .lasso:
             if !EditorViewController.clipboard.isEmpty {
                 var c = UIButton.Configuration.plain()
@@ -1287,5 +1297,33 @@ extension EditorViewController {
         config.title = t
         titleLabel.text = t
         onCommand?(["cmd": "rename", "title": t])
+    }
+}
+
+extension EditorViewController {
+    /// "Clear page" (eraser): only the writing, or everything (writing, pictures, text, cards…). Locked items stay.
+    func askClearPage(from anchor: UIView?) {
+        guard pageViews.indices.contains(currentPage) else { return }
+        let page = pageViews[currentPage]
+        let items = model.on(page.page.ownerId).filter { !$0.locked }
+        guard !items.isEmpty else { showToast("Nothing to clear on this page"); return }
+        let ink = items.filter { $0.isStroke }
+        let a = UIAlertController(title: "Clear page \(currentPage + 1)?", message: "You can bring it back with Undo.", preferredStyle: .actionSheet)
+        if !ink.isEmpty && ink.count < items.count {
+            a.addAction(UIAlertAction(title: "Clear writing only (\(ink.count))", style: .destructive) { [weak self] _ in self?.clearPage(page, inkOnly: true) })
+        }
+        a.addAction(UIAlertAction(title: ink.count == items.count ? "Clear writing (\(ink.count))" : "Clear everything (\(items.count))", style: .destructive) { [weak self] _ in self?.clearPage(page, inkOnly: false) })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.popoverPresentationController?.sourceView = anchor ?? toolBar
+        a.popoverPresentationController?.sourceRect = (anchor ?? toolBar).bounds
+        present(a, animated: true)
+    }
+
+    func clearPage(_ page: PageView, inkOnly: Bool) {
+        let gone = model.on(page.page.ownerId).filter { !$0.locked && (!inkOnly || $0.isStroke) }
+        guard !gone.isEmpty else { return }
+        if !selection.isEmpty { clearSelection() }
+        model.commit(gone.map { ($0.id, nil) })
+        showToast(gone.count == 1 ? "1 item cleared" : "\(gone.count) items cleared", action: ("Undo", { [weak self] in self?.model.undo() }))
     }
 }
