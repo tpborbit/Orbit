@@ -88,8 +88,14 @@ export async function openSharedFile(f: File) {
   // Word / PowerPoint opened with Orbit: the import dialog (it's made into a PDF there)
   const office = await import('../../import/office')
   if (office.isOfficeFile(f)) {
-    setSharedFiles([f])
-    location.hash = '#/documents?shared=1'
+    // made into a PDF first, then asked like any PDF ("Import to Orbit": into the open notebook or a new
+    // document) — also while a notebook is open in the iPad editor, where the library's dialog can't be seen
+    toast(`Opening “${f.name}”…`, 'info')
+    try {
+      useIncoming.getState().show(await office.officeToPdf(f))
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Couldn’t open that file.', 'error')
+    }
     return
   }
   const nb = await import('../../import/notebookImport')

@@ -66,7 +66,7 @@ test('shared picture / PDF: add to the open notebook (after this page, at the en
   await page.getByTestId('create-folder').click()
   await share(page, 'png')
   await expect(page.getByTestId('incoming-title')).toHaveValue('Board photo')
-  await page.getByRole('dialog').locator('select').selectOption({ label: 'Photos' })
+  await page.getByRole('dialog').getByRole('button', { name: 'Folder Photos' }).click()
   await page.getByTestId('incoming-go').click()
   await expect(page).toHaveURL(/#\/doc\//)
   const folder = (await table<{ id: string; name: string }>(page, 'folders')).find((f) => f.name === 'Photos')!

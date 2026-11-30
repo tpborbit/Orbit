@@ -7,6 +7,15 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
 
+        // a window opened for one document ("Open in New Window", or a notebook dragged to the side of the
+        // screen): the web app asks for it when it starts (OrbitNative.windowStart)
+        if let act = connectionOptions.userActivities.first(where: { $0.activityType == "com.ponpaul.orbit.document" }),
+           let id = act.userInfo?["docId"] as? String, !id.isEmpty {
+            var info = session.userInfo ?? [:]
+            info["docId"] = id
+            session.userInfo = info
+        }
+
         window = UIWindow(windowScene: windowScene)
         window?.rootViewController = CAPBridgeViewController()
         window?.makeKeyAndVisible()

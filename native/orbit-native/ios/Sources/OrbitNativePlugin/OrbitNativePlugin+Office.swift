@@ -57,12 +57,14 @@ final class OfficeConverter: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish(nil) }
 
     private func render() {
-        // slides: 16:9 pages with no margin; documents: A4 with a small margin
+        // slides: 16:9 pages; documents: A4
         let paper = slides ? CGRect(x: 0, y: 0, width: 960, height: 540) : CGRect(x: 0, y: 0, width: 595.2, height: 841.8)
         let r = UIPrintPageRenderer()
         r.addPrintFormatter(web.viewPrintFormatter(), startingAtPageAt: 0)
         r.setValue(NSValue(cgRect: paper), forKey: "paperRect")
-        r.setValue(NSValue(cgRect: slides ? paper : paper.insetBy(dx: 28, dy: 28)), forKey: "printableRect")
+        // the whole page is printable: Word's own margins are already part of the document (with an extra margin of
+        // ours everything came out smaller than in Word). 816 px across → 595 pt is Word's 96 px = 72 pt.
+        r.setValue(NSValue(cgRect: paper), forKey: "printableRect")
         let out = NSMutableData()
         UIGraphicsBeginPDFContextToData(out, paper, nil)
         r.prepare(forDrawingPages: NSRange(location: 0, length: r.numberOfPages))
