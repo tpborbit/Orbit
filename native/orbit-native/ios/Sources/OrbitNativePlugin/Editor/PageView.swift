@@ -130,7 +130,8 @@ enum Grain {
 
 /// One page: paper, PDF or template lines, and its ink (vector layers, sharp at any zoom).
 final class PageView: UIView {
-    let page: EdPage
+    /// (updated in place when only its flag changes: the view is kept, nothing reloads)
+    var page: EdPage
     private let inkHost = CALayer()
     let liveLayer = CAShapeLayer()
     /// the pencil while it's being drawn: graphite grain from the first point (not only after lifting)

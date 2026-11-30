@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 import OrbitInk
 
 /// iPad simulator self-test (CI only: the app is launched with ORBIT_SELFTEST=1). Walks through the native
@@ -37,6 +38,7 @@ extension EditorViewController {
             ("since 1026: pencil grain while drawing", { [weak self] in self?.selfTestLivePencil() }),
             ("since 1026: round highlighter, same width", { SelfTest.highlighterCheck() }),
             ("crop: heart shrinks and grows from any handle", { SelfTest.cropCheck() }),
+            ("since 1027: locked PDF unlocks with its password", { SelfTest.lockedCheck() }),
             ("Word → PDF", { SelfTest.officeCheck("selftest.docx") }),
             ("PowerPoint → PDF", { SelfTest.officeCheck("selftest.pptx") }),
             ("toolbar minimised (settings)", { [weak self] in self?.setToolbarMinimized(true) }),
@@ -72,6 +74,15 @@ extension EditorViewController {
             ("stickers", { [weak self] in self?.openStickers() }),
             ("focus reset (end)", { [weak self] in self?.focusAction("reset") }),
             ("since 1027: edited toolbar colour shows at once", { [weak self] in self?.selfTestLiveColour() }),
+            ("since 1027: line across pages erases from the next page", { [weak self] in self?.selfTestCrossPageErase() }),
+            ("since 1027: pasted picture beats the [obj] placeholder", { [weak self] in
+                guard let s = self else { return }
+                let img = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { c in UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 20, height: 20)) }
+                UIPasteboard.general.items = [[UTType.png.identifier: img.pngData()!, UTType.utf8PlainText.identifier: "\u{FFFC}"]]
+                let ok = s.systemPasteKind == "picture" && EditorViewController.cleanPasteText("\u{FFFC}") == nil && EditorViewController.cleanPasteText(" hi\u{FFFC} ") == "hi"
+                SelfTest.log(ok ? "paste PASS" : "paste FAIL (kind \(s.systemPasteKind ?? "-"))")
+                UIPasteboard.general.items = []
+            }),
             ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
             ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
             ("close editor → home (pets)", { [weak self] in self?.close("back") }),
@@ -124,6 +135,9 @@ extension EditorViewController {
             endSelDrag()
             let owner = model.objects[id]?.ownerId
             SelfTest.log(owner == next.page.ownerId ? "page move PASS (now on page 2, drawn: \(next.layer(for: id) != nil))" : "page move FAIL (owner \(owner ?? "-"))")
+            // the frame goes with it: nothing left on page 1, the frame drawn on page 2 (shapes use the picture frame)
+            let left = page.overlay.path != nil || (page.overlay.sublayers ?? []).contains { $0.name == "picture-knobs" || $0.name == "picture-x" }
+            SelfTest.log(!left && next.overlay.path != nil ? "frame follows to page 2 PASS" : "frame follows to page 2 FAIL (left on page 1 \(left), on page 2 \(next.overlay.path != nil))")
         }
         model.commit([(id, nil)])
         clearSelection()
@@ -188,6 +202,31 @@ extension EditorViewController {
         check("lock (selection closed, card gone)", (model.objects[a]?.locked ?? false) && selection.isEmpty && view.viewWithTag(7310) == nil)
         SelfTest.log(ok ? "picture check PASS" : "picture check FAIL")
         model.commit([(a, nil), (b, nil)])
+    }
+
+    /// a line drawn from page 1 down onto page 2 erases from page 2
+    func selfTestCrossPageErase() {
+        guard pageViews.count > 1 else { SelfTest.log("cross-page erase SKIP (one page)"); return }
+        let p1 = pageViews[0], p2 = pageViews[1]
+        let gap = Double(p2.frame.minY - p1.frame.minY)
+        let bottom = Double(p1.bounds.height)
+        let id = newId(), now = isoNow()
+        let len = bottom - 50 + 120
+        addObjects([["id": id, "ownerId": p1.page.ownerId, "type": "stroke", "x": 200.0, "y": 50.0, "width": 4.0, "height": len, "rotation": 0, "z": 5,
+                     "locked": false, "data": ["tool": "pen", "color": "#000000", "size": 3.0, "points": [2.0, 0.0, 0.5, 2.0, len / 2, 0.5, 2.0, len, 0.5]],
+                     "createdAt": now, "updatedAt": now]])
+        let mode = config.eraserMode
+        config.eraserMode = "stroke"
+        // on page 2, at page 1's y = bottom + 100: inside the part that sticks out onto page 2
+        eraseLast = nil
+        model.beginGesture()
+        eraseAt(CGPoint(x: 202, y: bottom + 100 - gap), p2)
+        model.endGesture()
+        config.eraserMode = mode
+        p2.overlay.path = nil
+        let gone = model.objects[id] == nil
+        SelfTest.log(gone ? "cross-page erase PASS" : "cross-page erase FAIL")
+        if !gone { model.commit([(id, nil)]) }
     }
 
     /// lasso a stroke: change its size like Notability, then its colour from the pen's palette
@@ -385,6 +424,21 @@ extension SelfTest {
         let corner = c.moved("tl", c0, dx: 120, dy: 20)
         let ok = smaller.width < c0.width - 150 && bigger.width > c0.width + 100 && corner.width < c0.width - 80
         log(ok ? "crop PASS (shrink \(Int(smaller.width)), grow \(Int(bigger.width)), corner \(Int(corner.width)))" : "crop FAIL (shrink \(Int(smaller.width)), grow \(Int(bigger.width)), corner \(Int(corner.width)))")
+    }
+
+    /// a locked PDF (password "orbit", copied in by the test run): the wrong password is refused, the right one
+    /// gives an unlocked PDF with the same pages
+    static func lockedCheck() {
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest-locked.pdf")
+        guard let data = try? Data(contentsOf: url) else { log("locked pdf SKIP (no sample)"); return }
+        var wrong = false
+        if case .failure(let e) = PdfUnlock.unlock(data, password: "nope"), e.message == "wrong-password" { wrong = true }
+        var pages = 0, locked = true
+        if case .success(let out) = PdfUnlock.unlock(data, password: "orbit"), let doc = CGDataProvider(data: out as CFData).flatMap({ CGPDFDocument($0) }) {
+            pages = doc.numberOfPages
+            locked = doc.isEncrypted
+        }
+        log(wrong && pages > 0 && !locked ? "locked pdf PASS (\(pages) pages unlocked)" : "locked pdf FAIL (wrong refused \(wrong), pages \(pages), still locked \(locked))")
     }
 
     /// .docx / .pptx samples (copied in by the test run) turn into PDFs with pages

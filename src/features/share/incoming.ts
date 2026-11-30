@@ -45,7 +45,18 @@ async function picturePage(docId: string, file: File, width = PAGE_W) {
 /** a PDF's pages, ready to go into a document (the file is stored once) */
 async function pdfPages(file: File): Promise<{ fileId: string; pages: DocPage[] }> {
   const { openPdfBlob, readPageInfo } = await import('../../pdf/pdf')
-  const pdf = await openPdfBlob(file)
+  let pdf: Awaited<ReturnType<typeof openPdfBlob>>
+  try {
+    pdf = await openPdfBlob(file)
+  } catch (e) {
+    // a locked PDF: its password, then the unlocked copy is what's kept
+    const { isLockedError, unlockPdf } = await import('../../import/locked')
+    if (!isLockedError(e)) throw e
+    const open = await unlockPdf(file)
+    if (!open) throw new Error('Locked PDF — not imported')
+    file = open
+    pdf = await openPdfBlob(open)
+  }
   const info = await readPageInfo(pdf)
   void (pdf as unknown as { destroy?: () => Promise<void> }).destroy?.()
   const fileId = newId()

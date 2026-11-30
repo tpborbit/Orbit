@@ -409,10 +409,8 @@ extension EditorViewController {
         var acts: [(String, UIAlertAction.Style, () -> Void)] = []
         if !EditorViewController.clipboard.isEmpty {
             acts.append(("Paste", .default, { [weak self] in self?.pasteClipboard(at: p, on: page) }))
-        } else if let text = UIPasteboard.general.string, !text.isEmpty {
-            acts.append(("Paste", .default, { [weak self] in self?.pasteText(text, at: p, on: page) }))
-        } else if let img = UIPasteboard.general.image {
-            acts.append(("Paste picture", .default, { [weak self] in self?.sendImage(img, name: "Pasted.png", at: p, on: page) }))
+        } else if let kind = systemPasteKind {
+            acts.append((kind == "picture" ? "Paste picture" : "Paste", .default, { [weak self] in self?.pasteSystem(at: p, on: page) }))
         }
         acts.append(("Add comment", .default, { [weak self] in self?.addComment(page, at: p) }))
         if !EditorViewController.clipboard.isEmpty || acts.count > 1 || true { menuSheet(nil, at: p, in: page, acts) }

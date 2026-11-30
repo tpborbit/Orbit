@@ -15,6 +15,7 @@ import { importForeignNotebook, isForeignNotebook } from '../import/notebookImpo
 import { isImageFile, notebookFromPictures } from '../features/share/incoming'
 import { isOfficeFile, officeToPdf } from '../import/office'
 import { importOrbitBundle, readOrbitBundle } from '../import/orbitFile'
+import { isLockedError, unlockPdf } from '../import/locked'
 import { uniqueDocTitle } from '../db/uniqueTitle'
 
 type Mode = 'planner' | 'document' | 'board'
@@ -26,7 +27,16 @@ const supported = (f: File) => isPdfFile(f) || isForeignNotebook(f) || isImageFi
 /** one PDF straight into the library (no review step): used when several files are imported together */
 async function importPdfQuick(f: File, opts: { planner: boolean; folderId?: string; workspaceId?: string; projectId?: string }) {
   if (f.size > MAX_PDF_BYTES) throw new Error(`${formatBytes(f.size)} — the limit is ${formatBytes(MAX_PDF_BYTES)}`)
-  const pdf = await openPdfBlob(f)
+  let pdf: PDFDocumentProxy
+  try {
+    pdf = await openPdfBlob(f)
+  } catch (e) {
+    if (!isLockedError(e)) throw e
+    const open = await unlockPdf(f)
+    if (!open) throw new Error('Locked — skipped')
+    f = open
+    pdf = await openPdfBlob(open)
+  }
   try {
     if (pdf.numPages < 1) throw new PdfError('empty', 'This PDF has no pages.')
     const title = await pdfTitle(pdf, f.name)
@@ -193,7 +203,21 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
     }
     setStep('reading')
     try {
-      const p = await openPdfBlob(f)
+      let p: PDFDocumentProxy
+      try {
+        p = await openPdfBlob(f)
+      } catch (e) {
+        // a locked PDF: ask for its password, then go on with the unlocked copy
+        if (!isLockedError(e)) throw e
+        const open = await unlockPdf(f)
+        if (!open) {
+          setStep('pick')
+          return
+        }
+        setFile(open)
+        f = open
+        p = await openPdfBlob(open)
+      }
       if (p.numPages < 1) throw new PdfError('empty', 'This PDF has no pages.')
       setPdf(p)
       setTitle(await pdfTitle(p, f.name))
