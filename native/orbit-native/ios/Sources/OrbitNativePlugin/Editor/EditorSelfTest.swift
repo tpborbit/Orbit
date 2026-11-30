@@ -134,6 +134,22 @@ extension EditorViewController {
                 let thai = (th as CTFont).glyphs(for: "สวัสดี")
                 SelfTest.log(th.fontName.contains("Sarabun") && thai && tm.fontName.contains("Times") ? "fonts PASS (\(th.fontName), \(tm.fontName))" : "fonts FAIL (\(th.fontName), \(tm.fontName), thai \(thai))")
             }),
+            ("since 1027: text drawn natively (sticky, checklist), rewraps when narrower", { [weak self] in
+                guard let s = self, let page = s.pageViews.first else { return }
+                let now = isoNow(), a = newId(), b = newId()
+                s.addObjects([
+                    ["id": a, "ownerId": page.page.ownerId, "type": "text", "x": 80.0, "y": 700.0, "width": 260.0, "height": 40.0, "rotation": 0, "z": 20, "locked": false,
+                     "data": ["variant": "sticky", "text": "Native text in Orbit — สวัสดีครับ วันนี้เรียนอะไร", "fontSize": 18.0, "color": "#1d1d1f", "fill": "", "align": "left", "bold": false, "font": "sarabun"], "createdAt": now, "updatedAt": now],
+                    ["id": b, "ownerId": page.page.ownerId, "type": "text", "x": 380.0, "y": 700.0, "width": 200.0, "height": 60.0, "rotation": 0, "z": 21, "locked": false,
+                     "data": ["variant": "checklist", "text": "", "fontSize": 16.0, "color": "#1d1d1f", "fill": "", "align": "left", "bold": false, "items": [["id": "i1", "text": "Read", "done": true], ["id": "i2", "text": "Write", "done": false]]], "createdAt": now, "updatedAt": now]])
+                let native = page.layer(for: a) is TextItemLayer && page.layer(for: b) is TextItemLayer
+                let wide = TextDraw.fitHeight(s.model.objects[a]!)
+                var narrow = s.model.objects[a]!
+                narrow.width = 120
+                let tall = TextDraw.fitHeight(narrow)
+                SelfTest.log(native && tall > wide + 10 ? "native text PASS (height \(Int(wide)) → \(Int(tall)) when narrower)" : "native text FAIL (native \(native), \(wide) → \(tall))")
+                s.model.commit([(a, nil), (b, nil)])
+            }),
             ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
             ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
             ("close editor → home (pets)", { [weak self] in self?.close("back") }),

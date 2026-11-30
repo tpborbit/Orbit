@@ -442,7 +442,10 @@ extension EdObject {
         } else if type == "shape", let pts = (raw["data"] as? [String: Any])?["points"] as? [Any] {
             o.setData("points", pts.map { num($0) * s })
         } else if type == "text" {
+            // letters grow with the box (like a picture), then it's as tall as its lines need
             o.width = max(40, width * s)
+            o.setData("fontSize", max(4, num((raw["data"] as? [String: Any])?["fontSize"], 16) * s))
+            o.height = TextDraw.fitHeight(o)
         }
         o.touch()
         return o
@@ -466,7 +469,7 @@ extension EdObject {
             o.height = max(1, height * sy)
         } else {
             o.width = max(8, width * sx)
-            if type != "text" { o.height = max(8, height * sy) }
+            if type != "text" { o.height = max(8, height * sy) } else { o.height = TextDraw.fitHeight(o) }
             if type == "shape", let pts = (raw["data"] as? [String: Any])?["points"] as? [Any] {
                 o.setData("points", pts.enumerated().map { i, v in num(v) * (i % 2 == 0 ? sx : sy) })
             }
