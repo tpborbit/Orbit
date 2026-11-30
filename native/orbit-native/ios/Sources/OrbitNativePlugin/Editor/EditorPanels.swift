@@ -252,7 +252,7 @@ final class PalettePanelController: UIViewController {
         build()
     }
 
-    /// the toolbar colour changes as you pick — no Save needed (the toolbar redraws when the panel closes)
+    /// the toolbar colour changes as you pick — no Save needed; its dot is recoloured in place right away
     private func applyNow() {
         guard let host = host else { return }
         if let i = editIndex {
@@ -260,6 +260,7 @@ final class PalettePanelController: UIViewController {
             if p.indices.contains(i) { p[i] = draft }
             host.setPalette(p, tool)
             host.config.ink[tool]?.color = draft
+            host.livePaletteColor(tool, index: i, draft)
         } else {
             host.addColor(draft, tool, custom: false)
         }

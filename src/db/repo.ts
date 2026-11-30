@@ -10,6 +10,7 @@ import type {
   Workspace,
 } from './types'
 import { fromDateKey, newId, nowIso, toDateKey } from '../lib/util'
+import { uniqueDocTitle } from './uniqueTitle'
 
 /* ------------------------------ Settings ------------------------------ */
 
@@ -210,6 +211,7 @@ export async function duplicateDocument(doc: OrbitDocument) {
     updatedAt: now,
   }
   await db.transaction('rw', db.documents, db.canvasObjects, async () => {
+    copy.title = await uniqueDocTitle(copy.title, copy.folderId)
     await db.documents.add(copy)
     for (const p of doc.pages) {
       const objs = await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()

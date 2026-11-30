@@ -23,6 +23,7 @@
 				<string>com.microsoft.word.doc</string>
 				<string>org.openxmlformats.presentationml.presentation</string>
 				<string>com.microsoft.powerpoint.ppt</string>
+				<string>public.plain-text</string>
 			</array>
 		</dict>
 		<dict>

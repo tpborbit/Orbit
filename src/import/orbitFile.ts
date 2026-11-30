@@ -9,6 +9,7 @@ import type { CanvasObject, DocPage, OrbitDocument, Recording } from '../db/type
 import { newId, nowIso } from '../lib/util'
 import { exportDocumentPdf } from '../pdf/export'
 import { pushAll } from '../lib/arr'
+import { uniqueDocTitle } from '../db/uniqueTitle'
 
 const MARK = '%ORBIT-NOTEBOOK-1 '
 
@@ -174,6 +175,7 @@ export async function importOrbitBundle(b: Bundle, folderId?: string): Promise<O
       const bytes = fromB64(f.b64)
       await db.files.add({ id: fileMap.get(f.id)!, name: f.name, type: f.type, size: bytes.length, blob: new Blob([bytes as BlobPart], { type: f.type }), createdAt: now })
     }
+    doc.title = await uniqueDocTitle(doc.title, doc.folderId)
     await db.documents.add(doc)
     if (objects.length) await db.canvasObjects.bulkAdd(objects)
     if (recordings.length) await db.recordings.bulkAdd(recordings)

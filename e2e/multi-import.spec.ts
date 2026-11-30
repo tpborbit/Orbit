@@ -14,7 +14,7 @@ test('import several files at once', async ({ page }) => {
   await chooser.setFiles([
     { name: 'Week A.pdf', mimeType: 'application/pdf', buffer: readFileSync('e2e/fixtures/planner.pdf') },
     { name: 'Week B.pdf', mimeType: 'application/pdf', buffer: readFileSync('e2e/fixtures/planner.pdf') },
-    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') },
+    { name: 'notes.xyz', mimeType: 'application/octet-stream', buffer: Buffer.from('hi') },
   ])
   const list = page.getByTestId('import-list')
   await expect(list.locator('li')).toHaveCount(3)
@@ -121,4 +121,30 @@ test('Word and PowerPoint files are accepted (in a browser they ask to be saved 
   await page.getByTestId('import-all').click()
   await expect(page.getByTestId('import-done')).toBeVisible({ timeout: 20000 })
   await expect(page.getByTestId('import-list')).toContainText('iPad app')
+})
+
+/* A .txt file becomes a PDF notebook; importing the same name twice keeps both (the second is "… (2)"). */
+test('.txt imports as a PDF, and a same-name file comes in as its own copy', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await freshApp(page, '/documents')
+  const text = Array.from({ length: 90 }, (_, i) => `Line ${i + 1}: the quick brown fox jumps over the lazy dog — สวัสดี`).join('\n')
+  for (let round = 0; round < 2; round++) {
+    await page.getByTestId('import-pdf').click()
+    const fc = page.waitForEvent('filechooser')
+    await page.getByTestId('choose-pdf').click()
+    await (await fc).setFiles([
+      { name: 'Notes.txt', mimeType: 'text/plain', buffer: Buffer.from(text) },
+      { name: 'Other.txt', mimeType: 'text/plain', buffer: Buffer.from('short') },
+    ])
+    await page.getByTestId('import-all').click()
+    await expect(page.getByTestId('import-done')).toBeVisible({ timeout: 20000 })
+    await page.keyboard.press('Escape')
+  }
+  const docs = await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts' as string)
+    return (await db.documents.toArray()).map((d: { title: string; pages: unknown[] }) => ({ t: d.title, n: d.pages.length }))
+  })
+  const titles = docs.map((d: { t: string }) => d.t).sort()
+  expect(titles).toEqual(['Notes', 'Notes (2)', 'Other', 'Other (2)'])
+  expect(docs.find((d: { t: string }) => d.t === 'Notes')!.n).toBeGreaterThanOrEqual(2)
 })

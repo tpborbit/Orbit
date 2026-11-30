@@ -11,6 +11,7 @@ import { storeImage } from '../lib/files'
 import { newId, nowIso } from '../lib/util'
 import { Archive, bv41, nums, parseBplist, parsePlist, pbF32, pbFields, pbRecords, pbStr, rtfText, tpl, type TplValue } from './formats'
 import { pushAll } from '../lib/arr'
+import { uniqueDocTitle } from '../db/uniqueTitle'
 
 export const isForeignNotebook = (f: File) => /\.(note|goodnotes)$/i.test(f.name)
 
@@ -464,6 +465,7 @@ export async function importForeignNotebook(file: File, folderId?: string, title
     updatedAt: now,
   }
   await db.transaction('rw', db.documents, db.canvasObjects, db.recordings, async () => {
+    doc.title = await uniqueDocTitle(doc.title, doc.folderId)
     await db.documents.add(doc)
     if (built.objects.length) await db.canvasObjects.bulkAdd(built.objects)
     for (const r of built.recordings) await db.recordings.add({ id: newId(), ownerKey: docId, fileId: r.fileId, title: r.title, startedAt: r.startedAt, durationMs: r.durationMs, createdAt: now, updatedAt: now })

@@ -168,6 +168,12 @@ extension EditorViewController {
         titleLabel.textColor = chromeInk
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingTail
+        // tap the name to rename the notebook
+        titleLabel.isUserInteractionEnabled = true
+        titleLabel.accessibilityTraits = .button
+        titleLabel.accessibilityHint = "Rename notebook"
+        titleLabel.gestureRecognizers?.forEach { titleLabel.removeGestureRecognizer($0) }
+        titleLabel.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(renameNotebook)))
         let saved = chrome.savedLabel
         saved.font = .systemFont(ofSize: 12, weight: .medium)
         saved.textColor = UIColor(white: 1, alpha: 0.7)
@@ -890,6 +896,7 @@ extension EditorViewController {
             dot.layer.borderWidth = 0.5
             dot.layer.borderColor = UIColor(white: 0, alpha: 0.12).cgColor
             dot.isUserInteractionEnabled = false
+            dot.tag = 7700
             let on = c.lowercased() == o.color.lowercased()
             if on {
                 let ring = UIView(frame: CGRect(x: 1, y: 5, width: 30, height: 30))
@@ -954,6 +961,7 @@ extension EditorViewController {
             let dot = UIView(frame: CGRect(x: (36 - d) / 2, y: (40 - d) / 2, width: d, height: d))
             dot.backgroundColor = Invert.show(o.color, config.invert && t != .highlighter)
             dot.alpha = t == .highlighter ? 0.55 : 1
+            dot.tag = 7701
             dot.layer.cornerRadius = d / 2
             dot.isUserInteractionEnabled = false
             b.addSubview(dot)
@@ -974,6 +982,18 @@ extension EditorViewController {
                 self?.rebuildTools()
             })
         }
+    }
+
+    /// a toolbar colour being edited in the colour panel: recolour its dot (and the size dots) right away,
+    /// without rebuilding the toolbar under the open panel
+    func livePaletteColor(_ t: InkTool, index: Int, _ hex: String) {
+        guard case .ink(let cur) = tool, cur == t else { return }
+        let show = Invert.show(hex, config.invert && t != .highlighter)
+        if let pal = chrome.paletteStack, let b = pal.arrangedSubviews.first(where: { $0.tag == index && $0 is UIButton }) {
+            b.viewWithTag(7700)?.backgroundColor = show
+            b.accessibilityLabel = "Colour \(hex)"
+        }
+        for v in optionStack.arrangedSubviews { if let d = v.viewWithTag(7701) { d.backgroundColor = show } }
     }
 
     @objc func paletteHold(_ g: UILongPressGestureRecognizer) {
@@ -1217,5 +1237,34 @@ final class PaletteScroll: ChromeScroll, UIScrollViewDelegate {
 
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         if pal.axis == .vertical { targetContentOffset.pointee.y = snapped(targetContentOffset.pointee.y) } else { targetContentOffset.pointee.x = snapped(targetContentOffset.pointee.x) }
+    }
+}
+
+extension EditorViewController {
+    /// "Rename notebook": a small box with the current name selected, like Files and GoodNotes
+    @objc func renameNotebook() {
+        let a = UIAlertController(title: "Rename notebook", message: nil, preferredStyle: .alert)
+        a.addTextField { [weak self] f in
+            f.text = self?.config.title
+            f.clearButtonMode = .whileEditing
+            f.autocapitalizationType = .sentences
+            f.returnKeyType = .done
+            f.accessibilityIdentifier = "rename-field"
+            DispatchQueue.main.async { f.selectAll(nil) }
+        }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Rename", style: .default) { [weak self, weak a] _ in
+            guard let self = self else { return }
+            let t = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !t.isEmpty, t != self.config.title else { return }
+            self.applyRename(t)
+        })
+        present(a, animated: true)
+    }
+
+    func applyRename(_ t: String) {
+        config.title = t
+        titleLabel.text = t
+        onCommand?(["cmd": "rename", "title": t])
     }
 }

@@ -141,7 +141,17 @@ final class CropCanvas: UIView {
         image?.draw(in: img)
         c.setFillColor(UIColor(white: 0, alpha: 0.5).cgColor)
         let outline: CGPath
-        if mode == "free" {
+        if mode == "free" && tracing {
+            // still drawing: an open line — the straight closing edge appears only when the finger lifts
+            let m = CGMutablePath()
+            var i = 0
+            while i + 1 < path.count {
+                let q = CGPoint(x: origin.x + CGFloat(path[i]) * k, y: origin.y + CGFloat(path[i + 1]) * k)
+                if i == 0 { m.move(to: q) } else { m.addLine(to: q) }
+                i += 2
+            }
+            outline = m
+        } else if mode == "free" {
             outline = CropShapes.path(path, scale: k, offset: origin)
         } else if isShape {
             outline = CropShapes.path(CropShapes.polygon(mode, crop, round), scale: k, offset: origin)
@@ -149,7 +159,7 @@ final class CropCanvas: UIView {
             outline = CGPath(rect: toView(crop), transform: nil)
         }
         // dim what's cut away
-        if mode != "free" || path.count >= 6 {
+        if mode != "free" || (path.count >= 6 && !tracing) {
             c.addRect(img)
             c.addPath(outline)
             c.fillPath(using: .evenOdd)

@@ -6,6 +6,7 @@ import type { CanvasObject, DocPage, OrbitDocument } from '../../db/types'
 import { storeImage } from '../../lib/files'
 import { newId, nowIso } from '../../lib/util'
 import { makeObject } from '../../canvas/store'
+import { uniqueDocTitle } from '../../db/uniqueTitle'
 
 /** files waiting for "where should these go?" — several can arrive together ("Open in Orbit" with
  * many selected sends them one by one, a moment apart): they gather into one list, one question */
@@ -103,6 +104,7 @@ export async function notebookFromPictures(files: File[], title: string, folderI
   const now = nowIso()
   const doc: OrbitDocument = { id, title: title.trim() || 'Pictures', kind: 'notebook', pages: made.map((m) => m.page), favorite: false, paper: 'white', isPlanner: false, folderId: folderId || undefined, createdAt: now, updatedAt: now }
   await db.transaction('rw', db.documents, db.canvasObjects, async () => {
+    doc.title = await uniqueDocTitle(doc.title, doc.folderId)
     await db.documents.add(doc)
     await db.canvasObjects.bulkAdd(made.map((m) => m.obj))
   })
@@ -116,6 +118,7 @@ export async function notebookFromPicture(file: File, title: string, folderId?: 
   const now = nowIso()
   const doc: OrbitDocument = { id, title: title.trim() || 'Picture', kind: 'notebook', pages: [page], favorite: false, paper: 'white', isPlanner: false, folderId: folderId || undefined, createdAt: now, updatedAt: now }
   await db.transaction('rw', db.documents, db.canvasObjects, async () => {
+    doc.title = await uniqueDocTitle(doc.title, doc.folderId)
     await db.documents.add(doc)
     await db.canvasObjects.add(obj)
   })
