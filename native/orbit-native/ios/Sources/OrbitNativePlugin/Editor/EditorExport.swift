@@ -232,7 +232,7 @@ final class ExportController: OrbitSheet, UITextFieldDelegate {
         inc.axis = .vertical
         inc.spacing = 10
         group("Include", inc)
-        group("Format", segmented(["PDF", "Images (PNG)"], 0) { [weak self] i in self?.format = i == 0 ? "pdf" : "png"; self?.refresh() })
+        group("Format", segmented(["PDF", "Images (PNG)", "Orbit file"], 0) { [weak self] i in self?.format = ["pdf", "png", "orbit"][i]; self?.refresh() })
         let m = segmented(["Editable (vector)", "Flattened"], 0) { [weak self] i in self?.mode = i == 0 ? "vector" : "flatten" }
         modeRow = m
         group("PDF", m, note: note("Editable keeps the PDF’s text selectable and your ink sharp. Flattened turns each page into one picture."))

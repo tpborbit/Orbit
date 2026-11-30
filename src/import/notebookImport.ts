@@ -10,6 +10,7 @@ import { INK_PRESETS } from '../canvas/ink'
 import { storeImage } from '../lib/files'
 import { newId, nowIso } from '../lib/util'
 import { Archive, bv41, nums, parseBplist, parsePlist, pbF32, pbFields, pbRecords, pbStr, rtfText, tpl, type TplValue } from './formats'
+import { pushAll } from '../lib/arr'
 
 export const isForeignNotebook = (f: File) => /\.(note|goodnotes)$/i.test(f.name)
 
@@ -215,7 +216,7 @@ async function fromNotability(zip: Zip, fileName: string, docId: string): Promis
     const s = scale[pi]
     objects.push(textObject(`${docId}:${pages[pi].id}`, z.n++, x * s, (yy - tops[pi]) * s, w * s, h * s, t.text, t.size * s, t.color))
   }
-  pages.forEach((p, i) => objects.push(...inkObjects(`${docId}:${p.id}`, ink[i], z)))
+  pages.forEach((p, i) => pushAll(objects, inkObjects(`${docId}:${p.id}`, ink[i], z)))
   if (!pages.length) pages.push({ id: newId(), source: { kind: 'template', template: 'blank' }, width: paperW, height: paperH, rotation: 0 })
 
   // voice recordings
@@ -425,7 +426,7 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
       }
       flush()
     }
-    objects.push(...inkObjects(owner, ink, z))
+    pushAll(objects, inkObjects(owner, ink, z))
   }
   if (!pages.length) throw new Error('No pages could be read from this GoodNotes file.')
   const recordings: Built['recordings'] = []

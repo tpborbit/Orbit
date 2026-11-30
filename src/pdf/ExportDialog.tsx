@@ -12,10 +12,11 @@ import { useCanvasLiveData } from '../canvas/useCanvasLiveData'
 import { paperStyle } from '../canvas/paper'
 import type { CanvasData } from '../canvas/context'
 import { cx, downloadBlob, formatBytes } from '../lib/util'
+import { db } from '../db/db'
 
 const noop = () => {}
 type Range = 'all' | 'current' | 'custom' | 'selected' | 'flagged'
-type Format = 'pdf' | 'png'
+type Format = 'pdf' | 'png' | 'orbit'
 export interface PresentOptions {
   pageIds: string[]
   annotations: boolean
@@ -131,7 +132,11 @@ export function ExportDialog({
       const d = subDoc()
       const base = safeName(doc.title) + label() + (!background ? ' (annotations only)' : !annotations ? ' (clean)' : '')
       let file: File
-      if (format === 'pdf') {
+      if (format === 'orbit') {
+        // the whole notebook: a PDF every app opens, with Orbit's editable data inside
+        const { exportOrbitPdf } = await import('../import/orbitFile')
+        file = await exportOrbitPdf(await (async () => (await db.documents.get(doc.id)) ?? doc)(), canvasData(), (f) => setProgress(f))
+      } else if (format === 'pdf') {
         const bytes = await exportDocumentPdf(d, canvasData(), { mode, annotations, background, signal: signal.current, onProgress: (a, t) => setProgress(a / t) })
         file = new File([bytes as BlobPart], `${base}${mode === 'flatten' ? ' (flattened)' : ''}.pdf`, { type: 'application/pdf' })
       } else {
@@ -337,9 +342,15 @@ export function ExportDialog({
                 options={[
                   { value: 'pdf', label: 'PDF' },
                   { value: 'png', label: 'Images (PNG)' },
+                  { value: 'orbit', label: 'Orbit file' },
                 ]}
               />
             </Group>
+            {format === 'orbit' && (
+              <div className="max-w-[340px] text-[12px] text-[var(--text-2)]" data-testid="orbit-file-note">
+                “….orbit.pdf”: every app (GoodNotes, Notability, Files…) opens it as a PDF with all your annotations; Orbit opens it fully editable. The whole notebook is saved.
+              </div>
+            )}
             {format === 'pdf' && (
               <Group label="Quality">
                 <GlassSegmentedControl

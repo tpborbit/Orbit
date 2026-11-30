@@ -10,6 +10,7 @@ import { invertColor, useInvert } from './context'
 import { ColorSwatches } from './ColorPicker'
 import { FONTS, fontStack, measureTextHeight } from './text'
 import type { EditorStore } from './store'
+import { minOf, maxOf } from '../lib/arr'
 
 /* ----------------------------- Context menu ----------------------------- */
 
@@ -378,10 +379,10 @@ export function CropDialog({
       // crop to the shape's bounds; the shape itself hides everything outside it
       const xs = path.filter((_, i) => i % 2 === 0)
       const ys = path.filter((_, i) => i % 2 === 1)
-      const x0 = Math.max(0, Math.floor(Math.min(...xs)))
-      const y0 = Math.max(0, Math.floor(Math.min(...ys)))
-      const x1 = Math.min(nw, Math.ceil(Math.max(...xs)))
-      const y1 = Math.min(nh, Math.ceil(Math.max(...ys)))
+      const x0 = Math.max(0, Math.floor(minOf(xs)))
+      const y0 = Math.max(0, Math.floor(minOf(ys)))
+      const x1 = Math.min(nw, Math.ceil(maxOf(xs)))
+      const y1 = Math.min(nh, Math.ceil(maxOf(ys)))
       return onSave({ x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) }, path.map((v) => Math.round(v * 10) / 10))
     }
     onSave(full ? undefined : crop)

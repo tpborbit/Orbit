@@ -4,6 +4,7 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import { db } from '../db/db'
 import { disableNativePdf, nativePdfAvailable, renderNativePage } from './nativePdf'
+import { minOf, maxOf } from '../lib/arr'
 
 // The legacy build includes polyfills needed by older iPad Safari versions.
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -430,10 +431,10 @@ async function renderInverted(fileId: string, index: number, scale: number): Pro
       xs.push(t[0] * q[k] + t[2] * q[k + 1] + t[4])
       ys.push(t[1] * q[k] + t[3] * q[k + 1] + t[5])
     }
-    const x = Math.max(0, Math.floor(Math.min(...xs)))
-    const y = Math.max(0, Math.floor(Math.min(...ys)))
-    const w = Math.min(out.width, Math.ceil(Math.max(...xs))) - x
-    const h = Math.min(out.height, Math.ceil(Math.max(...ys))) - y
+    const x = Math.max(0, Math.floor(minOf(xs)))
+    const y = Math.max(0, Math.floor(minOf(ys)))
+    const w = Math.min(out.width, Math.ceil(maxOf(xs))) - x
+    const h = Math.min(out.height, Math.ceil(maxOf(ys))) - y
     // tiny images are usually icons/bullets that should follow the text colour
     if (w < 24 || h < 24) continue
     ctx.drawImage(src, x, y, w, h, x, y, w, h)
