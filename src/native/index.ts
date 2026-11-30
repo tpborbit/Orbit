@@ -77,6 +77,8 @@ interface OrbitNativePlugin {
   deleteCalendarEvent(o: { id: string }): Promise<void>
   /** iPad: Word / PowerPoint (.doc .docx .ppt .pptx) → PDF with iPadOS's Office viewer */
   officeToPdf(o: { data: string; name: string }): Promise<{ data: string }>
+  /** iPad: a password-protected PDF → the same pages without the lock (wrong password: rejects "wrong-password") */
+  unlockPdf(o: { data: string; password: string }): Promise<{ data: string }>
   /** fast PDF pages (see pdf/nativePdf.ts) */
   pdfStatus(o: { fileId: string }): Promise<{ size: number }>
   pdfWrite(o: { fileId: string; data: string; first: boolean; last: boolean }): Promise<void>

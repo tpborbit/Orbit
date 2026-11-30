@@ -36,7 +36,7 @@ extension EditorViewController: UIDropInteractionDelegate {
     }
 
     /// the picture's own bytes when possible (GIF / PNG / JPEG / HEIC…), else a picture object, else a link to one
-    private func loadDropped(_ p: NSItemProvider, _ done: @escaping (Data?, String, String) -> Void) {
+    func loadDropped(_ p: NSItemProvider, _ done: @escaping (Data?, String, String) -> Void) {
         let name = p.suggestedName ?? "Picture"
         let finish: (Data?, String, String) -> Void = { d, t, n in DispatchQueue.main.async { done(d, t, n) } }
         let kinds: [(UTType, String, String)] = [(.gif, "image/gif", "gif"), (.png, "image/png", "png"), (.jpeg, "image/jpeg", "jpg"), (.webP, "image/webp", "webp"), (.heic, "image/heic", "heic")]
@@ -76,5 +76,37 @@ extension EditorViewController: UIDropInteractionDelegate {
         guard data.count < 25_000_000 else { showToast("Pictures must be 25 MB or smaller."); return }
         onCommand?(["cmd": "store-image", "data": data.base64EncodedString(), "name": name, "type": type,
                     "ownerId": page.page.ownerId, "x": Double(point.x), "y": Double(point.y), "pageWidth": page.page.width])
+    }
+
+    /// Paste from the system clipboard (also Handoff from a Mac): a picture is read in the background from its own
+    /// bytes (no freeze while it comes over, no re-encoding), and wins over the "￼" placeholder text that copied
+    /// pictures carry (that's what showed up as [obj])
+    func pasteSystem(at p: CGPoint, on page: PageView) {
+        let pb = UIPasteboard.general
+        if pb.hasImages, let provider = pb.itemProviders.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) || $0.canLoadObject(ofClass: UIImage.self) }) {
+            showToast("Pasting picture…")
+            if provider.suggestedName == nil { provider.suggestedName = "Pasted" }
+            loadDropped(provider) { [weak self] data, type, name in
+                guard let self = self, let data = data else { self?.showToast("That picture couldn’t be pasted."); return }
+                self.sendImageData(data, type: type, name: name, at: p, on: page)
+            }
+            return
+        }
+        if pb.hasStrings, let t = EditorViewController.cleanPasteText(pb.string) { pasteText(t, at: p, on: page) }
+    }
+
+    /// copied text without the "￼" object placeholders; nil when nothing real is left
+    static func cleanPasteText(_ s: String?) -> String? {
+        guard let s = s else { return nil }
+        let t = s.replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
+    }
+
+    /// what Paste would add, without fetching it (Handoff fetches are slow): "picture", "text" or nil
+    var systemPasteKind: String? {
+        let pb = UIPasteboard.general
+        if pb.hasImages { return "picture" }
+        if pb.hasStrings { return "text" }
+        return nil
     }
 }

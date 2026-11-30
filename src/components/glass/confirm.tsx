@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { GlassButton, GlassDialog } from './index'
 
@@ -7,7 +7,9 @@ interface ConfirmReq {
   body?: string
   confirmLabel?: string
   danger?: boolean
-  resolve: (ok: boolean) => void
+  /** a password box (locked PDFs): the typed text comes back through `text` */
+  password?: boolean
+  resolve: (ok: boolean, text?: string) => void
 }
 
 const useConfirm = create<{ req: ConfirmReq | null; set: (r: ConfirmReq | null) => void }>((set) => ({
@@ -20,10 +22,17 @@ export function confirmDialog(opts: Omit<ConfirmReq, 'resolve'>): Promise<boolea
   return new Promise((resolve) => useConfirm.getState().set({ ...opts, resolve }))
 }
 
+/** asks for a password; null when cancelled */
+export function passwordDialog(opts: { title: string; body?: string; confirmLabel?: string }): Promise<string | null> {
+  return new Promise((resolve) => useConfirm.getState().set({ ...opts, password: true, resolve: (ok, text) => resolve(ok ? (text ?? '') : null) }))
+}
+
 export function ConfirmHost() {
   const { req, set } = useConfirm()
+  const [text, setText] = useState('')
+  useEffect(() => setText(''), [req])
   const close = (ok: boolean) => {
-    req?.resolve(ok)
+    req?.resolve(ok, text)
     set(null)
   }
   // lets an open popover (e.g. the colour panel) stay open behind the confirmation
@@ -47,6 +56,18 @@ export function ConfirmHost() {
       }
     >
       {req?.body && <p className="text-[15px] text-[var(--text-2)]">{req.body}</p>}
+      {req?.password && (
+        <input
+          type="password"
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && close(true)}
+          placeholder="Password"
+          data-testid="password-field"
+          className="mt-3 h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2,transparent)] px-3 text-[15px] outline-none"
+        />
+      )}
     </GlassDialog>
   )
 }

@@ -84,6 +84,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var lassoPts: [CGPoint] = []
     var selection: [String] = []
     var selectionOwner: String?
+    /// paper + invert the page views were made with (a change makes new ones)
+    var pagesLook = ""
 
     init(config: EditorConfig, objects: [[String: Any]]) {
         self.config = config
@@ -279,20 +281,38 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     /// (re)build the pages (after adding, removing or moving one)
     func layoutPages() {
-        pageViews.forEach { $0.removeFromSuperview() }
+        // pages that are still there, the same size and look, are kept as they are (already drawn): adding,
+        // removing, moving or flagging a page used to throw every page away and draw them all again
+        let look = "\(config.paper)|\(config.invert)"
+        var keep: [String: PageView] = [:]
+        if look == pagesLook { for v in pageViews { keep[v.page.id] = v } }
+        pagesLook = look
+        let wanted = Set(config.pages.map { $0.id })
+        for v in pageViews where keep[v.page.id] == nil || !wanted.contains(v.page.id) { v.removeFromSuperview() }
         pageViews = []
         let paper: UIColor = config.paper == "dark" ? UIColor(red: 0.11, green: 0.114, blue: 0.13, alpha: 1) : config.paper == "cream" ? UIColor(red: 0.984, green: 0.965, blue: 0.914, alpha: 1) : .white
         var y: Double = 0
         let maxW = config.pages.map { $0.width }.max() ?? 595
+        let z0 = scroll.zoomScale
+        content.transform = .identity
         for p in config.pages {
-            let v = PageView(page: p, paper: paper, dark: config.paper == "dark", invert: config.invert) { [weak self] page in self?.pdfPage(page) }
+            let v: PageView
+            if let old = keep[p.id], old.page.width == p.width, old.page.height == p.height, old.page.kind == p.kind, old.page.template == p.template, old.page.fileId == p.fileId, old.page.pdfIndex == p.pdfIndex {
+                old.page = p
+                v = old
+                keep[p.id] = nil
+            } else {
+                keep[p.id]?.removeFromSuperview()
+                keep[p.id] = nil
+                v = PageView(page: p, paper: paper, dark: config.paper == "dark", invert: config.invert) { [weak self] page in self?.pdfPage(page) }
+                content.addSubview(v)
+            }
             v.frame.origin = CGPoint(x: (maxW - p.width) / 2, y: y)
-            content.addSubview(v)
             pageViews.append(v)
             y += p.height + 5 // same gap as the web app
         }
-        let z = scroll.zoomScale
-        content.transform = .identity
+        keep.values.forEach { $0.removeFromSuperview() }
+        let z = z0
         content.frame = CGRect(x: 0, y: 0, width: maxW, height: max(1, y - 5))
         content.transform = CGAffineTransform(scaleX: z, y: z)
         content.frame.origin = .zero
@@ -675,10 +695,22 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             samples = (1...steps).map { i in CGPoint(x: last.x + (p.x - last.x) * CGFloat(i) / CGFloat(steps), y: last.y + (p.y - last.y) * CGFloat(i) / CGFloat(steps)) }
         }
         eraseLast = p
-        let owner = page.page.ownerId
-        for s in samples {
+        // the page under the eraser, plus the pages next to it: a line drawn across onto this page still
+        // belongs to the page it started on, and it erases from here too (in that page's coordinates)
+        var targets: [(owner: String, dx: CGFloat, dy: CGFloat, own: Bool)] = [(page.page.ownerId, 0, 0, true)]
+        if let i = pageViews.firstIndex(where: { $0 === page }) {
+            for j in [i - 1, i + 1] where pageViews.indices.contains(j) {
+                let q = pageViews[j]
+                targets.append((q.page.ownerId, page.frame.minX - q.frame.minX, page.frame.minY - q.frame.minY, false))
+            }
+        }
+        for s0 in samples {
             var changes: [(String, EdObject?)] = []
-            for o in model.on(owner) where !o.locked {
+            for t in targets {
+            let s = CGPoint(x: s0.x + t.dx, y: s0.y + t.dy)
+            for o in model.on(t.owner) where !o.locked {
+                // on a neighbouring page: only what sticks out past its own page
+                if !t.own, let q = pageViews.first(where: { $0.page.ownerId == t.owner }), q.bounds.contains(o.pageBounds) { continue }
                 if o.type == "shape" {
                     if o.pageBounds.insetBy(dx: -r, dy: -r).contains(s), shapeNear(o, s, r) { changes.append((o.id, nil)) }
                     continue
@@ -702,6 +734,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 } else if o.hit(s, r: r) {
                     changes.append((o.id, nil))
                 }
+            }
             }
             if !changes.isEmpty { model.live(changes) }
         }
@@ -882,10 +915,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             changes.append((id, n))
         }
         guard !changes.isEmpty else { return }
+        // the selection belongs to the new page *before* the pages redraw: the redraw draws the frame on the
+        // selection's page, and with the old owner it drew it on the page the picture left (the frame stayed behind)
+        selectionOwner = to.page.ownerId
+        model.live(changes)
         removePictureKnobs(from)
         from.overlay.path = nil
-        model.live(changes)
-        selectionOwner = to.page.ownerId
     }
 
     func drawLasso(_ page: PageView) {

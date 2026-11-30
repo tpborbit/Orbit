@@ -84,3 +84,49 @@ final class OfficeConverter: NSObject, WKNavigationDelegate {
         OfficeConverter.running.removeAll { $0 === self }
     }
 }
+
+/// Locked (password) PDFs: opened with the password, then every page drawn into a new PDF without the lock
+/// (still vector: text stays sharp and selectable), so Orbit can show, annotate and export it like any other.
+extension OrbitNativePlugin {
+    @objc func unlockPdf(_ call: CAPPluginCall) {
+        guard let b64 = call.getString("data"), let data = Data(base64Encoded: b64) else { return call.reject("Bad file data") }
+        let password = call.getString("password") ?? ""
+        DispatchQueue.global(qos: .userInitiated).async {
+            switch PdfUnlock.unlock(data, password: password) {
+            case .success(let out): call.resolve(["data": out.base64EncodedString()])
+            case .failure(let e): call.reject(e.message)
+            }
+        }
+    }
+}
+
+enum PdfUnlock {
+    struct Failure: Error { let message: String }
+
+    static func unlock(_ data: Data, password: String) -> Result<Data, Failure> {
+        guard let provider = CGDataProvider(data: data as CFData), let doc = CGPDFDocument(provider) else { return .failure(Failure(message: "This PDF couldn't be opened.")) }
+        if doc.isEncrypted && !doc.isUnlocked {
+            guard doc.unlockWithPassword(password) else { return .failure(Failure(message: "wrong-password")) }
+        }
+        let out = NSMutableData()
+        guard let consumer = CGDataConsumer(data: out as CFMutableData), let ctx = CGContext(consumer: consumer, mediaBox: nil, nil) else { return .failure(Failure(message: "Couldn't make the PDF.")) }
+        for i in 1...max(1, doc.numberOfPages) {
+            guard let page = doc.page(at: i) else { continue }
+            let box = page.getBoxRect(.cropBox)
+            let angle = ((page.rotationAngle % 360) + 360) % 360
+            let turned = angle == 90 || angle == 270
+            var media = CGRect(x: 0, y: 0, width: turned ? box.height : box.width, height: turned ? box.width : box.height)
+            let info = [kCGPDFContextMediaBox as String: Data(bytes: &media, count: MemoryLayout<CGRect>.size)] as CFDictionary
+            ctx.beginPDFPage(info)
+            ctx.saveGState()
+            // the page as it's shown (its turn included), filling the new page
+            ctx.concatenate(page.getDrawingTransform(.cropBox, rect: media, rotate: 0, preserveAspectRatio: true))
+            ctx.clip(to: box)
+            ctx.drawPDFPage(page)
+            ctx.restoreGState()
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
+        return .success(out as Data)
+    }
+}

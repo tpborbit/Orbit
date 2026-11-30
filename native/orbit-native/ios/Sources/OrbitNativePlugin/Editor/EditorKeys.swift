@@ -54,8 +54,7 @@ extension EditorViewController {
         let visible = scroll.convert(scroll.bounds, to: page).intersection(page.bounds)
         let c = visible.isNull ? CGPoint(x: page.bounds.midX, y: page.bounds.midY) : CGPoint(x: visible.midX, y: visible.midY)
         if !EditorViewController.clipboard.isEmpty { pasteClipboard(at: c, on: page) }
-        else if let img = UIPasteboard.general.image { sendImage(img, name: "Pasted.png", at: c, on: page) }
-        else if let t = UIPasteboard.general.string, !t.isEmpty { pasteText(t, at: c, on: page) }
+        else { pasteSystem(at: c, on: page) }
     }
     @objc func keySelectAll() { setTool(.lasso); selectAllOnPage() }
     @objc func keyGroup() { if selection.count > 1 { groupSelection(true) } }
