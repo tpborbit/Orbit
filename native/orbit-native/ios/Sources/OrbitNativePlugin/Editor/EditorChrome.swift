@@ -743,20 +743,14 @@ extension EditorViewController {
         func tinted(_ t: InkTool) -> UIColor? { inkActive == t ? Invert.show(config.ink[t]?.color ?? "#ffffff", config.invert && t != .highlighter) : nil }
         var buttons: [String: UIView] = [:]
         let penIcon = EditorViewController.penTypes.first { $0.0 == config.penType }?.2 ?? "pen-tool"
+        var penRef: UIButton?
         let pen = toolButton(penIcon, "Pen: \(EditorViewController.penTypes.first { $0.0 == config.penType }?.1 ?? "Pen") (tap again to change type)", active: penActive, tint: penActive ? tinted(config.penType) : nil) { [weak self] in
-            guard let self = self, !penActive else { return }
+            guard let self = self else { return }
+            // tap the Pen again: pen type, with Stabilization under it
+            if penActive { self.openPenTypePanel(from: penRef); return }
             self.setTool(.ink(self.config.penType))
         }
-        if penActive {
-            // tap the Pen again: choose fountain / ballpoint / brush
-            pen.menu = UIMenu(title: "Pen type", children: EditorViewController.penTypes.map { t, label, ic in
-                UIAction(title: label, image: icon(ic, size: 20), state: t == config.penType ? .on : .off) { [weak self] _ in
-                    self?.config.penType = t
-                    self?.setTool(.ink(t))
-                }
-            })
-            pen.showsMenuAsPrimaryAction = true
-        }
+        penRef = pen
         buttons["pen"] = pen
         buttons["pencil"] = toolButton("pencil", "Pencil", active: inkActive == .pencil, tint: tinted(.pencil)) { [weak self] in self?.setTool(.ink(.pencil)) }
         buttons["highlighter"] = toolButton("highlighter", "Highlighter", active: inkActive == .highlighter, tint: tinted(.highlighter)) { [weak self] in self?.setTool(.ink(.highlighter)) }
@@ -1047,7 +1041,7 @@ extension EditorViewController {
 
     func openSizeEditor(_ t: InkTool, slot: Int, from anchor: UIView?) {
         let vc = UIViewController()
-        vc.preferredContentSize = CGSize(width: 290, height: 236)
+        vc.preferredContentSize = CGSize(width: 290, height: 150)
         let title = UILabel()
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         let value = UILabel()
@@ -1083,28 +1077,7 @@ extension EditorViewController {
             show()
         }, for: .valueChanged)
         let head = UIStackView(arrangedSubviews: [title, UIView(), value])
-        // Stabilization (like GoodNotes): steadies the line while you write — 0 follows the Pencil exactly
-        let stabTitle = UILabel()
-        stabTitle.font = .systemFont(ofSize: 13, weight: .semibold)
-        stabTitle.text = "Stabilization"
-        let stabValue = UILabel()
-        stabValue.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
-        stabValue.textColor = .secondaryLabel
-        let stab = UISlider()
-        stab.minimumValue = 0
-        stab.maximumValue = 1
-        stab.minimumTrackTintColor = accent
-        stab.value = Float(stabilization)
-        stab.accessibilityLabel = "Stabilization"
-        stabValue.text = "\(Int((stabilization * 100).rounded()))%"
-        stab.addAction(UIAction { [weak self] _ in
-            guard let self = self else { return }
-            let v = Double((stab.value * 20).rounded() / 20)
-            self.config.options["stabilization"] = v
-            stabValue.text = "\(Int((v * 100).rounded()))%"
-        }, for: .valueChanged)
-        let stabHead = UIStackView(arrangedSubviews: [stabTitle, UIView(), stabValue])
-        let stack = UIStackView(arrangedSubviews: [head, preview, slider, stabHead, stab])
+        let stack = UIStackView(arrangedSubviews: [head, preview, slider])
         stack.axis = .vertical
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -1325,5 +1298,80 @@ extension EditorViewController {
         if !selection.isEmpty { clearSelection() }
         model.commit(gone.map { ($0.id, nil) })
         showToast(gone.count == 1 ? "1 item cleared" : "\(gone.count) items cleared", action: ("Undo", { [weak self] in self?.model.undo() }))
+    }
+}
+
+extension EditorViewController {
+    /// the Pen tapped again: Fountain / Ballpoint / Brush, then Stabilization under them (like GoodNotes 6)
+    func openPenTypePanel(from anchor: UIView?) {
+        let vc = UIViewController()
+        vc.preferredContentSize = CGSize(width: 290, height: 250)
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let head = UILabel()
+        head.text = "PEN TYPE"
+        head.font = .systemFont(ofSize: 12, weight: .semibold)
+        head.textColor = .secondaryLabel
+        stack.addArrangedSubview(head)
+        for (t, label, ic) in EditorViewController.penTypes {
+            var c = UIButton.Configuration.plain()
+            c.title = label
+            c.image = icon(ic, size: 20)
+            c.imagePadding = 10
+            c.baseForegroundColor = .label
+            c.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 6, bottom: 9, trailing: 6)
+            let on = t == config.penType
+            let b = UIButton(configuration: c)
+            b.contentHorizontalAlignment = .leading
+            b.backgroundColor = on ? accent.withAlphaComponent(0.16) : .clear
+            b.layer.cornerRadius = 10
+            if on {
+                let tick = UIImageView(image: UIImage(systemName: "checkmark"))
+                tick.tintColor = accent
+                tick.translatesAutoresizingMaskIntoConstraints = false
+                b.addSubview(tick)
+                NSLayoutConstraint.activate([tick.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -10), tick.centerYAnchor.constraint(equalTo: b.centerYAnchor)])
+            }
+            b.accessibilityIdentifier = "pen-type-\(t.rawValue)"
+            b.addAction(UIAction { [weak self, weak vc] _ in
+                guard let self = self else { return }
+                self.config.penType = t
+                vc?.dismiss(animated: true)
+                self.setTool(.ink(t))
+            }, for: .touchUpInside)
+            stack.addArrangedSubview(b)
+        }
+        stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
+        // Stabilization: steadies the line while you write — 0 follows the Pencil exactly
+        let stabTitle = UILabel()
+        stabTitle.font = .systemFont(ofSize: 13, weight: .semibold)
+        stabTitle.text = "Stabilization"
+        let stabValue = UILabel()
+        stabValue.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        stabValue.textColor = .secondaryLabel
+        stabValue.text = "\(Int((stabilization * 100).rounded()))%"
+        let stab = UISlider()
+        stab.minimumValue = 0
+        stab.maximumValue = 1
+        stab.minimumTrackTintColor = accent
+        stab.value = Float(stabilization)
+        stab.accessibilityLabel = "Stabilization"
+        stab.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            let v = Double((stab.value * 20).rounded() / 20)
+            self.config.options["stabilization"] = v
+            stabValue.text = "\(Int((v * 100).rounded()))%"
+        }, for: .valueChanged)
+        stack.addArrangedSubview(UIStackView(arrangedSubviews: [stabTitle, UIView(), stabValue]))
+        stack.addArrangedSubview(stab)
+        vc.view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -12),
+            stack.topAnchor.constraint(equalTo: vc.view.topAnchor, constant: 12),
+        ])
+        popover(vc, from: anchor) { [weak self] in self?.rebuildTools() }
     }
 }

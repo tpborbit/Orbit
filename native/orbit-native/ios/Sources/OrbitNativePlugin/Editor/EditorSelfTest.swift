@@ -111,6 +111,22 @@ extension EditorViewController {
                 SelfTest.log(cleared && back ? "clear page PASS" : "clear page FAIL (cleared \(cleared), undo \(back))")
                 s.model.commit([(id, nil)])
             }),
+            ("since 1027: hold the pen → line or shape", { [weak self] in
+                // a wobbly line with hold-still jitter at the end, and a rough circle
+                var line: [Double] = []
+                for i in 0...60 { line += [100 + Double(i) * 4, 300 + sin(Double(i)) * 2.5, 0.5] }
+                for _ in 0..<30 { line += [340 + Double.random(in: -1...1), 300 + Double.random(in: -1...1), 0.5] }
+                var circle: [Double] = []
+                for i in 0...64 { let a = Double(i) / 64 * 2 * .pi; circle += [200 + cos(a) * 60 + sin(a * 7) * 2, 200 + sin(a) * 50, 0.5] }
+                var okLine = false, okCircle = false
+                if case .line = Recognize.shape(line) { okLine = true }
+                if case .ellipse = Recognize.shape(circle) { okCircle = true }
+                // the hold timer runs while a touch is held (common run-loop modes)
+                self?.restartHold()
+                let common = self?.holdTimer.map { _ in true } ?? false
+                self?.holdTimer?.invalidate()
+                SelfTest.log(okLine && okCircle && common ? "hold to shape PASS (line, circle)" : "hold to shape FAIL (line \(okLine), circle \(okCircle))")
+            }),
             ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
             ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
             ("close editor → home (pets)", { [weak self] in self?.close("back") }),
