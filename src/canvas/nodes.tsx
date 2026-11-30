@@ -19,6 +19,13 @@ import { objectBounds } from './geometry'
 
 type Obj<T extends CanvasObject['type']> = Extract<CanvasObject, { type: T }>
 
+/** the app's main colour (Settings → style / accent): cards on the page follow it */
+function themeAccent(): string {
+  if (typeof document === 'undefined') return '#0a84ff'
+  const v = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
+  return v || '#0a84ff'
+}
+
 const PRIORITY_COLOR = { high: '#ff3b30', medium: '#ff9500', low: '#0a84ff', none: 'transparent' } as const
 
 /** Stop a tap on an interactive control from selecting / dragging the object. */
@@ -102,7 +109,7 @@ export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>;
       {d.variant === 'callout' && (
         <>
           <Rect width={o.width} height={o.height} fill={d.fill || '#e6f0ff'} cornerRadius={12} />
-          <Rect width={4} height={o.height - 16} y={8} x={0} fill="#0a84ff" cornerRadius={2} />
+          <Rect width={4} height={o.height - 16} y={8} x={0} fill={themeAccent()} cornerRadius={2} />
         </>
       )}
       {d.variant !== 'sticky' && d.variant !== 'callout' && (
@@ -317,7 +324,7 @@ function LinkBadge({ o }: { o: CanvasObject }) {
   const x = Math.max(0, o.width - 10)
   return (
     <Group x={x} y={-10} listening={false} name="link-badge">
-      <Circle radius={10} fill="#0a84ff" stroke="#fff" strokeWidth={1.5} />
+      <Circle radius={10} fill={themeAccent()} stroke="#fff" strokeWidth={1.5} />
       <Line points={[-4, 2, -1, -1]} stroke="#fff" strokeWidth={2} lineCap="round" />
       <Line points={[1, 1, 4, -2]} stroke="#fff" strokeWidth={2} lineCap="round" />
       <Line points={[-2.5, 2.5, 2.5, -2.5]} stroke="#fff" strokeWidth={1.4} lineCap="round" />
@@ -679,7 +686,7 @@ export const CalendarWidget = memo(function CalendarWidget({ o }: { o: Obj<'cale
         return (
           <Group key={key} x={pad + col * cw} y={top + row * ch} onClick={open} onTap={open}>
             <Rect width={cw} height={ch} fill="rgba(0,0,0,0)" />
-            {isToday && <Circle x={cw / 2} y={ch / 2 - 2} radius={Math.min(cw, ch) / 2 - 3} fill="#0a84ff" />}
+            {isToday && <Circle x={cw / 2} y={ch / 2 - 2} radius={Math.min(cw, ch) / 2 - 3} fill={themeAccent()} />}
             <Text width={cw} y={ch / 2 - 9} align="center" text={String(d.getDate())} fontSize={13} fontFamily={FONT_FAMILY} fill={isToday ? '#fff' : data.paper.cardText} />
             {dueDays.has(key) && <Circle x={cw / 2} y={ch - 5} radius={2.2} fill={isToday ? '#fff' : '#ff9500'} />}
           </Group>
@@ -704,11 +711,11 @@ export const FocusWidget = memo(function FocusWidget({ o }: { o: Obj<'focus'> })
   const running = timer.status === 'running'
   return (
     <Card w={o.width} h={o.height}>
-      <Text x={18} y={16} text={MODE_LABEL[timer.mode].toUpperCase()} fontSize={11} fontStyle="bold" letterSpacing={0.6} fill={timer.mode === 'focus' ? '#0a84ff' : '#34c759'} fontFamily={FONT_FAMILY} />
+      <Text x={18} y={16} text={MODE_LABEL[timer.mode].toUpperCase()} fontSize={11} fontStyle="bold" letterSpacing={0.6} fill={timer.mode === 'focus' ? themeAccent() : '#34c759'} fontFamily={FONT_FAMILY} />
       <Text x={18} y={34} text={formatClock(rem)} fontSize={40} fontStyle="300" fontFamily={FONT_FAMILY} fill={data.paper.cardText} />
       <Text x={18} y={o.height - 30} width={o.width - 90} text={task ? task.title : `${focusedMin} min focused today`} fontSize={13} fontFamily={FONT_FAMILY} fill={data.paper.cardText2} wrap="none" ellipsis />
       <Group x={o.width - 46} y={o.height / 2} onClick={toggle} onTap={toggle}>
-        <Circle radius={24} fill="#0a84ff" />
+        <Circle radius={24} fill={themeAccent()} />
         {running ? (
           <>
             <Rect x={-7} y={-8} width={5} height={16} fill="#fff" cornerRadius={1} />
