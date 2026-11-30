@@ -94,6 +94,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     init(config: EditorConfig, objects: [[String: Any]]) {
         self.config = config
+        TextDraw.accentHex = config.accent
         model = EditorModel(docId: config.docId, objects: objects)
         switch config.tool {
         case "eraser": tool = .eraser
@@ -915,6 +916,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             if kind == .stretchW {
                 n.width = max(20, Double(l.x))
                 scalePoints(n.width / max(1, o.width), 1)
+                // a text box rewraps: as tall as its lines need
+                if o.type == "text" { n.height = TextDraw.fitHeight(n) }
             } else if kind == .stretchH {
                 // the top edge moves; the bottom stays put
                 let dy = min(Double(l.y), o.height - 20)
@@ -934,6 +937,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 scalePoints(n.width / max(1, o.width), n.height / max(1, o.height))
                 // a text box grows like a picture: its letters too
                 if o.type == "text" { n.setData("fontSize", max(4, num(o.data["fontSize"], 16) * s)) }
+                if o.type == "text" { n.height = TextDraw.fitHeight(n) }
                 var rot = (o.rotation + deg).truncatingRemainder(dividingBy: 360)
                 // snaps to straight (0/90/180/270) within 3°
                 for k in [-360.0, -270, -180, -90, 0, 90, 180, 270, 360] where abs(rot - k) < 3 { rot = k == 360 || k == -360 ? 0 : k }
@@ -1384,6 +1388,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         endTextEditing()
         guard let o = model.objects[id], let page = pageViews.first(where: { $0.page.ownerId == o.ownerId }) else { return }
         editingText = id
+        page.hideId = id
         page.layer(for: id)?.isHidden = true
         let tv = UITextView()
         tv.accessibilityIdentifier = "text-editor"
@@ -1427,6 +1432,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         tv.font = EditorViewController.uiFont(d["font"] as? String, size: CGFloat(num(d["fontSize"], 20)) * z, bold: (d["bold"] as? Bool ?? false) || variant == "heading", italic: d["italic"] as? Bool ?? false)
         tv.textContainerInset = UIEdgeInsets(top: pad, left: pad, bottom: pad, right: pad)
         tv.textContainer.lineFragmentPadding = 0
+        // the same line spacing as the drawn text, so nothing jumps when typing starts or ends
+        if tv.markedTextRange == nil, let f = tv.font {
+            let st = TextDraw.Style(variant: variant, font: f, size: CGFloat(num(d["fontSize"], 20)) * z, pad: pad, align: tv.textAlignment)
+            let attrs = TextDraw.attributes(st, color: tv.textColor ?? .label)
+            let sel = tv.selectedRange
+            tv.attributedText = NSAttributedString(string: tv.text ?? "", attributes: attrs)
+            tv.typingAttributes = attrs
+            tv.selectedRange = sel
+        }
         let r = page.convert(CGRect(x: o.x, y: o.y, width: o.width, height: o.height), to: view)
         let fit = tv.sizeThatFits(CGSize(width: r.width, height: .greatestFiniteMagnitude))
         tv.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: max(r.height, fit.height))
@@ -1440,6 +1454,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         tv.resignFirstResponder()
         tv.removeFromSuperview()
         becomeFirstResponder() // keyboard shortcuts again
+        pageViews.forEach { if $0.hideId == id { $0.hideId = nil } }
         guard let o = model.objects[id] else { return }
         pageViews.first { $0.page.ownerId == o.ownerId }?.layer(for: id)?.isHidden = false
         let text = tv.text ?? ""
@@ -1458,12 +1473,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 d["text"] = text
             }
         }
-        // a first guess at the height (the web app measures it exactly when it stores it)
-        let fs = CGFloat(num(n.data["fontSize"], 20))
-        let pad = EditorViewController.textPad[variant] ?? 4
-        let font = EditorViewController.uiFont(n.data["font"] as? String, size: fs, bold: (n.data["bold"] as? Bool ?? false) || variant == "heading", italic: n.data["italic"] as? Bool ?? false)
-        let h = (text as NSString).boundingRect(with: CGSize(width: max(10, n.width - pad * 2), height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin, attributes: [.font: font], context: nil).height
-        n.height = max(n.height, Double(h) * 1.15 + pad * 2)
+        // exactly as tall as the text drawn here needs
+        n.height = TextDraw.fitHeight(n)
         model.commit([(id, n)])
     }
 

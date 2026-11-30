@@ -86,7 +86,7 @@ test('native editor (beta): opens documents when switched on, stores its strokes
   await expect(page).toHaveURL(/#\/documents/)
 })
 
-test('native editor: text, cards and other items arrive as images drawn by the web app; PDF planner links arrive too', async ({ page }) => {
+test('native editor: cards and other items arrive as images drawn by the web app (text is drawn natively); PDF planner links arrive too', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 820 })
   await installMock(page)
   await freshApp(page, '/documents')
@@ -101,7 +101,8 @@ test('native editor: text, cards and other items arrive as images drawn by the w
           const db = req.result
           const now = new Date().toISOString()
           const tx = db.transaction('canvasObjects', 'readwrite')
-          tx.objectStore('canvasObjects').put({ id: 'text0000001', ownerId: owner, type: 'text', x: 60, y: 120, width: 220, height: 60, rotation: 0, z: 1, locked: false, data: { variant: 'sticky', text: 'Native hello', color: '#1d1d1f', fontSize: 20, font: 'sans' }, createdAt: now, updatedAt: now })
+          tx.objectStore('canvasObjects').put({ id: 'card0000001', ownerId: owner, type: 'calendar', x: 60, y: 120, width: 220, height: 180, rotation: 0, z: 1, locked: false, data: {}, createdAt: now, updatedAt: now })
+          tx.objectStore('canvasObjects').put({ id: 'text0000001', ownerId: owner, type: 'text', x: 60, y: 320, width: 220, height: 60, rotation: 0, z: 2, locked: false, data: { variant: 'sticky', text: 'Native hello', color: '#1d1d1f', fontSize: 20, font: 'sans' }, createdAt: now, updatedAt: now })
           tx.oncomplete = () => (db.close(), res())
         }
       }),
@@ -112,8 +113,10 @@ test('native editor: text, cards and other items arrive as images drawn by the w
   await page.getByRole('button', { name: `Open ${doc.title}` }).first().click()
   type Extra = { snaps?: Record<string, { png: string; x: number; y: number; w: number; h: number }>; links?: Record<string, Array<{ pageId?: string; url?: string }>> }
   const extras = () => page.evaluate(() => ((window as unknown as { __nativeExtras?: unknown[] }).__nativeExtras ?? []) as Extra[])
-  await expect.poll(async () => (await extras()).some((e) => e.snaps?.text0000001), { timeout: 15000 }).toBe(true)
-  const snap = (await extras()).find((e) => e.snaps?.text0000001)!.snaps!.text0000001
+  await expect.poll(async () => (await extras()).some((e) => e.snaps?.card0000001), { timeout: 15000 }).toBe(true)
+  const snap = (await extras()).find((e) => e.snaps?.card0000001)!.snaps!.card0000001
+  // text boxes are drawn by the native editor itself: no picture for them
+  expect((await extras()).some((e) => e.snaps?.text0000001)).toBe(false)
   // placed where the item is, a real PNG, sharp (3× pixels)
   expect(snap.x).toBeLessThanOrEqual(60)
   expect(snap.x + snap.w).toBeGreaterThanOrEqual(280)

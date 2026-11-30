@@ -152,6 +152,8 @@ final class PageView: UIView {
     var focus: FocusState?
 
     let searchLayer = CAShapeLayer()
+    /// the text box being typed in: hidden (the text view shows it), also after a redraw
+    var hideId: String?
 
     private let dark: Bool
     /// inverted colours (see Invert)
@@ -271,6 +273,7 @@ final class PageView: UIView {
             layers[o.id]?.layer.removeFromSuperlayer()
             guard let l = makeLayer(o) else { layers.removeValue(forKey: o.id); continue }
             l.zPosition = CGFloat(o.z)
+            l.isHidden = o.id == hideId
             inkHost.addSublayer(l)
             layers[o.id] = (o.version, l)
             if o.type == "image" { pictureKeys[o.id] = Gif.contentKey(o) }
@@ -292,6 +295,8 @@ final class PageView: UIView {
             return PageView.strokeLayer(path: path, tool: o.tool, color: invert && o.tool != .highlighter ? Invert.hex(o.color) : o.color, opacity: o.opacity, points: o.points, pressure: o.pressure, frame: bounds)
         }
         if o.type == "focus" { return PageView.focusLayer(o, focus, dark: dark) }
+        // text boxes: drawn here (no waiting for a picture from the web app)
+        if o.type == "text" { return TextDraw.layer(o, invert: invert) }
         // pictures, stickers, GIFs: drawn natively from their files (smooth to move, GIFs play)
         if o.type == "image" { return Gif.pictureLayer(o, pageBounds: bounds) }
         if !o.isStroke && o.type != "shape" && o.type != "connector" {
