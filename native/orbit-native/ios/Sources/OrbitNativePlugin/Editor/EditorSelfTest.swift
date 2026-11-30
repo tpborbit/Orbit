@@ -71,6 +71,9 @@ extension EditorViewController {
             ("export sheet", { [weak self] in self?.openExport() }),
             ("stickers", { [weak self] in self?.openStickers() }),
             ("focus reset (end)", { [weak self] in self?.focusAction("reset") }),
+            ("since 1027: edited toolbar colour shows at once", { [weak self] in self?.selfTestLiveColour() }),
+            ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
+            ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
             ("close editor → home (pets)", { [weak self] in self?.close("back") }),
         ]
         selfTestFirstTool = tool
@@ -331,6 +334,15 @@ extension EditorViewController {
         page.endLivePencil()
         SelfTest.log(ok && page.livePencil.isHidden ? "live pencil grain PASS" : "live pencil grain FAIL")
         setTool(.ink(.pen))
+    }
+
+    func selfTestLiveColour() {
+        setTool(.ink(.pen))
+        guard let pal = chrome.paletteStack, let b = pal.arrangedSubviews.first(where: { $0.tag == 0 && $0 is UIButton }) else { SelfTest.log("live colour FAIL (no palette)"); return }
+        livePaletteColor(.pen, index: 0, "#12ab34")
+        let got = b.viewWithTag(7700)?.backgroundColor?.hex.lowercased() ?? "-"
+        SelfTest.log(got == (parseColor("#12ab34").hex.lowercased()) || config.invert ? "live colour PASS" : "live colour FAIL (\(got))")
+        rebuildTools()
     }
 
     func selfTestCompact(_ on: Bool) {

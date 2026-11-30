@@ -50,7 +50,7 @@ export function DocumentsPage() {
       <div
         onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
         onDrop={(e) => {
-          const files = [...e.dataTransfer.files].filter((x) => /\.(pdf|note|goodnotes|png|jpe?g|heic|heif|gif|webp|docx?|pptx?)$/i.test(x.name) || x.type === 'application/pdf' || x.type.startsWith('image/'))
+          const files = [...e.dataTransfer.files].filter((x) => /\.(pdf|note|goodnotes|png|jpe?g|heic|heif|gif|webp|docx?|pptx?|txt)$/i.test(x.name) || x.type === 'application/pdf' || x.type.startsWith('image/'))
           if (!files.length) return
           e.preventDefault()
           if (files.length === 1) setDropped(files[0])
@@ -307,9 +307,22 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
   )
 }
 
+function mixHex(a: string, b: string, t: number): string {
+  const p = (h: string) => {
+    const x = h.replace('#', '')
+    const f = x.length === 3 ? x.split('').map((ch) => ch + ch).join('') : x.slice(0, 6)
+    return [0, 2, 4].map((i) => parseInt(f.slice(i, i + 2), 16) || 0)
+  }
+  const A = p(a)
+  const B = p(b)
+  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('')
+}
+
 /** a pocket folder: the back with its tab, the newest files peeking out, the front pocket over them */
 function FolderPocket({ folder, count, previews }: { folder: DocFolder; count: number; previews: OrbitDocument[] }) {
-  const c = folder.color
+  // softened: the stored colour mixed with white, so folders read calm instead of vibrant
+  const c = mixHex(folder.color, '#ffffff', 0.42)
+  const ink = mixHex(folder.color, '#000000', 0.35)
   const tilt = previews.length === 1 ? [0] : previews.length === 2 ? [-5, 5] : [-7, 0, 7]
   const left = previews.length === 1 ? [33] : previews.length === 2 ? [20, 46] : [12, 33, 54]
   return (
@@ -317,7 +330,7 @@ function FolderPocket({ folder, count, previews }: { folder: DocFolder; count: n
       {/* back panel with the tab */}
       <svg viewBox="0 0 160 120" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
         <path d="M4 14 Q4 6 12 6 L54 6 Q60 6 64 12 L68 18 L148 18 Q156 18 156 26 L156 110 Q156 118 148 118 L12 118 Q4 118 4 110 Z" fill={c} />
-        <path d="M4 14 Q4 6 12 6 L54 6 Q60 6 64 12 L68 18 L148 18 Q156 18 156 26 L156 110 Q156 118 148 118 L12 118 Q4 118 4 110 Z" fill="black" opacity="0.22" />
+        <path d="M4 14 Q4 6 12 6 L54 6 Q60 6 64 12 L68 18 L148 18 Q156 18 156 26 L156 110 Q156 118 148 118 L12 118 Q4 118 4 110 Z" fill="black" opacity="0.1" />
       </svg>
       {/* the newest files inside, peeking out of the pocket */}
       {previews.map((d, i) => {
@@ -336,7 +349,7 @@ function FolderPocket({ folder, count, previews }: { folder: DocFolder; count: n
             <IconView choice={folder.icon} size="46%" fit="cover" className="drop-shadow-[0_3px_6px_rgba(0,0,0,0.18)]" />
           </div>
         )}
-        <span className="absolute right-2.5 bottom-1.5 text-[12px] font-semibold text-white/90">{count}</span>
+        <span className="absolute right-2.5 bottom-1.5 text-[12px] font-semibold" style={{ color: ink }}>{count}</span>
       </div>
     </div>
   )
@@ -390,7 +403,7 @@ function FolderCard({ folder, folders, count, previews, onOpen }: { folder: DocF
         </button>
         <div className="flex gap-1.5 px-3 py-2">
           {PROJECT_COLORS.map((c) => (
-            <button key={c} aria-label={`Folder colour ${c}`} onClick={() => void db.folders.update(folder.id, { color: c })} className={cx('h-6 w-6 rounded-full', folder.color === c && 'ring-2 ring-[var(--accent)] ring-offset-2')} style={{ background: c }} />
+            <button key={c} aria-label={`Folder colour ${c}`} onClick={() => void db.folders.update(folder.id, { color: c })} className={cx('h-6 w-6 rounded-full', folder.color === c && 'ring-2 ring-[var(--accent)] ring-offset-2')} style={{ background: mixHex(c, '#ffffff', 0.42) }} />
           ))}
         </div>
         <div className="my-1 h-px bg-[var(--separator)]" />

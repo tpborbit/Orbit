@@ -7,7 +7,7 @@ struct EditorConfig {
     struct InkOpt { var color: String; var size: Double; var sizes: [Double] }
 
     let docId: String
-    let title: String
+    var title: String
     var pages: [EdPage]
     var invert: Bool
     var inputMode: String

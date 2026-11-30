@@ -606,6 +606,12 @@ export async function openNativeEditor(
             if ((['pencil-only', 'finger-draw', 'pencil-write-finger-nav'] as const).includes(mode as never) && (await getSettings()).inputMode !== mode) await updateSettings({ inputMode: mode as never })
             break
           }
+          case 'rename': {
+            // the notebook's name, changed by tapping the title in the editor's header
+            const t = String((c as unknown as { title?: string }).title ?? '').trim()
+            if (t) await db.documents.update(doc.id, { title: t.slice(0, 200), updatedAt: nowIso() })
+            break
+          }
           case 'invert':
             // Invert colours, saved on the notebook like the web's document menu
             await db.documents.update(doc.id, { invert: !!(c as unknown as { on: boolean }).on, updatedAt: nowIso() })

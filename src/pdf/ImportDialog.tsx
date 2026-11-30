@@ -15,6 +15,7 @@ import { importForeignNotebook, isForeignNotebook } from '../import/notebookImpo
 import { isImageFile, notebookFromPictures } from '../features/share/incoming'
 import { isOfficeFile, officeToPdf } from '../import/office'
 import { importOrbitBundle, readOrbitBundle } from '../import/orbitFile'
+import { uniqueDocTitle } from '../db/uniqueTitle'
 
 type Mode = 'planner' | 'document' | 'board'
 type Step = 'pick' | 'reading' | 'review' | 'importing' | 'error' | 'batch' | 'batchDone'
@@ -52,6 +53,7 @@ async function importPdfQuick(f: File, opts: { planner: boolean; folderId?: stri
     }
     await db.transaction('rw', db.files, db.documents, async () => {
       await db.files.add({ id: fileId, name: f.name, type: 'application/pdf', size: f.size, blob: f, createdAt: now })
+      doc.title = await uniqueDocTitle(doc.title, doc.folderId)
       await db.documents.add(doc)
     })
     return doc
@@ -228,7 +230,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
   }, [open, initialFile, initialFiles])
 
   const choose = async () => {
-    const files = await pickFile('application/pdf,.pdf,.note,.goodnotes,image/*,.doc,.docx,.ppt,.pptx', true)
+    const files = await pickFile('application/pdf,.pdf,.note,.goodnotes,image/*,.doc,.docx,.ppt,.pptx,.txt,text/plain', true)
     if (files.length) await take(files)
   }
 
@@ -321,6 +323,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
       // The original file is stored once, as a Blob (never base64), and never modified.
       await db.transaction('rw', db.files, db.documents, async () => {
         await db.files.add({ id: fileId, name: file.name, type: 'application/pdf', size: file.size, blob: file, createdAt: now })
+        doc.title = await uniqueDocTitle(doc.title, doc.folderId)
         await db.documents.add(doc)
       })
       setProgress(0.9)
