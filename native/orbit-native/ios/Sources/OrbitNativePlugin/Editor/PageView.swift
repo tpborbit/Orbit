@@ -306,6 +306,17 @@ final class PageView: UIView {
             l.contentsGravity = .resize
             l.minificationFilter = .trilinear
             let sx = o.width / snap.ow, sy = o.height / snap.oh
+            let d = (o.rotation - snap.orot) * .pi / 180
+            if abs(d) > 0.0001 {
+                // turned since it was drawn: the old picture, put back to where it was relative to the item, turned
+                // about the item's corner (its turning point) by the difference
+                l.frame = CGRect(x: o.x + (Double(snap.rect.minX) - snap.ox) * sx, y: o.y + (Double(snap.rect.minY) - snap.oy) * sy,
+                                 width: Double(snap.rect.width) * sx, height: Double(snap.rect.height) * sy)
+                let c = CGPoint(x: l.frame.midX, y: l.frame.midY)
+                let v = CGPoint(x: o.x - Double(c.x), y: o.y - Double(c.y))
+                l.setAffineTransform(CGAffineTransform(translationX: v.x, y: v.y).rotated(by: CGFloat(d)).translatedBy(x: -v.x, y: -v.y))
+                return l
+            }
             l.frame = CGRect(x: o.x + (Double(snap.rect.minX) - snap.ox) * sx, y: o.y + (Double(snap.rect.minY) - snap.oy) * sy,
                              width: Double(snap.rect.width) * sx, height: Double(snap.rect.height) * sy)
             return l

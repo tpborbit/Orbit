@@ -219,6 +219,8 @@ struct Snap {
     /// the item's size when drawn (a resized item is stretched until its new picture arrives)
     let ow: Double
     let oh: Double
+    /// the item's turn when drawn (turned natively: the picture turns with it until the new one arrives)
+    var orot: Double = 0
     /// an animated picture (GIF): played from its file
     var animated = false
 }
@@ -286,7 +288,7 @@ final class EditorModel {
         var owners = Set<String>()
         for (id, (img, rect)) in list {
             guard var o = objects[id] else { continue }
-            snaps[id] = Snap(image: img, rect: rect, ox: o.x, oy: o.y, ow: max(1, o.width), oh: max(1, o.height), animated: animated.contains(id))
+            snaps[id] = Snap(image: img, rect: rect, ox: o.x, oy: o.y, ow: max(1, o.width), oh: max(1, o.height), orot: o.rotation, animated: animated.contains(id))
             o.version += 1 // rebuild its layer
             objects[id] = o
             owners.insert(o.ownerId)
@@ -441,6 +443,33 @@ extension EdObject {
             o.setData("points", pts.map { num($0) * s })
         } else if type == "text" {
             o.width = max(40, width * s)
+        }
+        o.touch()
+        return o
+    }
+
+    /// stretched by `sx` across and `sy` down about the point `a` (a lasso group pulled by an edge tab)
+    func stretched(_ sx: Double, _ sy: Double, about a: CGPoint) -> EdObject {
+        var o = self
+        o.x = Double(a.x) + (x - Double(a.x)) * sx
+        o.y = Double(a.y) + (y - Double(a.y)) * sy
+        if isStroke {
+            // points are in the stroke's own (possibly turned) frame: stretch them along the page's axes
+            let r = rotation * .pi / 180, c = cos(r), sn = sin(r)
+            o.points = stride(from: 0, to: points.count, by: 3).flatMap { i -> [Double] in
+                let px = points[i], py = points[i + 1]
+                // to page directions, stretch, back
+                let gx = (px * c - py * sn) * sx, gy = (px * sn + py * c) * sy
+                return [gx * c + gy * sn, -gx * sn + gy * c, points[i + 2]]
+            }
+            o.width = max(1, width * sx)
+            o.height = max(1, height * sy)
+        } else {
+            o.width = max(8, width * sx)
+            if type != "text" { o.height = max(8, height * sy) }
+            if type == "shape", let pts = (raw["data"] as? [String: Any])?["points"] as? [Any] {
+                o.setData("points", pts.enumerated().map { i, v in num(v) * (i % 2 == 0 ? sx : sy) })
+            }
         }
         o.touch()
         return o

@@ -74,6 +74,7 @@ extension EditorViewController {
             ("stickers", { [weak self] in self?.openStickers() }),
             ("focus reset (end)", { [weak self] in self?.focusAction("reset") }),
             ("since 1027: edited toolbar colour shows at once", { [weak self] in self?.selfTestLiveColour() }),
+            ("since 1027: lasso ink + text use the picture frame", { [weak self] in self?.selfTestGroupFrame() }),
             ("since 1027: line across pages erases from the next page", { [weak self] in self?.selfTestCrossPageErase() }),
             ("since 1027: pasted picture beats the [obj] placeholder", { [weak self] in
                 guard let s = self else { return }
@@ -202,6 +203,52 @@ extension EditorViewController {
         check("lock (selection closed, card gone)", (model.objects[a]?.locked ?? false) && selection.isEmpty && view.viewWithTag(7310) == nil)
         SelfTest.log(ok ? "picture check PASS" : "picture check FAIL")
         model.commit([(a, nil), (b, nil)])
+    }
+
+    /// a lasso of ink: the picture frame — right tab widens, corner sizes and turns the whole group; a text box:
+    /// the same frame, its letters grow with the corner
+    func selfTestGroupFrame() {
+        guard let page = pageViews.first else { SelfTest.log("group frame FAIL no page"); return }
+        let now = isoNow()
+        let a = newId(), b = newId(), t = newId()
+        func stroke(_ id: String, _ x: Double) -> [String: Any] {
+            ["id": id, "ownerId": page.page.ownerId, "type": "stroke", "x": x, "y": 400.0, "width": 60.0, "height": 40.0, "rotation": 0, "z": 5, "locked": false,
+             "data": ["tool": "pen", "color": "#000000", "size": 2.0, "points": [0.0, 0.0, 0.5, 30.0, 40.0, 0.5, 60.0, 0.0, 0.5]], "createdAt": now, "updatedAt": now]
+        }
+        addObjects([stroke(a, 100), stroke(b, 200),
+                    ["id": t, "ownerId": page.page.ownerId, "type": "text", "x": 100.0, "y": 520.0, "width": 200.0, "height": 30.0, "rotation": 0, "z": 6, "locked": false,
+                     "data": ["variant": "text", "text": "Frame", "fontSize": 18.0, "color": "#111111"], "createdAt": now, "updatedAt": now]])
+        selection = [a, b]
+        selectionOwner = page.page.ownerId
+        drawSelection()
+        guard let f = selectionFrame() else { SelfTest.log("group frame FAIL (no frame)"); return }
+        let hitOK = selHit(f.corner) == .corner && selHit(f.right) == .stretchW && selHit(f.top) == .stretchH
+        let w0 = selectionBounds().width
+        beginSelDrag(.stretchW, at: f.right); updateSelDrag(CGPoint(x: f.right.x + w0, y: f.right.y)); endSelDrag()
+        let w1 = selectionBounds().width
+        let f2 = selectionFrame()!
+        let c = CGPoint(x: (f2.outline[0].x + f2.outline[2].x) / 2, y: (f2.outline[0].y + f2.outline[2].y) / 2)
+        // corner dragged a quarter turn around the middle
+        let k = f2.corner
+        let turned = CGPoint(x: c.x - (k.y - c.y), y: c.y + (k.x - c.x))
+        beginSelDrag(.corner, at: k); updateSelDrag(turned); endSelDrag()
+        let rot = model.objects[a]?.rotation ?? 0
+        SelfTest.log(hitOK && w1 > w0 * 1.6 && abs(abs(rot) - 90) < 1 ? "lasso ink frame PASS (width \(Int(w0)) → \(Int(w1)), turned \(Int(rot))°)" : "lasso ink frame FAIL (hits \(hitOK), width \(Int(w0)) → \(Int(w1)), turn \(rot))")
+        selection = [t]
+        drawSelection()
+        let tf = selectionFrame()
+        var size = 0.0
+        if let tf = tf {
+            let o = model.objects[t]!
+            let cc = CGPoint(x: o.width / 2, y: o.height / 2).applying(o.transform)
+            beginSelDrag(.corner, at: tf.corner)
+            updateSelDrag(CGPoint(x: cc.x + (tf.corner.x - cc.x) * 2, y: cc.y + (tf.corner.y - cc.y) * 2))
+            endSelDrag()
+            size = num(model.objects[t]?.data["fontSize"], 0)
+        }
+        SelfTest.log(tf != nil && size > 30 ? "text frame PASS (font 18 → \(Int(size)))" : "text frame FAIL (frame \(tf != nil), font \(size))")
+        clearSelection()
+        model.commit([(a, nil), (b, nil), (t, nil)])
     }
 
     /// a line drawn from page 1 down onto page 2 erases from page 2
