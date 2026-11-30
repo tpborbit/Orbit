@@ -109,7 +109,7 @@ export interface TextData {
   items?: ChecklistItem[]
 }
 
-export type FontKey = 'sans' | 'serif' | 'rounded' | 'mono' | 'hand' | 'marker' | 'elegant'
+export type FontKey = 'sans' | 'serif' | 'rounded' | 'mono' | 'hand' | 'marker' | 'elegant' | 'sarabun' | 'times'
 
 /** polygon: closed shape from `points` (e.g. triangles from hold-to-shape) */
 export type ShapeKind = 'rect' | 'ellipse' | 'line' | 'arrow' | 'polygon' | 'tape'

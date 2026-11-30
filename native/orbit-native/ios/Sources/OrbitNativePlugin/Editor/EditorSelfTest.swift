@@ -1,4 +1,5 @@
 import UIKit
+import CoreText
 import UniformTypeIdentifiers
 import OrbitInk
 
@@ -126,6 +127,12 @@ extension EditorViewController {
                 let common = self?.holdTimer.map { _ in true } ?? false
                 self?.holdTimer?.invalidate()
                 SelfTest.log(okLine && okCircle && common ? "hold to shape PASS (line, circle)" : "hold to shape FAIL (line \(okLine), circle \(okCircle))")
+            }),
+            ("since 1027: text in TH Sarabun New and Times New Roman", {
+                let th = EditorViewController.uiFont("sarabun", size: 16, bold: false, italic: false)
+                let tm = EditorViewController.uiFont("times", size: 16, bold: false, italic: false)
+                let thai = (th as CTFont).glyphs(for: "สวัสดี")
+                SelfTest.log(th.fontName.contains("Sarabun") && thai && tm.fontName.contains("Times") ? "fonts PASS (\(th.fontName), \(tm.fontName))" : "fonts FAIL (\(th.fontName), \(tm.fontName), thai \(thai))")
             }),
             ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
             ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
@@ -505,6 +512,15 @@ extension EditorViewController {
             let ok = chrome.thinRow == nil && abs(h - 52) < 1 && !zoomHidden
             SelfTest.log(ok ? "full width PASS (one row, 52 tall)" : "full width FAIL (height \(Int(h)))")
         }
+    }
+}
+
+extension CTFont {
+    /// every character of `s` has a glyph in this font (not a fallback)
+    func glyphs(for s: String) -> Bool {
+        let u = Array(s.utf16)
+        var g = [CGGlyph](repeating: 0, count: u.count)
+        return CTFontGetGlyphsForCharacters(self, u, &g, u.count)
     }
 }
 

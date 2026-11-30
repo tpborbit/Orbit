@@ -1,3 +1,5 @@
+import { loadTextFonts } from '../../canvas/text'
+import type { FontKey } from '../../db/types'
 /* Items the native editor doesn't draw itself yet (text, pictures, stickers, cards, widgets,
  * comments) are drawn here with the classic editor's own components — so they look exactly the
  * same — and handed to the native editor as images placed where the item is. */
@@ -59,6 +61,8 @@ const toBase64 = (c: HTMLCanvasElement) => c.toDataURL('image/png').split(',')[1
  * `scale` is pixels per page unit (sharp enough to zoom in).
  */
 async function renderPage(data: CanvasData, page: { width: number; height: number }, objects: CanvasObject[], scale: number, invert = false): Promise<Record<string, Snapshot>> {
+  // bundled fonts (TH Sarabun New → Sarabun) ready before the text is drawn
+  await loadTextFonts(objects.map((o) => (o.type === 'text' ? (o.data as { font?: FontKey }).font : undefined))).catch(() => {})
   const host = document.createElement('div')
   host.style.cssText = 'position:fixed;left:-100000px;top:0;pointer-events:none;'
   document.body.appendChild(host)

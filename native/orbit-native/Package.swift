@@ -19,6 +19,8 @@ let package = Package(
                 .product(name: "Cordova", package: "capacitor-swift-pm"),
                 .product(name: "OrbitInk", package: "orbit-ink")
             ],
-            path: "ios/Sources/OrbitNativePlugin")
+            path: "ios/Sources/OrbitNativePlugin",
+            // Sarabun (open font licence), for "TH Sarabun New" text when that font isn't on the iPad
+            resources: [.copy("Fonts")])
     ]
 )
