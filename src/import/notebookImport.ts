@@ -23,6 +23,8 @@ interface Ink {
   color: string
   width: number
   alpha: number
+  /** GoodNotes' pencil (its own stroke format): kept as Orbit's pencil */
+  tool?: InkTool
 }
 
 interface Built {
@@ -71,7 +73,7 @@ function inkObjects(owner: string, list: Ink[], z: { n: number }): CanvasObject[
     const abs: number[] = []
     for (let i = 0; i < s.pts.length; i += 2) abs.push(s.pts[i], s.pts[i + 1], 0.5)
     if (abs.length === 3) abs.push(abs[0] + 0.01, abs[1], 0.5)
-    const tool: InkTool = s.alpha < 0.95 ? 'highlighter' : 'ballpoint'
+    const tool: InkTool = s.tool ?? (s.alpha < 0.95 ? 'highlighter' : 'ballpoint')
     const geom = strokeGeometry(abs, { tool, color: s.color, size: Math.max(0.3, s.width), opacity: tool === 'highlighter' ? Math.max(0.2, s.alpha) : INK_PRESETS[tool].opacity, pressure: false })
     out.push(makeObject('stroke', owner, z.n++, geom, geom.data) as CanvasObject)
   }
@@ -409,20 +411,34 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
       const [, width, kinds, starts, quads] = s.vals as [number, number, number[], number[][], number[][]]
       if (s.gone || removed.has(id) || !(width > 0) || !Array.isArray(kinds)) continue
       const color = rgbHex(s.rgba[0] * 255, s.rgba[1] * 255, s.rgba[2] * 255)
+      // GoodNotes' pencil (and other textured pens) use a second layout: each point carries its tilt and
+      // pressure — start [x, y, a, b, w], segment [?, cx, cy, a, b, w, x, y, a, b, w]
+      const rich = Array.isArray(starts?.[0]) && starts[0].length === 5 && Array.isArray(quads?.[0]) && quads[0].length === 11
+      let wSum = 0
+      let wN = 0
       let si = 0
       let qi = 0
       let cur: number[] | null = null
       const flush = () => {
-        if (cur && cur.length >= 2) ink.push({ pts: cur.map((v) => v * k), color, alpha: s.rgba[3], width: width * k })
+        if (!cur || cur.length < 2) return
+        // the pencil's line is the base width times its points' pressure
+        const w = rich ? width * (wN ? wSum / wN : 0.33) : width
+        ink.push({ pts: cur.map((v) => v * k), color, alpha: s.rgba[3], width: w * k, tool: rich ? 'pencil' : undefined })
       }
       for (const kd of kinds) {
         if (kd === 0 && starts[si]) {
           flush()
+          wSum = 0
+          wN = 0
           cur = [starts[si][0], starts[si][1]]
+          if (rich && Number.isFinite(starts[si][4])) (wSum += starts[si][4]), wN++
           si++
         } else if (kd === 1 && quads[qi] && cur) {
           const q = quads[qi++]
-          quadPoints(cur, cur[cur.length - 2], cur[cur.length - 1], q[0], q[1], q[2], q[3])
+          if (rich) {
+            quadPoints(cur, cur[cur.length - 2], cur[cur.length - 1], q[1], q[2], q[6], q[7])
+            if (Number.isFinite(q[10])) (wSum += q[10]), wN++
+          } else quadPoints(cur, cur[cur.length - 2], cur[cur.length - 1], q[0], q[1], q[2], q[3])
         }
       }
       flush()
