@@ -1,4 +1,5 @@
 import UIKit
+import CoreText
 import PhotosUI
 import UniformTypeIdentifiers
 import OrbitInk
@@ -1303,9 +1304,20 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var editingText: String?
 
     static let textVariants: [(String, String)] = [("text", "Text"), ("heading", "Heading"), ("sticky", "Sticky"), ("callout", "Callout"), ("checklist", "Checklist")]
-    static let fontNames: [(String, String)] = [("sans", "System"), ("serif", "Serif"), ("rounded", "Rounded"), ("mono", "Mono"), ("hand", "Handwritten"), ("marker", "Marker"), ("elegant", "Elegant")]
+    static let fontNames: [(String, String)] = [("sans", "System"), ("serif", "Serif"), ("rounded", "Rounded"), ("mono", "Mono"), ("hand", "Handwritten"), ("marker", "Marker"), ("elegant", "Elegant"), ("sarabun", "TH Sarabun New"), ("times", "Times New Roman")]
     static let textPad: [String: Double] = ["text": 4, "heading": 4, "sticky": 16, "callout": 14, "checklist": 10]
     static let textWidth: [String: Double] = ["text": 320, "heading": 420, "sticky": 220, "callout": 340, "checklist": 300]
+
+    private static var fontsRegistered = false
+    /// Orbit's own fonts (Sarabun), registered once for this app
+    static func registerBundledFonts() {
+        guard !fontsRegistered else { return }
+        fontsRegistered = true
+        for n in ["OrbitSarabun-Regular", "OrbitSarabun-Bold"] {
+            guard let url = Bundle.module.url(forResource: n, withExtension: "ttf", subdirectory: "Fonts") ?? Bundle.module.url(forResource: n, withExtension: "ttf") else { continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }
 
     /// the same fonts as the classic editor (canvas/text.ts), from what iPad has built in
     static func uiFont(_ key: String?, size: CGFloat, bold: Bool, italic: Bool) -> UIFont {
@@ -1318,6 +1330,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         case "hand": f = UIFont(name: "Noteworthy-Light", size: size) ?? UIFont(name: "ChalkboardSE-Regular", size: size) ?? sys
         case "marker": f = UIFont(name: "MarkerFelt-Thin", size: size) ?? sys
         case "elegant": f = UIFont(name: "Didot", size: size) ?? UIFont(name: "Baskerville", size: size) ?? sys
+        case "times": f = UIFont(name: "TimesNewRomanPSMT", size: size) ?? UIFont(name: "Times New Roman", size: size) ?? sys
+        case "sarabun":
+            // TH Sarabun New if it's installed (e.g. from a configuration profile), else the Sarabun that comes with Orbit
+            EditorViewController.registerBundledFonts()
+            f = UIFont(name: "THSarabunNew", size: size) ?? UIFont(name: bold ? "OrbitSarabun-Bold" : "OrbitSarabun-Regular", size: size) ?? UIFont(name: "Thonburi", size: size) ?? sys
         default: f = sys
         }
         var traits: UIFontDescriptor.SymbolicTraits = []

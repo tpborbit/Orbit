@@ -7,7 +7,7 @@ import { db } from '../db/db'
 import type { CanvasObject, TextData } from '../db/types'
 import { strokePath, INK_PRESETS } from './ink'
 import { drawPencil } from './pencil'
-import { CHECK_ROW, FONT_FAMILY, LINE_HEIGHT, TEXT_PAD, fontStack, fontStyle } from './text'
+import { CHECK_ROW, FONT_FAMILY, LINE_HEIGHT, TEXT_PAD, fontStack, fontStyle, loadTextFonts } from './text'
 import { invertColor, tapGate, useCanvasData, useInvert, useViewScale } from './context'
 import { useDisplayImage, usePdfPageBitmap } from './media'
 import { animateGif, loadGif, type GifPlayer } from './gif'
@@ -84,6 +84,16 @@ export const StrokeNode = memo(function StrokeNode({ o }: { o: Obj<'stroke'> }) 
 
 export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>; editing: boolean }) {
   const d = o.data
+  // a bundled font (Sarabun) arrives a moment later: draw again once it has
+  const [, fontReady] = useState(0)
+  useEffect(() => {
+    if (d.font !== 'sarabun') return
+    let alive = true
+    void loadTextFonts([d.font]).then(() => alive && fontReady((n) => n + 1))
+    return () => {
+      alive = false
+    }
+  }, [d.font])
   const pad = TEXT_PAD[d.variant]
   const data = useCanvasData()
   const inv = useInvert()

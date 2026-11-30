@@ -14,6 +14,17 @@ export const FONTS: Record<FontKey, { label: string; stack: string }> = {
   hand: { label: 'Handwritten', stack: `'Noteworthy', 'Chalkboard SE', 'Bradley Hand', 'Comic Sans MS', ${THAI}, cursive` },
   marker: { label: 'Marker', stack: `'Marker Felt', 'Chalkboard SE', 'Comic Sans MS', ${THAI}, fantasy` },
   elegant: { label: 'Elegant', stack: `Didot, 'Bodoni 72', Baskerville, Georgia, ${THAI}, serif` },
+  // Thai documents: TH Sarabun New where it's installed, else Sarabun (its open redesign, bundled with Orbit)
+  sarabun: { label: 'TH Sarabun New', stack: `'TH Sarabun New', 'THSarabunNew', 'Sarabun', 'Orbit Sarabun', ${THAI}, sans-serif` },
+  times: { label: 'Times New Roman', stack: `'Times New Roman', Times, ${THAI}, serif` },
+}
+
+/** fonts that come with Orbit (downloaded once, kept for offline): loaded before text in them is drawn */
+export async function loadTextFonts(keys: Iterable<FontKey | undefined>) {
+  const want = new Set(keys)
+  if (!want.has('sarabun')) return
+  await Promise.all([import('@fontsource/sarabun/400.css'), import('@fontsource/sarabun/700.css')])
+  await Promise.all(['400 16px Sarabun', '700 16px Sarabun', '400 16px Sarabun ก'].map((f) => document.fonts.load(f, 'Aกข').catch(() => [])))
 }
 export const fontStack = (k?: FontKey) => FONTS[k ?? 'sans']?.stack ?? FONT_FAMILY
 export const fontStyle = (d: Pick<TextData, 'bold' | 'italic' | 'variant'>) =>
