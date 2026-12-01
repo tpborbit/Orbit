@@ -1,7 +1,7 @@
 import UIKit
 import Vision
 
-/// Handwriting → text (Thai and English), and text in pictures (OCR): Apple's on-device text recognition.
+/// Handwriting → text and text in pictures (OCR), in every language the iPad reads: Apple's on-device recognition.
 extension EditorViewController {
     /// the selected ink as a black-on-white picture (just the writing, nothing of the page under it)
     func inkImage(_ items: [EdObject], on page: PageView) -> (UIImage, CGRect)? {
@@ -30,7 +30,23 @@ extension EditorViewController {
         return (img, b)
     }
 
-    /// recognised lines (Thai and English) in a picture, top to bottom
+    /// every language the iPad can read (Thai, English, Chinese, Japanese, Korean, Vietnamese, French, German,
+    /// Spanish, Russian, Arabic…), the iPad's own languages first, then Thai and English, then the rest
+    static func ocrLanguages(_ req: VNRecognizeTextRequest) -> [String] {
+        let have = (try? req.supportedRecognitionLanguages()) ?? ["en-US"]
+        var order: [String] = []
+        func add(_ code: String) {
+            // "th" / "th-TH" / "zh-Hans": the closest one the iPad has
+            let base = code.split(separator: "-").first.map(String.init) ?? code
+            if let m = have.first(where: { $0 == code }) ?? have.first(where: { $0.hasPrefix(base + "-") || $0 == base }), !order.contains(m) { order.append(m) }
+        }
+        Locale.preferredLanguages.forEach(add)
+        ["th-TH", "en-US"].forEach(add)
+        have.forEach(add)
+        return order.isEmpty ? ["en-US"] : order
+    }
+
+    /// recognised lines (any language the iPad reads) in a picture, top to bottom
     static func recognize(_ image: UIImage, done: @escaping ([(String, CGRect)]) -> Void) {
         guard let cg = image.cgImage else { return done([]) }
         let req = VNRecognizeTextRequest { r, _ in
@@ -43,16 +59,14 @@ extension EditorViewController {
         }
         req.recognitionLevel = .accurate
         req.usesLanguageCorrection = true
-        let want = ["th-TH", "en-US"]
-        let have = (try? req.supportedRecognitionLanguages()) ?? ["en-US"]
-        req.recognitionLanguages = want.filter { have.contains($0) }.isEmpty ? ["en-US"] : want.filter { have.contains($0) }
+        req.recognitionLanguages = EditorViewController.ocrLanguages(req)
         if #available(iOS 16.0, *) { req.automaticallyDetectsLanguage = true }
         DispatchQueue.global(qos: .userInitiated).async {
             try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
         }
     }
 
-    /// the lasso's handwriting read as text (Thai and English) to copy — the writing itself stays as it is
+    /// the lasso's handwriting read as text (any language the iPad reads) to copy — the writing itself stays as it is
     func convertInkToText() {
         guard let page = selPage else { return }
         let items = selection.compactMap { model.objects[$0] }
