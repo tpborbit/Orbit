@@ -60,7 +60,8 @@ extension EditorViewController {
         // second bar: crop · replace · opacity · link
         var second: [UIView] = []
         if items.count == 1, let img = items.first {
-            for (t, ic, act) in [("Crop", "crop", { [weak self] in self?.openCrop(img) }), ("Replace", "image-plus", { [weak self] in self?.replaceImage(img) })] as [(String, String, () -> Void)] {
+            for (t, ic, act) in [("Crop", "crop", { [weak self] in self?.openCrop(img) }), ("Replace", "image-plus", { [weak self] in self?.replaceImage(img) }),
+                                 ("Text", "scan-text", { [weak self] in if let s = self, let p = s.selPage { s.readTextInPicture(img, on: p) } })] as [(String, String, () -> Void)] {
                 var c = UIButton.Configuration.gray()
                 c.title = t
                 c.image = icon(ic, size: 17)

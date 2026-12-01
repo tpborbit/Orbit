@@ -287,7 +287,7 @@ final class PageView: UIView {
 
     func layer(for id: String) -> CALayer? { layers[id]?.layer }
 
-    private func makeLayer(_ o: EdObject) -> CALayer? {
+    func makeLayer(_ o: EdObject) -> CALayer? {
         if o.isStroke {
             let p = Ink.strokePath(points: o.points, tool: o.tool, size: o.size, pressure: o.pressure)
             var t = o.transform

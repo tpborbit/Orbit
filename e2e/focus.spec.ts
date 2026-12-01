@@ -40,7 +40,11 @@ test('focus timer: start, pause, resume, navigate, reload, complete, history', a
 
   // Complete
   await page.clock.runFor(22 * 60_000)
-  await expect(display).toHaveText('05:00') // switched to short break
+  // switched to the short break, which runs by itself (it started when focus ended)
+  await expect(display).toHaveText(/^0[45]:\d\d$/)
+  const t0 = await display.textContent()
+  await page.clock.runFor(3000)
+  await expect(display).not.toHaveText(t0!)
   const sessions = await table<Session>(page, 'focusSessions')
   expect(sessions).toHaveLength(1)
   expect(sessions[0]).toMatchObject({ mode: 'focus', status: 'completed', elapsedMs: 25 * 60_000 })
