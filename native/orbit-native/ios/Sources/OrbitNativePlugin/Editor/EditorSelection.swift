@@ -167,7 +167,7 @@ extension EditorViewController {
                 UIAction(title: v < 1 ? String(format: "%.1f", v) : String(format: v.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", v), state: abs(v - avg) < 0.05 ? .on : .off) { [weak self] _ in self?.change { $0.isStroke ? $0.withInkSize(v) : nil } }
             })))
             views.append(button(nil, "plus") { [weak self] in self?.change { $0.isStroke ? $0.withInkSize($0.size * 1.25) : nil } })
-            // copy the handwriting as typed text (Thai and English); the writing stays
+            // copy the handwriting as typed text (any language the iPad reads); the writing stays
             views.append(button("Copy text", "type") { [weak self] in self?.convertInkToText() })
         }
         // shapes: line colour, fill, width, dashed, opacity
