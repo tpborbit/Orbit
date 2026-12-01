@@ -52,31 +52,21 @@ extension EditorViewController {
         }
     }
 
-    /// the lasso's handwriting becomes a text box in the same place (one Undo brings the writing back)
+    /// the lasso's handwriting read as text (Thai and English) to copy — the writing itself stays as it is
     func convertInkToText() {
         guard let page = selPage else { return }
         let items = selection.compactMap { model.objects[$0] }
-        guard let (img, b) = inkImage(items, on: page) else { showToast("Select handwriting first"); return }
+        guard let (img, _) = inkImage(items, on: page) else { showToast("Select handwriting first"); return }
         showToast("Reading your handwriting…")
         EditorViewController.recognize(img) { [weak self] lines in
             guard let self = self else { return }
             let text = lines.map { $0.0 }.joined(separator: "\n")
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { self.showToast("No writing recognised"); return }
-            // letters about as tall as the written lines
-            let lineH = lines.map { $0.1.height * b.height }.sorted().dropFirst(lines.count / 3).first ?? 24
-            let size = Double(max(10, min(64, lineH * 0.75)))
-            let ink = items.first { $0.isStroke }?.color ?? "#1d1d1f"
-            let now = isoNow(), id = newId()
-            guard var t = EdObject(["id": id, "ownerId": page.page.ownerId, "type": "text", "x": Double(b.minX + 8), "y": Double(b.minY + 4), "width": Double(max(80, b.width - 16)), "height": 40.0,
-                              "rotation": 0, "z": self.model.nextZ(page.page.ownerId), "locked": false,
-                              "data": ["variant": "text", "text": text, "fontSize": size, "color": ink, "fill": "", "align": "left", "bold": false, "font": "sans"],
-                              "createdAt": now, "updatedAt": now]) else { return }
-            t.height = TextDraw.fitHeight(t)
-            var changes: [(String, EdObject?)] = items.filter { $0.isStroke && $0.tool != .highlighter }.map { ($0.id, nil) }
-            changes.append((id, t))
-            self.clearSelection()
-            self.model.commit(changes)
-            self.showToast("Converted to text", action: ("Undo", { [weak self] in self?.model.undo() }))
+            UIPasteboard.general.string = text
+            let a = UIAlertController(title: "Copied as text", message: String(text.prefix(1200)), preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "OK", style: .cancel))
+            a.addAction(UIAlertAction(title: "Look Up", style: .default) { [weak self] _ in self?.lookUp(String(text.prefix(400))) })
+            self.present(a, animated: true)
         }
     }
 
