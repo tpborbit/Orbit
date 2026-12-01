@@ -150,6 +150,62 @@ extension EditorViewController {
                 SelfTest.log(native && tall > wide + 10 ? "native text PASS (height \(Int(wide)) → \(Int(tall)) when narrower)" : "native text FAIL (native \(native), \(wide) → \(tall))")
                 s.model.commit([(a, nil), (b, nil)])
             }),
+            ("since 1029: Return in a text box makes a new line; tool keys don't steal typing", { [weak self] in
+                guard let s = self, let page = s.pageViews.first else { return }
+                let now = isoNow(), id = newId()
+                s.addObjects([["id": id, "ownerId": page.page.ownerId, "type": "text", "x": 100.0, "y": 200.0, "width": 220.0, "height": 30.0, "rotation": 0, "z": 30, "locked": false,
+                               "data": ["variant": "text", "text": "Line one", "fontSize": 18.0, "color": "#1d1d1f", "fill": "", "align": "left", "bold": false], "createdAt": now, "updatedAt": now]])
+                s.beginTextEditing(id)
+                guard let tv = s.textView else { SelfTest.log("text enter FAIL (no text box)"); return }
+                let h0 = tv.frame.height
+                tv.selectedRange = NSRange(location: (tv.text as NSString).length, length: 0)
+                tv.insertText("\nLine two")
+                let grew = tv.frame.height > h0 + 5
+                let keysOff = s.keyCommands == nil
+                s.endTextEditing()
+                let text = s.model.objects[id]?.data["text"] as? String ?? ""
+                SelfTest.log(grew && keysOff && text.contains("\n") ? "text enter PASS (box \(Int(h0)) → taller, keys off while typing)" : "text enter FAIL (grew \(grew), keys off \(keysOff), text \(text))")
+                s.model.commit([(id, nil)])
+            }),
+            ("since 1029: text recognition (OCR) reads a picture", {
+                let img = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 120)).image { c in
+                    UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 600, height: 120))
+                    ("Orbit reads text" as NSString).draw(at: CGPoint(x: 20, y: 30), withAttributes: [.font: UIFont.systemFont(ofSize: 48, weight: .semibold), .foregroundColor: UIColor.black])
+                }
+                EditorViewController.recognize(img) { lines in
+                    let t = lines.map { $0.0 }.joined(separator: " ")
+                    SelfTest.log(t.lowercased().contains("orbit") ? "ocr PASS (\(t))" : "ocr FAIL (\(t))")
+                }
+            }),
+            ("since 1029: minimised toolbar shows its tool and can be moved", { [weak self] in
+                guard let s = self else { return }
+                s.setToolbarMinimized(true)
+                s.view.layoutIfNeeded()
+                let hasIcon = s.chrome.miniButton?.image(for: .normal) != nil
+                let movable = s.chrome.mini?.gestureRecognizers?.contains { $0 is UIPanGestureRecognizer } ?? false
+                s.config.options["miniPos"] = [0.5, 0.5]
+                s.layoutMini()
+                let c = s.chrome.mini?.center ?? .zero
+                let moved = abs(c.x - s.view.bounds.midX) < 2
+                s.config.options["miniPos"] = nil
+                s.setToolbarMinimized(false)
+                SelfTest.log(hasIcon && movable && moved ? "mini move PASS" : "mini move FAIL (icon \(hasIcon), pan \(movable), placed \(moved))")
+            }),
+            ("since 1029: tools strip shows whole buttons only", { [weak self] in
+                guard let s = self else { return }
+                s.config.options["toolbarVisibleTools"] = 6
+                s.chrome.toolsFitFor = -1
+                s.view.setNeedsLayout(); s.view.layoutIfNeeded()
+                let ts = s.chrome.toolsScroll
+                guard let first = s.toolStack.arrangedSubviews.first(where: { !$0.isHidden }) else { return }
+                let pitch = first.frame.width + s.toolStack.spacing
+                let k = (ts.bounds.width + s.toolStack.spacing) / pitch
+                let whole = abs(k - k.rounded()) < 0.05 || ts.bounds.width >= s.toolStack.frame.width - 0.5
+                s.config.options["toolbarVisibleTools"] = 0
+                s.chrome.toolsFitFor = -1
+                s.view.setNeedsLayout(); s.view.layoutIfNeeded()
+                SelfTest.log(whole ? "whole tools PASS (\(String(format: "%.2f", k)) buttons)" : "whole tools FAIL (\(String(format: "%.2f", k)) buttons)")
+            }),
             ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
             ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
             ("close editor → home (pets)", { [weak self] in self?.close("back") }),

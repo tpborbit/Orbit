@@ -5,7 +5,7 @@ import { FileUp, LayoutGrid, NotebookPen, FolderOpen, CircleAlert, Image as Imag
 import { db } from '../db/db'
 import { createBoard } from '../db/repo'
 import type { DocPage, OrbitDocument } from '../db/types'
-import { GlassButton, GlassDialog, Field, ProgressBar, toast } from '../components/glass'
+import { GlassButton, GlassDialog, Field, ProgressBar, textDialog, toast } from '../components/glass'
 import { openPdfBlob, pdfTitle, readPageInfo, PdfError, MAX_PDF_BYTES, type PDFDocumentProxy } from './pdf'
 import { makeObject } from '../canvas/store'
 import { cx, formatBytes, newId, nowIso } from '../lib/util'
@@ -16,6 +16,7 @@ import { isImageFile, notebookFromPictures } from '../features/share/incoming'
 import { isOfficeFile, officeToPdf } from '../import/office'
 import { importOrbitBundle, readOrbitBundle } from '../import/orbitFile'
 import { isLockedError, unlockPdf } from '../import/locked'
+import { OrbitNative, isIosApp } from '../native'
 import { uniqueDocTitle } from '../db/uniqueTitle'
 
 type Mode = 'planner' | 'document' | 'board'
@@ -253,6 +254,24 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialFile, initialFiles])
 
+  /** a shared link (GoodNotes, Notability, Google Drive, any PDF link): opened in Orbit's own browser on iPad;
+   * whatever you download there (e.g. GoodNotes' "Export as PDF") comes straight in here */
+  const fromLink = async () => {
+    const url = (await textDialog({ title: 'Import from a link', body: 'Paste a GoodNotes share link (or any link to a PDF). It opens here; use its Download / Export as PDF, and the file comes into Orbit.', placeholder: 'https://web.goodnotes.com/s/…', confirmLabel: 'Open' }))?.trim()
+    if (!url) return
+    if (!/^https?:\/\//i.test(url)) return toast('That isn’t a web link.', 'error')
+    try {
+      const { data, name, mime } = await OrbitNative.openWebImport({ url })
+      if (!data) return
+      const bin = atob(data)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      await take([new File([bytes], name || 'Download.pdf', { type: mime || 'application/pdf' })])
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), 'error')
+    }
+  }
+
   const choose = async () => {
     const files = await pickFile('application/pdf,.pdf,.note,.goodnotes,image/*,.doc,.docx,.ppt,.pptx,.txt,text/plain', true)
     if (files.length) await take(files)
@@ -455,9 +474,16 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
             <div className="text-[17px] font-semibold">Choose PDFs, Word, PowerPoint, pictures, Notability (.note) or GoodNotes (.goodnotes) files</div>
             <div className="mt-1 text-[14px] text-[var(--text-2)]">Pick one or several at once. On iPad this opens the Files app (tap Select to choose several). On a computer you can also drop files here.</div>
           </div>
-          <GlassButton variant="primary" onClick={choose} data-testid="choose-pdf">
-            Choose files…
-          </GlassButton>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <GlassButton variant="primary" onClick={choose} data-testid="choose-pdf">
+              Choose files…
+            </GlassButton>
+            {isIosApp && (
+              <GlassButton onClick={() => void fromLink()} data-testid="import-link">
+                From a link (GoodNotes…)
+              </GlassButton>
+            )}
+          </div>
           <div className="text-[12px] text-[var(--text-3)]">The file stays on this device. Up to {formatBytes(MAX_PDF_BYTES)}.</div>
         </div>
       )}

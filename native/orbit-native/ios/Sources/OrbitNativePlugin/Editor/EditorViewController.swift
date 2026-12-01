@@ -242,6 +242,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             updateFocusPill()
         }
         layoutChrome(safe)
+        fitToolsScroll()
         scroll.frame = view.bounds
         let top = chromeTop + 12
         let bottomInset = safe.bottom + 40 + (toolbarSide == "bottom" ? toolbarHeight + 10 : 0)
@@ -395,7 +396,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // a hardware keyboard: the web editor's shortcuts (EditorKeys.swift)
     override var canBecomeFirstResponder: Bool { textView == nil }
-    override var keyCommands: [UIKeyCommand]? { editorKeyCommands }
+    // (none while typing in a text box or field: single-letter tool keys, Delete and the arrows belong to the text)
+    override var keyCommands: [UIKeyCommand]? { textView != nil || isTypingInField ? nil : editorKeyCommands }
+    private var isTypingInField: Bool {
+        var found = false
+        func walk(_ v: UIView) { if found { return }; if (v is UITextField || v is UITextView), v.isFirstResponder { found = true; return }; v.subviews.forEach(walk) }
+        walk(view)
+        return found
+    }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -1306,6 +1314,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     var textView: UITextView?
     var editingText: String?
+    /// grows the box as lines are added (Return makes a new line) and keeps the caret in view
+    lazy var textDelegate = TextBoxDelegate(host: self)
 
     static let textVariants: [(String, String)] = [("text", "Text"), ("heading", "Heading"), ("sticky", "Sticky"), ("callout", "Callout"), ("checklist", "Checklist")]
     static let fontNames: [(String, String)] = [("sans", "System"), ("serif", "Serif"), ("rounded", "Rounded"), ("mono", "Mono"), ("hand", "Handwritten"), ("marker", "Marker"), ("elegant", "Elegant"), ("sarabun", "TH Sarabun New"), ("times", "Times New Roman")]
@@ -1393,9 +1403,18 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let tv = UITextView()
         tv.accessibilityIdentifier = "text-editor"
         tv.isScrollEnabled = false
-        tv.layer.cornerRadius = 6
-        tv.layer.borderWidth = 1
-        tv.layer.borderColor = UIColor(red: 1, green: 0.45, blue: 0.7, alpha: 0.9).cgColor
+        // typed in place: the page shows through, only a thin dashed outline marks the box (no web-style text field)
+        tv.layer.cornerRadius = 4
+        let dash = CAShapeLayer()
+        dash.name = "edit-outline"
+        dash.fillColor = nil
+        dash.strokeColor = accent.withAlphaComponent(0.8).cgColor
+        dash.lineWidth = 1
+        dash.lineDashPattern = [4, 3]
+        tv.layer.addSublayer(dash)
+        tv.delegate = textDelegate
+        tv.autocorrectionType = .default
+        tv.smartQuotesType = .no
         let d = o.data
         if d["variant"] as? String == "checklist" {
             tv.text = ((d["items"] as? [[String: Any]]) ?? []).map { $0["text"] as? String ?? "" }.joined(separator: "\n")
@@ -1413,8 +1432,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         guard let tv = textView, let id = editingText, let o = model.objects[id] else { return }
         let d = o.data
         let fill = d["fill"] as? String ?? ""
-        tv.backgroundColor = fill.isEmpty ? UIColor(white: 1, alpha: config.paper == "dark" ? 0.06 : 0.85) : parseColor(fill)
-        tv.textColor = parseColor(d["color"] as? String ?? "#1d1d1f")
+        let variant = d["variant"] as? String ?? "text"
+        let bg = variant == "sticky" ? (fill.isEmpty ? "#ffe680" : fill) : variant == "callout" ? (fill.isEmpty ? "#e6f0ff" : fill) : fill
+        tv.backgroundColor = bg.isEmpty ? .clear : parseColor(bg)
+        let hex = d["color"] as? String ?? "#1d1d1f"
+        tv.textColor = parseColor(config.invert && variant != "sticky" && variant != "callout" && fill.isEmpty ? Invert.hex(hex) : hex)
+        tv.tintColor = accent
         switch d["align"] as? String {
         case "center": tv.textAlignment = .center
         case "right": tv.textAlignment = .right
@@ -1444,6 +1467,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let r = page.convert(CGRect(x: o.x, y: o.y, width: o.width, height: o.height), to: view)
         let fit = tv.sizeThatFits(CGSize(width: r.width, height: .greatestFiniteMagnitude))
         tv.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: max(r.height, fit.height))
+        if let dash = tv.layer.sublayers?.first(where: { $0.name == "edit-outline" }) as? CAShapeLayer {
+            dash.frame = tv.bounds
+            dash.path = UIBezierPath(roundedRect: tv.bounds.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 4).cgPath
+        }
     }
 
     /// store the typed text (an empty new box is removed)
@@ -2158,7 +2185,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             UIAction(title: "Zoom out", image: UIImage(systemName: "minus.magnifyingglass")) { [weak self] _ in self?.zoomOut() },
             UIAction(title: "Fit page", image: UIImage(systemName: "arrow.up.left.and.arrow.down.right")) { [weak self] _ in self?.zoomFit() },
         ])] : []
-        pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: compactItems + [
+        // status first: saved or saving (read when the menu opens)
+        let status = UIDeferredMenuElement.uncached { [weak self] done in
+            let ok = self?.chrome.isSaved ?? true
+            done([UIAction(title: ok ? "All changes saved" : "Saving…", image: UIImage(systemName: ok ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath"), attributes: .disabled) { _ in }])
+        }
+        pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: [UIMenu(options: .displayInline, children: [status])] + compactItems + [
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
                 UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus"), attributes: UIApplication.shared.supportsMultipleScenes ? [] : .disabled) { [weak self] _ in self?.onCommand?(["cmd": "new-window"]) },
@@ -2443,4 +2475,49 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
+}
+
+final class TextBoxDelegate: NSObject, UITextViewDelegate {
+    weak var host: EditorViewController?
+    init(host: EditorViewController) { self.host = host }
+    func textViewDidChange(_ tv: UITextView) {
+        guard tv.markedTextRange == nil, let host = host else { return }
+        let sel = tv.selectedRange
+        host.positionTextView()
+        tv.selectedRange = sel
+        // the line being typed stays above the keyboard
+        if let r = tv.selectedTextRange {
+            let caret = tv.convert(tv.caretRect(for: r.end), to: host.scroll)
+            host.scroll.scrollRectToVisible(caret.insetBy(dx: 0, dy: -60), animated: true)
+        }
+    }
+}
+
+extension EditorViewController {
+    /// when the tools scroll, only whole buttons show (no half "+" at the end): the visible strip is trimmed to a
+    /// whole number of buttons, the space left goes to the colours
+    func fitToolsScroll() {
+        let ts = chrome.toolsScroll
+        let vertical = toolStack.axis == .vertical
+        let along = vertical ? toolBar.bounds.height : toolBar.bounds.width
+        // worked out again only when the toolbar's length changes
+        if abs(chrome.toolsFitFor - along) < 0.5 { return }
+        chrome.toolsFitFor = along
+        chrome.toolsFit?.isActive = false
+        chrome.toolsFit = nil
+        toolBar.layoutIfNeeded()
+        guard let first = toolStack.arrangedSubviews.first(where: { !$0.isHidden }) else { return }
+        let pitch = (vertical ? first.frame.height : first.frame.width) + toolStack.spacing
+        let full = vertical ? toolStack.frame.height : toolStack.frame.width
+        let shown = vertical ? ts.bounds.height : ts.bounds.width
+        guard pitch > 10, shown < full - 0.5 else { return } // everything shows
+        let n = max(1, floor((shown + toolStack.spacing) / pitch))
+        let w = n * pitch - toolStack.spacing
+        guard shown - w > 0.5 else { return }
+        let c = (vertical ? ts.heightAnchor : ts.widthAnchor).constraint(lessThanOrEqualToConstant: w)
+        c.isActive = true
+        chrome.toolsFit = c
+        toolBar.layoutIfNeeded()
+    }
+}
 }

@@ -79,6 +79,11 @@ interface OrbitNativePlugin {
   officeToPdf(o: { data: string; name: string }): Promise<{ data: string }>
   /** iPad: a password-protected PDF → the same pages without the lock (wrong password: rejects "wrong-password") */
   unlockPdf(o: { data: string; password: string }): Promise<{ data: string }>
+  /** iPad: a web page (e.g. a GoodNotes share link) in Orbit's own browser; resolves with the file downloaded there
+   * (data '' when closed without one) */
+  openWebImport(o: { url: string }): Promise<{ data: string; name: string; mime: string }>
+  /** iPad: where the library's notebook cards are, for the iPad's own drag and drop */
+  setDragTargets(o: { items: Array<{ id: string; title: string; x: number; y: number; w: number; h: number }> }): Promise<void>
   /** iPad: this document in a new Orbit window (side by side) */
   openWindow(o: { docId: string }): Promise<void>
   /** a window's web app starting: the document it was opened for ('' = none) */
@@ -102,6 +107,7 @@ interface OrbitNativePlugin {
   studySet(o: { json: string }): Promise<void>
   /** the native player's buttons: { action: video-next | video-prev | video-close | video-collapse | video-size, size? } */
   addListener(e: 'studyCommand', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
+  addListener(e: 'docDropped', cb: (d: { id: string; x: number; y: number }) => void): Promise<PluginListenerHandle>
   addListener(e: 'editorSave', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   /** the native editor wants a web picker: { kind, ownerId, x, y, pageWidth } */
   addListener(e: 'editorRequest', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>

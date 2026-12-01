@@ -323,8 +323,12 @@ function FocusSettingsDialog({ open, onClose, prefs }: { open: boolean; onClose:
       </div>
       <div className="mt-4 flex flex-col gap-3 text-[14px]">
         <label className="flex items-center gap-2">
+          <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={p.autoStartBreak !== false} onChange={(e) => setP({ ...p, autoStartBreak: e.target.checked })} data-testid="auto-break" />
+          Start the break automatically when focus ends
+        </label>
+        <label className="flex items-center gap-2">
           <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={p.autoStartNext} onChange={(e) => setP({ ...p, autoStartNext: e.target.checked })} />
-          Start the next session automatically
+          Start the next focus automatically after a break
         </label>
         <label className="flex items-center gap-2">
           <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={p.sound} onChange={(e) => setP({ ...p, sound: e.target.checked })} />

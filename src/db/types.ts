@@ -527,6 +527,8 @@ export interface FocusPrefs {
   longBreakMin: number
   sessionsBeforeLong: number
   autoStartNext: boolean
+  /** a break starts by itself when a focus session ends (missing = on) */
+  autoStartBreak?: boolean
   sound: boolean
   notifications: boolean
   preset: '25/5' | '50/10' | 'custom'

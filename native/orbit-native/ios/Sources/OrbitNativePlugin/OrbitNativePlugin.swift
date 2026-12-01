@@ -36,9 +36,12 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "officeToPdf", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "unlockPdf", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openWindow", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openWebImport", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setDragTargets", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "windowStart", returnType: CAPPluginReturnPromise)
     ]
 
+    var docDrag: DocDragHelper?
     private var pencil: UIPencilInteraction?
 
     override public func load() {
@@ -49,6 +52,8 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
             p.delegate = self
             view.addInteraction(p)
             self.pencil = p
+            // notebooks in the library can be dragged out to either side of the screen (a new window there)
+            self.installDocDrag()
             // the app-wide Study With Me player's buttons go to the web app
             OrbitStudy.send = { [weak self] action, extra in
                 var d = extra

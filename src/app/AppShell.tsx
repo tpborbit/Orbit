@@ -72,7 +72,10 @@ function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => vo
           // open notebooks stay one tap away — also when the sidebar is collapsed
           <div className="mt-3 border-t hairline pt-2" data-testid="sidebar-open-docs">
             {expanded && <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">Open</div>}
-            <OpenDocsList iconsOnly={!expanded} />
+            {/* up to about six notebooks show; more scroll inside this box, so the sidebar keeps its size */}
+            <div className={cx('overflow-y-auto overscroll-contain', expanded ? 'max-h-[248px] px-0.5' : 'max-h-[300px]')} data-testid="open-docs-scroll">
+              <OpenDocsList iconsOnly={!expanded} />
+            </div>
           </div>
         )}
       </nav>

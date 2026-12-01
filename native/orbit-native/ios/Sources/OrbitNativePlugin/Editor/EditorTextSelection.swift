@@ -164,8 +164,23 @@ final class TextSelectionController {
         draw()
     }
 
+    /// the text of what's highlighted: read from the page's text by the same character positions as the highlight
+    /// (PDFKit's own selection text could come from elsewhere on the page — Look Up showed another word)
     var text: String {
-        parts.compactMap { $0.selection.string }.joined(separator: "\n\n")
+        guard let host = host else { return "" }
+        return parts.compactMap { part -> String? in
+            guard let pg = TextSelectionController.pdfPage(host, part.page) else { return part.selection.string }
+            if let s = pg.string as NSString?, s.length == pg.numberOfCharacters, NSMaxRange(part.range) <= s.length {
+                return s.substring(with: part.range).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            // otherwise: the text under the highlighted boxes themselves
+            if let m = TextSelectionController.mapping(host, part.page) {
+                let inv = m.inverted()
+                let lines = part.rects.compactMap { r -> String? in pg.selection(for: r.applying(inv).standardized)?.string }
+                if !lines.isEmpty { return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) }
+            }
+            return part.selection.string
+        }.joined(separator: "\n\n")
     }
 
     private func draw() {

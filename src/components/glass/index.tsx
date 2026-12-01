@@ -382,4 +382,4 @@ export function Badge({ children, color }: { children: ReactNode; color?: string
 }
 
 export { GlassToastHost, toast } from './toast'
-export { ConfirmHost, confirmDialog, passwordDialog } from './confirm'
+export { ConfirmHost, confirmDialog, passwordDialog, textDialog } from './confirm'

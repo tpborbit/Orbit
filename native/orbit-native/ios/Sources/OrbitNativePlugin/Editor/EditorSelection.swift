@@ -167,6 +167,8 @@ extension EditorViewController {
                 UIAction(title: v < 1 ? String(format: "%.1f", v) : String(format: v.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", v), state: abs(v - avg) < 0.05 ? .on : .off) { [weak self] _ in self?.change { $0.isStroke ? $0.withInkSize(v) : nil } }
             })))
             views.append(button(nil, "plus") { [weak self] in self?.change { $0.isStroke ? $0.withInkSize($0.size * 1.25) : nil } })
+            // handwriting → typed text (Thai and English)
+            views.append(button("To text", "type") { [weak self] in self?.convertInkToText() })
         }
         // shapes: line colour, fill, width, dashed, opacity
         if types.contains("shape") {
@@ -388,6 +390,7 @@ extension EditorViewController {
         if o.type == "comment" { acts.append(("Open comment", .default, { [weak self] in self?.openComment(o) })) }
         if o.type == "image", let fid = o.data["fileId"] as? String {
             acts.append(("Save to My stickers", .default, { [weak self] in self?.onCommand?(["cmd": "save-sticker", "fileId": fid]) }))
+            acts.append(("Text in picture (OCR)", .default, { [weak self] in self?.readTextInPicture(o, on: page) }))
             if !o.locked {
                 acts.append(("Crop…", .default, { [weak self] in self?.openCrop(o) }))
                 acts.append(("Replace…", .default, { [weak self] in self?.replaceImage(o) }))

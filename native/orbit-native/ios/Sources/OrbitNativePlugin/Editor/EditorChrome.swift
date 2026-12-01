@@ -21,6 +21,11 @@ final class ChromeViews {
     /// left / right toolbar: the active tool's options float in their own bar beside it
     let optionsBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
     var axisConstraints: [NSLayoutConstraint] = []
+    /// trims the tools strip to whole buttons
+    var toolsFit: NSLayoutConstraint?
+    var toolsFitFor: CGFloat = -1
+    /// shown at the top of the ⋯ menu
+    var isSaved = true
     var paletteStack: UIStackView?
     var gripReady = false
     var paletteDrag: (from: Int, over: Int)?
@@ -70,9 +75,10 @@ extension EditorViewController {
         v.layer.cornerRadius = radius
         v.layer.cornerCurve = .continuous
         v.clipsToBounds = true
-        v.layer.borderWidth = 0.5
-        v.layer.borderColor = UIColor(white: 1, alpha: 0.16).cgColor
-        v.contentView.backgroundColor = UIColor(red: 0.16, green: 0.1, blue: 0.15, alpha: config.darkUI ? 0.35 : 0)
+        // light theme over a white page: a firmer tint and a visible rim, so the bars stand out from the paper
+        v.layer.borderWidth = config.darkUI ? 0.5 : 1
+        v.layer.borderColor = (config.darkUI ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.14)).cgColor
+        v.contentView.backgroundColor = config.darkUI ? UIColor(red: 0.16, green: 0.1, blue: 0.15, alpha: 0.35) : UIColor(red: 0.93, green: 0.93, blue: 0.95, alpha: 0.72)
         return v
     }
 
@@ -90,7 +96,7 @@ extension EditorViewController {
     func divider() -> UIView {
         let d = UIView()
         d.tag = 9001
-        d.backgroundColor = UIColor(white: 1, alpha: 0.16)
+        d.backgroundColor = config.darkUI ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.14)
         d.widthAnchor.constraint(equalToConstant: 1).isActive = true
         d.heightAnchor.constraint(equalToConstant: 26).isActive = true
         return d
@@ -178,6 +184,8 @@ extension EditorViewController {
         saved.font = .systemFont(ofSize: 12, weight: .medium)
         saved.textColor = UIColor(white: 1, alpha: 0.7)
         setSaved(true)
+        // (the saving status lives in the ⋯ menu now, not beside the title: less to look at while writing)
+        saved.isHidden = true
         let lrow = UIStackView(arrangedSubviews: [back, side, titleLabel, saved])
         lrow.spacing = 6
         lrow.alignment = .center
@@ -321,6 +329,7 @@ extension EditorViewController {
     }
 
     func setSaved(_ saved: Bool) {
+        chrome.isSaved = saved
         let s = NSMutableAttributedString()
         if saved, let img = icon("circle-check", size: 18)?.withTintColor(UIColor(red: 0.2, green: 0.78, blue: 0.35, alpha: 1), renderingMode: .alwaysOriginal) {
             let a = NSTextAttachment(image: img)
@@ -478,6 +487,9 @@ extension EditorViewController {
         }
         NSLayoutConstraint.activate(c)
         chrome.axisConstraints = c
+        chrome.toolsFit?.isActive = false
+        chrome.toolsFit = nil
+        chrome.toolsFitFor = -1
         // one colour all over (no boxes inside); small thin lines separate tools · colours & sizes · undo / redo / settings
         for sc in [ts, os, acs] {
             sc.backgroundColor = .clear
@@ -615,6 +627,8 @@ extension EditorViewController {
 
     func rebuildTools() {
         rebuildToolsBase()
+        chrome.toolsFitFor = -1 // the tools strip is fitted to whole buttons again
+        view.setNeedsLayout()
         if verticalToolbar { adaptOptionsVertical() }
         updateMini()
     }
@@ -669,13 +683,28 @@ extension EditorViewController {
             b.accessibilityLabel = "Show the toolbar"
             b.addAction(UIAction { [weak self] _ in self?.setToolbarMinimized(false) }, for: .touchUpInside)
             g.contentView.addSubview(b)
+            // the pen's colour as a ring around the button (the icon itself stays readable on the glass)
+            let ring = CAShapeLayer()
+            ring.name = "mini-ring"
+            ring.fillColor = nil
+            ring.lineWidth = 3
+            ring.path = UIBezierPath(ovalIn: CGRect(x: 2.5, y: 2.5, width: 47, height: 47)).cgPath
+            g.contentView.layer.addSublayer(ring)
+            // drag it anywhere; it stays there
+            g.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(miniDrag(_:))))
+            g.layer.shadowColor = UIColor.black.cgColor
+            g.layer.shadowOpacity = 0.25
+            g.layer.shadowRadius = 8
+            g.layer.shadowOffset = CGSize(width: 0, height: 3)
             view.addSubview(g)
             chrome.mini = g
             chrome.miniButton = b
         }
         guard let b = chrome.miniButton else { return }
         b.setImage(icon(currentToolIcon(), size: 22), for: .normal)
-        if case .ink(let t) = tool { b.tintColor = Invert.show(config.ink[t]?.color ?? "#ffffff", config.invert && t != .highlighter) } else { b.tintColor = chromeInk }
+        b.tintColor = chromeInk
+        let ring = chrome.mini?.contentView.layer.sublayers?.first { $0.name == "mini-ring" } as? CAShapeLayer
+        if case .ink(let t) = tool { ring?.strokeColor = Invert.show(config.ink[t]?.color ?? "#ffffff", config.invert && t != .highlighter).cgColor } else { ring?.strokeColor = nil }
         // hold: switch tools without opening the toolbar
         let pick: [(String, Tool, String)] = [("Pen", .ink(config.penType), "pen-tool"), ("Pencil", .ink(.pencil), "pencil"), ("Highlighter", .ink(.highlighter), "highlighter"),
                                              ("Eraser", .eraser, "eraser"), ("Lasso", .lasso, "lasso"), ("Text", .text, "type"), ("Pan", .hand, "hand")]
@@ -688,9 +717,31 @@ extension EditorViewController {
         view.bringSubviewToFront(chrome.mini!)
     }
 
-    /// the round button sits where the toolbar starts (its grip end)
+    /// the round button follows the finger; let go and it stays there (kept with the tool settings)
+    @objc func miniDrag(_ g: UIPanGestureRecognizer) {
+        guard let m = chrome.mini else { return }
+        let t = g.translation(in: view)
+        g.setTranslation(.zero, in: view)
+        let safe = view.bounds.inset(by: view.safeAreaInsets).insetBy(dx: 4, dy: 4)
+        var c = CGPoint(x: m.center.x + t.x, y: m.center.y + t.y)
+        c.x = min(max(c.x, safe.minX + 26), safe.maxX - 26)
+        c.y = min(max(c.y, safe.minY + 26), safe.maxY - 26)
+        m.center = c
+        if g.state == .ended || g.state == .cancelled {
+            config.options["miniPos"] = [Double(c.x / max(1, view.bounds.width)), Double(c.y / max(1, view.bounds.height))]
+        }
+    }
+
+    /// the round button sits where it was dragged to, else where the toolbar starts (its grip end)
     func layoutMini() {
         guard let m = chrome.mini else { return }
+        if let pos = config.options["miniPos"] as? [Any], pos.count == 2 {
+            let safe = view.bounds.inset(by: view.safeAreaInsets)
+            let c = CGPoint(x: min(max(CGFloat(num(pos[0])) * view.bounds.width, safe.minX + 26), safe.maxX - 26),
+                            y: min(max(CGFloat(num(pos[1])) * view.bounds.height, safe.minY + 26), safe.maxY - 26))
+            m.frame = CGRect(x: c.x - 26, y: c.y - 26, width: 52, height: 52)
+            return
+        }
         let r = toolBar.frame
         let s: CGFloat = 52
         switch toolbarSide {

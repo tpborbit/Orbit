@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
     longBreakMin: 15,
     sessionsBeforeLong: 4,
     autoStartNext: false,
+    autoStartBreak: true,
     sound: true,
     notifications: false,
     preset: '25/5',

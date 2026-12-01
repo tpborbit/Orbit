@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Breadcrumb, FolderPickerDialog, LocationPicker, createFolder, currentLibraryFolder, descendants, folderPath } from '../features/folders/folders'
 import { IconPickerDialog, IconView } from '../features/icons/customIcons'
@@ -8,6 +8,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { CheckSquare, Ellipsis, Flag, FileUp, FolderInput, FolderPlus, ListTodo, NotebookPen, Plus, Star, Trash2 } from 'lucide-react'
 import { db } from '../db/db'
 import { isIosApp } from '../native'
+import { useNativeDocDrag } from '../features/folders/nativeDocDrag'
 import { duplicateDocument } from '../db/repo'
 import { trashDocument, trashFolder } from '../db/trash'
 import type { DocFolder, OrbitDocument, PageTemplate, PaperColor } from '../db/types'
@@ -119,6 +120,9 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
     toast(`${moving.length === 1 ? `“${moving[0].title}”` : `${moving.length} documents`} moved to ${name}`, 'success')
     if (selecting) endSelect()
   }
+  // iPad: the iPad's own drag and drop for one notebook (either side of the screen → a new window there)
+  const dropOne = useCallback((id: string, folder: string) => void moveDocs([id], folder), [])
+  useNativeDocDrag(!selecting, dropOne)
   const openFolder = (id?: string) => {
     const p = new URLSearchParams(params)
     if (id) p.set('folder', id)
@@ -211,9 +215,9 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
                 // in Select mode, dragging a picked card moves every picked document
                 const ids = selecting && picked.includes(d.id) ? picked : [d.id]
                 const label = ids.length > 1 ? `${ids.length} documents` : d.title
-                // iPad app: drop one document at the screen's side to open it in a new window, next to this one
-                const toWindow = isIosApp && ids.length === 1 ? () => void import('../native').then((m) => m.openInNewWindow(ids[0])).catch((err) => toast(err instanceof Error ? err.message : String(err), 'error')) : undefined
-                startDocDrag(e, label, (target) => void moveDocs(ids, target), toWindow)
+                // (iPad app: one notebook is dragged with the iPad's own drag and drop instead — see useNativeDocDrag —
+                // which also opens it in a new window on whichever side of the screen it's dropped)
+                startDocDrag(e, label, (target) => void moveDocs(ids, target))
               }}
             />
           ))}
@@ -473,7 +477,7 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
   const [coverPick, setCoverPick] = useState(false)
   const first = doc.pages[0]
   return (
-    <div className="relative">
+    <div className="relative" data-doc-card data-doc-title={doc.title}>
       <button
         onPointerDown={onHold}
         onContextMenu={(e) => e.preventDefault()}

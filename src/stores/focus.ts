@@ -236,12 +236,15 @@ async function complete(t: T.TimerState) {
     focusCount,
     note: undefined,
   }
-  const autostart = prefs.autoStartNext && !away
-  useFocus.setState({ timer: autostart ? T.start(next, Date.now(), newId()) : next })
+  // after focus the break carries on by itself (from the moment focus ended, also if you were away);
+  // after a break the next focus starts only with "Start the next session automatically"
+  const breakNext = t.mode === 'focus' && prefs.autoStartBreak !== false
+  const autostart = breakNext || (prefs.autoStartNext && !away)
+  useFocus.setState({ timer: autostart ? T.start(next, breakNext ? end : Date.now(), newId()) : next })
 
   const msg =
     t.mode === 'focus'
-      ? `Focus session complete${away ? ' (finished while you were away)' : ''}. Time for a ${MODE_LABEL[mode].toLowerCase()}.`
+      ? `Focus session complete${away ? ' (finished while you were away)' : ''}. ${breakNext ? `${MODE_LABEL[mode]} started.` : `Time for a ${MODE_LABEL[mode].toLowerCase()}.`}`
       : 'Break over — ready to focus?'
   toast(msg, 'success', { duration: 6000 })
   if (!away) petCheer(t.mode === 'focus' ? 'focus-done' : 'break-done')
