@@ -2520,4 +2520,3 @@ extension EditorViewController {
         toolBar.layoutIfNeeded()
     }
 }
-}
