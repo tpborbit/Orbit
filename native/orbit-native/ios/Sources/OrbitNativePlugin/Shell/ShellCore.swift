@@ -126,6 +126,17 @@ struct ShellState {
     var storage: Double = 0
     var timeZone = ""
     var nativeEditorAvailable = false
+    var tasks: [[String: Any]] = []
+    var projects: [[String: Any]] = []
+    var sessions: [[String: Any]] = []
+    var videos: [[String: Any]] = []
+    var categories: [[String: Any]] = []
+    var playlists: [[String: Any]] = []
+    var trash: [[String: Any]] = []
+    var boards: [[String: Any]] = []
+    var focusPrefs: [String: Any] = [:]
+    var focusLink: [String: Any] = [:]
+    var video: [String: Any] = [:]
 
     init() {}
     init(_ d: [String: Any]) {
@@ -146,6 +157,24 @@ struct ShellState {
         storage = (d["storage"] as? NSNumber)?.doubleValue ?? 0
         timeZone = d["timeZone"] as? String ?? ""
         nativeEditorAvailable = d["nativeEditorAvailable"] as? Bool ?? false
+        tasks = d["tasks"] as? [[String: Any]] ?? []
+        projects = d["projects"] as? [[String: Any]] ?? []
+        sessions = d["sessions"] as? [[String: Any]] ?? []
+        videos = d["videos"] as? [[String: Any]] ?? []
+        categories = d["categories"] as? [[String: Any]] ?? []
+        playlists = d["playlists"] as? [[String: Any]] ?? []
+        trash = d["trash"] as? [[String: Any]] ?? []
+        boards = d["boards"] as? [[String: Any]] ?? []
+        focusPrefs = d["focusPrefs"] as? [String: Any] ?? [:]
+        focusLink = d["focusLink"] as? [String: Any] ?? [:]
+        video = d["video"] as? [String: Any] ?? [:]
+    }
+
+    /// seconds left on the focus timer right now
+    var focusLeft: Double {
+        var left = focusLeftMs
+        if focusStatus == "running" { left -= Date().timeIntervalSince1970 * 1000 - focusAt }
+        return max(0, left / 1000)
     }
 
     func setting<T>(_ k: String, _ fallback: T) -> T { settings[k] as? T ?? fallback }
@@ -192,6 +221,14 @@ enum OrbitShell {
             root?.share(url)
         case "fileReady":
             if let id = d["fileId"] as? String { root?.notebooks.fileReady(id) }
+        case "events":
+            ShellEvents.store(d)
+            root?.refreshPage()
+        case "eventsChanged":
+            ShellEvents.clear()
+            root?.refreshPage()
+        case "toast":
+            root?.toast(d["text"] as? String ?? "")
         default: break
         }
     }
@@ -205,6 +242,18 @@ final class ShellRootView: UIView {
     let content = UIView()
     let notebooks = ShellNotebooks()
     let settings = ShellSettings()
+    /// the other native pages, by route
+    lazy var pages: [String: ShellPage] = [
+        "/": ShellToday(),
+        "/planner": ShellPlanner(),
+        "/tasks": ShellTasks(),
+        "/projects": ShellProjects(),
+        "/focus": ShellFocus(),
+        "/study": ShellStudy(),
+        "/analytics": ShellInsights(),
+        "/trash": ShellTrash(),
+        "/workspace": ShellWorkspace(),
+    ]
     let pill = ShellFocusPill()
     private(set) var section: String = "web"
     /// a web page asked for from a native one (Import, classic settings): shown until you go somewhere else
@@ -226,6 +275,31 @@ final class ShellRootView: UIView {
         pill.onTap = { OrbitShell.command("nav", ["to": "/focus"]) }
         notebooks.root = self
         settings.root = self
+        for p in pages.values {
+            p.root = self
+            p.isHidden = true
+            content.addSubview(p)
+        }
+    }
+
+    func refreshPage() {
+        if let p = pages[section] { p.apply(OrbitShell.state) }
+    }
+
+    func toast(_ text: String) {
+        guard !text.isEmpty else { return }
+        let l = UILabel()
+        l.text = "  \(text)  "
+        l.font = .systemFont(ofSize: 14, weight: .semibold)
+        l.textColor = .white
+        l.backgroundColor = UIColor(white: 0.1, alpha: 0.88)
+        l.layer.cornerRadius = 16
+        l.clipsToBounds = true
+        l.textAlignment = .center
+        let w = min(bounds.width - 40, l.intrinsicContentSize.width + 20)
+        l.frame = CGRect(x: (bounds.width - w) / 2, y: bounds.height - safeAreaInsets.bottom - 70, width: w, height: 34)
+        addSubview(l)
+        UIView.animate(withDuration: 0.3, delay: 2, options: []) { l.alpha = 0 } completion: { _ in l.removeFromSuperview() }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -249,7 +323,7 @@ final class ShellRootView: UIView {
     func apply(_ s: ShellState) {
         let r = s.route
         immersive = r.hasPrefix("/board/") || r.hasPrefix("/doc/")
-        section = forceWeb ? "web" : r == "/documents" ? "notebooks" : r == "/settings" ? "settings" : "web"
+        section = forceWeb ? "web" : r == "/documents" ? "notebooks" : r == "/settings" ? "settings" : pages[r] != nil ? r : "web"
         isHidden = immersive || !active
         backgroundColor = .clear
         content.backgroundColor = s.theme.bg
@@ -259,6 +333,10 @@ final class ShellRootView: UIView {
         sidebar.apply(s, current: r)
         if section == "notebooks" { notebooks.apply(s) }
         if section == "settings" { settings.apply(s) }
+        for (k, p) in pages {
+            p.isHidden = section != k
+            if section == k { p.apply(s) }
+        }
         pill.apply(s)
         setNeedsLayout()
         sendLayout(immersive: immersive)
@@ -279,6 +357,7 @@ final class ShellRootView: UIView {
         content.frame = CGRect(x: w, y: 0, width: bounds.width - w, height: bounds.height)
         notebooks.frame = content.bounds
         settings.frame = content.bounds
+        for p in pages.values { p.frame = content.bounds }
         let ps = pill.sizeThatFits(.zero)
         pill.frame = CGRect(x: bounds.width - ps.width - 16, y: safeAreaInsets.top + 10, width: ps.width, height: ps.height)
         // the window resized (split view): tell the web app whether the shell is on

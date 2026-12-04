@@ -268,6 +268,78 @@ extension EditorViewController {
                 r.go("/settings")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { SelfTest.log(r.section == "settings" && !r.settings.isHidden ? "shell settings PASS" : "shell settings FAIL \(r.section)") }
             }),
+            ("native shell: Today", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    let p = r.pages["/"]
+                    SelfTest.log(r.section == "/" && p?.isHidden == false && (p?.stack.arrangedSubviews.count ?? 0) > 1 ? "shell Today PASS" : "shell Today FAIL \(r.section)")
+                }
+            }),
+            ("native shell: Planner", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/planner")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    let p = r.pages["/planner"]
+                    SelfTest.log(r.section == "/planner" && p?.isHidden == false && (p?.stack.arrangedSubviews.count ?? 0) > 1 ? "shell Planner PASS" : "shell Planner FAIL \(r.section)")
+                }
+            }),
+            ("native shell: Tasks", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/tasks")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    let p = r.pages["/tasks"]
+                    SelfTest.log(r.section == "/tasks" && p?.isHidden == false && (p?.stack.arrangedSubviews.count ?? 0) > 1 ? "shell Tasks PASS" : "shell Tasks FAIL \(r.section)")
+                }
+            }),
+            ("native shell: Projects", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/projects")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    let p = r.pages["/projects"]
+                    SelfTest.log(r.section == "/projects" && p?.isHidden == false && (p?.stack.arrangedSubviews.count ?? 0) > 1 ? "shell Projects PASS" : "shell Projects FAIL \(r.section)")
+                }
+            }),
+            ("native shell: Focus", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/focus")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    let p = r.pages["/focus"]
+                    SelfTest.log(r.section == "/focus" && p?.isHidden == false && (p?.stack.arrangedSubviews.count ?? 0) > 1 ? "shell Focus PASS" : "shell Focus FAIL \(r.section)")
+                }
+            }),
+            ("native shell: Study With Me", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/study")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    let p = r.pages["/study"]
+                    SelfTest.log(r.section == "/study" && p?.isHidden == false && (p?.stack.arrangedSubviews.count ?? 0) > 1 ? "shell Study With Me PASS" : "shell Study With Me FAIL \(r.section)")
+                }
+            }),
+            ("native shell: Insights", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/analytics")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    let p = r.pages["/analytics"]
+                    SelfTest.log(r.section == "/analytics" && p?.isHidden == false && (p?.stack.arrangedSubviews.count ?? 0) > 1 ? "shell Insights PASS" : "shell Insights FAIL \(r.section)")
+                }
+            }),
+            ("native shell: Recycle Bin", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/trash")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    let p = r.pages["/trash"]
+                    SelfTest.log(r.section == "/trash" && p?.isHidden == false && (p?.stack.arrangedSubviews.count ?? 0) > 1 ? "shell Recycle Bin PASS" : "shell Recycle Bin FAIL \(r.section)")
+                }
+            }),
+            ("native shell: My Workspace", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/workspace")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    let p = r.pages["/workspace"]
+                    SelfTest.log(r.section == "/workspace" && p?.isHidden == false && (p?.stack.arrangedSubviews.count ?? 0) > 1 ? "shell My Workspace PASS" : "shell My Workspace FAIL \(r.section)")
+                }
+            }),
             ("native shell: Notebooks (stays for the last picture)", {
                 guard let r = OrbitShell.root else { return }
                 r.go("/documents")
