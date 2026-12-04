@@ -10,7 +10,12 @@ import { liveQuery } from 'dexie'
 import { useNavigate } from 'react-router-dom'
 import { db } from '../../db/db'
 import type { DocFolder, OrbitDocument, Settings } from '../../db/types'
-import { createTask, getDayBoard, getSettings, updateSettings, deleteDocument, duplicateDocument } from '../../db/repo'
+import { createBoard, createProject, createTask, deleteProject, deleteTask, getDayBoard, getSettings, setTaskDone, updateSettings, updateTask, deleteDocument, duplicateDocument } from '../../db/repo'
+import type { Board, CalendarEvent, FocusSession, Playlist, Project, StudyVideo, Task, TrashItem, VideoCategory } from '../../db/types'
+import { emptyTrash, purgeTrash, restoreTrash } from '../../db/trash'
+import { ORBIT, savePlannerEvent, shownCalendars } from '../calendar/events'
+import { listEvents } from '../calendar/device'
+import { fetchOEmbed, parseYouTubeId, watchUrl } from '../../lib/youtube'
 import { ACCENTS, CUTE_ACCENTS, PAPER_PALETTES } from '../../lib/accent'
 import { FONT_CHOICES } from '../../lib/fonts'
 import { BREEDS } from '../pets/PetArt'
@@ -166,6 +171,14 @@ export function useNativeShellBridge() {
     let docs: OrbitDocument[] = []
     let folders: DocFolder[] = []
     let settings: Settings | null = null
+    let tasks: Task[] = []
+    let projects: Project[] = []
+    let sessions: FocusSession[] = []
+    let videos: StudyVideo[] = []
+    let cats: VideoCategory[] = []
+    let playlists: Playlist[] = []
+    let trash: TrashItem[] = []
+    let boards: Board[] = []
     let storage = 0
     let pending = 0
     let started = false
@@ -187,6 +200,17 @@ export function useNativeShellBridge() {
             at: Date.now(),
           },
           settings: settingsSummary(settings),
+          tasks: tasks.filter((t) => t.status !== 'cancelled').map((t) => ({ id: t.id, title: t.title, status: t.status, priority: t.priority, dueDate: t.dueDate ?? '', dueTime: t.dueTime ?? '', projectId: t.projectId ?? '', subject: t.subject ?? '', completedAt: t.completedAt ?? '', subtasks: t.subtasks.length, subtasksDone: t.subtasks.filter((x) => x.done).length, scheduledStart: t.scheduledStart ?? 0, estimate: t.estimateMinutes ?? 0, updatedAt: t.updatedAt })),
+          projects: projects.map((p) => ({ id: p.id, name: p.name, color: p.color, icon: p.icon, status: p.status, targetDate: p.targetDate ?? '', description: p.description })),
+          sessions: sessions.map((x) => ({ date: x.date, mode: x.mode, elapsedMs: x.elapsedMs, startedAt: x.startedAt, endedAt: x.endedAt, subject: x.subject ?? '', taskId: x.taskId ?? '', projectId: x.projectId ?? '', status: x.status })),
+          videos: videos.map((v) => ({ id: v.id, videoId: v.videoId, title: v.title, channel: v.channel, categoryId: v.categoryId ?? '', favorite: v.favorite, sample: v.sample, durationSec: v.durationSec ?? 0, createdAt: v.createdAt })),
+          categories: cats.map((c) => ({ id: c.id, name: c.name })),
+          playlists: playlists.map((p) => ({ id: p.id, name: p.name, videoIds: p.videoIds, favorite: p.favorite })),
+          trash: trash.map((t) => ({ id: t.id, kind: t.kind, name: t.name, deletedAt: t.deletedAt })),
+          boards: boards.map((b) => ({ id: b.id, name: b.name, updatedAt: b.updatedAt, plannerDate: b.plannerDate ?? '', favorite: b.favorite })),
+          focusPrefs: { focusMin: settings.focus.focusMin, shortBreakMin: settings.focus.shortBreakMin, longBreakMin: settings.focus.longBreakMin },
+          focusLink: { taskId: timer.taskId ?? '', subject: timer.subject ?? '', planned: timer.plannedMs, focusCount: timer.focusCount },
+          video: { id: useFocus.getState().videoId ?? '', queue: useFocus.getState().queue },
           options: OPTIONS,
           storage,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -203,13 +227,21 @@ export function useNativeShellBridge() {
       liveQuery(() => db.documents.toArray()).subscribe((d) => ((docs = d), push())),
       liveQuery(() => db.folders.toArray()).subscribe((f) => ((folders = f), push())),
       liveQuery(() => getSettings()).subscribe((s) => ((settings = s), push())),
+      liveQuery(() => db.tasks.toArray()).subscribe((x) => ((tasks = x), push())),
+      liveQuery(() => db.projects.toArray()).subscribe((x) => ((projects = x), push())),
+      liveQuery(() => db.focusSessions.where('startedAt').above(Date.now() - 120 * 86_400_000).toArray()).subscribe((x) => ((sessions = x), push())),
+      liveQuery(() => db.videos.toArray()).subscribe((x) => ((videos = x), push())),
+      liveQuery(() => db.videoCategories.toArray()).subscribe((x) => ((cats = x), push())),
+      liveQuery(() => db.playlists.toArray()).subscribe((x) => ((playlists = x), push())),
+      liveQuery(() => db.trash.toArray()).subscribe((x) => ((trash = x), push())),
+      liveQuery(() => db.boards.orderBy('updatedAt').reverse().limit(60).toArray()).subscribe((x) => ((boards = x), push())),
     ]
     const unOpen = useOpenDocs.subscribe(push)
     const unSide = useToolbarSide.subscribe(push)
     let lastStatus = ''
     const unFocus = useFocus.subscribe((s) => {
       // the shell runs its own clock; only changes of state are sent
-      const k = `${s.timer.status}|${s.timer.mode}|${s.timer.plannedMs}|${s.timer.accumulatedMs}|${s.timer.segmentStartedAt ?? ''}`
+      const k = `${s.timer.status}|${s.timer.mode}|${s.timer.plannedMs}|${s.timer.accumulatedMs}|${s.timer.segmentStartedAt ?? ''}|${s.timer.taskId ?? ''}|${s.timer.subject ?? ''}|${s.videoId ?? ''}|${s.queue.length}`
       if (k !== lastStatus) ((lastStatus = k), push())
     })
     // the theme can change without a settings change (system light/dark)
@@ -341,6 +373,143 @@ export function useNativeShellBridge() {
           await deleteAllData()
           location.reload()
           break
+        // ---- tasks & projects
+        case 'addTask':
+          if (s('title').trim()) await createTask({ title: s('title').trim(), dueDate: s('dueDate') || undefined, projectId: s('projectId') || undefined })
+          break
+        case 'toggleTask':
+          await setTaskDone(s('id'), !!c.done)
+          break
+        case 'updateTask':
+          await updateTask(s('id'), (c.patch ?? {}) as Partial<Task>)
+          break
+        case 'deleteTask':
+          await deleteTask(s('id'))
+          break
+        case 'addProject':
+          await createProject({ name: s('name').trim() || 'New project', color: s('color') || '#0a84ff' })
+          break
+        case 'updateProject':
+          await db.projects.update(s('id'), { ...((c.patch ?? {}) as Partial<Project>), updatedAt: nowIso() })
+          break
+        case 'deleteProject':
+          await deleteProject(s('id'))
+          break
+        case 'openProject':
+          nav(`/projects/${s('id')}`)
+          break
+        // ---- planner
+        case 'events': {
+          const from = Number(c.from), to = Number(c.to)
+          const own = (await db.events.where('start').below(to).filter((e) => e.end > from).toArray()) as CalendarEvent[]
+          let ext: Array<{ id: string; title: string; start: number; end: number; allDay: boolean; color: string }> = []
+          const shown = shownCalendars()
+          if (shown.length) {
+            const byId = new Map(shown.map((x) => [x.id, x]))
+            ext = (await listEvents(from, to, [...byId.keys()]).catch(() => [])).map((r) => ({ id: `dev:${r.id}:${r.start}`, title: r.title || '(No title)', start: r.start, end: r.end, allDay: r.allDay, color: byId.get(r.calendarId)?.color ?? '#8e8e93' }))
+          }
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'events', from, to, events: [...own.map((e) => ({ id: e.id, title: e.title, start: e.start, end: e.end, allDay: e.allDay, color: e.color })), ...ext] }) })
+          break
+        }
+        case 'addEvent':
+          await savePlannerEvent({ id: newId(), title: s('title').trim() || 'Event', start: Number(c.start), end: Number(c.end), allDay: false, color: '#0a84ff', notes: '', createdAt: nowIso(), updatedAt: nowIso() }, ORBIT)
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'eventsChanged' }) })
+          break
+        case 'dayPage':
+          nav(`/board/${(await getDayBoard(s('date') || toDateKey())).id}`)
+          break
+        // ---- focus
+        case 'focusStart':
+          if (c.taskId !== undefined || c.subject !== undefined) useFocus.getState().setLink({ taskId: s('taskId') || undefined, subject: s('subject') || undefined })
+          useFocus.getState().start()
+          break
+        case 'focusPause':
+          useFocus.getState().pause()
+          break
+        case 'focusResume':
+          useFocus.getState().resume()
+          break
+        case 'focusStop':
+          await useFocus.getState().reset()
+          break
+        case 'focusMode':
+          await useFocus.getState().setMode(s('mode') as 'focus')
+          break
+        case 'focusLink':
+          useFocus.getState().setLink({ taskId: s('taskId') || undefined, subject: s('subject') || undefined })
+          break
+        // ---- study with me
+        case 'playVideo':
+          useFocus.getState().openVideo(s('id'), (c.queue as string[] | undefined) ?? undefined)
+          break
+        case 'nextVideo':
+          useFocus.getState().nextVideo()
+          break
+        case 'favoriteVideo':
+          await db.videos.update(s('id'), { favorite: !!c.on, updatedAt: nowIso() })
+          break
+        case 'deleteVideo':
+          await db.videos.delete(s('id'))
+          break
+        case 'addVideo': {
+          const vid = parseYouTubeId(s('url'))
+          if (!vid) {
+            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: 'That isn’t a YouTube link.' }) })
+            break
+          }
+          if (await db.videos.where('videoId').equals(vid).count()) {
+            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: 'That video is already in your library.' }) })
+            break
+          }
+          const meta = await fetchOEmbed(vid).catch(() => null)
+          const now = nowIso()
+          await db.videos.add({ id: newId(), videoId: vid, url: watchUrl(vid), title: meta?.title || 'Untitled video', channel: meta?.channel ?? '', description: '', categoryId: s('categoryId') || undefined, favorite: false, sample: false, createdAt: now, updatedAt: now })
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: 'Video added' }) })
+          break
+        }
+        case 'videoCategory':
+          await db.videos.update(s('id'), { categoryId: s('categoryId') || undefined, updatedAt: nowIso() })
+          break
+        case 'newPlaylist': {
+          const now = nowIso()
+          await db.playlists.add({ id: newId(), name: s('name').trim() || 'New playlist', videoIds: (c.videoIds as string[]) ?? [], favorite: false, createdAt: now, updatedAt: now })
+          break
+        }
+        case 'addToPlaylist': {
+          const p = await db.playlists.get(s('playlistId'))
+          if (p && !p.videoIds.includes(s('videoId'))) await db.playlists.update(p.id, { videoIds: [...p.videoIds, s('videoId')], updatedAt: nowIso() })
+          break
+        }
+        case 'removeFromPlaylist': {
+          const p = await db.playlists.get(s('playlistId'))
+          if (p) await db.playlists.update(p.id, { videoIds: p.videoIds.filter((x) => x !== s('videoId')), updatedAt: nowIso() })
+          break
+        }
+        case 'deletePlaylist':
+          await db.playlists.delete(s('id'))
+          break
+        // ---- recycle bin & boards
+        case 'restoreTrash': {
+          const t = await db.trash.get(s('id'))
+          if (t) await restoreTrash(t)
+          break
+        }
+        case 'purgeTrash': {
+          const t = await db.trash.get(s('id'))
+          if (t) await purgeTrash(t)
+          break
+        }
+        case 'emptyTrash':
+          await emptyTrash()
+          break
+        case 'openBoard':
+          nav(`/board/${s('id')}`)
+          break
+        case 'newBoard': {
+          const b = await createBoard({ name: s('name').trim() || 'Untitled board' })
+          nav(`/board/${b.id}`)
+          break
+        }
         case 'webSettings':
           nav(`/settings${c.section ? `?section=${s('section')}` : ''}`)
           break

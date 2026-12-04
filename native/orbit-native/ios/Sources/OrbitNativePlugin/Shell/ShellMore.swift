@@ -1,0 +1,135 @@
+import UIKit
+
+/// Insights: focus over the last 14 days, by subject / task, and how tasks went.
+final class ShellInsights: ShellPage {
+    private var days = 14
+
+    override func build() -> [UIView] {
+        let by = focusByDay()
+        let cal = Calendar.current
+        let today = Date()
+        var vals: [Double] = [], labs: [String] = []
+        for i in stride(from: days - 1, through: 0, by: -1) {
+            let d = cal.date(byAdding: .day, value: -i, to: today)!
+            vals.append((by[ShellDates.key(d)] ?? 0) / 60000)
+            labs.append(days <= 14 ? ShellDates.fmt(d, "d") : (i % 5 == 0 ? ShellDates.fmt(d, "d/M") : ""))
+        }
+        let total = vals.reduce(0, +)
+        let activeDays = vals.filter { $0 > 0 }.count
+        let since = ShellDates.key(cal.date(byAdding: .day, value: -(days - 1), to: today)!)
+        let doneTasks = st.tasks.filter { $0.str("status") == "done" && $0.str("completedAt") >= since }.count
+        let seg = UISegmentedControl(items: ["14 days", "30 days", "90 days"])
+        seg.selectedSegmentIndex = days == 14 ? 0 : days == 30 ? 1 : 2
+        seg.selectedSegmentTintColor = t.accent
+        seg.setTitleTextAttributes([.foregroundColor: t.onAccent], for: .selected)
+        seg.setTitleTextAttributes([.foregroundColor: t.text], for: .normal)
+        seg.addAction(UIAction { [weak self] _ in self?.days = [14, 30, 90][seg.selectedSegmentIndex]; self?.apply(OrbitShell.state) }, for: .valueChanged)
+        var out: [UIView] = [header("Insights", nil, buttons: [seg])]
+        out.append(row([
+            stat("Focused", ShellDates.minutes(total * 60000)),
+            stat("Daily average", ShellDates.minutes(total / Double(max(1, activeDays)) * 60000), "on days you studied"),
+            stat("Streak", "\(streak()) days"),
+            stat("Tasks done", "\(doneTasks)"),
+        ], spacing: 12, equal: true))
+        let bars = ShellBars()
+        bars.theme = t
+        bars.color = t.accent
+        bars.values = vals
+        bars.labels = labs
+        bars.highlight = vals.count - 1
+        out.append(card("Minutes of focus a day", [sized(bars, h: 180)]))
+
+        // by what you worked on
+        var what: [String: Double] = [:]
+        for x in st.sessions where x.str("mode") == "focus" && x.str("date") >= since {
+            let name = st.tasks.first { $0.str("id") == x.str("taskId") }?.str("title") ?? (x.str("subject").isEmpty ? (st.projects.first { $0.str("id") == x.str("projectId") }?.str("name") ?? "Unlabelled") : x.str("subject"))
+            what[name, default: 0] += x.num("elapsedMs")
+        }
+        let top = what.sorted { $0.value > $1.value }.prefix(8)
+        let mx = top.first?.value ?? 1
+        var rows: [UIView] = []
+        for (name, ms) in top {
+            let bar = sized(UIView(), h: 8)
+            bar.backgroundColor = t.hover
+            bar.layer.cornerRadius = 4
+            let fill = UIView()
+            fill.backgroundColor = t.accent
+            fill.layer.cornerRadius = 4
+            bar.addSubview(fill)
+            let pct = CGFloat(ms / mx)
+            let lay = ShellLayout { b in fill.frame = CGRect(x: 0, y: 0, width: b.width * pct, height: 8) }
+            bar.addSubview(lay)
+            lay.frame = bar.bounds
+            lay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            rows.append(column([row([label(name, t.font(14, .medium), t.text), spacer(), label(ShellDates.minutes(ms), t.font(13), t.text2)]), bar], spacing: 4))
+        }
+        if rows.isEmpty { rows.append(empty("Start a focus session and link it to a task to see where your time goes.")) }
+        out.append(card("Where your focus went", rows))
+        return out
+    }
+}
+
+/// Recycle Bin: put back or remove for good (items go after 30 days).
+final class ShellTrash: ShellPage {
+    override func build() -> [UIView] {
+        let items = st.trash.sorted { $0.str("deletedAt") > $1.str("deletedAt") }
+        let emptyB = button("Empty bin", symbol: "trash") { [weak self] in
+            let a = UIAlertController(title: "Empty the Recycle Bin?", message: "Everything in it is removed for good.", preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            a.addAction(UIAlertAction(title: "Empty", style: .destructive) { _ in OrbitShell.command("emptyTrash") })
+            self?.root?.present(a)
+        }
+        let headButtons: [UIView] = items.isEmpty ? [] : [emptyB]
+        var out: [UIView] = [header("Recycle Bin", "Removed for good after 30 days", buttons: headButtons)]
+        var rows: [UIView] = []
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        for it in items {
+            let sym = ["document": "doc.richtext", "folder": "folder", "note": "note.text", "board": "square.grid.2x2", "recording": "waveform"][it.str("kind")] ?? "doc"
+            let i = UIImageView(image: UIImage(systemName: sym))
+            i.tintColor = t.text2
+            let when = iso.date(from: it.str("deletedAt")) ?? Date()
+            let left = max(0, 30 - (Calendar.current.dateComponents([.day], from: when, to: Date()).day ?? 0))
+            let id = it.str("id")
+            let name = it.str("name")
+            let restore = button("Restore", symbol: "arrow.uturn.backward") { OrbitShell.command("restoreTrash", ["id": id]) }
+            let delete = button("Delete", symbol: "xmark") { [weak self] in
+                let a = UIAlertController(title: "Delete “\(name)” for good?", message: "This can’t be undone.", preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                a.addAction(UIAlertAction(title: "Delete", style: .destructive) { _ in OrbitShell.command("purgeTrash", ["id": id]) })
+                self?.root?.present(a)
+            }
+            let info = column([label(name, t.font(15, .medium), t.text), label("\(it.str("kind").capitalized) · \(left) days left", t.font(12), left < 5 ? .systemRed : t.text2)], spacing: 2)
+            let parts: [UIView] = [sized(i, w: 24, h: 24), info, spacer(), restore, delete]
+            rows.append(row(parts))
+        }
+        if rows.isEmpty { rows.append(empty("The Recycle Bin is empty.")) }
+        out.append(card(nil, rows))
+        return out
+    }
+}
+
+/// My Workspace: your boards (infinite canvases); the day pages live in the Planner.
+final class ShellWorkspace: ShellPage {
+    override func build() -> [UIView] {
+        let boards = st.boards.filter { $0.str("plannerDate").isEmpty }
+        var out: [UIView] = [header("My Workspace", "Boards: infinite canvases", buttons: [
+            button("Today canvas", symbol: "scribble.variable") { OrbitShell.command("todayCanvas") },
+            button("New board", symbol: "plus", primary: true) { [weak self] in
+                self?.ask("New board", placeholder: "Board name", button: "Create") { v in OrbitShell.command("newBoard", ["name": v]) }
+            },
+        ])]
+        var cells: [UIView] = boards.map { (b: [String: Any]) -> UIView in
+            let icon = UIImageView(image: UIImage(systemName: "square.grid.2x2"))
+            icon.tintColor = t.accentText
+            let c = card(nil, [sized(icon, w: 26, h: 26), label(b.str("name"), t.font(15, .semibold), t.text, lines: 2), label(ShellDocCell.when(b.str("updatedAt")), t.font(12), t.text2)], padding: 14)
+            return ShellTap(c) { OrbitShell.command("openBoard", ["id": b.str("id")]) }
+        }
+        if cells.isEmpty { out.append(empty("No boards yet. A board is an infinite canvas for notes, pictures and ideas.")); return out }
+        while cells.count % 4 != 0 { cells.append(UIView()) }
+        for i in stride(from: 0, to: cells.count, by: 4) {
+            out.append(row(Array(cells[i..<i + 4]), spacing: 14, equal: true, align: .top))
+        }
+        return out
+    }
+}
