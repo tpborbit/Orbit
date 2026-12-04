@@ -304,8 +304,12 @@ final class ShellRootView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     /// sidebar tap: native pages show here; web pages are the web app's
+    /// a page asked for here, until the web app has caught up (older states still on their way don't undo it)
+    private var pending: (route: String, at: Date)?
+
     func go(_ route: String) {
         forceWeb = false
+        pending = (route, Date())
         OrbitShell.command("nav", ["to": route])
         // show the native page at once (the web app's state follows)
         var s = OrbitShell.state
@@ -321,7 +325,10 @@ final class ShellRootView: UIView {
     var active: Bool { bounds.width >= 700 }
 
     func apply(_ s: ShellState) {
-        let r = s.route
+        var r = s.route
+        if let p = pending {
+            if p.route == r || Date().timeIntervalSince(p.at) > 2 { pending = nil } else { r = p.route }
+        }
         immersive = r.hasPrefix("/board/") || r.hasPrefix("/doc/")
         section = forceWeb ? "web" : r == "/documents" ? "notebooks" : r == "/settings" ? "settings" : pages[r] != nil ? r : "web"
         isHidden = immersive || !active
