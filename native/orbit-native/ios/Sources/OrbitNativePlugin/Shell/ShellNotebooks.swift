@@ -785,16 +785,18 @@ final class ShellFolderShape: UIView {
             }
             return
         }
+        // light, soft folders (like Goodnotes): the folder's colour mixed well into white
         var h: CGFloat = 0, sat: CGFloat = 0, br: CGFloat = 0, a: CGFloat = 0
         color.getHue(&h, saturation: &sat, brightness: &br, alpha: &a)
-        UIColor(hue: h, saturation: sat * 0.9, brightness: br * 0.82, alpha: 1).setFill()
+        let light = UIColor(hue: h, saturation: sat * 0.38, brightness: min(1, br * 0.35 + 0.66), alpha: 1)
+        UIColor(hue: h, saturation: sat * 0.48, brightness: min(1, br * 0.35 + 0.56), alpha: 1).setFill()
         back.fill()
         // a sheet of paper peeking out
         UIColor(white: 1, alpha: 0.92).setFill()
         UIBezierPath(roundedRect: CGRect(x: b.minX + 10, y: b.minY + tabH + 4, width: b.width - 20, height: b.height * 0.4), cornerRadius: 4).fill()
-        color.setFill()
+        light.setFill()
         front.fill()
-        UIColor(white: 1, alpha: 0.18).setFill()
+        UIColor(white: 1, alpha: 0.35).setFill()
         UIBezierPath(roundedRect: CGRect(x: front.bounds.minX, y: front.bounds.minY, width: front.bounds.width, height: 2), cornerRadius: 1).fill()
     }
 }
