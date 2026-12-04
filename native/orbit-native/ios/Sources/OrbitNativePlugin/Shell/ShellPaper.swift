@@ -68,7 +68,7 @@ final class ShellPaperBar: UIView {
         })
         left.addArrangedSubview(square("chart.bar", "Insights", on: current == "/analytics") { [weak self] in self?.root?.go("/analytics") })
         left.addArrangedSubview(square("gearshape", "Settings", on: current == "/settings") { [weak self] in self?.root?.go("/settings") })
-        let more = square("ellipsis", "More")
+        let more = square("ellipsis", "More") {}
         more.menu = UIMenu(children: [
             UIAction(title: "My Workspace", image: UIImage(systemName: "square.grid.2x2")) { [weak self] _ in self?.root?.go("/workspace") },
             UIAction(title: "Projects", image: UIImage(systemName: "folder")) { [weak self] _ in self?.root?.go("/projects") },
