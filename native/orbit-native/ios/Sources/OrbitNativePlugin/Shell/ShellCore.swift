@@ -260,7 +260,18 @@ final class ShellRootView: UIView {
     private var forceWeb = false
     private var lastLayout = ""
     private var immersive = false
-    static let sidebarWidth: CGFloat = 264
+    /// the sidebar can be collapsed to its icons (remembered on this iPad)
+    static var collapsed = UserDefaults.standard.bool(forKey: "orbit-shell-collapsed")
+    static var sidebarWidth: CGFloat { collapsed ? 76 : 264 }
+
+    func toggleCollapsed() {
+        ShellRootView.collapsed.toggle()
+        UserDefaults.standard.set(ShellRootView.collapsed, forKey: "orbit-shell-collapsed")
+        lastLayout = ""
+        sidebar.reset()
+        apply(OrbitShell.state)
+        UIView.animate(withDuration: OrbitShell.state.theme.reduceMotion ? 0 : 0.25) { self.layoutIfNeeded() }
+    }
 
     init(host: UIViewController) {
         self.host = host
@@ -272,6 +283,7 @@ final class ShellRootView: UIView {
         addSubview(sidebar)
         addSubview(pill)
         sidebar.onPick = { [weak self] route in self?.go(route) }
+        sidebar.onCollapse = { [weak self] in self?.toggleCollapsed() }
         pill.onTap = { OrbitShell.command("nav", ["to": "/focus"]) }
         notebooks.root = self
         settings.root = self
@@ -351,7 +363,7 @@ final class ShellRootView: UIView {
 
     private func sendLayout(immersive: Bool) {
         let on = active && !immersive
-        let k = "\(on)|\(section)"
+        let k = "\(on)|\(section)|\(ShellRootView.sidebarWidth)"
         guard k != lastLayout else { return }
         lastLayout = k
         OrbitShell.command("layout", ["active": active, "width": active ? ShellRootView.sidebarWidth : 0, "native": section != "web"])

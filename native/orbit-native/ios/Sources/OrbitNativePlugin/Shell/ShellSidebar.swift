@@ -4,6 +4,11 @@ import UIKit
 /// the open notebooks, and Settings at the bottom.
 final class ShellSidebar: UIView {
     var onPick: ((String) -> Void)?
+    var onCollapse: (() -> Void)?
+    private var collapsed: Bool { ShellRootView.collapsed }
+
+    /// draw again from scratch (after collapsing or expanding)
+    func reset() { lastKey = "" }
     private let scroll = UIScrollView()
     private let stack = UIStackView()
     private let bottom = UIStackView()
@@ -32,7 +37,7 @@ final class ShellSidebar: UIView {
     func apply(_ s: ShellState, current: String) {
         let t = s.theme
         let openTitles = s.open.map { s.doc($0)?.title ?? "" }.joined(separator: "|")
-        let key = "\(current)|\(t.dark)|\(t.style)|\(t.accent)|\(t.serif)|\(s.open)|\(openTitles)|\(s.docs.count)"
+        let key = "\(collapsed)|\(current)|\(t.dark)|\(t.style)|\(t.accent)|\(t.serif)|\(s.open)|\(openTitles)|\(s.docs.count)"
         guard key != lastKey else { return }
         lastKey = key
         backgroundColor = t.panel
@@ -56,24 +61,25 @@ final class ShellSidebar: UIView {
         name.font = t.title(21)
         name.textColor = t.text
         head.addArrangedSubview(mark)
-        head.addArrangedSubview(name)
+        if !collapsed { head.addArrangedSubview(name) }
         stack.addArrangedSubview(head)
 
         // + Add to today (from anywhere)
-        let add = shellButton("Add to today", symbol: "plus", theme: t, primary: true) { [weak self] in self?.askAddToday() }
+        let add = shellButton(collapsed ? "" : "Add to today", symbol: "plus", theme: t, primary: true) { [weak self] in self?.askAddToday() }
+        add.accessibilityLabel = "Add to today"
         add.accessibilityIdentifier = "shell-add-today"
         stack.addArrangedSubview(add)
         stack.setCustomSpacing(10, after: add)
 
         for (g, items) in ShellSidebar.groups {
-            stack.addArrangedSubview(header(g, t))
+            stack.addArrangedSubview(collapsed ? divider(t) : header(g, t))
             for it in items {
                 let on = it.route == "/" ? current == "/" : current == it.route || current.hasPrefix(it.route + "/")
                 stack.addArrangedSubview(row(it.label, symbol: it.symbol, on: on, t: t) { [weak self] in self?.onPick?(it.route) })
             }
         }
         if !s.open.isEmpty {
-            stack.addArrangedSubview(header("Open", t))
+            stack.addArrangedSubview(collapsed ? divider(t) : header("Open", t))
             for id in s.open {
                 guard let d = s.doc(id) else { continue }
                 let r = row(d.title, symbol: d.kind == "pdf" ? "doc.richtext" : "book.closed", on: false, t: t) { OrbitShell.command("openDoc", ["id": id]) }
@@ -83,13 +89,28 @@ final class ShellSidebar: UIView {
                 x.accessibilityLabel = "Close \(d.title)"
                 x.addAction(UIAction { _ in OrbitShell.command("closeOpen", ["id": id]) }, for: .touchUpInside)
                 x.translatesAutoresizingMaskIntoConstraints = false
+                x.isHidden = collapsed
                 r.addSubview(x)
                 NSLayoutConstraint.activate([x.trailingAnchor.constraint(equalTo: r.trailingAnchor, constant: -4), x.centerYAnchor.constraint(equalTo: r.centerYAnchor), x.widthAnchor.constraint(equalToConstant: 32), x.heightAnchor.constraint(equalToConstant: 32)])
                 stack.addArrangedSubview(r)
             }
         }
+        bottom.spacing = 2
         bottom.addArrangedSubview(row("Settings", symbol: "gearshape", on: current == "/settings", t: t) { [weak self] in self?.onPick?("/settings") })
+        let col = row(collapsed ? "Expand" : "Collapse", symbol: collapsed ? "sidebar.right" : "sidebar.left", on: false, t: t) { [weak self] in self?.onCollapse?() }
+        col.accessibilityIdentifier = "shell-collapse"
+        bottom.addArrangedSubview(col)
         setNeedsLayout()
+    }
+
+    private func divider(_ t: ShellTheme) -> UIView {
+        let v = UIView()
+        let line = UIView()
+        line.backgroundColor = t.separator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(line)
+        NSLayoutConstraint.activate([v.heightAnchor.constraint(equalToConstant: 14), line.heightAnchor.constraint(equalToConstant: 1), line.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 10), line.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -10), line.centerYAnchor.constraint(equalTo: v.centerYAnchor)])
+        return v
     }
 
     private func header(_ title: String, _ t: ShellTheme) -> UIView {
@@ -117,13 +138,14 @@ final class ShellSidebar: UIView {
         i.contentMode = .center
         let l = UILabel()
         l.text = title
+        l.isHidden = collapsed
         l.font = t.font(15, on ? .semibold : .medium)
         l.textColor = on ? t.accentText : t.text
         l.lineBreakMode = .byTruncatingTail
         [i, l].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; $0.isUserInteractionEnabled = false; b.addSubview($0) }
         NSLayoutConstraint.activate([
             b.heightAnchor.constraint(equalToConstant: 40),
-            i.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 10),
+            i.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: collapsed ? 16 : 10),
             i.centerYAnchor.constraint(equalTo: b.centerYAnchor),
             i.widthAnchor.constraint(equalToConstant: 24),
             l.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 10),
@@ -167,8 +189,8 @@ final class ShellSidebar: UIView {
         super.layoutSubviews()
         let top = safeAreaInsets.top + 14
         let inset: CGFloat = 12
-        let bh: CGFloat = 40 + 12 + safeAreaInsets.bottom
-        bottom.frame = CGRect(x: inset, y: bounds.height - bh, width: bounds.width - inset * 2, height: 40)
+        let bh: CGFloat = 82 + 12 + safeAreaInsets.bottom
+        bottom.frame = CGRect(x: inset, y: bounds.height - bh, width: bounds.width - inset * 2, height: 82)
         scroll.frame = CGRect(x: 0, y: top, width: bounds.width, height: bounds.height - top - bh - 6)
         let w = bounds.width - inset * 2
         let h = stack.systemLayoutSizeFitting(CGSize(width: w, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height

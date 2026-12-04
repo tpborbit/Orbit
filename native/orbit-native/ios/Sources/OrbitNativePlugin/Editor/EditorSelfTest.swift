@@ -340,6 +340,21 @@ extension EditorViewController {
                     SelfTest.log(r.section == "/workspace" && p?.isHidden == false && (p?.stack.arrangedSubviews.count ?? 0) > 1 ? "shell My Workspace PASS" : "shell My Workspace FAIL \(r.section)")
                 }
             }),
+            ("native shell: collapse the sidebar", {
+                guard let r = OrbitShell.root else { return }
+                let was = ShellRootView.collapsed
+                if was { r.toggleCollapsed() }
+                r.toggleCollapsed()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    let ok = r.sidebar.frame.width == 76
+                    SelfTest.log(ok ? "shell collapse PASS" : "shell collapse FAIL \(r.sidebar.frame.width)")
+                }
+            }),
+            ("native shell: expand the sidebar again", {
+                guard let r = OrbitShell.root else { return }
+                if ShellRootView.collapsed { r.toggleCollapsed() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SelfTest.log(r.sidebar.frame.width == 264 ? "shell expand PASS" : "shell expand FAIL") }
+            }),
             ("native shell: Notebooks (stays for the last picture)", {
                 guard let r = OrbitShell.root else { return }
                 r.go("/documents")
