@@ -164,6 +164,7 @@ function settingsSummary(s: Settings) {
 /** still pictures of every pet for the native pet picker (drawn once, after the shell starts) */
 const petThumbs: Record<string, string> = {}
 let shellSearchRun = 0
+let coverQueue: Promise<void> = Promise.resolve()
 
 const OPTIONS = {
   accents: Object.entries(ACCENTS).map(([k, a]) => ({ k, label: a.label, color: a.accent })),
@@ -655,21 +656,25 @@ export function useNativeShellBridge() {
         }
         // ---- search inside every notebook (PDF text, typed text; handwriting is searched on the iPad)
         // a notebook's first page as it looks now (with your writing), for its cover in Notebooks
-        case 'cover': {
-          const d = await db.documents.get(s('id'))
-          const p = d?.pages[0]
-          if (!d || !p) break
-          try {
-            const { renderPageImage } = await import('../../pdf/export')
-            const { canvasData } = await import('../nativeEditor/snapshots')
-            const cv = await renderPageImage(d, p, await canvasData(d), Math.min(1, 360 / Math.max(1, p.width)), { annotations: true, background: true })
-            const data = cv.toDataURL('image/jpeg', 0.78).split(',')[1] ?? ''
-            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'cover', id: d.id, key: s('key'), data }) })
-          } catch {
-            /* the plain cover stays */
-          }
+        case 'cover':
+          // one at a time, after the app has settled (many canvases at once strain the web view's graphics)
+          coverQueue = coverQueue.then(async () => {
+            await new Promise((r) => setTimeout(r, 120))
+            const d = await db.documents.get(s('id'))
+            const p = d?.pages[0]
+            if (!d || !p) return
+            try {
+              const { renderPageImage } = await import('../../pdf/export')
+              const { canvasData } = await import('../nativeEditor/snapshots')
+              const cv = await renderPageImage(d, p, await canvasData(d), Math.min(0.6, 300 / Math.max(1, p.width)), { annotations: true, background: true })
+              const data = cv.toDataURL('image/jpeg', 0.75).split(',')[1] ?? ''
+              cv.width = cv.height = 0
+              void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'cover', id: d.id, key: s('key'), data }) })
+            } catch {
+              /* the plain cover stays */
+            }
+          })
           break
-        }
         case 'searchAll': {
           const q = s('q')
           const run = ++shellSearchRun

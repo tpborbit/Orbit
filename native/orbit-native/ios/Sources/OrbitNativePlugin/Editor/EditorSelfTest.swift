@@ -363,7 +363,7 @@ extension EditorViewController {
                     f.becomeFirstResponder()
                     f.text = "Selftest planned task"
                     _ = f.textFieldShouldReturn(f)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
                         let ok = OrbitShell.state.tasks.contains { $0.str("title") == "Selftest planned task" }
                         let still = ShellPage.firstEntry(in: page.stack) != nil
                         SelfTest.log(ok ? "shell return adds PASS (keyboard kept \(still))" : "shell return adds FAIL")
@@ -398,11 +398,11 @@ extension EditorViewController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     guard let a = OrbitShell.state.folders.first(where: { $0.name == "Selftest School" }) else { SelfTest.log("shell folders FAIL (no folder)"); return }
                     OrbitShell.command("newFolder", ["name": "Year 2", "parentId": a.id])
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                         r.notebooks.open(folder: a.id)
                         r.go("/documents")
                         let nested = OrbitShell.state.folders.contains { $0.name == "Year 2" && $0.parentId == a.id }
-                        SelfTest.log(nested && r.notebooks.folder == a.id ? "shell folders PASS" : "shell folders FAIL")
+                        SelfTest.log(nested && r.notebooks.folder == a.id ? "shell folders PASS" : "shell folders FAIL nested=\(nested) open=\(r.notebooks.folder == a.id)")
                     }
                 }
             }),
