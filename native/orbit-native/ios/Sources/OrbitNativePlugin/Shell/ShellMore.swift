@@ -26,10 +26,15 @@ final class ShellInsights: ShellPage {
         seg.addAction(UIAction { [weak self] _ in self?.days = [14, 30, 90][seg.selectedSegmentIndex]; self?.refresh() }, for: .valueChanged)
         var out: [UIView] = [header("Insights", nil, buttons: [seg])]
         out.append(row([
-            stat("Focused", ShellDates.minutes(total * 60000)),
-            stat("Daily average", ShellDates.minutes(total / Double(max(1, activeDays)) * 60000), "on days you studied"),
-            stat("Streak", "\(streak()) days"),
-            stat("Tasks done", "\(doneTasks)"),
+            stat("Focused", ShellDates.minutes(total * 60000), action: { [weak self] in self?.root?.go("/focus") }),
+            stat("Daily average", ShellDates.minutes(total / Double(max(1, activeDays)) * 60000), "on days you studied", action: { [weak self] in self?.root?.go("/planner") }),
+            stat("Streak", "\(streak()) days", action: { [weak self] in self?.root?.go("/planner") }),
+            stat("Tasks done", "\(doneTasks)", action: { [weak self] in
+                guard let tasks = self?.root?.pages["/tasks"] as? ShellTasks else { return }
+                tasks.project = ""
+                tasks.filter = "done"
+                self?.root?.go("/tasks")
+            }),
         ], spacing: 12, equal: true))
         let bars = ShellBars()
         bars.theme = t
@@ -120,10 +125,14 @@ final class ShellWorkspace: ShellPage {
             },
         ])]
         var cells: [UIView] = boards.map { (b: [String: Any]) -> UIView in
-            let icon = UIImageView(image: UIImage(systemName: "square.grid.2x2"))
-            icon.tintColor = t.accentText
-            let c = card(nil, [sized(icon, w: 26, h: 26), label(b.str("name"), t.font(15, .semibold), t.text, lines: 2), label(ShellDocCell.when(b.str("updatedAt")), t.font(12), t.text2)], padding: 14)
-            return ShellTap(c) { OrbitShell.command("openBoard", ["id": b.str("id")]) }
+            // a board: a dotted canvas with its mark, then its name and when it changed
+            let preview = ShellBoardPreview()
+            preview.theme = t
+            let name = b.str("name").isEmpty || b.str("name") == "Untitled board" ? "Untitled board" : b.str("name")
+            let c = column([sized(preview, h: 120), label(name, t.font(15, .semibold), t.text, lines: 1), label(ShellDocCell.when(b.str("updatedAt")), t.font(12), t.text2)], spacing: 6)
+            let tap = ShellTap(c) { OrbitShell.command("openBoard", ["id": b.str("id")]) }
+            tap.accessibilityLabel = "Board \(name)"
+            return tap
         }
         if cells.isEmpty { out.append(empty("No boards yet. A board is an infinite canvas for notes, pictures and ideas.")); return out }
         while cells.count % 4 != 0 { cells.append(UIView()) }
@@ -131,5 +140,41 @@ final class ShellWorkspace: ShellPage {
             out.append(row(Array(cells[i..<i + 4]), spacing: 14, equal: true, align: .top))
         }
         return out
+    }
+}
+
+
+/// a board's tile: a dotted infinite canvas with a scribble, like the board itself
+final class ShellBoardPreview: UIView {
+    var theme = ShellTheme() { didSet { setNeedsDisplay() } }
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        contentMode = .redraw
+        layer.cornerRadius = 14
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ rect: CGRect) {
+        theme.panel.setFill()
+        UIRectFill(bounds)
+        theme.text3.withAlphaComponent(0.35).setFill()
+        var y: CGFloat = 10
+        while y < bounds.height {
+            var x: CGFloat = 10
+            while x < bounds.width { UIBezierPath(ovalIn: CGRect(x: x, y: y, width: 2, height: 2)).fill(); x += 14 }
+            y += 14
+        }
+        let r: CGFloat = 26
+        let c = CGPoint(x: bounds.midX, y: bounds.midY)
+        theme.accentSoft.setFill()
+        UIBezierPath(ovalIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)).fill()
+        if let img = UIImage(systemName: "scribble.variable", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold))?.withTintColor(theme.accentText, renderingMode: .alwaysOriginal) {
+            img.draw(at: CGPoint(x: c.x - img.size.width / 2, y: c.y - img.size.height / 2))
+        }
+        theme.separator.setStroke()
+        let b = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 14)
+        b.lineWidth = 1
+        b.stroke()
     }
 }

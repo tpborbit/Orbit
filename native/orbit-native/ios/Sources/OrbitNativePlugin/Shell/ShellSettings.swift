@@ -144,6 +144,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
                 .segment("Toolbar position", "On this iPad. You can also drag the toolbar's grip to any side.", [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], s("toolbarSide", "top"), { [weak self] v in self?.set(["toolbarSide": v]) }),
             ] + toolbarRows(), nil),
             ("data", "Data & privacy", "lock.shield", [
+                .link("Recycle Bin", "Deleted notebooks, tasks and boards", { [weak self] in self?.root?.go("/trash") }),
                 .info("Storage", "\(used) used"),
                 .info("Time zone", st.timeZone),
                 .button("Back up everything", "One .zip with all records plus your PDFs and pictures", "Back up", false, { [weak self] in self?.backup() }),

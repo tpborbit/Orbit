@@ -14,6 +14,7 @@ final class ShellTasks: ShellPage {
         case "upcoming": list = open.filter { $0.str("dueDate") > today }
         case "nodate": list = open.filter { $0.str("dueDate").isEmpty }
         case "done": list = st.tasks.filter { $0.str("status") == "done" }.sorted { $0.str("completedAt") > $1.str("completedAt") }
+        case "overdue": list = open.filter { let d = $0.str("dueDate"); return !d.isEmpty && d < today }
         default: list = open
         }
         if !project.isEmpty { list = list.filter { $0.str("projectId") == project } }
@@ -25,6 +26,7 @@ final class ShellTasks: ShellPage {
             ("today", "Today", open.filter { let d = $0.str("dueDate"); return !d.isEmpty && d <= today }.count),
             ("upcoming", "Upcoming", open.filter { $0.str("dueDate") > today }.count),
             ("nodate", "No date", open.filter { $0.str("dueDate").isEmpty }.count),
+            ("overdue", "Overdue", open.filter { let d = $0.str("dueDate"); return !d.isEmpty && d < today }.count),
             ("all", "All open", open.count),
             ("done", "Done", st.tasks.filter { $0.str("status") == "done" }.count),
         ]
@@ -51,7 +53,7 @@ final class ShellTasks: ShellPage {
             rows.append(taskRow(task, showDate: filter != "upcoming"))
         }
         out.append(card(nil, rows))
-        out.append(label("Hold a task to change its date, priority or project, rename it, focus on it or delete it.", t.font(12), t.text3, lines: 0))
+        out.append(label("Tap a task to change its date, priority or project, rename it, focus on it or delete it.", t.font(12), t.text3, lines: 0))
         return out
     }
 }
@@ -59,6 +61,20 @@ final class ShellTasks: ShellPage {
 /// Projects: numbers at the top, then a board by status; a project opens its tasks.
 final class ShellProjects: ShellPage {
     override var maxWidth: CGFloat { 1300 }
+
+    func openDetail(_ id: String) {
+        let nav = UINavigationController(rootViewController: ShellProjectDetail(id: id))
+        nav.modalPresentationStyle = .formSheet
+        root?.present(nav)
+    }
+
+    func pickProject(_ list: [[String: Any]]) {
+        guard !list.isEmpty else { root?.toast("No active projects"); return }
+        let a = UIAlertController(title: "Active projects", message: nil, preferredStyle: .alert)
+        for p in list { a.addAction(UIAlertAction(title: p.str("name"), style: .default) { [weak self] _ in self?.openDetail(p.str("id")) }) }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        root?.present(a)
+    }
 
     override func build() -> [UIView] {
         let today = ShellDates.key()
@@ -71,7 +87,19 @@ final class ShellProjects: ShellPage {
         var out: [UIView] = [header("Projects", nil, buttons: [button("New project", symbol: "plus", primary: true) { [weak self] in
             self?.ask("New project", placeholder: "Project name", button: "Create") { v in OrbitShell.command("addProject", ["name": v]) }
         }])]
-        out.append(row([stat("Active projects", "\(active.count)"), stat("Open tasks", "\(inProgress)"), stat("Overdue", "\(overdue)", overdue > 0 ? "needs a look" : "", noteColor: .systemRed), stat("Done this month", "\(doneMonth)")], spacing: 12, equal: true))
+        func showTasks(_ f: String) {
+            guard let tasks = root?.pages["/tasks"] as? ShellTasks else { return }
+            tasks.project = ""
+            tasks.filter = f
+            root?.go("/tasks")
+        }
+        out.append(row([
+            stat("Active projects", "\(active.count)", action: { [weak self] in self?.pickProject(active) }),
+            stat("Open tasks", "\(inProgress)", action: { showTasks("all") }),
+            stat("Overdue", "\(overdue)", overdue > 0 ? "needs a look" : "", noteColor: .systemRed, action: { showTasks("overdue") }),
+            stat("Done this month", "\(doneMonth)", action: { showTasks("done") }),
+        ], spacing: 12, equal: true))
+        out.append(label("Tap a project for its notes, milestones and tasks. Hold one to move it to another column, change its colour or delete it.", t.font(12), t.text3, lines: 0))
         let cols: [(String, String)] = [("planning", "Planned"), ("active", "Active"), ("on_hold", "Paused"), ("completed", "Completed")]
         var columns: [UIView] = []
         for (k, name) in cols {
@@ -100,12 +128,7 @@ final class ShellProjects: ShellPage {
                 lines.append(bar)
                 if !p.str("targetDate").isEmpty { lines.append(label("Ends \(p.str("targetDate"))", t.font(12), p.str("targetDate") < today && k != "completed" ? .systemRed : t.text2)) }
                 let c = card(nil, lines, padding: 12)
-                let tap = ShellTap(c) { [weak self] in
-                    guard let self = self, let tasks = self.root?.pages["/tasks"] as? ShellTasks else { return }
-                    tasks.project = p.str("id")
-                    tasks.filter = "all"
-                    self.root?.go("/tasks")
-                }
+                let tap = ShellTap(c) { [weak self] in self?.openDetail(p.str("id")) }
                 let holder = ShellMenuView(menu: menu(p))
                 tap.translatesAutoresizingMaskIntoConstraints = false
                 holder.addSubview(tap)

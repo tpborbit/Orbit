@@ -8,6 +8,9 @@ final class ShellDaySchedule: UIView {
         var id: String, title: String, start: Date, minutes: Double, color: UIColor
         var kind: String   // "task", "event", "focus"
         var done = false
+        /// events: can it be moved here (your own, or an iPad event that isn't read-only or repeating)
+        var editable = false
+        var raw: [String: Any] = [:]
     }
     static let hourH: CGFloat = 60
     static let firstHour = 6, lastHour = 24
@@ -20,6 +23,8 @@ final class ShellDaySchedule: UIView {
     var onChange: ((String, Date, Double) -> Void)?
     var onTapTime: ((Date) -> Void)?
     var onTapItem: ((Item) -> Void)?
+    /// an event moved or resized
+    var onEventChange: ((Item, Date, Double) -> Void)?
 
     private let gutter: CGFloat = 56
     private var blockViews: [UIView] = []
@@ -123,7 +128,7 @@ final class ShellDaySchedule: UIView {
             v.accessibilityLabel = "\(it.title), \(f.string(from: it.start)) to \(f.string(from: end))"
             v.accessibilityIdentifier = "day-block-\(it.kind)"
             v.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tappedItem(_:))))
-            if task {
+            if task || (it.kind == "event" && it.editable) {
                 let hold = UILongPressGestureRecognizer(target: self, action: #selector(moved(_:)))
                 hold.minimumPressDuration = 0.25
                 v.addGestureRecognizer(hold)
@@ -187,7 +192,7 @@ final class ShellDaySchedule: UIView {
             let t = time(at: v.frame.minY - 1)
             if g.state == .ended, abs(t.timeIntervalSince(d.item.start)) >= 60 {
                 items[v.tag].start = t
-                onChange?(d.item.id, t, d.item.minutes)
+                if d.item.kind == "task" { onChange?(d.item.id, t, d.item.minutes) } else { onEventChange?(d.item, t, d.item.minutes) }
             } else { setNeedsLayout() }
         }
     }
@@ -211,7 +216,7 @@ final class ShellDaySchedule: UIView {
             let mins = max(15, (Double((v.frame.height + 2) / ShellDaySchedule.hourH * 60) / 15).rounded() * 15)
             if g.state == .ended, mins != d.item.minutes {
                 items[v.tag].minutes = mins
-                onChange?(d.item.id, d.item.start, mins)
+                if d.item.kind == "task" { onChange?(d.item.id, d.item.start, mins) } else { onEventChange?(d.item, d.item.start, mins) }
             } else { setNeedsLayout() }
         }
     }

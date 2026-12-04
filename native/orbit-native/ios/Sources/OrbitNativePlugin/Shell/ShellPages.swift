@@ -248,9 +248,20 @@ class ShellPage: UIView {
     }
 
     /// a number with its label (and a small note)
-    func stat(_ title: String, _ value: String, _ note: String = "", noteColor: UIColor? = nil) -> UIView {
+    /// a number box; with an action, tapping it opens what it counts (every box leads somewhere)
+    func stat(_ title: String, _ value: String, _ note: String = "", noteColor: UIColor? = nil, action: (() -> Void)? = nil) -> UIView {
         let n = label(note, t.font(12, .medium), noteColor ?? t.text3)
-        return card(nil, [label(title, t.font(13), t.text2), row([label(value, t.font(26, .bold), t.text), spacer(), n], align: .lastBaseline)], padding: 14)
+        var top: [UIView] = [label(title, t.font(13), t.text2), spacer()]
+        if action != nil {
+            let c = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)))
+            c.tintColor = t.text3
+            top.append(c)
+        }
+        let box = card(nil, [row(top), row([label(value, t.font(26, .bold), t.text), spacer(), n], align: .lastBaseline)], padding: 14)
+        guard let a = action else { return box }
+        let tap = ShellTap(box, action: a)
+        tap.accessibilityLabel = "\(title): \(value)"
+        return tap
     }
 
     func chip(_ text: String, on: Bool, dot: UIColor? = nil, action: @escaping () -> Void) -> UIButton {
@@ -347,6 +358,14 @@ class ShellPage: UIView {
         holder.addSubview(r)
         r.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([r.leadingAnchor.constraint(equalTo: holder.leadingAnchor), r.trailingAnchor.constraint(equalTo: holder.trailingAnchor), r.topAnchor.constraint(equalTo: holder.topAnchor), r.bottomAnchor.constraint(equalTo: holder.bottomAnchor)])
+        // tap the task (not the circle) to change it: date, priority, project, rename, focus, delete
+        let edit = UIButton(type: .custom)
+        edit.menu = taskMenu(task)
+        edit.showsMenuAsPrimaryAction = true
+        edit.accessibilityLabel = "Edit \(task.str("title"))"
+        edit.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(edit)
+        NSLayoutConstraint.activate([edit.leadingAnchor.constraint(equalTo: texts.leadingAnchor), edit.trailingAnchor.constraint(equalTo: holder.trailingAnchor), edit.topAnchor.constraint(equalTo: holder.topAnchor), edit.bottomAnchor.constraint(equalTo: holder.bottomAnchor)])
         holder.accessibilityIdentifier = "shell-task"
         return holder
     }
@@ -472,8 +491,9 @@ final class ShellTap: UIControl {
 
 /// a day from 06:00 to 22:00 with blocks: solid = done, dashed = planned; a line for now
 final class ShellTimeline: UIView {
-    struct Block { var start: Date; var end: Date; var color: UIColor; var dashed: Bool }
+    struct Block { var start: Date; var end: Date; var color: UIColor; var dashed: Bool; var title: String = "" }
     var blocks: [Block] = []
+    private var tapAdded = false
     var day = Date()
     var theme = ShellTheme()
     var showHours = true
@@ -500,7 +520,23 @@ final class ShellTimeline: UIView {
                 b.color.setFill()
                 p.fill()
             }
+            // what it is, written in the block when there's room
+            if !b.title.isEmpty, r.width > 34 {
+                let fg: UIColor = b.dashed ? theme.text : .white
+                let ps = NSMutableParagraphStyle()
+                ps.lineBreakMode = .byTruncatingTail
+                (b.title as NSString).draw(in: r.insetBy(dx: 6, dy: max(2, (r.height - 14) / 2)), withAttributes: [.font: theme.font(11, .semibold), .foregroundColor: fg, .paragraphStyle: ps])
+            }
         }
+        if !tapAdded {
+            tapAdded = true
+            addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
+            isAccessibilityElement = true
+        }
+        accessibilityLabel = blocks.filter { !$0.title.isEmpty }.map { b in
+            let f = DateFormatter(); f.dateFormat = "HH:mm"
+            return "\(f.string(from: b.start)) \(b.title)"
+        }.joined(separator: ", ")
         if showNow, Calendar.current.isDateInToday(day) {
             c.setFillColor(theme.text.cgColor)
             c.fill(CGRect(x: x(Date()) - 1, y: -2, width: 2, height: barH + 4))
@@ -513,6 +549,19 @@ final class ShellTimeline: UIView {
                 s.draw(at: CGPoint(x: min(bounds.width - 14, max(0, px - 7)), y: barH + 4), withAttributes: a)
             }
         }
+    }
+}
+
+extension ShellTimeline {
+    /// tap a block: what it is and when (blocks are small on a whole day)
+    @objc func tapped(_ g: UITapGestureRecognizer) {
+        let d0 = Calendar.current.startOfDay(for: day).addingTimeInterval(6 * 3600)
+        let px = g.location(in: self).x
+        let at = d0.addingTimeInterval(Double(px / max(1, bounds.width)) * 16 * 3600)
+        let pad: TimeInterval = 12 * 60
+        guard let b = blocks.filter({ $0.start.addingTimeInterval(-pad) <= at && at <= $0.end.addingTimeInterval(pad) }).sorted(by: { abs($0.start.timeIntervalSince(at)) < abs($1.start.timeIntervalSince(at)) }).first else { return }
+        let f = DateFormatter(); f.dateFormat = "HH:mm"
+        OrbitShell.root?.toast("\(f.string(from: b.start))–\(f.string(from: b.end))  \(b.title.isEmpty ? (b.dashed ? "Planned" : "Focus") : b.title)")
     }
 }
 

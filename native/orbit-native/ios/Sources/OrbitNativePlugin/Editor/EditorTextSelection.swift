@@ -109,6 +109,12 @@ final class TextSelectionController {
 
     /// the boxes of characters a...b merged into one rectangle per line
     static func lineRects(_ host: EditorViewController, _ i: Int, _ a: Int, _ b: Int) -> [CGRect] {
+        // PDFKit's own line boxes for exactly these characters: the highlight sits on the words that are selected
+        // (character boxes alone can drift on maths, superscripts and mixed fonts)
+        if a <= b, let pg = pdfPage(host, i), let m = mapping(host, i), let sel = pg.selection(for: NSRange(location: a, length: b - a + 1)) {
+            let lines = sel.selectionsByLine().map { $0.bounds(for: pg).applying(m).standardized }.filter { $0.width > 0.5 && $0.height > 0.5 }
+            if !lines.isEmpty { return lines }
+        }
         let boxes = charBoxes(host, i)
         guard a <= b, b < boxes.count else { return [] }
         var out: [CGRect] = []
