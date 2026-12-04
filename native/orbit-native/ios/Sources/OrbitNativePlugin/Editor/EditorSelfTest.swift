@@ -355,6 +355,42 @@ extension EditorViewController {
                 if ShellRootView.collapsed { r.toggleCollapsed() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SelfTest.log(r.sidebar.frame.width == 264 ? "shell expand PASS" : "shell expand FAIL") }
             }),
+            ("native shell: project details", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/projects")
+                let id = OrbitShell.state.projects.first?.str("id") ?? "none"
+                let nav = UINavigationController(rootViewController: ShellProjectDetail(id: id))
+                nav.modalPresentationStyle = .formSheet
+                r.present(nav)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                    let ok = nav.viewIfLoaded?.window != nil
+                    SelfTest.log(ok ? "shell project details PASS" : "shell project details FAIL")
+                    nav.dismiss(animated: false)
+                }
+            }),
+            ("native shell: import sheet", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/documents")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    r.notebooks.importFiles()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                        let top = r.host?.presentedViewController
+                        let ok = top is UIAlertController
+                        SelfTest.log(ok ? "shell import sheet PASS" : "shell import sheet FAIL")
+                        top?.dismiss(animated: false)
+                    }
+                }
+            }),
+            ("native shell: settings account & calendars", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/settings")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                    func texts(_ v: UIView) -> [String] { ((v as? UILabel)?.text.map { [$0] } ?? []) + v.subviews.flatMap(texts) }
+                    let all = texts(r.settings)
+                    let ok = all.contains("Show iPad calendars") && all.contains(where: { $0 == "Sign in" || $0 == "Sync" })
+                    SelfTest.log(ok ? "shell settings account & calendars PASS" : "shell settings account & calendars FAIL")
+                }
+            }),
             ("native shell: Notebooks (stays for the last picture)", {
                 guard let r = OrbitShell.root else { return }
                 r.go("/documents")

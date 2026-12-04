@@ -22,11 +22,21 @@ import { uniqueDocTitle } from '../db/uniqueTitle'
 type Mode = 'planner' | 'document' | 'board'
 type Step = 'pick' | 'reading' | 'review' | 'importing' | 'error' | 'batch' | 'batchDone'
 
-const isPdfFile = (f: File) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'
+export const isPdfFile = (f: File) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'
 const supported = (f: File) => isPdfFile(f) || isForeignNotebook(f) || isImageFile(f) || isOfficeFile(f)
 
+/** one file of any kind into the library (the iPad's native Import): PDF, Word / PowerPoint, picture, .note, .goodnotes, .orbit PDF */
+export async function importAnyFile(f: File, folderId?: string) {
+  if (isOfficeFile(f)) f = await officeToPdf(f)
+  const bundle = isPdfFile(f) ? await readOrbitBundle(f).catch(() => null) : null
+  if (bundle) return importOrbitBundle(bundle, folderId)
+  if (isImageFile(f)) return notebookFromPictures([f], f.name.replace(/\.[^.]+$/, ''), folderId)
+  if (isForeignNotebook(f)) return importForeignNotebook(f, folderId)
+  return importPdfQuick(f, { planner: false, folderId })
+}
+
 /** one PDF straight into the library (no review step): used when several files are imported together */
-async function importPdfQuick(f: File, opts: { planner: boolean; folderId?: string; workspaceId?: string; projectId?: string }) {
+export async function importPdfQuick(f: File, opts: { planner: boolean; folderId?: string; workspaceId?: string; projectId?: string }) {
   if (f.size > MAX_PDF_BYTES) throw new Error(`${formatBytes(f.size)} — the limit is ${formatBytes(MAX_PDF_BYTES)}`)
   let pdf: PDFDocumentProxy
   try {

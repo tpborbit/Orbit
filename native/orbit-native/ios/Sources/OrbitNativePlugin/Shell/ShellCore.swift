@@ -137,6 +137,10 @@ struct ShellState {
     var focusPrefs: [String: Any] = [:]
     var focusLink: [String: Any] = [:]
     var video: [String: Any] = [:]
+    var account: [String: Any] = [:]
+    var calendars: [String: Any] = [:]
+    var toolbar: [String: Any] = [:]
+    var projectsFull: [[String: Any]] = []
 
     init() {}
     init(_ d: [String: Any]) {
@@ -168,6 +172,10 @@ struct ShellState {
         focusPrefs = d["focusPrefs"] as? [String: Any] ?? [:]
         focusLink = d["focusLink"] as? [String: Any] ?? [:]
         video = d["video"] as? [String: Any] ?? [:]
+        account = d["account"] as? [String: Any] ?? [:]
+        calendars = d["calendars"] as? [String: Any] ?? [:]
+        toolbar = d["toolbar"] as? [String: Any] ?? [:]
+        projectsFull = d["projectsFull"] as? [[String: Any]] ?? []
     }
 
     /// seconds left on the focus timer right now

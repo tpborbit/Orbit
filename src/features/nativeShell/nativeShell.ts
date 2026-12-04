@@ -25,6 +25,13 @@ import { useOpenDocs } from '../docs/openDocs'
 import { useFocus } from '../../stores/focus'
 import { remaining } from '../../lib/timer'
 import { createFolder, deleteFolder } from '../folders/folders'
+import { useSync, syncNow } from '../../sync/engine'
+import { signOut } from '../../sync/auth'
+import { useCalendars, connectDeviceCalendars, disconnectDeviceCalendars, setCalendarShown, setAccountShown, accountOf, loadCalendars } from '../calendar/events'
+import { TOOLBAR_ITEM_LABEL } from '../../canvas/ToolbarCustomizer'
+import { importAnyFile } from '../../pdf/ImportDialog'
+import { Capacitor } from '@capacitor/core'
+import type { ToolbarItem } from '../../db/types'
 import { OrbitNative, isIosApp } from '../../native'
 import { ensureCopied } from '../../pdf/nativePdf'
 import { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled } from '../nativeEditor/nativeEditor'
@@ -211,6 +218,16 @@ export function useNativeShellBridge() {
           focusPrefs: { focusMin: settings.focus.focusMin, shortBreakMin: settings.focus.shortBreakMin, longBreakMin: settings.focus.longBreakMin },
           focusLink: { taskId: timer.taskId ?? '', subject: timer.subject ?? '', planned: timer.plannedMs, focusCount: timer.focusCount },
           video: { id: useFocus.getState().videoId ?? '', queue: useFocus.getState().queue },
+          account: (() => {
+            const y = useSync.getState()
+            return { email: y.user?.email ?? '', state: y.state, pending: y.pending, lastSync: y.lastSync ?? 0, error: y.error ?? '' }
+          })(),
+          calendars: (() => {
+            const c = useCalendars.getState()
+            return { connected: c.connected, access: c.access ?? '', accounts: c.accounts, list: c.calendars.map((x) => ({ id: x.id, title: x.title, color: x.color, account: accountOf(x), shown: !c.hidden.includes(x.id) })) }
+          })(),
+          toolbar: { items: settings.toolbar, all: Object.entries(TOOLBAR_ITEM_LABEL).map(([k, label]) => ({ k, label })) },
+          projectsFull: projects.map((p) => ({ id: p.id, notes: p.notes, startDate: p.startDate ?? '', milestones: p.milestones.map((m) => ({ id: m.id, title: m.title, dueDate: m.dueDate ?? '', done: m.done })) })),
           options: OPTIONS,
           storage,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -238,6 +255,9 @@ export function useNativeShellBridge() {
     ]
     const unOpen = useOpenDocs.subscribe(push)
     const unSide = useToolbarSide.subscribe(push)
+    const unSync = useSync.subscribe((a, b) => { if (a.state !== b.state || a.pending !== b.pending || a.user?.email !== b.user?.email || a.lastSync !== b.lastSync) push() })
+    const unCal = useCalendars.subscribe(push)
+    void loadCalendars()
     let lastStatus = ''
     const unFocus = useFocus.subscribe((s) => {
       // the shell runs its own clock; only changes of state are sent
@@ -510,6 +530,74 @@ export function useNativeShellBridge() {
           nav(`/board/${b.id}`)
           break
         }
+        // ---- account & calendars & toolbar
+        case 'syncNow':
+          await syncNow().catch(() => undefined)
+          break
+        case 'signOut':
+          await signOut()
+          break
+        case 'calConnect':
+          await connectDeviceCalendars()
+          break
+        case 'calDisconnect':
+          disconnectDeviceCalendars()
+          break
+        case 'calShown':
+          setCalendarShown(s('id'), !!c.shown)
+          break
+        case 'calAccount':
+          setAccountShown(s('account'), !!c.shown)
+          break
+        case 'toolbarItems':
+          await updateSettings({ toolbar: (c.items as ToolbarItem[]) ?? [] })
+          break
+        case 'focusDurations': {
+          const f = (await getSettings()).focus
+          await updateSettings({ focus: { ...f, ...((c.patch ?? {}) as Partial<typeof f>) } })
+          break
+        }
+        case 'projectMilestones':
+          await db.projects.update(s('id'), {
+            milestones: ((c.milestones as { id?: string; title: string; dueDate?: string; done: boolean }[]) ?? []).map((m) => ({ id: m.id || crypto.randomUUID(), title: m.title, dueDate: m.dueDate || undefined, done: !!m.done })),
+            updatedAt: nowIso(),
+          })
+          break
+        case 'projectNotes':
+          await db.projects.update(s('id'), { notes: s('notes'), updatedAt: nowIso() })
+          break
+        // ---- import (files the iPad picked, read straight from its temporary folder)
+        case 'importPaths': {
+          const paths = (c.paths as string[]) ?? []
+          const names = (c.names as string[]) ?? []
+          let done = 0
+          let last = ''
+          for (let i = 0; i < paths.length; i++) {
+            try {
+              const blob = await (await fetch(Capacitor.convertFileSrc(paths[i]))).blob()
+              const doc = await importAnyFile(new File([blob], names[i] ?? 'file', { type: blob.type }), s('folderId') || undefined)
+              done++
+              last = doc.id
+            } catch (e) {
+              void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `${names[i]}: ${e instanceof Error ? e.message : String(e)}` }) })
+            }
+          }
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: done ? `Imported ${done} file${done === 1 ? '' : 's'}` : 'Nothing imported' }) })
+          if (done === 1 && last) nav(`/doc/${last}`)
+          break
+        }
+        case 'importLink': {
+          const r = await OrbitNative.openWebImport({ url: s('url') }).catch(() => ({ data: '', name: '', mime: '' }))
+          if (!r.data) break
+          const bin = Uint8Array.from(atob(r.data), (x) => x.charCodeAt(0))
+          try {
+            const doc = await importAnyFile(new File([bin], r.name || 'download.pdf', { type: r.mime || 'application/pdf' }), s('folderId') || undefined)
+            nav(`/doc/${doc.id}`)
+          } catch (e) {
+            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: e instanceof Error ? e.message : String(e) }) })
+          }
+          break
+        }
         case 'webSettings':
           nav(`/settings${c.section ? `?section=${s('section')}` : ''}`)
           break
@@ -529,6 +617,8 @@ export function useNativeShellBridge() {
       subs.forEach((x) => x.unsubscribe())
       unOpen()
       unSide()
+      unSync()
+      unCal()
       unFocus()
       mo.disconnect()
       window.removeEventListener('hashchange', onHash)
