@@ -1,0 +1,123 @@
+import UIKit
+
+/// Paper's planner layout: the top of the screen, like a paper planner's folder tabs. On the left: + Add to today,
+/// Search, Insights, Settings, More (and the focus pill after them); on the right, the section tabs in your palette's
+/// colours (Notebooks · Today · Planner · Tasks · Focus · Study With Me). The tab you're on stands taller and joins the page.
+final class ShellPaperBar: UIView {
+    weak var root: ShellRootView?
+    private let left = UIStackView()
+    private let tabs = UIStackView()
+    private var lastKey = ""
+    /// where the left buttons end (the focus pill sits after them)
+    var leftEnd: CGFloat { left.frame.maxX }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        left.spacing = 6
+        left.alignment = .center
+        tabs.spacing = 4
+        tabs.alignment = .bottom
+        addSubview(left)
+        addSubview(tabs)
+        accessibilityIdentifier = "paper-bar"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private static let sections: [(String, String)] = [
+        ("Notebooks", "/documents"), ("Today", "/"), ("Planner", "/planner"), ("Tasks", "/tasks"), ("Focus", "/focus"), ("Study With Me", "/study"),
+    ]
+
+    func apply(_ s: ShellState, current: String) {
+        let t = s.theme
+        let key = "\(current)|\(t.dark)|\(t.pDark)|\(t.pMid)|\(t.pLight)|\(t.pSand)|\(t.accent)|\(ShellSidebar.hidden.sorted())"
+        guard key != lastKey else { return }
+        lastKey = key
+        left.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        tabs.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let ink = t.dark ? UIColor(white: 0.92, alpha: 1) : UIColor(red: 0.23, green: 0.18, blue: 0.15, alpha: 1)
+        let chip = t.dark ? UIColor(white: 0.2, alpha: 1) : UIColor(red: 0.89, green: 0.875, blue: 0.843, alpha: 1)
+
+        // + ADD TO TODAY
+        var c = UIButton.Configuration.filled()
+        c.attributedTitle = AttributedString("+  ADD TO TODAY", attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .kern: 1.4]))
+        c.baseBackgroundColor = t.accent
+        c.baseForegroundColor = t.onAccent
+        c.background.cornerRadius = 7
+        c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+        let add = UIButton(configuration: c)
+        add.accessibilityLabel = "Add to today"
+        add.accessibilityIdentifier = "shell-add-today"
+        add.addAction(UIAction { [weak self] _ in self?.root?.sidebar.askAddToday() }, for: .touchUpInside)
+        left.addArrangedSubview(add)
+
+        func square(_ sym: String, _ label: String, on: Bool = false, _ act: @escaping () -> Void) -> UIButton {
+            let b = UIButton(type: .system)
+            b.setImage(UIImage(systemName: sym, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)), for: .normal)
+            b.tintColor = on ? t.onAccent : ink.withAlphaComponent(0.8)
+            b.backgroundColor = on ? t.accent : chip
+            b.layer.cornerRadius = 8
+            b.accessibilityLabel = label
+            b.addAction(UIAction { _ in act() }, for: .touchUpInside)
+            b.widthAnchor.constraint(equalToConstant: 34).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 34).isActive = true
+            return b
+        }
+        left.addArrangedSubview(square("magnifyingglass", "Search") { [weak self] in
+            self?.root?.go("/documents")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self?.root?.notebooks.focusSearch() }
+        })
+        left.addArrangedSubview(square("chart.bar", "Insights", on: current == "/analytics") { [weak self] in self?.root?.go("/analytics") })
+        left.addArrangedSubview(square("gearshape", "Settings", on: current == "/settings") { [weak self] in self?.root?.go("/settings") })
+        let more = square("ellipsis", "More")
+        more.menu = UIMenu(children: [
+            UIAction(title: "My Workspace", image: UIImage(systemName: "square.grid.2x2")) { [weak self] _ in self?.root?.go("/workspace") },
+            UIAction(title: "Projects", image: UIImage(systemName: "folder")) { [weak self] _ in self?.root?.go("/projects") },
+            UIAction(title: "Recycle Bin", image: UIImage(systemName: "trash")) { [weak self] _ in self?.root?.go("/trash") },
+        ] + s.open.compactMap { id in s.doc(id).map { d in UIAction(title: d.title, image: UIImage(systemName: "book.closed")) { _ in OrbitShell.command("openDoc", ["id": id]) } } })
+        more.showsMenuAsPrimaryAction = true
+        left.addArrangedSubview(more)
+
+        // the folder tabs, in the palette's colours
+        let light = UIColor(red: 0.96, green: 0.94, blue: 0.9, alpha: 1)
+        let page = t.dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.973, blue: 0.957, alpha: 1)
+        let colours: [String: (UIColor, UIColor)] = [
+            "/documents": (t.dark ? UIColor(white: 0.24, alpha: 1) : UIColor(red: 0.94, green: 0.925, blue: 0.894, alpha: 1), ink),
+            "/": (t.pMid, t.pDark),
+            "/planner": (t.pDark, light),
+            "/tasks": (t.pSand, UIColor(red: 0.23, green: 0.18, blue: 0.15, alpha: 1)),
+            "/focus": (UIColor(red: 0.847, green: 0.812, blue: 0.769, alpha: 1), UIColor(red: 0.23, green: 0.18, blue: 0.15, alpha: 1)),
+            "/study": (t.pLight, t.pDark),
+        ]
+        for (name, route) in ShellPaperBar.sections where route == "/documents" || route == "/" || !ShellSidebar.hidden.contains(route) {
+            let on = route == "/" ? current == "/" : current == route || current.hasPrefix(route + "/") || (route == "/tasks" && current == "/projects")
+            let (bg, fg) = colours[route] ?? (chip, ink)
+            let b = UIButton(type: .system)
+            b.setAttributedTitle(NSAttributedString(string: name.uppercased(), attributes: [.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .kern: 1.6, .foregroundColor: on && route == "/documents" ? ink : fg]), for: .normal)
+            b.backgroundColor = on && route == "/documents" ? page : bg
+            b.layer.cornerRadius = 9
+            b.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+            b.contentEdgeInsets = UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 18)
+            b.heightAnchor.constraint(equalToConstant: on ? 40 : 31).isActive = true
+            b.accessibilityLabel = name
+            b.accessibilityTraits = on ? [.button, .selected] : .button
+            b.accessibilityIdentifier = "paper-tab-\(name)"
+            b.addAction(UIAction { [weak self] _ in
+                if route == "/documents" { self?.root?.notebooks.open(folder: "") }
+                self?.root?.go(route)
+            }, for: .touchUpInside)
+            tabs.addArrangedSubview(b)
+        }
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let top = safeAreaInsets.top
+        let ls = left.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        left.frame = CGRect(x: 20, y: top + 12, width: ls.width, height: 36)
+        let ts = tabs.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        // narrow windows: the tabs scroll under the left buttons rather than overlap them
+        let tw = min(ts.width, bounds.width - left.frame.maxX - 200)
+        tabs.frame = CGRect(x: bounds.width - tw - 20, y: bounds.height - 40, width: max(tw, ts.width), height: 40)
+    }
+}

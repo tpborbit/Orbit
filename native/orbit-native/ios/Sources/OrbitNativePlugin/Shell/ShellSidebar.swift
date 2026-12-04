@@ -203,7 +203,7 @@ final class ShellSidebar: UIView {
     }
 
     /// "Add to today": a task for today, from any screen
-    private func askAddToday() {
+    func askAddToday() {
         let a = UIAlertController(title: "Add to today", message: nil, preferredStyle: .alert)
         a.addTextField { f in
             f.placeholder = "A task for today"

@@ -39,6 +39,13 @@ struct ShellTheme {
     var accentText = UIColor.systemBlue
     var accentSoft = UIColor.systemBlue.withAlphaComponent(0.14)
     var paperDark: UIColor?
+    /// the Paper palette (Muted, Sage, Blush, Ocean or Pink): folder tabs and covers
+    var pDark = UIColor(red: 0.29, green: 0.23, blue: 0.19, alpha: 1)
+    var pMid = UIColor(red: 0.73, green: 0.78, blue: 0.80, alpha: 1)
+    var pLight = UIColor(red: 0.91, green: 0.79, blue: 0.80, alpha: 1)
+    var pSand = UIColor(red: 0.79, green: 0.69, blue: 0.54, alpha: 1)
+    var pInk = UIColor(red: 0.23, green: 0.18, blue: 0.15, alpha: 1)
+    var paper: Bool { style == "paper" }
     var serif = false
     var rounded = false
     var reduceMotion = false
@@ -60,6 +67,13 @@ struct ShellTheme {
         accentText = shellColor(d["accentText"] as? String, accentText)
         accentSoft = shellColor(d["accentSoft"] as? String, accent.withAlphaComponent(0.14))
         if let p = d["paperDark"] as? String, !p.isEmpty { paperDark = shellColor(p) }
+        if let p = d["paperSet"] as? [String: Any] {
+            pDark = shellColor(p["dark"] as? String, pDark)
+            pMid = shellColor(p["mid"] as? String, pMid)
+            pLight = shellColor(p["light"] as? String, pLight)
+            pSand = shellColor(p["sand"] as? String, pSand)
+            pInk = shellColor((dark ? p["inkDark"] : p["ink"]) as? String, pInk)
+        }
         serif = d["serif"] as? Bool ?? false
         rounded = d["rounded"] as? Bool ?? false
         reduceMotion = d["reduceMotion"] as? Bool ?? false
@@ -75,6 +89,16 @@ struct ShellTheme {
     func title(_ size: CGFloat) -> UIFont {
         if serif, let d = UIFont.systemFont(ofSize: size, weight: .semibold).fontDescriptor.withDesign(.serif) { return UIFont(descriptor: d, size: size) }
         return font(size, .bold)
+    }
+    /// Paper's page titles: italic serif, like a planner's handwritten headings
+    func paperTitle(_ size: CGFloat) -> UIFont {
+        let base = UIFont.systemFont(ofSize: size, weight: .medium).fontDescriptor
+        if let d = base.withDesign(.serif)?.withSymbolicTraits(.traitItalic) { return UIFont(descriptor: d, size: size) }
+        return title(size)
+    }
+    /// small caps labels (LIBRARY, TODAY'S PLAN…)
+    func caps(_ text: String) -> NSAttributedString {
+        NSAttributedString(string: text.uppercased(), attributes: [.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .kern: 1.6, .foregroundColor: text3])
     }
     var radius: CGFloat { style == "minimal" ? 8 : rounded ? 18 : 12 }
 }
@@ -289,6 +313,9 @@ final class ShellRootView: UIView {
         content.addSubview(notebooks)
         content.addSubview(settings)
         addSubview(sidebar)
+        addSubview(paperBar)
+        paperBar.root = self
+        paperBar.isHidden = true
         addSubview(pill)
         sidebar.onPick = { [weak self] route in
             if route == "/documents" { self?.notebooks.open(folder: "") }
@@ -355,6 +382,10 @@ final class ShellRootView: UIView {
     }
 
     var active: Bool { bounds.width >= 700 }
+    /// Paper: folder tabs across the top instead of the sidebar (web pages keep the sidebar)
+    let paperBar = ShellPaperBar()
+    var paperLayout: Bool { OrbitShell.state.theme.paper && section != "web" }
+    var sideW: CGFloat { paperLayout ? 0 : ShellRootView.sidebarWidth }
 
     func apply(_ s: ShellState) {
         var r = s.route
@@ -364,8 +395,14 @@ final class ShellRootView: UIView {
         immersive = r.hasPrefix("/board/") || r.hasPrefix("/doc/")
         section = forceWeb ? "web" : r == "/documents" ? "notebooks" : r == "/settings" ? "settings" : pages[r] != nil ? r : "web"
         isHidden = immersive || !active
-        backgroundColor = .clear
-        content.backgroundColor = s.theme.bg
+        let paper = s.theme.paper && section != "web"
+        backgroundColor = paper ? (s.theme.dark ? UIColor(white: 0.09, alpha: 1) : UIColor(red: 0.914, green: 0.898, blue: 0.867, alpha: 1)) : .clear
+        content.backgroundColor = paper ? (s.theme.dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.973, blue: 0.957, alpha: 1)) : s.theme.bg
+        content.layer.cornerRadius = paper ? 14 : 0
+        content.layer.maskedCorners = [.layerMaxXMinYCorner]
+        sidebar.isHidden = paper
+        paperBar.isHidden = !paper
+        if paper { paperBar.apply(s, current: r) }
         content.isHidden = section == "web"
         notebooks.isHidden = section != "notebooks"
         settings.isHidden = section != "settings"
@@ -383,22 +420,29 @@ final class ShellRootView: UIView {
 
     private func sendLayout(immersive: Bool) {
         let on = active && !immersive
-        let k = "\(on)|\(section)|\(ShellRootView.sidebarWidth)"
+        let k = "\(on)|\(section)|\(sideW)"
         guard k != lastLayout else { return }
         lastLayout = k
-        OrbitShell.command("layout", ["active": active, "width": active ? ShellRootView.sidebarWidth : 0, "native": section != "web"])
+        OrbitShell.command("layout", ["active": active, "width": active ? sideW : 0, "native": section != "web"])
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = ShellRootView.sidebarWidth
-        sidebar.frame = CGRect(x: 0, y: 0, width: w, height: bounds.height)
-        content.frame = CGRect(x: w, y: 0, width: bounds.width - w, height: bounds.height)
+        let w = sideW
+        sidebar.frame = CGRect(x: 0, y: 0, width: ShellRootView.sidebarWidth, height: bounds.height)
+        let barH: CGFloat = paperLayout ? safeAreaInsets.top + 58 : 0
+        paperBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: barH)
+        content.frame = CGRect(x: w, y: barH, width: bounds.width - w, height: bounds.height - barH)
         notebooks.frame = content.bounds
         settings.frame = content.bounds
         for p in pages.values { p.frame = content.bounds }
         let ps = pill.sizeThatFits(.zero)
-        pill.frame = CGRect(x: bounds.width - ps.width - 16, y: safeAreaInsets.top + 10, width: ps.width, height: ps.height)
+        if paperLayout {
+            // in the bar, after + Add to today · search · insights · settings (as in the Paper design)
+            pill.frame = CGRect(x: paperBar.leftEnd + 10, y: safeAreaInsets.top + 10, width: ps.width, height: ps.height)
+        } else {
+            pill.frame = CGRect(x: bounds.width - ps.width - 16, y: safeAreaInsets.top + 10, width: ps.width, height: ps.height)
+        }
         // the window resized (split view): tell the web app whether the shell is on
         if window != nil {
             isHidden = immersive || !active
