@@ -38,7 +38,10 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "openWindow", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openWebImport", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setDragTargets", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "windowStart", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "windowStart", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "shellStart", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "shellState", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "shellReply", returnType: CAPPluginReturnPromise)
     ]
 
     var docDrag: DocDragHelper?

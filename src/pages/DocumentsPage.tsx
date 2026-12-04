@@ -37,6 +37,12 @@ export function DocumentsPage() {
   const [dropped, setDropped] = useState<File | null>(null)
   const [droppedMany, setDroppedMany] = useState<File[] | null>(null)
   const [newNb, setNewNb] = useState(false)
+  // the iPad's native library: "Import" opens this dialog
+  useEffect(() => {
+    if (!params.get('import')) return
+    setParams({}, { replace: true })
+    setImportOpen(true)
+  }, [params, setParams])
   // a PDF shared to Orbit from another app (Android): straight into the import dialog
   useEffect(() => {
     if (!params.get('shared')) return
