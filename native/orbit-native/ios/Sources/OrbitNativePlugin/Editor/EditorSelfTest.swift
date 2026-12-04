@@ -247,9 +247,32 @@ extension EditorViewController {
                 let l = v?.layer as? CATiledLayer
                 SelfTest.log(v == nil || (l?.levelsOfDetail ?? 0) >= 7 ? "tiles PASS" : "tiles FAIL")
             }),
+            ("since 1031: tapping the current tab renames, and the tab shows the new name", { [weak self] in
+                guard let s = self, let tabs = s.chrome.tabs else { SelfTest.log("tab rename SKIP (no tabs)"); return }
+                let old = s.config.title
+                s.applyRename(old + " 2")
+                func labels(_ v: UIView) -> [String] { v.subviews.flatMap { ($0 as? UILabel).map { [$0.text ?? ""] } ?? labels($0) } }
+                let ok = labels(tabs).contains(old + " 2")
+                s.applyRename(old)
+                SelfTest.log(ok && s.topBar.backgroundColor != nil ? "tab rename PASS (solid header)" : "tab rename FAIL \(labels(tabs))")
+            }),
             ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
             ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
             ("close editor → home (pets)", { [weak self] in self?.close("back") }),
+            ("native shell: sidebar beside the web page", {
+                guard let r = OrbitShell.root else { SelfTest.log("shell FAIL (not started)"); return }
+                SelfTest.log(!r.isHidden && r.sidebar.frame.width > 200 ? "shell sidebar PASS (\(OrbitShell.state.docs.count) notebooks, route \(OrbitShell.state.route))" : "shell sidebar FAIL hidden=\(r.isHidden) width=\(r.bounds.width)")
+            }),
+            ("native shell: Settings", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/settings")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { SelfTest.log(r.section == "settings" && !r.settings.isHidden ? "shell settings PASS" : "shell settings FAIL \(r.section)") }
+            }),
+            ("native shell: Notebooks (stays for the last picture)", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/documents")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { SelfTest.log(r.section == "notebooks" && !r.notebooks.isHidden ? "shell notebooks PASS" : "shell notebooks FAIL \(r.section)") }
+            }),
         ]
         selfTestFirstTool = tool
         // heartbeat: when these stop, the main thread froze

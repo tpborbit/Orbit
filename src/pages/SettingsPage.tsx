@@ -65,6 +65,11 @@ export function SettingsPage() {
   const [busy, setBusy] = useState<string | null>(null)
   const [wipe, setWipe] = useState(false)
   const [confirmText, setConfirmText] = useState('')
+  // the iPad's native settings send you here for a section: scroll to it
+  useEffect(() => {
+    const sec = new URLSearchParams(location.hash.split('?')[1] ?? '').get('section')
+    if (sec) setTimeout(() => document.getElementById(sec)?.scrollIntoView({ block: 'start' }), 300)
+  }, [])
   useEffect(() => {
     navigator.storage?.estimate?.().then((e) => setUsage({ used: e.usage ?? 0, quota: e.quota ?? 0 }))
     navigator.storage?.persisted?.().then(setPersisted)

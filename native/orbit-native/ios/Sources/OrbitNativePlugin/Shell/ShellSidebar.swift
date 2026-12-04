@@ -1,0 +1,178 @@
+import UIKit
+
+/// The native sidebar: Orbit, "Add to today", the sections in groups (Library · Plan · Study · Review),
+/// the open notebooks, and Settings at the bottom.
+final class ShellSidebar: UIView {
+    var onPick: ((String) -> Void)?
+    private let scroll = UIScrollView()
+    private let stack = UIStackView()
+    private let bottom = UIStackView()
+    private var lastKey = ""
+
+    static let groups: [(String, [(route: String, label: String, symbol: String)])] = [
+        ("Library", [("/documents", "Notebooks", "books.vertical"), ("/workspace", "My Workspace", "square.grid.2x2")]),
+        ("Plan", [("/", "Today", "sun.max"), ("/planner", "Planner", "calendar"), ("/tasks", "Tasks", "checklist"), ("/projects", "Projects", "folder")]),
+        ("Study", [("/focus", "Focus", "timer"), ("/study", "Study With Me", "play.rectangle")]),
+        ("Review", [("/analytics", "Insights", "chart.bar"), ("/trash", "Recycle Bin", "trash")]),
+    ]
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        accessibilityIdentifier = "shell-sidebar"
+        scroll.showsVerticalScrollIndicator = false
+        addSubview(scroll)
+        stack.axis = .vertical
+        stack.spacing = 2
+        scroll.addSubview(stack)
+        bottom.axis = .vertical
+        addSubview(bottom)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func apply(_ s: ShellState, current: String) {
+        let t = s.theme
+        let openTitles = s.open.map { s.doc($0)?.title ?? "" }.joined(separator: "|")
+        let key = "\(current)|\(t.dark)|\(t.style)|\(t.accent)|\(t.serif)|\(s.open)|\(openTitles)|\(s.docs.count)"
+        guard key != lastKey else { return }
+        lastKey = key
+        backgroundColor = t.panel
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = t.dark ? 0.3 : 0.06
+        layer.shadowRadius = 12
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        bottom.arrangedSubviews.forEach { $0.removeFromSuperview() }
+
+        // Orbit
+        let head = UIStackView()
+        head.spacing = 10
+        head.alignment = .center
+        head.isLayoutMarginsRelativeArrangement = true
+        head.layoutMargins = UIEdgeInsets(top: 0, left: 10, bottom: 10, right: 0)
+        let mark = UIImageView(image: ShellSidebar.mark(t.accent))
+        mark.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        mark.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        let name = UILabel()
+        name.text = "Orbit"
+        name.font = t.title(21)
+        name.textColor = t.text
+        head.addArrangedSubview(mark)
+        head.addArrangedSubview(name)
+        stack.addArrangedSubview(head)
+
+        // + Add to today (from anywhere)
+        let add = shellButton("Add to today", symbol: "plus", theme: t, primary: true) { [weak self] in self?.askAddToday() }
+        add.accessibilityIdentifier = "shell-add-today"
+        stack.addArrangedSubview(add)
+        stack.setCustomSpacing(10, after: add)
+
+        for (g, items) in ShellSidebar.groups {
+            stack.addArrangedSubview(header(g, t))
+            for it in items {
+                let on = it.route == "/" ? current == "/" : current == it.route || current.hasPrefix(it.route + "/")
+                stack.addArrangedSubview(row(it.label, symbol: it.symbol, on: on, t: t) { [weak self] in self?.onPick?(it.route) })
+            }
+        }
+        if !s.open.isEmpty {
+            stack.addArrangedSubview(header("Open", t))
+            for id in s.open {
+                guard let d = s.doc(id) else { continue }
+                let r = row(d.title, symbol: d.kind == "pdf" ? "doc.richtext" : "book.closed", on: false, t: t) { OrbitShell.command("openDoc", ["id": id]) }
+                let x = UIButton(type: .system)
+                x.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)), for: .normal)
+                x.tintColor = t.text3
+                x.accessibilityLabel = "Close \(d.title)"
+                x.addAction(UIAction { _ in OrbitShell.command("closeOpen", ["id": id]) }, for: .touchUpInside)
+                x.translatesAutoresizingMaskIntoConstraints = false
+                r.addSubview(x)
+                NSLayoutConstraint.activate([x.trailingAnchor.constraint(equalTo: r.trailingAnchor, constant: -4), x.centerYAnchor.constraint(equalTo: r.centerYAnchor), x.widthAnchor.constraint(equalToConstant: 32), x.heightAnchor.constraint(equalToConstant: 32)])
+                stack.addArrangedSubview(r)
+            }
+        }
+        bottom.addArrangedSubview(row("Settings", symbol: "gearshape", on: current == "/settings", t: t) { [weak self] in self?.onPick?("/settings") })
+        setNeedsLayout()
+    }
+
+    private func header(_ title: String, _ t: ShellTheme) -> UIView {
+        let l = UILabel()
+        l.text = title.uppercased()
+        l.font = t.font(11, .semibold)
+        l.textColor = t.text3
+        let v = UIView()
+        l.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(l)
+        NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 12), l.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -4), v.heightAnchor.constraint(equalToConstant: 30)])
+        return v
+    }
+
+    private func row(_ title: String, symbol: String, on: Bool, t: ShellTheme, action: @escaping () -> Void) -> UIControl {
+        let b = UIControl()
+        b.accessibilityLabel = title
+        b.accessibilityTraits = on ? [.button, .selected] : .button
+        b.isAccessibilityElement = true
+        b.backgroundColor = on ? t.accentSoft : .clear
+        b.layer.cornerRadius = t.rounded ? 20 : 10
+        b.layer.cornerCurve = .continuous
+        let i = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)))
+        i.tintColor = on ? t.accentText : t.text2
+        i.contentMode = .center
+        let l = UILabel()
+        l.text = title
+        l.font = t.font(15, on ? .semibold : .medium)
+        l.textColor = on ? t.accentText : t.text
+        l.lineBreakMode = .byTruncatingTail
+        [i, l].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; $0.isUserInteractionEnabled = false; b.addSubview($0) }
+        NSLayoutConstraint.activate([
+            b.heightAnchor.constraint(equalToConstant: 40),
+            i.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 10),
+            i.centerYAnchor.constraint(equalTo: b.centerYAnchor),
+            i.widthAnchor.constraint(equalToConstant: 24),
+            l.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 10),
+            l.trailingAnchor.constraint(lessThanOrEqualTo: b.trailingAnchor, constant: -36),
+            l.centerYAnchor.constraint(equalTo: b.centerYAnchor),
+        ])
+        b.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        return b
+    }
+
+    /// "Add to today": a task for today, from any screen
+    private func askAddToday() {
+        let a = UIAlertController(title: "Add to today", message: nil, preferredStyle: .alert)
+        a.addTextField { f in
+            f.placeholder = "A task for today"
+            f.autocapitalizationType = .sentences
+            f.accessibilityIdentifier = "add-today-field"
+        }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Add", style: .default) { [weak a] _ in
+            let t = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty { OrbitShell.command("addToday", ["title": t]) }
+        })
+        OrbitShell.root?.present(a)
+    }
+
+    static func mark(_ c: UIColor) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { r in
+            let g = r.cgContext
+            g.setFillColor(c.cgColor)
+            g.fillEllipse(in: CGRect(x: 8, y: 8, width: 12, height: 12))
+            g.translateBy(x: 14, y: 14)
+            g.rotate(by: -25 * .pi / 180)
+            g.setStrokeColor(c.withAlphaComponent(0.8).cgColor)
+            g.setLineWidth(1.8)
+            g.strokeEllipse(in: CGRect(x: -12.5, y: -5.5, width: 25, height: 11))
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let top = safeAreaInsets.top + 14
+        let inset: CGFloat = 12
+        let bh: CGFloat = 40 + 12 + safeAreaInsets.bottom
+        bottom.frame = CGRect(x: inset, y: bounds.height - bh, width: bounds.width - inset * 2, height: 40)
+        scroll.frame = CGRect(x: 0, y: top, width: bounds.width, height: bounds.height - top - bh - 6)
+        let w = bounds.width - inset * 2
+        let h = stack.systemLayoutSizeFitting(CGSize(width: w, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+        stack.frame = CGRect(x: inset, y: 0, width: w, height: h)
+        scroll.contentSize = CGSize(width: bounds.width, height: h + 12)
+    }
+}

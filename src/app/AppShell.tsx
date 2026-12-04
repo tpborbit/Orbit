@@ -14,6 +14,7 @@ import { RecordingPill } from '../features/recording/RecordingUI'
 import { OpenDocsList } from '../features/docs/OpenDocsList'
 import { useOpenDocs } from '../features/docs/openDocs'
 import { useActiveRecordKey } from '../features/recording/recorder'
+import { useNativeShell, useNativeShellBridge } from '../features/nativeShell/nativeShell'
 
 function OrbitMark({ size = 28 }: { size?: number }) {
   return (
@@ -181,21 +182,24 @@ export function AppShell({ children }: { children: ReactNode }) {
   const activeRecordKey = useActiveRecordKey((s) => s.key)
   // Editors (boards & documents) take the full screen; they render their own back button.
   const immersive = /^\/(board|doc)\//.test(loc.pathname)
+  // iPad app: the sidebar (and Notebooks / Settings) are native; web pages sit beside it
+  useNativeShellBridge()
+  const shell = useNativeShell()
   const toggle = () => {
     const next = !expanded
     setExpanded(next)
     localStorage.setItem('orbit-sidebar', next ? 'expanded' : 'collapsed')
   }
   return (
-    <div className="flex h-dvh overflow-hidden">
-      {size !== 'phone' && !immersive && <Sidebar expanded={expanded} onToggle={toggle} />}
+    <div className="flex h-dvh overflow-hidden" style={shell.active && !immersive ? { paddingLeft: shell.width } : undefined}>
+      {size !== 'phone' && !immersive && !shell.active && <Sidebar expanded={expanded} onToggle={toggle} />}
       <main className={cx('relative min-w-0 flex-1 overflow-hidden', size === 'phone' && !immersive && 'pb-[76px]')}>
         <div key={loc.pathname.split('/')[1]} className="page-enter h-full">
           {children}
         </div>
-        {!loc.pathname.startsWith('/focus') && !immersive && <FocusPill className="absolute top-3 right-4 z-30" />}
+        {!loc.pathname.startsWith('/focus') && !immersive && !shell.active && <FocusPill className="absolute top-3 right-4 z-30" />}
       </main>
-      {size === 'phone' && !immersive && <PhoneDock />}
+      {size === 'phone' && !immersive && !shell.active && <PhoneDock />}
       <StudyDock bottomOffset={size === 'phone' && !immersive ? 84 : 12} />
       <RecordingPill hiddenFor={activeRecordKey} />
     </div>

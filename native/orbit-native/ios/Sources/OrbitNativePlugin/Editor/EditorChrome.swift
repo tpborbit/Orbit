@@ -1332,6 +1332,8 @@ extension EditorViewController {
     func applyRename(_ t: String) {
         config.title = t
         titleLabel.text = t
+        if let i = config.openDocs.firstIndex(where: { $0.id == config.docId }) { config.openDocs[i].title = t }
+        chrome.tabs?.rebuild()
         onCommand?(["cmd": "rename", "title": t])
     }
 }

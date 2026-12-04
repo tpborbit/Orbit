@@ -88,7 +88,9 @@ final class NotebookTabs: UIView {
     }
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
-        guard let host = host, let id = g.view?.accessibilityIdentifier, id != host.config.docId else { return }
+        guard let host = host, let id = g.view?.accessibilityIdentifier else { return }
+        // the notebook you're in: tap its tab to rename it
+        if id == host.config.docId { host.renameNotebook(); return }
         host.close("open:" + id)
     }
 

@@ -1,0 +1,512 @@
+import UIKit
+import UniformTypeIdentifiers
+
+/// Native Settings: every section listed on the left, all of them on the right (tap a section to jump to it).
+/// Everything is the same setting the web app keeps (and syncs); a few long editors open the classic page.
+final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, UIDocumentPickerDelegate {
+    weak var root: ShellRootView?
+    private var st = ShellState()
+    private let index = UIStackView()
+    private let indexBox = UIView()
+    private let table = UITableView(frame: .zero, style: .insetGrouped)
+    private let titleLabel = UILabel()
+    private var sections: [(id: String, title: String, symbol: String, rows: [Row], footer: String?)] = []
+    private var lastKey = ""
+
+    enum Row {
+        case toggle(String, String?, Bool, (Bool) -> Void)
+        case segment(String, String?, [(String, String)], String, (String) -> Void)
+        case menu(String, String?, [(String, String)], String, (String) -> Void)
+        case info(String, String)
+        case button(String, String?, String, Bool, () -> Void)
+        case link(String, String?, () -> Void)
+        case view(CGFloat, (ShellTheme) -> UIView)
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        accessibilityIdentifier = "shell-settings"
+        addSubview(titleLabel)
+        addSubview(indexBox)
+        indexBox.addSubview(index)
+        index.axis = .vertical
+        index.spacing = 2
+        table.dataSource = self
+        table.delegate = self
+        table.backgroundColor = .clear
+        table.sectionHeaderTopPadding = 8
+        table.accessibilityIdentifier = "shell-settings-table"
+        addSubview(table)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func apply(_ s: ShellState) {
+        st = s
+        let t = s.theme
+        titleLabel.text = "Settings"
+        titleLabel.font = t.title(34)
+        titleLabel.textColor = t.text
+        build()
+        // the index on the left
+        let key = "\(t.dark)|\(t.style)|\(t.accent)|\(t.serif)"
+        if key != lastKey {
+            lastKey = key
+            indexBox.backgroundColor = t.panel
+            indexBox.layer.cornerRadius = 16
+            indexBox.layer.cornerCurve = .continuous
+            index.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            for (i, sec) in sections.enumerated() {
+                var c = UIButton.Configuration.plain()
+                c.title = sec.title
+                c.image = UIImage(systemName: sec.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium))
+                c.imagePadding = 10
+                c.baseForegroundColor = t.text
+                c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = t.font(14, .medium); return a }
+                c.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 10, bottom: 9, trailing: 10)
+                let b = UIButton(configuration: c)
+                b.contentHorizontalAlignment = .leading
+                b.tintColor = t.accentText
+                b.addAction(UIAction { [weak self] _ in
+                    self?.table.scrollToRow(at: IndexPath(row: NSNotFound, section: i), at: .top, animated: true)
+                }, for: .touchUpInside)
+                index.addArrangedSubview(b)
+            }
+        }
+        table.separatorColor = t.separator
+        table.reloadData()
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let top = safeAreaInsets.top + 10
+        titleLabel.frame = CGRect(x: 28, y: top, width: bounds.width - 220, height: 44)
+        let iw: CGFloat = bounds.width > 900 ? 220 : 0
+        indexBox.isHidden = iw == 0
+        let ih = index.systemLayoutSizeFitting(CGSize(width: iw - 16, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+        indexBox.frame = CGRect(x: 24, y: top + 60, width: iw, height: ih + 16)
+        index.frame = CGRect(x: 8, y: 8, width: iw - 16, height: ih)
+        let tx = iw == 0 ? 8 : 24 + iw
+        table.frame = CGRect(x: tx, y: top + 54, width: bounds.width - tx - 8, height: bounds.height - top - 54)
+    }
+
+    // MARK: the settings
+
+    private func set(_ patch: [String: Any]) { OrbitShell.command("settings", ["patch": patch]) }
+    private func s<T>(_ k: String, _ f: T) -> T { st.setting(k, f) }
+    private func opts(_ k: String) -> [(String, String)] { st.option(k).map { ($0["k"] as? String ?? "", $0["label"] as? String ?? "") } }
+
+    private func build() {
+        let style: String = s("uiStyle", "original")
+        var appearance: [Row] = [
+            .view(318, { [weak self] t in self?.themePicker(t) ?? UIView() }),
+            .segment("Light or dark", style == "midnight" ? "Midnight is always dark" : nil, [("light", "Light"), ("dark", "Dark"), ("system", "System")], s("theme", "system"), { [weak self] v in self?.set(["theme": v]) }),
+        ]
+        if style == "original" {
+            appearance.append(.view(92, { [weak self] t in self?.swatches(t, title: "Accent colour", items: self?.st.option("accents") ?? [], current: self?.s("accent", "blue") ?? "") { k in self?.set(["accent": k]) } ?? UIView() }))
+        }
+        if style == "cute" {
+            appearance.append(.view(92, { [weak self] t in self?.swatches(t, title: "Cute colour", items: self?.st.option("cute") ?? [], current: self?.s("cuteAccent", "pink") ?? "") { k in self?.set(["cuteAccent": k]) } ?? UIView() }))
+        }
+        appearance.append(.menu("Heading font", "Titles and headings", opts("fonts"), s("headingFont", "default"), { [weak self] v in self?.set(["headingFont": v]) }))
+        appearance.append(.menu("Text font", "Lists, buttons, menus and typed notes", opts("fonts"), s("bodyFont", "default"), { [weak self] v in self?.set(["bodyFont": v]) }))
+
+        var writing: [Row] = []
+        if st.nativeEditorAvailable {
+            writing.append(.toggle("Native editor", "Notebooks open in the iPad's own editor (120 fps writing)", s("nativeEditor", false), { [weak self] v in self?.set(["nativeEditor": v]) }))
+        }
+        writing += [
+            .menu("Pencil & touch", "How fingers behave on the writing surface", [("pencil-write-finger-nav", "Pencil writes, finger navigates"), ("pencil-only", "Pencil only"), ("finger-draw", "Finger draws too")], s("inputMode", "pencil-write-finger-nav"), { [weak self] v in self?.set(["inputMode": v]) }),
+            .toggle("Pressure sensitivity", "Uses Apple Pencil pressure", s("pressure", true), { [weak self] v in self?.set(["pressure": v]) }),
+            .toggle("Snap to grid", "Objects snap to a 24-point grid while dragging", s("snapToGrid", false), { [weak self] v in self?.set(["snapToGrid": v]) }),
+            .menu("Default paper colour", "For new boards", opts("paperColors"), s("paperColor", "white"), { [weak self] v in self?.set(["paperColor": v]) }),
+            .menu("Default paper pattern", nil, opts("paperPatterns"), s("paperPattern", "blank"), { [weak self] v in self?.set(["paperPattern": v]) }),
+            .segment("Phone toolbar size", "Top bar and tools in notes on phones", [("small", "Small"), ("medium", "Medium"), ("large", "Large")], s("phoneUiSize", "medium"), { [weak self] v in self?.set(["phoneUiSize": v]) }),
+        ]
+
+        let used = ByteCountFormatter.string(fromByteCount: Int64(st.storage), countStyle: .file)
+        sections = [
+            ("account", "Account & sync", "person.crop.circle", [.link("Account, sign-in and sync", "Your notebooks sync across every device signed in", { [weak self] in self?.web("account") })], nil),
+            ("calendars", "Calendars", "calendar", [.link("Device calendars", "Show your iPad's calendars in the Planner", { [weak self] in self?.web("calendars") })], nil),
+            ("appearance", "Appearance", "paintpalette", appearance, "Your notes, notebooks and paper don’t change with the theme."),
+            ("pets", "Pets", "pawprint", [.view(petsHeight(), { [weak self] t in self?.petsGrid(t) ?? UIView() })], "Pets live in every theme. They wander around — tap one, or hold and drag it anywhere. Your Pencil writes straight through them."),
+            ("accessibility", "Accessibility", "accessibility", [
+                .toggle("Reduce transparency", "Solid panels instead of frosted glass", s("reduceTransparency", false), { [weak self] v in self?.set(["reduceTransparency": v]) }),
+                .toggle("Reduce motion", "Also follows your iPad's setting", s("reduceMotion", false), { [weak self] v in self?.set(["reduceMotion": v]) }),
+            ], nil),
+            ("icons", "Icons", "square.grid.2x2", [.link("App icons", "Swap any icon for Orbit's icons, an emoji or your own picture", { [weak self] in self?.web("icons") })], nil),
+            ("writing", "Writing & canvas", "pencil.tip", writing, nil),
+            ("sidebar", "Sidebar menu", "sidebar.left", [.link("Sidebar menu", "Reorder or hide sections", { [weak self] in self?.web("sidebar") })], nil),
+            ("toolbar", "Toolbar", "wrench.and.screwdriver", [
+                .segment("Toolbar position", "On this iPad. You can also drag the toolbar's grip to any side.", [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], s("toolbarSide", "top"), { [weak self] v in self?.set(["toolbarSide": v]) }),
+                .link("Toolbar tools", "Choose and order the tools", { [weak self] in self?.web("toolbar") }),
+            ], nil),
+            ("data", "Data & privacy", "lock.shield", [
+                .info("Storage", "\(used) used"),
+                .info("Time zone", st.timeZone),
+                .button("Back up everything", "One .zip with all records plus your PDFs and pictures", "Back up", false, { [weak self] in self?.backup() }),
+                .button("Restore from backup", "Replaces all data on this iPad", "Restore…", false, { [weak self] in self?.restore() }),
+                .button("Delete all data", "Removes everything from this iPad. This can’t be undone.", "Delete…", true, { [weak self] in self?.deleteAll() }),
+            ], nil),
+            ("about", "About Orbit", "info.circle", [
+                .info("Orbit for iPad", "Native"),
+                .button("Classic layout", "Use the web sidebar and pages instead of the native ones", "Switch", false, { OrbitShell.command("shellOff") }),
+            ], nil),
+        ]
+    }
+
+    private func web(_ section: String) {
+        OrbitShell.command("webSettings", ["section": section])
+        root?.showWeb()
+    }
+
+    // MARK: table
+
+    func numberOfSections(in tableView: UITableView) -> Int { sections.count }
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { sections[section].rows.count }
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { sections[section].title }
+    func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? { sections[section].footer }
+
+    func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
+        guard let h = view as? UITableViewHeaderFooterView else { return }
+        h.textLabel?.font = st.theme.font(13, .semibold)
+        h.textLabel?.textColor = st.theme.text2
+    }
+    func tableView(_ tableView: UITableView, willDisplayFooterView view: UIView, forSection section: Int) {
+        (view as? UITableViewHeaderFooterView)?.textLabel?.textColor = st.theme.text3
+    }
+
+    func tableView(_ tableView: UITableView, heightForRowAt ip: IndexPath) -> CGFloat {
+        if case .view(let h, _) = sections[ip.section].rows[ip.row] { return h }
+        return UITableView.automaticDimension
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
+        let t = st.theme
+        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        cell.backgroundColor = t.panel
+        cell.selectionStyle = .none
+        var c = cell.defaultContentConfiguration()
+        c.textProperties.font = t.font(15, .medium)
+        c.textProperties.color = t.text
+        c.secondaryTextProperties.font = t.font(12)
+        c.secondaryTextProperties.color = t.text2
+        switch sections[ip.section].rows[ip.row] {
+        case .toggle(let title, let hint, let on, let act):
+            c.text = title
+            c.secondaryText = hint
+            let sw = UISwitch()
+            sw.isOn = on
+            sw.onTintColor = t.accent
+            sw.accessibilityLabel = title
+            sw.addAction(UIAction { _ in act(sw.isOn) }, for: .valueChanged)
+            cell.accessoryView = sw
+        case .segment(let title, let hint, let items, let cur, let act):
+            c.text = title
+            c.secondaryText = hint
+            let sc = UISegmentedControl(items: items.map { $0.1 })
+            sc.selectedSegmentIndex = items.firstIndex { $0.0 == cur } ?? 0
+            sc.selectedSegmentTintColor = t.accent
+            sc.setTitleTextAttributes([.foregroundColor: t.onAccent, .font: t.font(13, .semibold)], for: .selected)
+            sc.setTitleTextAttributes([.foregroundColor: t.text, .font: t.font(13)], for: .normal)
+            sc.accessibilityLabel = title
+            sc.addAction(UIAction { _ in act(items[sc.selectedSegmentIndex].0) }, for: .valueChanged)
+            sc.sizeToFit()
+            cell.accessoryView = sc
+        case .menu(let title, let hint, let items, let cur, let act):
+            c.text = title
+            c.secondaryText = hint
+            var bc = UIButton.Configuration.gray()
+            bc.title = items.first { $0.0 == cur }?.1 ?? cur
+            bc.image = UIImage(systemName: "chevron.up.chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11))
+            bc.imagePlacement = .trailing
+            bc.imagePadding = 6
+            bc.baseForegroundColor = t.text
+            bc.baseBackgroundColor = t.hover
+            bc.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = t.font(14); return a }
+            let b = UIButton(configuration: bc)
+            b.menu = UIMenu(children: items.map { it in UIAction(title: it.1, state: it.0 == cur ? .on : .off) { _ in act(it.0) } })
+            b.showsMenuAsPrimaryAction = true
+            b.accessibilityLabel = title
+            b.sizeToFit()
+            b.frame.size.width = min(260, b.frame.width + 8)
+            cell.accessoryView = b
+        case .info(let title, let value):
+            c.text = title
+            let l = UILabel()
+            l.text = value
+            l.font = t.font(14)
+            l.textColor = t.text2
+            l.sizeToFit()
+            cell.accessoryView = l
+        case .button(let title, let hint, let label, let danger, let act):
+            c.text = title
+            c.secondaryText = hint
+            var bc = UIButton.Configuration.gray()
+            bc.title = label
+            bc.baseForegroundColor = danger ? .systemRed : t.accentText
+            bc.baseBackgroundColor = t.hover
+            bc.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = t.font(14, .semibold); return a }
+            let b = UIButton(configuration: bc)
+            b.addAction(UIAction { _ in act() }, for: .touchUpInside)
+            b.sizeToFit()
+            cell.accessoryView = b
+        case .link(let title, let hint, _):
+            c.text = title
+            c.secondaryText = hint
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+        case .view(_, let make):
+            let v = make(t)
+            v.frame = cell.contentView.bounds.insetBy(dx: 16, dy: 10)
+            v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cell.contentView.addSubview(v)
+            return cell
+        }
+        cell.contentConfiguration = c
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt ip: IndexPath) {
+        tableView.deselectRow(at: ip, animated: true)
+        if case .link(_, _, let act) = sections[ip.section].rows[ip.row] { act() }
+    }
+
+    // MARK: theme picker: Orbit (Original, Cute, Minimal, Midnight) and Paper (Classic, Muted, Sage, Blush, Ocean)
+
+    private func themePicker(_ t: ShellTheme) -> UIView {
+        let style: String = s("uiStyle", "original")
+        let paper: String = s("paperPalette", "")
+        let v = UIView()
+        v.accessibilityIdentifier = "shell-theme-picker"
+        func head(_ text: String, y: CGFloat) {
+            let l = UILabel(frame: CGRect(x: 0, y: y, width: 300, height: 18))
+            l.text = text.uppercased()
+            l.font = t.font(11, .semibold)
+            l.textColor = t.text3
+            v.addSubview(l)
+        }
+        head("Orbit", y: 0)
+        let looks: [(String, String, String, UIColor, UIColor, UIColor)] = [
+            ("original", "Original", "Frosted glass", UIColor(red: 0.93, green: 0.94, blue: 0.96, alpha: 1), .white, UIColor(red: 0.04, green: 0.52, blue: 1, alpha: 1)),
+            ("cute", "Cute", "Rounded, pastels", UIColor(red: 0.99, green: 0.95, blue: 0.97, alpha: 1), .white, UIColor(red: 1, green: 0.62, blue: 0.78, alpha: 1)),
+            ("minimal", "Minimal", "Black & white", .white, UIColor(white: 0.95, alpha: 1), UIColor(white: 0.07, alpha: 1)),
+            ("midnight", "Midnight", "Always dark", UIColor(red: 0.035, green: 0.035, blue: 0.045, alpha: 1), UIColor(white: 0.12, alpha: 1), UIColor(red: 0.55, green: 0.36, blue: 0.96, alpha: 1)),
+        ]
+        let row = UIStackView(frame: CGRect(x: 0, y: 22, width: 10, height: 120))
+        row.distribution = .fillEqually
+        row.spacing = 10
+        for l in looks {
+            row.addArrangedSubview(card(l.1, l.2, on: style == l.0, t: t, bg: l.3, panel: l.4, accent: l.5) { [weak self] in self?.set(["uiStyle": l.0]) })
+        }
+        v.addSubview(row)
+        head("Paper", y: 156)
+        let prow = UIStackView(frame: CGRect(x: 0, y: 178, width: 10, height: 120))
+        prow.distribution = .fillEqually
+        prow.spacing = 10
+        for p in st.option("paper") {
+            let k = p["k"] as? String ?? ""
+            let dark = shellColor(p["dark"] as? String), mid = shellColor(p["mid"] as? String), light = shellColor(p["light"] as? String)
+            prow.addArrangedSubview(card(p["label"] as? String ?? "", "Paper", on: style == "paper" && paper == k, t: t, bg: light, panel: .white, accent: dark, band: mid) { [weak self] in
+                self?.set(["uiStyle": "paper", "paperPalette": k])
+            })
+        }
+        v.addSubview(prow)
+        let lay = ShellLayout { box in
+            row.frame = CGRect(x: 0, y: 22, width: box.width, height: 120)
+            prow.frame = CGRect(x: 0, y: 178, width: box.width, height: 120)
+        }
+        v.addSubview(lay)
+        lay.frame = v.bounds
+        lay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        lay.isUserInteractionEnabled = false
+        return v
+    }
+
+    private func card(_ title: String, _ hint: String, on: Bool, t: ShellTheme, bg: UIColor, panel: UIColor, accent: UIColor, band: UIColor? = nil, action: @escaping () -> Void) -> UIControl {
+        let b = UIControl()
+        b.accessibilityLabel = band == nil ? title : "Paper colours: \(title)"
+        b.accessibilityTraits = on ? [.button, .selected] : .button
+        b.isAccessibilityElement = true
+        b.layer.cornerRadius = 14
+        b.layer.cornerCurve = .continuous
+        b.layer.borderWidth = on ? 2.5 : 1
+        b.layer.borderColor = (on ? t.accent : t.separator).cgColor
+        b.clipsToBounds = true
+        b.backgroundColor = t.panel
+        let prev = UIView()
+        prev.backgroundColor = bg
+        prev.isUserInteractionEnabled = false
+        let side = UIView()
+        side.backgroundColor = band ?? panel
+        side.layer.cornerRadius = 5
+        let btn = UIView()
+        btn.backgroundColor = accent
+        btn.layer.cornerRadius = 4
+        let page = UIView()
+        page.backgroundColor = panel
+        page.layer.cornerRadius = 5
+        [side, page, btn].forEach { prev.addSubview($0) }
+        let l = UILabel()
+        l.text = title
+        l.font = t.font(13, .semibold)
+        l.textColor = t.text
+        let h = UILabel()
+        h.text = hint
+        h.font = t.font(11)
+        h.textColor = t.text2
+        [prev, l, h].forEach { b.addSubview($0); $0.isUserInteractionEnabled = false }
+        b.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        // simple frames once laid out
+        let lay = ShellLayout { box in
+            prev.frame = CGRect(x: 0, y: 0, width: box.width, height: 72)
+            side.frame = CGRect(x: 8, y: 8, width: box.width * 0.28, height: 56)
+            page.frame = CGRect(x: box.width * 0.28 + 14, y: 8, width: box.width * 0.72 - 22, height: 56)
+            btn.frame = CGRect(x: page.frame.minX + 8, y: page.frame.maxY - 18, width: 34, height: 10)
+            l.frame = CGRect(x: 10, y: 78, width: box.width - 20, height: 18)
+            h.frame = CGRect(x: 10, y: 96, width: box.width - 20, height: 16)
+        }
+        b.addSubview(lay)
+        lay.frame = b.bounds
+        lay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        lay.isUserInteractionEnabled = false
+        return b
+    }
+
+    private func swatches(_ t: ShellTheme, title: String, items: [[String: Any]], current: String, pick: @escaping (String) -> Void) -> UIView {
+        let v = UIView()
+        let l = UILabel(frame: CGRect(x: 0, y: 0, width: 300, height: 20))
+        l.text = title
+        l.font = t.font(15, .medium)
+        l.textColor = t.text
+        v.addSubview(l)
+        let row = UIStackView(frame: CGRect(x: 0, y: 30, width: CGFloat(items.count) * 46, height: 38))
+        row.spacing = 10
+        for it in items {
+            let k = it["k"] as? String ?? ""
+            let b = UIButton(type: .custom)
+            b.backgroundColor = shellColor(it["color"] as? String, .gray)
+            b.layer.cornerRadius = 18
+            b.layer.borderWidth = k == current ? 3 : 0.5
+            b.layer.borderColor = (k == current ? t.text : t.separator).cgColor
+            b.accessibilityLabel = it["label"] as? String
+            b.accessibilityTraits = k == current ? [.button, .selected] : .button
+            b.widthAnchor.constraint(equalToConstant: 36).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 36).isActive = true
+            b.addAction(UIAction { _ in pick(k) }, for: .touchUpInside)
+            row.addArrangedSubview(b)
+        }
+        v.addSubview(row)
+        return v
+    }
+
+    // MARK: pets
+
+    private func petsHeight() -> CGFloat {
+        let n = st.option("pets").count
+        return CGFloat((n + 6) / 7) * 82 + 4
+    }
+
+    private func petsGrid(_ t: ShellTheme) -> UIView {
+        let v = UIView()
+        v.accessibilityIdentifier = "desk-pets"
+        let on = Set(s("pets", [String]()))
+        let pets = st.option("pets")
+        let cols = 7
+        for (i, p) in pets.enumerated() {
+            let k = p["k"] as? String ?? ""
+            let sel = on.contains(k)
+            var c = UIButton.Configuration.plain()
+            let sym: String
+            switch p["species"] as? String {
+            case "cat": sym = "cat.fill"
+            case "dog": sym = "dog.fill"
+            case "goose", "penguin": sym = "bird.fill"
+            default: sym = "pawprint.fill"
+            }
+            c.image = (UIImage(systemName: sym) ?? UIImage(systemName: "pawprint.fill"))?.withConfiguration(UIImage.SymbolConfiguration(pointSize: 22))
+            c.title = p["label"] as? String
+            c.imagePlacement = .top
+            c.imagePadding = 4
+            c.baseForegroundColor = sel ? t.accentText : t.text2
+            c.background.backgroundColor = sel ? t.accentSoft : t.hover
+            c.background.cornerRadius = 14
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = t.font(11, .semibold); return a }
+            let b = UIButton(configuration: c)
+            b.accessibilityLabel = "\(p["label"] as? String ?? "") pet"
+            b.accessibilityTraits = sel ? [.button, .selected] : .button
+            b.addAction(UIAction { [weak self] _ in
+                var list = self?.s("pets", [String]()) ?? []
+                if let i = list.firstIndex(of: k) { list.remove(at: i) } else { list.append(k) }
+                self?.set(["pets": list])
+            }, for: .touchUpInside)
+            b.tag = i
+            v.addSubview(b)
+        }
+        let lay = ShellLayout { box in
+            let w = (box.width - CGFloat(cols - 1) * 8) / CGFloat(cols)
+            for b in v.subviews where b is UIButton {
+                b.frame = CGRect(x: CGFloat(b.tag % cols) * (w + 8), y: CGFloat(b.tag / cols) * 82, width: w, height: 74)
+            }
+        }
+        v.addSubview(lay)
+        lay.frame = v.bounds
+        lay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        lay.isUserInteractionEnabled = false
+        return v
+    }
+
+    // MARK: data
+
+    private func backup() {
+        OrbitShell.command("backup")
+        root?.present(ShellSettings.note("Preparing your backup…"))
+    }
+
+    private func restore() {
+        let a = UIAlertController(title: "Replace all data with a backup?", message: "Everything currently in Orbit on this iPad will be replaced.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Choose backup…", style: .destructive) { [weak self] _ in
+            guard let self = self else { return }
+            let p = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.zip], asCopy: true)
+            p.delegate = self
+            self.root?.present(p)
+        })
+        root?.present(a)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let u = urls.first, let data = try? Data(contentsOf: u) else { return }
+        OrbitShell.command("restore", ["data": data.base64EncodedString()])
+    }
+
+    private func deleteAll() {
+        let a = UIAlertController(title: "Delete all data?", message: "This can’t be undone. Download a backup first if you might need anything. Type DELETE to confirm.", preferredStyle: .alert)
+        a.addTextField { f in f.placeholder = "DELETE"; f.autocapitalizationType = .allCharacters }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Delete everything", style: .destructive) { [weak a] _ in
+            if a?.textFields?.first?.text == "DELETE" { OrbitShell.command("deleteAll") }
+        })
+        root?.present(a)
+    }
+
+    static func note(_ text: String) -> UIAlertController {
+        let a = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { a.dismiss(animated: true) }
+        return a
+    }
+}
+
+/// lays out its siblings whenever it is resized (for the small hand-laid views in settings)
+final class ShellLayout: UIView {
+    let lay: (CGRect) -> Void
+    init(_ lay: @escaping (CGRect) -> Void) {
+        self.lay = lay
+        super.init(frame: .zero)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        lay(bounds)
+    }
+}

@@ -1,0 +1,398 @@
+import UIKit
+
+/*
+ * The native shell of the iPad app: the sidebar, Notebooks and Settings drawn by the iPad, with the web app
+ * underneath as the data and sync engine (the same code as Android and the web). The web app sends the whole
+ * state as JSON ("shellStart" / "shellState"); everything the person does goes back as a command ("shellCommand").
+ * Screens that aren't native yet stay web pages, shown beside the native sidebar.
+ */
+
+/// a CSS colour as the browser resolved it: "rgb(…)", "rgba(…)", "color(srgb r g b / a)" or "#hex"
+func shellColor(_ s: String?, _ fallback: UIColor = .clear) -> UIColor {
+    guard var t = s?.trimmingCharacters(in: .whitespaces).lowercased(), !t.isEmpty else { return fallback }
+    if t.hasPrefix("color(") {
+        // color(srgb 0.29 0.23 0.19 / 0.14)
+        t = String(t.dropFirst(6).prefix(while: { $0 != ")" }))
+        let parts = t.replacingOccurrences(of: "/", with: " ").split(separator: " ").map(String.init)
+        guard parts.count >= 4, parts[0] == "srgb" || parts[0] == "display-p3" else { return fallback }
+        let n = parts.dropFirst().compactMap { Double($0) }
+        guard n.count >= 3 else { return fallback }
+        return UIColor(red: n[0], green: n[1], blue: n[2], alpha: n.count > 3 ? n[3] : 1)
+    }
+    if t.hasPrefix("rgb") || t.hasPrefix("#") { return parseColor(t) }
+    return fallback
+}
+
+/// the app's look right now (every theme, colour and light/dark comes from the web app's CSS)
+struct ShellTheme {
+    var dark = false
+    var style = "original"
+    var bg = UIColor(white: 0.94, alpha: 1)
+    var text = UIColor(white: 0.11, alpha: 1)
+    var text2 = UIColor(white: 0.11, alpha: 0.64)
+    var text3 = UIColor(white: 0.11, alpha: 0.42)
+    var panel = UIColor(white: 0.98, alpha: 1)
+    var separator = UIColor(white: 0, alpha: 0.08)
+    var hover = UIColor(white: 0, alpha: 0.05)
+    var accent = UIColor.systemBlue
+    var onAccent = UIColor.white
+    var accentText = UIColor.systemBlue
+    var accentSoft = UIColor.systemBlue.withAlphaComponent(0.14)
+    var paperDark: UIColor?
+    var serif = false
+    var rounded = false
+    var reduceMotion = false
+    var reduceTransparency = false
+
+    init() {}
+    init(_ d: [String: Any]) {
+        dark = d["dark"] as? Bool ?? false
+        style = d["style"] as? String ?? "original"
+        bg = shellColor(d["bg"] as? String, bg)
+        text = shellColor(d["text"] as? String, text)
+        text2 = shellColor(d["text2"] as? String, text2)
+        text3 = shellColor(d["text3"] as? String, text3)
+        panel = shellColor(d["panel"] as? String, panel)
+        separator = shellColor(d["separator"] as? String, separator)
+        hover = shellColor(d["hover"] as? String, hover)
+        accent = shellColor(d["accent"] as? String, accent)
+        onAccent = shellColor(d["onAccent"] as? String, onAccent)
+        accentText = shellColor(d["accentText"] as? String, accentText)
+        accentSoft = shellColor(d["accentSoft"] as? String, accent.withAlphaComponent(0.14))
+        if let p = d["paperDark"] as? String, !p.isEmpty { paperDark = shellColor(p) }
+        serif = d["serif"] as? Bool ?? false
+        rounded = d["rounded"] as? Bool ?? false
+        reduceMotion = d["reduceMotion"] as? Bool ?? false
+        reduceTransparency = d["reduceTransparency"] as? Bool ?? false
+    }
+
+    func font(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
+        let f = UIFont.systemFont(ofSize: size, weight: weight)
+        if rounded, let d = f.fontDescriptor.withDesign(.rounded) { return UIFont(descriptor: d, size: size) }
+        return f
+    }
+    /// page titles: serif in Paper, rounded in Cute
+    func title(_ size: CGFloat) -> UIFont {
+        if serif, let d = UIFont.systemFont(ofSize: size, weight: .semibold).fontDescriptor.withDesign(.serif) { return UIFont(descriptor: d, size: size) }
+        return font(size, .bold)
+    }
+    var radius: CGFloat { style == "minimal" ? 8 : rounded ? 18 : 12 }
+}
+
+struct ShellDoc {
+    var id = "", title = "", kind = "", folderId = "", updatedAt = "", paper = ""
+    var favorite = false, planner = false
+    var pages = 0, page = 1
+    var firstKind = "", fileId = "", template = "", index = 0
+    var w: Double = 595, h: Double = 842
+    init(_ d: [String: Any]) {
+        id = d["id"] as? String ?? ""
+        title = d["title"] as? String ?? ""
+        kind = d["kind"] as? String ?? ""
+        folderId = d["folderId"] as? String ?? ""
+        updatedAt = d["updatedAt"] as? String ?? ""
+        paper = d["paper"] as? String ?? ""
+        favorite = d["favorite"] as? Bool ?? false
+        planner = d["planner"] as? Bool ?? false
+        pages = (d["pages"] as? NSNumber)?.intValue ?? 0
+        page = (d["page"] as? NSNumber)?.intValue ?? 1
+        if let f = d["first"] as? [String: Any] {
+            firstKind = f["kind"] as? String ?? ""
+            fileId = f["fileId"] as? String ?? ""
+            template = f["template"] as? String ?? ""
+            index = (f["index"] as? NSNumber)?.intValue ?? 0
+            w = (f["w"] as? NSNumber)?.doubleValue ?? 595
+            h = (f["h"] as? NSNumber)?.doubleValue ?? 842
+        }
+    }
+}
+
+struct ShellFolder {
+    var id = "", name = "", color = "", parentId = ""
+}
+
+/// everything the shell shows, as the web app last sent it
+struct ShellState {
+    var raw: [String: Any] = [:]
+    var theme = ShellTheme()
+    var route = "/"
+    var docs: [ShellDoc] = []
+    var folders: [ShellFolder] = []
+    var open: [String] = []
+    var settings: [String: Any] = [:]
+    var options: [String: Any] = [:]
+    var focusStatus = "idle", focusMode = "focus"
+    var focusLeftMs: Double = 0, focusAt: Double = 0
+    var storage: Double = 0
+    var timeZone = ""
+    var nativeEditorAvailable = false
+
+    init() {}
+    init(_ d: [String: Any]) {
+        raw = d
+        theme = ShellTheme(d["theme"] as? [String: Any] ?? [:])
+        route = d["route"] as? String ?? "/"
+        docs = (d["docs"] as? [[String: Any]] ?? []).map(ShellDoc.init)
+        folders = (d["folders"] as? [[String: Any]] ?? []).map { ShellFolder(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", color: $0["color"] as? String ?? "", parentId: $0["parentId"] as? String ?? "") }
+        open = d["open"] as? [String] ?? []
+        settings = d["settings"] as? [String: Any] ?? [:]
+        options = d["options"] as? [String: Any] ?? [:]
+        if let f = d["focus"] as? [String: Any] {
+            focusStatus = f["status"] as? String ?? "idle"
+            focusMode = f["mode"] as? String ?? "focus"
+            focusLeftMs = (f["leftMs"] as? NSNumber)?.doubleValue ?? 0
+            focusAt = (f["at"] as? NSNumber)?.doubleValue ?? 0
+        }
+        storage = (d["storage"] as? NSNumber)?.doubleValue ?? 0
+        timeZone = d["timeZone"] as? String ?? ""
+        nativeEditorAvailable = d["nativeEditorAvailable"] as? Bool ?? false
+    }
+
+    func setting<T>(_ k: String, _ fallback: T) -> T { settings[k] as? T ?? fallback }
+    func option(_ k: String) -> [[String: Any]] { options[k] as? [[String: Any]] ?? [] }
+    func doc(_ id: String) -> ShellDoc? { docs.first { $0.id == id } }
+}
+
+enum OrbitShell {
+    static var send: (([String: Any]) -> Void)?
+    static weak var root: ShellRootView?
+    static var state = ShellState()
+
+    /// a command for the web app
+    static func command(_ cmd: String, _ extra: [String: Any] = [:]) {
+        var d = extra
+        d["cmd"] = cmd
+        send?(d)
+    }
+
+    static func start(in host: UIViewController, json: [String: Any]) {
+        state = ShellState(json)
+        if root == nil {
+            let r = ShellRootView(host: host)
+            r.frame = host.view.bounds
+            r.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            host.view.addSubview(r)
+            root = r
+        }
+        root?.apply(state)
+    }
+
+    static func update(json: [String: Any]) {
+        state = ShellState(json)
+        root?.apply(state)
+    }
+
+    /// answers from the web app (a backup file to share, a PDF now copied for previews)
+    static func reply(_ d: [String: Any]) {
+        switch d["kind"] as? String {
+        case "file":
+            guard let name = d["name"] as? String, let b64 = d["data"] as? String, let data = Data(base64Encoded: b64) else { return }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+            try? data.write(to: url)
+            root?.share(url)
+        case "fileReady":
+            if let id = d["fileId"] as? String { root?.notebooks.fileReady(id) }
+        default: break
+        }
+    }
+}
+
+/// the whole shell, over the web app: the sidebar, the native pages and the focus pill. Where it draws nothing
+/// (beside the sidebar on a web page) touches go straight through to the web app.
+final class ShellRootView: UIView {
+    weak var host: UIViewController?
+    let sidebar = ShellSidebar()
+    let content = UIView()
+    let notebooks = ShellNotebooks()
+    let settings = ShellSettings()
+    let pill = ShellFocusPill()
+    private(set) var section: String = "web"
+    /// a web page asked for from a native one (Import, classic settings): shown until you go somewhere else
+    private var forceWeb = false
+    private var lastLayout = ""
+    private var immersive = false
+    static let sidebarWidth: CGFloat = 264
+
+    init(host: UIViewController) {
+        self.host = host
+        super.init(frame: .zero)
+        accessibilityIdentifier = "native-shell"
+        addSubview(content)
+        content.addSubview(notebooks)
+        content.addSubview(settings)
+        addSubview(sidebar)
+        addSubview(pill)
+        sidebar.onPick = { [weak self] route in self?.go(route) }
+        pill.onTap = { OrbitShell.command("nav", ["to": "/focus"]) }
+        notebooks.root = self
+        settings.root = self
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// sidebar tap: native pages show here; web pages are the web app's
+    func go(_ route: String) {
+        forceWeb = false
+        OrbitShell.command("nav", ["to": route])
+        // show the native page at once (the web app's state follows)
+        var s = OrbitShell.state
+        s.route = route
+        apply(s)
+    }
+
+    func showWeb() {
+        forceWeb = true
+        apply(OrbitShell.state)
+    }
+
+    var active: Bool { bounds.width >= 700 }
+
+    func apply(_ s: ShellState) {
+        let r = s.route
+        immersive = r.hasPrefix("/board/") || r.hasPrefix("/doc/")
+        section = forceWeb ? "web" : r == "/documents" ? "notebooks" : r == "/settings" ? "settings" : "web"
+        isHidden = immersive || !active
+        backgroundColor = .clear
+        content.backgroundColor = s.theme.bg
+        content.isHidden = section == "web"
+        notebooks.isHidden = section != "notebooks"
+        settings.isHidden = section != "settings"
+        sidebar.apply(s, current: r)
+        if section == "notebooks" { notebooks.apply(s) }
+        if section == "settings" { settings.apply(s) }
+        pill.apply(s)
+        setNeedsLayout()
+        sendLayout(immersive: immersive)
+    }
+
+    private func sendLayout(immersive: Bool) {
+        let on = active && !immersive
+        let k = "\(on)|\(section)"
+        guard k != lastLayout else { return }
+        lastLayout = k
+        OrbitShell.command("layout", ["active": active, "width": active ? ShellRootView.sidebarWidth : 0, "native": section != "web"])
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = ShellRootView.sidebarWidth
+        sidebar.frame = CGRect(x: 0, y: 0, width: w, height: bounds.height)
+        content.frame = CGRect(x: w, y: 0, width: bounds.width - w, height: bounds.height)
+        notebooks.frame = content.bounds
+        settings.frame = content.bounds
+        let ps = pill.sizeThatFits(.zero)
+        pill.frame = CGRect(x: bounds.width - ps.width - 16, y: safeAreaInsets.top + 10, width: ps.width, height: ps.height)
+        // the window resized (split view): tell the web app whether the shell is on
+        if window != nil {
+            isHidden = immersive || !active
+            sendLayout(immersive: immersive)
+        }
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !isHidden else { return nil }
+        let hit = super.hitTest(point, with: event)
+        // beside the sidebar on a web page: the web app gets the touch
+        if hit === self || (hit === content && content.isHidden) { return nil }
+        return hit
+    }
+
+    func share(_ url: URL) {
+        let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        vc.popoverPresentationController?.sourceView = self
+        vc.popoverPresentationController?.sourceRect = CGRect(x: bounds.midX, y: bounds.midY, width: 1, height: 1)
+        host?.present(vc, animated: true)
+    }
+
+    func present(_ vc: UIViewController) {
+        host?.present(vc, animated: true)
+    }
+}
+
+/// the small floating focus pill: stopwatch, time left, "Focus" — tap to open Focus
+final class ShellFocusPill: UIControl {
+    var onTap: (() -> Void)?
+    private let icon = UIImageView(image: UIImage(systemName: "stopwatch", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)))
+    private let time = UILabel()
+    private let label = UILabel()
+    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+    private var timer: Timer?
+    private var st = ShellState()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        accessibilityIdentifier = "focus-pill"
+        accessibilityLabel = "Open focus timer"
+        accessibilityTraits = .button
+        isAccessibilityElement = true
+        blur.isUserInteractionEnabled = false
+        blur.clipsToBounds = true
+        addSubview(blur)
+        [icon, time, label].forEach { addSubview($0) }
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.12
+        layer.shadowRadius = 10
+        layer.shadowOffset = CGSize(width: 0, height: 4)
+        addAction(UIAction { [weak self] _ in self?.onTap?() }, for: .touchUpInside)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func apply(_ s: ShellState) {
+        st = s
+        isHidden = s.focusStatus == "idle" || s.route == "/focus"
+        let t = s.theme
+        blur.effect = UIBlurEffect(style: t.dark ? .systemThickMaterialDark : .systemThickMaterialLight)
+        if t.reduceTransparency { blur.effect = nil; blur.backgroundColor = t.panel } else { blur.backgroundColor = .clear }
+        icon.tintColor = s.focusMode == "focus" ? t.accentText : .systemGreen
+        time.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
+        time.textColor = t.text
+        label.font = t.font(13, .medium)
+        label.textColor = t.text2
+        label.text = s.focusStatus == "paused" ? "Paused" : s.focusMode == "focus" ? "Focus" : s.focusMode == "long_break" ? "Long break" : "Break"
+        tick()
+        timer?.invalidate()
+        if !isHidden { timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() } }
+    }
+
+    private func tick() {
+        var left = st.focusLeftMs
+        if st.focusStatus == "running" { left -= Date().timeIntervalSince1970 * 1000 - st.focusAt }
+        let sec = max(0, Int((left / 1000).rounded(.up)))
+        time.text = sec >= 3600 ? String(format: "%d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60) : String(format: "%02d:%02d", sec / 60, sec % 60)
+        superview?.setNeedsLayout()
+    }
+
+    override func sizeThatFits(_ size: CGSize) -> CGSize {
+        let w = 14 + 18 + 8 + time.intrinsicContentSize.width + 6 + label.intrinsicContentSize.width + 16
+        return CGSize(width: w, height: 40)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        blur.frame = bounds
+        blur.layer.cornerRadius = bounds.height / 2
+        icon.frame = CGRect(x: 14, y: (bounds.height - 18) / 2, width: 18, height: 18)
+        let tw = time.intrinsicContentSize.width
+        time.frame = CGRect(x: icon.frame.maxX + 8, y: 0, width: tw, height: bounds.height)
+        label.frame = CGRect(x: time.frame.maxX + 6, y: 0, width: label.intrinsicContentSize.width, height: bounds.height)
+    }
+}
+
+/// a small button that looks the part in every theme
+func shellButton(_ title: String, symbol: String? = nil, theme t: ShellTheme, primary: Bool = false, action: @escaping () -> Void) -> UIButton {
+    var c = primary ? UIButton.Configuration.filled() : UIButton.Configuration.gray()
+    c.title = title
+    if let s = symbol { c.image = UIImage(systemName: s, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)) }
+    c.imagePadding = 6
+    c.cornerStyle = t.rounded ? .capsule : .medium
+    c.baseBackgroundColor = primary ? t.accent : t.hover
+    c.baseForegroundColor = primary ? t.onAccent : t.text
+    c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in
+        var a = a
+        a.font = t.font(14, .semibold)
+        return a
+    }
+    c.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 14, bottom: 9, trailing: 14)
+    let b = UIButton(configuration: c)
+    b.addAction(UIAction { _ in action() }, for: .touchUpInside)
+    return b
+}
