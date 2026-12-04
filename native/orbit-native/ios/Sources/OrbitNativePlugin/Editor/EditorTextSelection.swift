@@ -342,8 +342,15 @@ final class TextSelectionController {
 
     private func lookUp() {
         let t = text
+        // where the highlighted words are on screen, so the Look Up panel opens beside them
+        var r = CGRect.null
+        if let host = host {
+            for part in parts where host.pageViews.indices.contains(part.page) {
+                for x in part.rects { r = r.union(host.pageViews[part.page].convert(x, to: host.view)) }
+            }
+        }
         clear()
-        host?.lookUp(String(t.prefix(400)))
+        host?.lookUp(String(t.prefix(400)), from: r.isNull ? nil : r)
     }
 
     private func copy() {

@@ -120,6 +120,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: setup
 
+    /// memory is short: keep only the pages on screen, drop saved thumbnails and page pictures from memory
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        let visible = scroll.convert(scroll.bounds, to: content)
+        for v in pageViews where !v.frame.intersects(visible) { v.unload() }
+        PageThumbCell.store.removeAllObjects()
+        PagePreviews.clearMemory()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         // GIFs play: fetch the file once, decode its frames, redraw the items that show it
@@ -1025,6 +1034,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     func finishLasso() {
         guard let page = lassoPage else { return }
+        view.viewWithTag(7311)?.removeFromSuperview()
         let pts = lassoPts
         lassoPts = []
         page.overlay.path = nil
@@ -1064,6 +1074,80 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         selectionOwner = page.page.ownerId
         lassoPage = page
         drawSelection()
+        // nothing of yours circled (e.g. a picture or a scan inside the PDF): the area itself can be read or copied
+        if ids.isEmpty, path.boundingBoxOfPath.width > 12, path.boundingBoxOfPath.height > 12 { showAreaBar(path, on: page) }
+    }
+
+    /// the circled part of the page (PDF pictures and scans included): Read text, Copy, Share
+    func showAreaBar(_ path: CGPath, on page: PageView) {
+        view.viewWithTag(7311)?.removeFromSuperview()
+        selectionOwner = page.page.ownerId
+        page.overlay.path = path
+        page.overlay.fillColor = UIColor(red: 0.16, green: 0.47, blue: 1, alpha: 0.08).cgColor
+        page.overlay.strokeColor = UIColor(red: 0.16, green: 0.47, blue: 1, alpha: 1).cgColor
+        page.overlay.lineWidth = 1.5 / CGFloat(zoom)
+        page.overlay.lineDashPattern = [NSNumber(value: 6 / zoom), NSNumber(value: 4 / zoom)]
+        let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+        bar.tag = 7311
+        bar.layer.cornerRadius = 14
+        bar.clipsToBounds = true
+        let close = { [weak self, weak bar, weak page] in
+            bar?.removeFromSuperview()
+            page?.overlay.path = nil
+            page?.overlay.fillColor = nil
+            self?.captureArea = nil
+        }
+        func b(_ title: String, _ sym: String, _ act: @escaping () -> Void) -> UIButton {
+            var c = UIButton.Configuration.plain()
+            c.title = title
+            c.image = UIImage(systemName: sym)
+            c.imagePadding = 6
+            c.baseForegroundColor = .label
+            let x = UIButton(configuration: c)
+            x.addAction(UIAction { _ in act() }, for: .touchUpInside)
+            return x
+        }
+        let selPageRef = page
+        let row = UIStackView(arrangedSubviews: [
+            b("Read text", "text.viewfinder") { [weak self] in
+                guard let self = self else { return }
+                self.lassoPage = selPageRef
+                self.selectionOwner = selPageRef.page.ownerId
+                guard let img = self.screenshot() else { return }
+                let r = path.boundingBoxOfPath
+                self.showToast("Reading the text…")
+                EditorViewController.recognize(img) { [weak self] lines in
+                    guard let self = self else { return }
+                    let text = lines.map { $0.0 }.joined(separator: "\n")
+                    guard !text.isEmpty else { self.showToast("No text found here"); return }
+                    self.showTextResult(title: "Text in this area", text: text, page: selPageRef, place: CGPoint(x: r.maxX + 12, y: r.minY))
+                }
+            },
+            b("Copy", "doc.on.doc") { [weak self] in
+                self?.lassoPage = selPageRef
+                self?.selectionOwner = selPageRef.page.ownerId
+                if let i = self?.screenshot() { UIPasteboard.general.image = i; self?.showToast("Copied") }
+            },
+            b("Share", "square.and.arrow.up") { [weak self, weak bar] in
+                self?.lassoPage = selPageRef
+                self?.selectionOwner = selPageRef.page.ownerId
+                self?.shareScreenshot(from: bar)
+            },
+            b("", "xmark") { close() },
+        ])
+        row.spacing = 2
+        row.translatesAutoresizingMaskIntoConstraints = false
+        bar.contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: bar.contentView.leadingAnchor, constant: 6),
+            row.trailingAnchor.constraint(equalTo: bar.contentView.trailingAnchor, constant: -6),
+            row.topAnchor.constraint(equalTo: bar.contentView.topAnchor, constant: 2),
+            row.bottomAnchor.constraint(equalTo: bar.contentView.bottomAnchor, constant: -2),
+        ])
+        view.addSubview(bar)
+        let size = bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        let w = min(size.width, view.bounds.width - 20)
+        bar.frame = CGRect(x: (view.bounds.width - w) / 2, y: chromeTop + (verticalToolbar ? 66 : 10), width: w, height: max(44, size.height))
     }
 
     func selectionBounds() -> CGRect {
@@ -1169,7 +1253,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         selPage?.overlay.path = nil
         selection = []
         selectionOwner = nil
-        if !keepArea { captureArea = nil }
+        if !keepArea { captureArea = nil; view.viewWithTag(7311)?.removeFromSuperview() }
         selectionBar?.removeFromSuperview()
         selectionBar = nil
         view.viewWithTag(7310)?.removeFromSuperview()
@@ -2210,6 +2294,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             },
             UIAction(title: config.pageClip > 1 ? "Paste \(config.pageClip) pages after this one" : "Paste page after this one", image: UIImage(systemName: "doc.on.clipboard"), attributes: config.pageClip == 0 ? .disabled : []) { [weak self] _ in self?.pageCommandRaw("pages-paste") },
             UIAction(title: "Duplicate page", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.pageCommand("page-duplicate") },
+            UIAction(title: "Rotate page", image: UIImage(systemName: "rotate.right")) { [weak self] _ in self?.pageCommand("page-rotate") },
             UIAction(title: flagged ? "Unflag page" : "Flag page", image: UIImage(systemName: flagged ? "flag.slash" : "flag")) { [weak self] _ in self?.pageCommand("page-flag") },
             UIAction(title: "Move page up", image: UIImage(systemName: "arrow.up"), attributes: i == 0 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i - 1]) },
             UIAction(title: "Move page down", image: UIImage(systemName: "arrow.down"), attributes: i >= config.pages.count - 1 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i + 1]) },
@@ -2217,6 +2302,46 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Open in Classic editor", image: UIImage(systemName: "rectangle.portrait.and.arrow.right")) { [weak self] _ in self?.openClassic() },
             ]),
+        ])
+    }
+
+    /// ⋯ on a page thumbnail: what can be done to that page
+    func pageMenu(for pageId: String) -> UIMenu {
+        let cmd: (String, [String: Any]) -> Void = { [weak self] c, extra in
+            guard let self = self else { return }
+            self.model.flush()
+            var d = extra
+            d["cmd"] = c
+            d["pageId"] = pageId
+            self.onCommand?(d)
+        }
+        guard let i = config.pages.firstIndex(where: { $0.id == pageId }) else { return UIMenu(children: []) }
+        let p = config.pages[i]
+        let templates: [(String, String, String)] = [("blank", "Blank", "doc"), ("lined", "Lined", "line.3.horizontal"), ("dotted", "Dotted", "circle.grid.3x3"), ("grid", "Grid", "squareshape.split.3x3")]
+        let background = UIMenu(title: "Change template", image: UIImage(systemName: "doc.richtext"), children: templates.map { t in
+            UIAction(title: t.1, image: UIImage(systemName: t.2), state: p.template == t.0 ? .on : .off) { _ in cmd("page-template", ["template": t.0]) }
+        })
+        return UIMenu(title: "Page \(i + 1)", children: [
+            UIMenu(options: .displayInline, children: [
+                UIAction(title: "Copy page", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+                    self?.model.flush()
+                    self?.onCommand?(["cmd": "pages-copy", "pageIds": [pageId]])
+                },
+                UIAction(title: "Duplicate", image: UIImage(systemName: "plus.square.on.square")) { _ in cmd("page-duplicate", [:]) },
+                UIAction(title: "Rotate", image: UIImage(systemName: "rotate.right")) { _ in cmd("page-rotate", [:]) },
+            ] + (p.kind == "pdf" ? [] : [background])),
+            UIMenu(options: .displayInline, children: [
+                UIAction(title: p.flagged ? "Unflag" : "Flag", image: UIImage(systemName: p.flagged ? "flag.slash" : "flag")) { _ in cmd("page-flag", [:]) },
+                UIAction(title: "Export page…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport(selected: [pageId]) },
+            ]),
+            UIAction(title: "Delete page", image: UIImage(systemName: "trash"), attributes: config.pages.count <= 1 ? [.disabled, .destructive] : .destructive) { [weak self] _ in
+                guard let self = self else { return }
+                let n = self.model.on(p.ownerId).count
+                let a = UIAlertController(title: "Remove page \(i + 1)?", message: (n > 0 ? "Its \(n) item\(n == 1 ? "" : "s") will be deleted. " : "") + "The original PDF file is not changed.", preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                a.addAction(UIAlertAction(title: "Remove page", style: .destructive) { _ in cmd("page-delete", [:]) })
+                self.present(a, animated: true)
+            },
         ])
     }
 
@@ -2229,76 +2354,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     var searchHits: [(pageId: String, rects: [CGRect])] = []
-    var searchIndex = 0
-    var searchBar: UIView?
-
-    @objc func openSearch() {
-        if let b = searchBar { b.removeFromSuperview(); searchBar = nil; clearSearch(); return }
-        let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
-        bar.layer.cornerRadius = 14
-        bar.clipsToBounds = true
-        let field = UISearchTextField()
-        field.placeholder = "Search the PDF text"
-        field.returnKeyType = .search
-        field.accessibilityIdentifier = "native-search"
-        field.addAction(UIAction { [weak self, weak field] _ in
-            guard let q = field?.text else { return }
-            field?.resignFirstResponder()
-            self?.onCommand?(["cmd": "search", "q": q])
-        }, for: .editingDidEndOnExit)
-        let count = UILabel()
-        count.tag = 9
-        count.textColor = UIColor(white: 1, alpha: 0.8)
-        count.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        let prev = UIButton(type: .system); prev.setImage(UIImage(systemName: "chevron.up"), for: .normal); prev.tintColor = .white
-        prev.addAction(UIAction { [weak self] _ in self?.stepSearch(-1) }, for: .touchUpInside)
-        let next = UIButton(type: .system); next.setImage(UIImage(systemName: "chevron.down"), for: .normal); next.tintColor = .white
-        next.addAction(UIAction { [weak self] _ in self?.stepSearch(1) }, for: .touchUpInside)
-        let row = UIStackView(arrangedSubviews: [field, count, prev, next])
-        row.spacing = 10
-        row.alignment = .center
-        row.translatesAutoresizingMaskIntoConstraints = false
-        bar.contentView.addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: bar.contentView.leadingAnchor, constant: 10),
-            row.trailingAnchor.constraint(equalTo: bar.contentView.trailingAnchor, constant: -10),
-            row.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor),
-            field.widthAnchor.constraint(equalToConstant: 260),
-        ])
-        bar.frame = CGRect(x: view.bounds.width - 470, y: chromeTop + 8, width: 460, height: 48)
-        view.addSubview(bar)
-        searchBar = bar
-        field.becomeFirstResponder()
-    }
-
-    func clearSearch() {
-        searchHits = []
-        pageViews.forEach { $0.searchLayer.path = nil }
-    }
-
-    func showSearchResults(_ d: [String: Any]) {
-        clearSearch()
-        let hits = d["hits"] as? [[String: Any]] ?? []
-        searchHits = hits.map { h in
-            (h["pageId"] as? String ?? "", ((h["rects"] as? [[String: Any]]) ?? []).map { CGRect(x: num($0["x"]), y: num($0["y"]), width: num($0["width"]), height: num($0["height"])) })
-        }
-        for v in pageViews {
-            guard let h = searchHits.first(where: { $0.pageId == v.page.id }) else { continue }
-            let p = CGMutablePath()
-            for r in h.rects { p.addRect(r) }
-            v.searchLayer.path = p
-        }
-        searchIndex = 0
-        ((searchBar as? UIVisualEffectView)?.contentView.viewWithTag(9) as? UILabel)?.text = searchHits.isEmpty ? "No results" : "1 of \(searchHits.count) pages"
-        stepSearch(0)
-    }
-
-    func stepSearch(_ by: Int) {
-        guard !searchHits.isEmpty else { return }
-        searchIndex = (searchIndex + by + searchHits.count) % searchHits.count
-        ((searchBar as? UIVisualEffectView)?.contentView.viewWithTag(9) as? UILabel)?.text = "\(searchIndex + 1) of \(searchHits.count) pages"
-        if let i = config.pages.firstIndex(where: { $0.id == searchHits[searchIndex].pageId }) { go(to: i, animated: true) }
-    }
+    weak var searchPanel: SearchPanelController?
 
     // MARK: native pickers (photos, files) and the focus timer
 
@@ -2409,6 +2465,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             sidebar?.reload()
         }
         if let sr = d["search"] as? [String: Any] { showSearchResults(sr) }
+        if let sa = d["searchAll"] as? [String: Any] { searchPanel?.allResults(sa) }
         if let f = d["focus"] as? [String: Any] { applyFocus(f) }
         if let r = d["cafeRoom"] as? [String: Any] { focusPanel?.cafeView?.setRoom(r) }
         if let c = d["cafeCup"] as? [String: Any] { focusPanel?.cafeView?.setCup(c) }

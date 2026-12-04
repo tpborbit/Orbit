@@ -184,6 +184,8 @@ final class ExportController: OrbitSheet, UITextFieldDelegate {
     private var mode = "vector"
     private var annotations = true
     private var background = true
+    /// Invert colours is on: export it the way it looks (on by default then)
+    private var invert = false
     private let custom = UITextField()
     private let progress = UIProgressView(progressViewStyle: .default)
     private var buttons: [UIButton] = []
@@ -228,7 +230,16 @@ final class ExportController: OrbitSheet, UITextFieldDelegate {
             let r = UIStackView(arrangedSubviews: [l, s])
             return r
         }
-        let inc = UIStackView(arrangedSubviews: [row("Writing, shapes, text and cards", w), row("Page background (PDF / paper)", b)])
+        var incRows = [row("Writing, shapes, text and cards", w), row("Page background (PDF / paper)", b)]
+        if host.config.invert {
+            invert = true
+            let iv = UISwitch()
+            iv.isOn = true
+            iv.accessibilityLabel = "Inverted colours"
+            iv.addAction(UIAction { [weak self] _ in self?.invert = iv.isOn }, for: .valueChanged)
+            incRows.append(row("Inverted colours (as on screen)", iv))
+        }
+        let inc = UIStackView(arrangedSubviews: incRows)
         inc.axis = .vertical
         inc.spacing = 10
         group("Include", inc)
@@ -298,7 +309,7 @@ final class ExportController: OrbitSheet, UITextFieldDelegate {
         progress.progress = 0
         refresh()
         host.model.flush()
-        host.onCommand?(["cmd": "export", "pageIds": ids, "format": format, "mode": mode, "annotations": annotations, "background": background])
+        host.onCommand?(["cmd": "export", "pageIds": ids, "format": format, "mode": mode, "annotations": annotations, "background": background, "invert": invert && format != "orbit"])
     }
 
     /// from the web: progress, then the file

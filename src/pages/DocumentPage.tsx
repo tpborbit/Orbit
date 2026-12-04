@@ -129,7 +129,7 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
       .then((r) => {
         if (r.reason === 'open' && r.docId) {
           // another document from the Open tab
-          nav(`/doc/${r.docId}`, { replace: true })
+          nav(`/doc/${r.docId}${r.pageId ? `?pageId=${r.pageId}` : ''}`, { replace: true })
           return
         }
         if (r.reason === 'classic') {

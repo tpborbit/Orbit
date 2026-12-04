@@ -46,42 +46,93 @@ extension EditorViewController {
         return order.isEmpty ? ["en-US"] : order
     }
 
-    /// recognised lines (any language the iPad reads) in a picture, top to bottom
+    /// recognised lines (any language the iPad reads) in a picture, in reading order. Two readings: one with the
+    /// language detected by itself, one with Thai + English (and your iPad's languages) together — mixed Thai and
+    /// English on one line reads better that way; the reading the recogniser is surer of is kept.
     static func recognize(_ image: UIImage, done: @escaping ([(String, CGRect)]) -> Void) {
         guard let cg = image.cgImage else { return done([]) }
-        let req = VNRecognizeTextRequest { r, _ in
-            let obs = (r.results as? [VNRecognizedTextObservation]) ?? []
-            let lines = obs.compactMap { o -> (String, CGRect)? in
-                guard let t = o.topCandidates(1).first?.string else { return nil }
-                return (t, o.boundingBox) // normalised, origin bottom-left
-            }.sorted { $0.1.maxY > $1.1.maxY }
-            DispatchQueue.main.async { done(lines) }
-        }
-        req.recognitionLevel = .accurate
-        req.usesLanguageCorrection = true
-        req.recognitionLanguages = EditorViewController.ocrLanguages(req)
-        if #available(iOS 16.0, *) { req.automaticallyDetectsLanguage = true }
         DispatchQueue.global(qos: .userInitiated).async {
-            try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+            func run(auto: Bool) -> (lines: [(String, CGRect)], score: Double) {
+                let req = VNRecognizeTextRequest()
+                req.recognitionLevel = .accurate
+                req.usesLanguageCorrection = true
+                let langs = EditorViewController.ocrLanguages(req)
+                if auto {
+                    req.recognitionLanguages = langs
+                    if #available(iOS 16.0, *) { req.automaticallyDetectsLanguage = true }
+                } else {
+                    // mixed: Thai and English (and the iPad's first language) at once
+                    req.recognitionLanguages = Array(langs.filter { $0.hasPrefix("th") || $0.hasPrefix("en") || $0 == langs.first }.prefix(3))
+                    if #available(iOS 16.0, *) { req.automaticallyDetectsLanguage = false }
+                }
+                try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+                let obs = req.results ?? []
+                var score = 0.0
+                let lines = obs.compactMap { o -> (String, CGRect)? in
+                    guard let c = o.topCandidates(1).first else { return nil }
+                    score += Double(c.confidence) * Double(c.string.count)
+                    return (c.string, o.boundingBox)
+                }
+                return (lines, score)
+            }
+            let a = run(auto: true), b = run(auto: false)
+            let best = b.score > a.score ? b.lines : a.lines
+            let ordered = EditorViewController.readingOrder(best)
+            DispatchQueue.main.async { done(ordered) }
         }
     }
 
-    /// the lasso's handwriting read as text (any language the iPad reads) to copy — the writing itself stays as it is
+    /// pieces on the same row joined left to right (a label or a diagram word stays on its line); rows top to bottom
+    static func readingOrder(_ items: [(String, CGRect)]) -> [(String, CGRect)] {
+        let sorted = items.sorted { $0.1.midY > $1.1.midY }
+        var rows: [[(String, CGRect)]] = []
+        for it in sorted {
+            if let last = rows.last, let ref = last.first, abs(ref.1.midY - it.1.midY) < max(ref.1.height, it.1.height) * 0.5 {
+                rows[rows.count - 1].append(it)
+            } else { rows.append([it]) }
+        }
+        return rows.map { row in
+            let r = row.sorted { $0.1.minX < $1.1.minX }
+            var box = CGRect.null
+            for x in r { box = box.union(x.1) }
+            return (r.map { $0.0 }.joined(separator: "  "), box)
+        }
+    }
+
+    /// the lasso's handwriting converted to text: shown in a sheet to check and edit, then Copy (the writing stays)
     func convertInkToText() {
         guard let page = selPage else { return }
         let items = selection.compactMap { model.objects[$0] }
-        guard let (img, _) = inkImage(items, on: page) else { showToast("Select handwriting first"); return }
+        guard let (img, b) = inkImage(items, on: page) else { showToast("Select handwriting first"); return }
         showToast("Reading your handwriting…")
         EditorViewController.recognize(img) { [weak self] lines in
             guard let self = self else { return }
             let text = lines.map { $0.0 }.joined(separator: "\n")
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { self.showToast("No writing recognised"); return }
-            UIPasteboard.general.string = text
-            let a = UIAlertController(title: "Copied as text", message: String(text.prefix(1200)), preferredStyle: .alert)
-            a.addAction(UIAlertAction(title: "OK", style: .cancel))
-            a.addAction(UIAlertAction(title: "Look Up", style: .default) { [weak self] _ in self?.lookUp(String(text.prefix(400))) })
-            self.present(a, animated: true)
+            self.showTextResult(title: "Converted to text", text: text, page: page, place: CGPoint(x: b.minX, y: b.maxY + 8))
         }
+    }
+
+    /// the text Orbit read, in a sheet you can edit: Copy · Add as text box · Look Up
+    func showTextResult(title: String, text: String, page: PageView, place: CGPoint) {
+        let vc = TextResultSheet(title: title, text: text)
+        vc.onCopy = { [weak self] t in UIPasteboard.general.string = t; self?.showToast("Text copied") }
+        vc.onLookUp = { [weak self] t in self?.lookUp(String(t.prefix(400))) }
+        vc.onAdd = { [weak self] t in
+            guard let self = self else { return }
+            let now = isoNow(), id = newId()
+            guard var o = EdObject(["id": id, "ownerId": page.page.ownerId, "type": "text", "x": Double(place.x), "y": Double(place.y), "width": 280.0, "height": 40.0,
+                                    "rotation": 0, "z": self.model.nextZ(page.page.ownerId), "locked": false,
+                                    "data": ["variant": "text", "text": t, "fontSize": 14.0, "color": "#1d1d1f", "fill": "", "align": "left", "bold": false, "font": "sans"],
+                                    "createdAt": now, "updatedAt": now]) else { return }
+            o.height = TextDraw.fitHeight(o)
+            self.model.commit([(id, o)])
+        }
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .formSheet
+        nav.preferredContentSize = CGSize(width: 520, height: 520)
+        nav.overrideUserInterfaceStyle = config.darkUI ? .dark : .unspecified
+        present(nav, animated: true)
     }
 
     /// text in a picture (OCR): copy it, or put it on the page as a text box
@@ -100,21 +151,76 @@ extension EditorViewController {
             guard let self = self else { return }
             let text = lines.map { $0.0 }.joined(separator: "\n")
             guard !text.isEmpty else { self.showToast("No text found in this picture"); return }
-            let a = UIAlertController(title: "Text in the picture", message: String(text.prefix(1200)), preferredStyle: .alert)
-            a.addAction(UIAlertAction(title: "Copy", style: .default) { _ in UIPasteboard.general.string = text; self.showToast("Text copied") })
-            a.addAction(UIAlertAction(title: "Add as text box", style: .default) { [weak self] _ in
-                guard let self = self else { return }
-                let now = isoNow(), id = newId()
-                guard var t = EdObject(["id": id, "ownerId": page.page.ownerId, "type": "text", "x": Double(r.maxX + 12), "y": Double(r.minY), "width": 260.0, "height": 40.0,
-                                  "rotation": 0, "z": self.model.nextZ(page.page.ownerId), "locked": false,
-                                  "data": ["variant": "text", "text": text, "fontSize": 14.0, "color": "#1d1d1f", "fill": "", "align": "left", "bold": false, "font": "sans"],
-                                  "createdAt": now, "updatedAt": now]) else { return }
-                t.height = TextDraw.fitHeight(t)
-                self.model.commit([(id, t)])
-            })
-            a.addAction(UIAlertAction(title: "Look Up", style: .default) { [weak self] _ in self?.lookUp(String(text.prefix(400))) })
-            a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            self.present(a, animated: true)
+            self.showTextResult(title: "Text in the picture", text: text, page: page, place: CGPoint(x: r.maxX + 12, y: r.minY))
         }
+    }
+}
+
+/// the text Orbit read (handwriting or a picture), editable before you copy it
+final class TextResultSheet: UIViewController {
+    private let tv = UITextView()
+    private let initial: String
+    var onCopy: ((String) -> Void)?
+    var onAdd: ((String) -> Void)?
+    var onLookUp: ((String) -> Void)?
+
+    init(title: String, text: String) {
+        initial = text
+        super.init(nibName: nil, bundle: nil)
+        self.title = title
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemGroupedBackground
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Copy", primaryAction: UIAction { [weak self] _ in
+            guard let self = self else { return }
+            self.onCopy?(self.tv.text)
+            self.dismiss(animated: true)
+        })
+        tv.text = initial
+        tv.font = .systemFont(ofSize: 17)
+        tv.backgroundColor = .secondarySystemGroupedBackground
+        tv.layer.cornerRadius = 12
+        tv.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 12, right: 10)
+        tv.accessibilityIdentifier = "text-result"
+        let hint = UILabel()
+        hint.text = "Fix anything Orbit read wrong, then Copy."
+        hint.font = .systemFont(ofSize: 13)
+        hint.textColor = .secondaryLabel
+        func btn(_ t: String, _ img: String, _ act: @escaping () -> Void) -> UIButton {
+            var c = UIButton.Configuration.gray()
+            c.title = t
+            c.image = UIImage(systemName: img)
+            c.imagePadding = 6
+            c.cornerStyle = .large
+            let b = UIButton(configuration: c, primaryAction: UIAction { _ in act() })
+            return b
+        }
+        let add = btn("Add as text box", "textbox") { [weak self] in guard let self = self else { return }; self.onAdd?(self.tv.text); self.dismiss(animated: true) }
+        let look = btn("Look Up", "character.book.closed") { [weak self] in guard let self = self else { return }; let t = self.tv.text ?? ""; self.dismiss(animated: true) { self.onLookUp?(t) } }
+        var cc = UIButton.Configuration.filled()
+        cc.title = "Copy"
+        cc.image = UIImage(systemName: "doc.on.doc")
+        cc.imagePadding = 6
+        cc.cornerStyle = .large
+        let copy = UIButton(configuration: cc, primaryAction: UIAction { [weak self] _ in guard let self = self else { return }; self.onCopy?(self.tv.text); self.dismiss(animated: true) })
+        let row = UIStackView(arrangedSubviews: [add, look, copy])
+        row.spacing = 8
+        row.distribution = .fillEqually
+        let stack = UIStackView(arrangedSubviews: [hint, tv, row])
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            stack.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -12),
+            row.heightAnchor.constraint(equalToConstant: 46),
+        ])
     }
 }

@@ -99,7 +99,7 @@ export interface NativeEditorConfig {
   toolbarSide?: string
   pets?: string[]
   customIcons?: Record<string, string>
-  openDocs?: Array<{ id: string; title: string }>
+  openDocs?: Array<{ id: string; title: string; color?: string }>
   objects: CanvasObject[]
   tools: Record<string, unknown>
 }
@@ -138,7 +138,14 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     // desk pets (Cute mode) walk over the native editor too
     pets: uiStyleOf(settings) === 'cute' ? (settings.pets ?? []).filter(knownPet) : [],
     customIcons: await toolIconPngs(settings.customIcons),
-    openDocs: await Promise.all(useOpenDocs.getState().ids.map(async (id) => ({ id, title: (await db.documents.get(id))?.title ?? '' }))).then((l) => l.filter((d) => d.title)),
+    // (with each notebook's folder colour, for the dot on its tab)
+    openDocs: await Promise.all(
+      useOpenDocs.getState().ids.map(async (id) => {
+        const d = await db.documents.get(id)
+        const f = d?.folderId ? await db.folders.get(d.folderId) : undefined
+        return { id, title: d?.title ?? '', color: f?.color ?? '' }
+      }),
+    ).then((l) => l.filter((d) => d.title)),
     inputMode: settings.inputMode,
     toolbar: settings.toolbar,
     startPageId: startPageId ?? doc.lastPageId,
@@ -215,6 +222,7 @@ function saveTools(tools: Record<string, unknown> | undefined) {
 }
 
 let opening = false
+let searchRun = 0
 
 /**
  * Open a document in the native editor. Resolves when it closes: "back" (to the library) or
@@ -586,6 +594,49 @@ export async function openNativeEditor(
             send({ search: { q, hits } })
             break
           }
+          case 'search-all': {
+            // every notebook: titles, typed text and PDF text (handwriting and pictures are searched on the iPad)
+            const q = ((c as { q?: string }).q ?? '').trim()
+            const run = ++searchRun
+            const ql = q.toLowerCase()
+            type AllHit = { docId: string; title: string; pageId?: string; page?: number; kind: string; snippet: string }
+            const hits: AllHit[] = []
+            const snip = (t: string) => {
+              const k = t.toLowerCase().indexOf(ql)
+              const a0 = Math.max(0, k - 40)
+              return (a0 > 0 ? '…' : '') + t.slice(a0, k + ql.length + 60).replace(/\s+/g, ' ').trim()
+            }
+            if (q) {
+              const docs = (await db.documents.toArray()).sort((x, y) => (y.updatedAt > x.updatedAt ? 1 : -1))
+              for (const d of docs) {
+                if (run !== searchRun) return
+                const order = new Map(d.pages.map((p, i) => [p.id, i]))
+                if (d.title.toLowerCase().includes(ql)) hits.push({ docId: d.id, title: d.title, kind: 'title', snippet: d.title })
+                const objs = (await db.canvasObjects.where('ownerId').startsWith(`${d.id}:`).toArray()) as CanvasObject[]
+                for (const o of objs) {
+                  if (o.type !== 'text') continue
+                  const t = (o.data as { text?: string }).text ?? ''
+                  if (!t.toLowerCase().includes(ql)) continue
+                  const pid = o.ownerId.slice(d.id.length + 1)
+                  hits.push({ docId: d.id, title: d.title, pageId: pid, page: (order.get(pid) ?? 0) + 1, kind: 'text', snippet: snip(t) })
+                }
+                const pdfPages = d.pages.flatMap((p) => (p.source.kind === 'pdf' ? [{ id: p.id, fileId: pageFileId(d, p)!, index: p.source.index }] : [])).filter((p) => p.fileId)
+                for (const f of [...new Set(pdfPages.map((p) => p.fileId))]) {
+                  if (run !== searchRun) return
+                  const found = await searchPdf(f, [...new Set(pdfPages.filter((p) => p.fileId === f).map((p) => p.index))], q).catch(() => [])
+                  for (const p of pdfPages.filter((x) => x.fileId === f)) {
+                    const h = found.find((x) => x.pageIndex === p.index)
+                    if (h) hits.push({ docId: d.id, title: d.title, pageId: p.id, page: (order.get(p.id) ?? 0) + 1, kind: 'pdf', snippet: h.snippet })
+                  }
+                }
+                // results so far, while the rest are searched
+                send({ searchAll: { q, hits, done: false } })
+                if (hits.length >= 300) break
+              }
+            }
+            if (run === searchRun) send({ searchAll: { q, hits, done: true } })
+            break
+          }
           case 'pages-delete':
           case 'pages-flag': {
             const ids = (c as unknown as { pageIds: string[] }).pageIds ?? []
@@ -879,6 +930,8 @@ export async function openNativeEditor(
           case 'page-duplicate':
           case 'page-delete':
           case 'page-flag':
+          case 'page-rotate':
+          case 'page-template':
           case 'page-move': {
             const a = c as { cmd: string; pageId: string; template?: string; to?: number; where?: 'after' | 'before' | 'end'; count?: number; size?: string; landscape?: boolean }
             const cur = await db.documents.get(doc.id)
@@ -925,6 +978,36 @@ export async function openNativeEditor(
               if (pages.length <= 1) break
               await removePages([a.pageId])
               break
+            } else if (a.cmd === 'page-template') {
+              // a new background for a notebook page (PDF pages keep theirs)
+              if (pages[i].source.kind !== 'template' || !a.template) break
+              pages[i] = { ...pages[i], source: { kind: 'template', template: a.template as 'blank' } }
+            } else if (a.cmd === 'page-rotate') {
+              // turn the page a quarter clockwise, with everything on it
+              const p0 = pages[i]
+              const H = p0.height
+              let source = p0.source
+              if (p0.source.kind === 'pdf') {
+                // a one-page copy of the PDF page, turned (the original file is not changed)
+                const fid = p0.source.fileId ?? cur.fileId
+                const f = fid ? await db.files.get(fid) : undefined
+                if (!f) break
+                const { PDFDocument, degrees } = await import('pdf-lib')
+                const src = await PDFDocument.load(await f.blob.arrayBuffer(), { ignoreEncryption: true, updateMetadata: false })
+                const out = await PDFDocument.create()
+                const [cp] = await out.copyPages(src, [p0.source.index])
+                cp.setRotation(degrees((cp.getRotation().angle + 90) % 360))
+                out.addPage(cp)
+                const bytes = await out.save()
+                const nid = newId()
+                await db.files.add({ id: nid, name: `${f.name.replace(/\.pdf$/i, '')} (page ${p0.source.index + 1}).pdf`, type: 'application/pdf', size: bytes.byteLength, blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), createdAt: nowIso() })
+                source = { kind: 'pdf', index: 0, fileId: nid }
+              }
+              pages[i] = { ...p0, source, width: p0.height, height: p0.width, rotation: ((p0.rotation ?? 0) + 90) % 360 }
+              const objs = (await db.canvasObjects.where('ownerId').equals(`${doc.id}:${a.pageId}`).toArray()) as CanvasObject[]
+              const now = nowIso()
+              added = objs.map((o) => ({ ...o, x: H - o.y, y: o.x, rotation: ((o.rotation ?? 0) + 90) % 360, updatedAt: now }) as CanvasObject)
+              if (added.length) await db.canvasObjects.bulkPut(added)
             } else if (a.cmd === 'page-flag') {
               pages[i] = { ...pages[i], flagged: pages[i].flagged ? undefined : true }
             } else if (a.cmd === 'page-move' && a.to !== undefined) {
@@ -940,7 +1023,7 @@ export async function openNativeEditor(
           }
           case 'export': {
             // Export / share / print from the native sheet: the same files the web's Export dialog makes
-            const a = c as unknown as { pageIds: string[]; format: 'pdf' | 'png'; mode: 'vector' | 'flatten'; annotations: boolean; background: boolean }
+            const a = c as unknown as { pageIds: string[]; format: 'pdf' | 'png'; mode: 'vector' | 'flatten'; annotations: boolean; background: boolean; invert?: boolean }
             await chain
             const cur = (await db.documents.get(doc.id)) ?? doc
             const sub = { ...cur, pages: cur.pages.filter((p) => a.pageIds.includes(p.id)) }
@@ -949,7 +1032,7 @@ export async function openNativeEditor(
             const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-')
             const all = sub.pages.length === cur.pages.length
             const label = all ? '' : sub.pages.length === 1 ? ` (p. ${cur.pages.indexOf(sub.pages[0]) + 1})` : ` (${sub.pages.length} pages)`
-            const base = safe(cur.title) + label + (!a.background ? ' (annotations only)' : !a.annotations ? ' (clean)' : '')
+            const base = safe(cur.title) + label + (!a.background ? ' (annotations only)' : !a.annotations ? ' (clean)' : '') + (a.invert ? ' (inverted)' : '')
             try {
               let name: string
               let bytes: Uint8Array
@@ -960,7 +1043,7 @@ export async function openNativeEditor(
                 const f = await exportOrbitPdf(cur, data, (p) => send({ exportProgress: p }))
                 send({ exported: { name: f.name, mime: 'application/pdf', b64: bytesToBase64(new Uint8Array(await f.arrayBuffer())) } })
                 break
-              } else if (a.format === 'pdf' && a.mode === 'vector' && a.background && sub.pages.some((p) => p.source.kind === 'pdf')) {
+              } else if (a.format === 'pdf' && a.mode === 'vector' && !a.invert && a.background && sub.pages.some((p) => p.source.kind === 'pdf')) {
                 // large PDFs: only the annotations are made here; the app puts them over the original pages
                 // one page at a time from the file on disk (the whole PDF in memory ran the app out of memory)
                 const overlay = await exportDocumentPdf(sub, data, { mode: 'vector', annotations: a.annotations, background: true, overlay: true, onProgress: (d, t) => send({ exportProgress: (d / t) * 0.5 }) })
@@ -968,13 +1051,13 @@ export async function openNativeEditor(
                 send({ exported: { name: `${base}.pdf`, mime: 'application/pdf', b64: bytesToBase64(overlay), merge } })
                 break
               } else if (a.format === 'pdf') {
-                bytes = await exportDocumentPdf(sub, data, { mode: a.mode, annotations: a.annotations, background: a.background, onProgress: (d, t) => send({ exportProgress: d / t }) })
+                bytes = await exportDocumentPdf(sub, data, { mode: a.mode, annotations: a.annotations, background: a.background, invert: a.invert, onProgress: (d, t) => send({ exportProgress: d / t }) })
                 name = `${base}${a.mode === 'flatten' ? ' (flattened)' : ''}.pdf`
                 mime = 'application/pdf'
               } else {
                 const images: Array<{ name: string; bytes: Uint8Array }> = []
                 for (let k = 0; k < sub.pages.length; k++) {
-                  const cv = await renderPageImage(sub, sub.pages[k], data, 200 / 72, { annotations: a.annotations, background: a.background })
+                  const cv = await renderPageImage(sub, sub.pages[k], data, 200 / 72, { annotations: a.annotations, background: a.background, invert: a.invert })
                   images.push({ name: `${safe(cur.title)} - page ${cur.pages.indexOf(sub.pages[k]) + 1}.png`, bytes: await canvasToBytes(cv, 'image/png') })
                   send({ exportProgress: (k + 1) / sub.pages.length })
                 }
@@ -1162,7 +1245,11 @@ export async function openNativeEditor(
     const t = result.tools as { toolbar?: string[]; inputMode?: string } | undefined
     if (t?.toolbar || t?.inputMode) await updateSettings({ ...(t.toolbar ? { toolbar: t.toolbar as never } : {}), ...(t.inputMode ? { inputMode: t.inputMode as never } : {}) })
     if (result.pageId) await db.documents.update(doc.id, { lastPageId: result.pageId })
-    if (result.reason.startsWith('open:')) return { reason: 'open', docId: result.reason.slice(5), pageId: result.pageId }
+    if (result.reason.startsWith('open:')) {
+      // "open:<docId>" or "open:<docId>#<pageId>" (a search result in another notebook)
+      const [docId, at] = result.reason.slice(5).split('#')
+      return { reason: 'open', docId, pageId: at || undefined }
+    }
     return { reason: result.reason === 'classic' ? 'classic' : 'back', pageId: result.pageId }
   } finally {
     opening = false

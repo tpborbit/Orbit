@@ -32,7 +32,7 @@ import { strokeOutline } from '../canvas/ink'
 import { CanvasDataContext, ViewScaleContext, type CanvasData } from '../canvas/context'
 import { ObjectNode, TemplateLines } from '../canvas/nodes'
 import { objectBounds, unionRects } from '../canvas/geometry'
-import { renderPage } from './pdf'
+import { invertRgb, renderPage } from './pdf'
 
 /** Object types drawn as true vectors in the standard export. Everything else is embedded as a high-res image. */
 const VECTOR_TYPES = new Set<CanvasObject['type']>(['stroke', 'shape', 'image'])
@@ -48,6 +48,9 @@ export interface ExportOptions {
   /** iPad: only the annotations (and paper pages) — the app lays them over the original PDF pages itself,
    * page by page from the file on disk, so a very large PDF never has to fit in memory here */
   overlay?: boolean
+  /** Invert colours as on screen (dark pages, light ink; pictures keep their colours) — pages are drawn as
+   * pictures then, since a PDF's own drawing can't be inverted */
+  invert?: boolean
 }
 
 const RASTER_SCALE = 3 // ~216 dpi for text/widgets
@@ -381,12 +384,12 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
     if (opts.signal?.cancelled) throw new Error('Export cancelled')
   }
 
-  if (opts.mode === 'flatten') {
+  if (opts.mode === 'flatten' || opts.invert) {
     const out = await PDFDocument.create()
     for (let i = 0; i < doc.pages.length; i++) {
       check()
       const p = doc.pages[i]
-      const canvas = await renderPageImage(doc, p, data, FLATTEN_SCALE, { annotations: withAnn, background: withBg }, all)
+      const canvas = await renderPageImage(doc, p, data, FLATTEN_SCALE, { annotations: withAnn, background: withBg, invert: opts.invert }, all)
       const jpg = await out.embedJpg(await canvasToBytes(canvas, 'image/jpeg', 0.88))
       const page = out.addPage([p.width, p.height])
       page.drawImage(jpg, { x: 0, y: 0, width: p.width, height: p.height })
@@ -517,20 +520,47 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
   return pdf.save()
 }
 
+/** a colour as it shows with Invert colours on (lightness flipped, hue kept) */
+function invertHex(hex: string, on = true): string {
+  if (!on) return hex
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim())
+  if (!m) return hex
+  const n = parseInt(m[1], 16)
+  const [r, g, b] = invertRgb((n >> 16) & 255, (n >> 8) & 255, n & 255)
+  return '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')
+}
+
+/** an item's colours as they show with Invert on (highlighter, pictures, sticky / callout backgrounds keep theirs) */
+function invertObject(o: CanvasObject): CanvasObject {
+  const d = { ...(o.data as Record<string, unknown>) }
+  if (o.type === 'stroke') {
+    if (d.tool !== 'highlighter' && typeof d.color === 'string') d.color = invertHex(d.color)
+  } else if (o.type === 'text') {
+    const v = d.variant ?? 'text'
+    if (v !== 'sticky' && v !== 'callout' && !d.fill && typeof d.color === 'string') d.color = invertHex(d.color)
+  } else if (o.type === 'shape' || o.type === 'connector') {
+    if (typeof d.stroke === 'string') d.stroke = invertHex(d.stroke)
+    if (typeof d.fill === 'string' && d.fill && d.kind !== 'tape') d.fill = invertHex(d.fill)
+  } else return o
+  return { ...o, data: d as unknown as typeof o.data } as CanvasObject
+}
+
 /** One page as an image (for flattened PDFs, PNG export and presenting). */
 export async function renderPageImage(
   doc: OrbitDocument,
   p: DocPage,
   data: CanvasData,
   scale: number,
-  opts: { annotations?: boolean; background?: boolean } = {},
+  opts: { annotations?: boolean; background?: boolean; invert?: boolean } = {},
   all?: CanvasObject[],
 ): Promise<HTMLCanvasElement> {
   const withAnn = opts.annotations !== false
   const withBg = opts.background !== false
-  const objs = withAnn ? pageObjects(all ?? ((await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()) as CanvasObject[]), doc, p) : []
+  const inv = !!opts.invert
+  let objs = withAnn ? pageObjects(all ?? ((await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()) as CanvasObject[]), doc, p) : []
+  if (inv) objs = objs.map(invertObject)
   const fid = p.source.kind === 'pdf' ? (p.source.fileId ?? doc.fileId) : undefined
-  const bg = withBg && p.source.kind === 'pdf' && fid ? await renderPage(fid, p.source.index, scale) : null
+  const bg = withBg && p.source.kind === 'pdf' && fid ? await renderPage(fid, p.source.index, scale, inv) : null
   return renderOffscreen({
     data,
     objects: objs,
@@ -539,7 +569,13 @@ export async function renderPageImage(
     background: bg,
     template:
       p.source.kind === 'template' || !withBg
-        ? { template: withBg && p.source.kind === 'template' ? p.source.template : 'blank', w: p.width, h: p.height, paper: withBg ? PAPER_FILL[doc.paper] : '#ffffff', dark: withBg && doc.paper === 'dark' }
+        ? {
+            template: withBg && p.source.kind === 'template' ? p.source.template : 'blank',
+            w: p.width,
+            h: p.height,
+            paper: invertHex(withBg ? PAPER_FILL[doc.paper] : '#ffffff', inv),
+            dark: inv ? !(withBg && doc.paper === 'dark') : withBg && doc.paper === 'dark',
+          }
         : undefined,
   })
 }
