@@ -21,6 +21,8 @@ struct EditorConfig {
     var options: [String: Any]
     /// the Open tab: documents you have open, in your order
     var openDocs: [(id: String, title: String)]
+    /// each open notebook's folder colour (the dot on its tab)
+    var openDocColors: [String: String] = [:]
     /// pages waiting on the page clipboard
     var pageClip: Int
     /// where the toolbar sits (the web's choice on this device): top / bottom / left / right
@@ -58,6 +60,7 @@ struct EditorConfig {
         pets = d["pets"] as? [String] ?? []
         customIcons = (d["customIcons"] as? [String: String] ?? [:]).compactMapValues { Data(base64Encoded: $0).flatMap { UIImage(data: $0) } }
         openDocs = (d["openDocs"] as? [[String: Any]] ?? []).map { ($0["id"] as? String ?? "", $0["title"] as? String ?? "") }
+        for o in d["openDocs"] as? [[String: Any]] ?? [] { if let id = o["id"] as? String, let c = o["color"] as? String, !c.isEmpty { openDocColors[id] = c } }
         let theme = d["theme"] as? [String: Any] ?? [:]
         accent = theme["accent"] as? String ?? "#ff5fa2"
         darkUI = theme["dark"] as? Bool ?? true

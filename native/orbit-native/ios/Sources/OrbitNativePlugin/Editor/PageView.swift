@@ -33,8 +33,10 @@ final class PdfTiledView: UIView {
         backgroundColor = .clear
         isUserInteractionEnabled = false
         let tiled = layer as! CATiledLayer
-        tiled.levelsOfDetail = 1
-        tiled.levelsOfDetailBias = 6 // sharp up to 64× (pages are laid out at 1 unit = 1 point)
+        // levels from 1× up to 64× (pages are laid out at 1 unit = 1 point): each zoom draws only the tiles
+        // it needs at its own sharpness (one level at 64× made every page draw far too many tiles)
+        tiled.levelsOfDetail = 7
+        tiled.levelsOfDetailBias = 6
         tiled.tileSize = CGSize(width: 512, height: 512)
     }
 
@@ -144,6 +146,8 @@ final class PageView: UIView {
     private var pictureKeys: [String: String] = [:]
     private(set) var loaded = false
     private var pdfView: PdfTiledView?
+    /// a saved picture of the PDF page, shown at once while the sharp tiles draw
+    private var preview: UIImageView?
     private let pdfProvider: (EdPage) -> CGPDFPage?
     var hiddenBadge: UILabel?
     private var snaps: [String: Snap] = [:]
@@ -237,6 +241,13 @@ final class PageView: UIView {
                 v.quadKey = "\(page.fileId ?? ""):\(page.pdfIndex)"
                 insertSubview(v, at: 0)
                 pdfView = v
+                if !invert, let fid = page.fileId {
+                    let iv = UIImageView(frame: bounds)
+                    iv.isUserInteractionEnabled = false
+                    insertSubview(iv, belowSubview: v)
+                    preview = iv
+                    PagePreviews.image(fileId: fid, index: page.pdfIndex, page: p, aspect: page.height / max(1, page.width)) { [weak iv] img in iv?.image = img }
+                }
             }
         }
         render(objects, snaps: snaps)
@@ -248,6 +259,8 @@ final class PageView: UIView {
         loaded = false
         pdfView?.removeFromSuperview()
         pdfView = nil
+        preview?.removeFromSuperview()
+        preview = nil
         layers.values.forEach { $0.layer.removeFromSuperlayer() }
         layers.removeAll()
     }
@@ -601,4 +614,56 @@ extension PageView {
         card.addSublayer(icon)
         return card
     }
+}
+
+
+/// Small saved pictures of PDF pages (in the app's Caches folder): a page shows at once from its picture,
+/// then the sharp tiles draw over it. Made once per page, kept between launches, removed by iOS when space is short.
+enum PagePreviews {
+    private static let queue = DispatchQueue(label: "orbit.page-previews", qos: .utility)
+    private static let mem: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 24; return c }()
+    static let width: CGFloat = 700
+
+    static var folder: URL {
+        let u = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("OrbitPages", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
+
+    static func image(fileId: String, index: Int, page: CGPDFPage, aspect: Double, done: @escaping (UIImage) -> Void) {
+        let key = "\(fileId)-\(index)" as NSString
+        if let m = mem.object(forKey: key) { done(m); return }
+        queue.async {
+            let url = folder.appendingPathComponent("\(key).jpg")
+            var img: UIImage?
+            if let d = try? Data(contentsOf: url), let i = UIImage(data: d) {
+                img = i.preparingForDisplay() ?? i
+            } else {
+                let w = width, h = (width * CGFloat(aspect)).rounded()
+                let fmt = UIGraphicsImageRendererFormat()
+                fmt.scale = 1
+                fmt.opaque = true
+                let made = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: fmt).image { r in
+                    let c = r.cgContext
+                    UIColor.white.setFill()
+                    c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+                    c.translateBy(x: 0, y: h)
+                    c.scaleBy(x: 1, y: -1)
+                    let box = page.getBoxRect(.cropBox)
+                    let rot = abs(page.rotationAngle) % 180 == 90
+                    let pw = rot ? box.height : box.width, ph = rot ? box.width : box.height
+                    c.scaleBy(x: w / max(1, pw), y: h / max(1, ph))
+                    c.concatenate(page.getDrawingTransform(.cropBox, rect: CGRect(x: 0, y: 0, width: pw, height: ph), rotate: 0, preserveAspectRatio: true))
+                    c.drawPDFPage(page)
+                }
+                if let d = made.jpegData(compressionQuality: 0.7) { try? d.write(to: url, options: .atomic) }
+                img = made
+            }
+            guard let out = img else { return }
+            mem.setObject(out, forKey: key)
+            DispatchQueue.main.async { done(out) }
+        }
+    }
+
+    static func clearMemory() { mem.removeAllObjects() }
 }

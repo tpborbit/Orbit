@@ -352,14 +352,24 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     }
 }
 
+struct ThumbStore {
+    subscript(_ k: String) -> UIImage? {
+        get { PageThumbCell.store.object(forKey: k as NSString) }
+        nonmutating set { if let v = newValue { PageThumbCell.store.setObject(v, forKey: k as NSString) } else { PageThumbCell.store.removeObject(forKey: k as NSString) } }
+    }
+}
+
 /// a page thumbnail: PDF / template page plus the ink on it, page number, flag and selection tick
 final class PageThumbCell: UICollectionViewCell {
     private let img = UIImageView()
     private let num = UILabel()
     private let flag = UIImageView()
     private let tick = UILabel()
+    private let more = UIButton(type: .system)
     private var token = 0
-    static var cache: [String: UIImage] = [:]
+    /// thumbnails already made (iOS drops them when memory is short)
+    static let store: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 160; return c }()
+    static var cache: ThumbStore { ThumbStore() }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -384,6 +394,14 @@ final class PageThumbCell: UICollectionViewCell {
         tick.layer.borderWidth = 2
         tick.clipsToBounds = true
         contentView.addSubview(tick)
+        // ⋯ for this page: copy, duplicate, rotate, background, flag, delete
+        more.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)), for: .normal)
+        more.backgroundColor = UIColor(white: 0, alpha: 0.45)
+        more.tintColor = .white
+        more.layer.cornerRadius = 12
+        more.showsMenuAsPrimaryAction = true
+        more.accessibilityLabel = "Page options"
+        contentView.addSubview(more)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -394,6 +412,7 @@ final class PageThumbCell: UICollectionViewCell {
         num.frame = CGRect(x: 0, y: bounds.height - 16, width: bounds.width, height: 14)
         flag.frame = CGRect(x: 6, y: 6, width: 24, height: 24)
         tick.frame = CGRect(x: bounds.width - 30, y: 6, width: 24, height: 24)
+        more.frame = CGRect(x: bounds.width - 30, y: bounds.height - 18 - 30, width: 24, height: 24)
     }
 
     func configure(host: EditorViewController, page: EdPage, number: Int, current: Bool, selecting: Bool, picked: Bool) {
@@ -404,12 +423,16 @@ final class PageThumbCell: UICollectionViewCell {
         img.backgroundColor = host.config.paper == "dark" ? UIColor(white: 0.12, alpha: 1) : .white
         flag.isHidden = !page.flagged
         tick.isHidden = !selecting
+        more.isHidden = selecting
+        more.menu = selecting ? nil : host.pageMenu(for: page.id)
         tick.text = picked ? "✓" : ""
         tick.textColor = .white
         tick.backgroundColor = picked ? host.accent : UIColor(white: 0, alpha: 0.25)
         tick.layer.borderColor = (picked ? host.accent : .white).cgColor
         let objs = host.model.on(page.ownerId)
-        let key = "\(page.ownerId)#\(objs.map { $0.version }.reduce(0, +))#\(objs.count)"
+        // (pictures that have loaded since count too, so a thumbnail made before they arrived is made again)
+        let pics = objs.filter { $0.type == "image" }.map { Gif.contentKey($0) }.joined(separator: ",")
+        let key = "\(page.ownerId)|\(page.template)|\(page.fileId ?? "")|\(Int(page.width))#\(objs.map { $0.version }.reduce(0, +))#\(objs.count)#\(pics.hashValue)"
         if let c = PageThumbCell.cache[key] { img.image = c; return }
         img.image = nil
         token += 1
@@ -417,7 +440,7 @@ final class PageThumbCell: UICollectionViewCell {
         let pdf = host.pdfPage(page)
         let w: CGFloat = 240, h = w * CGFloat(page.height / max(1, page.width))
         let strokes = objs.filter { $0.isStroke || $0.type == "shape" }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak host] in
             let image = UIGraphicsImageRenderer(size: CGSize(width: w, height: h)).image { r in
                 let c = r.cgContext
                 UIColor.white.setFill()
@@ -436,6 +459,33 @@ final class PageThumbCell: UICollectionViewCell {
                 }
                 // your writing on it
                 c.scaleBy(x: w / CGFloat(page.width), y: h / CGFloat(page.height))
+                // the page's background lines / dots
+                if pdf == nil {
+                    let pw = page.width, ph = page.height, step = 24.0
+                    c.setStrokeColor(UIColor(red: 30 / 255, green: 60 / 255, blue: 120 / 255, alpha: 0.22).cgColor)
+                    c.setFillColor(UIColor(red: 30 / 255, green: 40 / 255, blue: 80 / 255, alpha: 0.35).cgColor)
+                    c.setLineWidth(1.5)
+                    switch page.template {
+                    case "lined":
+                        var y = 72.0
+                        while y < ph - 24 { c.move(to: CGPoint(x: 36, y: y)); c.addLine(to: CGPoint(x: pw - 36, y: y)); y += step }
+                        c.strokePath()
+                    case "grid":
+                        var y = step
+                        while y < ph { c.move(to: CGPoint(x: 0, y: y)); c.addLine(to: CGPoint(x: pw, y: y)); y += step }
+                        var x = step
+                        while x < pw { c.move(to: CGPoint(x: x, y: 0)); c.addLine(to: CGPoint(x: x, y: ph)); x += step }
+                        c.strokePath()
+                    case "dotted":
+                        var x = step
+                        while x < pw {
+                            var y = step
+                            while y < ph { c.fillEllipse(in: CGRect(x: x - 1.5, y: y - 1.5, width: 3, height: 3)); y += step }
+                            x += step
+                        }
+                    default: break
+                    }
+                }
                 for o in strokes where o.isStroke {
                     let p = Ink.strokePath(points: o.points, tool: o.tool, size: o.size, pressure: o.pressure)
                     var tr = o.transform
@@ -446,9 +496,28 @@ final class PageThumbCell: UICollectionViewCell {
                 }
             }
             DispatchQueue.main.async {
-                guard let self = self, self.token == t else { return }
-                PageThumbCell.cache[key] = image
-                self.img.image = image
+                guard let self = self, self.token == t, let host = host else { return }
+                // pictures, text boxes, shapes and cards on top, drawn the way the page draws them
+                let others = objs.filter { !$0.isStroke && $0.type != "comment" }.sorted { $0.z < $1.z }
+                var final = image
+                if !others.isEmpty, let pv = host.pageViews.first(where: { $0.page.ownerId == page.ownerId }) {
+                    final = UIGraphicsImageRenderer(size: CGSize(width: w, height: h)).image { r in
+                        image.draw(at: .zero)
+                        let c = r.cgContext
+                        c.scaleBy(x: w / CGFloat(page.width), y: h / CGFloat(page.height))
+                        for o in others {
+                            guard let l = pv.makeLayer(o) else { continue }
+                            c.saveGState()
+                            c.translateBy(x: l.frame.minX, y: l.frame.minY)
+                            l.layoutIfNeeded()
+                            l.displayIfNeeded()
+                            l.render(in: c)
+                            c.restoreGState()
+                        }
+                    }
+                }
+                PageThumbCell.cache[key] = final
+                self.img.image = final
             }
         }
     }

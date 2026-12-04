@@ -167,8 +167,6 @@ extension EditorViewController {
                 UIAction(title: v < 1 ? String(format: "%.1f", v) : String(format: v.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", v), state: abs(v - avg) < 0.05 ? .on : .off) { [weak self] _ in self?.change { $0.isStroke ? $0.withInkSize(v) : nil } }
             })))
             views.append(button(nil, "plus") { [weak self] in self?.change { $0.isStroke ? $0.withInkSize($0.size * 1.25) : nil } })
-            // copy the handwriting as typed text (any language the iPad reads); the writing stays
-            views.append(button("Copy text", "type") { [weak self] in self?.convertInkToText() })
         }
         // shapes: line colour, fill, width, dashed, opacity
         if types.contains("shape") {
@@ -207,7 +205,10 @@ extension EditorViewController {
         let single = items.count == 1 ? items.first : nil
         let hasLink = single.flatMap { $0.raw["link"] as? [String: Any] }.map { !$0.isEmpty } ?? false
         let grouped = Set(items.compactMap { $0.groupId }).count == 1 && items.allSatisfy { $0.groupId != nil }
-        let more = UIMenu(children: [
+        // handwriting → text (any language the iPad reads): shown to check and edit, then copy; the writing stays
+        let hasInk = items.contains { $0.isStroke && $0.tool != .highlighter }
+        let convert: [UIMenuElement] = hasInk ? [UIAction(title: "Convert to text", image: icon("type", size: 18)) { [weak self] _ in self?.convertInkToText() }] : []
+        let more = UIMenu(children: convert + [
             UIAction(title: "Cut", image: icon("scissors", size: 18)) { [weak self] _ in self?.copySelection(); self?.deleteSelection() },
             UIAction(title: "Copy", image: icon("copy", size: 18)) { [weak self] _ in self?.copySelection() },
             UIAction(title: "Duplicate", image: icon("files", size: 18)) { [weak self] _ in self?.duplicateSelection() },
@@ -444,8 +445,20 @@ extension EditorViewController {
 
     /// Apple's dictionary (like Look Up on iPad)
     /// Orbit's Look Up (dictionary, Wikipedia, search, Google Translate), native
-    func lookUp(_ term: String) {
-        present(LookUpController(term: term, host: self), animated: true)
+    /// Look Up; given where the word is (in this view), it opens beside it — above or below, never over it
+    func lookUp(_ term: String, from rect: CGRect? = nil) {
+        let vc = LookUpController(term: term, host: self)
+        if let r = rect, !r.isNull, r.width > 0 {
+            vc.modalPresentationStyle = .popover
+            vc.preferredContentSize = CGSize(width: 420, height: min(560, max(320, view.bounds.height - r.maxY - 40, r.minY - 40)))
+            if let p = vc.popoverPresentationController {
+                p.sourceView = view
+                p.sourceRect = r.insetBy(dx: -4, dy: -6)
+                p.permittedArrowDirections = [.up, .down]
+                p.delegate = PopoverCloser.keeper
+            }
+        }
+        present(vc, animated: true)
     }
 
     /// the lasso screenshot as a picture on the page, next to where it came from

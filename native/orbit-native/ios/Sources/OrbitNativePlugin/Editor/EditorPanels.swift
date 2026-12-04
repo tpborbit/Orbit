@@ -6,6 +6,9 @@ import OrbitInk
 /// ready-made palettes (tap: a new set from it), your custom colours (newest first, all of them) and a custom picker (with the eyedropper).
 /// Opened on a colour: those choices change that colour; Save replaces it, Remove deletes it.
 final class PalettePanelController: UIViewController {
+    /// Invert colours on: the panel shows every colour the way it looks on the page (stored colours don't change)
+    static var invertShown = false
+    static func shown(_ hex: String) -> UIColor { invertShown ? Invert.show(hex, true) : parseColor(hex) }
     static let presets = [
         "#1d1d1f", "#48484a", "#8e8e93", "#c7c7cc", "#ffffff", "#7a5230",
         "#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#0a84ff", "#5e5ce6", "#bf5af2", "#ff2d55",
@@ -21,7 +24,7 @@ final class PalettePanelController: UIViewController {
         let img = UIGraphicsImageRenderer(size: size).image { r in
             for (i, c) in colors.enumerated() {
                 let rect = CGRect(x: 1 + CGFloat(i) * step, y: 1, width: d, height: d)
-                r.cgContext.setFillColor(parseColor(c).cgColor)
+                r.cgContext.setFillColor(PalettePanelController.shown(c).cgColor)
                 r.cgContext.fillEllipse(in: rect)
                 r.cgContext.setStrokeColor(UIColor(white: 0.15, alpha: 1).cgColor)
                 r.cgContext.setLineWidth(1.2)
@@ -55,6 +58,7 @@ final class PalettePanelController: UIViewController {
         self.host = host
         self.tool = tool
         self.editIndex = editIndex
+        PalettePanelController.invertShown = host.config.invert && tool != .highlighter
         let pal = host.palette(tool)
         draft = editIndex.flatMap { pal.indices.contains($0) ? pal[$0] : nil } ?? host.config.ink[tool]?.color ?? "#1d1d1f"
         super.init(nibName: nil, bundle: nil)
@@ -130,7 +134,7 @@ final class PalettePanelController: UIViewController {
                 grid.addArrangedSubview(row!)
             }
             let b = UIButton(type: .custom)
-            b.backgroundColor = parseColor(c)
+            b.backgroundColor = PalettePanelController.shown(c)
             b.layer.cornerRadius = 14
             let on = c.lowercased() == draft.lowercased()
             b.layer.borderWidth = on ? 2.5 : 0.5
@@ -140,13 +144,13 @@ final class PalettePanelController: UIViewController {
             b.accessibilityLabel = c
             if removable {
                 let x = UIImageView(image: Lucide.image("x", size: 14, weight: 3))
-                x.tintColor = parseColor(c).isLight ? .black : .white
+                x.tintColor = PalettePanelController.shown(c).isLight ? .black : .white
                 x.frame = CGRect(x: 7, y: 7, width: 14, height: 14)
                 b.addSubview(x)
                 b.accessibilityLabel = "Remove \(c) from presets"
             } else if mark.contains(c.lowercased()) || on {
                 let ck = UIImageView(image: Lucide.image("check", size: 14, weight: 3))
-                ck.tintColor = parseColor(c).isLight ? .black : .white
+                ck.tintColor = PalettePanelController.shown(c).isLight ? .black : .white
                 ck.frame = CGRect(x: 7, y: 7, width: 14, height: 14)
                 b.addSubview(ck)
             }
@@ -189,7 +193,7 @@ final class PalettePanelController: UIViewController {
         card.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(card)
         let sw = UIView()
-        sw.backgroundColor = parseColor(draft)
+        sw.backgroundColor = PalettePanelController.shown(draft)
         sw.layer.cornerRadius = 18
         sw.layer.borderWidth = 0.5
         sw.layer.borderColor = UIColor(white: 0.5, alpha: 0.4).cgColor
@@ -399,7 +403,7 @@ final class PalettePanelController: UIViewController {
         stack.addArrangedSubview(picker)
         hsv = picker
         let prev = UIView()
-        prev.backgroundColor = parseColor(draft)
+        prev.backgroundColor = PalettePanelController.shown(draft)
         prev.layer.cornerRadius = 20
         prev.widthAnchor.constraint(equalToConstant: 40).isActive = true
         prev.heightAnchor.constraint(equalToConstant: 40).isActive = true
@@ -419,7 +423,7 @@ final class PalettePanelController: UIViewController {
             self?.draft = hex
             if self?.editIndex != nil { self?.applyNow() }
             self?.hsv?.set(hex: hex)
-            self?.preview?.backgroundColor = parseColor(hex)
+            self?.preview?.backgroundColor = PalettePanelController.shown(hex)
             self?.buildHeader()
         }, for: .editingChanged)
         hexField = field
@@ -464,7 +468,7 @@ final class PalettePanelController: UIViewController {
         draft = hex
         // editing a toolbar colour: it follows the picker live
         if editIndex != nil { applyNow() }
-        preview?.backgroundColor = parseColor(hex)
+        preview?.backgroundColor = PalettePanelController.shown(hex)
         if hexField?.isFirstResponder != true { hexField?.text = hex.uppercased() }
         buildHeader()
     }

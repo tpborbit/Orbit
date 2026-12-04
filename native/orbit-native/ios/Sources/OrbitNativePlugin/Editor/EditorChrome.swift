@@ -26,6 +26,8 @@ final class ChromeViews {
     var toolsFitFor: CGFloat = -1
     /// shown at the top of the ⋯ menu
     var isSaved = true
+    /// open notebooks as tabs in the header
+    var tabs: NotebookTabs?
     var paletteStack: UIStackView?
     var gripReady = false
     var paletteDrag: (from: Int, over: Int)?
@@ -217,13 +219,8 @@ extension EditorViewController {
             ])
             return p
         }
-        let z = chrome.zoomLabel
-        z.textColor = chromeInk
-        z.font = .monospacedDigitSystemFont(ofSize: 14, weight: .medium)
-        z.textAlignment = .center
-        z.widthAnchor.constraint(equalToConstant: 48).isActive = true
-        let zoomPill = pill([barButton("zoom-out", "Zoom out", #selector(zoomOut)), z, barButton("zoom-in", "Zoom in", #selector(zoomIn)), barButton("maximize", "Fit page", #selector(zoomFit))])
-        let searchPill = pill([barButton("search", "Search", #selector(openSearch))])
+        // (no zoom − / % / + any more: pinch zooms; Fit stays, next to Search)
+        let searchPill = pill([barButton("search", "Search", #selector(openSearch)), barButton("maximize", "Fit page", #selector(zoomFit))])
         pageLabel.textColor = chromeInk
         pageLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .medium)
         pageLabel.textAlignment = .center
@@ -240,9 +237,13 @@ extension EditorViewController {
         let morePill = pill([pageMenuButton])
         let right = chrome.headerRight
         right.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        zoomPill.tag = 201
         searchPill.tag = 202
-        [zoomPill, searchPill, pagePill, morePill].forEach { right.addArrangedSubview($0) }
+        [searchPill, pagePill, morePill].forEach { right.addArrangedSubview($0) }
+        // open notebooks as tabs between the title and the right-hand pills
+        chrome.tabs?.removeFromSuperview()
+        let tabs = NotebookTabs(host: self)
+        topBar.contentView.addSubview(tabs)
+        chrome.tabs = tabs
         right.spacing = 8
         right.alignment = .center
         topBar.contentView.addSubview(right)
@@ -580,8 +581,15 @@ extension EditorViewController {
         let rs = right.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         right.frame = CGRect(x: w - 12 - rs.width, y: safe.top + 6, width: rs.width, height: 38)
         if let left = topBar.contentView.viewWithTag(101) {
+            // with tabs showing, the title box only needs ‹ and the pages button (the tab names the notebook)
+            let tabsOn = chrome.tabs != nil && !compactWidth && config.openDocs.count > 0
+            titleLabel.isHidden = tabsOn
             let ls = left.systemLayoutSizeFitting(CGSize(width: max(200, right.frame.minX - 24), height: 38), withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .required)
             left.frame = CGRect(x: 12, y: safe.top + 6, width: min(ls.width, right.frame.minX - 24), height: 38)
+            if let t = chrome.tabs {
+                t.isHidden = !tabsOn
+                t.frame = CGRect(x: left.frame.maxX + 8, y: safe.top + 4, width: max(0, right.frame.minX - 8 - left.frame.maxX - 8), height: NotebookTabs.height)
+            }
         }
         let h = view.bounds.height
         switch toolbarSide {
@@ -605,7 +613,7 @@ extension EditorViewController {
 
     // MARK: zoom & page buttons
 
-    func updateZoomLabel() { chrome.zoomLabel.text = "\(Int((scroll.zoomScale * 100).rounded()))%" }
+    func updateZoomLabel() {}
     @objc func zoomIn() { scroll.setZoomScale(min(scroll.maximumZoomScale, scroll.zoomScale * 1.25), animated: true) }
     @objc func zoomOut() { scroll.setZoomScale(max(scroll.minimumZoomScale, scroll.zoomScale / 1.25), animated: true) }
     @objc func zoomFit() { scroll.setZoomScale(fitScale, animated: true) }
@@ -1204,6 +1212,8 @@ extension EditorViewController {
 /// calls back when a popover is dismissed
 final class PopoverCloser: NSObject, UIPopoverPresentationControllerDelegate {
     static var key = 0
+    /// keeps a popover a popover (no full sheet), nothing to do when it closes
+    static let keeper = PopoverCloser(nil)
     let done: (() -> Void)?
     init(_ done: (() -> Void)?) { self.done = done }
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { done?() }

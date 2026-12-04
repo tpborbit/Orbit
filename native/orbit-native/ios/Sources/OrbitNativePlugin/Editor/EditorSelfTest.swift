@@ -206,6 +206,47 @@ extension EditorViewController {
                 s.view.setNeedsLayout(); s.view.layoutIfNeeded()
                 SelfTest.log(whole ? "whole tools PASS (\(String(format: "%.2f", k)) buttons)" : "whole tools FAIL (\(String(format: "%.2f", k)) buttons)")
             }),
+            ("since 1030: notebook tabs in the header (zoom % gone, Fit kept)", { [weak self] in
+                guard let s = self else { return }
+                s.config.openDocs = [(s.config.docId, s.config.title), ("other-doc-1", "Skeletal muscle")]
+                s.chrome.tabs?.rebuild()
+                s.view.setNeedsLayout(); s.view.layoutIfNeeded()
+                let t = s.chrome.tabs
+                let shown = t != nil && t!.isHidden == false && t!.frame.width > 200
+                let fit = t.map { tv in tv.subviews.compactMap { $0 as? UIScrollView }.first?.contentSize.width ?? 0 }.map { $0 <= (t?.bounds.width ?? 0) + 1 } ?? false
+                SelfTest.log(shown && fit ? "tabs PASS (2 tabs fill \(Int(t!.frame.width)) wide)" : "tabs FAIL (shown \(shown), fill \(fit))")
+            }),
+            ("since 1030: search panel opens (this notebook / all notebooks)", { [weak self] in
+                guard let s = self else { return }
+                s.openSearch()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    let ok = s.presentedViewController is SearchPanelController
+                    SelfTest.log(ok ? "search panel PASS" : "search panel FAIL (\(String(describing: s.presentedViewController)))")
+                }
+            }),
+            ("since 1030: search finds a typed text box and handwriting index line", { [weak self] in
+                guard let s = self, let p = s.config.pages.first else { return }
+                var idx = SearchIndexStore.load(s.config.docId) ?? NotebookSearchIndex(title: s.config.title, pages: [:])
+                idx.pages[p.id] = SearchPageEntry(key: "test", lines: [SearchLine(t: "Mitochondria ไมโทคอนเดรีย", x: 10, y: 10, w: 100, h: 20, k: "ink")])
+                SearchIndexStore.save(s.config.docId, idx)
+                let back = SearchIndexStore.load(s.config.docId)?.pages[p.id]?.lines.first?.t ?? ""
+                let fold = SearchIndexStore.fold("MITOCHONDRIA").isEmpty == false && SearchIndexStore.fold(back).contains(SearchIndexStore.fold("mitochondria"))
+                SelfTest.log(fold && back.contains("ไมโท") ? "search index PASS" : "search index FAIL")
+            }),
+            ("since 1030: page ⋯ menu (rotate, template, delete)", { [weak self] in
+                guard let s = self, let p = s.config.pages.first else { return }
+                let m = s.pageMenu(for: p.id)
+                func titles(_ e: [UIMenuElement]) -> [String] { e.flatMap { x -> [String] in (x as? UIMenu).map { [$0.title] + titles($0.children) } ?? [(x as? UIAction)?.title ?? ""] } }
+                let t = titles(m.children)
+                let ok = t.contains("Rotate") && t.contains("Delete page") && t.contains("Copy page") && t.contains("Duplicate")
+                SelfTest.log(ok ? "page menu PASS" : "page menu FAIL \(t)")
+            }),
+            ("since 1030: tiles draw at the zoom's own level", { [weak self] in
+                guard let s = self else { return }
+                let v = s.pageViews.first?.subviews.compactMap { $0 as? PdfTiledView }.first
+                let l = v?.layer as? CATiledLayer
+                SelfTest.log(v == nil || (l?.levelsOfDetail ?? 0) >= 7 ? "tiles PASS" : "tiles FAIL")
+            }),
             ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
             ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
             ("close editor → home (pets)", { [weak self] in self?.close("back") }),
@@ -576,7 +617,7 @@ extension EditorViewController {
         view.setNeedsLayout()
         view.layoutIfNeeded()
         let h = toolBar.frame.height
-        let zoomHidden = chrome.headerRight.viewWithTag(201)?.isHidden ?? false
+        let zoomHidden = chrome.headerRight.viewWithTag(202)?.isHidden ?? false
         if on {
             let ok = chrome.thinRow != nil && h > 60 && zoomHidden
             SelfTest.log(ok ? "split view PASS (two rows, toolbar \(Int(h)) tall, zoom in ⋯)" : "split view FAIL (thin row \(chrome.thinRow != nil), height \(Int(h)), zoom hidden \(zoomHidden))")
