@@ -31,7 +31,6 @@ import { cafeCupPng, cafeRoomPngs } from './cafeArt'
 import { knownPet, petFrames } from './petArt'
 import { toolIconPngs } from './iconPng'
 import { useNativeEditorOpen } from './openState'
-import { uiStyleOf } from '../../lib/accent'
 import { storeImage } from '../../lib/files'
 import { makeObject } from '../../canvas/store'
 import { toDateKey } from '../../lib/util'
@@ -136,7 +135,7 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     pageClip: pageClipboard()?.pages.length ?? 0,
     toolbarSide: useToolbarSide.getState().side,
     // desk pets (Cute mode) walk over the native editor too
-    pets: uiStyleOf(settings) === 'cute' ? (settings.pets ?? []).filter(knownPet) : [],
+    pets: (settings.pets ?? []).filter(knownPet),
     customIcons: await toolIconPngs(settings.customIcons),
     // (with each notebook's folder colour, for the dot on its tab)
     openDocs: await Promise.all(

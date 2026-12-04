@@ -3,7 +3,6 @@
  * web's own PetArt, and passes on the focus timer's cheers. */
 import { useEffect } from 'react'
 import { useSettings } from '../../stores/settings'
-import { uiStyleOf } from '../../lib/accent'
 import { OrbitNative } from '../../native'
 import { knownPet, petFrames } from '../nativeEditor/petArt'
 import type { PetCheer } from './cheer'
@@ -12,7 +11,7 @@ const cache = new Map<string, Awaited<ReturnType<typeof petFrames>>>()
 
 export function NativePets() {
   const s = useSettings()
-  const kinds = uiStyleOf(s) === 'cute' ? (s.pets ?? []).filter(knownPet) : []
+  const kinds = (s.pets ?? []).filter(knownPet)
   const key = kinds.join(',')
   useEffect(() => {
     let alive = true

@@ -849,6 +849,150 @@ html.ui-paper h3 {
 html.ui-paper svg.lucide { stroke-width: 1.75px; }
 html.ui-paper .glass-btn-primary { box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12); }
 
+/* ---- Paper colours (Settings › Appearance › Paper): Muted, Sage, Blush, Ocean — from the 2027 planners ---- */
+html.ui-paper[data-paper='muted'] {
+  --paper-dark: #4a3b30;
+  --paper-mid: #b9c7cb;
+  --paper-light: #e7c9cb;
+  --paper-sand: #c9b08a;
+  --bg: color-mix(in srgb, #e7c9cb 22%, #f7f5f0);
+  --text: #2a2520;
+  --text-2: color-mix(in srgb, #2a2520 66%, transparent);
+  --text-3: color-mix(in srgb, #2a2520 44%, transparent);
+  --glass-fill: #fcfbf8;
+  --glass-fill-strong: #fefdfb;
+  --glass-solid: #fcfbf8;
+  --glass-highlight: #fefdfb;
+  --glass-border: color-mix(in srgb, #4a3b30 14%, transparent);
+  --separator: color-mix(in srgb, #4a3b30 13%, transparent);
+  --hover: color-mix(in srgb, #4a3b30 7%, transparent);
+  --pressed: color-mix(in srgb, #4a3b30 12%, transparent);
+  --field: #fffefb;
+}
+html.ui-paper.dark[data-paper='muted'] {
+  --bg: color-mix(in srgb, #4a3b30 30%, #141210);
+  --text: #ece6dc;
+  --text-2: rgba(236, 230, 220, 0.66);
+  --text-3: rgba(236, 230, 220, 0.42);
+  --glass-fill: color-mix(in srgb, #4a3b30 26%, #1d1b18);
+  --glass-fill-strong: color-mix(in srgb, #4a3b30 30%, #201d1a);
+  --glass-solid: color-mix(in srgb, #4a3b30 26%, #1d1b18);
+  --glass-highlight: color-mix(in srgb, #4a3b30 30%, #201d1a);
+  --glass-border: rgba(255, 245, 230, 0.1);
+  --separator: rgba(255, 245, 230, 0.1);
+  --hover: rgba(255, 245, 230, 0.06);
+  --pressed: rgba(255, 245, 230, 0.11);
+  --field: color-mix(in srgb, #4a3b30 22%, #171512);
+}
+html.ui-paper[data-paper='sage'] {
+  --paper-dark: #4e5a48;
+  --paper-mid: #9ca89c;
+  --paper-light: #dce6da;
+  --paper-sand: #ded8c6;
+  --bg: color-mix(in srgb, #dce6da 22%, #f7f5f0);
+  --text: #27301f;
+  --text-2: color-mix(in srgb, #27301f 66%, transparent);
+  --text-3: color-mix(in srgb, #27301f 44%, transparent);
+  --glass-fill: #fcfbf8;
+  --glass-fill-strong: #fefdfb;
+  --glass-solid: #fcfbf8;
+  --glass-highlight: #fefdfb;
+  --glass-border: color-mix(in srgb, #4e5a48 14%, transparent);
+  --separator: color-mix(in srgb, #4e5a48 13%, transparent);
+  --hover: color-mix(in srgb, #4e5a48 7%, transparent);
+  --pressed: color-mix(in srgb, #4e5a48 12%, transparent);
+  --field: #fffefb;
+}
+html.ui-paper.dark[data-paper='sage'] {
+  --bg: color-mix(in srgb, #4e5a48 30%, #141210);
+  --text: #ece6dc;
+  --text-2: rgba(236, 230, 220, 0.66);
+  --text-3: rgba(236, 230, 220, 0.42);
+  --glass-fill: color-mix(in srgb, #4e5a48 26%, #1d1b18);
+  --glass-fill-strong: color-mix(in srgb, #4e5a48 30%, #201d1a);
+  --glass-solid: color-mix(in srgb, #4e5a48 26%, #1d1b18);
+  --glass-highlight: color-mix(in srgb, #4e5a48 30%, #201d1a);
+  --glass-border: rgba(255, 245, 230, 0.1);
+  --separator: rgba(255, 245, 230, 0.1);
+  --hover: rgba(255, 245, 230, 0.06);
+  --pressed: rgba(255, 245, 230, 0.11);
+  --field: color-mix(in srgb, #4e5a48 22%, #171512);
+}
+html.ui-paper[data-paper='blush'] {
+  --paper-dark: #6c4848;
+  --paper-mid: #baa2a2;
+  --paper-light: #f0dada;
+  --paper-sand: #e4d2c6;
+  --bg: color-mix(in srgb, #f0dada 22%, #f7f5f0);
+  --text: #3a2424;
+  --text-2: color-mix(in srgb, #3a2424 66%, transparent);
+  --text-3: color-mix(in srgb, #3a2424 44%, transparent);
+  --glass-fill: #fcfbf8;
+  --glass-fill-strong: #fefdfb;
+  --glass-solid: #fcfbf8;
+  --glass-highlight: #fefdfb;
+  --glass-border: color-mix(in srgb, #6c4848 14%, transparent);
+  --separator: color-mix(in srgb, #6c4848 13%, transparent);
+  --hover: color-mix(in srgb, #6c4848 7%, transparent);
+  --pressed: color-mix(in srgb, #6c4848 12%, transparent);
+  --field: #fffefb;
+}
+html.ui-paper.dark[data-paper='blush'] {
+  --bg: color-mix(in srgb, #6c4848 30%, #141210);
+  --text: #ece6dc;
+  --text-2: rgba(236, 230, 220, 0.66);
+  --text-3: rgba(236, 230, 220, 0.42);
+  --glass-fill: color-mix(in srgb, #6c4848 26%, #1d1b18);
+  --glass-fill-strong: color-mix(in srgb, #6c4848 30%, #201d1a);
+  --glass-solid: color-mix(in srgb, #6c4848 26%, #1d1b18);
+  --glass-highlight: color-mix(in srgb, #6c4848 30%, #201d1a);
+  --glass-border: rgba(255, 245, 230, 0.1);
+  --separator: rgba(255, 245, 230, 0.1);
+  --hover: rgba(255, 245, 230, 0.06);
+  --pressed: rgba(255, 245, 230, 0.11);
+  --field: color-mix(in srgb, #6c4848 22%, #171512);
+}
+html.ui-paper[data-paper='ocean'] {
+  --paper-dark: #304254;
+  --paper-mid: #909ca8;
+  --paper-light: #d6e0ea;
+  --paper-sand: #ded8c6;
+  --bg: color-mix(in srgb, #d6e0ea 22%, #f7f5f0);
+  --text: #1c2834;
+  --text-2: color-mix(in srgb, #1c2834 66%, transparent);
+  --text-3: color-mix(in srgb, #1c2834 44%, transparent);
+  --glass-fill: #fcfbf8;
+  --glass-fill-strong: #fefdfb;
+  --glass-solid: #fcfbf8;
+  --glass-highlight: #fefdfb;
+  --glass-border: color-mix(in srgb, #304254 14%, transparent);
+  --separator: color-mix(in srgb, #304254 13%, transparent);
+  --hover: color-mix(in srgb, #304254 7%, transparent);
+  --pressed: color-mix(in srgb, #304254 12%, transparent);
+  --field: #fffefb;
+}
+html.ui-paper.dark[data-paper='ocean'] {
+  --bg: color-mix(in srgb, #304254 30%, #141210);
+  --text: #ece6dc;
+  --text-2: rgba(236, 230, 220, 0.66);
+  --text-3: rgba(236, 230, 220, 0.42);
+  --glass-fill: color-mix(in srgb, #304254 26%, #1d1b18);
+  --glass-fill-strong: color-mix(in srgb, #304254 30%, #201d1a);
+  --glass-solid: color-mix(in srgb, #304254 26%, #1d1b18);
+  --glass-highlight: color-mix(in srgb, #304254 30%, #201d1a);
+  --glass-border: rgba(255, 245, 230, 0.1);
+  --separator: rgba(255, 245, 230, 0.1);
+  --hover: rgba(255, 245, 230, 0.06);
+  --pressed: rgba(255, 245, 230, 0.11);
+  --field: color-mix(in srgb, #304254 22%, #171512);
+}
+html.ui-paper[data-paper] .app-backdrop {
+  background:
+    radial-gradient(70% 60% at 0% 0%, color-mix(in srgb, var(--paper-light) 45%, transparent), transparent 70%),
+    radial-gradient(60% 50% at 100% 100%, color-mix(in srgb, var(--paper-mid) 22%, transparent), transparent 70%),
+    var(--bg);
+}
+
 /* ---- Midnight: always dark, near-black, glowing violet gradient (21st.dev) ---- */
 html.ui-midnight {
   --bg: #09090b;

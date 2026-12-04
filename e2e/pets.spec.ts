@@ -16,9 +16,9 @@ const fire = (page: Page, type: string, x: number, y: number, pointerType: strin
     [type, x, y, pointerType] as const,
   )
 
-test('pets: only in Cute mode, they walk, react to a tap, and can be carried anywhere', async ({ page }) => {
+test('pets: in every theme, they walk, react to a tap, and can be carried anywhere', async ({ page }) => {
   await freshApp(page, '/settings')
-  await expect(page.getByTestId('desk-pets')).toHaveCount(0) // option lives under Cute mode
+  await expect(page.getByTestId('desk-pets')).toBeVisible() // Settings › Pets, whatever the theme
   await enablePets(page)
   // walking: someone moves within a few seconds
   const x0 = await Promise.all(['cat', 'dog', 'goose'].map((k) => petX(page, k)))
@@ -49,9 +49,11 @@ test('pets: only in Cute mode, they walk, react to a tap, and can be carried any
   await expect(goose).toBeVisible()
   expect((await goose.boundingBox())!.y).toBeLessThan(b.y - 400)
 
-  // Cute mode off → pets gone
+  // other themes keep the pets
   await page.getByTestId('style-picker').getByRole('radio', { name: 'Original' }).click()
-  await expect(page.getByTestId('pet-cat')).toHaveCount(0)
+  await expect(page.getByTestId('pet-cat')).toBeVisible()
+  await page.getByTestId('style-picker').getByRole('radio', { name: 'Paper' }).click()
+  await expect(page.getByTestId('pet-cat')).toBeVisible()
 })
 
 test('pets: the Pencil writes straight through a pet onto the page', async ({ page }) => {

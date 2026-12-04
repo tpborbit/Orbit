@@ -542,6 +542,9 @@ export type FontChoice = 'default' | 'system' | 'kanit' | 'sarabun' | 'mitr' | '
 /** App looks: Original (frosted glass), Cute, Minimal, Paper (editorial), Midnight */
 export type UiStyle = 'original' | 'cute' | 'minimal' | 'paper' | 'midnight'
 
+/** Paper theme colours (from the 2027 planners) */
+export type PaperPalette = 'muted' | 'sage' | 'blush' | 'ocean'
+
 export interface Settings {
   id: 'settings'
   theme: ThemePref
@@ -573,7 +576,9 @@ export interface Settings {
   /** size of the editor's top bar + toolbar on phones (narrow or short screens) */
   phoneUiSize?: PhoneUiSize
   cuteAccent?: CuteAccentName
-  /** desk pets shown in Cute mode */
+  /** Paper theme colours; missing = the original warm paper */
+  paperPalette?: PaperPalette
+  /** desk pets (shown in every theme) */
   pets?: string[]
   /** replaced app icons: "nav:/tasks", "tool:pen" … */
   customIcons?: Record<string, IconChoice>
