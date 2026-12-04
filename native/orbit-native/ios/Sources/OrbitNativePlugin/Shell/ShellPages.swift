@@ -157,6 +157,19 @@ class ShellPage: UIView {
 
     /// page title (serif in Paper), a line under it, and buttons on the right
     func header(_ title: String, _ subtitle: String? = nil, buttons: [UIView] = []) -> UIView {
+        if t.paper {
+            // Paper: a small-caps line, the title in italic serif, and a ruled line under them
+            let eyebrow = UILabel()
+            eyebrow.attributedText = t.caps(subtitle ?? title)
+            eyebrow.numberOfLines = 1
+            let tl = label(title, t.paperTitle(46), t.pInk)
+            let col = column([eyebrow, tl], spacing: 2)
+            let r = row([col, spacer()] + buttons, spacing: 8, align: .bottom)
+            let rule = UIView()
+            rule.backgroundColor = t.pInk
+            rule.heightAnchor.constraint(equalToConstant: 1).isActive = true
+            return column([r, rule], spacing: 14)
+        }
         let tl = label(title, t.title(32), t.text)
         var left: [UIView] = []
         if let s = subtitle { left.append(label(s.uppercased(), t.font(12, .semibold), t.text3)) }
@@ -177,6 +190,38 @@ class ShellPage: UIView {
         v.layer.cornerCurve = .continuous
         if t.serif { v.layer.borderWidth = 0.5; v.layer.borderColor = t.separator.cgColor }
         var items: [UIView] = []
+        if t.paper {
+            // Paper: no boxes, a planner section: SMALL CAPS TITLE, a ruled line, then the content
+            v.backgroundColor = .clear
+            v.layer.borderWidth = 0
+            v.layer.cornerRadius = 0
+            if title != nil || action != nil {
+                let cap = UILabel()
+                cap.attributedText = NSAttributedString(string: (title ?? "").uppercased(), attributes: [.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .kern: 1.6, .foregroundColor: t.pInk])
+                var h: [UIView] = [cap, spacer()]
+                if let a = action {
+                    let b = UIButton(type: .system)
+                    b.setAttributedTitle(NSAttributedString(string: a.0 + " →", attributes: [.font: t.font(12, .semibold), .foregroundColor: t.pDark]), for: .normal)
+                    b.addAction(UIAction { _ in a.1() }, for: .touchUpInside)
+                    h.append(b)
+                }
+                let rule = UIView()
+                rule.backgroundColor = t.pInk
+                rule.heightAnchor.constraint(equalToConstant: 1).isActive = true
+                items.append(column([row(h), rule], spacing: 6))
+            }
+            items += body
+            let c = column(items, spacing: 10)
+            c.translatesAutoresizingMaskIntoConstraints = false
+            v.addSubview(c)
+            NSLayoutConstraint.activate([
+                c.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 2),
+                c.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -2),
+                c.topAnchor.constraint(equalTo: v.topAnchor, constant: 4),
+                c.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -8),
+            ])
+            return v
+        }
         if title != nil || action != nil {
             var h: [UIView] = [label(title ?? "", t.title(17), t.text), spacer()]
             if let a = action {

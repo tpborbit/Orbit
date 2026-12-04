@@ -431,6 +431,43 @@ extension EditorViewController {
                     }
                 }
             }),
+            ("native shell: Paper planner layout (Pink) — Today", {
+                guard let r = OrbitShell.root else { return }
+                OrbitShell.command("settings", ["patch": ["uiStyle": "paper", "paperPalette": "pink", "cute": false]])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    r.go("/")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        let ok = OrbitShell.state.theme.paper && !r.paperBar.isHidden && r.sidebar.isHidden && r.content.frame.minY > 40
+                        SelfTest.log(ok ? "shell paper layout PASS" : "shell paper layout FAIL paper=\(OrbitShell.state.theme.paper) bar=\(!r.paperBar.isHidden)")
+                    }
+                }
+            }),
+            ("native shell: Paper planner layout — Notebooks", {
+                guard let r = OrbitShell.root else { return }
+                r.notebooks.open(folder: "")
+                r.go("/documents")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    SelfTest.log(r.paperBar.isHidden ? "shell paper notebooks FAIL" : "shell paper notebooks PASS")
+                }
+            }),
+            ("native shell: Paper planner layout — Planner (Sage)", {
+                guard let r = OrbitShell.root else { return }
+                OrbitShell.command("settings", ["patch": ["paperPalette": "sage"]])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { r.go("/planner") }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    SelfTest.log(r.paperBar.isHidden ? "shell paper planner FAIL" : "shell paper planner PASS")
+                }
+            }),
+            ("native shell: back to Orbit", {
+                guard let r = OrbitShell.root else { return }
+                OrbitShell.command("settings", ["patch": ["uiStyle": "original", "cute": true]])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    r.go("/documents")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        SelfTest.log(r.paperBar.isHidden && !r.sidebar.isHidden ? "shell back to orbit PASS" : "shell back to orbit FAIL")
+                    }
+                }
+            }),
             ("native shell: project details", {
                 guard let r = OrbitShell.root else { return }
                 r.go("/projects")

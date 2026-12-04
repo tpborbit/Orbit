@@ -17,6 +17,8 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     /// where a new notebook or import goes by default
     var filter: String { folder }
     private let top = ShellNotebooksTop()
+    /// Paper: the folders listed down the left, and a note to yourself
+    private let paperSide = ShellPaperFolders()
     private lazy var grid: UICollectionView = {
         let l = UICollectionViewFlowLayout()
         let c = UICollectionView(frame: .zero, collectionViewLayout: l)
@@ -37,16 +39,22 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         super.init(frame: frame)
         addSubview(grid)
         addSubview(top)
+        addSubview(paperSide)
         top.owner = self
+        paperSide.owner = self
     }
     required init?(coder: NSCoder) { fatalError() }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let th: CGFloat = 158
+        let paper = st.theme.paper
         top.frame = CGRect(x: 0, y: safeAreaInsets.top + 8, width: bounds.width, height: th)
         let y = top.frame.maxY
-        grid.frame = CGRect(x: 0, y: y, width: bounds.width, height: bounds.height - y)
+        let side: CGFloat = paper ? 250 : 0
+        paperSide.isHidden = !paper
+        paperSide.frame = CGRect(x: 28, y: y + 4, width: 220, height: bounds.height - y - 10)
+        grid.frame = CGRect(x: side, y: y, width: bounds.width - side, height: bounds.height - y)
         grid.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 40, right: 0)
         grid.collectionViewLayout.invalidateLayout()
     }
@@ -56,7 +64,9 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         if !folder.isEmpty && !st.folders.contains(where: { $0.id == folder }) { folder = "" }
         recompute()
         top.set(st, folder: folder, favourites: favourites, query: query)
+        if st.theme.paper { paperSide.set(st, folder: folder) }
         grid.reloadData()
+        setNeedsLayout()
     }
 
     func open(folder id: String) {
@@ -66,6 +76,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         top.clearSearch()
         recompute()
         top.set(st, folder: folder, favourites: favourites, query: query)
+        if st.theme.paper { paperSide.set(st, folder: folder) }
         grid.reloadData()
         grid.setContentOffset(.zero, animated: false)
     }
@@ -457,10 +468,11 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
     private let field = UISearchTextField()
     private let chips = UIScrollView()
     private let chipRow = UIStackView()
+    private let rule = UIView()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        [back, title, buttons, field, chips].forEach { addSubview($0) }
+        [back, title, buttons, field, chips, rule].forEach { addSubview($0) }
         buttons.spacing = 8
         chips.showsHorizontalScrollIndicator = false
         chips.addSubview(chipRow)
@@ -492,8 +504,10 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         back.isHidden = path.isEmpty
         back.tintColor = t.text
         title.text = favourites ? "Favourites" : path.last?.name ?? "Notebooks"
-        title.font = t.title(34)
-        title.textColor = t.text
+        title.font = t.paper ? t.paperTitle(44) : t.title(34)
+        title.textColor = t.paper ? t.pInk : t.text
+        rule.isHidden = !t.paper
+        rule.backgroundColor = t.pInk
         buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
         buttons.addArrangedSubview(shellButton("Import", symbol: "square.and.arrow.down", theme: t) { [weak owner] in owner?.importFiles() })
         let nb = shellButton("New notebook", symbol: "plus", theme: t, primary: true) { [weak owner] in owner?.newNotebook() }
@@ -550,7 +564,8 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         back.frame = CGRect(x: x - 8, y: 10, width: 36, height: 40)
         title.frame = CGRect(x: x + bw, y: 6, width: w - bs.width - 12 - bw, height: 48)
         buttons.frame = CGRect(x: x + w - bs.width, y: 10, width: bs.width, height: bs.height)
-        field.frame = CGRect(x: x, y: 62, width: min(w, 460), height: 38)
+        rule.frame = CGRect(x: x, y: 57, width: w, height: 1)
+        field.frame = CGRect(x: x, y: 66, width: min(w, 460), height: 36)
         chips.frame = CGRect(x: 0, y: 112, width: bounds.width, height: 40)
         let cs = chipRow.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         chipRow.frame = CGRect(x: x, y: 2, width: cs.width, height: 34)
@@ -884,4 +899,124 @@ final class ShellImportPicker: NSObject, UIDocumentPickerDelegate {
     init(_ done: @escaping ([URL]) -> Void) { self.done = done }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { done(urls) }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done([]) }
+}
+
+
+/// Paper's left column on Notebooks: FOLDERS (a coloured square, the name, how many) and A NOTE TO MYSELF
+final class ShellPaperFolders: UIView, UITextViewDelegate {
+    weak var owner: ShellNotebooks?
+    private let scroll = UIScrollView()
+    private let stack = UIStackView()
+    private let note = UITextView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        addSubview(scroll)
+        scroll.addSubview(stack)
+        stack.axis = .vertical
+        stack.spacing = 0
+        note.text = UserDefaults.standard.string(forKey: "orbit-paper-note") ?? "one page at a time"
+        note.delegate = self
+        note.isScrollEnabled = false
+        note.layer.cornerRadius = 8
+        note.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
+        note.accessibilityLabel = "A note to myself"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func textViewDidChange(_ textView: UITextView) {
+        UserDefaults.standard.set(textView.text, forKey: "orbit-paper-note")
+    }
+
+    func set(_ s: ShellState, folder: String) {
+        guard let owner = owner else { return }
+        let t = s.theme
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        func caps(_ text: String, top: CGFloat = 0) -> UIView {
+            let l = UILabel()
+            l.attributedText = NSAttributedString(string: text.uppercased(), attributes: [.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .kern: 1.6, .foregroundColor: t.pInk])
+            let w = UIView()
+            l.translatesAutoresizingMaskIntoConstraints = false
+            w.addSubview(l)
+            NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: w.leadingAnchor), l.topAnchor.constraint(equalTo: w.topAnchor, constant: top), l.bottomAnchor.constraint(equalTo: w.bottomAnchor, constant: -8)])
+            return w
+        }
+        stack.addArrangedSubview(caps("Folders"))
+        let ids = Set(s.folders.map { $0.id })
+        let tops = s.folders.filter { $0.parentId.isEmpty || !ids.contains($0.parentId) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let inPath = Set(owner.path(folder).map { $0.id })
+        let swatches = [t.pMid, t.pLight, t.pSand, t.pDark]
+        for (i, f) in tops.enumerated() {
+            let b = UIControl()
+            let sq = UIView()
+            sq.backgroundColor = f.color.isEmpty ? swatches[i % swatches.count] : shellColor(f.color, t.pMid)
+            sq.layer.cornerRadius = 3
+            let name = UILabel()
+            name.text = f.name
+            name.font = t.font(14, inPath.contains(f.id) ? .semibold : .regular)
+            name.textColor = t.pInk
+            let n = UILabel()
+            n.text = "\(s.docs.filter { !$0.planner && $0.folderId == f.id }.count + s.folders.filter { $0.parentId == f.id }.count)"
+            n.font = t.font(12)
+            n.textColor = t.text3
+            let dots = ShellDottedLine(color: t.text3.withAlphaComponent(0.5))
+            [sq, name, n, dots].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; $0.isUserInteractionEnabled = false; b.addSubview($0) }
+            NSLayoutConstraint.activate([
+                b.heightAnchor.constraint(equalToConstant: 36),
+                sq.leadingAnchor.constraint(equalTo: b.leadingAnchor), sq.centerYAnchor.constraint(equalTo: b.centerYAnchor),
+                sq.widthAnchor.constraint(equalToConstant: 14), sq.heightAnchor.constraint(equalToConstant: 14),
+                name.leadingAnchor.constraint(equalTo: sq.trailingAnchor, constant: 10), name.centerYAnchor.constraint(equalTo: b.centerYAnchor),
+                name.trailingAnchor.constraint(lessThanOrEqualTo: n.leadingAnchor, constant: -8),
+                n.trailingAnchor.constraint(equalTo: b.trailingAnchor), n.centerYAnchor.constraint(equalTo: b.centerYAnchor),
+                dots.leadingAnchor.constraint(equalTo: b.leadingAnchor), dots.trailingAnchor.constraint(equalTo: b.trailingAnchor),
+                dots.bottomAnchor.constraint(equalTo: b.bottomAnchor), dots.heightAnchor.constraint(equalToConstant: 1),
+            ])
+            b.isAccessibilityElement = true
+            b.accessibilityLabel = "Folder \(f.name)"
+            b.accessibilityTraits = .button
+            b.addAction(UIAction { [weak owner] _ in owner?.open(folder: f.id) }, for: .touchUpInside)
+            stack.addArrangedSubview(b)
+        }
+        if tops.isEmpty {
+            let l = UILabel()
+            l.text = "No folders yet"
+            l.font = t.font(13)
+            l.textColor = t.text3
+            stack.addArrangedSubview(l)
+        }
+        stack.addArrangedSubview(caps("A note to myself", top: 22))
+        note.backgroundColor = t.dark ? UIColor(white: 0.2, alpha: 1) : UIColor(red: 0.94, green: 0.925, blue: 0.894, alpha: 1)
+        note.font = t.paperTitle(20)
+        note.textColor = t.pInk.withAlphaComponent(0.85)
+        stack.addArrangedSubview(note)
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        scroll.frame = bounds
+        let h = stack.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+        stack.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(h, 90))
+        scroll.contentSize = CGSize(width: bounds.width, height: h + 40)
+    }
+}
+
+/// a dotted rule, like a planner's lines
+final class ShellDottedLine: UIView {
+    private let color: UIColor
+    init(color: UIColor) {
+        self.color = color
+        super.init(frame: .zero)
+        backgroundColor = .clear
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ rect: CGRect) {
+        let p = UIBezierPath()
+        p.move(to: CGPoint(x: 0, y: bounds.midY))
+        p.addLine(to: CGPoint(x: bounds.width, y: bounds.midY))
+        p.setLineDash([1, 3], count: 2, phase: 0)
+        p.lineWidth = 1
+        color.setStroke()
+        p.stroke()
+    }
 }

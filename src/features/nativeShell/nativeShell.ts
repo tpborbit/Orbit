@@ -92,6 +92,12 @@ function themeTokens() {
     accentText: c('--accent-text'),
     accentSoft: c('--accent-soft'),
     paperDark: el.dataset.paper ? c('--paper-dark') : '',
+    // the whole palette, for the Paper planner layout (folder tabs in the palette's colours)
+    paperSet: (() => {
+      const k = (el.dataset.paper || 'muted') as keyof typeof PAPER_PALETTES
+      const p = PAPER_PALETTES[k] ?? PAPER_PALETTES.muted
+      return { dark: p.dark, mid: p.mid, light: p.light, sand: p.sand, ink: p.ink, inkDark: p.inkDark }
+    })(),
     paperMid: el.dataset.paper ? c('--paper-mid') : '',
     paperLight: el.dataset.paper ? c('--paper-light') : '',
     paperSand: el.dataset.paper ? c('--paper-sand') : '',
