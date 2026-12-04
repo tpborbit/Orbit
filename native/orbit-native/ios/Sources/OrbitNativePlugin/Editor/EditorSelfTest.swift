@@ -359,7 +359,8 @@ extension EditorViewController {
                 i += 1
                 SelfTest.log("step \(i)/\(steps.count) \(name)")
                 run()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { next() }
+                // native shell pages stay long enough for the workflow's screenshot (one every few seconds)
+                DispatchQueue.main.asyncAfter(deadline: .now() + (name.hasPrefix("native shell") ? 9 : 3)) { next() }
             }
             let keep = i < steps.count && ["focus pause", "focus resume", "focus panel (café)", "focus mode short break"].contains(steps[i].0)
             if let p = presentedViewController, !p.isBeingDismissed, !keep {
