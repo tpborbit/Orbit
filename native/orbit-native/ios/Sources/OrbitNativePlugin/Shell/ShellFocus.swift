@@ -97,7 +97,7 @@ final class ShellFocus: ShellPage {
             list.append(row([label(ShellDates.fmt(s, "HH:mm"), .monospacedDigitSystemFont(ofSize: 13, weight: .medium), t.text2), label(what, t.font(14, .medium), t.text), spacer(), label(ShellDates.minutes(x.num("elapsedMs")), t.font(13), x.str("status") == "completed" ? t.accentText : t.text3)]))
         }
         if sessions.isEmpty { list.append(empty("No sessions yet today.")) }
-        func pick(_ title: String, _ key: String, _ opts: [Int]) -> UIView {
+        func lengthButton(_ title: String, _ key: String, _ opts: [Int]) -> UIView {
             let cur = Int(st.focusPrefs.num(key))
             let b = UIButton(type: .system)
             b.setTitle("\(title) \(cur)m", for: .normal)
@@ -108,7 +108,7 @@ final class ShellFocus: ShellPage {
             b.showsMenuAsPrimaryAction = true
             return b
         }
-        list.append(row([pick("Focus", "focusMin", [15, 20, 25, 30, 45, 50, 60, 90]), pick("Short", "shortBreakMin", [3, 5, 10, 15]), pick("Long", "longBreakMin", [10, 15, 20, 30]), spacer()], spacing: 8))
+        list.append(row([lengthButton("Focus", "focusMin", [15, 20, 25, 30, 45, 50, 60, 90]), lengthButton("Short", "shortBreakMin", [3, 5, 10, 15]), lengthButton("Long", "longBreakMin", [10, 15, 20, 30]), spacer()], spacing: 8))
         list.append(button("More focus options (café, sounds, cups)", symbol: "cup.and.saucer") { [weak self] in
             self?.root?.showWeb()
         })
