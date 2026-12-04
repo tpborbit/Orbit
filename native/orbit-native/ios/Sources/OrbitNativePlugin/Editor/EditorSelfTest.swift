@@ -468,6 +468,57 @@ extension EditorViewController {
                     }
                 }
             }),
+            ("native shell: New notebook sheet", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/documents")
+                r.notebooks.newNotebook()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                    let nav = r.host?.presentedViewController as? UINavigationController
+                    let ok = nav?.viewControllers.first is ShellNewNotebook
+                    SelfTest.log(ok ? "shell new notebook sheet PASS" : "shell new notebook sheet FAIL")
+                    nav?.dismiss(animated: false)
+                }
+            }),
+            ("native shell: import options", {
+                guard let r = OrbitShell.root else { return }
+                r.notebooks.askWhere(title: "Where should this go?", subtitle: "Lecture 5.pdf", button: "Import here", start: "", importing: true, extra: { _ in }) { _ in }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                    let nav = r.host?.presentedViewController as? UINavigationController
+                    let ok = (nav?.viewControllers.first as? ShellFolderPicker)?.importing == true
+                    SelfTest.log(ok ? "shell import options PASS" : "shell import options FAIL")
+                    nav?.dismiss(animated: false)
+                }
+            }),
+            ("native shell: search inside notebooks", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/documents")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    r.notebooks.search("the")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                        func find(_ v: UIView) -> Bool { (v as? UICollectionView).map { $0.numberOfSections > 3 && $0.numberOfItems(inSection: 3) > 0 } ?? v.subviews.contains(where: find) }
+                        SelfTest.log(find(r.notebooks) ? "shell content search PASS" : "shell content search FAIL")
+                        r.notebooks.search("")
+                    }
+                }
+            }),
+            ("native shell: sidebar open notebooks pinned, groups fold", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/")
+                ShellSidebar.closed = ["Review"]
+                r.sidebar.reset()
+                r.apply(OrbitShell.state)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    func labels(_ v: UIView) -> [String] { ((v as? UILabel)?.text.map { [$0] } ?? []) + v.subviews.flatMap(labels) }
+                    let all = labels(r.sidebar)
+                    let ok = !all.contains("Insights") && !all.contains("Recycle Bin") && !all.contains("Add to today")
+                    SelfTest.log(ok ? "shell sidebar fold PASS" : "shell sidebar fold FAIL \(all.prefix(20))")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                        ShellSidebar.closed = []
+                        r.sidebar.reset()
+                        r.apply(OrbitShell.state)
+                    }
+                }
+            }),
             ("native shell: project details", {
                 guard let r = OrbitShell.root else { return }
                 r.go("/projects")

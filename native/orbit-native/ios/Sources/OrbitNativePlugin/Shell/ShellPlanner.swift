@@ -41,17 +41,19 @@ final class ShellPlanner: ShellPage {
                 let tl = ShellTimeline()
                 tl.theme = t
                 tl.day = d
+                // a tap on the week opens that day (where every block is written out)
+                tl.isUserInteractionEnabled = false
                 var blocks: [ShellTimeline.Block] = []
                 for x in st.sessions where x.str("date") == key && x.str("mode") == "focus" {
-                    blocks.append(.init(start: Date(timeIntervalSince1970: x.num("startedAt") / 1000), end: Date(timeIntervalSince1970: x.num("endedAt") / 1000), color: t.accent, dashed: false))
+                    blocks.append(.init(start: Date(timeIntervalSince1970: x.num("startedAt") / 1000), end: Date(timeIntervalSince1970: x.num("endedAt") / 1000), color: t.accent, dashed: false, title: st.tasks.first { $0.str("id") == x.str("taskId") }?.str("title") ?? "Focus"))
                 }
                 let dayEvents = events.filter { $0.num("start") < d1.timeIntervalSince1970 * 1000 && $0.num("end") > d0.timeIntervalSince1970 * 1000 }
                 for e in dayEvents where !e.bool("allDay") {
-                    blocks.append(.init(start: Date(timeIntervalSince1970: e.num("start") / 1000), end: Date(timeIntervalSince1970: e.num("end") / 1000), color: shellColor(e.str("color"), .systemGray), dashed: true))
+                    blocks.append(.init(start: Date(timeIntervalSince1970: e.num("start") / 1000), end: Date(timeIntervalSince1970: e.num("end") / 1000), color: shellColor(e.str("color"), .systemGray), dashed: true, title: e.str("title")))
                 }
                 for x in st.tasks where x.num("scheduledStart") > 0 {
                     let s = Date(timeIntervalSince1970: x.num("scheduledStart") / 1000)
-                    if cal.isDate(s, inSameDayAs: d) { blocks.append(.init(start: s, end: s.addingTimeInterval(max(30, x.num("estimate")) * 60), color: t.accentText, dashed: true)) }
+                    if cal.isDate(s, inSameDayAs: d) { blocks.append(.init(start: s, end: s.addingTimeInterval(max(30, x.num("estimate")) * 60), color: t.accentText, dashed: true, title: x.str("title"))) }
                 }
                 tl.blocks = blocks
                 let ms = by[key] ?? 0
@@ -92,7 +94,7 @@ final class ShellPlanner: ShellPage {
             if e.bool("allDay") { allDay.append(e.str("title")); continue }
             let s = max(d0, Date(timeIntervalSince1970: e.num("start") / 1000))
             let en = min(d1, Date(timeIntervalSince1970: e.num("end") / 1000))
-            items.append(.init(id: e.str("id"), title: e.str("title"), start: s, minutes: max(15, en.timeIntervalSince(s) / 60), color: shellColor(e.str("color"), .systemGray), kind: "event"))
+            items.append(.init(id: e.str("id"), title: e.str("title"), start: s, minutes: max(15, en.timeIntervalSince(s) / 60), color: shellColor(e.str("color"), .systemGray), kind: "event", editable: e.bool("editable"), raw: e))
         }
         for x in st.sessions where x.str("date") == key && x.str("mode") == "focus" {
             let s = Date(timeIntervalSince1970: x.num("startedAt") / 1000)
@@ -105,6 +107,10 @@ final class ShellPlanner: ShellPage {
         sch.items = items
         sch.onChange = { id, start, mins in
             OrbitShell.command("updateTask", ["id": id, "patch": ["scheduledStart": start.timeIntervalSince1970 * 1000, "estimateMinutes": mins, "dueDate": ShellDates.key(start)]])
+        }
+        sch.onEventChange = { it, start, mins in
+            let e = it.raw
+            OrbitShell.command("moveEvent", ["id": it.id, "eventId": e.str("eventId"), "calendarId": e.str("calendarId"), "title": e.str("title"), "notes": e.str("notes"), "start": start.timeIntervalSince1970 * 1000, "end": start.addingTimeInterval(mins * 60).timeIntervalSince1970 * 1000])
         }
         sch.onTapTime = { [weak self] time in self?.planAt(time) }
         sch.onTapItem = { [weak self] it in self?.itemMenu(it) }
@@ -139,12 +145,14 @@ final class ShellPlanner: ShellPage {
             let hold = UILongPressGestureRecognizer(target: self, action: #selector(dragTask(_:)))
             hold.minimumPressDuration = 0.25
             box.addGestureRecognizer(hold)
+            // or just tap it: it goes to the next free half hour
+            box.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapTask(_:))))
             list.append(box)
         }
         if todo.isEmpty { list.append(empty("Nothing left to plan.")) }
         list.append(entry("Add a task for this day…", id: "planner-day-add") { v in OrbitShell.command("addTask", ["title": v, "dueDate": key]) })
         if !allDay.isEmpty { list.insert(label("All day: " + allDay.joined(separator: ", "), t.font(12, .medium), t.text2, lines: 0), at: 0) }
-        list.append(label("Hold a task and drag it onto the hours. Hold a block to move it; drag its bottom edge to change how long. Tap an empty hour to plan something there.", t.font(12), t.text3, lines: 0))
+        list.append(label("Tap a task to put it in the next free time, or hold and drag it onto the hours. Hold a block or event to move it; drag its bottom edge to change how long. Tap an empty hour to plan something there.", t.font(12), t.text3, lines: 0))
         list.append(button("Open the day page", symbol: "scribble") { OrbitShell.command("dayPage", ["date": key]) })
         let side = card("To plan", list)
         side.widthAnchor.constraint(equalToConstant: 280).isActive = true
@@ -185,6 +193,29 @@ final class ShellPlanner: ShellPage {
         }
     }
 
+    @objc private func tapTask(_ g: UITapGestureRecognizer) {
+        guard let id = g.view?.accessibilityIdentifier?.replacingOccurrences(of: "plan-", with: ""), let sch = schedule else { return }
+        let cal = Calendar.current
+        let busy = sch.items.filter { $0.kind != "focus" }.map { ($0.start, $0.start.addingTimeInterval($0.minutes * 60)) }
+        let est = st.tasks.first { $0.str("id") == id }?.num("estimate") ?? 0
+        let mins = est > 0 ? est : 30
+        // from now (today) or 08:00, in half hours, the first gap long enough
+        var t = cal.isDateInToday(anchor) ? Date() : cal.date(bySettingHour: 8, minute: 0, second: 0, of: anchor)!
+        let m = cal.component(.minute, from: t)
+        t = cal.date(bySetting: .second, value: 0, of: t) ?? t
+        t = t.addingTimeInterval(Double((30 - m % 30) % 30) * 60)
+        let end = cal.date(bySettingHour: 23, minute: 0, second: 0, of: anchor)!
+        while t < end {
+            let e = t.addingTimeInterval(mins * 60)
+            if !busy.contains(where: { $0.0 < e && $0.1 > t }) { break }
+            t = t.addingTimeInterval(1800)
+        }
+        OrbitShell.command("updateTask", ["id": id, "patch": ["scheduledStart": t.timeIntervalSince1970 * 1000, "estimateMinutes": mins, "dueDate": ShellDates.key(t)]])
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        root?.toast("Planned at \(f.string(from: t))")
+    }
+
     private func planAt(_ time: Date) {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
@@ -200,6 +231,10 @@ final class ShellPlanner: ShellPage {
     }
 
     private func itemMenu(_ it: ShellDaySchedule.Item) {
+        if it.kind == "event" {
+            root?.toast(it.editable ? "Hold the event to move it; drag its bottom edge to change how long" : "A repeating or read-only event: change it in the Calendar app")
+            return
+        }
         guard it.kind == "task" else { return }
         let a = UIAlertController(title: it.title, message: nil, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: it.done ? "Not done" : "Mark done", style: .default) { _ in OrbitShell.command("toggleTask", ["id": it.id, "done": !it.done]) })

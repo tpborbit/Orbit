@@ -26,13 +26,35 @@ export const isPdfFile = (f: File) => /\.pdf$/i.test(f.name) || f.type === 'appl
 const supported = (f: File) => isPdfFile(f) || isForeignNotebook(f) || isImageFile(f) || isOfficeFile(f)
 
 /** one file of any kind into the library (the iPad's native Import): PDF, Word / PowerPoint, picture, .note, .goodnotes, .orbit PDF */
-export async function importAnyFile(f: File, folderId?: string) {
+export async function importAnyFile(f: File, folderId?: string, opts: { as?: 'notebook' | 'planner' | 'board'; projectId?: string } = {}) {
   if (isOfficeFile(f)) f = await officeToPdf(f)
   const bundle = isPdfFile(f) ? await readOrbitBundle(f).catch(() => null) : null
-  if (bundle) return importOrbitBundle(bundle, folderId)
-  if (isImageFile(f)) return notebookFromPictures([f], f.name.replace(/\.[^.]+$/, ''), folderId)
-  if (isForeignNotebook(f)) return importForeignNotebook(f, folderId)
-  return importPdfQuick(f, { planner: false, folderId })
+  let doc: OrbitDocument
+  if (bundle) doc = await importOrbitBundle(bundle, folderId)
+  else if (isImageFile(f)) doc = await notebookFromPictures([f], f.name.replace(/\.[^.]+$/, ''), folderId)
+  else if (isForeignNotebook(f)) doc = await importForeignNotebook(f, folderId)
+  else doc = await importPdfQuick(f, { planner: opts.as === 'planner', folderId, projectId: opts.projectId || undefined })
+  if (opts.as === 'board') return { doc, board: await placeOnNewBoard(doc) }
+  return { doc, board: null }
+}
+
+/** every page of a notebook on a new infinite board (four across) */
+export async function placeOnNewBoard(doc: OrbitDocument) {
+  const board = await createBoard({ name: doc.title })
+  const width = 420, gap = 40, cols = 4
+  let rowH = 0, y = 0, z = 0
+  const objs = doc.pages.map((p, i) => {
+    const h = (p.height / p.width) * width
+    if (i % cols === 0 && i) {
+      y += rowH + gap
+      rowH = 0
+    }
+    rowH = Math.max(rowH, h)
+    return makeObject('pdfPage', board.id, ++z, { x: (i % cols) * (width + gap), y, width, height: h }, { documentId: doc.id, pageId: p.id })
+  })
+  await db.canvasObjects.bulkAdd(objs)
+  await db.boards.update(board.id, { updatedAt: nowIso(), viewport: { x: 0, y: 0, scale: 1 } })
+  return board
 }
 
 /** one PDF straight into the library (no review step): used when several files are imported together */

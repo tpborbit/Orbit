@@ -107,6 +107,7 @@ struct ShellDoc {
     var id = "", title = "", kind = "", folderId = "", updatedAt = "", paper = ""
     var favorite = false, planner = false
     var pages = 0, page = 1
+    var pageIds: [String] = []
     var firstKind = "", fileId = "", template = "", index = 0
     var w: Double = 595, h: Double = 842
     init(_ d: [String: Any]) {
@@ -116,6 +117,7 @@ struct ShellDoc {
         folderId = d["folderId"] as? String ?? ""
         updatedAt = d["updatedAt"] as? String ?? ""
         paper = d["paper"] as? String ?? ""
+        pageIds = d["pageIds"] as? [String] ?? []
         favorite = d["favorite"] as? Bool ?? false
         planner = d["planner"] as? Bool ?? false
         pages = (d["pages"] as? NSNumber)?.intValue ?? 0
@@ -261,6 +263,13 @@ enum OrbitShell {
             root?.refreshPage()
         case "toast":
             root?.toast(d["text"] as? String ?? "")
+        case "search":
+            root?.notebooks.searchResults(d)
+        case "cover":
+            if let id = d["id"] as? String, let key = d["key"] as? String, let b = d["data"] as? String, let data = Data(base64Encoded: b), let img = UIImage(data: data) {
+                ShellNotebooks.inkCovers.setObject(img, forKey: key as NSString)
+                root?.notebooks.coverReady(id)
+            }
         default: break
         }
     }
@@ -331,6 +340,8 @@ final class ShellRootView: UIView {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self?.notebooks.focusSearch() }
         }
         pill.onTap = { OrbitShell.command("nav", ["to": "/focus"]) }
+        sidebar.coverFor = { [weak self] d in self?.notebooks.cover(d) }
+        sidebar.onRedraw = { [weak self] in self?.apply(OrbitShell.state) }
         notebooks.root = self
         settings.root = self
         for p in pages.values {

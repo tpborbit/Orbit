@@ -19,10 +19,20 @@ final class ShellToday: ShellPage {
         out.append(header(t.paper ? ShellDates.fmt(Date(), "MMMM") : "Today", t.paper ? ShellDates.fmt(Date(), "EEEE · dd · yyyy") : ShellDates.fmt(Date(), "EEEE d MMMM"), buttons: [button("Plan", symbol: "calendar") { [weak self] in self?.root?.go("/planner") }]))
         // A: the numbers
         out.append(row([
-            stat("Focused today", ShellDates.minutes(focusToday)),
-            stat("Today’s plan", "\(doneCount) / \(mine.count)", mine.isEmpty ? "" : "\(Int(Double(doneCount) / Double(max(1, mine.count)) * 100))%"),
-            stat("Study streak", "\(streak()) days"),
-            stat("Due this week", "\(dueWeek)", overdue > 0 ? "\(overdue) overdue" : "", noteColor: overdue > 0 ? .systemRed : nil),
+            stat("Focused today", ShellDates.minutes(focusToday), action: { [weak self] in self?.root?.go("/analytics") }),
+            stat("Today’s plan", "\(doneCount) / \(mine.count)", mine.isEmpty ? "" : "\(Int(Double(doneCount) / Double(max(1, mine.count)) * 100))%", action: { [weak self] in
+                guard let tasks = self?.root?.pages["/tasks"] as? ShellTasks else { return }
+                tasks.project = ""
+                tasks.filter = "today"
+                self?.root?.go("/tasks")
+            }),
+            stat("Study streak", "\(streak()) days", action: { [weak self] in self?.root?.go("/analytics") }),
+            stat("Due this week", "\(dueWeek)", overdue > 0 ? "\(overdue) overdue" : "", noteColor: overdue > 0 ? .systemRed : nil, action: { [weak self] in
+                guard let tasks = self?.root?.pages["/tasks"] as? ShellTasks else { return }
+                tasks.project = ""
+                tasks.filter = overdue > 0 ? "overdue" : "upcoming"
+                self?.root?.go("/tasks")
+            }),
         ], spacing: 12, equal: true))
 
         // B: the day as a timeline (done focus = solid, planned = dashed, events)
@@ -32,17 +42,17 @@ final class ShellToday: ShellPage {
         let d0 = ShellDates.startOfToday
         tl.blocks = st.sessions.filter { $0.str("date") == today && $0.str("mode") == "focus" }.map { (x: [String: Any]) -> ShellTimeline.Block in
             let x0 = x
-            return ShellTimeline.Block(start: Date(timeIntervalSince1970: x0.num("startedAt") / 1000), end: Date(timeIntervalSince1970: x0.num("endedAt") / 1000), color: t.accent, dashed: false)
+            return ShellTimeline.Block(start: Date(timeIntervalSince1970: x0.num("startedAt") / 1000), end: Date(timeIntervalSince1970: x0.num("endedAt") / 1000), color: t.accent, dashed: false, title: OrbitShell.state.tasks.first { $0.str("id") == x0.str("taskId") }?.str("title") ?? "Focus")
         }
         let events = ShellEvents.get(from: d0, to: d0.addingTimeInterval(86400)) ?? []
         tl.blocks += events.filter { !$0.bool("allDay") }.map { (e: [String: Any]) -> ShellTimeline.Block in
-            ShellTimeline.Block(start: Date(timeIntervalSince1970: e.num("start") / 1000), end: Date(timeIntervalSince1970: e.num("end") / 1000), color: shellColor(e.str("color"), .systemGray), dashed: true)
+            ShellTimeline.Block(start: Date(timeIntervalSince1970: e.num("start") / 1000), end: Date(timeIntervalSince1970: e.num("end") / 1000), color: shellColor(e.str("color"), .systemGray), dashed: true, title: e.str("title"))
         }
         tl.blocks += tasks.filter { $0.num("scheduledStart") > 0 && $0.str("status") != "done" && Calendar.current.isDateInToday(Date(timeIntervalSince1970: $0.num("scheduledStart") / 1000)) }.map { (x: [String: Any]) -> ShellTimeline.Block in
             let s = Date(timeIntervalSince1970: x.num("scheduledStart") / 1000)
-            return ShellTimeline.Block(start: s, end: s.addingTimeInterval(max(30, x.num("estimate")) * 60), color: t.accentText, dashed: true)
+            return ShellTimeline.Block(start: s, end: s.addingTimeInterval(max(30, x.num("estimate")) * 60), color: t.accentText, dashed: true, title: x.str("title"))
         }
-        out.append(card("Your day", action: ("Open in Planner", { [weak self] in self?.root?.go("/planner") }), [sized(tl, h: 64), label("Solid: focus done · dotted: planned and events", t.font(12), t.text3)]))
+        out.append(card("Your day", action: ("Open in Planner", { [weak self] in self?.root?.go("/planner") }), [sized(tl, h: 64), label("Solid: focus done · dotted: planned and events · tap a block to see what it is", t.font(12), t.text3)]))
 
         // plan + focus side by side
         var plan: [UIView] = mine.isEmpty ? [empty("Nothing due today. Add something below.")] : mine.prefix(8).map { taskRow($0, showDate: $0.str("dueDate") != today) }

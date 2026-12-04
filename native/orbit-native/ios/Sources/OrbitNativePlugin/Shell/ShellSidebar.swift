@@ -24,7 +24,7 @@ final class ShellSidebar: UIView {
         ("Library", [("/documents", "Notebooks", "books.vertical"), ("/workspace", "My Workspace", "square.grid.2x2")]),
         ("Plan", [("/", "Today", "sun.max"), ("/planner", "Planner", "calendar"), ("/tasks", "Tasks", "checklist"), ("/projects", "Projects", "folder")]),
         ("Study", [("/focus", "Focus", "timer"), ("/study", "Study With Me", "play.rectangle")]),
-        ("Review", [("/analytics", "Insights", "chart.bar"), ("/trash", "Recycle Bin", "trash")]),
+        ("Review", [("/analytics", "Insights", "chart.bar")]),
     ]
 
     override init(frame: CGRect) {
@@ -41,6 +41,21 @@ final class ShellSidebar: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     var onFolder: ((String) -> Void)?
+    /// a notebook's first page, for the open notebooks
+    var coverFor: ((ShellDoc) -> UIImage?)?
+    /// folded-up groups, and whether the folders under Notebooks show (this iPad)
+    static var closed: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "orbit-shell-closed") ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: "orbit-shell-closed") }
+    }
+    private func toggle(_ k: String) {
+        var c = ShellSidebar.closed
+        if c.contains(k) { c.remove(k) } else { c.insert(k) }
+        ShellSidebar.closed = c
+        lastKey = ""
+        onRedraw?()
+    }
+    var onRedraw: (() -> Void)?
     var onSearch: (() -> Void)?
 
     func apply(_ s: ShellState, current: String, folder: String = "") {
@@ -49,7 +64,7 @@ final class ShellSidebar: UIView {
         let ids = Set(s.folders.map { $0.id })
         let tops = s.folders.filter { $0.parentId.isEmpty || !ids.contains($0.parentId) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        let key = "\(collapsed)|\(current)|\(folder)|\(t.dark)|\(t.style)|\(t.accent)|\(t.serif)|\(open.map { $0.0 + $0.1.title })|\(tops.map { $0.id + $0.name + $0.color })|\(ShellSidebar.hidden.sorted())"
+        let key = "\(collapsed)|\(current)|\(folder)|\(t.dark)|\(t.style)|\(t.accent)|\(t.serif)|\(open.map { $0.0 + $0.1.title })|\(tops.map { $0.id + $0.name + $0.color })|\(ShellSidebar.hidden.sorted())|\(ShellSidebar.closed.sorted())|\(open.map { $0.1.updatedAt })"
         guard key != lastKey else { return }
         lastKey = key
         backgroundColor = t.panel
@@ -100,12 +115,7 @@ final class ShellSidebar: UIView {
         }
         stack.setCustomSpacing(12, after: stack.arrangedSubviews.last!)
 
-        // + Add to today (from anywhere) and search
-        let add = shellButton(collapsed ? "" : "Add to today", symbol: "plus", theme: t, primary: true) { [weak self] in self?.askAddToday() }
-        add.accessibilityLabel = "Add to today"
-        add.accessibilityIdentifier = "shell-add-today"
-        stack.addArrangedSubview(add)
-        stack.setCustomSpacing(8, after: add)
+        // search (Add to today lives on Today, the Planner and the focus pill's page)
         let search = row("Search", symbol: "magnifyingglass", on: false, t: t) { [weak self] in self?.onSearch?() }
         search.backgroundColor = t.hover
         search.accessibilityIdentifier = "shell-sidebar-search"
@@ -115,25 +125,50 @@ final class ShellSidebar: UIView {
         for (g, items) in ShellSidebar.groups {
             let visible = items.filter { !ShellSidebar.hidden.contains($0.route) || $0.route == "/documents" || $0.route == "/" }
             guard !visible.isEmpty else { continue }
-            stack.addArrangedSubview(collapsed ? divider(t) : header(g, t))
+            let shut = ShellSidebar.closed.contains(g) && !collapsed
+            stack.addArrangedSubview(collapsed ? divider(t) : header(g, t, open: !shut) { [weak self] in self?.toggle(g) })
+            if shut { continue }
             for it in visible {
                 let on = it.route == "/" ? current == "/" : (current == it.route || current.hasPrefix(it.route + "/")) && !(it.route == "/documents" && !folder.isEmpty)
-                stack.addArrangedSubview(row(it.label, symbol: it.symbol, on: on, t: t) { [weak self] in self?.onPick?(it.route) })
-                // the top folders, right under Notebooks
-                if it.route == "/documents" && !collapsed {
-                    for f in tops.prefix(12) {
-                        let fon = current == "/documents" && folder == f.id
-                        let r = row(f.name, symbol: "folder.fill", on: fon, t: t, indent: 22, small: true, tint: shellColor(f.color, t.text2)) { [weak self] in self?.onFolder?(f.id) }
-                        r.accessibilityLabel = "Folder \(f.name)"
-                        stack.addArrangedSubview(r)
+                let r = row(it.label, symbol: it.symbol, on: on, t: t) { [weak self] in self?.onPick?(it.route) }
+                stack.addArrangedSubview(r)
+                // Notebooks: its folders drop down (the arrow folds them away)
+                if it.route == "/documents" && !collapsed && !tops.isEmpty {
+                    let showing = !ShellSidebar.closed.contains("folders")
+                    let chev = UIButton(type: .system)
+                    chev.setImage(UIImage(systemName: showing ? "chevron.down" : "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)), for: .normal)
+                    chev.tintColor = t.text3
+                    chev.accessibilityLabel = showing ? "Hide folders" : "Show folders"
+                    chev.accessibilityIdentifier = "shell-folders-toggle"
+                    chev.addAction(UIAction { [weak self] _ in self?.toggle("folders") }, for: .touchUpInside)
+                    chev.translatesAutoresizingMaskIntoConstraints = false
+                    r.addSubview(chev)
+                    NSLayoutConstraint.activate([chev.trailingAnchor.constraint(equalTo: r.trailingAnchor, constant: -2), chev.centerYAnchor.constraint(equalTo: r.centerYAnchor), chev.widthAnchor.constraint(equalToConstant: 36), chev.heightAnchor.constraint(equalToConstant: 36)])
+                    if showing {
+                        for f in tops.prefix(12) {
+                            let fon = current == "/documents" && folder == f.id
+                            let fr = row(f.name, symbol: "folder.fill", on: fon, t: t, indent: 22, small: true, tint: shellColor(f.color, t.text2)) { [weak self] in self?.onFolder?(f.id) }
+                            fr.accessibilityLabel = "Folder \(f.name)"
+                            stack.addArrangedSubview(fr)
+                        }
                     }
                 }
             }
         }
+        // the open notebooks: always in view at the bottom (no scrolling to find them), each with its first page
         if !open.isEmpty {
-            stack.addArrangedSubview(collapsed ? divider(t) : header("Open notebooks", t))
-            for (id, d) in open {
+            if !collapsed { bottom.addArrangedSubview(header("Open notebooks", t)) } else { bottom.addArrangedSubview(divider(t)) }
+            for (id, d) in open.prefix(6) {
                 let r = row(d.title, symbol: d.kind == "pdf" ? "doc.richtext" : "book.closed", on: false, t: t) { OrbitShell.command("openDoc", ["id": id]) }
+                if let img = coverFor?(d), let icon = r.subviews.compactMap({ $0 as? UIImageView }).first {
+                    icon.image = img
+                    icon.contentMode = .scaleAspectFit
+                    icon.layer.cornerRadius = 3
+                    icon.layer.borderWidth = 0.5
+                    icon.layer.borderColor = t.separator.cgColor
+                    icon.clipsToBounds = true
+                    icon.heightAnchor.constraint(equalToConstant: 30).isActive = true
+                }
                 let x = UIButton(type: .system)
                 x.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)), for: .normal)
                 x.tintColor = t.text3
@@ -143,7 +178,11 @@ final class ShellSidebar: UIView {
                 x.isHidden = collapsed
                 r.addSubview(x)
                 NSLayoutConstraint.activate([x.trailingAnchor.constraint(equalTo: r.trailingAnchor, constant: -4), x.centerYAnchor.constraint(equalTo: r.centerYAnchor), x.widthAnchor.constraint(equalToConstant: 32), x.heightAnchor.constraint(equalToConstant: 32)])
-                stack.addArrangedSubview(r)
+                bottom.addArrangedSubview(r)
+            }
+            if open.count > 6 {
+                let more = row("\(open.count - 6) more open", symbol: "ellipsis", on: false, t: t, small: true) { [weak self] in self?.onPick?("/documents") }
+                bottom.addArrangedSubview(more)
             }
         }
         setNeedsLayout()
@@ -159,15 +198,28 @@ final class ShellSidebar: UIView {
         return v
     }
 
-    private func header(_ title: String, _ t: ShellTheme) -> UIView {
+    /// a group's title; with a fold action it's a dropdown (tap to hide or show the group)
+    private func header(_ title: String, _ t: ShellTheme, open: Bool = true, fold: (() -> Void)? = nil) -> UIView {
         let l = UILabel()
         l.text = title.uppercased()
         l.font = t.font(11, .semibold)
         l.textColor = t.text3
-        let v = UIView()
+        let v = UIControl()
         l.translatesAutoresizingMaskIntoConstraints = false
+        l.isUserInteractionEnabled = false
         v.addSubview(l)
         NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 12), l.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -4), v.heightAnchor.constraint(equalToConstant: 30)])
+        if let fold = fold {
+            let c = UIImageView(image: UIImage(systemName: open ? "chevron.down" : "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .bold)))
+            c.tintColor = t.text3
+            c.translatesAutoresizingMaskIntoConstraints = false
+            v.addSubview(c)
+            NSLayoutConstraint.activate([c.leadingAnchor.constraint(equalTo: l.trailingAnchor, constant: 6), c.centerYAnchor.constraint(equalTo: l.centerYAnchor)])
+            v.addAction(UIAction { _ in fold() }, for: .touchUpInside)
+            v.isAccessibilityElement = true
+            v.accessibilityLabel = "\(title), \(open ? "shown" : "hidden")"
+            v.accessibilityTraits = .button
+        }
         return v
     }
 
@@ -235,11 +287,12 @@ final class ShellSidebar: UIView {
         super.layoutSubviews()
         let top = safeAreaInsets.top + 14
         let inset: CGFloat = 12
-        bottom.frame = .zero
-        scroll.frame = CGRect(x: 0, y: top, width: bounds.width, height: bounds.height - top)
+        let bh = bottom.arrangedSubviews.isEmpty ? 0 : bottom.systemLayoutSizeFitting(CGSize(width: bounds.width - inset * 2, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+        bottom.frame = CGRect(x: inset, y: bounds.height - safeAreaInsets.bottom - 10 - bh, width: bounds.width - inset * 2, height: bh)
+        scroll.frame = CGRect(x: 0, y: top, width: bounds.width, height: bottom.frame.minY - top - 6)
         let w = bounds.width - inset * 2
         let h = stack.systemLayoutSizeFitting(CGSize(width: w, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
         stack.frame = CGRect(x: inset, y: 0, width: w, height: h)
-        scroll.contentSize = CGSize(width: bounds.width, height: h + 24 + safeAreaInsets.bottom)
+        scroll.contentSize = CGSize(width: bounds.width, height: h + 16)
     }
 }
