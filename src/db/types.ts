@@ -543,7 +543,7 @@ export type FontChoice = 'default' | 'system' | 'kanit' | 'sarabun' | 'mitr' | '
 export type UiStyle = 'original' | 'cute' | 'minimal' | 'paper' | 'midnight'
 
 /** Paper theme colours (from the 2027 planners) */
-export type PaperPalette = 'muted' | 'sage' | 'blush' | 'ocean'
+export type PaperPalette = 'muted' | 'sage' | 'blush' | 'ocean' | 'pink'
 
 export interface Settings {
   id: 'settings'

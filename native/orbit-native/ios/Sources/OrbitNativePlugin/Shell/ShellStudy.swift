@@ -69,7 +69,7 @@ final class ShellStudy: ShellPage {
             r.layoutMargins = UIEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
             r.backgroundColor = on ? t.accentSoft : .clear
             r.layer.cornerRadius = 9
-            return ShellTap(r) { [weak self] in self?.list = key; self?.query = ""; self?.apply(OrbitShell.state) }
+            return ShellTap(r) { [weak self] in self?.list = key; self?.query = ""; self?.refresh() }
         }
         func head(_ s: String) -> UIView { label(s.uppercased(), t.font(11, .semibold), t.text3) }
         var side: [UIView] = [head("Library"), item("all", "All videos", vids.count, symbol: "play.rectangle"), item("fav", "Favourites", vids.filter { $0.bool("favorite") }.count, symbol: "heart"), item("recent", "Recently added", min(20, vids.count), symbol: "clock.arrow.circlepath"), head("Groups")]
@@ -135,7 +135,7 @@ final class ShellStudy: ShellPage {
         let vids = st.videos
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         if q.isEmpty {
-            apply(OrbitShell.state)
+            refresh()
             searchField?.becomeFirstResponder()
             return
         }

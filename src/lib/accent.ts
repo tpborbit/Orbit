@@ -51,6 +51,7 @@ export const PAPER_PALETTES: Record<PaperPalette, { label: string; dark: string;
   muted: { label: 'Muted', dark: '#4a3b30', mid: '#b9c7cb', light: '#e7c9cb', sand: '#c9b08a', ink: '#2a2520', inkDark: '#d9c3ab' },
   sage: { label: 'Sage', dark: '#4e5a48', mid: '#9ca89c', light: '#dce6da', sand: '#ded8c6', ink: '#27301f', inkDark: '#b9c9b0' },
   blush: { label: 'Blush', dark: '#6c4848', mid: '#baa2a2', light: '#f0dada', sand: '#e4d2c6', ink: '#3a2424', inkDark: '#e2b9b9' },
+  pink: { label: 'Pink', dark: '#b85c7e', mid: '#f0b9cc', light: '#fbe1ea', sand: '#f6d9d2', ink: '#4a2232', inkDark: '#f3b3c9' },
   ocean: { label: 'Ocean', dark: '#304254', mid: '#909ca8', light: '#d6e0ea', sand: '#ded8c6', ink: '#1c2834', inkDark: '#a9bfd6' },
 }
 

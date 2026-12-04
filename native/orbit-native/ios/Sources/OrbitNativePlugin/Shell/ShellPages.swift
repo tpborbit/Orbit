@@ -72,11 +72,40 @@ class ShellPage: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private var lastSig: Data?
+    /// draw again even if the state is the same (a page's own filter changed)
+    func refresh() { lastSig = nil; apply(OrbitShell.state) }
+    func invalidate() { lastSig = nil }
+
     func apply(_ s: ShellState) {
+        // nothing changed: keep the page as it is (and whatever you're typing)
+        let sig = try? JSONSerialization.data(withJSONObject: s.raw, options: [.sortedKeys])
+        if let sig = sig, sig == lastSig { st = s; return }
+        lastSig = sig
         st = s
+        // typing in a field: the redrawn page gets your text and the keyboard back
+        let typing = ShellPage.firstEntry(in: stack)
+        let key = typing.map { $0.accessibilityIdentifier ?? $0.placeholder ?? "" }
+        let text = typing?.text
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for v in build() { stack.addArrangedSubview(v) }
+        if let key = key, let f = ShellPage.entry(in: stack, key: key) {
+            f.text = text
+            UIView.performWithoutAnimation { f.becomeFirstResponder() }
+        }
         setNeedsLayout()
+    }
+
+    static func firstEntry(in v: UIView) -> UITextField? {
+        if let f = v as? UITextField, f.isFirstResponder { return f }
+        for s in v.subviews { if let f = firstEntry(in: s) { return f } }
+        return nil
+    }
+
+    static func entry(in v: UIView, key: String) -> UITextField? {
+        if let f = v as? UITextField, (f.accessibilityIdentifier ?? f.placeholder ?? "") == key { return f }
+        for s in v.subviews { if let f = entry(in: s, key: key) { return f } }
+        return nil
     }
 
     /// override: the page's cards, top to bottom
@@ -228,8 +257,9 @@ class ShellPage: UIView {
         f.layer.cornerRadius = 10
         f.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
         f.leftViewMode = .always
-        f.returnKeyType = .done
-        f.accessibilityIdentifier = id
+        f.returnKeyType = .send
+        f.enablesReturnKeyAutomatically = true
+        f.accessibilityIdentifier = id ?? "entry-" + placeholder
         f.heightAnchor.constraint(equalToConstant: 42).isActive = true
         return f
     }
@@ -356,8 +386,12 @@ final class ShellEntry: UITextField, UITextFieldDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        // Return (or the keyboard's done) adds it and keeps the field open for the next one
         let v = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !v.isEmpty { submit(v); text = "" }
+        guard !v.isEmpty else { resignFirstResponder(); return false }
+        submit(v)
+        text = ""
+        OrbitShell.root?.toast("Added “\(v)”")
         return false
     }
 }

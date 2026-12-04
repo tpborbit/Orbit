@@ -23,7 +23,7 @@ final class ShellInsights: ShellPage {
         seg.selectedSegmentTintColor = t.accent
         seg.setTitleTextAttributes([.foregroundColor: t.onAccent], for: .selected)
         seg.setTitleTextAttributes([.foregroundColor: t.text], for: .normal)
-        seg.addAction(UIAction { [weak self] _ in self?.days = [14, 30, 90][seg.selectedSegmentIndex]; self?.apply(OrbitShell.state) }, for: .valueChanged)
+        seg.addAction(UIAction { [weak self] _ in self?.days = [14, 30, 90][seg.selectedSegmentIndex]; self?.refresh() }, for: .valueChanged)
         var out: [UIView] = [header("Insights", nil, buttons: [seg])]
         out.append(row([
             stat("Focused", ShellDates.minutes(total * 60000)),

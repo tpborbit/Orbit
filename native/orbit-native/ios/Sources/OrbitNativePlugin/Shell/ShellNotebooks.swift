@@ -1,18 +1,24 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// Native Notebooks (the home of Orbit): Continue where you left off, Today canvas, folders, search and every notebook.
+/// Native Notebooks (the home of Orbit): Today canvas and continue, then real folders you tap into (folders inside
+/// folders, a path at the top), then the notebooks in the folder you're in. Favourites and search look everywhere.
 final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     weak var root: ShellRootView?
     private var st = ShellState()
-    private var filter = ""          // "" all, "★" favourites, or a folder id
+    /// the folder you're in ("" = the top)
+    private(set) var folder = ""
+    private var favourites = false
     private var query = ""
     private var shown: [ShellDoc] = []
+    private var subfolders: [ShellFolder] = []
     private var recent: [ShellDoc] = []
     private var asked = Set<String>()
+    /// where a new notebook or import goes by default
+    var filter: String { folder }
+    private let top = ShellNotebooksTop()
     private lazy var grid: UICollectionView = {
         let l = UICollectionViewFlowLayout()
-        l.sectionHeadersPinToVisibleBounds = false
         let c = UICollectionView(frame: .zero, collectionViewLayout: l)
         c.backgroundColor = .clear
         c.alwaysBounceVertical = true
@@ -20,7 +26,8 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         c.delegate = self
         c.register(ShellDocCell.self, forCellWithReuseIdentifier: "doc")
         c.register(ShellRecentCell.self, forCellWithReuseIdentifier: "recent")
-        c.register(ShellHeader.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "head")
+        c.register(ShellFolderCell.self, forCellWithReuseIdentifier: "folder")
+        c.register(ShellLabelHeader.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "head")
         c.keyboardDismissMode = .onDrag
         c.accessibilityIdentifier = "shell-notebooks"
         return c
@@ -29,30 +36,84 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     override init(frame: CGRect) {
         super.init(frame: frame)
         addSubview(grid)
+        addSubview(top)
+        top.owner = self
     }
     required init?(coder: NSCoder) { fatalError() }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        grid.frame = bounds
-        grid.contentInset = UIEdgeInsets(top: safeAreaInsets.top + 8, left: 0, bottom: 40, right: 0)
+        let th: CGFloat = 158
+        top.frame = CGRect(x: 0, y: safeAreaInsets.top + 8, width: bounds.width, height: th)
+        let y = top.frame.maxY
+        grid.frame = CGRect(x: 0, y: y, width: bounds.width, height: bounds.height - y)
+        grid.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 40, right: 0)
         grid.collectionViewLayout.invalidateLayout()
     }
 
     func apply(_ s: ShellState) {
         st = s
+        if !folder.isEmpty && !st.folders.contains(where: { $0.id == folder }) { folder = "" }
         recompute()
+        top.set(st, folder: folder, favourites: favourites, query: query)
         grid.reloadData()
     }
+
+    func open(folder id: String) {
+        folder = id
+        favourites = false
+        query = ""
+        top.clearSearch()
+        recompute()
+        top.set(st, folder: folder, favourites: favourites, query: query)
+        grid.reloadData()
+        grid.setContentOffset(.zero, animated: false)
+    }
+
+    func focusSearch() { top.focusSearch() }
+
+    func path(_ id: String) -> [ShellFolder] {
+        var out: [ShellFolder] = []
+        var cur = st.folders.first { $0.id == id }
+        while let c = cur, out.count < 20 {
+            out.insert(c, at: 0)
+            cur = st.folders.first { $0.id == c.parentId }
+        }
+        return out
+    }
+
+    private func children(_ id: String) -> [ShellFolder] {
+        st.folders.filter { f in id.isEmpty ? (f.parentId.isEmpty || !st.folders.contains { $0.id == f.parentId }) : f.parentId == id }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func counts(_ f: ShellFolder) -> String {
+        let sub = st.folders.filter { $0.parentId == f.id }.count
+        let n = st.docs.filter { !$0.planner && $0.folderId == f.id }.count
+        var parts: [String] = []
+        if sub > 0 { parts.append("\(sub) folder\(sub == 1 ? "" : "s")") }
+        parts.append("\(n) notebook\(n == 1 ? "" : "s")")
+        return parts.joined(separator: " · ")
+    }
+
+    private var atHome: Bool { folder.isEmpty && !favourites && query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private func recompute() {
         let docs = st.docs.filter { !$0.planner }
         recent = Array(docs.sorted { $0.updatedAt > $1.updatedAt }.prefix(3))
-        var list = docs
-        if filter == "★" { list = list.filter { $0.favorite } } else if !filter.isEmpty { list = list.filter { $0.folderId == filter } }
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        if !q.isEmpty { list = st.docs.filter { $0.title.lowercased().contains(q) } }
-        shown = list.sorted { $0.updatedAt > $1.updatedAt }
+        if !q.isEmpty {
+            subfolders = st.folders.filter { $0.name.lowercased().contains(q) }
+            shown = st.docs.filter { $0.title.lowercased().contains(q) }
+        } else if favourites {
+            subfolders = []
+            shown = docs.filter { $0.favorite }
+        } else {
+            subfolders = children(folder)
+            let known = Set(st.folders.map { $0.id })
+            shown = docs.filter { folder.isEmpty ? ($0.folderId.isEmpty || !known.contains($0.folderId)) : $0.folderId == folder }
+        }
+        shown.sort { $0.updatedAt > $1.updatedAt }
     }
 
     func fileReady(_ id: String) {
@@ -60,53 +121,91 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         grid.reloadData()
     }
 
-    // MARK: sections: 0 = Today canvas + continue, 1 = all notebooks
+    // MARK: from the top bar
 
-    func numberOfSections(in collectionView: UICollectionView) -> Int { 2 }
+    func pick(_ f: String) {
+        if f == "★" {
+            favourites.toggle()
+            if favourites { folder = "" }
+        } else {
+            open(folder: f)
+            return
+        }
+        recompute()
+        top.set(st, folder: folder, favourites: favourites, query: query)
+        grid.reloadData()
+    }
+
+    func search(_ q: String) {
+        query = q
+        recompute()
+        // only the grid changes: the search field above keeps the keyboard
+        UIView.performWithoutAnimation { grid.reloadData() }
+    }
+
+    // MARK: sections: 0 = Today canvas + continue (at the top only), 1 = folders, 2 = notebooks
+
+    func numberOfSections(in collectionView: UICollectionView) -> Int { 3 }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        section == 0 ? 1 + recent.count : shown.count
+        switch section {
+        case 0: return atHome ? 1 + recent.count : 0
+        case 1: return subfolders.count + (query.isEmpty && !favourites ? 1 : 0)
+        default: return shown.count
+        }
     }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {
         let t = st.theme
-        if ip.section == 0 {
+        switch ip.section {
+        case 0:
             let c = collectionView.dequeueReusableCell(withReuseIdentifier: "recent", for: ip) as! ShellRecentCell
-            if ip.item == 0 {
-                c.setToday(t)
-            } else {
+            if ip.item == 0 { c.setToday(t) } else {
                 let d = recent[ip.item - 1]
                 c.set(d, theme: t, cover: cover(d))
             }
             return c
+        case 1:
+            let c = collectionView.dequeueReusableCell(withReuseIdentifier: "folder", for: ip) as! ShellFolderCell
+            if ip.item < subfolders.count {
+                let f = subfolders[ip.item]
+                c.set(f.name, sub: counts(f), color: shellColor(f.color, t.accent), theme: t)
+            } else {
+                c.setNew(t)
+            }
+            return c
+        default:
+            let c = collectionView.dequeueReusableCell(withReuseIdentifier: "doc", for: ip) as! ShellDocCell
+            let d = shown[ip.item]
+            c.set(d, theme: t, folder: (favourites || !query.isEmpty) ? st.folders.first { $0.id == d.folderId } : nil, cover: cover(d))
+            return c
         }
-        let c = collectionView.dequeueReusableCell(withReuseIdentifier: "doc", for: ip) as! ShellDocCell
-        let d = shown[ip.item]
-        c.set(d, theme: t, folder: st.folders.first { $0.id == d.folderId }, cover: cover(d))
-        return c
     }
 
     func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at ip: IndexPath) -> UICollectionReusableView {
-        let h = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: "head", for: ip) as! ShellHeader
-        if ip.section == 0 {
-            h.setTop(st, filter: filter, query: query, owner: self)
-        } else {
-            let name = filter == "★" ? "Favourites" : st.folders.first { $0.id == filter }?.name ?? "All notebooks"
-            h.setLabel(query.isEmpty ? name : "Results", theme: st.theme)
+        let h = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: "head", for: ip) as! ShellLabelHeader
+        let text: String
+        switch ip.section {
+        case 0: text = "Today canvas & continue where you left off"
+        case 1: text = query.isEmpty ? "Folders" : "Folders found"
+        default: text = !query.isEmpty ? "Notebooks found" : favourites ? "Favourites" : folder.isEmpty ? "Notebooks" : "In this folder"
         }
+        h.set(text, theme: st.theme)
         return h
     }
 
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, referenceSizeForHeaderInSection section: Int) -> CGSize {
-        CGSize(width: collectionView.bounds.width, height: section == 0 ? 206 : 44)
+        let n = self.collectionView(collectionView, numberOfItemsInSection: section)
+        return CGSize(width: collectionView.bounds.width, height: n == 0 ? 0 : 40)
     }
 
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, insetForSectionAt section: Int) -> UIEdgeInsets {
-        UIEdgeInsets(top: 4, left: 28, bottom: section == 0 ? 8 : 20, right: 28)
+        let n = self.collectionView(collectionView, numberOfItemsInSection: section)
+        return n == 0 ? .zero : UIEdgeInsets(top: 4, left: 28, bottom: 18, right: 28)
     }
 
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, minimumInteritemSpacingForSectionAt section: Int) -> CGFloat { 16 }
-    func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, minimumLineSpacingForSectionAt section: Int) -> CGFloat { 18 }
+    func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, minimumLineSpacingForSectionAt section: Int) -> CGFloat { section == 1 ? 12 : 18 }
 
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt ip: IndexPath) -> CGSize {
         let w = collectionView.bounds.width - 56
@@ -114,29 +213,46 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
             let n: CGFloat = 4
             return CGSize(width: floor((w - 16 * (n - 1)) / n), height: 92)
         }
+        if ip.section == 1 {
+            let n = max(2, floor((w + 16) / 220))
+            return CGSize(width: floor((w - 16 * (n - 1)) / n), height: 64)
+        }
         let n = max(3, floor((w + 16) / 150))
         let cw = floor((w - 16 * (n - 1)) / n)
         return CGSize(width: cw, height: cw * 4 / 3 + 46)
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt ip: IndexPath) {
-        if ip.section == 0 && ip.item == 0 { OrbitShell.command("todayCanvas"); return }
-        let d = ip.section == 0 ? recent[ip.item - 1] : shown[ip.item]
-        OrbitShell.command("openDoc", ["id": d.id])
+        switch ip.section {
+        case 0:
+            if ip.item == 0 { OrbitShell.command("todayCanvas") } else { OrbitShell.command("openDoc", ["id": recent[ip.item - 1].id]) }
+        case 1:
+            if ip.item < subfolders.count { open(folder: subfolders[ip.item].id) } else { newFolder() }
+        default:
+            OrbitShell.command("openDoc", ["id": shown[ip.item].id])
+        }
     }
 
     func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemAt ip: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
         if ip.section == 0 && ip.item == 0 { return nil }
+        if ip.section == 1 {
+            guard ip.item < subfolders.count else { return nil }
+            let f = subfolders[ip.item]
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in self?.folderMenu(f) }
+        }
         let d = ip.section == 0 ? recent[ip.item - 1] : shown[ip.item]
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in self?.menu(for: d) }
     }
 
+    /// "Where should this go?": every folder, inside one another
+    func askWhere(title: String, subtitle: String, button: String, start: String, excluding: String? = nil, _ done: @escaping (String) -> Void) {
+        let vc = ShellFolderPicker(title: title, subtitle: subtitle, button: button, selected: start, excluding: excluding, done: done)
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .formSheet
+        root?.present(nav)
+    }
+
     private func menu(for d: ShellDoc) -> UIMenu {
-        let move = UIMenu(title: "Move to folder", image: UIImage(systemName: "folder"), children:
-            [UIAction(title: "No folder", state: d.folderId.isEmpty ? .on : .off) { _ in OrbitShell.command("moveDoc", ["id": d.id, "folderId": ""]) }] +
-            st.folders.sorted { $0.name < $1.name }.map { f in
-                UIAction(title: f.name, image: UIImage(systemName: "circle.fill")?.withTintColor(shellColor(f.color, .gray), renderingMode: .alwaysOriginal), state: d.folderId == f.id ? .on : .off) { _ in OrbitShell.command("moveDoc", ["id": d.id, "folderId": f.id]) }
-            })
         return UIMenu(children: [
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Open", image: UIImage(systemName: "book")) { _ in OrbitShell.command("openDoc", ["id": d.id]) },
@@ -144,7 +260,9 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
             ]),
             UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.rename(d) },
             UIAction(title: d.favorite ? "Remove from favourites" : "Add to favourites", image: UIImage(systemName: d.favorite ? "star.slash" : "star")) { _ in OrbitShell.command("favoriteDoc", ["id": d.id, "on": !d.favorite]) },
-            move,
+            UIAction(title: "Move to…", image: UIImage(systemName: "folder")) { [weak self] _ in
+                self?.askWhere(title: "Move to", subtitle: d.title, button: "Move here", start: d.folderId) { id in OrbitShell.command("moveDoc", ["id": d.id, "folderId": id]) }
+            },
             UIAction(title: "Duplicate", image: UIImage(systemName: "plus.square.on.square")) { _ in OrbitShell.command("duplicateDoc", ["id": d.id]) },
             UIAction(title: "Move to Recycle Bin", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in OrbitShell.command("deleteDoc", ["id": d.id]) },
         ])
@@ -162,21 +280,6 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     // MARK: header actions
-
-    func pick(_ f: String) {
-        filter = filter == f ? "" : f
-        recompute()
-        grid.reloadData()
-    }
-
-    func search(_ q: String) {
-        query = q
-        recompute()
-        // only the notebooks below change (the search field keeps the keyboard)
-        UIView.performWithoutAnimation {
-            grid.reloadSections(IndexSet(integer: 1))
-        }
-    }
 
     func newNotebook() {
         let a = UIAlertController(title: "New notebook", message: "Choose the paper", preferredStyle: .alert)
@@ -201,7 +304,8 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
             l.addAction(UIAlertAction(title: "Cancel", style: .cancel))
             l.addAction(UIAlertAction(title: "Import", style: .default) { [weak l] _ in
                 let u = l?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
-                if !u.isEmpty { OrbitShell.command("importLink", ["url": u, "folderId": folder]) }
+                guard !u.isEmpty else { return }
+                self?.askWhere(title: "Where should this go?", subtitle: u, button: "Import here", start: folder) { id in OrbitShell.command("importLink", ["url": u, "folderId": id]) }
             })
             self?.root?.present(l)
         })
@@ -221,10 +325,16 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         }
         let p = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         p.allowsMultipleSelection = true
-        let d = ShellImportPicker { urls in
+        let d = ShellImportPicker { [weak self] urls in
             guard !urls.isEmpty else { return }
-            OrbitShell.command("importPaths", ["paths": urls.map { $0.path }, "names": urls.map { $0.lastPathComponent }, "folderId": folder])
-            OrbitShell.root?.toast("Importing \(urls.count) file\(urls.count == 1 ? "" : "s")…")
+            let names = urls.map { $0.lastPathComponent }
+            // the iPad's picker is still closing: ask once it has gone
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                self?.askWhere(title: "Where should \(urls.count == 1 ? "this" : "these") go?", subtitle: names.joined(separator: ", "), button: "Import here", start: folder) { id in
+                    OrbitShell.command("importPaths", ["paths": urls.map { $0.path }, "names": names, "folderId": id])
+                    OrbitShell.root?.toast("Importing \(urls.count) file\(urls.count == 1 ? "" : "s")…")
+                }
+            }
         }
         picker = d
         p.delegate = d
@@ -232,11 +342,11 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     func newFolder() {
-        let a = UIAlertController(title: "New folder", message: nil, preferredStyle: .alert)
+        let a = UIAlertController(title: "New folder", message: folder.isEmpty ? nil : "Inside “\(st.folders.first { $0.id == folder }?.name ?? "")”", preferredStyle: .alert)
         a.addTextField { f in f.placeholder = "Folder name"; f.autocapitalizationType = .sentences }
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        a.addAction(UIAlertAction(title: "Create", style: .default) { [weak a] _ in
-            OrbitShell.command("newFolder", ["name": a?.textFields?.first?.text ?? ""])
+        a.addAction(UIAlertAction(title: "Create", style: .default) { [weak a, unowned self] _ in
+            OrbitShell.command("newFolder", ["name": a?.textFields?.first?.text ?? "", "parentId": self.folder])
         })
         root?.present(a)
     }
@@ -251,6 +361,14 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
                 a.addAction(UIAlertAction(title: "Rename", style: .default) { [weak a] _ in OrbitShell.command("renameFolder", ["id": f.id, "name": a?.textFields?.first?.text ?? ""]) })
                 self?.root?.present(a)
             },
+            UIAction(title: "Open", image: UIImage(systemName: "folder")) { [weak self] _ in self?.open(folder: f.id) },
+            UIAction(title: "New folder inside", image: UIImage(systemName: "folder.badge.plus")) { [weak self] _ in
+                self?.open(folder: f.id)
+                self?.newFolder()
+            },
+            UIAction(title: "Move to…", image: UIImage(systemName: "arrow.right.square")) { [weak self] _ in
+                self?.askWhere(title: "Move folder to", subtitle: f.name, button: "Move here", start: f.parentId, excluding: f.id) { id in OrbitShell.command("moveFolder", ["id": f.id, "parentId": id]) }
+            },
             UIMenu(title: "Colour", image: UIImage(systemName: "paintpalette"), children: colours.map { c in
                 UIAction(title: c, image: UIImage(systemName: "circle.fill")?.withTintColor(shellColor(c), renderingMode: .alwaysOriginal), state: f.color.lowercased() == c ? .on : .off) { _ in OrbitShell.command("folderColor", ["id": f.id, "color": c]) }
             }),
@@ -259,7 +377,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
                 a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
                 a.addAction(UIAlertAction(title: "Delete", style: .destructive) { _ in
                     OrbitShell.command("deleteFolder", ["id": f.id])
-                    if self?.filter == f.id { self?.pick(f.id) }
+                    if let me = self, me.path(me.folder).contains(where: { $0.id == f.id }) { me.open(folder: f.parentId) }
                 })
                 self?.root?.present(a)
             },
@@ -329,52 +447,51 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     }
 }
 
-/// the top of Notebooks: title, buttons, search and folder chips
-final class ShellHeader: UICollectionReusableView, UITextFieldDelegate {
-    private var built = false
+/// the top of Notebooks, fixed above the grid (so typing in search never loses the keyboard): back · title ·
+/// Import · New notebook, the search field, then the path (Notebooks › School › Year 2), Favourites and + Folder
+final class ShellNotebooksTop: UIView, UITextFieldDelegate {
+    weak var owner: ShellNotebooks?
+    private let back = UIButton(type: .system)
     private let title = UILabel()
     private let buttons = UIStackView()
     private let field = UISearchTextField()
     private let chips = UIScrollView()
     private let chipRow = UIStackView()
-    private let label = UILabel()
-    private let cont = UILabel()
-    private weak var owner: ShellNotebooks?
 
-    private func build() {
-        guard !built else { return }
-        built = true
-        [title, buttons, field, chips, label, cont].forEach { addSubview($0) }
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        [back, title, buttons, field, chips].forEach { addSubview($0) }
         buttons.spacing = 8
         chips.showsHorizontalScrollIndicator = false
         chips.addSubview(chipRow)
-        chipRow.spacing = 8
-        field.placeholder = "Search notebooks"
+        chipRow.spacing = 6
+        chipRow.alignment = .center
+        back.setImage(UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)), for: .normal)
+        back.accessibilityLabel = "Back"
+        back.accessibilityIdentifier = "shell-folder-back"
+        back.addAction(UIAction { [weak self] _ in
+            guard let o = self?.owner else { return }
+            o.open(folder: o.path(o.folder).dropLast().last?.id ?? "")
+        }, for: .touchUpInside)
+        field.placeholder = "Search notebooks and folders"
         field.accessibilityIdentifier = "shell-search"
         field.addAction(UIAction { [weak self] _ in self?.owner?.search(self?.field.text ?? "") }, for: .editingChanged)
         field.returnKeyType = .search
         field.delegate = self
     }
+    required init?(coder: NSCoder) { fatalError() }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool { textField.resignFirstResponder(); return true }
+    func focusSearch() { field.becomeFirstResponder() }
+    func clearSearch() { field.text = "" }
 
-    func setLabel(_ text: String, theme t: ShellTheme) {
-        build()
-        [title, buttons, field, chips, cont].forEach { $0.isHidden = true }
-        label.isHidden = false
-        label.text = text
-        label.font = t.font(15, .semibold)
-        label.textColor = t.text2
-        setNeedsLayout()
-    }
-
-    func setTop(_ s: ShellState, filter: String, query: String, owner: ShellNotebooks) {
-        build()
-        self.owner = owner
+    func set(_ s: ShellState, folder: String, favourites: Bool, query: String) {
+        guard let owner = owner else { return }
         let t = s.theme
-        [title, buttons, field, chips, cont].forEach { $0.isHidden = false }
-        label.isHidden = true
-        title.text = "Notebooks"
+        let path = owner.path(folder)
+        back.isHidden = path.isEmpty
+        back.tintColor = t.text
+        title.text = favourites ? "Favourites" : path.last?.name ?? "Notebooks"
         title.font = t.title(34)
         title.textColor = t.text
         buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -382,19 +499,20 @@ final class ShellHeader: UICollectionReusableView, UITextFieldDelegate {
         let nb = shellButton("New notebook", symbol: "plus", theme: t, primary: true) { [weak owner] in owner?.newNotebook() }
         nb.accessibilityIdentifier = "shell-new-notebook"
         buttons.addArrangedSubview(nb)
-        if field.text != query { field.text = query }
+        // never touch the text while you're typing
+        if !field.isFirstResponder && field.text != query { field.text = query }
         field.textColor = t.text
         field.backgroundColor = t.hover
         field.font = t.font(15)
         chipRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        func chip(_ text: String, dot: UIColor?, on: Bool, action: @escaping () -> Void) -> UIButton {
+        func chip(_ text: String, symbol: String?, on: Bool, tint: UIColor? = nil, action: @escaping () -> Void) -> UIButton {
             var c = UIButton.Configuration.filled()
             c.title = text
             c.cornerStyle = .capsule
             c.baseBackgroundColor = on ? t.accent : t.hover
             c.baseForegroundColor = on ? t.onAccent : t.text
-            if let d = dot {
-                c.image = UIImage(systemName: "circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 8))?.withTintColor(d, renderingMode: .alwaysOriginal)
+            if let sym = symbol {
+                c.image = UIImage(systemName: sym, withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))?.withTintColor(on ? t.onAccent : (tint ?? t.text2), renderingMode: .alwaysOriginal)
                 c.imagePadding = 6
             }
             c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = t.font(13, .medium); return a }
@@ -403,18 +521,24 @@ final class ShellHeader: UICollectionReusableView, UITextFieldDelegate {
             b.addAction(UIAction { _ in action() }, for: .touchUpInside)
             return b
         }
-        chipRow.addArrangedSubview(chip("All", dot: nil, on: filter.isEmpty) { [weak owner] in owner?.pick("") })
-        chipRow.addArrangedSubview(chip("Favourites", dot: .systemYellow, on: filter == "★") { [weak owner] in owner?.pick("★") })
-        for f in s.folders.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) {
-            let b = chip(f.name, dot: shellColor(f.color, .gray), on: filter == f.id) { [weak owner] in owner?.pick(f.id) }
-            b.menu = owner.folderMenu(f)
+        func sep() -> UIView {
+            let i = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)))
+            i.tintColor = t.text3
+            return i
+        }
+        chipRow.addArrangedSubview(chip("Notebooks", symbol: "books.vertical", on: path.isEmpty && !favourites) { [weak owner] in owner?.open(folder: "") })
+        for f in path {
+            chipRow.addArrangedSubview(sep())
+            let b = chip(f.name, symbol: "folder.fill", on: f.id == folder, tint: shellColor(f.color, t.text2)) { [weak owner] in owner?.open(folder: f.id) }
             b.accessibilityLabel = "Folder \(f.name)"
             chipRow.addArrangedSubview(b)
         }
-        chipRow.addArrangedSubview(chip("+ Folder", dot: nil, on: false) { [weak owner] in owner?.newFolder() })
-        cont.text = "Today canvas & continue where you left off"
-        cont.font = t.font(15, .semibold)
-        cont.textColor = t.text2
+        let gap = UIView()
+        gap.widthAnchor.constraint(equalToConstant: 10).isActive = true
+        chipRow.addArrangedSubview(gap)
+        let fav = chip("Favourites", symbol: "star.fill", on: favourites, tint: .systemYellow) { [weak owner] in owner?.pick("★") }
+        chipRow.addArrangedSubview(fav)
+        chipRow.addArrangedSubview(chip("Folder", symbol: "plus", on: false) { [weak owner] in owner?.newFolder() })
         setNeedsLayout()
     }
 
@@ -422,15 +546,198 @@ final class ShellHeader: UICollectionReusableView, UITextFieldDelegate {
         super.layoutSubviews()
         let x: CGFloat = 28, w = bounds.width - 56
         let bs = buttons.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        title.frame = CGRect(x: x, y: 6, width: w - bs.width - 12, height: 44)
+        let bw: CGFloat = back.isHidden ? 0 : 36
+        back.frame = CGRect(x: x - 8, y: 10, width: 36, height: 40)
+        title.frame = CGRect(x: x + bw, y: 6, width: w - bs.width - 12 - bw, height: 48)
         buttons.frame = CGRect(x: x + w - bs.width, y: 10, width: bs.width, height: bs.height)
-        field.frame = CGRect(x: x, y: 62, width: min(w, 420), height: 38)
-        chips.frame = CGRect(x: 0, y: 112, width: bounds.width, height: 36)
+        field.frame = CGRect(x: x, y: 62, width: min(w, 460), height: 38)
+        chips.frame = CGRect(x: 0, y: 112, width: bounds.width, height: 40)
         let cs = chipRow.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        chipRow.frame = CGRect(x: x, y: 0, width: cs.width, height: 34)
-        chips.contentSize = CGSize(width: cs.width + 56, height: 34)
-        cont.frame = CGRect(x: x, y: 166, width: w, height: 30)
-        label.frame = CGRect(x: x, y: 12, width: w, height: 28)
+        chipRow.frame = CGRect(x: x, y: 2, width: cs.width, height: 34)
+        chips.contentSize = CGSize(width: cs.width + 56, height: 38)
+    }
+}
+
+/// a section title in the grid
+final class ShellLabelHeader: UICollectionReusableView {
+    private let label = UILabel()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        addSubview(label)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func set(_ text: String, theme t: ShellTheme) {
+        label.text = text
+        label.font = t.font(15, .semibold)
+        label.textColor = t.text2
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        label.frame = CGRect(x: 28, y: bounds.height - 32, width: bounds.width - 56, height: 26)
+    }
+}
+
+/// a folder you tap into
+final class ShellFolderCell: UICollectionViewCell {
+    private let icon = UIImageView()
+    private let name = UILabel()
+    private let sub = UILabel()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        [icon, name, sub].forEach { contentView.addSubview($0) }
+        icon.contentMode = .scaleAspectFit
+        contentView.layer.cornerRadius = 14
+        contentView.layer.cornerCurve = .continuous
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func set(_ title: String, sub s: String, color: UIColor, theme t: ShellTheme) {
+        icon.image = UIImage(systemName: "folder.fill")
+        icon.tintColor = color
+        name.text = title
+        name.font = t.font(15, .semibold)
+        name.textColor = t.text
+        sub.text = s
+        sub.font = t.font(12)
+        sub.textColor = t.text2
+        sub.isHidden = false
+        contentView.backgroundColor = t.hover
+        contentView.layer.borderWidth = 0
+        accessibilityLabel = "Folder \(title), \(s)"
+        accessibilityIdentifier = "shell-folder"
+    }
+
+    func setNew(_ t: ShellTheme) {
+        icon.image = UIImage(systemName: "folder.badge.plus")
+        icon.tintColor = t.text2
+        name.text = "New folder"
+        name.font = t.font(15, .medium)
+        name.textColor = t.text2
+        sub.isHidden = true
+        contentView.backgroundColor = .clear
+        contentView.layer.borderWidth = 1
+        contentView.layer.borderColor = t.separator.cgColor
+        accessibilityLabel = "New folder"
+        accessibilityIdentifier = "shell-folder-new"
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let h = contentView.bounds.height
+        icon.frame = CGRect(x: 14, y: (h - 30) / 2, width: 34, height: 30)
+        let x: CGFloat = 60, w = contentView.bounds.width - x - 12
+        if sub.isHidden {
+            name.frame = CGRect(x: x, y: (h - 22) / 2, width: w, height: 22)
+        } else {
+            name.frame = CGRect(x: x, y: h / 2 - 21, width: w, height: 22)
+            sub.frame = CGRect(x: x, y: h / 2 + 1, width: w, height: 18)
+        }
+    }
+}
+
+/// "Where should this go?": the folders as a tree (folders inside folders), New folder, and the button
+final class ShellFolderPicker: UITableViewController {
+    private let subtitle: String
+    private let button: String
+    private var selected: String
+    private let excluding: String?
+    private let done: (String) -> Void
+    private var rows: [(f: ShellFolder?, depth: Int)] = []
+
+    init(title: String, subtitle: String, button: String, selected: String, excluding: String?, done: @escaping (String) -> Void) {
+        self.subtitle = subtitle
+        self.button = button
+        self.selected = selected
+        self.excluding = excluding
+        self.done = done
+        super.init(style: .insetGrouped)
+        self.title = title
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.accessibilityIdentifier = "shell-folder-picker"
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        let go = UIBarButtonItem(title: button, primaryAction: UIAction { [weak self] _ in
+            guard let self = self else { return }
+            let id = self.selected
+            self.dismiss(animated: true) { self.done(id) }
+        })
+        go.style = .done
+        navigationItem.rightBarButtonItem = go
+        navigationItem.prompt = subtitle.count > 70 ? String(subtitle.prefix(70)) + "…" : subtitle
+        toolbarItems = [UIBarButtonItem(title: "New folder", image: UIImage(systemName: "folder.badge.plus"), primaryAction: UIAction { [weak self] _ in self?.newFolder() }), .flexibleSpace()]
+        navigationController?.isToolbarHidden = false
+        build()
+    }
+
+    private func build() {
+        let all = OrbitShell.state.folders
+        let ids = Set(all.map { $0.id })
+        rows = [(nil, 0)]
+        func walk(_ parent: String, _ depth: Int) {
+            let kids = all.filter { parent.isEmpty ? ($0.parentId.isEmpty || !ids.contains($0.parentId)) : $0.parentId == parent }
+                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            for f in kids where f.id != excluding {
+                rows.append((f, depth))
+                if depth < 12 { walk(f.id, depth + 1) }
+            }
+        }
+        walk("", 1)
+        tableView.reloadData()
+    }
+
+    private func newFolder() {
+        let parent = OrbitShell.state.folders.first { $0.id == selected }
+        let a = UIAlertController(title: "New folder", message: parent.map { "Inside “\($0.name)”" }, preferredStyle: .alert)
+        a.addTextField { f in f.placeholder = "Folder name"; f.autocapitalizationType = .sentences }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Create", style: .default) { [weak self, weak a] _ in
+            guard let self = self else { return }
+            let name = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespaces)
+            let before = Set(OrbitShell.state.folders.map { $0.id })
+            OrbitShell.command("newFolder", ["name": name.isEmpty ? "New folder" : name, "parentId": self.selected])
+            // the new folder arrives with the next state from the app: select it
+            for delay in [0.4, 0.9, 1.6] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self = self else { return }
+                    if let f = OrbitShell.state.folders.first(where: { !before.contains($0.id) }) { self.selected = f.id }
+                    self.build()
+                }
+            }
+        })
+        present(a, animated: true)
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
+        let c = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        let r = rows[ip.row]
+        var cfg = c.defaultContentConfiguration()
+        if let f = r.f {
+            cfg.text = f.name
+            cfg.image = UIImage(systemName: "folder.fill")
+            cfg.imageProperties.tintColor = shellColor(f.color, .systemBlue)
+        } else {
+            cfg.text = "Notebooks"
+            cfg.secondaryText = "Not in a folder"
+            cfg.image = UIImage(systemName: "books.vertical")
+        }
+        c.contentConfiguration = cfg
+        c.indentationLevel = r.depth
+        c.indentationWidth = 18
+        c.accessoryType = (r.f?.id ?? "") == selected ? .checkmark : .none
+        c.accessibilityIdentifier = "picker-" + (r.f?.name ?? "top")
+        return c
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt ip: IndexPath) {
+        selected = rows[ip.row].f?.id ?? ""
+        tableView.reloadData()
     }
 }
 

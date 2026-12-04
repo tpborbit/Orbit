@@ -13,6 +13,7 @@ import { AccountSection } from '../sync/AccountSection'
 import { CalendarSettings } from '../features/calendar/CalendarSettings'
 import { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled } from '../features/nativeEditor/nativeEditor'
 import { AccessRequestsSection } from '../sync/Access'
+import { nativeShellAvailable, nativeShellEnabled, setNativeShellEnabled } from '../features/nativeShell/nativeShell'
 import { useToolbarSide, type ToolbarSide } from '../canvas/toolbarPosition'
 import { BREEDS, PetSprite } from '../features/pets/PetArt'
 
@@ -78,6 +79,20 @@ export function SettingsPage() {
   return (
     <Page wide>
       <PageHeader title="Settings" />
+      {nativeShellAvailable() && (
+        <GlassPanel className="mb-5 flex flex-wrap items-center gap-3 p-4" data-testid="layout-switch">
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold">iPad layout</div>
+            <div className="text-sm text-[var(--text-2)]">Native is Orbit's iPad design; Classic is the web layout. Your notebooks and settings stay the same.</div>
+          </div>
+          <GlassSegmentedControl
+            value={nativeShellEnabled() ? 'native' : 'classic'}
+            onChange={(v) => setNativeShellEnabled(v === 'native')}
+            options={[{ value: 'native', label: 'Native' }, { value: 'classic', label: 'Classic' }]}
+            label="iPad layout"
+          />
+        </GlassPanel>
+      )}
       <div className="lg:grid lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-8">
       <SettingsIndex />
       <div className="min-w-0">

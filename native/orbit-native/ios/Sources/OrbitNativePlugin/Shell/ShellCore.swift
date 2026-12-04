@@ -290,8 +290,19 @@ final class ShellRootView: UIView {
         content.addSubview(settings)
         addSubview(sidebar)
         addSubview(pill)
-        sidebar.onPick = { [weak self] route in self?.go(route) }
+        sidebar.onPick = { [weak self] route in
+            if route == "/documents" { self?.notebooks.open(folder: "") }
+            self?.go(route)
+        }
         sidebar.onCollapse = { [weak self] in self?.toggleCollapsed() }
+        sidebar.onFolder = { [weak self] id in
+            self?.notebooks.open(folder: id)
+            self?.go("/documents")
+        }
+        sidebar.onSearch = { [weak self] in
+            self?.go("/documents")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self?.notebooks.focusSearch() }
+        }
         pill.onTap = { OrbitShell.command("nav", ["to": "/focus"]) }
         notebooks.root = self
         settings.root = self
@@ -303,7 +314,7 @@ final class ShellRootView: UIView {
     }
 
     func refreshPage() {
-        if let p = pages[section] { p.apply(OrbitShell.state) }
+        if let p = pages[section] { p.refresh() }
     }
 
     func toast(_ text: String) {
@@ -329,6 +340,7 @@ final class ShellRootView: UIView {
 
     func go(_ route: String) {
         forceWeb = false
+        pages[route]?.invalidate()
         pending = (route, Date())
         OrbitShell.command("nav", ["to": route])
         // show the native page at once (the web app's state follows)
@@ -357,7 +369,7 @@ final class ShellRootView: UIView {
         content.isHidden = section == "web"
         notebooks.isHidden = section != "notebooks"
         settings.isHidden = section != "settings"
-        sidebar.apply(s, current: r)
+        sidebar.apply(s, current: r, folder: notebooks.folder)
         if section == "notebooks" { notebooks.apply(s) }
         if section == "settings" { settings.apply(s) }
         for (k, p) in pages {
