@@ -101,11 +101,6 @@ extension EditorViewController {
             return UIMenu(title: title, children: acts)
         }
         var views: [UIView] = []
-        let count = UILabel()
-        count.text = "\(items.count) selected"
-        count.textColor = chromeInk
-        count.font = .systemFont(ofSize: 13, weight: .semibold)
-        views.append(count)
 
         // ink: colour
         if types.contains("stroke") {
@@ -223,6 +218,14 @@ extension EditorViewController {
                 UIAction(title: "Paste into page", image: icon("clipboard-paste", size: 18)) { [weak self] _ in self?.pasteScreenshotIntoPage() },
             ]),
         ])
+        // copy, cut and duplicate one tap away (no "n selected" label: more room)
+        let copyB = button(nil, "copy") { [weak self] in self?.copySelection(); self?.showToast("Copied") }
+        copyB.accessibilityLabel = "Copy"
+        let cutB = button(nil, "scissors") { [weak self] in self?.copySelection(); self?.deleteSelection() }
+        cutB.accessibilityLabel = "Cut"
+        let dupB = button(nil, "files") { [weak self] in self?.duplicateSelection() }
+        dupB.accessibilityLabel = "Duplicate"
+        views += [copyB, cutB, dupB]
         views.append(button(nil, "ellipsis", menu: more))
         views.append(button(nil, "trash-2", danger: true) { [weak self] in self?.deleteSelection() })
         views.append(button(nil, "check") { [weak self] in self?.clearSelection() })

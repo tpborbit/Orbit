@@ -55,7 +55,7 @@ final class NotebookTabs: UIView {
         let dot = UIView()
         dot.layer.cornerRadius = 4.5
         dot.backgroundColor = host.config.openDocColors[id].map { parseColor($0) } ?? .clear
-        dot.isHidden = host.config.openDocColors[id] == nil
+        dot.isHidden = true // no colour dot: just the name
         dot.widthAnchor.constraint(equalToConstant: 9).isActive = true
         dot.heightAnchor.constraint(equalToConstant: 9).isActive = true
         let l = UILabel()
