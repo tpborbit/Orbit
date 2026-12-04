@@ -1,7 +1,7 @@
-/* Settings → Appearance → Style: five looks, each shown as a tiny preview of the app. */
+/* Settings → Appearance → Style: the Orbit looks and Paper (with its colours), each shown as a tiny preview of the app. */
 import { Check } from 'lucide-react'
-import type { UiStyle } from '../../db/types'
-import { UI_STYLES } from '../../lib/accent'
+import type { PaperPalette, UiStyle } from '../../db/types'
+import { PAPER_PALETTES, UI_STYLES } from '../../lib/accent'
 import { cx } from '../../lib/util'
 
 /** colours / shapes of each preview (not the live tokens, so every card shows its own look) */
@@ -36,31 +36,78 @@ function Preview({ id }: { id: UiStyle }) {
   )
 }
 
-export function StylePicker({ value, onChange }: { value: UiStyle; onChange: (s: UiStyle) => void }) {
+function Card({ id, on, onPick }: { id: UiStyle; on: boolean; onPick: () => void }) {
+  const s = UI_STYLES.find((x) => x.id === id)!
   return (
-    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5" role="radiogroup" aria-label="App style" data-testid="style-picker">
-      {UI_STYLES.map((s) => {
-        const on = value === s.id
-        return (
-          <button
-            key={s.id}
-            role="radio"
-            aria-checked={on}
-            aria-label={s.label}
-            onClick={() => onChange(s.id)}
-            className={cx('overflow-hidden rounded-[14px] border text-left transition-transform active:scale-[0.98]', on ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)]' : 'hairline')}
-          >
-            <Preview id={s.id} />
-            <div className="flex items-start gap-1.5 bg-[var(--glass-solid)] px-2.5 py-2">
-              <div className="min-w-0 flex-1">
-                <div className="text-[13px] font-semibold">{s.label}</div>
-                <div className="text-[11px] leading-snug text-[var(--text-2)]">{s.hint}</div>
-              </div>
-              {on && <Check size={16} className="mt-0.5 shrink-0 text-[var(--accent-text)]" />}
-            </div>
-          </button>
-        )
-      })}
+    <button
+      role="radio"
+      aria-checked={on}
+      aria-label={s.label}
+      onClick={onPick}
+      className={cx('overflow-hidden rounded-[14px] border text-left transition-transform active:scale-[0.98]', on ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)]' : 'hairline')}
+    >
+      <Preview id={id} />
+      <div className="flex items-start gap-1.5 bg-[var(--glass-solid)] px-2.5 py-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] font-semibold">{s.label}</div>
+          <div className="text-[11px] leading-snug text-[var(--text-2)]">{s.hint}</div>
+        </div>
+        {on && <Check size={16} className="mt-0.5 shrink-0 text-[var(--accent-text)]" />}
+      </div>
+    </button>
+  )
+}
+
+/** Two theme groups: Orbit (Original, Cute, Minimal, Midnight) and Paper (with its planner colours) */
+export function StylePicker({ value, onChange, paper, onPaper }: { value: UiStyle; onChange: (s: UiStyle) => void; paper?: PaperPalette; onPaper?: (p: PaperPalette | undefined) => void }) {
+  const head = 'mb-1.5 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase'
+  return (
+    <div role="radiogroup" aria-label="App style" data-testid="style-picker" className="flex flex-col gap-4">
+      <div data-testid="theme-orbit">
+        <div className={head}>Orbit</div>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {(['original', 'cute', 'minimal', 'midnight'] as UiStyle[]).map((id) => (
+            <Card key={id} id={id} on={value === id} onPick={() => onChange(id)} />
+          ))}
+        </div>
+      </div>
+      <div data-testid="theme-paper">
+        <div className={head}>Paper</div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
+          <Card id="paper" on={value === 'paper'} onPick={() => onChange('paper')} />
+          <div className="grid grid-cols-5 gap-2" aria-label="Paper colours" data-testid="paper-palette">
+            {([undefined, ...(Object.keys(PAPER_PALETTES) as PaperPalette[])] as Array<PaperPalette | undefined>).map((k) => {
+              const p = k ? PAPER_PALETTES[k] : { label: 'Classic', dark: '#b5532d', mid: '#e8dcc8', light: '#f4efe4', sand: '#d9c7a7' }
+              const on = value === 'paper' && paper === k
+              return (
+                <button
+                  key={k ?? 'classic'}
+                  aria-pressed={on}
+                  aria-label={`Paper colours: ${p.label}`}
+                  onClick={() => {
+                    // one save for both (choosing a colour also switches to Paper)
+                    if (onPaper) onPaper(k)
+                    else onChange('paper')
+                  }}
+                  className={cx('flex flex-col gap-1.5 rounded-[12px] border p-1.5 text-left', on ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)]' : 'hairline')}
+                >
+                  <span className="flex h-[54px] items-center justify-center rounded-[8px]" style={{ background: p.dark }}>
+                    <span className="rounded-[4px] bg-[#f3efe8] px-2 py-0.5 text-[13px] italic" style={{ color: p.dark, fontFamily: "'Iowan Old Style', Palatino, Georgia, serif" }}>
+                      Aa
+                    </span>
+                  </span>
+                  <span className="flex gap-1">
+                    {[p.mid, p.light, p.sand].map((c) => (
+                      <span key={c} className="h-2 flex-1 rounded-[3px]" style={{ background: c }} />
+                    ))}
+                  </span>
+                  <span className="truncate text-[12px] font-medium">{p.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

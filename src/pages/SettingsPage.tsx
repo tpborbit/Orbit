@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Download, HardDrive, Trash2, Upload } from 'lucide-react'
+import { Accessibility, CalendarDays, Download, HardDrive, Info, PanelLeft, Palette, PawPrint, PenLine, Shapes, ShieldCheck, Trash2, Upload, UserRound, Wrench } from 'lucide-react'
 import { updateSettings, updateSettingsWith } from '../db/repo'
 import type { AccentName, CuteAccentName, InputMode, PhoneUiSize, ToolbarItem, PaperColor, PaperPattern, ThemePref } from '../db/types'
 import { ACCENTS, ALWAYS_DARK, CUTE_ACCENTS, uiStyleOf } from '../lib/accent'
@@ -71,23 +71,26 @@ export function SettingsPage() {
   }, [busy])
 
   return (
-    <Page>
+    <Page wide>
       <PageHeader title="Settings" />
-      <Section title="Account & sync">
+      <div className="lg:grid lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-8">
+      <SettingsIndex />
+      <div className="min-w-0">
+      <Section title="Account & sync" id="account">
         <AccountSection />
         <AccessRequestsSection />
       </Section>
 
-      <Section title="Calendars">
+      <Section title="Calendars" id="calendars">
         <CalendarSettings />
       </Section>
 
-      <Section title="Appearance">
+      <Section title="Appearance" id="appearance">
         <GlassPanel>
           <div className="border-b hairline px-4 py-3">
-            <div className="mb-0.5 text-[15px] font-medium">Style</div>
-            <div className="mb-3 text-[12px] text-[var(--text-2)]">The look of the whole app. Your notes, notebooks and paper don’t change.</div>
-            <StylePicker value={style} onChange={(v) => void updateSettings({ uiStyle: v, cute: v === 'cute' })} />
+            <div className="mb-0.5 text-[15px] font-medium">Theme</div>
+            <div className="mb-3 text-[12px] text-[var(--text-2)]">Orbit or Paper for the whole app. Your notes, notebooks and paper don’t change.</div>
+            <StylePicker value={style} onChange={(v) => void updateSettings({ uiStyle: v, cute: v === 'cute' })} paper={s.paperPalette} onPaper={(p) => void updateSettings({ paperPalette: p, uiStyle: 'paper', cute: false })} />
           </div>
           <div className="border-b hairline px-4 py-3" data-testid="font-settings">
             <div className="mb-0.5 text-[15px] font-medium">Heading font</div>
@@ -97,7 +100,7 @@ export function SettingsPage() {
             <div className="mb-3 text-[12px] text-[var(--text-2)]">Everything else: lists, buttons, menus and typed notes.</div>
             <FontPicker label="Text font" sample="Aa ข้อความ" value={s.bodyFont ?? 'default'} onChange={(v) => void updateSettings({ bodyFont: v })} />
           </div>
-          <Row title="Theme" hint={ALWAYS_DARK.includes(style) ? 'Midnight is always dark' : undefined}>
+          <Row title="Light or dark" hint={ALWAYS_DARK.includes(style) ? 'Midnight is always dark' : undefined}>
             <GlassSegmentedControl
               value={s.theme}
               onChange={(theme: ThemePref) => void updateSettings({ theme })}
@@ -129,10 +132,32 @@ export function SettingsPage() {
               </div>
             </Row>
           ) : null}
-          {style === 'cute' && (
+          {style !== 'original' ? null : (
+          <Row title="Accent colour" hint="Buttons, selections and highlights across the app">
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Accent colour">
+              {(Object.keys(ACCENTS) as AccentName[]).map((k) => (
+                <button
+                  key={k}
+                  role="radio"
+                  aria-checked={s.accent === k}
+                  aria-label={ACCENTS[k].label}
+                  title={ACCENTS[k].label}
+                  onClick={() => void updateSettings({ accent: k })}
+                  className={cx('h-8 w-8 rounded-full border border-black/10 transition-transform active:scale-90', s.accent === k && 'ring-2 ring-offset-2 ring-offset-[var(--glass-solid)]')}
+                  style={{ background: ACCENTS[k].accent, ['--tw-ring-color' as string]: ACCENTS[k].accent }}
+                />
+              ))}
+            </div>
+          </Row>
+          )}
+        </GlassPanel>
+      </Section>
+
+      <Section title="Pets" id="pets">
+        <GlassPanel>
             <div className="border-b hairline px-4 py-3" data-testid="desk-pets">
               <div className="text-[15px] font-medium">Desk pets</div>
-              <div className="text-[12px] text-[var(--text-2)]">Pick as many as you like. They wander around the screen — tap one, or hold and drag it anywhere. Your Pencil writes straight through them.</div>
+              <div className="text-[12px] text-[var(--text-2)]">Pick as many as you like — they live in every theme. They wander around the screen — tap one, or hold and drag it anywhere. Your Pencil writes straight through them.</div>
               {(['cat', 'dog', 'other'] as const).map((g) => (
                 <div key={g} className="mt-3">
                   <div className="mb-1.5 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">{g === 'cat' ? 'Cats' : g === 'dog' ? 'Dogs' : 'Others'}</div>
@@ -163,25 +188,11 @@ export function SettingsPage() {
                 </div>
               ))}
             </div>
-          )}
-          {style !== 'original' ? null : (
-          <Row title="Accent colour" hint="Buttons, selections and highlights across the app">
-            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Accent colour">
-              {(Object.keys(ACCENTS) as AccentName[]).map((k) => (
-                <button
-                  key={k}
-                  role="radio"
-                  aria-checked={s.accent === k}
-                  aria-label={ACCENTS[k].label}
-                  title={ACCENTS[k].label}
-                  onClick={() => void updateSettings({ accent: k })}
-                  className={cx('h-8 w-8 rounded-full border border-black/10 transition-transform active:scale-90', s.accent === k && 'ring-2 ring-offset-2 ring-offset-[var(--glass-solid)]')}
-                  style={{ background: ACCENTS[k].accent, ['--tw-ring-color' as string]: ACCENTS[k].accent }}
-                />
-              ))}
-            </div>
-          </Row>
-          )}
+                  </GlassPanel>
+      </Section>
+
+      <Section title="Accessibility" id="accessibility">
+        <GlassPanel>
           <Row title="Reduce transparency" hint="Solid panels instead of frosted glass">
             <Toggle label="Reduce transparency" checked={s.reduceTransparency} onChange={(v) => void updateSettings({ reduceTransparency: v })} />
           </Row>
@@ -191,11 +202,11 @@ export function SettingsPage() {
         </GlassPanel>
       </Section>
 
-      <Section title="Icons">
+      <Section title="Icons" id="icons">
         <AppIcons />
       </Section>
 
-      <Section title="Writing & canvas">
+      <Section title="Writing & canvas" id="writing">
         <GlassPanel>
           {nativeEditorAvailable() && <NativeEditorRow />}
           <Row title="Phone toolbar size" hint="Size of the top bar and tools in notes on phones">
@@ -245,11 +256,11 @@ export function SettingsPage() {
         </GlassPanel>
       </Section>
 
-      <Section title="Sidebar menu">
+      <Section title="Sidebar menu" id="sidebar">
         <NavCustomizer />
       </Section>
 
-      <Section title="Toolbar">
+      <Section title="Toolbar" id="toolbar">
         <GlassPanel className="mb-3">
           <Row title="Toolbar position" hint="On this device. You can also drag the grip on the toolbar to any side.">
             <GlassSegmentedControl
@@ -269,7 +280,7 @@ export function SettingsPage() {
         <ToolbarCustomizer items={s.toolbar} />
       </Section>
 
-      <Section title="Data & privacy">
+      <Section title="Data & privacy" id="data">
         <GlassPanel>
           <Row title="Storage" hint={`Everything is stored only in this browser on this device. Nothing is uploaded and nothing syncs between devices yet.${persisted === false ? ' The browser may clear data under storage pressure — keep backups.' : ''}`}>
             <span className="flex items-center gap-2 text-[13px] text-[var(--text-2)]">
@@ -333,7 +344,7 @@ export function SettingsPage() {
         </GlassPanel>
       </Section>
 
-      <Section title="About Orbit">
+      <Section title="About Orbit" id="about">
         <GlassPanel className="p-4 text-[13px] leading-relaxed text-[var(--text-2)]">
           <p>Orbit runs in your browser. On iPad, add it to your Home Screen (Share → Add to Home Screen) for a full-screen experience.</p>
           <p className="mt-2">
@@ -342,6 +353,9 @@ export function SettingsPage() {
           </p>
         </GlassPanel>
       </Section>
+
+      </div>
+      </div>
 
       <GlassDialog
         open={wipe}
@@ -371,6 +385,40 @@ export function SettingsPage() {
   )
 }
 
+
+const SECTIONS: Array<[string, string, React.ReactNode]> = [
+  ['account', 'Account & sync', <UserRound key="a" size={17} />],
+  ['calendars', 'Calendars', <CalendarDays key="c" size={17} />],
+  ['appearance', 'Appearance', <Palette key="p" size={17} />],
+  ['pets', 'Pets', <PawPrint key="pe" size={17} />],
+  ['accessibility', 'Accessibility', <Accessibility key="ac" size={17} />],
+  ['icons', 'Icons', <Shapes key="i" size={17} />],
+  ['writing', 'Writing & canvas', <PenLine key="w" size={17} />],
+  ['sidebar', 'Sidebar menu', <PanelLeft key="s" size={17} />],
+  ['toolbar', 'Toolbar', <Wrench key="t" size={17} />],
+  ['data', 'Data & privacy', <ShieldCheck key="d" size={17} />],
+  ['about', 'About Orbit', <Info key="ab" size={17} />],
+]
+
+/** iPad: every settings section listed on the left; tap to jump to it */
+function SettingsIndex() {
+  return (
+    <nav aria-label="Settings sections" className="hidden lg:block" data-testid="settings-index">
+      <div className="glass sticky top-2 flex flex-col gap-0.5 rounded-[18px] p-2">
+        {SECTIONS.map(([id, label, icon]) => (
+          <button
+            key={id}
+            onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="glass-control flex h-10 items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[14px] font-medium text-[var(--text-2)]"
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-[8px] bg-[var(--accent-soft)] text-[var(--accent-text)]">{icon}</span>
+            {label}
+          </button>
+        ))}
+      </div>
+    </nav>
+  )
+}
 
 /** Replace sidebar and toolbar icons with built-in icons or your own images. */
 function AppIcons() {

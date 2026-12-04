@@ -36,10 +36,12 @@ export function useApplyTheme() {
     el.classList.toggle('cute', style === 'cute')
     for (const k of ['minimal', 'paper', 'midnight']) el.classList.toggle('ui-' + k, style === k)
     el.dataset.uiStyle = style
+    if (style === 'paper' && s.paperPalette) el.dataset.paper = s.paperPalette
+    else delete el.dataset.paper
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', styleThemeColor(style, dark))
     // Cute and the other styles bring their own colour; Original uses your accent
-    applyAccent(s.accent, dark, style === 'cute' ? CUTE_ACCENTS[s.cuteAccent ?? 'pink'] : styleAccent(style, dark))
-  }, [dark, s.reduceMotion, s.reduceTransparency, s.accent, style, s.cuteAccent])
+    applyAccent(s.accent, dark, style === 'cute' ? CUTE_ACCENTS[s.cuteAccent ?? 'pink'] : styleAccent(style, dark, s.paperPalette))
+  }, [dark, s.reduceMotion, s.reduceTransparency, s.accent, style, s.cuteAccent, s.paperPalette])
   useEffect(() => applyFonts(s.headingFont, s.bodyFont), [s.headingFont, s.bodyFont])
   return dark
 }

@@ -157,6 +157,8 @@ extension EditorViewController {
 
     func buildBars() {
         topBar.effect = nil
+        // solid, so pages scrolling underneath never show through the tabs and buttons
+        topBar.backgroundColor = UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1)
         topBar.isUserInteractionEnabled = true
         view.addSubview(topBar)
         view.addSubview(toolBar)

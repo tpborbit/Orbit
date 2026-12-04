@@ -4,7 +4,6 @@
  * - Apple Pencil goes straight through them to whatever is underneath, so they never block writing */
 import { useEffect, useRef, useState } from 'react'
 import { useSettings } from '../../stores/settings'
-import { uiStyleOf } from '../../lib/accent'
 import type { PetCheer } from './cheer'
 import { BREEDS, PetSprite, breedOf, type Face, type PetKind, type Species } from './PetArt'
 
@@ -56,7 +55,7 @@ const reducedMotion = () => document.documentElement.classList.contains('reduce-
 export function Pets() {
   const s = useSettings()
   const pets = (s.pets ?? []).filter((k): k is PetKind => BREEDS.some((b) => b.id === k))
-  if (uiStyleOf(s) !== 'cute' || !pets.length) return null
+  if (!pets.length) return null
   return (
     <>
       {pets.map((k, i) => (

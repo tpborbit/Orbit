@@ -21,9 +21,9 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
   )
 }
 
-export function Section({ title, action, children, className }: { title: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
+export function Section({ title, action, children, className, id }: { title: ReactNode; action?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
-    <section className={cx('mb-6', className)}>
+    <section id={id} className={cx('mb-6 scroll-mt-4', className)}>
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <h2 className="text-[17px] font-semibold tracking-tight">{title}</h2>
         {action}

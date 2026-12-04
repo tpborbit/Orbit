@@ -41,6 +41,34 @@ test('five app styles: each changes the look, Midnight is always dark, choice pe
   expect(await accent(page)).toBe('#0a84ff')
 })
 
+test('two theme groups: Orbit looks and Paper with Muted, Sage, Blush, Ocean colours', async ({ page }) => {
+  await freshApp(page, '/settings')
+  await expect(page.getByTestId('theme-orbit').getByRole('radio')).toHaveCount(4)
+  await expect(page.getByTestId('theme-paper').getByRole('radio', { name: 'Paper' })).toBeVisible()
+  await page.getByRole('button', { name: 'Paper colours: Ocean' }).click()
+  await expect(page.locator('html')).toHaveClass(/ui-paper/)
+  await expect(page.locator('html')).toHaveAttribute('data-paper', 'ocean')
+  await expect.poll(() => accent(page)).toBe('#304254')
+  await page.getByRole('button', { name: 'Paper colours: Sage' }).click()
+  await expect.poll(() => accent(page)).toBe('#4e5a48')
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-paper', 'sage')
+  await page.getByRole('button', { name: 'Paper colours: Classic' }).click()
+  await expect.poll(() => accent(page)).toBe('#b5532d')
+  await expect(page.locator('html')).not.toHaveAttribute('data-paper', /./)
+  // every section is listed on the iPad settings index
+  await expect(page.getByTestId('settings-index').getByRole('button')).toHaveCount(11)
+  for (const p of ['muted', 'sage', 'blush', 'ocean']) {
+    await page.getByRole('button', { name: `Paper colours: ${p[0].toUpperCase() + p.slice(1)}` }).click()
+    await page.goto('/#/')
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: `test-results/styles/paper-${p}.png` })
+    await page.goto('/#/settings')
+  }
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: 'test-results/styles/settings.png' })
+})
+
 test('style previews (screenshots)', async ({ page }) => {
   await freshApp(page, '/settings')
   await page.getByTestId('style-picker').screenshot({ path: 'test-results/styles/picker.png' })
