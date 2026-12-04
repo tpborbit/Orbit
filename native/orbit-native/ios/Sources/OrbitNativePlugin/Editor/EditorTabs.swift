@@ -2,7 +2,8 @@ import UIKit
 
 /// Open notebooks as browser-style tabs in the header (where the zoom % was): folder-colour dot · name · ✕, and ＋
 /// for the library. With few notebooks the tabs share the whole width; with many they keep a readable width and
-/// scroll sideways. Tap to switch, ✕ to close, hold and drag to reorder.
+/// scroll sideways. Tap to switch, ✕ to close, hold and drag to reorder — or drag a tab out to the side of the
+/// screen to open that notebook in a new window.
 final class NotebookTabs: UIView {
     weak var host: EditorViewController?
     private let scroll = UIScrollView()
@@ -21,8 +22,9 @@ final class NotebookTabs: UIView {
         row.spacing = 4
         row.alignment = .bottom
         scroll.addSubview(row)
-        base.backgroundColor = host.config.darkUI ? UIColor(white: 1, alpha: 0.14) : UIColor(white: 0, alpha: 0.14)
+        base.backgroundColor = .clear
         addSubview(base)
+        row.addInteraction(UIDropInteraction(delegate: self))
         rebuild()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -50,8 +52,11 @@ final class NotebookTabs: UIView {
         v.accessibilityIdentifier = id
         v.layer.cornerRadius = 11
         v.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        let ink = host.config.darkUI ? UIColor.white : UIColor.black
-        v.backgroundColor = ink.withAlphaComponent(on ? 0.18 : 0.06)
+        // each tab on its own near-solid backing (the header behind is see-through)
+        v.backgroundColor = host.config.darkUI ? UIColor(white: on ? 0.27 : 0.15, alpha: 0.94) : UIColor(white: on ? 1 : 0.93, alpha: 0.96)
+        v.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        v.layer.borderWidth = host.config.darkUI ? 0.5 : 1
+        v.layer.borderColor = (host.config.darkUI ? UIColor(white: 1, alpha: on ? 0.22 : 0.1) : UIColor(white: 0, alpha: on ? 0.16 : 0.1)).cgColor
         let dot = UIView()
         dot.layer.cornerRadius = 4.5
         dot.backgroundColor = host.config.openDocColors[id].map { parseColor($0) } ?? .clear
@@ -80,9 +85,10 @@ final class NotebookTabs: UIView {
             s.centerYAnchor.constraint(equalTo: v.centerYAnchor), v.heightAnchor.constraint(equalToConstant: 36),
         ])
         v.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
-        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
-        hold.minimumPressDuration = 0.35
-        v.addGestureRecognizer(hold)
+        // hold and drag: along the bar to reorder, or out to the side of the screen for a new window
+        let di = UIDragInteraction(delegate: self)
+        di.isEnabled = true
+        v.addInteraction(di)
         v.isAccessibilityElement = false
         return v
     }
@@ -162,5 +168,55 @@ final class NotebookTabs: UIView {
         if let on = tabs.first(where: { $0.accessibilityIdentifier == host?.config.docId }), scroll.contentSize.width > bounds.width, !scroll.isDragging {
             scroll.scrollRectToVisible(on.frame.insetBy(dx: -24, dy: 0), animated: false)
         }
+    }
+}
+
+
+extension NotebookTabs: UIDragInteractionDelegate, UIDropInteractionDelegate {
+    func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] {
+        guard let v = interaction.view, let id = v.accessibilityIdentifier,
+              let d = host?.config.openDocs.first(where: { $0.id == id }) else { return [] }
+        let provider = NSItemProvider()
+        provider.registerObject(OrbitWindows.activity(id, title: d.title), visibility: .all)
+        provider.suggestedName = d.title
+        let item = UIDragItem(itemProvider: provider)
+        item.localObject = id
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        return [item]
+    }
+
+    func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem, session: UIDragSession) -> UITargetedDragPreview? {
+        guard let v = interaction.view else { return nil }
+        let p = UIDragPreviewParameters()
+        p.visiblePath = UIBezierPath(roundedRect: v.bounds, cornerRadius: 11)
+        return UITargetedDragPreview(view: v, parameters: p)
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+        session.localDragSession?.items.contains { $0.localObject is String } ?? false
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+        UIDropProposal(operation: .move)
+    }
+
+    /// dropped back on the bar: the tab moves there
+    func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+        guard let host = host, let id = session.localDragSession?.items.first?.localObject as? String,
+              let v = row.arrangedSubviews.first(where: { $0.accessibilityIdentifier == id }) else { return }
+        let x = session.location(in: row).x
+        let tabs = row.arrangedSubviews.filter { $0.accessibilityIdentifier != nil && $0 !== v }
+        let ti = tabs.firstIndex { x < $0.frame.midX } ?? tabs.count
+        UIView.animate(withDuration: 0.18) {
+            self.row.removeArrangedSubview(v)
+            self.row.insertArrangedSubview(v, at: ti)
+            self.row.layoutIfNeeded()
+        }
+        let ids = row.arrangedSubviews.compactMap { $0.accessibilityIdentifier }
+        guard ids != host.config.openDocs.map({ $0.id }) else { return }
+        var byId: [String: (id: String, title: String)] = [:]
+        for d in host.config.openDocs { byId[d.id] = d }
+        host.config.openDocs = ids.compactMap { byId[$0] }
+        host.onCommand?(["cmd": "order-open-docs", "ids": ids])
     }
 }

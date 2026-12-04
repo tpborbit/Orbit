@@ -152,6 +152,9 @@ function settingsSummary(s: Settings) {
   }
 }
 
+/** still pictures of every pet for the native pet picker (drawn once, after the shell starts) */
+const petThumbs: Record<string, string> = {}
+
 const OPTIONS = {
   accents: Object.entries(ACCENTS).map(([k, a]) => ({ k, label: a.label, color: a.accent })),
   cute: Object.entries(CUTE_ACCENTS).map(([k, a]) => ({ k, label: a.label, color: a.accent })),
@@ -228,7 +231,7 @@ export function useNativeShellBridge() {
           })(),
           toolbar: { items: settings.toolbar, all: Object.entries(TOOLBAR_ITEM_LABEL).map(([k, label]) => ({ k, label })) },
           projectsFull: projects.map((p) => ({ id: p.id, notes: p.notes, startDate: p.startDate ?? '', milestones: p.milestones.map((m) => ({ id: m.id, title: m.title, dueDate: m.dueDate ?? '', done: m.done })) })),
-          options: OPTIONS,
+          options: { ...OPTIONS, pets: OPTIONS.pets.map((p) => ({ ...p, thumb: petThumbs[p.k] ?? '' })) },
           storage,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           nativeEditorAvailable: nativeEditorAvailable(),
@@ -258,6 +261,14 @@ export function useNativeShellBridge() {
     const unSync = useSync.subscribe((a, b) => { if (a.state !== b.state || a.pending !== b.pending || a.user?.email !== b.user?.email || a.lastSync !== b.lastSync) push() })
     const unCal = useCalendars.subscribe(push)
     void loadCalendars()
+    void (async () => {
+      const { petThumb } = await import('../nativeEditor/petArt')
+      for (const b of BREEDS) {
+        if (petThumbs[b.id]) continue
+        petThumbs[b.id] = await petThumb(b.id).catch(() => '')
+      }
+      push()
+    })()
     let lastStatus = ''
     const unFocus = useFocus.subscribe((s) => {
       // the shell runs its own clock; only changes of state are sent
@@ -338,6 +349,18 @@ export function useNativeShellBridge() {
         case 'newFolder':
           await createFolder(s('name').trim() || 'New folder', s('parentId') || undefined, s('color') || undefined)
           break
+        case 'moveFolder': {
+          // never into itself or one of its own folders
+          const id = s('id')
+          const to = s('parentId') || undefined
+          let loop = false
+          for (let p = to, n = 0; p && n < 50; n++) {
+            if (p === id) { loop = true; break }
+            p = (await db.folders.get(p))?.parentId
+          }
+          if (!loop) await db.folders.update(id, { parentId: to, updatedAt: nowIso() })
+          break
+        }
         case 'renameFolder':
           await db.folders.update(s('id'), { name: s('name').trim() || 'Folder', updatedAt: nowIso() })
           break
@@ -395,7 +418,13 @@ export function useNativeShellBridge() {
           break
         // ---- tasks & projects
         case 'addTask':
-          if (s('title').trim()) await createTask({ title: s('title').trim(), dueDate: s('dueDate') || undefined, projectId: s('projectId') || undefined })
+          if (s('title').trim())
+            await createTask({
+              title: s('title').trim(),
+              dueDate: s('dueDate') || undefined,
+              projectId: s('projectId') || undefined,
+              ...(Number(c.scheduledStart) > 0 ? { scheduledStart: Number(c.scheduledStart), estimateMinutes: Number(c.estimateMinutes) || 30 } : {}),
+            })
           break
         case 'toggleTask':
           await setTaskDone(s('id'), !!c.done)

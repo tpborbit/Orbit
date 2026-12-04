@@ -91,4 +91,10 @@ export async function petFrames(kind: string) {
   return { kind, species: b.species, label: b.label, speed: b.speed, w, h, sets }
 }
 
+/** one still picture of a pet (Settings' pet picker on iPad) */
+export async function petThumb(kind: string) {
+  const b = breedOf(kind)
+  return frame(kind, 'happy', pose(b.species, 'walk', 0), Math.round(BASE_W * b.scale), Math.round(BASE_H * b.scale))
+}
+
 export const knownPet = (k: string) => BREEDS.some((b) => b.id === k)

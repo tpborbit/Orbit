@@ -126,6 +126,9 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
         let used = ByteCountFormatter.string(fromByteCount: Int64(st.storage), countStyle: .file)
         sections = [
+            ("layout", "iPad layout", "ipad.landscape", [
+                .segment("Layout", "Native is Orbit's iPad design; Classic is the web layout. Your notebooks and settings stay the same.", [("native", "Native"), ("classic", "Classic")], "native", { v in if v == "classic" { OrbitShell.command("shellOff") } }),
+            ], nil),
             ("account", "Account & sync", "person.crop.circle", accountRows(), "Your notebooks, PDFs, ink, tasks and settings sync across every device signed in to this account."),
             ("calendars", "Calendars", "calendar", calendarRows(), "Your iPad's calendars (iCloud, Google, Outlook…) show in the Planner and Today. Read-only."),
             ("appearance", "Appearance", "paintpalette", appearance, "Your notes, notebooks and paper don’t change with the theme."),
@@ -149,7 +152,6 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             ], nil),
             ("about", "About Orbit", "info.circle", [
                 .info("Orbit for iPad", "Native"),
-                .button("Classic layout", "Use the web sidebar and pages instead of the native ones", "Switch", false, { OrbitShell.command("shellOff") }),
             ], nil),
         ]
     }
@@ -517,7 +519,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
     private func petsHeight() -> CGFloat {
         let n = st.option("pets").count
-        return CGFloat((n + 6) / 7) * 82 + 4
+        return CGFloat((n + 6) / 7) * 96 + 4
     }
 
     private func petsGrid(_ t: ShellTheme) -> UIView {
@@ -537,10 +539,22 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             case "goose", "penguin": sym = "bird.fill"
             default: sym = "pawprint.fill"
             }
-            c.image = (UIImage(systemName: sym) ?? UIImage(systemName: "pawprint.fill"))?.withConfiguration(UIImage.SymbolConfiguration(pointSize: 22))
+            // the pet's own picture (the same art that walks over the screen); a symbol until it has been drawn
+            if let b64 = p["thumb"] as? String, !b64.isEmpty, let data = Data(base64Encoded: b64), let img = UIImage(data: data) {
+                let side: CGFloat = 46
+                let scale = min(side / img.size.width, side / img.size.height)
+                c.image = UIGraphicsImageRenderer(size: CGSize(width: img.size.width * scale, height: img.size.height * scale)).image { _ in
+                    img.draw(in: CGRect(x: 0, y: 0, width: img.size.width * scale, height: img.size.height * scale))
+                }.withRenderingMode(.alwaysOriginal)
+            } else {
+                c.image = (UIImage(systemName: sym) ?? UIImage(systemName: "pawprint.fill"))?.withConfiguration(UIImage.SymbolConfiguration(pointSize: 22))
+            }
             c.title = p["label"] as? String
             c.imagePlacement = .top
             c.imagePadding = 4
+            c.titleLineBreakMode = .byTruncatingTail
+            c.background.strokeColor = sel ? t.accent : .clear
+            c.background.strokeWidth = sel ? 2 : 0
             c.baseForegroundColor = sel ? t.accentText : t.text2
             c.background.backgroundColor = sel ? t.accentSoft : t.hover
             c.background.cornerRadius = 14
@@ -559,7 +573,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         let lay = ShellLayout { box in
             let w = (box.width - CGFloat(cols - 1) * 8) / CGFloat(cols)
             for b in v.subviews where b is UIButton {
-                b.frame = CGRect(x: CGFloat(b.tag % cols) * (w + 8), y: CGFloat(b.tag / cols) * 82, width: w, height: 74)
+                b.frame = CGRect(x: CGFloat(b.tag % cols) * (w + 8), y: CGFloat(b.tag / cols) * 96, width: w, height: 88)
             }
         }
         v.addSubview(lay)

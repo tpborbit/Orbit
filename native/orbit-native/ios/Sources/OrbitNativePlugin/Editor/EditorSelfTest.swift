@@ -254,7 +254,7 @@ extension EditorViewController {
                 func labels(_ v: UIView) -> [String] { v.subviews.flatMap { ($0 as? UILabel).map { [$0.text ?? ""] } ?? labels($0) } }
                 let ok = labels(tabs).contains(old + " 2")
                 s.applyRename(old)
-                SelfTest.log(ok && s.topBar.backgroundColor != nil ? "tab rename PASS (solid header)" : "tab rename FAIL \(labels(tabs))")
+                SelfTest.log(ok && s.topBar.backgroundColor != nil ? "tab rename PASS (see-through header)" : "tab rename FAIL \(labels(tabs))")
             }),
             ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
             ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
@@ -354,6 +354,82 @@ extension EditorViewController {
                 guard let r = OrbitShell.root else { return }
                 if ShellRootView.collapsed { r.toggleCollapsed() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SelfTest.log(r.sidebar.frame.width == 264 ? "shell expand PASS" : "shell expand FAIL") }
+            }),
+            ("native shell: Return adds a task", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    guard let page = r.pages["/"], let f = ShellPage.entry(in: page.stack, key: "shell-today-add") as? ShellEntry else { SelfTest.log("shell return adds FAIL (no field)"); return }
+                    f.becomeFirstResponder()
+                    f.text = "Selftest planned task"
+                    _ = f.textFieldShouldReturn(f)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                        let ok = OrbitShell.state.tasks.contains { $0.str("title") == "Selftest planned task" }
+                        let still = ShellPage.firstEntry(in: page.stack) != nil
+                        SelfTest.log(ok ? "shell return adds PASS (keyboard kept \(still))" : "shell return adds FAIL")
+                    }
+                }
+            }),
+            ("native shell: search keeps the keyboard", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/documents")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    r.notebooks.focusSearch()
+                    guard let f = ShellPage.firstEntry(in: r.notebooks) else { SelfTest.log("shell search FAIL (no focus)"); return }
+                    f.text = "Self"
+                    f.sendActions(for: .editingChanged)
+                    r.apply(OrbitShell.state)
+                    f.text = "Selft"
+                    f.sendActions(for: .editingChanged)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        let ok = f.isFirstResponder && f.window != nil && f.text == "Selft"
+                        SelfTest.log(ok ? "shell search keeps keyboard PASS" : "shell search keeps keyboard FAIL")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                            f.text = ""
+                            f.sendActions(for: .editingChanged)
+                            f.resignFirstResponder()
+                        }
+                    }
+                }
+            }),
+            ("native shell: folders inside folders", {
+                guard let r = OrbitShell.root else { return }
+                OrbitShell.command("newFolder", ["name": "Selftest School", "parentId": ""])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    guard let a = OrbitShell.state.folders.first(where: { $0.name == "Selftest School" }) else { SelfTest.log("shell folders FAIL (no folder)"); return }
+                    OrbitShell.command("newFolder", ["name": "Year 2", "parentId": a.id])
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        r.notebooks.open(folder: a.id)
+                        r.go("/documents")
+                        let nested = OrbitShell.state.folders.contains { $0.name == "Year 2" && $0.parentId == a.id }
+                        SelfTest.log(nested && r.notebooks.folder == a.id ? "shell folders PASS" : "shell folders FAIL")
+                    }
+                }
+            }),
+            ("native shell: where should this go", {
+                guard let r = OrbitShell.root else { return }
+                r.notebooks.askWhere(title: "Where should this go?", subtitle: "Lecture 5.pdf", button: "Import here", start: r.notebooks.folder) { _ in }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                    let nav = r.host?.presentedViewController as? UINavigationController
+                    let ok = nav?.viewControllers.first is ShellFolderPicker
+                    SelfTest.log(ok ? "shell where-to PASS" : "shell where-to FAIL")
+                    nav?.dismiss(animated: false)
+                    r.notebooks.open(folder: "")
+                }
+            }),
+            ("native shell: planner day", {
+                guard let r = OrbitShell.root else { return }
+                let ten = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: Date())!
+                OrbitShell.command("addTask", ["title": "Selftest block", "dueDate": ShellDates.key(ten), "scheduledStart": ten.timeIntervalSince1970 * 1000, "estimateMinutes": 60])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    r.go("/planner")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
+                        let page = r.pages["/planner"] ?? UIView()
+                        let ok = find(page, "planner-day") != nil && find(page, "day-block-task") != nil
+                        SelfTest.log(ok ? "shell planner day PASS" : "shell planner day FAIL")
+                    }
+                }
             }),
             ("native shell: project details", {
                 guard let r = OrbitShell.root else { return }

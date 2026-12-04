@@ -1,29 +1,37 @@
 import UIKit
 
-/// Planner: the week as timelines (focus done, events, planned tasks), or the month as a grid.
-/// Each day opens its day page (the infinite canvas for that date).
+/// Planner: a day you plan by dragging (hours, your tasks as blocks, events, focus), the week as timelines, or the
+/// month as a grid. Tap a day in the week or month to plan it; "Day page" opens its infinite canvas.
 final class ShellPlanner: ShellPage {
-    private var month = false
+    private var mode = 0          // 0 day, 1 week, 2 month
+    private var month: Bool { mode == 2 }
     private var anchor = Date()
+    private weak var schedule: ShellDaySchedule?
+    private var ghost: UIView?
 
     override func build() -> [UIView] {
         let cal = Calendar.current
-        let range = UISegmentedControl(items: ["Week", "Month"])
-        range.selectedSegmentIndex = month ? 1 : 0
+        let range = UISegmentedControl(items: ["Day", "Week", "Month"])
+        range.selectedSegmentIndex = mode
+        range.accessibilityIdentifier = "planner-range"
         range.selectedSegmentTintColor = t.accent
         range.setTitleTextAttributes([.foregroundColor: t.onAccent], for: .selected)
         range.setTitleTextAttributes([.foregroundColor: t.text], for: .normal)
-        range.addAction(UIAction { [weak self] _ in self?.month = range.selectedSegmentIndex == 1; self?.apply(OrbitShell.state) }, for: .valueChanged)
+        range.addAction(UIAction { [weak self] _ in self?.mode = range.selectedSegmentIndex; self?.refresh() }, for: .valueChanged)
+        let unit = ["day", "week", "month"][mode]
         let prev = button("", symbol: "chevron.left") { [weak self] in self?.shift(-1) }
-        prev.accessibilityLabel = month ? "Previous month" : "Previous week"
+        prev.accessibilityLabel = "Previous \(unit)"
         let next = button("", symbol: "chevron.right") { [weak self] in self?.shift(1) }
-        next.accessibilityLabel = month ? "Next month" : "Next week"
-        let todayB = button("Today") { [weak self] in self?.anchor = Date(); self?.apply(OrbitShell.state) }
+        next.accessibilityLabel = "Next \(unit)"
+        let todayB = button("Today") { [weak self] in self?.anchor = Date(); self?.refresh() }
         let addB = button("Add event", symbol: "plus", primary: true) { [weak self] in self?.addEvent() }
-        var out: [UIView] = [header("Planner", month ? ShellDates.fmt(anchor, "MMMM yyyy") : weekTitle(), buttons: [range, prev, todayB, next, addB])]
+        let sub = mode == 0 ? ShellDates.fmt(anchor, "EEEE d MMMM yyyy") : month ? ShellDates.fmt(anchor, "MMMM yyyy") : weekTitle()
+        var out: [UIView] = [header("Planner", sub, buttons: [range, prev, todayB, next, addB])]
 
         let by = focusByDay()
-        if !month {
+        if mode == 0 {
+            out.append(contentsOf: dayView())
+        } else if !month {
             let ws = ShellDates.startOfWeek(anchor)
             let events = ShellEvents.get(from: ws, to: ws.addingTimeInterval(7 * 86400)) ?? []
             for i in 0..<7 {
@@ -55,7 +63,7 @@ final class ShellPlanner: ShellPage {
                 let head = row([label(ShellDates.fmt(d, "EEE d"), t.font(16, .bold), today ? t.accentText : t.text), label(ms > 0 ? ShellDates.minutes(ms) : "", t.font(14, .medium), t.text2), spacer(), label(notes.joined(separator: " · "), t.font(12), t.text2)])
                 let c = card(nil, [head, sized(tl, h: 40)], padding: 12)
                 if today { c.layer.borderWidth = 1.5; c.layer.borderColor = t.accent.cgColor }
-                out.append(ShellTap(c) { OrbitShell.command("dayPage", ["date": key]) })
+                out.append(ShellTap(c) { [weak self] in self?.anchor = d; self?.mode = 0; self?.refresh() })
             }
             out.append(legend())
         } else {
@@ -64,14 +72,151 @@ final class ShellPlanner: ShellPage {
         return out
     }
 
+    // MARK: the day
+
+    private func dayView() -> [UIView] {
+        let cal = Calendar.current
+        let d = anchor
+        let key = ShellDates.key(d)
+        let d0 = cal.startOfDay(for: d), d1 = d0.addingTimeInterval(86400)
+        var items: [ShellDaySchedule.Item] = []
+        for x in st.tasks where x.num("scheduledStart") > 0 {
+            let s = Date(timeIntervalSince1970: x.num("scheduledStart") / 1000)
+            if cal.isDate(s, inSameDayAs: d) {
+                items.append(.init(id: x.str("id"), title: x.str("title"), start: s, minutes: max(15, x.num("estimate") > 0 ? x.num("estimate") : 30), color: t.accent, kind: "task", done: x.str("status") == "done"))
+            }
+        }
+        let events = ShellEvents.get(from: d0, to: d1) ?? []
+        var allDay: [String] = []
+        for e in events {
+            if e.bool("allDay") { allDay.append(e.str("title")); continue }
+            let s = max(d0, Date(timeIntervalSince1970: e.num("start") / 1000))
+            let en = min(d1, Date(timeIntervalSince1970: e.num("end") / 1000))
+            items.append(.init(id: e.str("id"), title: e.str("title"), start: s, minutes: max(15, en.timeIntervalSince(s) / 60), color: shellColor(e.str("color"), .systemGray), kind: "event"))
+        }
+        for x in st.sessions where x.str("date") == key && x.str("mode") == "focus" {
+            let s = Date(timeIntervalSince1970: x.num("startedAt") / 1000)
+            let what = st.tasks.first { $0.str("id") == x.str("taskId") }?.str("title") ?? "Focus"
+            items.append(.init(id: "", title: "◉ " + what, start: s, minutes: max(10, x.num("elapsedMs") / 60000), color: t.accentText, kind: "focus"))
+        }
+        let sch = ShellDaySchedule()
+        sch.theme = t
+        sch.day = d
+        sch.items = items
+        sch.onChange = { id, start, mins in
+            OrbitShell.command("updateTask", ["id": id, "patch": ["scheduledStart": start.timeIntervalSince1970 * 1000, "estimateMinutes": mins, "dueDate": ShellDates.key(start)]])
+        }
+        sch.onTapTime = { [weak self] time in self?.planAt(time) }
+        sch.onTapItem = { [weak self] it in self?.itemMenu(it) }
+        schedule = sch
+        let schCard = card(nil, [sized(sch, h: ShellDaySchedule.height)], padding: 8)
+
+        // to plan: this day's tasks without a time (and what's overdue, today) — hold and drag one onto the hours
+        let today = cal.isDateInToday(d)
+        let todo = st.tasks.filter { x in
+            x.str("status") != "done" && x.num("scheduledStart") <= 0 && (x.str("dueDate") == key || (today && !x.str("dueDate").isEmpty && x.str("dueDate") < key))
+        }
+        var list: [UIView] = []
+        for x in todo.prefix(30) {
+            let chip = label(x.str("title"), t.font(14, .medium), t.text, lines: 2)
+            let box = UIView()
+            box.backgroundColor = t.hover
+            box.layer.cornerRadius = 10
+            chip.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(chip)
+            let grip = UIImageView(image: UIImage(systemName: "line.3.horizontal"))
+            grip.tintColor = t.text3
+            grip.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(grip)
+            NSLayoutConstraint.activate([
+                grip.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 10), grip.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+                chip.leadingAnchor.constraint(equalTo: grip.trailingAnchor, constant: 8), chip.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -10),
+                chip.topAnchor.constraint(equalTo: box.topAnchor, constant: 9), chip.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -9),
+            ])
+            box.accessibilityLabel = "\(x.str("title")), hold and drag onto the day"
+            box.isAccessibilityElement = true
+            box.accessibilityIdentifier = "plan-" + x.str("id")
+            let hold = UILongPressGestureRecognizer(target: self, action: #selector(dragTask(_:)))
+            hold.minimumPressDuration = 0.25
+            box.addGestureRecognizer(hold)
+            list.append(box)
+        }
+        if todo.isEmpty { list.append(empty("Nothing left to plan.")) }
+        list.append(entry("Add a task for this day…", id: "planner-day-add") { v in OrbitShell.command("addTask", ["title": v, "dueDate": key]) })
+        if !allDay.isEmpty { list.insert(label("All day: " + allDay.joined(separator: ", "), t.font(12, .medium), t.text2, lines: 0), at: 0) }
+        list.append(label("Hold a task and drag it onto the hours. Hold a block to move it; drag its bottom edge to change how long. Tap an empty hour to plan something there.", t.font(12), t.text3, lines: 0))
+        list.append(button("Open the day page", symbol: "scribble") { OrbitShell.command("dayPage", ["date": key]) })
+        let side = card("To plan", list)
+        side.widthAnchor.constraint(equalToConstant: 280).isActive = true
+        return [row([side, schCard], spacing: 14, align: .top)]
+    }
+
+    @objc private func dragTask(_ g: UILongPressGestureRecognizer) {
+        guard let v = g.view, let id = v.accessibilityIdentifier?.replacingOccurrences(of: "plan-", with: "") else { return }
+        let p = g.location(in: self)
+        switch g.state {
+        case .began:
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            let snap = v.snapshotView(afterScreenUpdates: false) ?? UIView()
+            snap.frame = v.convert(v.bounds, to: self)
+            snap.layer.shadowOpacity = 0.25
+            snap.layer.shadowRadius = 10
+            snap.alpha = 0.92
+            addSubview(snap)
+            ghost = snap
+            v.alpha = 0.35
+        case .changed:
+            ghost?.center = p
+            // near the top or bottom: scroll the page
+            if p.y > bounds.height - 80 { scroll.contentOffset.y = min(scroll.contentSize.height - scroll.bounds.height, scroll.contentOffset.y + 12) }
+            if p.y < 120 { scroll.contentOffset.y = max(0, scroll.contentOffset.y - 12) }
+        default:
+            v.alpha = 1
+            let g0 = ghost
+            ghost = nil
+            g0?.removeFromSuperview()
+            guard g.state == .ended, let sch = schedule, let top = g0?.frame.minY else { return }
+            let inSch = g.location(in: sch)
+            guard sch.bounds.contains(inSch) else { return }
+            let start = sch.time(at: sch.convert(CGPoint(x: 0, y: top), from: self).y)
+            let est = st.tasks.first { $0.str("id") == id }?.num("estimate") ?? 0
+            OrbitShell.command("updateTask", ["id": id, "patch": ["scheduledStart": start.timeIntervalSince1970 * 1000, "estimateMinutes": est > 0 ? est : 30, "dueDate": ShellDates.key(start)]])
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        }
+    }
+
+    private func planAt(_ time: Date) {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        let a = UIAlertController(title: "Plan at \(f.string(from: time))", message: nil, preferredStyle: .alert)
+        a.addTextField { x in x.placeholder = "Task"; x.autocapitalizationType = .sentences; x.returnKeyType = .done }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Add", style: .default) { [weak a] _ in
+            let v = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespaces)
+            guard !v.isEmpty else { return }
+            OrbitShell.command("addTask", ["title": v, "dueDate": ShellDates.key(time), "scheduledStart": time.timeIntervalSince1970 * 1000, "estimateMinutes": 30])
+        })
+        root?.present(a)
+    }
+
+    private func itemMenu(_ it: ShellDaySchedule.Item) {
+        guard it.kind == "task" else { return }
+        let a = UIAlertController(title: it.title, message: nil, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: it.done ? "Not done" : "Mark done", style: .default) { _ in OrbitShell.command("toggleTask", ["id": it.id, "done": !it.done]) })
+        a.addAction(UIAlertAction(title: "Focus on this", style: .default) { _ in OrbitShell.command("focusStart", ["taskId": it.id]) })
+        a.addAction(UIAlertAction(title: "Remove from the day", style: .default) { _ in OrbitShell.command("updateTask", ["id": it.id, "patch": ["scheduledStart": NSNull()]]) })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        root?.present(a)
+    }
+
     private func weekTitle() -> String {
         let ws = ShellDates.startOfWeek(anchor)
         return "\(ShellDates.fmt(ws, "d MMM")) – \(ShellDates.fmt(ws.addingTimeInterval(6 * 86400), "d MMM yyyy"))"
     }
 
     private func shift(_ n: Int) {
-        anchor = Calendar.current.date(byAdding: month ? .month : .weekOfYear, value: n, to: anchor) ?? anchor
-        apply(OrbitShell.state)
+        anchor = Calendar.current.date(byAdding: [.day, .weekOfYear, .month][mode], value: n, to: anchor) ?? anchor
+        refresh()
     }
 
     private func legend() -> UIView {
@@ -81,7 +226,7 @@ final class ShellPlanner: ShellPage {
             if dashed { v.layer.borderWidth = 1.5; v.layer.borderColor = c.cgColor } else { v.backgroundColor = c }
             return row([v, label(text, t.font(12), t.text2)], spacing: 6)
         }
-        return row([dot(t.accent, "Focus done"), dot(t.text2, "Events", dashed: true), dot(t.accentText, "Planned tasks", dashed: true), spacer(), label("Tap a day for its page", t.font(12), t.text3)], spacing: 16)
+        return row([dot(t.accent, "Focus done"), dot(t.text2, "Events", dashed: true), dot(t.accentText, "Planned tasks", dashed: true), spacer(), label("Tap a day to plan it", t.font(12), t.text3)], spacing: 16)
     }
 
     private func monthGrid(by: [String: Double]) -> UIView {
@@ -124,7 +269,7 @@ final class ShellPlanner: ShellPage {
                 col.translatesAutoresizingMaskIntoConstraints = false
                 box.addSubview(col)
                 NSLayoutConstraint.activate([col.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 6), col.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -6), col.topAnchor.constraint(equalTo: box.topAnchor, constant: 6), box.heightAnchor.constraint(equalToConstant: 96)])
-                cells.append(ShellTap(box) { OrbitShell.command("dayPage", ["date": key]) })
+                cells.append(ShellTap(box) { [weak self] in self?.anchor = d; self?.mode = 0; self?.refresh() })
             }
             rows.append(row(cells, spacing: 6, equal: true))
         }

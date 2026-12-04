@@ -952,6 +952,40 @@ html.ui-paper.dark[data-paper='blush'] {
   --pressed: rgba(255, 245, 230, 0.11);
   --field: color-mix(in srgb, #6c4848 22%, #171512);
 }
+html.ui-paper[data-paper='pink'] {
+  --paper-dark: #b85c7e;
+  --paper-mid: #f0b9cc;
+  --paper-light: #fbe1ea;
+  --paper-sand: #f6d9d2;
+  --bg: color-mix(in srgb, #fbe1ea 45%, #fbf7f3);
+  --text: #4a2232;
+  --text-2: color-mix(in srgb, #4a2232 66%, transparent);
+  --text-3: color-mix(in srgb, #4a2232 44%, transparent);
+  --glass-fill: #fcfbf8;
+  --glass-fill-strong: #fefdfb;
+  --glass-solid: #fcfbf8;
+  --glass-highlight: #fefdfb;
+  --glass-border: color-mix(in srgb, #b85c7e 14%, transparent);
+  --separator: color-mix(in srgb, #b85c7e 13%, transparent);
+  --hover: color-mix(in srgb, #b85c7e 7%, transparent);
+  --pressed: color-mix(in srgb, #b85c7e 12%, transparent);
+  --field: #fffefb;
+}
+html.ui-paper.dark[data-paper='pink'] {
+  --bg: color-mix(in srgb, #b85c7e 30%, #141210);
+  --text: #ece6dc;
+  --text-2: rgba(236, 230, 220, 0.66);
+  --text-3: rgba(236, 230, 220, 0.42);
+  --glass-fill: color-mix(in srgb, #b85c7e 26%, #1d1b18);
+  --glass-fill-strong: color-mix(in srgb, #b85c7e 30%, #201d1a);
+  --glass-solid: color-mix(in srgb, #b85c7e 26%, #1d1b18);
+  --glass-highlight: color-mix(in srgb, #b85c7e 30%, #201d1a);
+  --glass-border: rgba(255, 245, 230, 0.1);
+  --separator: rgba(255, 245, 230, 0.1);
+  --hover: rgba(255, 245, 230, 0.06);
+  --pressed: rgba(255, 245, 230, 0.11);
+  --field: color-mix(in srgb, #b85c7e 22%, #171512);
+}
 html.ui-paper[data-paper='ocean'] {
   --paper-dark: #304254;
   --paper-mid: #909ca8;

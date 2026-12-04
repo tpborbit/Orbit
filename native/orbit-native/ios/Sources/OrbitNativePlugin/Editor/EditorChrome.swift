@@ -80,7 +80,8 @@ extension EditorViewController {
         // light theme over a white page: a firmer tint and a visible rim, so the bars stand out from the paper
         v.layer.borderWidth = config.darkUI ? 0.5 : 1
         v.layer.borderColor = (config.darkUI ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.14)).cgColor
-        v.contentView.backgroundColor = config.darkUI ? UIColor(red: 0.16, green: 0.1, blue: 0.15, alpha: 0.35) : UIColor(red: 0.93, green: 0.93, blue: 0.95, alpha: 0.72)
+        // near-solid, so each control reads clearly over any page (the header itself is see-through)
+        v.contentView.backgroundColor = config.darkUI ? UIColor(red: 0.13, green: 0.12, blue: 0.14, alpha: 0.92) : UIColor(red: 0.97, green: 0.97, blue: 0.98, alpha: 0.95)
         return v
     }
 
@@ -157,8 +158,8 @@ extension EditorViewController {
 
     func buildBars() {
         topBar.effect = nil
-        // solid, so pages scrolling underneath never show through the tabs and buttons
-        topBar.backgroundColor = UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1)
+        // see-through: the page shows behind the header, and each control sits on its own near-solid glass
+        topBar.backgroundColor = .clear
         topBar.isUserInteractionEnabled = true
         view.addSubview(topBar)
         view.addSubview(toolBar)
