@@ -141,11 +141,176 @@ final class ShellProjects: ShellPage {
             UIAction(title: "Add a task…", image: UIImage(systemName: "plus")) { [weak self] _ in
                 self?.ask("New task in \(p.str("name"))", placeholder: "Task", button: "Add") { v in OrbitShell.command("addTask", ["title": v, "projectId": id]) }
             },
-            UIAction(title: "Details (classic)", image: UIImage(systemName: "doc.text")) { [weak self] _ in
-                OrbitShell.command("openProject", ["id": id])
-                self?.root?.showWeb()
+            UIAction(title: "Details, notes & milestones", image: UIImage(systemName: "doc.text")) { [weak self] _ in
+                guard let root = self?.root else { return }
+                let vc = ShellProjectDetail(id: id)
+                let nav = UINavigationController(rootViewController: vc)
+                nav.modalPresentationStyle = .formSheet
+                root.present(nav)
             },
             UIAction(title: "Delete project", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in OrbitShell.command("deleteProject", ["id": id]) },
         ])
+    }
+}
+
+
+/// a project's details: description, notes, milestones and its tasks (native)
+final class ShellProjectDetail: UITableViewController, UITextViewDelegate {
+    let id: String
+    private var milestones: [[String: Any]] = []
+    private let notes = UITextView()
+
+    init(id: String) {
+        self.id = id
+        super.init(style: .insetGrouped)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private var project: [String: Any] { OrbitShell.state.projects.first { $0.str("id") == id } ?? [:] }
+    private var full: [String: Any] { OrbitShell.state.projectsFull.first { $0.str("id") == id } ?? [:] }
+    private var tasks: [[String: Any]] { OrbitShell.state.tasks.filter { $0.str("projectId") == id } }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = project.str("name")
+        view.accessibilityIdentifier = "shell-project-detail"
+        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.saveNotes(); self?.dismiss(animated: true) })
+        notes.font = .systemFont(ofSize: 16)
+        notes.backgroundColor = .clear
+        notes.delegate = self
+        notes.text = full.str("notes")
+        notes.accessibilityLabel = "Project notes"
+        milestones = full["milestones"] as? [[String: Any]] ?? []
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "c")
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        saveNotes()
+    }
+
+    private func saveNotes() {
+        if notes.text != full.str("notes") { OrbitShell.command("projectNotes", ["id": id, "notes": notes.text ?? ""]) }
+    }
+
+    private func pushMilestones() {
+        OrbitShell.command("projectMilestones", ["id": id, "milestones": milestones])
+        tableView.reloadSections(IndexSet(integer: 2), with: .automatic)
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { 4 }
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        ["About", "Notes", "Milestones", "Tasks"][section]
+    }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        switch section {
+        case 0: return 2
+        case 1: return 1
+        case 2: return milestones.count + 1
+        default: return max(tasks.count, 1)
+        }
+    }
+    override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+        indexPath.section == 1 ? 180 : UITableView.automaticDimension
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
+        let c = UITableViewCell(style: .value1, reuseIdentifier: nil)
+        var cfg = UIListContentConfiguration.valueCell()
+        switch ip.section {
+        case 0:
+            if ip.row == 0 {
+                cfg = .subtitleCell()
+                cfg.text = project.str("description").isEmpty ? "Add a description…" : project.str("description")
+                cfg.textProperties.color = project.str("description").isEmpty ? .secondaryLabel : .label
+                cfg.textProperties.numberOfLines = 0
+            } else {
+                cfg.text = "Dates"
+                let s = full.str("startDate"), e = project.str("targetDate")
+                cfg.secondaryText = s.isEmpty && e.isEmpty ? "Not set" : "\(s.isEmpty ? "…" : s) → \(e.isEmpty ? "…" : e)"
+                c.accessoryType = .disclosureIndicator
+            }
+        case 1:
+            notes.translatesAutoresizingMaskIntoConstraints = false
+            c.contentView.addSubview(notes)
+            NSLayoutConstraint.activate([notes.leadingAnchor.constraint(equalTo: c.contentView.layoutMarginsGuide.leadingAnchor), notes.trailingAnchor.constraint(equalTo: c.contentView.layoutMarginsGuide.trailingAnchor), notes.topAnchor.constraint(equalTo: c.contentView.topAnchor, constant: 6), notes.bottomAnchor.constraint(equalTo: c.contentView.bottomAnchor, constant: -6)])
+            c.selectionStyle = .none
+            return c
+        case 2:
+            if ip.row == milestones.count {
+                cfg.text = "Add a milestone…"
+                cfg.textProperties.color = .tintColor
+                cfg.image = UIImage(systemName: "plus.circle")
+            } else {
+                let m = milestones[ip.row]
+                cfg.text = m.str("title")
+                cfg.secondaryText = m.str("dueDate")
+                cfg.image = UIImage(systemName: m.bool("done") ? "checkmark.circle.fill" : "circle")
+            }
+        default:
+            if tasks.isEmpty {
+                cfg.text = "No tasks yet"
+                cfg.textProperties.color = .secondaryLabel
+            } else {
+                let tk = tasks[ip.row]
+                let done = tk.str("status") == "done"
+                cfg.text = tk.str("title")
+                cfg.secondaryText = tk.str("dueDate")
+                cfg.image = UIImage(systemName: done ? "checkmark.circle.fill" : "circle")
+                if done { cfg.textProperties.color = .secondaryLabel }
+            }
+        }
+        c.contentConfiguration = cfg
+        return c
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt ip: IndexPath) {
+        tableView.deselectRow(at: ip, animated: true)
+        switch ip.section {
+        case 0 where ip.row == 0:
+            ask("Description", text: project.str("description")) { [weak self] v in
+                guard let self = self else { return }
+                OrbitShell.command("updateProject", ["id": self.id, "patch": ["description": v]])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.tableView.reloadData() }
+            }
+        case 0:
+            ask("End date (YYYY-MM-DD)", text: project.str("targetDate")) { [weak self] v in
+                guard let self = self else { return }
+                OrbitShell.command("updateProject", ["id": self.id, "patch": ["targetDate": v]])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.tableView.reloadData() }
+            }
+        case 2 where ip.row == milestones.count:
+            ask("New milestone", text: "") { [weak self] v in
+                self?.milestones.append(["id": "", "title": v, "dueDate": "", "done": false])
+                self?.pushMilestones()
+            }
+        case 2:
+            milestones[ip.row]["done"] = !milestones[ip.row].bool("done")
+            pushMilestones()
+        case 3 where !tasks.isEmpty:
+            OrbitShell.command("toggleTask", ["id": tasks[ip.row].str("id"), "done": tasks[ip.row].str("status") != "done"])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.tableView.reloadSections(IndexSet(integer: 3), with: .none) }
+        default: break
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt ip: IndexPath) -> UISwipeActionsConfiguration? {
+        guard ip.section == 2, ip.row < milestones.count else { return nil }
+        return UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: "Delete") { [weak self] _, _, done in
+            self?.milestones.remove(at: ip.row)
+            self?.pushMilestones()
+            done(true)
+        }])
+    }
+
+    private func ask(_ title: String, text: String, _ then: @escaping (String) -> Void) {
+        let a = UIAlertController(title: title, message: nil, preferredStyle: .alert)
+        a.addTextField { f in f.text = text; f.autocapitalizationType = .sentences }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Save", style: .default) { [weak a] _ in
+            let v = a?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            if !v.isEmpty || title.hasPrefix("Description") || title.hasPrefix("End") { then(v) }
+        })
+        present(a, animated: true)
     }
 }

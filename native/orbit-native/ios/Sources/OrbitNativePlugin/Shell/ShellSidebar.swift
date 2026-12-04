@@ -7,6 +7,12 @@ final class ShellSidebar: UIView {
     var onCollapse: (() -> Void)?
     private var collapsed: Bool { ShellRootView.collapsed }
 
+    /// sections switched off in Settings › Sidebar menu (this iPad)
+    static var hidden: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "orbit-shell-hidden") ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: "orbit-shell-hidden") }
+    }
+
     /// draw again from scratch (after collapsing or expanding)
     func reset() { lastKey = "" }
     private let scroll = UIScrollView()
@@ -73,7 +79,7 @@ final class ShellSidebar: UIView {
 
         for (g, items) in ShellSidebar.groups {
             stack.addArrangedSubview(collapsed ? divider(t) : header(g, t))
-            for it in items {
+            for it in items where !ShellSidebar.hidden.contains(it.route) {
                 let on = it.route == "/" ? current == "/" : current == it.route || current.hasPrefix(it.route + "/")
                 stack.addArrangedSubview(row(it.label, symbol: it.symbol, on: on, t: t) { [weak self] in self?.onPick?(it.route) })
             }

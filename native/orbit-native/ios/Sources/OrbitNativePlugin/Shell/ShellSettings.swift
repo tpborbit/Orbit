@@ -126,8 +126,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
         let used = ByteCountFormatter.string(fromByteCount: Int64(st.storage), countStyle: .file)
         sections = [
-            ("account", "Account & sync", "person.crop.circle", [.link("Account, sign-in and sync", "Your notebooks sync across every device signed in", { [weak self] in self?.web("account") })], nil),
-            ("calendars", "Calendars", "calendar", [.link("Device calendars", "Show your iPad's calendars in the Planner", { [weak self] in self?.web("calendars") })], nil),
+            ("account", "Account & sync", "person.crop.circle", accountRows(), "Your notebooks, PDFs, ink, tasks and settings sync across every device signed in to this account."),
+            ("calendars", "Calendars", "calendar", calendarRows(), "Your iPad's calendars (iCloud, Google, Outlook…) show in the Planner and Today. Read-only."),
             ("appearance", "Appearance", "paintpalette", appearance, "Your notes, notebooks and paper don’t change with the theme."),
             ("pets", "Pets", "pawprint", [.view(petsHeight(), { [weak self] t in self?.petsGrid(t) ?? UIView() })], "Pets live in every theme. They wander around — tap one, or hold and drag it anywhere. Your Pencil writes straight through them."),
             ("accessibility", "Accessibility", "accessibility", [
@@ -136,11 +136,10 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             ], nil),
             ("icons", "Icons", "square.grid.2x2", [.link("App icons", "Swap any icon for Orbit's icons, an emoji or your own picture", { [weak self] in self?.web("icons") })], nil),
             ("writing", "Writing & canvas", "pencil.tip", writing, nil),
-            ("sidebar", "Sidebar menu", "sidebar.left", [.link("Sidebar menu", "Reorder or hide sections", { [weak self] in self?.web("sidebar") })], nil),
+            ("sidebar", "Sidebar menu", "sidebar.left", sidebarRows(), "Hidden sections stay one search away; Notebooks, Today and Settings always show."),
             ("toolbar", "Toolbar", "wrench.and.screwdriver", [
                 .segment("Toolbar position", "On this iPad. You can also drag the toolbar's grip to any side.", [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], s("toolbarSide", "top"), { [weak self] v in self?.set(["toolbarSide": v]) }),
-                .link("Toolbar tools", "Choose and order the tools", { [weak self] in self?.web("toolbar") }),
-            ], nil),
+            ] + toolbarRows(), nil),
             ("data", "Data & privacy", "lock.shield", [
                 .info("Storage", "\(used) used"),
                 .info("Time zone", st.timeZone),
@@ -153,6 +152,120 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
                 .button("Classic layout", "Use the web sidebar and pages instead of the native ones", "Switch", false, { OrbitShell.command("shellOff") }),
             ], nil),
         ]
+    }
+
+    private func accountRows() -> [Row] {
+        let a = st.account
+        let email = a.str("email")
+        guard !email.isEmpty else {
+            return [.link("Sign in", "Sign in to sync with your other devices", { [weak self] in self?.web("account") })]
+        }
+        let state = a.str("state")
+        let last = a.num("lastSync")
+        var status: String
+        switch state {
+        case "syncing": status = "Syncing…"
+        case "offline": status = "Offline · changes wait on this iPad"
+        case "error": status = "Couldn't sync: \(a.str("error"))"
+        default:
+            if last > 0 {
+                let f = RelativeDateTimeFormatter()
+                f.unitsStyle = .full
+                status = "Up to date · synced \(f.localizedString(for: Date(timeIntervalSince1970: last / 1000), relativeTo: Date()))"
+            } else { status = "Up to date" }
+        }
+        if a.num("pending") > 0 { status += " · \(Int(a.num("pending"))) waiting" }
+        return [
+            .info("Signed in as", email),
+            .button("Sync", status, "Sync now", false, { OrbitShell.command("syncNow") }),
+            .button("Sign out", "Your notebooks stay on this iPad", "Sign out", true, { [weak self] in
+                let al = UIAlertController(title: "Sign out of \(email)?", message: "Your notebooks stay on this iPad; they stop syncing until you sign in again.", preferredStyle: .alert)
+                al.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                al.addAction(UIAlertAction(title: "Sign out", style: .destructive) { _ in OrbitShell.command("signOut") })
+                self?.root?.present(al)
+            }),
+            .link("Access requests", "People asking to join", { [weak self] in self?.web("account") }),
+        ]
+    }
+
+    private func calendarRows() -> [Row] {
+        let c = st.calendars
+        let connected = c.bool("connected")
+        var rows: [Row] = [.toggle("Show iPad calendars", c.str("access") == "denied" ? "Allow Orbit in the iPad's Settings › Privacy › Calendars" : "In the Planner and Today", connected, { v in OrbitShell.command(v ? "calConnect" : "calDisconnect") })]
+        guard connected else { return rows }
+        let list = c["list"] as? [[String: Any]] ?? []
+        let accounts = c.strs("accounts")
+        var seen: [String] = []
+        for x in list where !seen.contains(x.str("account")) { seen.append(x.str("account")) }
+        for acc in seen {
+            rows.append(.toggle(acc, "Account", accounts.contains(acc), { v in OrbitShell.command("calAccount", ["account": acc, "shown": v]) }))
+            if accounts.contains(acc) {
+                for x in list where x.str("account") == acc {
+                    rows.append(.toggle("    ● \(x.str("title"))", nil, x.bool("shown"), { v in OrbitShell.command("calShown", ["id": x.str("id"), "shown": v]) }))
+                }
+            }
+        }
+        return rows
+    }
+
+    private func sidebarRows() -> [Row] {
+        var rows: [Row] = []
+        for (_, items) in ShellSidebar.groups {
+            for it in items where it.route != "/documents" && it.route != "/" {
+                rows.append(.toggle(it.label, nil, !ShellSidebar.hidden.contains(it.route), { [weak self] v in
+                    var h = ShellSidebar.hidden
+                    if v { h.remove(it.route) } else { h.insert(it.route) }
+                    ShellSidebar.hidden = h
+                    self?.root?.sidebar.reset()
+                    self?.root?.apply(OrbitShell.state)
+                }))
+            }
+        }
+        return rows
+    }
+
+    private func toolbarRows() -> [Row] {
+        let items = st.toolbar.strs("items")
+        let all = st.toolbar["all"] as? [[String: Any]] ?? []
+        let label = { (k: String) in all.first { $0.str("k") == k }?.str("label") ?? k }
+        var rows: [Row] = []
+        for (i, k) in items.enumerated() {
+            rows.append(.view(48, { [weak self] t in self?.toolRow(label(k), on: true, t: t, up: i > 0 ? { var n = items; n.swapAt(i, i - 1); OrbitShell.command("toolbarItems", ["items": n]) } : nil, down: i < items.count - 1 ? { var n = items; n.swapAt(i, i + 1); OrbitShell.command("toolbarItems", ["items": n]) } : nil, toggle: { if items.count > 1 { OrbitShell.command("toolbarItems", ["items": items.filter { $0 != k }]) } }) ?? UIView() }))
+        }
+        for x in all where !items.contains(x.str("k")) {
+            let k = x.str("k")
+            rows.append(.view(48, { [weak self] t in self?.toolRow(x.str("label"), on: false, t: t, up: nil, down: nil, toggle: { OrbitShell.command("toolbarItems", ["items": items + [k]]) }) ?? UIView() }))
+        }
+        return rows
+    }
+
+    private func toolRow(_ title: String, on: Bool, t: ShellTheme, up: (() -> Void)?, down: (() -> Void)?, toggle: @escaping () -> Void) -> UIView {
+        let l = UILabel()
+        l.text = title
+        l.font = t.font(15, .medium)
+        l.textColor = on ? t.text : t.text2
+        func arrow(_ sym: String, _ act: (() -> Void)?, _ name: String) -> UIButton {
+            let b = UIButton(type: .system)
+            b.setImage(UIImage(systemName: sym), for: .normal)
+            b.tintColor = t.text2
+            b.isEnabled = act != nil
+            b.alpha = act == nil ? 0.3 : 1
+            b.accessibilityLabel = "Move \(title) \(name)"
+            if let a = act { b.addAction(UIAction { _ in a() }, for: .touchUpInside) }
+            b.widthAnchor.constraint(equalToConstant: 36).isActive = true
+            return b
+        }
+        let sw = UISwitch()
+        sw.isOn = on
+        sw.onTintColor = t.accent
+        sw.accessibilityLabel = "Show \(title)"
+        sw.addAction(UIAction { _ in toggle() }, for: .valueChanged)
+        let views: [UIView] = on ? [l, UIView(), arrow("arrow.up", up, "up"), arrow("arrow.down", down, "down"), sw] : [l, UIView(), sw]
+        let r = UIStackView(arrangedSubviews: views)
+        r.spacing = 6
+        r.alignment = .center
+        views[1].setContentHuggingPriority(.init(1), for: .horizontal)
+        return r
     }
 
     private func web(_ section: String) {

@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 
 /// Native Notebooks (the home of Orbit): Continue where you left off, Today canvas, folders, search and every notebook.
 final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
@@ -191,8 +192,43 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     func importFiles() {
-        OrbitShell.command("import")
-        root?.showWeb()
+        let folder = filter == "★" ? "" : filter
+        let a = UIAlertController(title: "Import", message: "PDF, Word, PowerPoint, pictures, Goodnotes and .note files", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "From Files…", style: .default) { [weak self] _ in self?.pickFiles(folder) })
+        a.addAction(UIAlertAction(title: "From a link…", style: .default) { [weak self] _ in
+            let l = UIAlertController(title: "Import from a link", message: "A PDF or document address", preferredStyle: .alert)
+            l.addTextField { f in f.placeholder = "https://…"; f.keyboardType = .URL; f.autocapitalizationType = .none }
+            l.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            l.addAction(UIAlertAction(title: "Import", style: .default) { [weak l] _ in
+                let u = l?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+                if !u.isEmpty { OrbitShell.command("importLink", ["url": u, "folderId": folder]) }
+            })
+            self?.root?.present(l)
+        })
+        a.addAction(UIAlertAction(title: "More options (planner, pages)…", style: .default) { [weak self] _ in
+            OrbitShell.command("import")
+            self?.root?.showWeb()
+        })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        root?.present(a)
+    }
+
+    private var picker: ShellImportPicker?
+    private func pickFiles(_ folder: String) {
+        var types: [UTType] = [.pdf, .image, .jpeg, .png, .heic]
+        for ext in ["doc", "docx", "ppt", "pptx", "note", "goodnotes", "orbit"] {
+            if let t = UTType(filenameExtension: ext) { types.append(t) }
+        }
+        let p = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        p.allowsMultipleSelection = true
+        let d = ShellImportPicker { urls in
+            guard !urls.isEmpty else { return }
+            OrbitShell.command("importPaths", ["paths": urls.map { $0.path }, "names": urls.map { $0.lastPathComponent }, "folderId": folder])
+            OrbitShell.root?.toast("Importing \(urls.count) file\(urls.count == 1 ? "" : "s")…")
+        }
+        picker = d
+        p.delegate = d
+        root?.present(p)
     }
 
     func newFolder() {
@@ -532,4 +568,13 @@ final class ShellRecentCell: UICollectionViewCell {
         bar.frame = CGRect(x: x, y: h - 22, width: w, height: 4)
         fill.frame = CGRect(x: 0, y: 0, width: w * progress, height: 4)
     }
+}
+
+
+/// receives the files the iPad's document picker hands back
+final class ShellImportPicker: NSObject, UIDocumentPickerDelegate {
+    let done: ([URL]) -> Void
+    init(_ done: @escaping ([URL]) -> Void) { self.done = done }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { done(urls) }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done([]) }
 }

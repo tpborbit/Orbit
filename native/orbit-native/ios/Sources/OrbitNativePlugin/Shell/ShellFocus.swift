@@ -97,8 +97,18 @@ final class ShellFocus: ShellPage {
             list.append(row([label(ShellDates.fmt(s, "HH:mm"), .monospacedDigitSystemFont(ofSize: 13, weight: .medium), t.text2), label(what, t.font(14, .medium), t.text), spacer(), label(ShellDates.minutes(x.num("elapsedMs")), t.font(13), x.str("status") == "completed" ? t.accentText : t.text3)]))
         }
         if sessions.isEmpty { list.append(empty("No sessions yet today.")) }
-        let prefs = label("Focus \(Int(st.focusPrefs.num("focusMin"))) min · short break \(Int(st.focusPrefs.num("shortBreakMin"))) · long break \(Int(st.focusPrefs.num("longBreakMin")))", t.font(12), t.text3, lines: 0)
-        list.append(prefs)
+        func pick(_ title: String, _ key: String, _ opts: [Int]) -> UIView {
+            let cur = Int(st.focusPrefs.num(key))
+            let b = UIButton(type: .system)
+            b.setTitle("\(title) \(cur)m", for: .normal)
+            b.titleLabel?.font = t.font(12, .semibold)
+            b.tintColor = t.text2
+            b.accessibilityLabel = "\(title) length"
+            b.menu = UIMenu(title: title, children: opts.map { m in UIAction(title: "\(m) minutes", state: m == cur ? .on : .off) { _ in OrbitShell.command("focusDurations", ["patch": [key: m]]) } })
+            b.showsMenuAsPrimaryAction = true
+            return b
+        }
+        list.append(row([pick("Focus", "focusMin", [15, 20, 25, 30, 45, 50, 60, 90]), pick("Short", "shortBreakMin", [3, 5, 10, 15]), pick("Long", "longBreakMin", [10, 15, 20, 30]), spacer()], spacing: 8))
         list.append(button("More focus options (café, sounds, cups)", symbol: "cup.and.saucer") { [weak self] in
             self?.root?.showWeb()
         })
