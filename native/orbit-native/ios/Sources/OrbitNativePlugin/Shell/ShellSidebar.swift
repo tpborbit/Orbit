@@ -46,7 +46,8 @@ final class ShellSidebar: UIView {
     func apply(_ s: ShellState, current: String, folder: String = "") {
         let t = s.theme
         let open = s.open.compactMap { id in s.doc(id).map { (id, $0) } }
-        let tops = s.folders.filter { $0.parentId.isEmpty || !s.folders.contains(where: { f in f.id == $0.parentId }) }
+        let ids = Set(s.folders.map { $0.id })
+        let tops = s.folders.filter { $0.parentId.isEmpty || !ids.contains($0.parentId) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         let key = "\(collapsed)|\(current)|\(folder)|\(t.dark)|\(t.style)|\(t.accent)|\(t.serif)|\(open.map { $0.0 + $0.1.title })|\(tops.map { $0.id + $0.name + $0.color })|\(ShellSidebar.hidden.sorted())"
         guard key != lastKey else { return }
