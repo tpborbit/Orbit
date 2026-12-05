@@ -634,6 +634,16 @@ export function useNativeShellBridge() {
           break
         }
         // ---- account & calendars & toolbar
+        // Café: the web Focus page, on its Café tab (shown under the native sidebar or Paper's tabs)
+        case 'cafe':
+          try {
+            localStorage.setItem('orbit-focus-tab', 'cafe')
+          } catch {
+            /* private mode */
+          }
+          nav('/focus')
+          window.dispatchEvent(new Event('orbit:cafe'))
+          break
         case 'syncNow':
           await syncNow().catch(() => undefined)
           break

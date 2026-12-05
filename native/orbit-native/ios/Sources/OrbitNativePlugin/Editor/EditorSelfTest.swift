@@ -458,6 +458,16 @@ extension EditorViewController {
                     SelfTest.log(r.paperBar.isHidden ? "shell paper planner FAIL" : "shell paper planner PASS")
                 }
             }),
+            ("native shell: Café mode in Paper (keeps the tabs)", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/focus")
+                OrbitShell.command("cafe")
+                r.showWeb()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                    let ok = !r.paperBar.isHidden && r.content.isHidden && !r.isHidden
+                    SelfTest.log(ok ? "shell cafe in paper PASS" : "shell cafe in paper FAIL bar=\(!r.paperBar.isHidden) web=\(r.content.isHidden)")
+                }
+            }),
             ("native shell: switch themes quickly (Paper palettes, Orbit, Cute, Midnight)", {
                 let looks: [[String: Any]] = [
                     ["uiStyle": "paper", "paperPalette": "muted"], ["uiStyle": "paper", "paperPalette": "blush"], ["uiStyle": "original", "cute": true],

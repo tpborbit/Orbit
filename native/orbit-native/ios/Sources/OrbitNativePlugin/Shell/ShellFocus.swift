@@ -109,7 +109,14 @@ final class ShellFocus: ShellPage {
             return b
         }
         list.append(row([lengthButton("Focus", "focusMin", [15, 20, 25, 30, 45, 50, 60, 90]), lengthButton("Short", "shortBreakMin", [3, 5, 10, 15]), lengthButton("Long", "longBreakMin", [10, 15, 20, 30]), spacer()], spacing: 8))
-        list.append(button("More focus options (café, sounds, cups)", symbol: "cup.and.saucer") { [weak self] in
+        // Café mode (the cosy café scene, sounds and cups): opens in place, under the sidebar or Paper's tabs
+        let cafe = button("Café mode", symbol: "cup.and.saucer.fill", primary: true) { [weak self] in
+            OrbitShell.command("cafe")
+            self?.root?.showWeb()
+        }
+        cafe.accessibilityIdentifier = "shell-cafe"
+        list.append(cafe)
+        list.append(button("More focus options (sounds, cups)", symbol: "slider.horizontal.3") { [weak self] in
             self?.root?.showWeb()
         })
         let sessCard = card("Today", list)
