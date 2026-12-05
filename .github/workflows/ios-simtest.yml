@@ -60,7 +60,7 @@ jobs:
               fi
               grep -q "ORBITTEST done" out/console.log 2>/dev/null && break
             done ) &
-          for i in $(seq -w 1 75); do
+          for i in $(seq -w 1 110); do
             sleep 4
             xcrun simctl io "$UDID" screenshot --type=jpeg "out/shots/$i.jpg" >/dev/null 2>&1 || true
             grep -q "ORBITTEST done" out/console.log out/device.log 2>/dev/null && { sleep 20; xcrun simctl io "$UDID" screenshot --type=jpeg "out/shots/${i}z.jpg" >/dev/null 2>&1; break; }
