@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { addDays, format } from 'date-fns'
 import { ChevronLeft, ChevronRight, Clapperboard, Pause, Play, RotateCcw, Settings2, SkipForward } from 'lucide-react'
@@ -60,6 +60,12 @@ export function FocusPage() {
       return 'timer'
     }
   })
+  // the iPad's native Focus page opens Café straight away
+  useEffect(() => {
+    const go = () => setTab('cafe')
+    window.addEventListener('orbit:cafe', go)
+    return () => window.removeEventListener('orbit:cafe', go)
+  }, [])
   const pickTab = (v: 'timer' | 'cafe') => {
     setTab(v)
     try {
