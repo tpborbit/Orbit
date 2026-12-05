@@ -45,6 +45,10 @@ final class PdfTiledView: UIView {
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         if invert { drawInverted(rect, into: ctx); return }
+        // paper first: a PDF without its own white page (text only, like some exported from iOS) would
+        // otherwise let the blurry preview below show around every letter
+        UIColor.white.setFill()
+        ctx.fill(rect)
         ctx.saveGState()
         drawPage(in: ctx)
         ctx.restoreGState()
