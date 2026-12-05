@@ -37,6 +37,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         c.delegate = self
         c.register(ShellDocCell.self, forCellWithReuseIdentifier: "doc")
         c.register(ShellRecentCell.self, forCellWithReuseIdentifier: "recent")
+        c.register(ShellRecentStrip.self, forCellWithReuseIdentifier: "strip")
         c.register(ShellFolderCell.self, forCellWithReuseIdentifier: "folder")
         c.register(ShellHitCell.self, forCellWithReuseIdentifier: "hit")
         c.register(ShellLabelHeader.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "head")
@@ -126,7 +127,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     private func recompute() {
         // planner notebooks too (they also show in the Planner): a notebook you add to a folder is always there
         let docs = st.docs
-        recent = Array(docs.sorted { $0.updatedAt > $1.updatedAt }.prefix(3))
+        recent = Array(docs.sorted { $0.updatedAt > $1.updatedAt }.prefix(15))
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         if !q.isEmpty {
             subfolders = st.folders.filter { $0.name.lowercased().contains(q) }
@@ -222,7 +223,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
         switch section {
-        case 0: return atHome ? 1 + recent.count : 0
+        case 0: return atHome ? 1 : 0   // one strip: Today canvas + your recent notebooks, scrolling sideways
         case 1: return subfolders.count + (query.isEmpty && !favourites ? 1 : 0)
         case 2: return shown.count
         default: return query.trimmingCharacters(in: .whitespaces).count >= 2 ? max(hits.count, 1) : 0
@@ -233,11 +234,8 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         let t = st.theme
         switch ip.section {
         case 0:
-            let c = collectionView.dequeueReusableCell(withReuseIdentifier: "recent", for: ip) as! ShellRecentCell
-            if ip.item == 0 { c.setToday(t) } else {
-                let d = recent[ip.item - 1]
-                c.set(d, theme: t, cover: cover(d))
-            }
+            let c = collectionView.dequeueReusableCell(withReuseIdentifier: "strip", for: ip) as! ShellRecentStrip
+            c.set(recent, theme: t, owner: self)
             return c
         case 1:
             let c = collectionView.dequeueReusableCell(withReuseIdentifier: "folder", for: ip) as! ShellFolderCell
@@ -285,6 +283,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
 
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, insetForSectionAt section: Int) -> UIEdgeInsets {
         let n = self.collectionView(collectionView, numberOfItemsInSection: section)
+        if section == 0 { return n == 0 ? .zero : UIEdgeInsets(top: 4, left: 0, bottom: 18, right: 0) }
         return n == 0 ? .zero : UIEdgeInsets(top: 4, left: 28, bottom: 18, right: 28)
     }
 
@@ -293,10 +292,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
 
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt ip: IndexPath) -> CGSize {
         let w = collectionView.bounds.width - 56
-        if ip.section == 0 {
-            let n: CGFloat = 4
-            return CGSize(width: floor((w - 16 * (n - 1)) / n), height: 92)
-        }
+        if ip.section == 0 { return CGSize(width: collectionView.bounds.width, height: 96) }
         if ip.section == 3 { return CGSize(width: w, height: 64) }
         if ip.section == 1 {
             // big folders, like Goodnotes: same columns as the notebooks
@@ -312,7 +308,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt ip: IndexPath) {
         switch ip.section {
         case 0:
-            if ip.item == 0 { OrbitShell.command("todayCanvas") } else { OrbitShell.command("openDoc", ["id": recent[ip.item - 1].id]) }
+            break   // the strip's own tiles open things
         case 1:
             if ip.item < subfolders.count { open(folder: subfolders[ip.item].id) } else { newFolder() }
         case 3:
@@ -325,13 +321,13 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemAt ip: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
-        if (ip.section == 0 && ip.item == 0) || ip.section == 3 { return nil }
+        if ip.section == 0 || ip.section == 3 { return nil }
         if ip.section == 1 {
             guard ip.item < subfolders.count else { return nil }
             let f = subfolders[ip.item]
             return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in self?.folderMenu(f) }
         }
-        let d = ip.section == 0 ? recent[ip.item - 1] : shown[ip.item]
+        let d = shown[ip.item]
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in self?.menu(for: d) }
     }
 
@@ -385,7 +381,6 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         var key = ""
         if ip.section == 1, ip.item < subfolders.count { key = "folder:" + subfolders[ip.item].id }
         if ip.section == 2 { key = "doc:" + shown[ip.item].id }
-        if ip.section == 0, ip.item > 0 { key = "doc:" + recent[ip.item - 1].id }
         guard !key.isEmpty else { return [] }
         let p = NSItemProvider()
         if key.hasPrefix("doc:"), let d = st.doc(String(key.dropFirst(4))) {
@@ -453,7 +448,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         root?.present(nav)
     }
 
-    private func menu(for d: ShellDoc) -> UIMenu {
+    func menu(for d: ShellDoc) -> UIMenu {
         return UIMenu(children: [
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Open", image: UIImage(systemName: "book")) { _ in OrbitShell.command("openDoc", ["id": d.id]) },
@@ -1566,5 +1561,70 @@ final class ShellFolderDrop: UIDropInteraction {
                 if let key = item.localObject as? String { OrbitShell.root?.notebooks.move(key, to: folderId, name: name) }
             }
         }
+    }
+}
+
+
+/// "Today canvas & continue where you left off": the Today canvas, then up to 15 recent notebooks, scrolling sideways
+final class ShellRecentStrip: UICollectionViewCell, UIContextMenuInteractionDelegate {
+    private let scroll = UIScrollView()
+    private let row = UIStackView()
+    private weak var owner: ShellNotebooks?
+    private var docs: [ShellDoc] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.alwaysBounceHorizontal = true
+        scroll.contentInset = UIEdgeInsets(top: 0, left: 28, bottom: 0, right: 28)
+        contentView.addSubview(scroll)
+        scroll.addSubview(row)
+        row.spacing = 16
+        scroll.accessibilityIdentifier = "shell-recent-strip"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func set(_ recent: [ShellDoc], theme t: ShellTheme, owner: ShellNotebooks) {
+        self.owner = owner
+        docs = recent
+        row.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let today = ShellRecentCell(frame: .zero)
+        today.setToday(t)
+        add(today, index: -1)
+        for (i, d) in recent.enumerated() {
+            let c = ShellRecentCell(frame: .zero)
+            c.set(d, theme: t, cover: owner.cover(d))
+            c.addInteraction(UIContextMenuInteraction(delegate: self))
+            add(c, index: i)
+        }
+        setNeedsLayout()
+    }
+
+    private func add(_ c: ShellRecentCell, index: Int) {
+        c.tag = index
+        c.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        c.heightAnchor.constraint(equalToConstant: 92).isActive = true
+        c.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
+        row.addArrangedSubview(c)
+    }
+
+    @objc private func tapped(_ g: UITapGestureRecognizer) {
+        guard let i = g.view?.tag else { return }
+        if i < 0 { OrbitShell.command("todayCanvas") } else if i < docs.count { OrbitShell.command("openDoc", ["id": docs[i].id]) }
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let i = interaction.view?.tag, i >= 0, i < docs.count, let owner = owner else { return nil }
+        let d = docs[i]
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in owner.menu(for: d) }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        scroll.frame = contentView.bounds
+        let n = CGFloat(row.arrangedSubviews.count)
+        let w = n * 260 + max(0, n - 1) * 16
+        row.frame = CGRect(x: 0, y: 2, width: w, height: 92)
+        scroll.contentSize = CGSize(width: w, height: 96)
     }
 }
