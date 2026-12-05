@@ -406,6 +406,17 @@ extension EditorViewController {
                     }
                 }
             }),
+            ("native shell: an empty folder (the New folder tile on its own)", {
+                guard let r = OrbitShell.root, let y2 = OrbitShell.state.folders.first(where: { $0.name == "Year 2" }) else { SelfTest.log("shell empty folder SKIP"); return }
+                r.notebooks.open(folder: y2.id)
+                r.go("/documents")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    func find(_ v: UIView) -> UIView? { v.accessibilityIdentifier == "shell-folder-new" ? v : v.subviews.lazy.compactMap(find).first }
+                    let tile = find(r.notebooks)
+                    let h = tile?.bounds.height ?? 0
+                    SelfTest.log(h > 100 ? "shell empty folder PASS (tile \(Int(tile?.bounds.width ?? 0))×\(Int(h)))" : "shell empty folder FAIL (tile \(Int(tile?.bounds.width ?? 0))×\(Int(h)))")
+                }
+            }),
             ("native shell: where should this go", {
                 guard let r = OrbitShell.root else { return }
                 r.notebooks.askWhere(title: "Where should this go?", subtitle: "Lecture 5.pdf", button: "Import here", start: r.notebooks.folder) { _ in }

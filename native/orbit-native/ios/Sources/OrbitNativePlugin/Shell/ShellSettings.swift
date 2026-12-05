@@ -44,15 +44,16 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         st = s
         let t = s.theme
         titleLabel.text = "Settings"
-        titleLabel.font = t.title(34)
-        titleLabel.textColor = t.text
+        // Paper: the planner's italic serif title in the palette's ink
+        titleLabel.font = t.paper ? t.paperTitle(44) : t.title(34)
+        titleLabel.textColor = t.paper ? t.pInk : t.text
         build()
         // the index on the left
-        let key = "\(t.dark)|\(t.style)|\(t.accent)|\(t.serif)"
+        let key = "\(t.dark)|\(t.style)|\(t.accent)|\(t.serif)|\(t.pInk)"
         if key != lastKey {
             lastKey = key
-            indexBox.backgroundColor = t.panel
-            indexBox.layer.cornerRadius = 16
+            indexBox.backgroundColor = t.paper ? (t.dark ? UIColor(white: 0.18, alpha: 1) : UIColor(red: 0.94, green: 0.925, blue: 0.894, alpha: 1)) : t.panel
+            indexBox.layer.cornerRadius = t.paper ? 10 : 16
             indexBox.layer.cornerCurve = .continuous
             index.arrangedSubviews.forEach { $0.removeFromSuperview() }
             for (i, sec) in sections.enumerated() {
@@ -380,7 +381,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     func tableView(_ tableView: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
         let t = st.theme
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
-        cell.backgroundColor = t.panel
+        cell.backgroundColor = t.paper ? (t.dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 1, alpha: 0.7)) : t.panel
         cell.selectionStyle = .none
         var c = cell.defaultContentConfiguration()
         c.textProperties.font = t.font(15, .medium)
