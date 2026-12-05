@@ -131,6 +131,7 @@ final class ShellSidebar: UIView {
             for it in visible {
                 let on = it.route == "/" ? current == "/" : (current == it.route || current.hasPrefix(it.route + "/")) && !(it.route == "/documents" && !folder.isEmpty)
                 let r = row(it.label, symbol: it.symbol, on: on, t: t) { [weak self] in self?.onPick?(it.route) }
+                if it.route == "/documents" { r.addInteraction(ShellFolderDrop(folderId: "", name: "Notebooks")) }
                 stack.addArrangedSubview(r)
                 // Notebooks: its folders drop down (the arrow folds them away)
                 if it.route == "/documents" && !collapsed && !tops.isEmpty {
@@ -149,6 +150,7 @@ final class ShellSidebar: UIView {
                             let fon = current == "/documents" && folder == f.id
                             let fr = row(f.name, symbol: "folder.fill", on: fon, t: t, indent: 22, small: true, tint: shellColor(f.color, t.text2)) { [weak self] in self?.onFolder?(f.id) }
                             fr.accessibilityLabel = "Folder \(f.name)"
+                            fr.addInteraction(ShellFolderDrop(folderId: f.id, name: f.name))
                             stack.addArrangedSubview(fr)
                         }
                     }

@@ -40,7 +40,16 @@ import { deleteAllData, exportBackup, importBackup } from '../../lib/backup'
 import { newId, nowIso, toDateKey } from '../../lib/util'
 
 /** the shell is on (the web app hides its own sidebar and leaves room for the native one) */
-export const useNativeShell = create<{ active: boolean; width: number; native: boolean }>(() => ({ active: false, width: 0, native: false }))
+/** the native layout around the web page: the sidebar's width, or (Paper) the tab bar's height at the top */
+export const useNativeShell = create<{ active: boolean; width: number; top: number; native: boolean }>(() => ({ active: false, width: 0, top: 0, native: false }))
+
+/** files from other apps (share, Open in, drop) waiting for the iPad to say where they go */
+const incomingFiles = new Map<string, File>()
+export function takeIncoming(f: File) {
+  const key = `in-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  incomingFiles.set(key, f)
+  void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'incoming', key, name: f.name }) })
+}
 
 const SHELL_OFF_KEY = 'orbit-native-shell-off'
 export function nativeShellAvailable() {
@@ -166,6 +175,15 @@ const petThumbs: Record<string, string> = {}
 let shellSearchRun = 0
 let coverQueue: Promise<void> = Promise.resolve()
 
+/** the toolbar's colours (the active palette of pens and of highlighters), edited in Settings */
+async function toolColors() {
+  const { loadToolOptions } = await import('../../canvas/store')
+  const o = loadToolOptions()
+  const of = (k: 'ink' | 'highlighter') => o.paletteSets[k].find((x) => x.id === o.activeSet[k])?.colors ?? o.palettes[k]
+  return { ink: of('ink'), highlighter: of('highlighter') }
+}
+let toolColorsCache: { ink: string[]; highlighter: string[] } = { ink: [], highlighter: [] }
+
 const OPTIONS = {
   accents: Object.entries(ACCENTS).map(([k, a]) => ({ k, label: a.label, color: a.accent })),
   cute: Object.entries(CUTE_ACCENTS).map(([k, a]) => ({ k, label: a.label, color: a.accent })),
@@ -189,6 +207,16 @@ export function useNativeShellBridge() {
   const nav = useNavigate()
   useEffect(() => {
     if (!nativeShellEnabled()) return
+    // where you were last time (a section, not a notebook): Orbit opens there again
+    const LAST = 'orbit-shell-last-route'
+    const here = location.hash.replace(/^#/, '').split('?')[0] || '/'
+    const last = localStorage.getItem(LAST)
+    if (here === '/' && last && last !== '/' && !/^\/(doc|board)\//.test(last)) nav(last)
+    const remember = () => {
+      const r = location.hash.replace(/^#/, '').split('?')[0] || '/'
+      if (!/^\/(doc|board)\//.test(r)) localStorage.setItem(LAST, r)
+    }
+    window.addEventListener('hashchange', remember)
     let docs: OrbitDocument[] = []
     let folders: DocFolder[] = []
     let settings: Settings | null = null
@@ -203,6 +231,7 @@ export function useNativeShellBridge() {
     let storage = 0
     let pending = 0
     let started = false
+    let notOwner = false
     const push = () => {
       cancelAnimationFrame(pending)
       pending = requestAnimationFrame(() => {
@@ -240,6 +269,7 @@ export function useNativeShellBridge() {
             const c = useCalendars.getState()
             return { connected: c.connected, access: c.access ?? '', accounts: c.accounts, list: c.calendars.map((x) => ({ id: x.id, title: x.title, color: x.color, account: accountOf(x), shown: !c.hidden.includes(x.id) })) }
           })(),
+          toolColors: toolColorsCache,
           toolbar: { items: settings.toolbar, all: Object.entries(TOOLBAR_ITEM_LABEL).map(([k, label]) => ({ k, label })) },
           projectsFull: projects.map((p) => ({ id: p.id, notes: p.notes, startDate: p.startDate ?? '', milestones: p.milestones.map((m) => ({ id: m.id, title: m.title, dueDate: m.dueDate ?? '', done: m.done })) })),
           options: { ...OPTIONS, pets: OPTIONS.pets.map((p) => ({ ...p, thumb: petThumbs[p.k] ?? '' })) },
@@ -247,10 +277,14 @@ export function useNativeShellBridge() {
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           nativeEditorAvailable: nativeEditorAvailable(),
         }
+        if (notOwner) return
         const json = JSON.stringify(state)
         if (!started) {
           started = true
-          void OrbitNative.shellStart({ json })
+          // another Orbit window already has the native layout: this one keeps the web layout
+          void OrbitNative.shellStart({ json }).then((r) => {
+            if (r && r.owner === false) notOwner = true
+          })
         } else void OrbitNative.shellState({ json })
       })
     }
@@ -272,6 +306,7 @@ export function useNativeShellBridge() {
     const unSync = useSync.subscribe((a, b) => { if (a.state !== b.state || a.pending !== b.pending || a.user?.email !== b.user?.email || a.lastSync !== b.lastSync) push() })
     const unCal = useCalendars.subscribe(push)
     void loadCalendars()
+    void toolColors().then((c) => ((toolColorsCache = c), push()))
     void (async () => {
       const { petThumb } = await import('../nativeEditor/petArt')
       for (const b of BREEDS) {
@@ -297,7 +332,7 @@ export function useNativeShellBridge() {
       const s = (k: string) => String(c[k] ?? '')
       switch (c.cmd) {
         case 'layout':
-          useNativeShell.setState({ active: !!c.active, width: Number(c.width) || 0, native: !!c.native })
+          useNativeShell.setState({ active: !!c.active, width: Number(c.width) || 0, top: Number(c.top) || 0, native: !!c.native })
           break
         case 'nav':
           nav(s('to') || '/')
@@ -617,6 +652,18 @@ export function useNativeShellBridge() {
         case 'calAccount':
           setAccountShown(s('account'), !!c.shown)
           break
+        case 'toolColors': {
+          const { loadToolOptions, DEFAULT_TOOL_OPTIONS } = await import('../../canvas/store')
+          const k = (s('kind') === 'highlighter' ? 'highlighter' : 'ink') as 'ink' | 'highlighter'
+          const o = loadToolOptions()
+          const colors = c.reset ? DEFAULT_TOOL_OPTIONS.palettes[k] : ((c.colors as string[]) ?? []).slice(0, 24)
+          o.palettes = { ...o.palettes, [k]: colors }
+          o.paletteSets = { ...o.paletteSets, [k]: o.paletteSets[k].map((x) => (x.id === o.activeSet[k] ? { ...x, colors } : x)) }
+          localStorage.setItem('orbit-tool-options', JSON.stringify(o))
+          toolColorsCache = await toolColors()
+          push()
+          break
+        }
         case 'toolbarItems':
           await updateSettings({ toolbar: (c.items as ToolbarItem[]) ?? [] })
           break
@@ -683,6 +730,18 @@ export function useNativeShellBridge() {
           if (out && run === shellSearchRun) reply(out, true)
           break
         }
+        case 'importIncoming': {
+          const f = incomingFiles.get(s('key'))
+          incomingFiles.delete(s('key'))
+          if (!f) break
+          try {
+            const r = await importAnyFile(f, s('folderId') || undefined, { as: (s('as') || 'notebook') as 'notebook', projectId: s('projectId') })
+            nav(r.board ? `/board/${r.board.id}` : `/doc/${r.doc.id}`)
+          } catch (e) {
+            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `${f.name}: ${e instanceof Error ? e.message : String(e)}` }) })
+          }
+          break
+        }
         case 'importLink': {
           const r = await OrbitNative.openWebImport({ url: s('url') }).catch(() => ({ data: '', name: '', mime: '' }))
           if (!r.data) break
@@ -711,6 +770,7 @@ export function useNativeShellBridge() {
       }
     })
     return () => {
+      window.removeEventListener('hashchange', remember)
       subs.forEach((x) => x.unsubscribe())
       unOpen()
       unSide()

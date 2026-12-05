@@ -265,6 +265,9 @@ enum OrbitShell {
             root?.toast(d["text"] as? String ?? "")
         case "search":
             root?.notebooks.searchResults(d)
+        case "incoming":
+            // a file shared or opened from another app: where should it go?
+            root?.notebooks.incoming(d["key"] as? String ?? "", name: d["name"] as? String ?? "file")
         case "cover":
             if let id = d["id"] as? String, let key = d["key"] as? String, let b = d["data"] as? String, let data = Data(base64Encoded: b), let img = UIImage(data: data) {
                 ShellNotebooks.inkCovers.setObject(img, forKey: key as NSString)
@@ -302,12 +305,22 @@ final class ShellRootView: UIView {
     private var lastLayout = ""
     private var immersive = false
     /// the sidebar can be collapsed to its icons (remembered on this iPad)
-    static var collapsed = UserDefaults.standard.bool(forKey: "orbit-shell-collapsed")
+    static var chosenCollapsed = UserDefaults.standard.bool(forKey: "orbit-shell-collapsed")
+    /// a narrow window (Split View, Slide Over, portrait mini): the sidebar folds to its icons by itself
+    static var narrow = false
+    static var collapsed: Bool {
+        get { chosenCollapsed || narrow }
+        set { chosenCollapsed = newValue }
+    }
     static var sidebarWidth: CGFloat { collapsed ? 76 : 264 }
 
     func toggleCollapsed() {
-        ShellRootView.collapsed.toggle()
-        UserDefaults.standard.set(ShellRootView.collapsed, forKey: "orbit-shell-collapsed")
+        if ShellRootView.narrow {
+            toast("The window is narrow, so the sidebar stays folded")
+            return
+        }
+        ShellRootView.chosenCollapsed.toggle()
+        UserDefaults.standard.set(ShellRootView.chosenCollapsed, forKey: "orbit-shell-collapsed")
         lastLayout = ""
         sidebar.reset()
         apply(OrbitShell.state)
@@ -327,7 +340,8 @@ final class ShellRootView: UIView {
         paperBar.isHidden = true
         addSubview(pill)
         sidebar.onPick = { [weak self] route in
-            if route == "/documents" { self?.notebooks.open(folder: "") }
+            // Notebooks opens the folder you were in; tapped again while there, it goes to the top
+            if route == "/documents" && self?.section == "/documents" { self?.notebooks.open(folder: "") }
             self?.go(route)
         }
         sidebar.onCollapse = { [weak self] in self?.toggleCollapsed() }
@@ -392,10 +406,13 @@ final class ShellRootView: UIView {
         apply(OrbitShell.state)
     }
 
-    var active: Bool { bounds.width >= 700 }
+    /// the native layout works down to Split View's narrowest iPad window
+    var active: Bool { bounds.width >= 320 }
     /// Paper: folder tabs across the top instead of the sidebar (web pages keep the sidebar)
     let paperBar = ShellPaperBar()
-    var paperLayout: Bool { OrbitShell.state.theme.paper && section != "web" }
+    /// (web pages too: the tab bar stays on top and the page sits under it)
+    var paperLayout: Bool { OrbitShell.state.theme.paper }
+    var paperBarH: CGFloat { paperLayout ? safeAreaInsets.top + 58 : 0 }
     var sideW: CGFloat { paperLayout ? 0 : ShellRootView.sidebarWidth }
 
     func apply(_ s: ShellState) {
@@ -406,7 +423,7 @@ final class ShellRootView: UIView {
         immersive = r.hasPrefix("/board/") || r.hasPrefix("/doc/")
         section = forceWeb ? "web" : r == "/documents" ? "notebooks" : r == "/settings" ? "settings" : pages[r] != nil ? r : "web"
         isHidden = immersive || !active
-        let paper = s.theme.paper && section != "web"
+        let paper = s.theme.paper
         backgroundColor = paper ? (s.theme.dark ? UIColor(white: 0.09, alpha: 1) : UIColor(red: 0.914, green: 0.898, blue: 0.867, alpha: 1)) : .clear
         content.backgroundColor = paper ? (s.theme.dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.973, blue: 0.957, alpha: 1)) : s.theme.bg
         content.layer.cornerRadius = paper ? 14 : 0
@@ -431,17 +448,24 @@ final class ShellRootView: UIView {
 
     private func sendLayout(immersive: Bool) {
         let on = active && !immersive
-        let k = "\(on)|\(section)|\(sideW)"
+        let k = "\(on)|\(section)|\(sideW)|\(paperBarH)"
         guard k != lastLayout else { return }
         lastLayout = k
-        OrbitShell.command("layout", ["active": active, "width": active ? sideW : 0, "native": section != "web"])
+        OrbitShell.command("layout", ["active": active, "width": active ? sideW : 0, "top": active ? paperBarH : 0, "native": section != "web"])
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // Split View / Slide Over: fold the sidebar when the window gets narrow, unfold when it's wide again
+        let narrow = bounds.width < 820
+        if narrow != ShellRootView.narrow {
+            ShellRootView.narrow = narrow
+            sidebar.reset()
+            DispatchQueue.main.async { [weak self] in self?.apply(OrbitShell.state) }
+        }
         let w = sideW
         sidebar.frame = CGRect(x: 0, y: 0, width: ShellRootView.sidebarWidth, height: bounds.height)
-        let barH: CGFloat = paperLayout ? safeAreaInsets.top + 58 : 0
+        let barH = paperBarH
         paperBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: barH)
         content.frame = CGRect(x: w, y: barH, width: bounds.width - w, height: bounds.height - barH)
         notebooks.frame = content.bounds
@@ -476,8 +500,11 @@ final class ShellRootView: UIView {
         host?.present(vc, animated: true)
     }
 
+    /// from whatever is in front (an open notebook, another sheet)
     func present(_ vc: UIViewController) {
-        host?.present(vc, animated: true)
+        var top = host
+        while let p = top?.presentedViewController, !p.isBeingDismissed { top = p }
+        top?.present(vc, animated: true)
     }
 }
 

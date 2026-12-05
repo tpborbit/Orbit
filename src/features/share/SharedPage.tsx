@@ -72,6 +72,9 @@ export function takeSharedPdf(): File | null {
  * A PDF opens the import dialog; a picture becomes a new typed note.
  */
 export async function openSharedFile(f: File) {
+  // the iPad's native layout: it asks where the file goes (the web dialog would sit hidden under it)
+  const { useNativeShell, takeIncoming } = await import('../nativeShell/nativeShell')
+  if (useNativeShell.getState().active) return takeIncoming(f)
   // ask where it goes: into the open notebook (before / after this page, at the end) or a new document
   if (isPdf(f)) {
     // an Orbit file (….orbit.pdf): straight back in, fully editable

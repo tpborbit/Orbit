@@ -142,7 +142,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             ("sidebar", "Sidebar menu", "sidebar.left", sidebarRows(), "Hidden sections stay one search away; Notebooks, Today and Settings always show."),
             ("toolbar", "Toolbar", "wrench.and.screwdriver", [
                 .segment("Toolbar position", "On this iPad. You can also drag the toolbar's grip to any side.", [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], s("toolbarSide", "top"), { [weak self] v in self?.set(["toolbarSide": v]) }),
-            ] + toolbarRows(), nil),
+            ] + toolbarRows() + colourRows(), nil),
             ("data", "Data & privacy", "lock.shield", [
                 .link("Recycle Bin", "Deleted notebooks, tasks and boards", { [weak self] in self?.root?.go("/trash") }),
                 .info("Storage", "\(used) used"),
@@ -225,6 +225,86 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             }
         }
         return rows
+    }
+
+    /// the editor toolbar's colours: tap one to change it, hold for Remove, + to add, Reset for Orbit's own
+    private func colourRows() -> [Row] {
+        let c = st.raw["toolColors"] as? [String: Any] ?? [:]
+        return [("ink", "Pen colours"), ("highlighter", "Highlighter colours")].map { k, title in
+            let colors = c[k] as? [String] ?? []
+            return .view(92, { [weak self] t in self?.swatchRow(title, kind: k, colors: colors, t: t) ?? UIView() })
+        }
+    }
+
+    private var picking: (kind: String, index: Int, colors: [String])?
+    private lazy var pickerDelegate = ShellColourPick { [weak self] hex in
+        guard let self = self, var p = self.picking else { return }
+        if p.index < p.colors.count { p.colors[p.index] = hex } else { p.colors.append(hex) }
+        self.picking = nil
+        OrbitShell.command("toolColors", ["kind": p.kind, "colors": p.colors])
+    }
+
+    private func pick(_ kind: String, _ index: Int, _ colors: [String]) {
+        picking = (kind, index, colors)
+        let vc = UIColorPickerViewController()
+        vc.supportsAlpha = false
+        if index < colors.count { vc.selectedColor = shellColor(colors[index], .black) }
+        vc.delegate = pickerDelegate
+        root?.present(vc)
+    }
+
+    private func swatchRow(_ title: String, kind: String, colors: [String], t: ShellTheme) -> UIView {
+        let l = UILabel()
+        l.text = title
+        l.font = t.font(15, .medium)
+        l.textColor = t.text
+        let reset = UIButton(type: .system)
+        reset.setTitle("Reset", for: .normal)
+        reset.titleLabel?.font = t.font(13, .medium)
+        reset.tintColor = t.accentText
+        reset.addAction(UIAction { _ in OrbitShell.command("toolColors", ["kind": kind, "reset": true]) }, for: .touchUpInside)
+        let head = UIStackView(arrangedSubviews: [l, UIView(), reset])
+        head.arrangedSubviews[1].setContentHuggingPriority(.init(1), for: .horizontal)
+        let dots = UIStackView()
+        dots.spacing = 8
+        for (i, hex) in colors.enumerated() {
+            let b = UIButton(type: .custom)
+            b.backgroundColor = shellColor(hex, .black)
+            b.layer.cornerRadius = 15
+            b.layer.borderWidth = 1
+            b.layer.borderColor = t.separator.cgColor
+            b.widthAnchor.constraint(equalToConstant: 30).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            b.accessibilityLabel = "\(title) \(i + 1)"
+            b.addAction(UIAction { [weak self] _ in self?.pick(kind, i, colors) }, for: .touchUpInside)
+            b.addInteraction(UIContextMenuInteraction(delegate: ShellMenuDelegate.shared))
+            ShellMenuDelegate.shared.menus[ObjectIdentifier(b)] = UIMenu(children: [
+                UIAction(title: "Change colour", image: UIImage(systemName: "eyedropper")) { [weak self] _ in self?.pick(kind, i, colors) },
+                UIAction(title: "Move left", image: UIImage(systemName: "arrow.left"), attributes: i == 0 ? .disabled : []) { _ in
+                    var n = colors; n.swapAt(i, i - 1); OrbitShell.command("toolColors", ["kind": kind, "colors": n])
+                },
+                UIAction(title: "Remove", image: UIImage(systemName: "trash"), attributes: colors.count <= 1 ? [.disabled, .destructive] : .destructive) { _ in
+                    var n = colors; n.remove(at: i); OrbitShell.command("toolColors", ["kind": kind, "colors": n])
+                },
+            ])
+            dots.addArrangedSubview(b)
+        }
+        let add = UIButton(type: .system)
+        add.setImage(UIImage(systemName: "plus.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26)), for: .normal)
+        add.tintColor = t.text2
+        add.accessibilityLabel = "Add a colour to \(title)"
+        add.addAction(UIAction { [weak self] _ in self?.pick(kind, colors.count, colors) }, for: .touchUpInside)
+        dots.addArrangedSubview(add)
+        let sc = UIScrollView()
+        sc.showsHorizontalScrollIndicator = false
+        dots.translatesAutoresizingMaskIntoConstraints = false
+        sc.addSubview(dots)
+        NSLayoutConstraint.activate([dots.leadingAnchor.constraint(equalTo: sc.contentLayoutGuide.leadingAnchor), dots.trailingAnchor.constraint(equalTo: sc.contentLayoutGuide.trailingAnchor), dots.topAnchor.constraint(equalTo: sc.contentLayoutGuide.topAnchor), dots.bottomAnchor.constraint(equalTo: sc.contentLayoutGuide.bottomAnchor), dots.heightAnchor.constraint(equalTo: sc.frameLayoutGuide.heightAnchor)])
+        sc.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        let col = UIStackView(arrangedSubviews: [head, sc])
+        col.axis = .vertical
+        col.spacing = 8
+        return col
     }
 
     private func toolbarRows() -> [Row] {
@@ -636,5 +716,27 @@ final class ShellLayout: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         lay(bounds)
+    }
+}
+
+
+/// the colour picker's answer (a hex colour) when it closes
+final class ShellColourPick: NSObject, UIColorPickerViewControllerDelegate {
+    let done: (String) -> Void
+    init(_ done: @escaping (String) -> Void) { self.done = done }
+    func colorPickerViewControllerDidFinish(_ vc: UIColorPickerViewController) {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        vc.selectedColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+        done(String(format: "#%02x%02x%02x", Int(max(0, min(1, r)) * 255), Int(max(0, min(1, g)) * 255), Int(max(0, min(1, b)) * 255)))
+    }
+}
+
+/// context menus for plain buttons (held)
+final class ShellMenuDelegate: NSObject, UIContextMenuInteractionDelegate {
+    static let shared = ShellMenuDelegate()
+    var menus: [ObjectIdentifier: UIMenu] = [:]
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let v = interaction.view, let m = menus[ObjectIdentifier(v)] else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in m }
     }
 }

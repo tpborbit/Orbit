@@ -3,11 +3,13 @@ import UniformTypeIdentifiers
 
 /// Native Notebooks (the home of Orbit): Today canvas and continue, then real folders you tap into (folders inside
 /// folders, a path at the top), then the notebooks in the folder you're in. Favourites and search look everywhere.
-final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UICollectionViewDragDelegate, UICollectionViewDropDelegate {
     weak var root: ShellRootView?
     private var st = ShellState()
-    /// the folder you're in ("" = the top)
-    private(set) var folder = ""
+    /// the folder you're in ("" = the top) — remembered, so Notebooks opens where you left it
+    private(set) var folder = UserDefaults.standard.string(forKey: "orbit-shell-folder") ?? "" {
+        didSet { UserDefaults.standard.set(folder, forKey: "orbit-shell-folder") }
+    }
     private var favourites = false
     private var query = ""
     private var shown: [ShellDoc] = []
@@ -40,6 +42,10 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         c.register(ShellLabelHeader.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "head")
         c.keyboardDismissMode = .onDrag
         c.accessibilityIdentifier = "shell-notebooks"
+        // hold and drag a notebook or folder onto a folder; drop files from other apps here
+        c.dragDelegate = self
+        c.dropDelegate = self
+        c.dragInteractionEnabled = true
         return c
     }()
 
@@ -327,6 +333,114 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         }
         let d = ip.section == 0 ? recent[ip.item - 1] : shown[ip.item]
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in self?.menu(for: d) }
+    }
+
+    // MARK: files from other apps (shared, "Open in Orbit", dropped)
+
+    /// a file the app was handed: ask where it goes, then bring it in
+    func incoming(_ key: String, name: String) {
+        var opts: [String: Any] = [:]
+        askWhere(title: "Where should this go?", subtitle: name, button: "Import here", start: folder, importing: true, extra: { opts = $0 }) { id in
+            OrbitShell.command("importIncoming", ["key": key, "folderId": id].merging(opts) { a, _ in a })
+            OrbitShell.root?.toast("Importing “\(name)”…")
+        }
+    }
+
+    static let fileTypes: [UTType] = [.pdf, .image, .data]
+
+    /// files dropped from Files, Mail, Safari… (copied, then the same import as Files)
+    func importDropped(_ providers: [NSItemProvider], into target: String?) {
+        let group = DispatchGroup()
+        var urls: [URL] = []
+        let lock = NSLock()
+        for p in providers {
+            let type = p.registeredTypeIdentifiers.first { id in [UTType.pdf, .image, .data].contains { UTType(id)?.conforms(to: $0) ?? false } } ?? UTType.data.identifier
+            group.enter()
+            p.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+                defer { group.leave() }
+                guard let url = url else { return }
+                let name = p.suggestedName.map { n in n.contains(".") ? n : n + "." + (url.pathExtension.isEmpty ? (UTType(type)?.preferredFilenameExtension ?? "pdf") : url.pathExtension) } ?? url.lastPathComponent
+                let dest = FileManager.default.temporaryDirectory.appendingPathComponent("drop-\(UUID().uuidString.prefix(6))-\(name)")
+                try? FileManager.default.copyItem(at: url, to: dest)
+                lock.lock(); urls.append(dest); lock.unlock()
+            }
+        }
+        group.notify(queue: .main) { [weak self] in
+            guard let self = self, !urls.isEmpty else { return }
+            let names = urls.map { String($0.lastPathComponent.split(separator: "-", maxSplits: 2).last ?? Substring($0.lastPathComponent)) }
+            let send = { (id: String, opts: [String: Any]) in
+                OrbitShell.command("importPaths", ["paths": urls.map { $0.path }, "names": names, "folderId": id].merging(opts) { a, _ in a })
+                OrbitShell.root?.toast("Importing \(urls.count) file\(urls.count == 1 ? "" : "s")…")
+            }
+            // dropped on a folder: straight in there; elsewhere: ask
+            if let t = target { send(t, [:]); return }
+            var opts: [String: Any] = [:]
+            self.askWhere(title: "Where should \(urls.count == 1 ? "this" : "these") go?", subtitle: names.joined(separator: ", "), button: "Import here", start: self.folder, importing: true, extra: { opts = $0 }) { id in send(id, opts) }
+        }
+    }
+
+    // MARK: drag notebooks and folders onto folders
+
+    func collectionView(_ collectionView: UICollectionView, itemsForBeginning session: UIDragSession, at ip: IndexPath) -> [UIDragItem] {
+        var key = ""
+        if ip.section == 1, ip.item < subfolders.count { key = "folder:" + subfolders[ip.item].id }
+        if ip.section == 2 { key = "doc:" + shown[ip.item].id }
+        if ip.section == 0, ip.item > 0 { key = "doc:" + recent[ip.item - 1].id }
+        guard !key.isEmpty else { return [] }
+        let p = NSItemProvider()
+        if key.hasPrefix("doc:"), let d = st.doc(String(key.dropFirst(4))) {
+            // drag a notebook out of Orbit's window: a new window for it
+            p.registerObject(OrbitWindows.activity(d.id, title: d.title), visibility: .all)
+            p.suggestedName = d.title
+        }
+        let item = UIDragItem(itemProvider: p)
+        item.localObject = key
+        return [item]
+    }
+
+    func collectionView(_ collectionView: UICollectionView, canHandle session: UIDropSession) -> Bool {
+        session.localDragSession != nil || session.hasItemsConforming(toTypeIdentifiers: [UTType.pdf.identifier, UTType.image.identifier, UTType.data.identifier])
+    }
+
+    private func folderAt(_ ip: IndexPath?) -> ShellFolder? {
+        guard let ip = ip, ip.section == 1, ip.item < subfolders.count else { return nil }
+        return subfolders[ip.item]
+    }
+
+    func collectionView(_ collectionView: UICollectionView, dropSessionDidUpdate session: UIDropSession, withDestinationIndexPath ip: IndexPath?) -> UICollectionViewDropProposal {
+        if session.localDragSession != nil {
+            guard let f = folderAt(ip) else { return UICollectionViewDropProposal(operation: .forbidden) }
+            let key = session.localDragSession?.items.first?.localObject as? String ?? ""
+            if key == "folder:" + f.id { return UICollectionViewDropProposal(operation: .forbidden) }
+            return UICollectionViewDropProposal(operation: .move, intent: .insertIntoDestinationIndexPath)
+        }
+        return folderAt(ip) != nil ? UICollectionViewDropProposal(operation: .copy, intent: .insertIntoDestinationIndexPath) : UICollectionViewDropProposal(operation: .copy)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, performDropWith coordinator: UICollectionViewDropCoordinator) {
+        let target = folderAt(coordinator.destinationIndexPath)
+        if coordinator.session.localDragSession != nil {
+            guard let f = target else { return }
+            for item in coordinator.items {
+                guard let key = item.dragItem.localObject as? String else { continue }
+                move(key, to: f.id, name: f.name)
+            }
+            return
+        }
+        importDropped(coordinator.items.map { $0.dragItem.itemProvider }, into: target?.id)
+    }
+
+    /// a notebook or folder dropped on a folder (here, in the sidebar, or on the path at the top)
+    func move(_ key: String, to folderId: String, name: String) {
+        if key.hasPrefix("doc:") {
+            OrbitShell.command("moveDoc", ["id": String(key.dropFirst(4)), "folderId": folderId])
+        } else if key.hasPrefix("folder:") {
+            let id = String(key.dropFirst(7))
+            guard id != folderId else { return }
+            OrbitShell.command("moveFolder", ["id": id, "parentId": folderId])
+        }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        OrbitShell.root?.toast("Moved to \(name.isEmpty ? "Notebooks" : name)")
     }
 
     /// "Where should this go?": every folder, inside one another
@@ -636,10 +750,13 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
             i.widthAnchor.constraint(equalToConstant: 12).isActive = true
             return i
         }
-        chipRow.addArrangedSubview(chip("Notebooks", symbol: "books.vertical", on: path.isEmpty && !favourites) { [weak owner] in owner?.open(folder: "") })
+        let home = chip("Notebooks", symbol: "books.vertical", on: path.isEmpty && !favourites) { [weak owner] in owner?.open(folder: "") }
+        home.addInteraction(ShellFolderDrop(folderId: "", name: "Notebooks"))
+        chipRow.addArrangedSubview(home)
         for f in path {
             chipRow.addArrangedSubview(sep())
             let b = chip(f.name, symbol: "folder.fill", on: f.id == folder, tint: shellColor(f.color, t.text2)) { [weak owner] in owner?.open(folder: f.id) }
+            b.addInteraction(ShellFolderDrop(folderId: f.id, name: f.name))
             b.accessibilityLabel = "Folder \(f.name)"
             chipRow.addArrangedSubview(b)
         }
@@ -1186,6 +1303,7 @@ final class ShellPaperFolders: UIView, UITextViewDelegate {
             b.isAccessibilityElement = true
             b.accessibilityLabel = "Folder \(f.name)"
             b.accessibilityTraits = .button
+            b.addInteraction(ShellFolderDrop(folderId: f.id, name: f.name))
             b.addAction(UIAction { [weak owner] _ in owner?.open(folder: f.id) }, for: .touchUpInside)
             stack.addArrangedSubview(b)
         }
@@ -1419,5 +1537,34 @@ final class ShellNewNotebook: UITableViewController {
         }
         vc.pushed = true
         navigationController?.pushViewController(vc, animated: true)
+    }
+}
+
+
+/// drop a notebook or folder (dragged from Notebooks) onto this: it moves into that folder
+final class ShellFolderDrop: UIDropInteraction {
+    private let handler: Handler
+    init(folderId: String, name: String) {
+        handler = Handler(folderId: folderId, name: name)
+        super.init(delegate: handler)
+    }
+    final class Handler: NSObject, UIDropInteractionDelegate {
+        let folderId: String, name: String
+        init(folderId: String, name: String) { self.folderId = folderId; self.name = name }
+        func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+            session.localDragSession?.items.contains { ($0.localObject as? String)?.contains(":") == true } ?? false
+        }
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+            interaction.view?.alpha = 0.6
+            return UIDropProposal(operation: .move)
+        }
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: UIDropSession) { interaction.view?.alpha = 1 }
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession) { interaction.view?.alpha = 1 }
+        func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+            interaction.view?.alpha = 1
+            for item in session.localDragSession?.items ?? [] {
+                if let key = item.localObject as? String { OrbitShell.root?.notebooks.move(key, to: folderId, name: name) }
+            }
+        }
     }
 }
