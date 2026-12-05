@@ -230,7 +230,7 @@ final class ShellProjectDetail: UITableViewController, UITextViewDelegate {
         case 0: return 2
         case 1: return 1
         case 2: return milestones.count + 1
-        default: return max(tasks.count, 1)
+        default: return tasks.count + 1   // + "Add a task…"
         }
     }
     override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
@@ -271,9 +271,10 @@ final class ShellProjectDetail: UITableViewController, UITextViewDelegate {
                 cfg.image = UIImage(systemName: m.bool("done") ? "checkmark.circle.fill" : "circle")
             }
         default:
-            if tasks.isEmpty {
-                cfg.text = "No tasks yet"
-                cfg.textProperties.color = .secondaryLabel
+            if ip.row == tasks.count {
+                cfg.text = "Add a task…"
+                cfg.textProperties.color = .tintColor
+                cfg.image = UIImage(systemName: "plus.circle")
             } else {
                 let tk = tasks[ip.row]
                 let done = tk.str("status") == "done"
@@ -310,7 +311,22 @@ final class ShellProjectDetail: UITableViewController, UITextViewDelegate {
         case 2:
             milestones[ip.row]["done"] = !milestones[ip.row].bool("done")
             pushMilestones()
-        case 3 where !tasks.isEmpty:
+        case 3 where ip.row == tasks.count:
+            // a task in this project (optionally with a due date)
+            let a = UIAlertController(title: "New task", message: project.str("name"), preferredStyle: .alert)
+            a.addTextField { f in f.placeholder = "Task"; f.autocapitalizationType = .sentences }
+            a.addTextField { f in f.placeholder = "Due date (YYYY-MM-DD, optional)"; f.keyboardType = .numbersAndPunctuation }
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            a.addAction(UIAlertAction(title: "Add", style: .default) { [weak self, weak a] _ in
+                guard let self = self else { return }
+                let title = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespaces)
+                guard !title.isEmpty else { return }
+                let due = (a?.textFields?.last?.text ?? "").trimmingCharacters(in: .whitespaces)
+                OrbitShell.command("addTask", ["title": title, "projectId": self.id, "dueDate": due])
+                for d in [0.5, 1.2] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { self.tableView.reloadSections(IndexSet(integer: 3), with: .none) } }
+            })
+            present(a, animated: true)
+        case 3:
             OrbitShell.command("toggleTask", ["id": tasks[ip.row].str("id"), "done": tasks[ip.row].str("status") != "done"])
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.tableView.reloadSections(IndexSet(integer: 3), with: .none) }
         default: break

@@ -4,7 +4,7 @@
  * keeps syncing). The web app sends the shell what to show ("shellState"); the shell sends back what the person
  * did ("shellCommand"). Screens that are not native yet are still the web pages, beside the native sidebar.
  */
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { create } from 'zustand'
 import { liveQuery } from 'dexie'
 import { useNavigate } from 'react-router-dom'
@@ -203,15 +203,23 @@ const b64 = (blob: Blob) =>
   })
 
 /** mounted once in the app: starts the native shell on the iPad and keeps it up to date */
+let restoredLastRoute = false
+
 export function useNativeShellBridge() {
-  const nav = useNavigate()
+  // react-router gives a new navigate on every page change: keep the latest in a ref, so the bridge starts once
+  // (restarting it on each change also re-ran "back to where you were", which bounced Today away)
+  const navigate = useNavigate()
+  const navRef = useRef(navigate)
+  navRef.current = navigate
   useEffect(() => {
+    const nav = (to: string) => navRef.current(to)
     if (!nativeShellEnabled()) return
     // where you were last time (a section, not a notebook): Orbit opens there again
     const LAST = 'orbit-shell-last-route'
     const here = location.hash.replace(/^#/, '').split('?')[0] || '/'
     const last = localStorage.getItem(LAST)
-    if (here === '/' && last && last !== '/' && !/^\/(doc|board)\//.test(last)) nav(last)
+    if (!restoredLastRoute && here === '/' && last && last !== '/' && !/^\/(doc|board)\//.test(last)) nav(last)
+    restoredLastRoute = true
     const remember = () => {
       const r = location.hash.replace(/^#/, '').split('?')[0] || '/'
       if (!/^\/(doc|board)\//.test(r)) localStorage.setItem(LAST, r)
@@ -791,5 +799,5 @@ export function useNativeShellBridge() {
       window.removeEventListener('hashchange', onHash)
       void h.then((x) => x.remove())
     }
-  }, [nav])
+  }, [])
 }
