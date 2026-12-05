@@ -656,12 +656,26 @@ final class PalettePanelController: UIViewController {
             tag.textColor = .secondaryLabel
             trailing.append(tag)
         }
-        let inner = UIStackView(arrangedSubviews: ([check, col, UIView()] as [UIView]) + trailing)
+        // the name and colours don't take the touch (so a tap anywhere on the row uses the palette);
+        // only the rename / delete buttons on the right do
+        let buttons = trailing.filter { $0 is UIButton }
+        let labels = trailing.filter { !($0 is UIButton) }
+        let inner = UIStackView(arrangedSubviews: ([check, col, UIView()] as [UIView]) + labels)
         inner.spacing = 8
         inner.alignment = .center
+        inner.isUserInteractionEnabled = false
         inner.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(inner)
-        NSLayoutConstraint.activate([inner.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 12), inner.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8), inner.centerYAnchor.constraint(equalTo: row.centerYAnchor)])
+        let side = UIStackView(arrangedSubviews: buttons)
+        side.spacing = 4
+        side.alignment = .center
+        side.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(side)
+        NSLayoutConstraint.activate([
+            inner.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 12), inner.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            side.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8), side.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            inner.trailingAnchor.constraint(equalTo: buttons.isEmpty ? row.trailingAnchor : side.leadingAnchor, constant: buttons.isEmpty ? -8 : -6),
+        ])
         row.accessibilityLabel = "Use the palette \(e.name)"
         row.addAction(UIAction { [weak self] _ in self?.usePalette(e) }, for: .touchUpInside)
         return row

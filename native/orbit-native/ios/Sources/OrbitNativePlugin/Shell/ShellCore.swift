@@ -504,6 +504,10 @@ final class ShellRootView: UIView {
     func present(_ vc: UIViewController) {
         var top = host
         while let p = top?.presentedViewController, !p.isBeingDismissed { top = p }
+        // sheets follow the theme: light or dark, and its colour (Paper: the palette's ink)
+        let t = OrbitShell.state.theme
+        vc.overrideUserInterfaceStyle = t.dark ? .dark : .light
+        vc.view.tintColor = t.paper ? t.pDark : t.accentText
         top?.present(vc, animated: true)
     }
 }
