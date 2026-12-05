@@ -475,7 +475,10 @@ extension EditorViewController {
                 OrbitShell.command("cafe")
                 r.showWeb()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-                    let ok = !r.paperBar.isHidden && r.content.isHidden && !r.isHidden
+                    // the tabs stay, and nothing is painted over the café page below them
+                    var a: CGFloat = 0
+                    (r.backgroundColor ?? .clear).getWhite(nil, alpha: &a)
+                    let ok = !r.paperBar.isHidden && r.content.isHidden && !r.isHidden && a == 0 && r.hitTest(CGPoint(x: r.bounds.midX, y: r.bounds.midY), with: nil) == nil
                     SelfTest.log(ok ? "shell cafe in paper PASS" : "shell cafe in paper FAIL bar=\(!r.paperBar.isHidden) web=\(r.content.isHidden)")
                 }
             }),
