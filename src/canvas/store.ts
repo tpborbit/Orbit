@@ -32,6 +32,8 @@ export interface PaletteSet {
 
 export interface ToolOptions {
   ink: Record<InkTool, InkOptions>
+  /** the iPad toolbar's own colour (Settings › Writing & canvas); '' = the default glass */
+  toolbarColor?: string
   /** user-editable colour palettes (the live toolbar palette = the active set's colours) */
   palettes: { ink: string[]; highlighter: string[] }
   /** saved palette sets the toolbar can switch between */
@@ -436,6 +438,7 @@ export function loadToolOptions(): ToolOptions {
         // each pen keeps its own top three (pen ≠ highlighter); older saves were one list, for the pens
         pinnedPalettes: Array.isArray(p.pinnedPalettes) ? { ink: p.pinnedPalettes } : p.pinnedPalettes && typeof p.pinnedPalettes === 'object' ? p.pinnedPalettes : {},
         highlighterStraight: p.highlighterStraight ?? true,
+        toolbarColor: typeof p.toolbarColor === 'string' ? p.toolbarColor : '',
         stabilization: typeof p.stabilization === 'number' ? p.stabilization : 0,
         penType: p.penType ?? DEFAULT_TOOL_OPTIONS.penType,
         selectMode: p.selectMode ?? DEFAULT_TOOL_OPTIONS.selectMode,
