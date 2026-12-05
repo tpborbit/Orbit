@@ -355,6 +355,16 @@ extension EditorViewController {
                 if ShellRootView.collapsed { r.toggleCollapsed() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SelfTest.log(r.sidebar.frame.width == 264 ? "shell expand PASS" : "shell expand FAIL") }
             }),
+            ("native shell: Today after Notebooks (stays on Today)", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/documents")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    r.go("/")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                        SelfTest.log(r.section == "/" ? "shell today tab PASS" : "shell today tab FAIL (on \(r.section))")
+                    }
+                }
+            }),
             ("native shell: Return adds a task", {
                 guard let r = OrbitShell.root else { return }
                 r.go("/")
