@@ -458,6 +458,19 @@ extension EditorViewController {
                     SelfTest.log(r.paperBar.isHidden ? "shell paper planner FAIL" : "shell paper planner PASS")
                 }
             }),
+            ("native shell: switch themes quickly (Paper palettes, Orbit, Cute, Midnight)", {
+                let looks: [[String: Any]] = [
+                    ["uiStyle": "paper", "paperPalette": "muted"], ["uiStyle": "paper", "paperPalette": "blush"], ["uiStyle": "original", "cute": true],
+                    ["uiStyle": "paper", "paperPalette": "ocean"], ["uiStyle": "midnight"], ["uiStyle": "paper", "paperPalette": "pink"], ["uiStyle": "minimal"],
+                ]
+                for (i, l) in looks.enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.35) {
+                        OrbitShell.command("settings", ["patch": l])
+                        OrbitShell.root?.go(["/", "/documents", "/planner", "/focus", "/settings", "/tasks", "/study"][i % 7])
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) { SelfTest.log("shell theme switching PASS (no crash)") }
+            }),
             ("native shell: back to Orbit", {
                 guard let r = OrbitShell.root else { return }
                 OrbitShell.command("settings", ["patch": ["uiStyle": "original", "cute": true]])
@@ -553,6 +566,21 @@ extension EditorViewController {
                     let all = texts(r.settings)
                     let ok = all.contains("Show iPad calendars") && all.contains(where: { $0 == "Sign in" || $0 == "Sync" })
                     SelfTest.log(ok ? "shell settings account & calendars PASS" : "shell settings account & calendars FAIL")
+                }
+            }),
+            ("native shell: import and open the RP30 PDF (a file that crashed on an iPad)", {
+                guard let r = OrbitShell.root else { return }
+                let src = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest-rp30.pdf")
+                guard FileManager.default.fileExists(atPath: src.path) else { SelfTest.log("rp30 SKIP (no sample)"); return }
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("RP30_Outreach_Script.pdf")
+                try? FileManager.default.removeItem(at: tmp)
+                try? FileManager.default.copyItem(at: src, to: tmp)
+                r.go("/documents")
+                SelfTest.log("rp30 importing")
+                OrbitShell.command("importPaths", ["paths": [tmp.path], "names": ["RP30_Outreach_Script.pdf"], "folderId": ""])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                    let ok = OrbitShell.state.docs.contains { $0.title.hasPrefix("RP30") }
+                    SelfTest.log(ok ? "rp30 import PASS (still running after opening)" : "rp30 import FAIL (not in the library)")
                 }
             }),
             ("native shell: Notebooks (stays for the last picture)", {

@@ -99,7 +99,7 @@ interface OrbitNativePlugin {
   /** the native editor is back after a web picker, with the new items: { objects } */
   editorResume(o: { json: string }): Promise<void>
   /** iPad: the native shell (sidebar, Notebooks, Settings): the whole state as JSON (see features/nativeShell) */
-  shellStart(o: { json: string }): Promise<void>
+  shellStart(o: { json: string }): Promise<{ owner?: boolean } | void>
   shellState(o: { json: string }): Promise<void>
   /** answers to the shell: a file to share ({ kind: 'file', name, data }) or a PDF ready ({ kind: 'fileReady', fileId }) */
   shellReply(o: { json: string }): Promise<void>

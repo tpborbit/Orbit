@@ -7,6 +7,8 @@ final class ShellPaperBar: UIView {
     weak var root: ShellRootView?
     private let left = UIStackView()
     private let tabs = UIStackView()
+    /// the tabs scroll sideways when they don't fit (portrait, Split View)
+    private let tabScroll = UIScrollView()
     private var lastKey = ""
     /// where the left buttons end (the focus pill sits after them)
     var leftEnd: CGFloat { left.frame.maxX }
@@ -18,7 +20,10 @@ final class ShellPaperBar: UIView {
         tabs.spacing = 4
         tabs.alignment = .bottom
         addSubview(left)
-        addSubview(tabs)
+        addSubview(tabScroll)
+        tabScroll.addSubview(tabs)
+        tabScroll.showsHorizontalScrollIndicator = false
+        tabScroll.alwaysBounceHorizontal = true
         accessibilityIdentifier = "paper-bar"
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -102,7 +107,7 @@ final class ShellPaperBar: UIView {
             b.accessibilityTraits = on ? [.button, .selected] : .button
             b.accessibilityIdentifier = "paper-tab-\(name)"
             b.addAction(UIAction { [weak self] _ in
-                if route == "/documents" { self?.root?.notebooks.open(folder: "") }
+                if route == "/documents" && current == "/documents" { self?.root?.notebooks.open(folder: "") }
                 self?.root?.go(route)
             }, for: .touchUpInside)
             tabs.addArrangedSubview(b)
@@ -116,8 +121,17 @@ final class ShellPaperBar: UIView {
         let ls = left.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         left.frame = CGRect(x: 20, y: top + 12, width: ls.width, height: 36)
         let ts = tabs.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        // narrow windows: the tabs scroll under the left buttons rather than overlap them
-        let tw = min(ts.width, bounds.width - left.frame.maxX - 200)
-        tabs.frame = CGRect(x: bounds.width - tw - 20, y: bounds.height - 40, width: max(tw, ts.width), height: 40)
+        // after the buttons and the focus pill; when they don't all fit, the tabs scroll sideways
+        let pillW: CGFloat = (root?.pill.isHidden ?? true) ? 0 : (root?.pill.bounds.width ?? 0) + 10
+        let x0 = left.frame.maxX + 16 + pillW
+        let room = max(120, bounds.width - x0 - 12)
+        let vw = min(ts.width, room)
+        tabScroll.frame = CGRect(x: bounds.width - vw - 12, y: bounds.height - 40, width: vw, height: 40)
+        tabs.frame = CGRect(x: 0, y: 0, width: ts.width, height: 40)
+        tabScroll.contentSize = CGSize(width: ts.width, height: 40)
+        // keep the tab you're on in view
+        if let on = tabs.arrangedSubviews.first(where: { $0.accessibilityTraits.contains(.selected) }), ts.width > vw {
+            tabScroll.scrollRectToVisible(on.frame.insetBy(dx: -30, dy: 0), animated: false)
+        }
     }
 }
