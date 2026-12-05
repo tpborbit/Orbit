@@ -424,7 +424,10 @@ final class ShellRootView: UIView {
         section = forceWeb ? "web" : r == "/documents" ? "notebooks" : r == "/settings" ? "settings" : pages[r] != nil ? r : "web"
         isHidden = immersive || !active
         let paper = s.theme.paper
-        backgroundColor = paper ? (s.theme.dark ? UIColor(white: 0.09, alpha: 1) : UIColor(red: 0.914, green: 0.898, blue: 0.867, alpha: 1)) : .clear
+        let paperBg = s.theme.dark ? UIColor(white: 0.09, alpha: 1) : UIColor(red: 0.914, green: 0.898, blue: 0.867, alpha: 1)
+        // a web page (Café, sounds…) shows through below the tabs: only the tab bar is painted then
+        backgroundColor = paper && section != "web" ? paperBg : .clear
+        paperBar.backgroundColor = paper ? paperBg : .clear
         content.backgroundColor = paper ? (s.theme.dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.973, blue: 0.957, alpha: 1)) : s.theme.bg
         content.layer.cornerRadius = paper ? 14 : 0
         content.layer.maskedCorners = [.layerMaxXMinYCorner]
