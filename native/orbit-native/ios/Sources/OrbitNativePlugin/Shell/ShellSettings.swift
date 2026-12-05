@@ -229,9 +229,49 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     }
 
     /// the editor toolbar's colours: tap one to change it, hold for Remove, + to add, Reset for Orbit's own
+    /// the editor toolbar's own colour (dark tints, so its white icons stay clear)
+    static let toolbarColours: [(String, String)] = [("", "Default"), ("#2c2c2e", "Graphite"), ("#1f3a5f", "Navy"), ("#24493a", "Forest"), ("#4b2a4f", "Plum"), ("#5a3a2a", "Cocoa"), ("#7a2e4a", "Berry"), ("#3d4a5a", "Slate"), ("#6b4a2a", "Caramel"), ("#2f2a4a", "Indigo")]
+
+    private func toolbarColourRow(_ t: ShellTheme) -> UIView {
+        let cur = (st.raw["toolColors"] as? [String: Any])?["toolbar"] as? String ?? ""
+        let l = UILabel()
+        l.text = "Toolbar colour"
+        l.font = t.font(15, .medium)
+        l.textColor = t.text
+        let dots = UIStackView()
+        dots.spacing = 8
+        for (hex, name) in ShellSettings.toolbarColours {
+            let b = UIButton(type: .custom)
+            b.backgroundColor = hex.isEmpty ? UIColor(red: 0.3, green: 0.27, blue: 0.3, alpha: 1) : shellColor(hex, .darkGray)
+            b.layer.cornerRadius = 15
+            b.layer.borderWidth = hex == cur ? 3 : 1
+            b.layer.borderColor = (hex == cur ? t.accent : t.separator).cgColor
+            if hex.isEmpty {
+                b.setImage(UIImage(systemName: "sparkles", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)), for: .normal)
+                b.tintColor = .white
+            }
+            b.widthAnchor.constraint(equalToConstant: 30).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            b.accessibilityLabel = "Toolbar colour \(name)"
+            b.accessibilityTraits = hex == cur ? [.button, .selected] : .button
+            b.addAction(UIAction { _ in OrbitShell.command("toolbarColor", ["hex": hex]) }, for: .touchUpInside)
+            dots.addArrangedSubview(b)
+        }
+        let sc = UIScrollView()
+        sc.showsHorizontalScrollIndicator = false
+        dots.translatesAutoresizingMaskIntoConstraints = false
+        sc.addSubview(dots)
+        NSLayoutConstraint.activate([dots.leadingAnchor.constraint(equalTo: sc.contentLayoutGuide.leadingAnchor), dots.trailingAnchor.constraint(equalTo: sc.contentLayoutGuide.trailingAnchor), dots.topAnchor.constraint(equalTo: sc.contentLayoutGuide.topAnchor), dots.bottomAnchor.constraint(equalTo: sc.contentLayoutGuide.bottomAnchor), dots.heightAnchor.constraint(equalTo: sc.frameLayoutGuide.heightAnchor)])
+        sc.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        let col = UIStackView(arrangedSubviews: [l, sc])
+        col.axis = .vertical
+        col.spacing = 8
+        return col
+    }
+
     private func colourRows() -> [Row] {
         let c = st.raw["toolColors"] as? [String: Any] ?? [:]
-        return [("ink", "Pen colours"), ("highlighter", "Highlighter colours")].map { k, title in
+        return [.view(92, { [weak self] t in self?.toolbarColourRow(t) ?? UIView() })] + [("ink", "Pen colours"), ("highlighter", "Highlighter colours")].map { k, title in
             let colors = c[k] as? [String] ?? []
             return .view(92, { [weak self] t in self?.swatchRow(title, kind: k, colors: colors, t: t) ?? UIView() })
         }

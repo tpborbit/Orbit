@@ -169,7 +169,12 @@ extension EditorViewController {
         toolBar.clipsToBounds = true
         toolBar.layer.borderWidth = 0.5
         toolBar.layer.borderColor = UIColor(white: 1, alpha: 0.16).cgColor
-        toolBar.contentView.backgroundColor = UIColor(red: 0.16, green: 0.1, blue: 0.15, alpha: config.darkUI ? 0.35 : 0)
+        // the toolbar's colour, chosen in Settings › Writing & canvas (default: the glass)
+        if let hex = config.options["toolbarColor"] as? String, !hex.isEmpty {
+            toolBar.contentView.backgroundColor = shellColor(hex, .darkGray).withAlphaComponent(0.92)
+        } else {
+            toolBar.contentView.backgroundColor = UIColor(red: 0.16, green: 0.1, blue: 0.15, alpha: config.darkUI ? 0.35 : 0)
+        }
 
         // header, left: ‹  ▯  title  ✓ Saved
         let left = glass(19)

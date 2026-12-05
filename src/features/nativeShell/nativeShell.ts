@@ -180,9 +180,9 @@ async function toolColors() {
   const { loadToolOptions } = await import('../../canvas/store')
   const o = loadToolOptions()
   const of = (k: 'ink' | 'highlighter') => o.paletteSets[k].find((x) => x.id === o.activeSet[k])?.colors ?? o.palettes[k]
-  return { ink: of('ink'), highlighter: of('highlighter') }
+  return { ink: of('ink'), highlighter: of('highlighter'), toolbar: o.toolbarColor ?? '' }
 }
-let toolColorsCache: { ink: string[]; highlighter: string[] } = { ink: [], highlighter: [] }
+let toolColorsCache: { ink: string[]; highlighter: string[]; toolbar: string } = { ink: [], highlighter: [], toolbar: '' }
 
 const OPTIONS = {
   accents: Object.entries(ACCENTS).map(([k, a]) => ({ k, label: a.label, color: a.accent })),
@@ -670,6 +670,15 @@ export function useNativeShellBridge() {
         case 'calAccount':
           setAccountShown(s('account'), !!c.shown)
           break
+        case 'toolbarColor': {
+          const { loadToolOptions } = await import('../../canvas/store')
+          const o = loadToolOptions()
+          o.toolbarColor = s('hex')
+          localStorage.setItem('orbit-tool-options', JSON.stringify(o))
+          toolColorsCache = await toolColors()
+          push()
+          break
+        }
         case 'toolColors': {
           const { loadToolOptions, DEFAULT_TOOL_OPTIONS } = await import('../../canvas/store')
           const k = (s('kind') === 'highlighter' ? 'highlighter' : 'ink') as 'ink' | 'highlighter'
