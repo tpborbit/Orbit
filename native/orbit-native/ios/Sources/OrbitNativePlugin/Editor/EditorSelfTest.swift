@@ -24,7 +24,7 @@ extension EditorViewController {
         guard SelfTest.on, !SelfTest.started else { return }
         SelfTest.started = true
         SelfTest.log("editor open")
-        let steps: [(String, () -> Void)] = SelfTest.tour ? paperTour() : [
+        let full: [(String, () -> Void)] = SelfTest.tour ? [] : [
             ("tool eraser", { [weak self] in self?.setTool(.eraser) }),
             ("tool lasso", { [weak self] in self?.setTool(.lasso) }),
             ("tool text", { [weak self] in self?.setTool(.text) }),
@@ -693,6 +693,7 @@ extension EditorViewController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { SelfTest.log(r.section == "notebooks" && !r.notebooks.isHidden ? "shell notebooks PASS" : "shell notebooks FAIL \(r.section)") }
             }),
         ]
+        let steps = SelfTest.tour ? paperTour() : full
         selfTestFirstTool = tool
         // heartbeat: when these stop, the main thread froze
         var beat = 0
@@ -786,7 +787,7 @@ extension EditorViewController {
             out.append(("tour \(look): end search", { OrbitShell.root?.notebooks.search("") }))
             out.append(("tour \(look): open a notebook", {
                 guard let d = OrbitShell.state.docs.first else { return }
-                OrbitShell.command("openDoc", ["id": d.str("id")])
+                OrbitShell.command("openDoc", ["id": d.id])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SelfTest.log("snap \(look)-editor") }
             }))
             out.append(("tour \(look): close notebook", { ShellNotebooks.openEditor()?.close("back") }))
