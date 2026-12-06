@@ -10,9 +10,29 @@ enum OrbitEditorHost {
     final class Slot {
         weak var current: EditorViewController?
         var parked: EditorViewController?
+        /// notebooks kept ready in this window (the one you just left, one loaded ahead): newest first
+        var warm: [EditorViewController] = []
+        static let warmMax = 2
+        func take(_ docId: String) -> EditorViewController? {
+            guard let i = warm.firstIndex(where: { $0.config.docId == docId }) else { return nil }
+            return warm.remove(at: i)
+        }
+        /// keep this one ready; the oldest goes (never `protect`, the one about to open)
+        func keep(_ vc: EditorViewController, protect: String? = nil) {
+            warm.removeAll { $0 === vc || $0.config.docId == vc.config.docId }
+            warm.insert(vc, at: 0)
+            while warm.count > Slot.warmMax {
+                if let i = warm.lastIndex(where: { $0.config.docId != protect }) { warm.remove(at: i) } else { break }
+            }
+        }
     }
     private static var slots: [ObjectIdentifier: Slot] = [:]
+    /// memory is short: the notebooks kept ready go first
+    private static let memoryWatch = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+        for s in slots.values { s.warm.removeAll() }
+    }
     static func slot(_ plugin: AnyObject) -> Slot {
+        _ = memoryWatch
         let k = ObjectIdentifier(plugin)
         if let s = slots[k] { return s }
         let s = Slot()
@@ -65,6 +85,35 @@ extension OrbitNativePlugin {
         }
     }
 
+    /// the notebooks kept ready in this window: { ids }
+    @objc func editorWarm(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            call.resolve(["ids": OrbitEditorHost.slot(self).warm.map { $0.config.docId }])
+        }
+    }
+
+    /// load a notebook ahead (not shown): opening it later is instant
+    @objc func editorPrewarm(_ call: CAPPluginCall) {
+        guard let json = call.getString("config"), let data = json.data(using: .utf8),
+              let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let cfg = EditorConfig(d) else { call.resolve(); return }
+        let objects = d["objects"] as? [[String: Any]] ?? []
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, let host = self.bridge?.viewController, host.view.window != nil else { call.resolve(); return }
+            let slot = OrbitEditorHost.slot(self)
+            // memory is short, or it's already there / on screen
+            if slot.current?.config.docId == cfg.docId || slot.warm.contains(where: { $0.config.docId == cfg.docId }) { call.resolve(); return }
+            let vc = EditorViewController(config: cfg, objects: objects)
+            vc.view.frame = host.view.bounds
+            vc.view.setNeedsLayout()
+            vc.view.layoutIfNeeded()
+            // after the one you just left (that one stays)
+            slot.warm.append(vc)
+            while slot.warm.count > OrbitEditorHost.Slot.warmMax { slot.warm.removeLast() }
+            call.resolve()
+        }
+    }
+
     /// back from a web picker, with the new items: { objects: [...] }
     @objc func editorResume(_ call: CAPPluginCall) {
         let d = call.getString("json").flatMap { $0.data(using: .utf8) }.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
@@ -92,7 +141,19 @@ extension OrbitNativePlugin {
                 call.reject("No window")
                 return
             }
-            let vc = EditorViewController(config: cfg, objects: objects)
+            let slot = OrbitEditorHost.slot(self)
+            let vc: EditorViewController
+            if let w = slot.take(cfg.docId) {
+                // kept ready: only what changed since comes in
+                w.reuse(cfg, objects: objects, allIds: d["allIds"] as? [String])
+                vc = w
+            } else if d["allIds"] != nil {
+                // the web app sent only changes, but it isn't here any more: ask for the whole notebook
+                call.reject("cold", "cold")
+                return
+            } else {
+                vc = EditorViewController(config: cfg, objects: objects)
+            }
             vc.model.onSave = { [weak self] puts, dels in
                 let payload: [String: Any] = ["put": puts, "del": dels]
                 guard JSONSerialization.isValidJSONObject(payload),
@@ -111,7 +172,12 @@ extension OrbitNativePlugin {
                 guard let s = String(data: (try? JSONSerialization.data(withJSONObject: cmd)) ?? Data(), encoding: .utf8) else { return }
                 self?.notifyListeners("editorCommand", data: ["json": s])
             }
-            vc.onClose = { [weak self] reason, pageId, tools in
+            vc.onClose = { [weak self, weak vc] reason, pageId, tools in
+                // left for another notebook or the library: kept ready for a quick way back
+                if reason != "classic", let me = self, let vc = vc {
+                    let target = reason.hasPrefix("open:") ? String(reason.dropFirst(5).split(separator: "#").first ?? "") : nil
+                    OrbitEditorHost.slot(me).keep(vc, protect: target)
+                }
                 var r: [String: Any] = ["reason": reason, "tools": tools]
                 if let p = pageId { r["pageId"] = p }
                 self?.notifyListeners("editorClosed", data: r)
