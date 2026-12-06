@@ -12,6 +12,9 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     }
     private var favourites = false
     private var query = ""
+    /// Select: tap notebooks to pick several, then move / favourite / delete them together
+    private(set) var selecting = false
+    private(set) var picked = Set<String>()
     private var shown: [ShellDoc] = []
     private var subfolders: [ShellFolder] = []
     private var recent: [ShellDoc] = []
@@ -106,6 +109,48 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     func focusSearch() { top.focusSearch() }
+
+    func setSelecting(_ on: Bool, with id: String? = nil) {
+        selecting = on
+        picked = []
+        if on, let id = id { picked.insert(id) }
+        top.set(st, folder: folder, favourites: favourites, query: query)
+        grid.reloadData()
+    }
+
+    func selectAll() {
+        picked = picked.count == shown.count ? [] : Set(shown.map { $0.id })
+        top.set(st, folder: folder, favourites: favourites, query: query)
+        grid.reloadSections(IndexSet(integer: 2))
+    }
+
+    func movePicked() {
+        let ids = Array(picked)
+        guard !ids.isEmpty else { return }
+        askWhere(title: "Move to", subtitle: "\(ids.count) notebook\(ids.count == 1 ? "" : "s")", button: "Move here", start: folder) { [weak self] id in
+            for d in ids { OrbitShell.command("moveDoc", ["id": d, "folderId": id]) }
+            self?.setSelecting(false)
+        }
+    }
+
+    func favouritePicked() {
+        let docs = st.docs.filter { picked.contains($0.id) }
+        let on = !docs.allSatisfy { $0.favorite }
+        for d in docs { OrbitShell.command("favoriteDoc", ["id": d.id, "on": on]) }
+        setSelecting(false)
+    }
+
+    func deletePicked() {
+        let ids = Array(picked)
+        guard !ids.isEmpty, let vc = window?.rootViewController.map({ var v = $0; while let p = v.presentedViewController { v = p }; return v }) else { return }
+        let a = UIAlertController(title: "Move \(ids.count) notebook\(ids.count == 1 ? "" : "s") to the Recycle Bin?", message: "You can put them back from the Recycle Bin.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Move to Recycle Bin", style: .destructive) { [weak self] _ in
+            for d in ids { OrbitShell.command("deleteDoc", ["id": d]) }
+            self?.setSelecting(false)
+        })
+        vc.present(a, animated: true)
+    }
 
     func path(_ id: String) -> [ShellFolder] {
         var out: [ShellFolder] = []
@@ -269,6 +314,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
             let c = collectionView.dequeueReusableCell(withReuseIdentifier: "doc", for: ip) as! ShellDocCell
             let d = shown[ip.item]
             c.set(d, theme: t, folder: (favourites || !query.isEmpty) ? st.folders.first { $0.id == d.folderId } : nil, cover: cover(d))
+            c.mark(selecting ? picked.contains(d.id) : nil, theme: t)
             return c
         }
     }
@@ -326,12 +372,19 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
             let h = hits[ip.item]
             OrbitShell.command("openDoc", h.pageId.isEmpty ? ["id": h.docId] : ["id": h.docId, "pageId": h.pageId])
         default:
-            OrbitShell.command("openDoc", ["id": shown[ip.item].id])
+            let id = shown[ip.item].id
+            if selecting {
+                if picked.contains(id) { picked.remove(id) } else { picked.insert(id) }
+                top.set(st, folder: folder, favourites: favourites, query: query)
+                grid.reloadItems(at: [ip])
+                return
+            }
+            OrbitShell.command("openDoc", ["id": id])
         }
     }
 
     func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemAt ip: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
-        if ip.section == 0 || ip.section == 3 { return nil }
+        if ip.section == 0 || ip.section == 3 || selecting { return nil }
         if ip.section == 1 {
             guard ip.item < subfolders.count else { return nil }
             let f = subfolders[ip.item]
@@ -479,6 +532,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
                 UIAction(title: "Open", image: UIImage(systemName: "book")) { _ in OrbitShell.command("openDoc", ["id": d.id]) },
                 UIAction(title: "Open in new window", image: UIImage(systemName: "rectangle.split.2x1")) { _ in OrbitShell.command("newWindow", ["id": d.id]) },
             ]),
+            UIAction(title: "Select", image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in self?.setSelecting(true, with: d.id) },
             UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.rename(d) },
             UIAction(title: d.favorite ? "Remove from favourites" : "Add to favourites", image: UIImage(systemName: d.favorite ? "star.slash" : "star")) { _ in OrbitShell.command("favoriteDoc", ["id": d.id, "on": !d.favorite]) },
             UIAction(title: "Move to…", image: UIImage(systemName: "folder")) { [weak self] _ in
@@ -737,6 +791,29 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         rule.backgroundColor = t.pInk
         buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let narrow = bounds.width < 640
+        if owner.selecting {
+            // picking notebooks: what to do with them
+            let n = owner.picked.count
+            title.text = n == 0 ? "Select notebooks" : "\(n) selected"
+            let all = shellButton(narrow ? "" : "All", symbol: "checklist", theme: t) { [weak owner] in owner?.selectAll() }
+            all.accessibilityLabel = "Select all"
+            let mv = shellButton(narrow ? "" : "Move", symbol: "folder", theme: t) { [weak owner] in owner?.movePicked() }
+            mv.accessibilityLabel = "Move"
+            mv.accessibilityIdentifier = "shell-select-move"
+            let fv = shellButton("", symbol: "star", theme: t) { [weak owner] in owner?.favouritePicked() }
+            fv.accessibilityLabel = "Favourite"
+            let dl = shellButton("", symbol: "trash", theme: t) { [weak owner] in owner?.deletePicked() }
+            dl.accessibilityLabel = "Move to Recycle Bin"
+            dl.tintColor = .systemRed
+            for b in [mv, fv, dl] { b.isEnabled = n > 0 }
+            let done = shellButton("Done", theme: t, primary: true) { [weak owner] in owner?.setSelecting(false) }
+            done.accessibilityIdentifier = "shell-select-done"
+            [all, mv, fv, dl, done].forEach { buttons.addArrangedSubview($0) }
+        } else {
+        let sel = shellButton(narrow ? "" : "Select", symbol: "checkmark.circle", theme: t) { [weak owner] in owner?.setSelecting(true) }
+        sel.accessibilityLabel = "Select"
+        sel.accessibilityIdentifier = "shell-select"
+        buttons.addArrangedSubview(sel)
         let nf = shellButton(narrow ? "" : "New folder", symbol: "folder.badge.plus", theme: t) { [weak owner] in owner?.newFolder() }
         nf.accessibilityLabel = "New folder"
         nf.accessibilityIdentifier = "shell-new-folder"
@@ -748,6 +825,7 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         nb.accessibilityLabel = "New notebook"
         nb.accessibilityIdentifier = "shell-new-notebook"
         buttons.addArrangedSubview(nb)
+        }
         // never touch the text while you're typing
         if !field.isFirstResponder && field.text != query { field.text = query }
         field.textColor = t.text
@@ -1193,6 +1271,23 @@ final class ShellDocCell: UICollectionViewCell {
         accessibilityIdentifier = "shell-doc"
     }
 
+    private let check = UIImageView()
+    /// Select mode: an empty circle, or a filled tick when picked (nil: not selecting)
+    func mark(_ on: Bool?, theme t: ShellTheme) {
+        if check.superview == nil { contentView.addSubview(check) }
+        check.isHidden = on == nil
+        let cfg = UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)
+        check.image = UIImage(systemName: on == true ? "checkmark.circle.fill" : "circle", withConfiguration: cfg)
+        check.tintColor = on == true ? t.accent : .white
+        check.layer.shadowColor = UIColor.black.cgColor
+        check.layer.shadowOpacity = 0.35
+        check.layer.shadowRadius = 2
+        check.layer.shadowOffset = .zero
+        img.alpha = on == false ? 0.75 : 1
+        if on == true { accessibilityTraits.insert(.selected) } else { accessibilityTraits.remove(.selected) }
+        setNeedsLayout()
+    }
+
     static func when(_ iso: String) -> String {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -1215,6 +1310,7 @@ final class ShellDocCell: UICollectionViewCell {
         star.frame = CGRect(x: img.frame.maxX - 24, y: img.frame.minY + 6, width: 18, height: 18)
         title.frame = CGRect(x: 2, y: box + 8, width: w - 4, height: 18)
         meta.frame = CGRect(x: 2, y: title.frame.maxY + 2, width: w - 4, height: 16)
+        check.frame = CGRect(x: img.frame.minX + 6, y: img.frame.maxY - 32, width: 26, height: 26)
     }
 }
 

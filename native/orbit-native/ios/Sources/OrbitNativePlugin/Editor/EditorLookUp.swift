@@ -1,6 +1,10 @@
 import UIKit
 import SafariServices
 import AVFoundation
+import SwiftUI
+#if canImport(Translation)
+import Translation
+#endif
 
 /// Look Up, the same as Orbit's (LookUp.tsx): Dictionary (Wiktionary), Wikipedia summary, Search the web,
 /// Translate (Google Translate to Thai / to English) — built natively.
@@ -101,16 +105,10 @@ final class LookUpController: UIViewController {
     /// the translation itself, inline (Google Translate), under the dictionary and Wikipedia
     private func loadTranslation() {
         let toThai = !LookUpController.isThai(term)
-        transBox.addArrangedSubview(section(toThai ? "Google Translate · Thai" : "Google Translate · English", "languages"))
+        transBox.addArrangedSubview(section(toThai ? "Translate · Thai" : "Translate · English", "languages"))
         let wait = placeholder()
         transBox.addArrangedSubview(wait)
-        var c = URLComponents(string: "https://translate.googleapis.com/translate_a/single")!
-        c.queryItems = [URLQueryItem(name: "client", value: "gtx"), URLQueryItem(name: "sl", value: "auto"), URLQueryItem(name: "tl", value: toThai ? "th" : "en"),
-                        URLQueryItem(name: "dt", value: "t"), URLQueryItem(name: "q", value: term)]
-        guard let url = c.url else { return }
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-            let text = data.flatMap { LookUpController.parseTranslation($0) }
-            DispatchQueue.main.async {
+        LookUpController.translate(term, to: toThai ? "th" : "en", host: self) { [weak self] text in
                 guard let self = self else { return }
                 wait.removeFromSuperview()
                 guard let t = text, !t.isEmpty else {
@@ -133,15 +131,54 @@ final class LookUpController: UIViewController {
                 l.addInteraction(UIContextMenuInteraction(delegate: self))
                 self.translation = t
                 self.transBox.addArrangedSubview(box)
+        }
+    }
+
+    /// a translation, trying in turn: Google (two addresses), then the iPad's own translator (iOS 18+)
+    static func translate(_ text: String, to tl: String, host: UIViewController, done: @escaping (String?) -> Void) {
+        let ua = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+        func google(_ i: Int) {
+            var req: URLRequest
+            if i == 0 {
+                var c = URLComponents(string: "https://translate.googleapis.com/translate_a/single")!
+                c.queryItems = [URLQueryItem(name: "client", value: "gtx"), URLQueryItem(name: "sl", value: "auto"), URLQueryItem(name: "tl", value: tl),
+                                URLQueryItem(name: "dt", value: "t"), URLQueryItem(name: "ie", value: "UTF-8"), URLQueryItem(name: "oe", value: "UTF-8")]
+                req = URLRequest(url: c.url!)
+                // the words go in the body (long selections, Thai): no address too long to send
+                req.httpMethod = "POST"
+                req.setValue("application/x-www-form-urlencoded;charset=utf-8", forHTTPHeaderField: "Content-Type")
+                var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-._~")
+                req.httpBody = ("q=" + (text.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")).data(using: .utf8)
+            } else {
+                var c = URLComponents(string: "https://clients5.google.com/translate_a/t")!
+                c.queryItems = [URLQueryItem(name: "client", value: "dict-chrome-ex"), URLQueryItem(name: "sl", value: "auto"), URLQueryItem(name: "tl", value: tl), URLQueryItem(name: "q", value: text)]
+                req = URLRequest(url: c.url!)
             }
-        }.resume()
+            req.setValue(ua, forHTTPHeaderField: "User-Agent")
+            req.timeoutInterval = 8
+            URLSession.shared.dataTask(with: req) { data, _, _ in
+                let t = data.flatMap { parseTranslation($0) }
+                DispatchQueue.main.async {
+                    if let t = t, !t.isEmpty { done(t); return }
+                    if i == 0 { google(1) } else { apple() }
+                }
+            }.resume()
+        }
+        func apple() {
+            if #available(iOS 18.0, *) { AppleTranslate.run(text, to: tl, in: host, done: done) } else { done(nil) }
+        }
+        google(0)
     }
 
     private var translation = ""
 
     /// Google's reply: [[["translated part","original part",…],…],…] → the parts joined
     static func parseTranslation(_ data: Data) -> String? {
-        guard let a = try? JSONSerialization.jsonObject(with: data) as? [Any], let parts = a.first as? [Any] else { return nil }
+        guard let a = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return nil }
+        // the second address answers ["…"] or [["…","en"]]
+        if let s = a.first as? String { return s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let parts = a.first as? [Any] else { return nil }
+        if let s = parts.first as? String { return s.trimmingCharacters(in: .whitespacesAndNewlines) }
         var out = ""
         for p in parts { if let seg = p as? [Any], let t = seg.first as? String { out += t } }
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -318,3 +355,43 @@ extension LookUpController: UIContextMenuInteractionDelegate {
         }
     }
 }
+
+#if canImport(Translation)
+/// the iPad's own translator (iOS 18+): works when Google can't be reached; may ask once to download the language
+@available(iOS 18.0, *)
+struct AppleTranslate: View {
+    let text: String
+    let target: String
+    let done: (String?) -> Void
+    @State private var cfg: TranslationSession.Configuration?
+    var body: some View {
+        Color.clear.frame(width: 1, height: 1)
+            .translationTask(cfg) { session in
+                let out = try? await session.translate(text).targetText
+                await MainActor.run { done(out) }
+            }
+            .onAppear { cfg = TranslationSession.Configuration(source: nil, target: Locale.Language(identifier: target)) }
+    }
+
+    static func run(_ text: String, to tl: String, in host: UIViewController, done: @escaping (String?) -> Void) {
+        var hc: UIHostingController<AppleTranslate>?
+        var finished = false
+        let v = AppleTranslate(text: text, target: tl) { r in
+            guard !finished else { return }
+            finished = true
+            hc?.willMove(toParent: nil); hc?.view.removeFromSuperview(); hc?.removeFromParent(); hc = nil
+            done(r)
+        }
+        let h = UIHostingController(rootView: v)
+        h.view.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        h.view.backgroundColor = .clear
+        host.addChild(h); host.view.addSubview(h.view); h.didMove(toParent: host)
+        hc = h
+        // no answer (language not downloaded and the offer dismissed): give up after a while
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { if !finished { finished = true; h.view.removeFromSuperview(); h.removeFromParent(); done(nil) } }
+    }
+}
+#else
+@available(iOS 18.0, *)
+enum AppleTranslate { static func run(_ text: String, to tl: String, in host: UIViewController, done: @escaping (String?) -> Void) { done(nil) } }
+#endif

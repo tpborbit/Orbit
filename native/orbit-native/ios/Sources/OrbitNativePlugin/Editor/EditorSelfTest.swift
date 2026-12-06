@@ -86,6 +86,35 @@ extension EditorViewController {
                 SelfTest.log(ok ? "paste PASS" : "paste FAIL (kind \(s.systemPasteKind ?? "-"))")
                 UIPasteboard.general.items = []
             }),
+            ("since 1048: calculator works out sums", {
+                func ev(_ x: String, deg: Bool = true) -> Double? { var c = CalcEval(x, deg: deg, ans: 7, vars: ["A": 2]); return try? c.run() }
+                func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 1e-9 * max(1, abs(b)) } ?? false }
+                let cases: [(String, Double)] = [("2+3×4", 14), ("(2+3)×4", 20), ("2^(10", 1024), ("−3²", -9), ("sin(30)", 0.5), ("cos(60)", 0.5), ("2π", 2 * .pi), ("5!", 120),
+                                                 ("5P2", 20), ("5C2", 10), ("√(16)", 4), ("3ˣ√(27)", 3), ("1.5ᴇ3", 1500), ("Ans+1", 8), ("3A", 6), ("50%", 0.5), ("log(1000)", 3), ("e^(0)", 1), ("4⁻¹", 0.25)]
+                let bad = cases.filter { !near(ev($0.0), $0.1) }.map { "\($0.0)=\(String(describing: ev($0.0)))" }
+                let syntax = ev("2++×") == nil
+                let fmt = CalcEval.format(1.5e12) == "1.5×10¹²" && CalcEval.format(0.1 + 0.2) == "0.3"
+                SelfTest.log(bad.isEmpty && syntax && fmt ? "calculator maths PASS" : "calculator maths FAIL \(bad) syntax=\(syntax) fmt=\(CalcEval.format(1.5e12))")
+            }),
+            ("since 1048: calculator floats, folds and swipes", { [weak self] in
+                guard let s = self else { return }
+                s.toggleCalculator()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    guard let c = s.view.subviews.first(where: { $0 is CalculatorView }) as? CalculatorView else { SelfTest.log("calculator view FAIL (not shown)"); return }
+                    c.frame = CGRect(x: 40, y: 140, width: 320, height: 500)
+                    c.layoutIfNeeded()
+                    for k in ["7", "×", "6", "="] { if let key = CalculatorView.numKeys.joined().first(where: { $0.main == k }) { c.press(key) } }
+                    func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
+                    let res = (find(c, "calc-result") as? UILabel)?.text
+                    let pages = find(c, "calc-pages") as? UIScrollView
+                    let swipes = (pages?.contentSize.width ?? 0) > (pages?.bounds.width ?? 0) * 1.5
+                    c.setMinimized(true)
+                    let small = c.bounds.height <= 50 && c.minimized
+                    c.setMinimized(false)
+                    SelfTest.log(res == "42" && swipes && small ? "calculator view PASS" : "calculator view FAIL result=\(res ?? "nil") swipes=\(swipes) small=\(small)")
+                    c.removeFromSuperview()
+                }
+            }),
             ("since 1027: translation reads Google's reply", { let d = "[[[\"อุปกรณ์ต่อพ่วง\",\"peripheral\",null,null,10]],null,\"en\"]".data(using: .utf8)!; let t = LookUpController.parseTranslation(d); SelfTest.log(t == "อุปกรณ์ต่อพ่วง" ? "translate parse PASS" : "translate parse FAIL (\(t ?? "nil"))") }),
             ("since 1027: stabilization steadies a shaky line", {
                 // a zig-zag at 50 %: the steadied line wobbles far less
@@ -426,6 +455,34 @@ extension EditorViewController {
                     let tile = find(r.notebooks, "shell-folder-new")
                     let button = find(r.notebooks, "shell-new-folder")
                     SelfTest.log(tile == nil && button != nil ? "shell empty folder PASS" : "shell empty folder FAIL tile=\(tile != nil) button=\(button != nil)")
+                }
+            }),
+            ("native shell: select several notebooks", {
+                guard let r = OrbitShell.root else { return }
+                r.notebooks.open(folder: "")
+                r.go("/documents")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
+                    let sel = find(r.notebooks, "shell-select") != nil
+                    r.notebooks.setSelecting(true, with: OrbitShell.state.docs.first?.id)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        let done = find(r.notebooks, "shell-select-done") != nil, move = find(r.notebooks, "shell-select-move") != nil
+                        let n = r.notebooks.picked.count
+                        r.notebooks.setSelecting(false)
+                        SelfTest.log(sel && done && move && n == (OrbitShell.state.docs.isEmpty ? 0 : 1) ? "shell select PASS" : "shell select FAIL sel=\(sel) done=\(done) move=\(move) n=\(n)")
+                    }
+                }
+            }),
+            ("native shell: focus cookie oven + presets", {
+                guard let r = OrbitShell.root else { return }
+                UserDefaults.standard.set("cookie", forKey: "orbit-focus-look")
+                r.go("/focus")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
+                    let oven = find(r, "shell-focus-oven") != nil, p50 = find(r, "shell-focus-preset-50") != nil, look = find(r, "shell-focus-look") != nil
+                    UserDefaults.standard.set("timer", forKey: "orbit-focus-look")
+                    SelfTest.log(oven && p50 && look ? "shell cookie oven PASS" : "shell cookie oven FAIL oven=\(oven) p50=\(p50) look=\(look)")
+                    r.go("/documents")
                 }
             }),
             ("native shell: where should this go", {

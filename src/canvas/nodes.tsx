@@ -843,6 +843,19 @@ export const DEFAULT_SIZES: Partial<Record<CanvasObject['type'], { width: number
   comment: { width: 30, height: 30 },
 }
 
+/** a card resized bigger or smaller: its words and marks grow or shrink with it (not just the box) */
+function scaledCard(o: CanvasObject, draw: (o: CanvasObject) => React.ReactNode): React.ReactNode {
+  const d = DEFAULT_SIZES[o.type]
+  if (!d) return draw(o)
+  const k = Math.max(0.4, Math.min(5, Math.min(o.width / d.width, o.height / d.height)))
+  if (Math.abs(k - 1) < 0.02) return draw(o)
+  return (
+    <Group scaleX={k} scaleY={k}>
+      {draw({ ...o, width: o.width / k, height: o.height / k } as CanvasObject)}
+    </Group>
+  )
+}
+
 export const ObjectNode = memo(function ObjectNode({
   o,
   draggable,
@@ -872,16 +885,16 @@ export const ObjectNode = memo(function ObjectNode({
       inner = <ImageNode o={o} />
       break
     case 'task':
-      inner = <TaskCard o={o} />
+      inner = scaledCard(o, (x) => <TaskCard o={x as Obj<'task'>} />)
       break
     case 'project':
-      inner = <ProjectCard o={o} />
+      inner = scaledCard(o, (x) => <ProjectCard o={x as Obj<'project'>} />)
       break
     case 'goal':
-      inner = <GoalCard o={o} />
+      inner = scaledCard(o, (x) => <GoalCard o={x as Obj<'goal'>} />)
       break
     case 'note':
-      inner = <NoteCard o={o} />
+      inner = scaledCard(o, (x) => <NoteCard o={x as Obj<'note'>} />)
       break
     case 'document':
       inner = <DocumentCard o={o} />
