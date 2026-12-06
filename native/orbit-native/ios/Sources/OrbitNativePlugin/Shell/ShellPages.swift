@@ -687,3 +687,100 @@ final class ShellTapGesture: UITapGestureRecognizer {
         handler(location(in: v))
     }
 }
+
+/// a date chosen on a calendar (not typed): `done` gets yyyy-MM-dd, or "" for No date
+func shellPickDate(on host: UIViewController, title: String, current: String, allowNone: Bool = true, _ done: @escaping (String) -> Void) {
+    let vc = UIViewController()
+    let p = UIDatePicker()
+    p.datePickerMode = .date
+    p.preferredDatePickerStyle = .inline
+    if let d = ShellDates.parse(current) { p.date = d }
+    p.translatesAutoresizingMaskIntoConstraints = false
+    vc.view.addSubview(p)
+    vc.view.backgroundColor = .systemBackground
+    NSLayoutConstraint.activate([p.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: 12), p.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -12), p.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: 8)])
+    vc.title = title
+    var left: [UIBarButtonItem] = [UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak vc] _ in vc?.dismiss(animated: true) })]
+    if allowNone && !current.isEmpty { left.append(UIBarButtonItem(title: "No date", primaryAction: UIAction { [weak vc] _ in done(""); vc?.dismiss(animated: true) })) }
+    vc.navigationItem.leftBarButtonItems = left
+    let ok = UIBarButtonItem(title: "Set date", primaryAction: UIAction { [weak vc, weak p] _ in
+        if let d = p?.date { done(ShellDates.key(d)) }
+        vc?.dismiss(animated: true)
+    })
+    ok.style = .done
+    vc.navigationItem.rightBarButtonItem = ok
+    vc.preferredContentSize = CGSize(width: 400, height: 440)
+    let nav = UINavigationController(rootViewController: vc)
+    nav.modalPresentationStyle = .formSheet
+    var top = host
+    while let p = top.presentedViewController { top = p }
+    top.present(nav, animated: true)
+}
+
+/// a new task: its title, and (if you want) a due date picked on a calendar
+final class ShellNewTaskSheet: UITableViewController {
+    private let field = UITextField()
+    private var due: Date?
+    private let subtitle: String
+    private let done: (String, String) -> Void
+    init(subtitle: String, done: @escaping (String, String) -> Void) {
+        self.subtitle = subtitle
+        self.done = done
+        super.init(style: .insetGrouped)
+        title = "New task"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        let add = UIBarButtonItem(title: "Add", primaryAction: UIAction { [weak self] _ in
+            guard let self = self else { return }
+            let t = (self.field.text ?? "").trimmingCharacters(in: .whitespaces)
+            guard !t.isEmpty else { self.field.becomeFirstResponder(); return }
+            self.done(t, self.due.map { ShellDates.key($0) } ?? "")
+            self.dismiss(animated: true)
+        })
+        add.style = .done
+        navigationItem.rightBarButtonItem = add
+        field.placeholder = "Task"
+        field.autocapitalizationType = .sentences
+        field.font = .systemFont(ofSize: 17, weight: .medium)
+        preferredContentSize = CGSize(width: 440, height: 300)
+    }
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); field.becomeFirstResponder() }
+    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection s: Int) -> Int { s == 0 ? 1 : (due == nil ? 1 : 2) }
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection s: Int) -> String? { s == 0 ? subtitle : nil }
+    override func tableView(_ tableView: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
+        let c = UITableViewCell(style: .default, reuseIdentifier: nil)
+        c.selectionStyle = .none
+        if ip.section == 0 {
+            field.translatesAutoresizingMaskIntoConstraints = false
+            c.contentView.addSubview(field)
+            NSLayoutConstraint.activate([field.leadingAnchor.constraint(equalTo: c.contentView.layoutMarginsGuide.leadingAnchor), field.trailingAnchor.constraint(equalTo: c.contentView.layoutMarginsGuide.trailingAnchor), field.topAnchor.constraint(equalTo: c.contentView.topAnchor, constant: 10), field.bottomAnchor.constraint(equalTo: c.contentView.bottomAnchor, constant: -10)])
+            return c
+        }
+        var cfg = UIListContentConfiguration.valueCell()
+        if ip.row == 0 {
+            cfg.text = "Due date"
+            let sw = UISwitch()
+            sw.isOn = due != nil
+            sw.addAction(UIAction { [weak self, weak sw] _ in
+                self?.due = sw?.isOn == true ? Calendar.current.startOfDay(for: Date()) : nil
+                self?.tableView.reloadSections(IndexSet(integer: 1), with: .automatic)
+            }, for: .valueChanged)
+            c.accessoryView = sw
+        } else {
+            cfg.text = "Date"
+            let p = UIDatePicker()
+            p.datePickerMode = .date
+            p.preferredDatePickerStyle = .compact
+            p.date = due ?? Date()
+            p.addAction(UIAction { [weak self, weak p] _ in self?.due = p?.date }, for: .valueChanged)
+            p.sizeToFit()
+            c.accessoryView = p
+        }
+        c.contentConfiguration = cfg
+        return c
+    }
+}
