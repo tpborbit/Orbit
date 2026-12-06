@@ -368,7 +368,11 @@ extension EditorViewController {
         guard let page = pageViews.first(where: { $0.frame.contains(cp) }) else { return }
         let p = g.location(in: page)
         textSelection?.clear()
-        if let o = itemAt(page, p, includeInk: true) { showItemMenu(o, page: page, at: p) } else if beginTextSelection(page, at: p) { textSelection?.fromHold = true } else { showPageMenu(page, at: p) }
+        let o = itemAt(page, p, includeInk: true)
+        // ink over PDF text (a highlight, an underline): holding selects the text under it, like GoodNotes;
+        // pictures, text boxes and cards keep their menu, and ink on blank paper too
+        if (o == nil || o!.isStroke), beginTextSelection(page, at: p) { textSelection?.fromHold = true; return }
+        if let o = o { showItemMenu(o, page: page, at: p) } else { showPageMenu(page, at: p) }
     }
 
     func menuSheet(_ title: String?, at p: CGPoint, in page: PageView, _ actions: [(String, UIAlertAction.Style, () -> Void)]) {
