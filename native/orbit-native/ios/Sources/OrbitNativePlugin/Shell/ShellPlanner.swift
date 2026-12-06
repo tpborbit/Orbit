@@ -289,7 +289,12 @@ final class ShellPlanner: ShellPage {
                 badge.addSubview(n)
                 var lines: [UIView] = [row([badge, spacer()])]
                 let d0 = d.timeIntervalSince1970 * 1000, d1 = d0 + 86_400_000
-                for e in events.filter({ $0.num("start") < d1 && $0.num("end") > d0 }).prefix(2) {
+                let dayEvents = events.filter({ $0.num("start") < d1 && $0.num("end") > d0 })
+                let dayTasks = st.tasks.filter { $0.str("dueDate") == key && $0.str("status") != "done" }
+                // up to three chips: events, then tasks by name (like events); the rest as "+n more"
+                let evShown = min(dayEvents.count, dayTasks.isEmpty ? 3 : 2)
+                let taskShown = min(dayTasks.count, 3 - evShown)
+                for e in dayEvents.prefix(evShown) {
                     let l = label(e.str("title"), t.font(10, .medium), t.text)
                     l.backgroundColor = shellColor(e.str("color"), .systemGray).withAlphaComponent(0.22)
                     l.layer.cornerRadius = 3
@@ -299,8 +304,18 @@ final class ShellPlanner: ShellPage {
                     monthEvents[ObjectIdentifier(l)] = e
                     lines.append(l)
                 }
-                let due = st.tasks.filter { $0.str("dueDate") == key && $0.str("status") != "done" }.count
-                if due > 0 { lines.append(label("\(due) task\(due == 1 ? "" : "s")", t.font(10), t.text2)) }
+                for x in dayTasks.prefix(taskShown) {
+                    let l = label("○ " + x.str("title"), t.font(10, .medium), t.accentText)
+                    l.backgroundColor = t.accent.withAlphaComponent(0.12)
+                    l.layer.cornerRadius = 3
+                    l.layer.borderWidth = 0.5
+                    l.layer.borderColor = t.accent.withAlphaComponent(0.45).cgColor
+                    l.clipsToBounds = true
+                    l.accessibilityIdentifier = "month-task"
+                    lines.append(l)
+                }
+                let more = dayEvents.count - evShown + dayTasks.count - taskShown
+                if more > 0 { lines.append(label("+\(more) more", t.font(10), t.text2)) }
                 if let ms = by[key], ms > 0 { lines.append(label(ShellDates.minutes(ms), t.font(10, .semibold), t.accentText)) }
                 let col = column(lines, spacing: 2)
                 col.alignment = .fill
