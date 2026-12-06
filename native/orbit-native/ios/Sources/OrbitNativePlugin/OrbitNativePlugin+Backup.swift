@@ -8,11 +8,21 @@ import UniformTypeIdentifiers
 /// Orbit's editable data inside); older copies go into Versions/<notebook>/ (the last 10 are kept).
 enum OrbitBackup {
     struct Slot { let id: String; let name: String; let symbol: String }
-    static let slots: [Slot] = [Slot(id: "icloud", name: "iCloud Drive", symbol: "icloud"), Slot(id: "gdrive", name: "Google Drive", symbol: "externaldrive.connected.to.line.below"), Slot(id: "onedrive", name: "OneDrive", symbol: "cloud"), Slot(id: "other", name: "Another folder", symbol: "folder")]
+    static let slots: [Slot] = [Slot(id: "local", name: "On this iPad", symbol: "ipad"), Slot(id: "icloud", name: "iCloud Drive", symbol: "icloud"), Slot(id: "gdrive", name: "Google Drive", symbol: "externaldrive.connected.to.line.below"), Slot(id: "onedrive", name: "OneDrive", symbol: "cloud"), Slot(id: "other", name: "Another folder", symbol: "folder")]
     static let keep = 10
 
     static func bookmarkKey(_ id: String) -> String { "orbit-backup-\(id)" }
-    static func isOn(_ id: String) -> Bool { UserDefaults.standard.bool(forKey: "orbit-backup-\(id)-on") && UserDefaults.standard.data(forKey: bookmarkKey(id)) != nil }
+    static func isOn(_ id: String) -> Bool {
+        // on this iPad: on unless turned off (Files → On My iPad → Orbit → Orbit Backups)
+        if id == "local" { return UserDefaults.standard.object(forKey: "orbit-backup-local-on") as? Bool ?? true }
+        return UserDefaults.standard.bool(forKey: "orbit-backup-\(id)-on") && UserDefaults.standard.data(forKey: bookmarkKey(id)) != nil
+    }
+    /// the local copies: the app's own Documents folder, which the Files app shows under On My iPad → Orbit
+    static var localFolder: URL {
+        let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Orbit Backups", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
     static func setOn(_ id: String, _ on: Bool) { UserDefaults.standard.set(on, forKey: "orbit-backup-\(id)-on") }
     static var anyOn: Bool { slots.contains { isOn($0.id) } }
     static var last: Date? {
@@ -22,6 +32,7 @@ enum OrbitBackup {
 
     /// the folder a slot points to (and its name), from its saved bookmark
     static func folder(_ id: String) -> URL? {
+        if id == "local" { return localFolder }
         guard let d = UserDefaults.standard.data(forKey: bookmarkKey(id)) else { return nil }
         var stale = false
         guard let u = try? URL(resolvingBookmarkData: d, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
@@ -87,6 +98,7 @@ enum OrbitBackup {
     }
 
     static func folderName(_ id: String) -> String? {
+        if id == "local" { return "Files → On My iPad → Orbit → Orbit Backups" }
         guard let u = folder(id) else { return nil }
         // "iCloud Drive / Orbit Backups": the last two parts of the path
         let parts = u.pathComponents.filter { !$0.hasPrefix("com~") && $0 != "/" && $0 != "Mobile Documents" }

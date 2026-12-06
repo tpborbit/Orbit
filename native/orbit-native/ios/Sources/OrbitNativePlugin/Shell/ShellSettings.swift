@@ -132,7 +132,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
                 .segment("Layout", "Native is Orbit's iPad design; Classic is the web layout. Your notebooks and settings stay the same.", [("native", "Native"), ("classic", "Classic")], "native", { v in if v == "classic" { OrbitShell.command("shellOff") } }),
             ], nil),
             ("account", "Account & sync", "person.crop.circle", accountRows(), "Your notebooks, PDFs, ink, tasks and settings sync across every device signed in to this account."),
-            ("storage", "Storage & backups", "externaldrive.badge.icloud", storageRows(), "Backups go into folders you pick in Files: iCloud Drive, Google Drive and OneDrive show there once their apps are on this iPad. Each notebook is saved as its Orbit file (a PDF any app opens, editable in Orbit); the last 10 copies are kept in Versions."),
+            ("storage", "Storage & backups", "externaldrive.badge.icloud", storageRows(), "A copy of every notebook is kept on this iPad (Files → On My iPad → Orbit → Orbit Backups), and in any cloud folder you turn on: iCloud Drive, Google Drive and OneDrive show in Files once their apps are on this iPad. Each notebook is saved as its Orbit file (a PDF any app opens, editable in Orbit); the last 10 copies are kept in Versions."),
             ("calendars", "Calendars", "calendar", calendarRows(), "Your iPad's calendars (iCloud, Google, Outlook…) show in the Planner and Today. Read-only."),
             ("appearance", "Appearance", "paintpalette", appearance, "Your notes, notebooks and paper don’t change with the theme."),
             ("pets", "Pets", "pawprint", [.view(petsHeight(), { [weak self] t in self?.petsGrid(t) ?? UIView() })], "Pets live in every theme. They wander around — tap one, or hold and drag it anywhere. Your Pencil writes straight through them."),
@@ -200,7 +200,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         for slot in OrbitBackup.slots {
             let has = OrbitBackup.folder(slot.id) != nil
             let sub = has ? (OrbitBackup.folderName(slot.id) ?? "Folder chosen") : "Off · turn on to choose a folder"
-            rows.append(.toggle("Back up to \(slot.name)", sub, OrbitBackup.isOn(slot.id), { [weak self] on in
+            rows.append(.toggle(slot.id == "local" ? "Save copies on this iPad" : "Back up to \(slot.name)", sub, OrbitBackup.isOn(slot.id), { [weak self] on in
                 guard let self = self else { return }
                 if on && !has, let host = self.root?.host {
                     OrbitBackup.pickFolder(slot.id, from: host) { ok in
@@ -228,7 +228,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         rows.append(.button("Change a backup folder", nil, "Change…", false, { [weak self] in
             guard let self = self, let host = self.root?.host else { return }
             let a = UIAlertController(title: "Change which folder?", message: nil, preferredStyle: .actionSheet)
-            for slot in OrbitBackup.slots { a.addAction(UIAlertAction(title: slot.name, style: .default) { _ in OrbitBackup.pickFolder(slot.id, from: host) { _ in DispatchQueue.main.async { self.apply(self.st) } } }) }
+            for slot in OrbitBackup.slots where slot.id != "local" { a.addAction(UIAlertAction(title: slot.name, style: .default) { _ in OrbitBackup.pickFolder(slot.id, from: host) { _ in DispatchQueue.main.async { self.apply(self.st) } } }) }
             a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
             a.popoverPresentationController?.sourceView = self
             a.popoverPresentationController?.sourceRect = CGRect(x: self.bounds.midX, y: self.bounds.midY, width: 1, height: 1)

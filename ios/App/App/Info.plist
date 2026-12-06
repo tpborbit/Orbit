@@ -144,7 +144,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
-	<false/>
+	<true/>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Orbit shows the events from your calendars in the Planner and can add or change events you edit in Orbit.</string>
 	<key>NSCalendarsUsageDescription</key>
