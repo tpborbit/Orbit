@@ -86,6 +86,10 @@ interface OrbitNativePlugin {
   calendars(): Promise<{ calendars: DeviceCalendar[] }>
   calendarEvents(o: { from: number; to: number; calendarIds?: string[] }): Promise<{ events: DeviceEvent[] }>
   saveCalendarEvent(o: DeviceEventInput): Promise<{ id: string }>
+  /** backup folders the person turned on (iCloud Drive, Google Drive, OneDrive, any folder in Files) */
+  backupTargets(): Promise<{ on: boolean; targets: string[]; last: number }>
+  /** one notebook's Orbit file (base64) into every backup folder that's on */
+  backupWrite(o: { name: string; data: string }): Promise<{ written: number }>
   deleteCalendarEvent(o: { id: string }): Promise<void>
   /** iPad: Word / PowerPoint (.doc .docx .ppt .pptx) → PDF with iPadOS's Office viewer */
   officeToPdf(o: { data: string; name: string }): Promise<{ data: string }>

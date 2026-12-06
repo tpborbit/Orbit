@@ -65,6 +65,8 @@ async function bringIn(f: File, c: Record<string, unknown>): Promise<string> {
   return r.board ? `/board/${r.board.id}` : `/doc/${r.doc.id}`
 }
 
+import { backupChanged, dailyBackup } from '../backup/folderBackup'
+
 const SHELL_OFF_KEY = 'orbit-native-shell-off'
 export function nativeShellAvailable() {
   return isIosApp && nativeEditorAvailable()
@@ -356,6 +358,8 @@ export function useNativeShellBridge() {
     const unSide = useToolbarSide.subscribe(push)
     const unSync = useSync.subscribe((a, b) => { if (a.state !== b.state || a.pending !== b.pending || a.user?.email !== b.user?.email || a.lastSync !== b.lastSync) push() })
     const unCal = useCalendars.subscribe(push)
+    // once a day: notebooks changed since their last backup go to the backup folders (if any are on)
+    dailyBackup()
     void loadCalendars()
     void toolColors().then((c) => ((toolColorsCache = c), push()))
     void (async () => {
@@ -880,6 +884,14 @@ export function useNativeShellBridge() {
           } catch (e) {
             void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: e instanceof Error ? e.message : String(e) }) })
           }
+          break
+        }
+        // Settings → Storage → Back up now (or a backup folder was just turned on)
+        case 'backupNow': {
+          const toast = (text: string) => void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text }) })
+          toast('Backing up…')
+          const n = await backupChanged(!!c.all)
+          toast(n ? `Backed up ${n} notebook${n === 1 ? '' : 's'}` : 'Everything is already backed up')
           break
         }
         case 'webSettings':
