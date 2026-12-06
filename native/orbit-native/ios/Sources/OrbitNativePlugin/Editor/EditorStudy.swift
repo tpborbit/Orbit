@@ -15,7 +15,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     private let pill = UIView()
     private var dark: Bool { info["dark"] as? Bool ?? true }
     /// the toolbar's own look: same glass, tint, border, corner and height (52)
-    static let barHeight: CGFloat = 52
+    static let barHeight: CGFloat = 40
     /// minimised: as tall as the header's pills (back · title, timer, zoom, pages)
     static let miniHeight: CGFloat = 38
     private let web: WKWebView
@@ -57,7 +57,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         web.isOpaque = false
         web.backgroundColor = .black
         web.scrollView.isScrollEnabled = false
-        web.layer.cornerRadius = 14
+        web.layer.cornerRadius = 14 - 2
         web.clipsToBounds = true
         addSubview(web)
         let pan = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
@@ -113,10 +113,10 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         // toolbar colours: light icons; the playing state gets the app colour's soft highlight (like a chosen tool)
         b.tintColor = ink
         b.backgroundColor = active ? accent.withAlphaComponent(0.32) : .clear
-        b.layer.cornerRadius = 16
+        b.layer.cornerRadius = 15
         b.accessibilityLabel = label
-        b.widthAnchor.constraint(equalToConstant: 32).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        b.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 30).isActive = true
         b.addAction(UIAction { _ in act() }, for: .touchUpInside)
         return b
     }
@@ -162,19 +162,20 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         let vb = sup.bounds
         let safe = sup.safeAreaInsets
         let w = min(collapsed ? 280 : StudyDockView.widths[info["size"] as? String ?? "m"] ?? 420, vb.width - 24)
-        let videoH = collapsed ? 0 : (w - 16) * 9 / 16
+        // a thin frame: 4 pt round the video
+        let videoH = collapsed ? 0 : (w - 8) * 9 / 16
         let bar = collapsed ? StudyDockView.miniHeight : StudyDockView.barHeight
-        layer.cornerRadius = collapsed ? 19 : 24
-        let h = bar + videoH + (collapsed ? 0 : 8)
+        layer.cornerRadius = collapsed ? 19 : 18
+        let h = bar + videoH + (collapsed ? 0 : 4)
         var o = pos ?? CGPoint(x: 12 + safe.left, y: vb.height - safe.bottom - 12 - h - 60)
         o.x = min(max(8, o.x), vb.width - w - 8)
         o.y = min(max(safe.top + 8, o.y), vb.height - h - 8)
         frame = CGRect(origin: o, size: CGSize(width: w, height: h))
         // one colour all over, like the header pills: no box inside
         pill.isHidden = true
-        head.frame = CGRect(x: 10, y: (bar - 32) / 2, width: w - 18, height: 32)
+        head.frame = CGRect(x: 6, y: (bar - 30) / 2, width: w - 12, height: 30)
         // collapsed: keep the web view alive (sound) but out of sight
-        web.frame = collapsed ? CGRect(x: 8, y: bar, width: w - 16, height: 1) : CGRect(x: 8, y: bar, width: w - 16, height: videoH)
+        web.frame = collapsed ? CGRect(x: 4, y: bar, width: w - 8, height: 1) : CGRect(x: 4, y: bar, width: w - 8, height: videoH)
         web.alpha = collapsed ? 0.01 : 1
     }
 
