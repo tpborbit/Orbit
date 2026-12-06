@@ -79,6 +79,8 @@ jobs:
             xcrun simctl io "$UDID" screenshot --type=jpeg "out/shots/$i.jpg" >/dev/null 2>&1 || true
             grep -q "ORBITTEST done" out/console.log out/device.log 2>/dev/null && { sleep 20; xcrun simctl io "$UDID" screenshot --type=jpeg "out/shots/${i}z.jpg" >/dev/null 2>&1; break; }
           done
+          # the Paper tour's own pictures (drawn by the app at the right moment)
+          cp -R "$DATA/Documents/tour" out/tour-app 2>/dev/null || true
           echo "running: $(xcrun simctl spawn "$UDID" launchctl list | grep -c com.ponpaul.orbit)"
           cp ~/Library/Logs/DiagnosticReports/App* out/ 2>/dev/null || true
           find ~/Library/Logs/DiagnosticReports -newer out/console.log -name "*.ips" -exec cp {} out/ \; 2>/dev/null || true
