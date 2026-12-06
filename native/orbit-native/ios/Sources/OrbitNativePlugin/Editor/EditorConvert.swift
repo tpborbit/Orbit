@@ -105,11 +105,25 @@ extension EditorViewController {
         let items = selection.compactMap { model.objects[$0] }
         guard let (img, b) = inkImage(items, on: page) else { showToast("Select handwriting first"); return }
         showToast("Reading your handwriting…")
+        // the page under it too (printed PDF text, pictures): what you circled, all of it
+        lassoPage = page
+        selectionOwner = page.page.ownerId
+        let shot = screenshot()
         EditorViewController.recognize(img) { [weak self] lines in
             guard let self = self else { return }
-            let text = lines.map { $0.0 }.joined(separator: "\n")
-            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { self.showToast("No writing recognised"); return }
-            self.showTextResult(title: "Converted to text", text: text, page: page, place: CGPoint(x: b.minX, y: b.maxY + 8))
+            let ink = lines.map { $0.0 }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            let finish = { (printed: String) in
+                let parts = [ink, printed].filter { !$0.isEmpty }
+                guard !parts.isEmpty else { self.showToast("No writing recognised"); return }
+                self.showTextResult(title: "Text here", text: parts.joined(separator: "\n\n"), page: page, place: CGPoint(x: b.minX, y: b.maxY + 8))
+            }
+            guard let shot = shot else { finish(""); return }
+            EditorViewController.recognize(shot) { more in
+                // only lines the handwriting reading didn't already give
+                let have = Set(lines.map { $0.0.lowercased().filter { !$0.isWhitespace } })
+                let extra = more.map { $0.0 }.filter { !have.contains($0.lowercased().filter { !$0.isWhitespace }) }
+                finish(ink.isEmpty || extra.count > 2 ? extra.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) : "")
+            }
         }
     }
 

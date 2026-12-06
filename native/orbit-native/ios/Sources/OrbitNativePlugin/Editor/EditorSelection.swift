@@ -177,9 +177,13 @@ extension EditorViewController {
         }
         // text: font, size, colour
         if types.contains("text") {
+            let setFont: (String) -> Void = { [weak self] k in self?.change { $0.type == "text" ? $0.updatingData { $0["font"] = k } : nil } }
+            let curFont = items.first { $0.type == "text" }?.data["font"] as? String
             views.append(button(nil, "type", menu: UIMenu(title: "Font", children: EditorViewController.fontNames.map { k, label in
-                UIAction(title: label) { [weak self] _ in self?.change { $0.type == "text" ? $0.updatingData { $0["font"] = k } : nil } }
-            })))
+                UIAction(title: label) { _ in setFont(k) }
+            } + [UIMenu(options: .displayInline, children: [UIAction(title: "More fonts…", image: UIImage(systemName: "textformat")) { [weak self] _ in
+                self?.openFontPicker(current: curFont, setFont)
+            }])])))
             views.append(button(nil, "minus") { [weak self] in self?.bumpTextSize(-2) })
             views.append(button(nil, "plus") { [weak self] in self?.bumpTextSize(2) })
             views.append(button(nil, "palette", menu: colours("Text colour") { [weak self] c in self?.change { $0.type == "text" ? $0.updatingData { $0["color"] = c } : nil } }))
@@ -202,7 +206,14 @@ extension EditorViewController {
         let grouped = Set(items.compactMap { $0.groupId }).count == 1 && items.allSatisfy { $0.groupId != nil }
         // handwriting → text (any language the iPad reads): shown to check and edit, then copy; the writing stays
         let hasInk = items.contains { $0.isStroke && $0.tool != .highlighter }
-        let convert: [UIMenuElement] = hasInk ? [UIAction(title: "Convert to text", image: icon("type", size: 18)) { [weak self] _ in self?.convertInkToText() }] : []
+        let convert: [UIMenuElement] = hasInk ? [UIAction(title: "Read text", image: icon("scan-text", size: 18)) { [weak self] _ in self?.convertInkToText() }] : []
+        if hasInk {
+            // lasso round your writing: Read text one tap away
+            let readB = button(nil, "scan-text") { [weak self] in self?.convertInkToText() }
+            readB.accessibilityLabel = "Read text"
+            readB.accessibilityIdentifier = "sel-read-text"
+            views.append(readB)
+        }
         let more = UIMenu(children: convert + [
             UIAction(title: "Cut", image: icon("scissors", size: 18)) { [weak self] _ in self?.copySelection(); self?.deleteSelection() },
             UIAction(title: "Copy", image: icon("copy", size: 18)) { [weak self] _ in self?.copySelection() },

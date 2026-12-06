@@ -1429,6 +1429,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         case "marker": f = UIFont(name: "MarkerFelt-Thin", size: size) ?? sys
         case "elegant": f = UIFont(name: "Didot", size: size) ?? UIFont(name: "Baskerville", size: size) ?? sys
         case "times": f = UIFont(name: "TimesNewRomanPSMT", size: size) ?? UIFont(name: "Times New Roman", size: size) ?? sys
+        case let k? where k.hasPrefix("ps:"):
+            // a font from this iPad or one you imported
+            OrbitFonts.registerImported()
+            f = UIFont(name: String(k.dropFirst(3)), size: size) ?? sys
         case "sarabun":
             // TH Sarabun New if it's installed (e.g. from a configuration profile), else the Sarabun that comes with Orbit
             EditorViewController.registerBundledFonts()
@@ -1605,12 +1609,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             self?.config.text["variant"] = v
         })
         var fc = UIButton.Configuration.plain()
-        fc.title = EditorViewController.fontNames.first { $0.0 == (config.text["font"] as? String ?? "sans") }?.1 ?? "System"
+        fc.title = OrbitFonts.label(config.text["font"] as? String)
         fc.baseForegroundColor = .white
         let font = UIButton(configuration: fc)
         font.menu = UIMenu(children: EditorViewController.fontNames.map { k, label in
             UIAction(title: label) { [weak self] _ in self?.setTextOpt("font", k) }
-        })
+        } + [UIMenu(options: .displayInline, children: [UIAction(title: "More fonts…", image: UIImage(systemName: "textformat")) { [weak self] _ in
+            guard let self = self else { return }
+            self.openFontPicker(current: self.config.text["font"] as? String) { [weak self] k in self?.setTextOpt("font", k) }
+        }])])
         font.showsMenuAsPrimaryAction = true
         optionStack.addArrangedSubview(font)
         let size = num(config.text["fontSize"], 20)
@@ -2279,6 +2286,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
                 UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus"), attributes: UIApplication.shared.supportsMultipleScenes ? [] : .disabled) { [weak self] _ in self?.onCommand?(["cmd": "new-window"]) },
                 UIAction(title: "Focus timer & Café", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
+                UIAction(title: "Calculator", image: UIImage(systemName: "plus.forwardslash.minus")) { [weak self] _ in self?.toggleCalculator() },
                 UIAction(title: "Present", image: UIImage(systemName: "play.rectangle")) { [weak self] _ in
                     guard let self = self else { return }
                     self.model.flush()

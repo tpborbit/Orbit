@@ -1066,10 +1066,23 @@ extension EditorViewController {
     }
 
     func openCrop(_ o: EdObject) {
-        guard let fid = o.data["fileId"] as? String else { return }
+        guard let fid = o.data["fileId"] as? String else { showToast("This picture can't be cropped"); return }
+        clearSelection()
+        // the picture already on the page: opens at once (no wait for the file)
+        let have = Gif.stills[fid] ?? Gif.cache[fid]?.0.first
+        if let cg = have {
+            present(CropController(host: self, object: model.objects[o.id] ?? o, image: UIImage(cgImage: cg)), animated: true)
+            return
+        }
+        var opened = false
+        onCommand?(["cmd": "image-file", "fileId": fid]) // asked again: an earlier ask may have gone unanswered
         requestImageFile(fid) { [weak self] data, _ in
-            guard let self = self, let img = UIImage(data: data), let cur = self.model.objects[o.id] else { return }
-            self.present(CropController(host: self, object: cur, image: img), animated: true)
+            guard let self = self, !opened, let img = UIImage(data: data) else { return }
+            opened = true
+            self.present(CropController(host: self, object: self.model.objects[o.id] ?? o, image: img), animated: true)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            if !opened { opened = true; self?.showToast("Couldn't open this picture to crop") }
         }
     }
 
