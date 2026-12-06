@@ -397,8 +397,24 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         endTextEditing()
         model.flush()
         let pid = config.pages.indices.contains(currentPage) ? config.pages[currentPage].id : nil
+        // switching to another notebook (a tab, the Open list): this notebook's picture stays on screen until the
+        // next one is open, so the web app's "Opening…" page never flashes in between
+        if reason.hasPrefix("open:") || reason.hasPrefix("tab:"), let win = view.window, let snap = view.snapshotView(afterScreenUpdates: false) {
+            snap.frame = win.bounds
+            snap.tag = EditorViewController.switchCoverTag
+            win.viewWithTag(EditorViewController.switchCoverTag)?.removeFromSuperview()
+            win.addSubview(snap)
+            // never left behind (the next notebook didn't open)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak snap] in EditorViewController.dropCover(snap) }
+        }
         onClose?(reason, pid, config.toolsJSON())
         dismiss(animated: false)
+    }
+
+    static let switchCoverTag = 0x0B17C0
+    static func dropCover(_ v: UIView?) {
+        guard let v = v, v.superview != nil else { return }
+        UIView.animate(withDuration: 0.15, animations: { v.alpha = 0 }) { _ in v.removeFromSuperview() }
     }
 
     @objc func undoTap() { clearSelection(); model.undo() }
@@ -417,6 +433,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
+        // the previous notebook's picture (a switch) goes once this one is up
+        EditorViewController.dropCover(view.window?.viewWithTag(EditorViewController.switchCoverTag))
         if !didAppearOnce {
             didAppearOnce = true
             if EditorViewController.pageListOpen && sidebar == nil { togglePageList() }

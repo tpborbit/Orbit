@@ -104,9 +104,9 @@ export async function ensureSeeded() {
       createdAt: now,
     }))
     await db.videoCategories.bulkPut(cats)
-    // first time in Orbit: Cute mode with a ginger cat wandering about (easy to turn off in Settings).
+    // first time in Orbit: the Paper theme (the planner look), Classic paper.
     // A device that then signs in to an existing account takes that account's settings instead.
-    const firstRun = (window as unknown as { __orbitFirstRunDefaults?: Partial<Settings> | null }).__orbitFirstRunDefaults ?? { cute: true, uiStyle: 'cute', pets: ['cat'] }
+    const firstRun = (window as unknown as { __orbitFirstRunDefaults?: Partial<Settings> | null }).__orbitFirstRunDefaults ?? { cute: false, uiStyle: 'paper', paperPalette: 'classic' }
     await db.settings.put({ ...s, ...firstRun, seeded: true })
   })
 }
