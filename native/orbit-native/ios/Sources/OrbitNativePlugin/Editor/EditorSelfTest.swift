@@ -290,7 +290,10 @@ extension EditorViewController {
             ("close editor → home (pets)", { [weak self] in self?.close("back") }),
             ("native shell: sidebar beside the web page", {
                 guard let r = OrbitShell.root else { SelfTest.log("shell FAIL (not started)"); return }
+                // the editor may still be closing: give it a moment
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 SelfTest.log(!r.isHidden && r.sidebar.frame.width > 200 ? "shell sidebar PASS (\(OrbitShell.state.docs.count) notebooks, route \(OrbitShell.state.route))" : "shell sidebar FAIL hidden=\(r.isHidden) width=\(r.bounds.width)")
+                }
             }),
             ("native shell: Settings", {
                 guard let r = OrbitShell.root else { return }
