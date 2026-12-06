@@ -202,7 +202,7 @@ class ShellPage: UIView {
                 var h: [UIView] = [cap, spacer()]
                 if let a = action {
                     let b = UIButton(type: .system)
-                    b.setAttributedTitle(NSAttributedString(string: a.0 + " →", attributes: [.font: t.font(12, .semibold), .foregroundColor: t.pDark]), for: .normal)
+                    b.setAttributedTitle(NSAttributedString(string: a.0 + " →", attributes: [.font: t.font(12, .semibold), .foregroundColor: t.dark ? t.pInk.withAlphaComponent(0.85) : t.pDark]), for: .normal)
                     b.addAction(UIAction { _ in a.1() }, for: .touchUpInside)
                     h.append(b)
                 }
@@ -307,7 +307,7 @@ class ShellPage: UIView {
     /// a text field that runs `submit` with its text when Return is pressed
     func entry(_ placeholder: String, id: String? = nil, submit: @escaping (String) -> Void) -> UITextField {
         let f = ShellEntry(submit)
-        f.placeholder = placeholder
+        f.attributedPlaceholder = NSAttributedString(string: placeholder, attributes: [.foregroundColor: t.text3, .font: t.font(15)])
         f.font = t.font(15)
         f.textColor = t.text
         f.backgroundColor = t.hover

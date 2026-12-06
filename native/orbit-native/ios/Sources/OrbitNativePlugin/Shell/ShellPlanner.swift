@@ -359,6 +359,8 @@ final class ShellPlanner: ShellPage {
     func openEvent(_ e: [String: Any]?, start: Date? = nil) {
         let nav = UINavigationController(rootViewController: ShellEventEditor(event: e, start: start))
         nav.modalPresentationStyle = .formSheet
+        // tall enough to see every option (alerts, link, notes) without scrolling on an iPad
+        nav.preferredContentSize = CGSize(width: 560, height: 860)
         root?.present(nav)
     }
 }

@@ -16,7 +16,7 @@ final class ShellToday: ShellPage {
         let overdue = tasks.filter { let d = $0.str("dueDate"); return !d.isEmpty && d < today && $0.str("status") != "done" }.count
 
         var out: [UIView] = []
-        out.append(header(t.paper ? ShellDates.fmt(Date(), "MMMM") : "Today", t.paper ? ShellDates.fmt(Date(), "EEEE · dd · yyyy") : ShellDates.fmt(Date(), "EEEE d MMMM"), buttons: [button("Plan", symbol: "calendar") { [weak self] in self?.root?.go("/planner") }]))
+        out.append(header("Today", ShellDates.fmt(Date(), "EEEE d MMMM yyyy"), buttons: [button("Plan", symbol: "calendar") { [weak self] in self?.root?.go("/planner") }]))
         // A: the numbers
         out.append(row([
             stat("Focused today", ShellDates.minutes(focusToday), action: { [weak self] in self?.root?.go("/analytics") }),

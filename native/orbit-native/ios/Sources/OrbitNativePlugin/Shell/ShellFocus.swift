@@ -113,6 +113,9 @@ final class ShellFocus: ShellPage {
         let looks = UISegmentedControl(items: ["Timer", "Cookie oven", "Café"])
         looks.selectedSegmentIndex = baking ? 1 : 0
         looks.accessibilityIdentifier = "shell-focus-look"
+        looks.selectedSegmentTintColor = t.dark ? UIColor(white: 0.34, alpha: 1) : .white
+        looks.setTitleTextAttributes([.foregroundColor: t.text, .font: t.font(14, .semibold)], for: .selected)
+        looks.setTitleTextAttributes([.foregroundColor: t.text2, .font: t.font(14)], for: .normal)
         looks.addAction(UIAction { [weak self] _ in
             guard let self = self else { return }
             switch looks.selectedSegmentIndex {
@@ -261,7 +264,7 @@ final class ShellFocus: ShellPage {
             c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 11, weight: .semibold); return a }
             c.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 9); return a }
             c.baseForegroundColor = UIColor(red: 0.39, green: 0.22, blue: 0.02, alpha: 1)
-            c.background.backgroundColor = UIColor(red: 0.98, green: 0.93, blue: 0.85, alpha: on ? 1 : 0.6)
+            c.background.backgroundColor = on ? UIColor(red: 0.98, green: 0.93, blue: 0.85, alpha: 1) : UIColor(red: 0.95, green: 0.89, blue: 0.80, alpha: 1)
             c.background.cornerRadius = 14
             c.background.strokeColor = on ? UIColor(red: 0.73, green: 0.46, blue: 0.09, alpha: 1) : .clear
             c.background.strokeWidth = 2
