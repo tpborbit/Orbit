@@ -86,13 +86,18 @@ extension OrbitNativePlugin {
             call.reject("The document couldn't be opened in the native editor")
             return
         }
-        let objects = d["objects"] as? [[String: Any]] ?? []
+        let fromDisk = d["disk"] as? Bool == true
+        let writeDisk = d["writeDisk"] as? Bool == true
+        let sent = d["objects"] as? [[String: Any]] ?? []
         DispatchQueue.main.async { [weak self] in
             guard let self = self, let host = self.bridge?.viewController else {
                 call.reject("No window")
                 return
             }
-            let vc = EditorViewController(config: cfg, objects: objects)
+            guard let vc = EditorViewController.make(cfg, sent: sent, fromDisk: fromDisk, writeDisk: writeDisk) else {
+                call.reject("cold", "cold")
+                return
+            }
             vc.model.onSave = { [weak self] puts, dels in
                 let payload: [String: Any] = ["put": puts, "del": dels]
                 guard JSONSerialization.isValidJSONObject(payload),
