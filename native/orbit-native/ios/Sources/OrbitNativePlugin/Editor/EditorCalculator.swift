@@ -448,6 +448,9 @@ struct CalcEval {
         self.vars = vars
     }
 
+    /// 0–9 only (² and ³ count as numbers to Swift, but here they're powers)
+    static func digit(_ c: Character) -> Bool { c.isASCII && c.isNumber }
+
     mutating func run() throws -> Double {
         let v = try expr()
         // a missing ")" at the end is fine (like a real calculator); anything else left over isn't
@@ -481,7 +484,7 @@ struct CalcEval {
     private func startsValue() -> Bool {
         guard i < s.count else { return false }
         let c = s[i]
-        if c.isNumber || c == "." || c == "(" || c == "π" || c == "e" { return true }
+        if CalcEval.digit(c) || c == "." || c == "(" || c == "π" || c == "e" { return true }
         if ["A", "B", "D", "X", "Y", "M"].contains(String(c)) { return true }
         if peek("Ans") { return true }
         return CalcEval.funcs.contains { peek($0 + "(") }
@@ -545,13 +548,13 @@ struct CalcEval {
 
     private mutating func number() throws -> Double {
         let start = i
-        while i < s.count, s[i].isNumber || s[i] == "." { i += 1 }
+        while i < s.count, CalcEval.digit(s[i]) || s[i] == "." { i += 1 }
         guard let v = Double(String(s[start..<i])) else { throw Err.syntax }
         if eat("ᴇ") {
             var neg = false
             if eat("−") || eat("-") { neg = true }
             let es = i
-            while i < s.count, s[i].isNumber { i += 1 }
+            while i < s.count, CalcEval.digit(s[i]) { i += 1 }
             guard let e = Double(String(s[es..<i])) else { throw Err.syntax }
             return v * pow(10, neg ? -e : e)
         }
@@ -561,7 +564,7 @@ struct CalcEval {
     private mutating func primary() throws -> Double {
         guard i < s.count else { throw Err.syntax }
         let c = s[i]
-        if c.isNumber || c == "." { return try number() }
+        if CalcEval.digit(c) || c == "." { return try number() }
         if eat("(") {
             let v = try expr()
             _ = eat(")")

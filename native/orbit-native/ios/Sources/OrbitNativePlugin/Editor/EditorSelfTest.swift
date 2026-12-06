@@ -446,7 +446,9 @@ extension EditorViewController {
                 }
             }),
             ("native shell: an empty folder (the New folder tile on its own)", {
-                guard let r = OrbitShell.root, let y2 = OrbitShell.state.folders.first(where: { $0.name == "Year 2" }) else { SelfTest.log("shell empty folder SKIP"); return }
+                // a folder with no folders inside it (earlier steps may have put one in Year 2)
+                let fs = OrbitShell.state.folders
+                guard let r = OrbitShell.root, let y2 = fs.first(where: { f in !fs.contains { $0.parentId == f.id } }) else { SelfTest.log("shell empty folder SKIP"); return }
                 r.notebooks.open(folder: y2.id)
                 r.go("/documents")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
