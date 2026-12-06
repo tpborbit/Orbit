@@ -216,37 +216,65 @@ struct ShellState {
     func doc(_ id: String) -> ShellDoc? { docs.first { $0.id == id } }
 }
 
-enum OrbitShell {
-    static var send: (([String: Any]) -> Void)?
-    static weak var root: ShellRootView?
-    static var state = ShellState()
+/// one window's native layout: every Orbit window (Split View, a notebook dragged out beside) has its own,
+/// talking to its own web app
+final class ShellInstance {
+    weak var host: UIViewController?
+    weak var root: ShellRootView?
+    var state = ShellState()
+    var send: (([String: Any]) -> Void)?
+    init(host: UIViewController) { self.host = host }
+}
 
-    /// a command for the web app
+enum OrbitShell {
+    static var instances: [ShellInstance] = []
+    private static let empty = ShellState()
+
+    /// the window being used (the key window), else one on screen
+    static var current: ShellInstance? {
+        instances.removeAll { $0.host == nil }
+        return instances.first { $0.root?.window?.isKeyWindow == true } ?? instances.first { $0.root?.window != nil } ?? instances.first
+    }
+    static func instance(for host: UIViewController?) -> ShellInstance? { instances.first { $0.host != nil && $0.host === host } }
+
+    static var send: (([String: Any]) -> Void)? { current?.send }
+    static var root: ShellRootView? { current?.root }
+    static var state: ShellState {
+        get { current?.state ?? empty }
+        set { current?.state = newValue }
+    }
+
+    /// a command for the web app (of the window being used)
     static func command(_ cmd: String, _ extra: [String: Any] = [:]) {
         var d = extra
         d["cmd"] = cmd
         send?(d)
     }
 
-    static func start(in host: UIViewController, json: [String: Any]) {
-        state = ShellState(json)
-        if root == nil {
+    static func start(in host: UIViewController, json: [String: Any], send: @escaping ([String: Any]) -> Void) {
+        let inst = instance(for: host) ?? { let i = ShellInstance(host: host); instances.append(i); return i }()
+        inst.send = send
+        inst.state = ShellState(json)
+        if inst.root == nil {
             let r = ShellRootView(host: host)
             r.frame = host.view.bounds
             r.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             host.view.addSubview(r)
-            root = r
+            inst.root = r
         }
-        root?.apply(state)
+        inst.root?.apply(inst.state)
     }
 
-    static func update(json: [String: Any]) {
-        state = ShellState(json)
-        root?.apply(state)
+    static func update(json: [String: Any], host: UIViewController?) {
+        guard let inst = instance(for: host) else { return }
+        inst.state = ShellState(json)
+        inst.root?.apply(inst.state)
     }
 
     /// answers from the web app (a backup file to share, a PDF now copied for previews)
-    static func reply(_ d: [String: Any]) {
+    static func reply(_ d: [String: Any], host: UIViewController? = nil) {
+        // this window's layout (the answer is for the window that asked)
+        let root = instance(for: host)?.root ?? OrbitShell.root
         switch d["kind"] as? String {
         case "file":
             guard let name = d["name"] as? String, let b64 = d["data"] as? String, let data = Data(base64Encoded: b64) else { return }
