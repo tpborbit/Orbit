@@ -240,7 +240,7 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             c.imagePadding = 6
             c.baseForegroundColor = ink.withAlphaComponent(openIds.contains(d.id) ? 1 : 0.75)
             c.titleLineBreakMode = .byTruncatingTail
-            c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8 + CGFloat(depth) * 14, bottom: 6, trailing: 4)
+            c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8 + CGFloat(min(depth, 3)) * 10, bottom: 6, trailing: 4)
             c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 13, weight: openIds.contains(d.id) ? .semibold : .regular); return a }
             let b = UIButton(configuration: c)
             b.contentHorizontalAlignment = .leading
@@ -266,7 +266,7 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             c.baseForegroundColor = ink
             c.background.cornerRadius = 9
             c.titleLineBreakMode = .byTruncatingTail
-            c.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 8 + CGFloat(depth) * 14, bottom: 7, trailing: 30)
+            c.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 8 + CGFloat(min(depth, 3)) * 10, bottom: 7, trailing: 30)
             c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 13, weight: .semibold); return a }
             let b = UIButton(configuration: c)
             b.contentHorizontalAlignment = .leading
