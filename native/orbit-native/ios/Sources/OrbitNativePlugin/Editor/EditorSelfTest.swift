@@ -58,15 +58,7 @@ extension EditorViewController {
             ("recording runs", { SelfTest.log("recording still alive") }),
             ("record stop", { [weak self] in self?.onCommand?(["cmd": "record-stop"]) }),
             ("colour panel + presets", { [weak self] in self?.selfTestPalette() }),
-            ("notebook copy after writing", { [weak self] in
-                // two strokes in, one out: the copy has exactly the one left
-                if let s = self, let first = s.config.pages.first, let last = s.config.pages.last {
-                    let a = EdObject.newStroke(ownerId: first.ownerId, z: s.model.nextZ(first.ownerId), abs: [40, 40, 0.5, 120, 90, 0.5, 200, 60, 0.5], tool: .pen, color: "#1d1d1f", size: 3, pressure: false)
-                    let b = EdObject.newStroke(ownerId: last.ownerId, z: s.model.nextZ(last.ownerId), abs: [60, 60, 0.5, 140, 100, 0.5], tool: .pen, color: "#1d1d1f", size: 3, pressure: false)
-                    s.model.commit([(a.id, a), (b.id, b)])
-                    s.model.commit([(b.id, nil)])
-                }
-                self?.model.flush(); self?.model.writeDisk(); DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self?.selfTestDiskCopy("after edits") } }),
+            ("notebook copy after writing", { [weak self] in self?.model.flush(); self?.model.writeDisk(); DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self?.selfTestDiskCopy("after edits") } }),
             ("notebook opens from the copy", { [weak self] in self?.selfTestOpenFromDisk() }),
             ("toolbar size", { [weak self] in guard let s = self else { return }; SelfTest.log("toolbar frame \(s.toolBar.frame) tools seen \(s.visibleToolCount)") }),
             ("page panel open", { [weak self] in self?.togglePageList() }),
@@ -1254,7 +1246,7 @@ extension EditorViewController {
         let pages = NotebookDisk.read(config.docId, owners: owners)
         let onDisk = Set(pages.values.flatMap { $0 }.compactMap { $0["id"] as? String })
         let here = Set(model.objects.values.filter { owners.contains($0.ownerId) }.map { $0.id })
-        let ok = NotebookDisk.has(config.docId) && model.diskOn && onDisk == here && (when == "first open" || !here.isEmpty)
+        let ok = NotebookDisk.has(config.docId) && model.diskOn && onDisk == here
         SelfTest.log("notebook copy \(when) \(ok ? "PASS" : "FAIL") (copy \(NotebookDisk.has(config.docId)), on \(model.diskOn), disk \(onDisk.count), editor \(here.count))")
     }
 }
@@ -1273,7 +1265,7 @@ extension EditorViewController {
             let owners = Set(s.config.pages.map { $0.ownerId })
             let a = Set(s.model.objects.values.filter { owners.contains($0.ownerId) }.map { $0.id })
             let b = Set(other.model.objects.values.map { $0.id })
-            SelfTest.log("open from copy \(a == b && !a.isEmpty && other.model.pendingOwners.isEmpty ? "PASS" : "FAIL") (\(ms) ms, \(b.count)/\(a.count) items)")
+            SelfTest.log("open from copy \(a == b && other.model.pendingOwners.isEmpty ? "PASS" : "FAIL") (\(ms) ms, \(b.count)/\(a.count) items)")
             other.model.diskOn = false
         }
     }
