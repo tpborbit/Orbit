@@ -77,42 +77,6 @@ enum NotebookDisk {
         }
     }
 
-    // MARK: item pictures (text boxes, pictures, cards drawn by the web app), kept until the item changes
-
-    private static func snapURL(_ docId: String, _ id: String, _ ext: String) -> URL {
-        folder(docId).appendingPathComponent("snaps", isDirectory: true).appendingPathComponent(safe(id) + "." + ext)
-    }
-
-    static func writeSnap(_ docId: String, id: String, stamp: String, image: CGImage, rect: CGRect) {
-        queue.async {
-            guard FileManager.default.fileExists(atPath: folder(docId).path) else { return }
-            try? FileManager.default.createDirectory(at: folder(docId).appendingPathComponent("snaps", isDirectory: true), withIntermediateDirectories: true)
-            guard let png = UIImage(cgImage: image).pngData() else { return }
-            let meta: [String: Any] = ["stamp": stamp, "x": rect.minX, "y": rect.minY, "w": rect.width, "h": rect.height]
-            guard let m = try? JSONSerialization.data(withJSONObject: meta) else { return }
-            try? png.write(to: snapURL(docId, id, "png"), options: .atomic)
-            try? m.write(to: snapURL(docId, id, "json"), options: .atomic)
-        }
-    }
-
-    /// the saved pictures of these items (id, updatedAt) that are still current, handed back on the main thread
-    static func readSnaps(_ docId: String, items: [(String, String)], done: @escaping ([String: (CGImage, CGRect)]) -> Void) {
-        queue.async {
-            var out: [String: (CGImage, CGRect)] = [:]
-            for (id, stamp) in items {
-                guard let md = try? Data(contentsOf: snapURL(docId, id, "json")),
-                      let m = (try? JSONSerialization.jsonObject(with: md)) as? [String: Any],
-                      m["stamp"] as? String == stamp,
-                      let pd = try? Data(contentsOf: snapURL(docId, id, "png")),
-                      let img = UIImage(data: pd)?.cgImage else { continue }
-                func n(_ k: String) -> CGFloat { CGFloat((m[k] as? NSNumber)?.doubleValue ?? 0) }
-                out[id] = (img, CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h")))
-            }
-            guard !out.isEmpty else { return }
-            DispatchQueue.main.async { done(out) }
-        }
-    }
-
     /// a notebook deleted for good
     static func remove(_ docId: String) {
         queue.async { try? FileManager.default.removeItem(at: folder(docId)) }
@@ -133,10 +97,9 @@ extension EditorViewController {
     static func make(_ cfg: EditorConfig, sent: [[String: Any]], fromDisk: Bool, writeDisk: Bool) -> EditorViewController? {
         var objects = sent
         var later: [String] = []
-        var order: [String] = []
         if fromDisk {
             guard NotebookDisk.has(cfg.docId) else { return nil }
-            order = EditorModel.nearFirst(cfg.pages, start: cfg.startPageId)
+            let order = EditorModel.nearFirst(cfg.pages, start: cfg.startPageId)
             later = Array(order.dropFirst(3))
             objects = NotebookDisk.read(cfg.docId, owners: Array(order.prefix(3))).values.flatMap { $0 }
         }
@@ -144,8 +107,6 @@ extension EditorViewController {
         if fromDisk {
             vc.model.diskOn = true
             vc.model.pendingOwners = Set(later)
-            // their pictures (text boxes, pictures, cards) straight away too
-            vc.model.restoreSnaps(owners: Set(order.prefix(3)))
             NotebookDisk.readLater(cfg.docId, owners: later) { [weak vc] owner, list in vc?.model.addLoaded(owner, list) }
         } else if writeDisk {
             vc.model.writeAllToDisk(pages: cfg.pages)
