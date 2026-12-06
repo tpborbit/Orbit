@@ -46,6 +46,11 @@ export interface DeviceEvent {
   notes: string
   recurring: boolean
   writable: boolean
+  location?: string
+  url?: string
+  repeat?: string
+  repeatUntil?: string
+  alerts?: number[]
 }
 export interface DeviceEventInput {
   id?: string
@@ -57,6 +62,13 @@ export interface DeviceEventInput {
   end: number
   startDay?: string
   endDay?: string
+  location?: string
+  url?: string
+  repeat?: string
+  repeatUntil?: string
+  alerts?: number[]
+  /** a repeating event: the start of the repeat being changed (this one and later ones change) */
+  occurrence?: number
 }
 
 interface OrbitNativePlugin {

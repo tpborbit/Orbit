@@ -11,9 +11,10 @@ import { useNavigate } from 'react-router-dom'
 import { db } from '../../db/db'
 import type { DocFolder, OrbitDocument, Settings } from '../../db/types'
 import { createBoard, createProject, createTask, deleteProject, deleteTask, getDayBoard, getSettings, setTaskDone, updateSettings, updateTask, deleteDocument, duplicateDocument } from '../../db/repo'
-import type { Board, CalendarEvent, FocusSession, Playlist, Project, StudyVideo, Task, TrashItem, VideoCategory } from '../../db/types'
+import type { Board, CalendarEvent, RepeatRule, FocusSession, Playlist, Project, StudyVideo, Task, TrashItem, VideoCategory } from '../../db/types'
 import { emptyTrash, purgeTrash, restoreTrash } from '../../db/trash'
-import { ORBIT, savePlannerEvent, shownCalendars } from '../calendar/events'
+import { ORBIT, savePlannerEvent, shownCalendars, expandOwn, saveToDevice, refreshCalendars } from '../calendar/events'
+import { deleteDeviceEvent } from '../calendar/device'
 import { listEvents } from '../calendar/device'
 import { fetchOEmbed, parseYouTubeId, watchUrl } from '../../lib/youtube'
 import { ACCENTS, CUTE_ACCENTS, PAPER_PALETTES } from '../../lib/accent'
@@ -550,8 +551,9 @@ export function useNativeShellBridge() {
         // ---- planner
         case 'events': {
           const from = Number(c.from), to = Number(c.to)
-          const own = (await db.events.where('start').below(to).filter((e) => e.end > from).toArray()) as CalendarEvent[]
-          let ext: Array<{ id: string; title: string; start: number; end: number; allDay: boolean; color: string; eventId: string; calendarId: string; notes: string; editable: boolean }> = []
+          const own = expandOwn((await db.events.where('start').below(to).filter((e) => e.end > from || !!e.repeat).toArray()) as CalendarEvent[], from, to)
+          const extra = (e: { location?: string; url?: string; repeat?: string; repeatUntil?: string; alerts?: number[] }) => ({ location: e.location ?? '', url: e.url ?? '', repeat: e.repeat ?? '', repeatUntil: e.repeatUntil ?? '', alerts: e.alerts ?? [] })
+          let ext: Array<Record<string, unknown>> = []
           const shown = shownCalendars()
           if (shown.length) {
             const byId = new Map(shown.map((x) => [x.id, x]))
@@ -562,31 +564,59 @@ export function useNativeShellBridge() {
               end: r.end,
               allDay: r.allDay,
               color: byId.get(r.calendarId)?.color ?? '#8e8e93',
-              // what's needed to move it (only events you can change: not read-only calendars or repeating ones)
               eventId: r.id,
               calendarId: r.calendarId,
+              calendarName: byId.get(r.calendarId)?.title ?? '',
               notes: r.notes ?? '',
-              editable: r.writable && !r.recurring,
+              // repeating ones too: a change applies to this repeat and the later ones
+              editable: r.writable,
+              recurring: r.recurring,
+              occurrence: r.start,
+              ...extra(r),
             }))
           }
-          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'events', from, to, events: [...own.map((e) => ({ id: e.id, title: e.title, start: e.start, end: e.end, allDay: e.allDay, color: e.color, notes: e.notes ?? '', editable: true })), ...ext] }) })
+          void OrbitNative.shellReply({
+            json: JSON.stringify({ kind: 'events', from, to, events: [...own.map((e) => ({ id: e.id, title: e.title, start: e.start, end: e.end, allDay: e.allDay, color: e.color, notes: e.notes ?? '', editable: true, calendarId: ORBIT, calendarName: 'Orbit', ...extra(e) })), ...ext] }),
+          })
           break
         }
         case 'addEvent':
           await savePlannerEvent({ id: newId(), title: s('title').trim() || 'Event', start: Number(c.start), end: Number(c.end), allDay: false, color: '#0a84ff', notes: '', createdAt: nowIso(), updatedAt: nowIso() }, ORBIT)
           void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'eventsChanged' }) })
           break
-        // the native event editor: a new event or a change (title, times, all-day, calendar, notes)
+        // show the iPad's calendars (asks for access): then they can be picked in the event editor
+        case 'connectCalendars': {
+          const r = await connectDeviceCalendars().catch(() => 'denied' as const)
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: r === 'granted' ? 'Your iPad calendars are on' : 'Allow Orbit in Settings → Privacy → Calendars' }) })
+          break
+        }
+        // the native event editor: a new event or a change — title, place, times, repeat, alerts, colour, link, notes,
+        // and which calendar (changing it moves the event there)
         case 'saveEvent': {
-          const start = Number(c.start), end = Math.max(Number(c.end), Number(c.start) + 15 * 60000)
-          const base = { id: s('id') || newId(), title: s('title').trim() || 'Event', start, end, allDay: !!c.allDay, color: s('color') || '#0a84ff', notes: s('notes'), createdAt: nowIso(), updatedAt: nowIso() }
-          if (s('eventId')) {
-            await saveEv({ ...base, ext: { provider: 'device', eventId: s('eventId'), calendarId: s('calendarId'), calendarName: '', editable: true, recurring: false } })
+          const start = Number(c.start), end = Math.max(Number(c.end), Number(c.start) + (c.allDay ? 86_400_000 : 15 * 60000))
+          const alerts = Array.isArray(c.alerts) ? (c.alerts as unknown[]).map(Number).filter((x) => x >= 0) : []
+          const rep = s('repeat') as RepeatRule | ''
+          const fields = {
+            title: s('title').trim() || 'Event', start, end, allDay: !!c.allDay, color: s('color') || '#0a84ff', notes: s('notes'),
+            location: s('location').trim() || undefined, url: s('url').trim() || undefined, repeat: rep || undefined, repeatUntil: (rep && s('repeatUntil')) || undefined, alerts: alerts.length ? alerts : undefined,
+          }
+          const target = s('target') || ORBIT
+          const from = s('eventId') ? s('calendarId') : s('id') ? ORBIT : ''
+          const id = s('id') || s('newId') || newId()
+          if (from && from !== target) {
+            // moved to another calendar: made there, then taken off the old one
+            if (target === ORBIT) await db.events.put({ ...fields, id: s('newId') || newId(), createdAt: nowIso(), updatedAt: nowIso() })
+            else await saveToDevice({ ...fields, id, createdAt: '', updatedAt: '' }, target)
+            if (s('eventId')) await deleteDeviceEvent(s('eventId')).catch(() => {})
+            else await db.events.delete(id.split('@')[0])
+            await refreshCalendars()
+          } else if (s('eventId')) {
+            await saveToDevice({ ...fields, id, createdAt: '', updatedAt: '' }, s('calendarId'), s('eventId'), c.recurring ? Number(c.occurrence) : undefined)
           } else if (s('id')) {
-            const e = await db.events.get(s('id'))
-            await saveEv({ ...(e ?? base), ...base, createdAt: e?.createdAt ?? base.createdAt })
+            const e = await db.events.get(id.split('@')[0])
+            await saveEv({ ...(e ?? { createdAt: nowIso() }), ...fields, id, createdAt: e?.createdAt ?? nowIso(), updatedAt: nowIso() } as CalendarEvent)
           } else {
-            await saveEv(base, s('target') || ORBIT)
+            await saveEv({ ...fields, id, createdAt: nowIso(), updatedAt: nowIso() }, target)
           }
           void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'eventsChanged' }) })
           break
@@ -594,7 +624,7 @@ export function useNativeShellBridge() {
         case 'deleteEvent': {
           if (s('eventId')) {
             await deletePlannerEvent({ id: s('id'), title: '', start: 0, end: 0, allDay: false, color: '', notes: '', createdAt: '', updatedAt: '', ext: { provider: 'device', eventId: s('eventId'), calendarId: s('calendarId'), calendarName: '', editable: true, recurring: false } })
-          } else await db.events.delete(s('id'))
+          } else await db.events.delete(s('id').split('@')[0])
           void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'eventsChanged' }) })
           break
         }
@@ -604,8 +634,12 @@ export function useNativeShellBridge() {
           if (s('eventId')) {
             await savePlannerEvent({ id: s('id'), title: s('title'), start, end, allDay: false, color: '', notes: s('notes'), createdAt: '', updatedAt: '', ext: { provider: 'device', eventId: s('eventId'), calendarId: s('calendarId'), calendarName: '', editable: true, recurring: false } })
           } else {
-            const e = await db.events.get(s('id'))
-            if (e) await savePlannerEvent({ ...e, start, end })
+            const [bid, occ] = s('id').split('@')
+            const e = await db.events.get(bid)
+            if (e) {
+              const d = start - (occ ? Number(occ) : e.start)
+              await db.events.put({ ...e, start: e.start + d, end: e.start + d + (end - start), updatedAt: nowIso() })
+            }
           }
           void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'eventsChanged' }) })
           break

@@ -291,8 +291,15 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
                 "allDay": e.isAllDay,
                 "notes": e.notes ?? "",
                 "recurring": e.hasRecurrenceRules,
-                "writable": e.calendar.allowsContentModifications
+                "writable": e.calendar.allowsContentModifications,
+                "location": e.location ?? "",
+                "url": e.url?.absoluteString ?? "",
+                "alerts": (e.alarms ?? []).compactMap { a in a.absoluteDate == nil ? Int((-a.relativeOffset / 60).rounded()) : nil },
             ]
+            if let r = e.recurrenceRules?.first {
+                o["repeat"] = OrbitNativePlugin.repeatName(r)
+                if let u = r.recurrenceEnd?.endDate { o["repeatUntil"] = day.string(from: u) }
+            }
             if e.isAllDay {
                 // EventKit ends an all-day event at 23:59:59 of its last day; Orbit uses the next day
                 o["startDay"] = day.string(from: e.startDate)
@@ -305,10 +312,20 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
 
     @objc func saveCalendarEvent(_ call: CAPPluginCall) {
         guard OrbitNativePlugin.calendarStatus() == "granted" else { return call.reject("Calendar access is off") }
-        let event: EKEvent
+        var event: EKEvent
+        var span: EKSpan = .thisEvent
         if let id = call.getString("id"), !id.isEmpty {
             guard let found = eventStore.event(withIdentifier: id) else { return call.reject("That event no longer exists.") }
             event = found
+            // a repeating event: the repeat you changed, and the ones after it
+            if found.hasRecurrenceRules {
+                span = .futureEvents
+                if let occ = call.getDouble("occurrence") {
+                    let at = Date(timeIntervalSince1970: occ / 1000)
+                    let pred = eventStore.predicateForEvents(withStart: at.addingTimeInterval(-60), end: at.addingTimeInterval(86400 * 2), calendars: [found.calendar])
+                    if let hit = eventStore.events(matching: pred).first(where: { $0.eventIdentifier == id && abs($0.startDate.timeIntervalSince(at)) < 60 }) { event = hit }
+                }
+            }
         } else {
             guard let cal = eventStore.calendar(withIdentifier: call.getString("calendarId") ?? "") else { return call.reject("That calendar isn’t on this iPad any more.") }
             event = EKEvent(eventStore: eventStore)
@@ -327,11 +344,46 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
             event.startDate = Date(timeIntervalSince1970: (call.getDouble("start") ?? 0) / 1000)
             event.endDate = Date(timeIntervalSince1970: (call.getDouble("end") ?? 0) / 1000)
         }
+        if let loc = call.getString("location") { event.location = loc.isEmpty ? nil : loc }
+        if let u = call.getString("url") { event.url = u.isEmpty ? nil : URL(string: u.contains("://") ? u : "https://" + u) }
+        if let rep = call.getString("repeat") {
+            let until = OrbitNativePlugin.dayFormat.date(from: call.getString("repeatUntil") ?? "").map { EKRecurrenceEnd(end: $0.addingTimeInterval(86399)) }
+            event.recurrenceRules?.forEach { event.removeRecurrenceRule($0) }
+            if let r = OrbitNativePlugin.repeatRule(rep, end: until) { event.addRecurrenceRule(r) }
+        }
+        if let al = call.getArray("alerts") as? [Any] {
+            event.alarms?.forEach { event.removeAlarm($0) }
+            for m in al.compactMap({ ($0 as? NSNumber)?.doubleValue }) { event.addAlarm(EKAlarm(relativeOffset: -m * 60)) }
+        }
         do {
-            try eventStore.save(event, span: .thisEvent, commit: true)
+            try eventStore.save(event, span: span, commit: true)
             call.resolve(["id": event.eventIdentifier ?? ""])
         } catch {
             call.reject(error.localizedDescription)
+        }
+    }
+
+    static func repeatRule(_ name: String, end: EKRecurrenceEnd?) -> EKRecurrenceRule? {
+        switch name {
+        case "daily": return EKRecurrenceRule(recurrenceWith: .daily, interval: 1, end: end)
+        case "weekdays":
+            let days = [EKWeekday.monday, .tuesday, .wednesday, .thursday, .friday].map { EKRecurrenceDayOfWeek($0) }
+            return EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, daysOfTheWeek: days, daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: end)
+        case "weekly": return EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, end: end)
+        case "biweekly": return EKRecurrenceRule(recurrenceWith: .weekly, interval: 2, end: end)
+        case "monthly": return EKRecurrenceRule(recurrenceWith: .monthly, interval: 1, end: end)
+        case "yearly": return EKRecurrenceRule(recurrenceWith: .yearly, interval: 1, end: end)
+        default: return nil
+        }
+    }
+
+    static func repeatName(_ r: EKRecurrenceRule) -> String {
+        switch r.frequency {
+        case .daily: return "daily"
+        case .weekly: return (r.daysOfTheWeek?.count ?? 0) == 5 ? "weekdays" : r.interval == 2 ? "biweekly" : "weekly"
+        case .monthly: return "monthly"
+        case .yearly: return "yearly"
+        @unknown default: return "weekly"
         }
     }
 
@@ -339,7 +391,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         guard OrbitNativePlugin.calendarStatus() == "granted" else { return call.reject("Calendar access is off") }
         guard let event = eventStore.event(withIdentifier: call.getString("id") ?? "") else { return call.resolve() }
         do {
-            try eventStore.remove(event, span: .thisEvent, commit: true)
+            try eventStore.remove(event, span: event.hasRecurrenceRules ? .futureEvents : .thisEvent, commit: true)
             call.resolve()
         } catch {
             call.reject(error.localizedDescription)

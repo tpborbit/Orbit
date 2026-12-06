@@ -420,7 +420,17 @@ export interface CalendarEvent extends BaseRecord {
   allDay: boolean
   color: string
   notes: string
+  location?: string
+  url?: string
+  /** repeats: none (unset), daily, weekdays, weekly, biweekly, monthly, yearly */
+  repeat?: RepeatRule
+  /** last day it repeats (yyyy-MM-dd); unset = forever */
+  repeatUntil?: string
+  /** reminders, minutes before the start (0 = at the time) */
+  alerts?: number[]
 }
+
+export type RepeatRule = 'daily' | 'weekdays' | 'weekly' | 'biweekly' | 'monthly' | 'yearly'
 
 export interface Habit extends BaseRecord {
   name: string
