@@ -295,14 +295,6 @@ final class EditorModel {
         NotebookDisk.writeAll(docId, pages: byOwner)
     }
 
-    /// item pictures saved with the copy (text boxes, pictures, cards) for these pages, if still current
-    func restoreSnaps(owners: Set<String>) {
-        let items = objects.values.filter { owners.contains($0.ownerId) && !$0.isStroke && $0.type != "shape" && $0.type != "comment" && snaps[$0.id] == nil }
-            .compactMap { o -> (String, String)? in (o.raw["updatedAt"] as? String).map { (o.id, $0) } }
-        guard !items.isEmpty else { return }
-        NotebookDisk.readSnaps(docId, items: items) { [weak self] got in self?.setSnaps(got, fromDisk: true) }
-    }
-
     /// a page read from the copy after it opened
     func addLoaded(_ owner: String, _ list: [[String: Any]]) {
         pendingOwners.remove(owner)
@@ -312,7 +304,7 @@ final class EditorModel {
             objects[o.id] = o
             changed = true
         }
-        if changed { onChange?([owner]); restoreSnaps(owners: [owner]) }
+        if changed { onChange?([owner]) }
         // something arrived for it while it was waiting: now it can be written
         if diskDirty.contains(owner) { noteDisk([owner]) }
     }
@@ -368,13 +360,7 @@ final class EditorModel {
     }
 
     /// item images arrived: show them
-    func setSnaps(_ list: [String: (CGImage, CGRect)], animated: Set<String> = [], fromDisk: Bool = false) {
-        // kept with the notebook's copy: shown at once next time it opens (still pictures only)
-        if diskOn && !fromDisk {
-            for (id, (img, rect)) in list where !animated.contains(id) {
-                if let stamp = objects[id]?.raw["updatedAt"] as? String { NotebookDisk.writeSnap(docId, id: id, stamp: stamp, image: img, rect: rect) }
-            }
-        }
+    func setSnaps(_ list: [String: (CGImage, CGRect)], animated: Set<String> = []) {
         var owners = Set<String>()
         for (id, (img, rect)) in list {
             guard var o = objects[id] else { continue }
