@@ -443,8 +443,13 @@ extension EditorViewController {
             ("native shell: folders inside folders", {
                 guard let r = OrbitShell.root else { return }
                 OrbitShell.command("newFolder", ["name": "Selftest School", "parentId": ""])
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                    guard let a = OrbitShell.state.folders.first(where: { $0.name == "Selftest School" }) else { SelfTest.log("shell folders FAIL (no folder)"); return }
+                // wait for the new folder (up to 6 s: the web app may be busy)
+                func found(_ tries: Int, _ go: @escaping (ShellFolder) -> Void) {
+                    if let a = OrbitShell.state.folders.first(where: { $0.name == "Selftest School" }) { go(a); return }
+                    if tries == 0 { SelfTest.log("shell folders FAIL (no folder)"); return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { found(tries - 1, go) }
+                }
+                found(12) { a in
                     OrbitShell.command("newFolder", ["name": "Year 2", "parentId": a.id])
                     DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                         r.notebooks.open(folder: a.id)
