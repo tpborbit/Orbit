@@ -10,6 +10,7 @@ enum SelfTest {
     static let on = ProcessInfo.processInfo.environment["ORBIT_SELFTEST"] == "1" || tour
     /// the Paper tour: every page and sheet in Paper palettes, light and dark, a named screenshot each
     static let tour = ProcessInfo.processInfo.environment["ORBIT_TOUR"] == "1"
+    static var shot = 0
     /// runs once, from the first editor (later editors opened by a step don't start it again)
     static var started = false
 
@@ -722,7 +723,24 @@ extension EditorViewController {
     /// every page and sheet in Paper (palettes, light and dark); "snap <name>" asks the workflow for a screenshot
     func paperTour() -> [(String, () -> Void)] {
         var out: [(String, () -> Void)] = []
-        func snap(_ n: String) { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { SelfTest.log("snap \(n)") } }
+        // the app draws its own window to a picture (sheets included), in Documents/tour, right when the page is ready
+        func snap(_ n: String) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                guard let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first { $0.isKeyWindow } }).first else { return }
+                let img = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in _ = w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
+                let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("tour", isDirectory: true)
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                SelfTest.shot += 1
+                try? img.jpegData(compressionQuality: 0.7)?.write(to: dir.appendingPathComponent(String(format: "%03d-%@.jpg", SelfTest.shot, n)))
+                SelfTest.log("snap \(n)")
+            }
+        }
+        // close every sheet that's open (from the top)
+        func closeAll() {
+            guard let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first { $0.isKeyWindow } }).first, var top = w.rootViewController else { return }
+            while let p = top.presentedViewController, !(p is EditorViewController) { top = p }
+            if top !== w.rootViewController { top.presentingViewController?.dismiss(animated: false) }
+        }
         out.append(("tour: some things to show", { [weak self] in
             let now = Date().timeIntervalSince1970 * 1000
             OrbitShell.command("addTask", ["title": "Read chapter 4", "dueDate": ShellDates.key()])
@@ -742,6 +760,7 @@ extension EditorViewController {
                                              ("focus", "/focus"), ("study", "/study"), ("insights", "/analytics"), ("workspace", "/workspace"), ("trash", "/trash"), ("settings", "/settings")]
             for (name, route) in pages {
                 out.append(("tour \(look): \(name)", {
+                    closeAll()
                     guard let r = OrbitShell.root else { return }
                     if route == "/documents" { r.notebooks.open(folder: "") }
                     UserDefaults.standard.set("timer", forKey: "orbit-focus-look")
@@ -757,7 +776,7 @@ extension EditorViewController {
                 (r.pages["/planner"] as? ShellPlanner)?.openEvent(nil)
                 snap("\(look)-event-editor")
             }))
-            out.append(("tour \(look): close", { OrbitShell.root?.host?.presentedViewController?.dismiss(animated: false) }))
+            out.append(("tour \(look): close", { closeAll() }))
             out.append(("tour \(look): cookie oven", {
                 UserDefaults.standard.set("cookie", forKey: "orbit-focus-look")
                 OrbitShell.root?.pages["/focus"]?.invalidate()
@@ -770,7 +789,7 @@ extension EditorViewController {
                 (r.pages["/projects"] as? ShellProjects)?.openDetail(p.str("id"))
                 snap("\(look)-project")
             }))
-            out.append(("tour \(look): close 2", { OrbitShell.root?.host?.presentedViewController?.dismiss(animated: false) }))
+            out.append(("tour \(look): close 2", { closeAll() }))
             out.append(("tour \(look): select notebooks", {
                 guard let r = OrbitShell.root else { return }
                 r.go("/documents")
