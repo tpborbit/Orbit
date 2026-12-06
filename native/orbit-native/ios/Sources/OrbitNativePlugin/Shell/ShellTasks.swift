@@ -298,9 +298,9 @@ final class ShellProjectDetail: UITableViewController, UITextViewDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.tableView.reloadData() }
             }
         case 0:
-            ask("End date (YYYY-MM-DD)", text: project.str("targetDate")) { [weak self] v in
+            shellPickDate(on: self, title: "End date", current: project.str("targetDate")) { [weak self] v in
                 guard let self = self else { return }
-                OrbitShell.command("updateProject", ["id": self.id, "patch": ["targetDate": v]])
+                OrbitShell.command("updateProject", ["id": self.id, "patch": ["targetDate": v.isEmpty ? NSNull() as Any : v as Any]])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.tableView.reloadData() }
             }
         case 2 where ip.row == milestones.count:
@@ -313,19 +313,14 @@ final class ShellProjectDetail: UITableViewController, UITextViewDelegate {
             pushMilestones()
         case 3 where ip.row == tasks.count:
             // a task in this project (optionally with a due date)
-            let a = UIAlertController(title: "New task", message: project.str("name"), preferredStyle: .alert)
-            a.addTextField { f in f.placeholder = "Task"; f.autocapitalizationType = .sentences }
-            a.addTextField { f in f.placeholder = "Due date (YYYY-MM-DD, optional)"; f.keyboardType = .numbersAndPunctuation }
-            a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            a.addAction(UIAlertAction(title: "Add", style: .default) { [weak self, weak a] _ in
+            let sheet = ShellNewTaskSheet(subtitle: project.str("name")) { [weak self] title, due in
                 guard let self = self else { return }
-                let title = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespaces)
-                guard !title.isEmpty else { return }
-                let due = (a?.textFields?.last?.text ?? "").trimmingCharacters(in: .whitespaces)
                 OrbitShell.command("addTask", ["title": title, "projectId": self.id, "dueDate": due])
                 for d in [0.5, 1.2] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { self.tableView.reloadSections(IndexSet(integer: 3), with: .none) } }
-            })
-            present(a, animated: true)
+            }
+            let nav = UINavigationController(rootViewController: sheet)
+            nav.modalPresentationStyle = .formSheet
+            present(nav, animated: true)
         case 3:
             OrbitShell.command("toggleTask", ["id": tasks[ip.row].str("id"), "done": tasks[ip.row].str("status") != "done"])
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.tableView.reloadSections(IndexSet(integer: 3), with: .none) }

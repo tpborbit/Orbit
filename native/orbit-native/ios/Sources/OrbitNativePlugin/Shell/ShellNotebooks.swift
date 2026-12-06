@@ -790,7 +790,8 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         rule.isHidden = !t.paper
         rule.backgroundColor = t.pInk
         buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let narrow = bounds.width < 640
+        // labels only when the title still has room (else the title shrinks to “N…”)
+        let narrow = bounds.width < 1000
         if owner.selecting {
             // picking notebooks: what to do with them
             let n = owner.picked.count

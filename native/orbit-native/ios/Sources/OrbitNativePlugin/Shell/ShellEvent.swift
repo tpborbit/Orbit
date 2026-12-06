@@ -364,6 +364,8 @@ final class ShellEventEditor: UITableViewController {
             }
         }
         c.contentConfiguration = cfg
+        // the menu buttons sit over the row's text (set after it, so they're on top and get the tap)
+        for b in c.contentView.subviews where b is UIButton { c.contentView.bringSubviewToFront(b) }
         return c
     }
 
