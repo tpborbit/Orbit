@@ -13,9 +13,6 @@ const render = () =>
     </StrictMode>,
   )
 
-// the native editor's own copy of each notebook: notice changes made elsewhere (before anything is written)
-if (isIosApp) void import('./features/nativeEditor/nativeCopy').then((m) => m.watchNativeCopies())
-
 // iPad simulator self-test (CI only, launched with ORBIT_SELFTEST=1): skip sign-in, open a test notebook
 if (isIosApp) {
   const timeout = new Promise<{ on: boolean }>((r) => setTimeout(() => r({ on: false }), 800))

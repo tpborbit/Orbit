@@ -26,7 +26,6 @@ extension EditorViewController {
         SelfTest.started = true
         SelfTest.log("editor open")
         let full: [(String, () -> Void)] = [
-            ("notebook copy on the iPad", { [weak self] in self?.selfTestDiskCopy("first open") }),
             ("tool eraser", { [weak self] in self?.setTool(.eraser) }),
             ("tool lasso", { [weak self] in self?.setTool(.lasso) }),
             ("tool text", { [weak self] in self?.setTool(.text) }),
@@ -58,8 +57,6 @@ extension EditorViewController {
             ("recording runs", { SelfTest.log("recording still alive") }),
             ("record stop", { [weak self] in self?.onCommand?(["cmd": "record-stop"]) }),
             ("colour panel + presets", { [weak self] in self?.selfTestPalette() }),
-            ("notebook copy after writing", { [weak self] in self?.model.flush(); self?.model.writeDisk(); DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self?.selfTestDiskCopy("after edits") } }),
-            ("notebook opens from the copy", { [weak self] in self?.selfTestOpenFromDisk() }),
             ("toolbar size", { [weak self] in guard let s = self else { return }; SelfTest.log("toolbar frame \(s.toolBar.frame) tools seen \(s.visibleToolCount)") }),
             ("page panel open", { [weak self] in self?.togglePageList() }),
             ("page panel close", { [weak self] in self?.togglePageList() }),
@@ -1235,38 +1232,6 @@ extension SelfTest {
         OfficeConverter.convert(tmp, slides: name.hasSuffix("pptx"), in: win) { pdf in
             let pages = pdf.flatMap { CGDataProvider(data: $0 as CFData) }.flatMap { CGPDFDocument($0) }?.numberOfPages ?? 0
             log(pages > 0 ? "office \(name) PASS (\(pages) pages, \(pdf?.count ?? 0) bytes)" : "office \(name) FAIL (no PDF)")
-        }
-    }
-}
-
-extension EditorViewController {
-    /// the copy on this iPad holds exactly what the editor shows (EditorDisk.swift)
-    func selfTestDiskCopy(_ when: String) {
-        let owners = config.pages.map { $0.ownerId }
-        let pages = NotebookDisk.read(config.docId, owners: owners)
-        let onDisk = Set(pages.values.flatMap { $0 }.compactMap { $0["id"] as? String })
-        let here = Set(model.objects.values.filter { owners.contains($0.ownerId) }.map { $0.id })
-        let ok = NotebookDisk.has(config.docId) && model.diskOn && onDisk == here
-        SelfTest.log("notebook copy \(when) \(ok ? "PASS" : "FAIL") (copy \(NotebookDisk.has(config.docId)), on \(model.diskOn), disk \(onDisk.count), editor \(here.count))")
-    }
-}
-
-extension EditorViewController {
-    /// a second editor for this notebook opened from the copy alone: the same items once every page is read
-    func selfTestOpenFromDisk() {
-        model.flush()
-        model.writeDisk()
-        let t0 = CACurrentMediaTime()
-        guard let other = EditorViewController.make(config, sent: [], fromDisk: true, writeDisk: false) else { SelfTest.log("open from copy FAIL (no copy)"); return }
-        let ms = Int((CACurrentMediaTime() - t0) * 1000)
-        other.loadViewIfNeeded()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let s = self else { return }
-            let owners = Set(s.config.pages.map { $0.ownerId })
-            let a = Set(s.model.objects.values.filter { owners.contains($0.ownerId) }.map { $0.id })
-            let b = Set(other.model.objects.values.map { $0.id })
-            SelfTest.log("open from copy \(a == b && other.model.pendingOwners.isEmpty ? "PASS" : "FAIL") (\(ms) ms, \(b.count)/\(a.count) items)")
-            other.model.diskOn = false
         }
     }
 }
