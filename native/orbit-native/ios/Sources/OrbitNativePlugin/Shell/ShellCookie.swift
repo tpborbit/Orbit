@@ -318,7 +318,7 @@ final class CookieKitchenView: UIView {
             x += 60; i += 1
         }
         // shelves with jars and cookies
-        let ow = min(w * 0.78, 440), oh = min(h * 0.8, ow * 0.86)
+        let ow = min(w * 0.78, 440), oh = min(h * 0.68, ow * 0.8)
         let shelfW = min(170, max(90, (w - ow) / 2 - 28))
         for (sx, isLeft) in [(CGFloat(20), true), (w - shelfW - 20, false)] {
             let sy: CGFloat = 92
