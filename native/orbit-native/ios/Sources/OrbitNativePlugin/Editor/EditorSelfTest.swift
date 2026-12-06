@@ -454,7 +454,9 @@ extension EditorViewController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     // no New folder tile in a folder without folders; the New folder button sits by Import
                     func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
-                    let tile = find(r.notebooks, "shell-folder-new")
+                    // what's on screen (reused cells from the last folder can still hold an old tile)
+                    let grid = find(r.notebooks, "shell-notebooks") as? UICollectionView
+                    let tile = (grid?.numberOfItems(inSection: 1) ?? 1) > 0 ? grid : nil
                     let button = find(r.notebooks, "shell-new-folder")
                     SelfTest.log(tile == nil && button != nil ? "shell empty folder PASS" : "shell empty folder FAIL tile=\(tile != nil) button=\(button != nil)")
                 }
