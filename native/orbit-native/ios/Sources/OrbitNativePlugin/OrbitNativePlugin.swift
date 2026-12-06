@@ -50,6 +50,11 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
     private var pencil: UIPencilInteraction?
 
     override public func load() {
+        // build 1058's extra notebook copies (no longer used; the notebooks themselves are in the app's database)
+        DispatchQueue.global(qos: .background).async {
+            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            try? FileManager.default.removeItem(at: base.appendingPathComponent("Orbit Notebooks", isDirectory: true))
+        }
         DispatchQueue.main.async { [weak self] in
             OrbitPdf.screenScale = UIScreen.main.scale
             guard let self = self, let view = self.bridge?.viewController?.view else { return }
