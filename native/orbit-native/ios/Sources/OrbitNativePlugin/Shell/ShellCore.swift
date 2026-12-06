@@ -230,9 +230,14 @@ enum OrbitShell {
     static var instances: [ShellInstance] = []
     private static let empty = ShellState()
 
-    /// the window being used (the key window), else one on screen
+    /// the window you last touched (in Split View each side counts as "key", so that can't tell them apart)
+    static weak var touched: ShellInstance?
+    static func touch(_ r: ShellRootView) { touched = instances.first { $0.root === r } }
+
+    /// the window being used: the one last touched, else the key one, else one on screen
     static var current: ShellInstance? {
         instances.removeAll { $0.host == nil }
+        if let t = touched, t.host != nil, t.root?.window != nil { return t }
         return instances.first { $0.root?.window?.isKeyWindow == true } ?? instances.first { $0.root?.window != nil } ?? instances.first
     }
     static func instance(for host: UIViewController?) -> ShellInstance? { instances.first { $0.host != nil && $0.host === host } }
@@ -518,6 +523,8 @@ final class ShellRootView: UIView {
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard !isHidden else { return nil }
+        // this window is the one in use: its taps go to its own web app (Split View)
+        if event?.type == .touches { OrbitShell.touch(self) }
         let hit = super.hitTest(point, with: event)
         // beside the sidebar on a web page: the web app gets the touch
         if hit === self || (hit === content && content.isHidden) { return nil }
