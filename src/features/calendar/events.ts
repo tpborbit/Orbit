@@ -132,7 +132,7 @@ function startWatching() {
 
 /** Orbit's events plus the shown device calendars' events that overlap [from, to) */
 export function usePlannerEvents(from: number, to: number): PlannerEvent[] {
-  const own = useLiveQuery(() => db.events.where('start').below(to).filter((e) => e.end > from).toArray(), [from, to]) ?? []
+  const own = useLiveQuery(async () => expandOwn(await db.events.where('start').below(to).filter((e) => e.end > from || !!e.repeat).toArray(), from, to), [from, to]) ?? []
   const connected = useCalendars((s) => s.connected)
   const calendars = useCalendars((s) => s.calendars)
   const hidden = useCalendars((s) => s.hidden)
@@ -179,7 +179,7 @@ export function usePlannerEvents(from: number, to: number): PlannerEvent[] {
   return shownCalendars({ connected, calendars, hidden, accounts }).length ? [...own, ...ext] : own
 }
 
-const deviceInput = (e: PlannerEvent, calendarId: string, id?: string) => ({
+const deviceInput = (e: PlannerEvent, calendarId: string, id?: string, occurrence?: number) => ({
   id,
   calendarId,
   title: e.title,
@@ -189,7 +189,56 @@ const deviceInput = (e: PlannerEvent, calendarId: string, id?: string) => ({
   end: e.end,
   startDay: e.allDay ? toDateKey(e.start) : undefined,
   endDay: e.allDay ? toDateKey(e.end) : undefined,
+  location: e.location ?? '',
+  url: e.url ?? '',
+  repeat: e.repeat ?? '',
+  repeatUntil: e.repeatUntil ?? '',
+  alerts: e.alerts ?? [],
+  occurrence,
 })
+
+/** save to one of the iPad's calendars (a change to a repeating one changes this repeat and the later ones) */
+export async function saveToDevice(e: PlannerEvent, calendarId: string, eventId?: string, occurrence?: number) {
+  await saveDeviceEvent(deviceInput(e, calendarId, eventId, occurrence))
+  return refreshCalendars()
+}
+
+const DAY = 86_400_000
+/** a repeating event of Orbit's own: each time it happens between from and to (ids: base id, or id@start) */
+export function expandOwn(list: CalendarEvent[], from: number, to: number): CalendarEvent[] {
+  const out: CalendarEvent[] = []
+  for (const e of list) {
+    if (!e.repeat) {
+      if (e.start < to && e.end > from) out.push(e)
+      continue
+    }
+    const len = e.end - e.start
+    const until = e.repeatUntil ? fromDateKey(e.repeatUntil).getTime() + DAY : Infinity
+    const base = new Date(e.start)
+    const at = (n: number): number => {
+      const d = new Date(base)
+      switch (e.repeat) {
+        case 'daily': d.setDate(d.getDate() + n); break
+        case 'weekly': d.setDate(d.getDate() + 7 * n); break
+        case 'biweekly': d.setDate(d.getDate() + 14 * n); break
+        case 'monthly': d.setMonth(d.getMonth() + n); break
+        case 'yearly': d.setFullYear(d.getFullYear() + n); break
+        default: d.setDate(d.getDate() + n)
+      }
+      return d.getTime()
+    }
+    const period = e.repeat === 'weekly' ? 7 : e.repeat === 'biweekly' ? 14 : e.repeat === 'monthly' ? 28 : e.repeat === 'yearly' ? 365 : 1
+    let n = Math.max(0, Math.floor((from - len - e.start) / (period * DAY)) - 2)
+    for (let guard = 0; guard < 800; guard++, n++) {
+      const s = at(n)
+      if (s >= to || s >= until) break
+      if (e.repeat === 'weekdays' && (new Date(s).getDay() === 0 || new Date(s).getDay() === 6)) continue
+      if (s + len <= from) continue
+      out.push(s === e.start ? e : { ...e, id: `${e.id}@${s}`, start: s, end: s + len })
+    }
+  }
+  return out
+}
 
 /** save an event where it belongs (`target` only matters for a new event) */
 export async function savePlannerEvent(e: PlannerEvent, target: string = ORBIT) {
@@ -202,6 +251,16 @@ export async function savePlannerEvent(e: PlannerEvent, target: string = ORBIT) 
     await saveDeviceEvent(deviceInput(e, target))
     return refreshCalendars()
   }
+  // one repeat of a repeating event: the whole series moves by the same amount
+  if (own.id.includes('@')) {
+    const [bid, occ] = own.id.split('@')
+    const b = await db.events.get(bid)
+    if (b) {
+      const start = b.start + (own.start - Number(occ))
+      await db.events.put({ ...b, ...own, id: bid, start, end: start + (own.end - own.start), createdAt: b.createdAt, updatedAt: nowIso() })
+      return
+    }
+  }
   await db.events.put({ ...own, updatedAt: nowIso() })
 }
 
@@ -210,7 +269,7 @@ export async function deletePlannerEvent(e: PlannerEvent) {
     await deleteDeviceEvent(e.ext.eventId)
     return refreshCalendars()
   }
-  await db.events.delete(e.id)
+  await db.events.delete(e.id.split('@')[0])
 }
 
 /** dragged to a new time in the Day view */
