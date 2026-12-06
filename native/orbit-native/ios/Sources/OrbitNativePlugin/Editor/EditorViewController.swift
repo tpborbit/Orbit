@@ -116,7 +116,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     required init?(coder: NSCoder) { fatalError() }
 
     override var prefersHomeIndicatorAutoHidden: Bool { true }
-    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
+    // only the bottom (writing near it doesn't go Home): the top stays free for the Split View handle (swap sides,
+    // drag the window), and the sides for Slide Over
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .bottom }
 
     // MARK: setup
 
