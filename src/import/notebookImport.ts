@@ -61,9 +61,31 @@ async function storePdf(bytes: Uint8Array, name: string) {
   return { id, info }
 }
 
+/** what kind of picture the bytes are (camera photos are often HEIC, which used to be stored as "JPEG" and failed) */
+function pictureType(b: Uint8Array): string {
+  if (b[0] === 0x89 && b[1] === 0x50) return 'image/png'
+  if (b[0] === 0x47 && b[1] === 0x49) return 'image/gif'
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg'
+  if (b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57 && b[9] === 0x45) return 'image/webp'
+  const brand = String.fromCharCode(...b.subarray(4, 12))
+  if (brand.startsWith('ftyp')) return /avif/.test(brand) ? 'image/avif' : 'image/heic'
+  if (b[0] === 0x49 && b[1] === 0x49 && b[2] === 0x2a) return 'image/tiff'
+  if (b[0] === 0x4d && b[1] === 0x4d && b[2] === 0) return 'image/tiff'
+  return 'image/jpeg'
+}
+
 async function storePicture(bytes: Uint8Array, name: string) {
-  const type = bytes[0] === 0x89 ? 'image/png' : bytes[0] === 0x47 ? 'image/gif' : 'image/jpeg'
-  return storeImage(new File([bytes as BlobPart], name, { type }), name)
+  const type = pictureType(bytes)
+  try {
+    return await storeImage(new File([bytes as BlobPart], name, { type }), name)
+  } catch (e) {
+    // the web view couldn't read it (some HEIC / TIFF): keep the file anyway, sized from the box it sits in;
+    // the iPad's own editor draws it
+    if (bytes.length > 60 * 1024 * 1024) throw e
+    const id = newId()
+    await db.files.add({ id, name, type, size: bytes.length, blob: new File([bytes as BlobPart], name, { type }), createdAt: nowIso() })
+    return { id, width: 0, height: 0 }
+  }
 }
 
 function inkObjects(owner: string, list: Ink[], z: { n: number }): CanvasObject[] {
@@ -308,7 +330,11 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
       if (name) title = name
     }
   }
-  const attachment = (id: string | null) => (id && files.has(id) ? zip[`${root}attachments/${files.get(id)}`] : undefined)
+  // a picture or paper: through GoodNotes' list of attachments, or stored under its own id (newer files)
+  const attachment = (id: string | null) => {
+    if (!id) return undefined
+    return (files.has(id) ? zip[`${root}attachments/${files.get(id)}`] : undefined) ?? zip[`${root}attachments/${id}`] ?? zip[`${root}attachments/${id.toLowerCase()}`] ?? zip[`${root}attachments/${id.toUpperCase()}`]
+  }
 
   const order = [...pageDefs.entries()].filter(([id]) => !deleted.has(id)).sort((x, y) => (x[1].key < y[1].key ? -1 : x[1].key > y[1].key ? 1 : 0))
   const pdfs = new Map<string, { id: string; info: Array<{ width: number; height: number; rotation: number }> }>()
@@ -395,7 +421,8 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
           if (!(path instanceof Uint8Array) || path.length < 4) continue
           const raw = path[0] === 0x62 ? bv41(path) : path
           strokes.set(pbStr(e.get(1)?.[0]), { vals: tpl(raw).vals, rgba, gone, dx, dy })
-        } else if (d.size === 1 && d.has(1) && d.get(1)![0] instanceof Uint8Array) {
+        } else if (d.has(1) && !d.has(8) && d.get(1)![0] instanceof Uint8Array) {
+          // a picture (newer GoodNotes adds more fields beside it)
           const e = pbFields(d.get(1)![0])
           if (!e.has(2) || !e.has(4)) continue
           pictures.set(pbStr(e.get(1)?.[0]), { att: pbStr(e.get(4)![0]), ...rect(e.get(2)![0]), gone: Number(e.get(14)?.[0]) === 1 })
@@ -416,7 +443,7 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
       if (p.gone || removed.has(id) || !bytes || !(p.w > 0 && p.h > 0)) continue
       try {
         const img = await storePicture(bytes, 'Picture')
-        objects.push(makeObject('image', owner, z.n++, { x: p.x * k, y: p.y * k, width: p.w * k, height: p.h * k }, { fileId: img.id, naturalWidth: img.width, naturalHeight: img.height }) as CanvasObject)
+        objects.push(makeObject('image', owner, z.n++, { x: p.x * k, y: p.y * k, width: p.w * k, height: p.h * k }, { fileId: img.id, naturalWidth: img.width || Math.round(p.w * 2), naturalHeight: img.height || Math.round(p.h * 2) }) as CanvasObject)
       } catch {
         /* skipped */
       }
