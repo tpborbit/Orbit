@@ -112,6 +112,10 @@ interface OrbitNativePlugin {
   openEditor(o: { config: string }): Promise<void>
   /** images of items the native editor doesn't draw yet: { [id]: { png, x, y, w, h, updatedAt } } */
   editorSnapshots(o: { json: string }): Promise<void>
+  /** notebooks kept ready in this window (a quick swap back) */
+  editorWarm(): Promise<{ ids: string[] }>
+  /** load a notebook ahead, not shown */
+  editorPrewarm(o: { config: string }): Promise<void>
   /** the native editor is back after a web picker, with the new items: { objects } */
   editorResume(o: { json: string }): Promise<void>
   /** iPad: the native shell (sidebar, Notebooks, Settings): the whole state as JSON (see features/nativeShell) */

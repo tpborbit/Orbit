@@ -413,6 +413,28 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         dismiss(animated: false)
     }
 
+    /// opened again after being kept ready: bring it up to date (tabs, title, what changed while it waited)
+    func reuse(_ c: EditorConfig, objects: [[String: Any]], allIds: [String]?) {
+        config.title = c.title
+        titleLabel.text = c.title
+        config.openDocs = c.openDocs
+        config.openDocColors = c.openDocColors
+        config.pageClip = c.pageClip
+        let gone = allIds.map { Set($0) }.map { keep in model.objects.keys.filter { !keep.contains($0) } } ?? []
+        model.applyRemote(put: objects, del: gone)
+        if c.pages.map({ $0.id }) != config.pages.map({ $0.id }) {
+            config.pages = c.pages
+            layoutPages()
+            pageLabel.text = nil
+            loadVisible()
+            sidebar?.reload()
+        }
+        if let id = c.startPageId, config.pages.indices.contains(currentPage), config.pages[currentPage].id != id,
+           let i = config.pages.firstIndex(where: { $0.id == id }) { go(to: i, animated: false) }
+        chrome.tabs?.rebuild()
+        onCommand?(["cmd": "focus-state"])
+    }
+
     static let switchCoverTag = 0x0B17C0
     static func dropCover(_ v: UIView?) {
         guard let v = v, v.superview != nil else { return }
