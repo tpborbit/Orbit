@@ -1,5 +1,5 @@
 import { CustomIcon } from '../features/icons/customIcons'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Ellipsis, PanelLeftClose, PanelLeftOpen, Timer } from 'lucide-react'
 import { orderNav } from './nav'
@@ -14,7 +14,7 @@ import { RecordingPill } from '../features/recording/RecordingUI'
 import { OpenDocsList } from '../features/docs/OpenDocsList'
 import { useOpenDocs } from '../features/docs/openDocs'
 import { useActiveRecordKey } from '../features/recording/recorder'
-import { useNativeShell, useNativeShellBridge } from '../features/nativeShell/nativeShell'
+import { nativeShellEnabled, useNativeShell, useNativeShellBridge } from '../features/nativeShell/nativeShell'
 
 function OrbitMark({ size = 28 }: { size?: number }) {
   return (
@@ -185,6 +185,17 @@ export function AppShell({ children }: { children: ReactNode }) {
   // iPad app: the sidebar (and Notebooks / Settings) are native; web pages sit beside it
   useNativeShellBridge()
   const shell = useNativeShell()
+  // iPad app: until the native layout has started (a moment at launch), show nothing rather than the old web pages
+  const [shellWait, setShellWait] = useState(() => nativeShellEnabled())
+  useEffect(() => {
+    if (!shellWait) return
+    if (shell.active) return setShellWait(false)
+    const t = setTimeout(() => setShellWait(false), 3000)
+    return () => clearTimeout(t)
+  }, [shell.active, shellWait])
+  // a page the native layout draws itself (Paper / sidebar pages): nothing underneath it, so the older web
+  // version never shows through (switching notebooks, Split View, a sheet closing)
+  const coveredByNative = (shell.active && shell.native && !immersive) || (shellWait && !shell.active)
   const toggle = () => {
     const next = !expanded
     setExpanded(next)
@@ -195,7 +206,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {size !== 'phone' && !immersive && !shell.active && <Sidebar expanded={expanded} onToggle={toggle} />}
       <main className={cx('relative min-w-0 flex-1 overflow-hidden', size === 'phone' && !immersive && 'pb-[76px]')}>
         <div key={loc.pathname.split('/')[1]} className="page-enter h-full">
-          {children}
+          {coveredByNative ? null : children}
         </div>
         {!loc.pathname.startsWith('/focus') && !immersive && !shell.active && <FocusPill className="absolute top-3 right-4 z-30" />}
       </main>
