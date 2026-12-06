@@ -510,7 +510,7 @@ final class ShellRootView: UIView {
         // sheets follow the theme: light or dark, and its colour (Paper: the palette's ink)
         let t = OrbitShell.state.theme
         vc.overrideUserInterfaceStyle = t.dark ? .dark : .light
-        vc.view.tintColor = t.paper ? t.pDark : t.accentText
+        vc.view.tintColor = t.paper ? (t.dark ? t.pInk : t.pDark) : t.accentText
         top?.present(vc, animated: true)
     }
 }
