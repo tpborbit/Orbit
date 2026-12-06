@@ -10,7 +10,7 @@ final class CalculatorView: UIView, UIScrollViewDelegate {
     private var ans: Double = 0
     private var vars: [String: Double] = [:]
     private var shift = false
-    private var alpha = false
+    private var alphaOn = false
     private var storing = false
     private var justEvaluated = false
     private var deg = UserDefaults.standard.object(forKey: "orbit-calc-deg") as? Bool ?? true {
@@ -179,7 +179,7 @@ final class CalculatorView: UIView, UIScrollViewDelegate {
     private func keyColor(_ k: Key) -> UIColor {
         switch k.kind {
         case .shift: return shift ? UIColor.systemOrange : UIColor(red: 0.55, green: 0.32, blue: 0.08, alpha: 1)
-        case .alpha: return alpha ? UIColor.systemRed : UIColor(red: 0.5, green: 0.12, blue: 0.12, alpha: 1)
+        case .alpha: return alphaOn ? UIColor.systemRed : UIColor(red: 0.5, green: 0.12, blue: 0.12, alpha: 1)
         case .equals: return UIColor.systemBlue
         case .del, .clear: return UIColor(red: 0.85, green: 0.35, blue: 0.25, alpha: 1)
         case .op: return UIColor(white: 0.36, alpha: 1)
@@ -197,12 +197,12 @@ final class CalculatorView: UIView, UIScrollViewDelegate {
             var main = k.main
             if k.kind == .mode { main = deg ? "DEG" : "RAD" }
             if k.kind == .sto && storing { main = "STO…" }
-            let now: String = shift ? (k.shift ?? main) : alpha ? (k.alpha ?? main) : main
+            let now: String = shift ? (k.shift ?? main) : alphaOn ? (k.alpha ?? main) : main
             let s = NSMutableAttributedString()
             if k.shift != nil || k.alpha != nil {
                 let small = UIFont.systemFont(ofSize: max(8, big * 0.5), weight: .bold)
                 if let sh = k.shift { s.append(NSAttributedString(string: sh, attributes: [.font: small, .foregroundColor: shift ? UIColor.systemOrange : UIColor(red: 1, green: 0.62, blue: 0.25, alpha: 0.75)])) }
-                if let al = k.alpha { s.append(NSAttributedString(string: (k.shift != nil ? "  " : "") + al, attributes: [.font: small, .foregroundColor: alpha ? UIColor.systemRed : UIColor(red: 1, green: 0.4, blue: 0.4, alpha: 0.8)])) }
+                if let al = k.alpha { s.append(NSAttributedString(string: (k.shift != nil ? "  " : "") + al, attributes: [.font: small, .foregroundColor: alphaOn ? UIColor.systemRed : UIColor(red: 1, green: 0.4, blue: 0.4, alpha: 0.8)])) }
                 s.append(NSAttributedString(string: "\n"))
             }
             s.append(NSAttributedString(string: now, attributes: [.font: UIFont.systemFont(ofSize: big, weight: .semibold), .foregroundColor: UIColor.white]))
@@ -214,7 +214,7 @@ final class CalculatorView: UIView, UIScrollViewDelegate {
     private func refreshScreen() {
         var f: [String] = []
         if shift { f.append("S") }
-        if alpha { f.append("A") }
+        if alphaOn { f.append("A") }
         if storing { f.append("STO") }
         f.append(deg ? "D" : "R")
         flags.text = f.joined(separator: "  ")
@@ -226,20 +226,20 @@ final class CalculatorView: UIView, UIScrollViewDelegate {
 
     func press(_ k: Key) {
         switch k.kind {
-        case .shift: shift.toggle(); alpha = false
-        case .alpha: alpha.toggle(); shift = false
+        case .shift: shift.toggle(); alphaOn = false
+        case .alpha: alphaOn.toggle(); shift = false
         case .mode: deg.toggle()
-        case .sto: storing.toggle(); alpha = storing; shift = false
+        case .sto: storing.toggle(); alphaOn = storing; shift = false
         case .del:
             if justEvaluated { justEvaluated = false } else if !tokens.isEmpty { tokens.removeLast() }
         case .clear: tokens = []; resultLabel.text = "0"; justEvaluated = false
         case .equals: evaluate()
         case .op, .input:
-            let label = shift ? (k.shift ?? k.main) : alpha ? (k.alpha ?? k.main) : k.main
+            let label = shift ? (k.shift ?? k.main) : alphaOn ? (k.alpha ?? k.main) : k.main
             if storing, ["A", "B", "D", "X", "Y", "M"].contains(label) {
                 vars[label] = ans
                 resultLabel.text = "\(label) = " + CalcEval.format(ans)
-                storing = false; alpha = false; shift = false
+                storing = false; alphaOn = false; shift = false
                 refreshScreen(); refreshKeys()
                 return
             }
@@ -249,7 +249,7 @@ final class CalculatorView: UIView, UIScrollViewDelegate {
                 justEvaluated = false
             }
             tokens.append(CalculatorView.insertion(label))
-            shift = false; alpha = false
+            shift = false; alphaOn = false
             liveResult()
         }
         refreshScreen()
@@ -283,13 +283,15 @@ final class CalculatorView: UIView, UIScrollViewDelegate {
 
     /// the answer so far, small, while you type (no error shown until =)
     private func liveResult() {
-        if let v = try? CalcEval(tokens.joined(), deg: deg, ans: ans, vars: vars).run(), v.isFinite { resultLabel.text = CalcEval.format(v) }
+        var e = CalcEval(tokens.joined(), deg: deg, ans: ans, vars: vars)
+        if let v = try? e.run(), v.isFinite { resultLabel.text = CalcEval.format(v) }
     }
 
     private func evaluate() {
         guard !tokens.isEmpty else { return }
         do {
-            let v = try CalcEval(tokens.joined(), deg: deg, ans: ans, vars: vars).run()
+            var e = CalcEval(tokens.joined(), deg: deg, ans: ans, vars: vars)
+            let v = try e.run()
             guard v.isFinite else { throw CalcEval.Err.math }
             ans = v
             resultLabel.text = CalcEval.format(v)
