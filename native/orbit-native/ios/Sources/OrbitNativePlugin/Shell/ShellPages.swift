@@ -88,12 +88,16 @@ class ShellPage: UIView {
         let typing = ShellPage.firstEntry(in: stack)
         let key = typing.map { $0.accessibilityIdentifier ?? $0.placeholder ?? "" }
         let text = typing?.text
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for v in build() { stack.addArrangedSubview(v) }
-        if let key = key, let f = ShellPage.entry(in: stack, key: key) {
+        // the new field takes the keyboard before the old one goes (removing it first closed the keyboard and
+        // opened it again — over and over while a new task's updates came in)
+        let old = stack.arrangedSubviews
+        let fresh = build()
+        for v in fresh { stack.addArrangedSubview(v) }
+        if let key = key, let f = fresh.lazy.compactMap({ ShellPage.entry(in: $0, key: key) }).first {
             f.text = text
             UIView.performWithoutAnimation { f.becomeFirstResponder() }
         }
+        old.forEach { $0.removeFromSuperview() }
         setNeedsLayout()
     }
 
