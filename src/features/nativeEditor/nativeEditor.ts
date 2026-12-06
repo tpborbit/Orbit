@@ -136,7 +136,7 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     toolbarSide: useToolbarSide.getState().side,
     // desk pets (Cute mode) walk over the native editor too
     pets: (settings.pets ?? []).filter(knownPet),
-    customIcons: await cachedIcons(settings.customIcons),
+    customIcons: await toolIconPngs(settings.customIcons),
     // (with each notebook's folder colour, for the dot on its tab)
     openDocs: await Promise.all(
       useOpenDocs.getState().ids.map(async (id) => {
@@ -231,57 +231,6 @@ function saveTools(tools: Record<string, unknown> | undefined) {
 let opening = false
 let searchRun = 0
 
-/** custom toolbar icons drawn once (not again for every notebook opened) */
-let iconCache: { key: string; pngs: Promise<Record<string, string>> } | undefined
-function cachedIcons(icons: Parameters<typeof toolIconPngs>[0]) {
-  const key = JSON.stringify(icons ?? {})
-  if (iconCache?.key !== key) iconCache = { key, pngs: toolIconPngs(icons) }
-  return iconCache.pngs
-}
-
-/**
- * Notebooks kept ready in the native editor (the one you just left, one loaded ahead): when each was last
- * up to date there. Opening one sends only what changed since. Older than 10 minutes: everything again.
- */
-const warmAt = new Map<string, number>()
-const WARM_FRESH = 10 * 60_000
-/** notebooks opened, newest first (what to load ahead) */
-const recentDocs: string[] = []
-
-async function warmIds(): Promise<string[]> {
-  if (mock()) return []
-  return (await OrbitNative.editorWarm().catch(() => ({ ids: [] as string[] }))).ids ?? []
-}
-
-/** what changed since it was kept ready (and the ids still there, so removed items go too) */
-async function deltaConfig(doc: OrbitDocument, startPageId: string | undefined, since: number) {
-  const config = await buildConfig(doc, startPageId)
-  // a little earlier than the stamp: a save that landed as it closed still comes along
-  const after = new Date(since - 60_000).toISOString()
-  const all = config.objects as CanvasObject[]
-  return { ...config, objects: all.filter((o) => (o.updatedAt ?? '') > after), allIds: all.map((o) => o.id) }
-}
-
-/** load the next notebook you're likely to open, a moment after this one is up */
-function prewarmNext(currentId: string, stillOpen: () => boolean) {
-  if (mock()) return
-  setTimeout(() => {
-    void (async () => {
-      if (!stillOpen()) return
-      const warm = await warmIds()
-      const next = [...recentDocs, ...useOpenDocs.getState().ids].find((id) => id !== currentId && !warm.includes(id))
-      if (!next || !stillOpen()) return
-      const d = await db.documents.get(next)
-      if (!d || !stillOpen()) return
-      const stamp = Date.now()
-      const config = await buildConfig(d)
-      if (!stillOpen()) return
-      await OrbitNative.editorPrewarm({ config: JSON.stringify(config) })
-      warmAt.set(next, stamp)
-    })().catch(() => {})
-  }, 2500)
-}
-
 /**
  * Open a document in the native editor. Resolves when it closes: "back" (to the library) or
  * "classic" (open the same page in the classic editor, for text, shapes, pictures…).
@@ -295,11 +244,7 @@ export async function openNativeEditor(
   if (opening) return { reason: 'classic' }
   opening = true
   try {
-    recentDocs.splice(0, recentDocs.length, doc.id, ...recentDocs.filter((id) => id !== doc.id).slice(0, 5))
-    // kept ready in this window: only what changed since goes across
-    const since = warmAt.get(doc.id)
-    const warm = since && Date.now() - since < WARM_FRESH ? (await warmIds()).includes(doc.id) : false
-    let config: NativeEditorConfig = warm ? await deltaConfig(doc, startPageId, since!) : await buildConfig(doc, startPageId)
+    const config = await buildConfig(doc, startPageId)
     // saves can arrive until the moment it closes; store them in order
     let chain = Promise.resolve()
     // items the native editor changed but doesn't draw itself (moved, resized, recoloured text, cards…) are redrawn
@@ -367,8 +312,8 @@ export async function openNativeEditor(
       send({ pages: configPages(cur), focus: cur.pages[Math.min(first, cur.pages.length - 1)]?.id, removed: { token, count: ids.length } })
     }
     const sendSnapshots = () => {
-      // tappable links of PDF planners (same rules as the classic editor); a notebook kept ready has them
-      if (!('allIds' in config)) void (async () => {
+      // tappable links of PDF planners (same rules as the classic editor)
+      void (async () => {
         const links: Record<string, Array<{ x: number; y: number; w: number; h: number; url?: string; pageId?: string }>> = {}
         for (const p of doc.pages) {
           if (closed) return
@@ -1294,22 +1239,10 @@ export async function openNativeEditor(
         }),
       )
       useNativeEditorOpen.setState({ open: true })
-      const opened = () => {
+      OrbitNative.openEditor({ config: JSON.stringify(config) }).then(() => {
         sendSnapshots()
         void sendFocus()
-        prewarmNext(doc.id, () => !closed)
-      }
-      OrbitNative.openEditor({ config: JSON.stringify(config) }).then(opened, async (e) => {
-        // it was let go in the meantime (memory): the whole notebook after all
-        if (warm && String((e as { message?: string })?.message ?? e).includes('cold')) {
-          try {
-            config = await buildConfig(doc, startPageId)
-            await OrbitNative.openEditor({ config: JSON.stringify(config) })
-            return opened()
-          } catch (e2) {
-            e = e2
-          }
-        }
+      }, (e) => {
         useNativeEditorOpen.setState({ open: false })
         handles.forEach((h) => void h.then((x) => x.remove()))
         reject(e)
@@ -1329,9 +1262,6 @@ export async function openNativeEditor(
     usePlayback.getState().close()
     if (useRecorder.getState().status === 'recording') await useRecorder.getState().stop()
     await chain
-    // kept ready natively (not for the classic editor): up to date as of now
-    if (result.reason !== 'classic') warmAt.set(doc.id, Date.now())
-    else warmAt.delete(doc.id)
     saveTools(result.tools)
     // toolbar items and Pencil / finger mode changed in the native toolbar's settings
     const t = result.tools as { toolbar?: string[]; inputMode?: string } | undefined
