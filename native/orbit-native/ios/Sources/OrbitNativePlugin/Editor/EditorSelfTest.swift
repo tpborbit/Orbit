@@ -24,7 +24,7 @@ extension EditorViewController {
         guard SelfTest.on, !SelfTest.started else { return }
         SelfTest.started = true
         SelfTest.log("editor open")
-        let full: [(String, () -> Void)] = SelfTest.tour ? [] : [
+        let full: [(String, () -> Void)] = [
             ("tool eraser", { [weak self] in self?.setTool(.eraser) }),
             ("tool lasso", { [weak self] in self?.setTool(.lasso) }),
             ("tool text", { [weak self] in self?.setTool(.text) }),
