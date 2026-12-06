@@ -513,9 +513,24 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return pageViews.first { $0.frame.contains(p) }
     }
 
+    /// how hard the Pencil presses, 0…1. The Pencil's scale goes to ~4.2 but writing uses ~0.3–1.5 of it, so the raw
+    /// share (force ÷ max) sat near 0.1–0.35 and every line looked the same. Normal writing now lands mid-way,
+    /// a light touch thin and a firm press full width (Settings → Pencil pressure: soft / normal / firm).
     func pressure(_ t: UITouch) -> Double {
         let m = t.maximumPossibleForce
-        return m > 0 ? Double(min(1, max(0, t.force / m))) : 0.5
+        guard m > 0, t.type == .pencil || t.force > 0 else { return 0.5 }
+        let f = Double(min(1, max(0, t.force / m)))
+        let k = EditorViewController.pressureGain
+        return min(1, max(0.04, pow(f * k, 0.85)))
+    }
+
+    /// Pencil pressure feel: soft (a light hand gets bold lines) · normal · firm (you press harder for bold)
+    static var pressureGain: Double {
+        switch UserDefaults.standard.string(forKey: "orbit-pencil-pressure") ?? "normal" {
+        case "soft": return 3.2
+        case "firm": return 1.6
+        default: return 2.3
+        }
     }
 
     func pencilBegan(_ t: UITouch, _ e: UIEvent) {
