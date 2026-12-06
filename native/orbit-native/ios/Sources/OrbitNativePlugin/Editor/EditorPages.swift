@@ -196,8 +196,130 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
 
     // MARK: Open tab (documents you have open; tap to switch; × to close)
 
+    /// folders opened in the Open list (this iPad)
+    static var expanded: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "orbit-editor-open-folders") ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: "orbit-editor-open-folders") }
+    }
+
+    /// Open: your folders (they open out into subfolders and notebooks); the notebooks you have open are marked,
+    /// the one you're in is highlighted. Tap a notebook to switch to it.
+    /// search at the top of Open (it stays put while the list below changes, so typing keeps the keyboard)
+    private lazy var treeSearch: UISearchTextField = {
+        let f = UISearchTextField()
+        f.placeholder = "Search"
+        f.font = .systemFont(ofSize: 13)
+        f.accessibilityIdentifier = "editor-open-search"
+        f.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        f.addAction(UIAction { [weak self] _ in _ = self?.buildTree() }, for: .editingChanged)
+        return f
+    }()
+
+    private func buildTree() -> Bool {
+        guard let host = host else { return false }
+        let st = OrbitShell.state
+        guard !st.docs.isEmpty else { return false }
+        openList.arrangedSubviews.filter { $0 !== treeSearch }.forEach { $0.removeFromSuperview() }
+        if treeSearch.superview !== openList { openList.insertArrangedSubview(treeSearch, at: 0) }
+        treeSearch.textColor = host.chromeInk
+        treeSearch.backgroundColor = host.chromeInk.withAlphaComponent(0.1)
+        openList.setCustomSpacing(10, after: treeSearch)
+        let ink = host.chromeInk
+        let openIds = Set(host.config.openDocs.map { $0.id })
+        let ids = Set(st.folders.map { $0.id })
+        // the folders above the notebook you're in start open
+        var exp = PagePanel.expanded
+        if let cur = st.doc(host.config.docId) {
+            var f = st.folders.first { $0.id == cur.folderId }
+            while let x = f { exp.insert(x.id); f = st.folders.first { $0.id == x.parentId } }
+        }
+        func docRow(_ d: ShellDoc, depth: Int) -> UIView {
+            var c = UIButton.Configuration.plain()
+            c.title = d.title
+            c.image = UIImage(systemName: openIds.contains(d.id) ? "book.fill" : "book.closed", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11))
+            c.imagePadding = 6
+            c.baseForegroundColor = ink.withAlphaComponent(openIds.contains(d.id) ? 1 : 0.75)
+            c.titleLineBreakMode = .byTruncatingTail
+            c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8 + CGFloat(depth) * 14, bottom: 6, trailing: 4)
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 13, weight: openIds.contains(d.id) ? .semibold : .regular); return a }
+            let b = UIButton(configuration: c)
+            b.contentHorizontalAlignment = .leading
+            b.layer.cornerRadius = 10
+            b.backgroundColor = d.id == host.config.docId ? host.accentSoft : .clear
+            b.accessibilityLabel = d.title + (openIds.contains(d.id) ? ", open" : "")
+            b.addAction(UIAction { [weak host] _ in
+                guard let host = host, d.id != host.config.docId else { return }
+                host.close("open:" + d.id)
+            }, for: .touchUpInside)
+            return b
+        }
+        func folderRow(_ f: ShellFolder, depth: Int) {
+            let isOpen = exp.contains(f.id)
+            let kids = st.folders.filter { $0.parentId == f.id }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            let docs = st.docs.filter { $0.folderId == f.id }.sorted { $0.updatedAt > $1.updatedAt }
+            var c = UIButton.Configuration.filled()
+            c.title = f.name
+            c.subtitle = nil
+            c.image = UIImage(systemName: isOpen ? "chevron.down" : "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .bold))
+            c.imagePadding = 8
+            c.baseBackgroundColor = shellColor(f.color, .systemGray).withAlphaComponent(0.28)
+            c.baseForegroundColor = ink
+            c.background.cornerRadius = 9
+            c.titleLineBreakMode = .byTruncatingTail
+            c.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 8 + CGFloat(depth) * 14, bottom: 7, trailing: 30)
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 13, weight: .semibold); return a }
+            let b = UIButton(configuration: c)
+            b.contentHorizontalAlignment = .leading
+            let n = UILabel()
+            n.text = "\(kids.count + docs.count)"
+            n.font = .systemFont(ofSize: 11, weight: .medium)
+            n.textColor = ink.withAlphaComponent(0.6)
+            n.translatesAutoresizingMaskIntoConstraints = false
+            b.addSubview(n)
+            NSLayoutConstraint.activate([n.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -10), n.centerYAnchor.constraint(equalTo: b.centerYAnchor)])
+            b.accessibilityLabel = "Folder \(f.name), \(isOpen ? "open" : "closed")"
+            b.addAction(UIAction { [weak self] _ in
+                var e = PagePanel.expanded
+                if e.contains(f.id) { e.remove(f.id) } else { e.insert(f.id) }
+                PagePanel.expanded = e
+                _ = self?.buildTree()
+            }, for: .touchUpInside)
+            openList.addArrangedSubview(b)
+            guard isOpen else { return }
+            for k in kids { folderRow(k, depth: depth + 1) }
+            for d in docs { openList.addArrangedSubview(docRow(d, depth: depth + 1)) }
+        }
+        // searching: the matching notebooks (and folders' notebooks), as a plain list
+        let q = (treeSearch.text ?? "").trimmingCharacters(in: .whitespaces)
+        if !q.isEmpty {
+            let hits = st.docs.filter { $0.title.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }.sorted { $0.updatedAt > $1.updatedAt }
+            for d in hits.prefix(60) { openList.addArrangedSubview(docRow(d, depth: 0)) }
+            if hits.isEmpty {
+                let l = UILabel()
+                l.text = "  No notebooks match"
+                l.font = .systemFont(ofSize: 12)
+                l.textColor = ink.withAlphaComponent(0.6)
+                openList.addArrangedSubview(l)
+            }
+            return true
+        }
+        let tops = st.folders.filter { $0.parentId.isEmpty || !ids.contains($0.parentId) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        for f in tops { folderRow(f, depth: 0) }
+        let loose = st.docs.filter { $0.folderId.isEmpty || !ids.contains($0.folderId) }.sorted { $0.updatedAt > $1.updatedAt }
+        if !loose.isEmpty {
+            let h = UILabel()
+            h.text = "  NOT IN A FOLDER"
+            h.font = .systemFont(ofSize: 10, weight: .semibold)
+            h.textColor = ink.withAlphaComponent(0.5)
+            openList.addArrangedSubview(h)
+            for d in loose { openList.addArrangedSubview(docRow(d, depth: 0)) }
+        }
+        return true
+    }
+
     private func buildOpen() {
         guard let host = host else { return }
+        if buildTree() { return }
         openList.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if host.config.openDocs.isEmpty {
             let l = UILabel()

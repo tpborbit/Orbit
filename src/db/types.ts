@@ -440,6 +440,8 @@ export interface DayPlan {
   priorityTaskIds: string[]
   notes: string
   boardId?: string
+  /** the day's native notebook (the iPad's day page / Today canvas) */
+  docId?: string
   updatedAt: string
 }
 

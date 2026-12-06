@@ -421,10 +421,11 @@ extension EditorViewController {
                 r.notebooks.open(folder: y2.id)
                 r.go("/documents")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    func find(_ v: UIView) -> UIView? { v.accessibilityIdentifier == "shell-folder-new" ? v : v.subviews.lazy.compactMap(find).first }
-                    let tile = find(r.notebooks)
-                    let h = tile?.bounds.height ?? 0
-                    SelfTest.log(h > 100 ? "shell empty folder PASS (tile \(Int(tile?.bounds.width ?? 0))×\(Int(h)))" : "shell empty folder FAIL (tile \(Int(tile?.bounds.width ?? 0))×\(Int(h)))")
+                    // no New folder tile in a folder without folders; the New folder button sits by Import
+                    func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
+                    let tile = find(r.notebooks, "shell-folder-new")
+                    let button = find(r.notebooks, "shell-new-folder")
+                    SelfTest.log(tile == nil && button != nil ? "shell empty folder PASS" : "shell empty folder FAIL tile=\(tile != nil) button=\(button != nil)")
                 }
             }),
             ("native shell: where should this go", {

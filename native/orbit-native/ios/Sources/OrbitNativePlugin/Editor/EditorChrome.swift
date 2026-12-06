@@ -590,7 +590,8 @@ extension EditorViewController {
         right.frame = CGRect(x: w - 12 - rs.width, y: safe.top + 6, width: rs.width, height: 38)
         if let left = topBar.contentView.viewWithTag(101) {
             // with tabs showing, the title box only needs ‹ and the pages button (the tab names the notebook)
-            let tabsOn = chrome.tabs != nil && !compactWidth && config.openDocs.count > 0
+            // narrow windows (Split View) keep the tabs too: they matter more than the title (they scroll sideways)
+            let tabsOn = chrome.tabs != nil && config.openDocs.count > 0
             titleLabel.isHidden = tabsOn
             let ls = left.systemLayoutSizeFitting(CGSize(width: max(200, right.frame.minX - 24), height: 38), withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .required)
             left.frame = CGRect(x: 12, y: safe.top + 6, width: min(ls.width, right.frame.minX - 24), height: 38)

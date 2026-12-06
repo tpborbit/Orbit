@@ -38,6 +38,24 @@ export async function importAnyFile(f: File, folderId?: string, opts: { as?: 'no
   return { doc, board: null }
 }
 
+/** a file's pages added into a notebook you have open: before or after a page, or at the end */
+export async function importIntoDoc(f: File, docId: string, pageId: string, where: 'before' | 'after' | 'end') {
+  const target = await db.documents.get(docId)
+  if (!target) throw new Error('That notebook is gone')
+  const { doc: tmp } = await importAnyFile(f)
+  // the new pages keep pointing at the imported file; anything on them (pictures) moves along
+  const pages = tmp.pages.map((p) => (p.source.kind === 'pdf' ? { ...p, source: { ...p.source, fileId: p.source.fileId ?? tmp.fileId } } : p))
+  const objs = await db.canvasObjects.where('ownerId').startsWith(`${tmp.id}:`).toArray()
+  for (const o of objs) await db.canvasObjects.update(o.id, { ownerId: `${docId}:${o.ownerId.slice(tmp.id.length + 1)}` })
+  const all = [...target.pages]
+  const i = all.findIndex((p) => p.id === pageId)
+  const at = where === 'end' || i < 0 ? all.length : where === 'before' ? i : i + 1
+  all.splice(at, 0, ...pages)
+  await db.documents.update(docId, { pages: all, updatedAt: nowIso() })
+  await db.documents.delete(tmp.id)
+  return { doc: target, firstPageId: pages[0]?.id }
+}
+
 /** every page of a notebook on a new infinite board (four across) */
 export async function placeOnNewBoard(doc: OrbitDocument) {
   const board = await createBoard({ name: doc.title })

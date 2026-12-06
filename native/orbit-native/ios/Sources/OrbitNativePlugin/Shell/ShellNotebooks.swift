@@ -60,14 +60,23 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private var lastW: CGFloat = 0
     override func layoutSubviews() {
         super.layoutSubviews()
+        if abs(bounds.width - lastW) > 1 {
+            lastW = bounds.width
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.top.set(self.st, folder: self.folder, favourites: self.favourites, query: self.query)
+            }
+        }
         let th: CGFloat = 158
         let paper = st.theme.paper
         top.frame = CGRect(x: 0, y: safeAreaInsets.top + 8, width: bounds.width, height: th)
         let y = top.frame.maxY
-        let side: CGFloat = paper ? 250 : 0
-        paperSide.isHidden = !paper
+        // Split View / narrow: no Paper folder column, so the notebooks keep their room
+        let side: CGFloat = paper && bounds.width >= 760 ? 250 : 0
+        paperSide.isHidden = side == 0
         paperSide.frame = CGRect(x: 28, y: y + 4, width: 220, height: bounds.height - y - 10)
         grid.frame = CGRect(x: side, y: y, width: bounds.width - side, height: bounds.height - y)
         grid.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 40, right: 0)
@@ -224,7 +233,8 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
         switch section {
         case 0: return atHome ? 1 : 0   // one strip: Today canvas + your recent notebooks, scrolling sideways
-        case 1: return subfolders.count + (query.isEmpty && !favourites ? 1 : 0)
+        // the New folder tile only beside other folders (it's also next to Import at the top)
+        case 1: return subfolders.isEmpty ? 0 : subfolders.count + (query.isEmpty && !favourites ? 1 : 0)
         case 2: return shown.count
         default: return query.trimmingCharacters(in: .whitespaces).count >= 2 ? max(hits.count, 1) : 0
         }
@@ -296,11 +306,11 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         if ip.section == 3 { return CGSize(width: w, height: 64) }
         if ip.section == 1 {
             // big folders, like Goodnotes: same columns as the notebooks
-            let n = max(3, floor((w + 16) / 150))
+            let n = max(w < 500 ? 2 : 3, floor((w + 16) / 150))
             let cw = floor((w - 16 * (n - 1)) / n)
             return CGSize(width: cw, height: cw * 0.78 + 46)
         }
-        let n = max(3, floor((w + 16) / 150))
+        let n = max(w < 500 ? 2 : 3, floor((w + 16) / 150))
         let cw = floor((w - 16 * (n - 1)) / n)
         return CGSize(width: cw, height: cw * 4 / 3 + 46)
     }
@@ -329,6 +339,17 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         }
         let d = shown[ip.item]
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in self?.menu(for: d) }
+    }
+
+    /// the notebook open in the editor right now (shown over the app), if any
+    static func openEditor() -> EditorViewController? {
+        var top = OrbitShell.root?.host
+        while let p = top?.presentedViewController {
+            if let e = p as? EditorViewController { return e }
+            if let n = p as? UINavigationController, let e = n.viewControllers.first as? EditorViewController { return e }
+            top = p
+        }
+        return nil
     }
 
     // MARK: files from other apps (shared, "Open in Orbit", dropped)
@@ -443,6 +464,10 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         let vc = ShellFolderPicker(title: title, subtitle: subtitle, button: button, selected: start, excluding: excluding, done: done)
         vc.importing = importing
         vc.onExtra = extra
+        if importing, let ed = ShellNotebooks.openEditor(), ed.config.pages.indices.contains(ed.currentPage) {
+            vc.intoDoc = (ed.config.docId, ed.config.title, ed.config.pages[ed.currentPage].id)
+            vc.importAs = "into"
+        }
         let nav = UINavigationController(rootViewController: vc)
         nav.modalPresentationStyle = .formSheet
         root?.present(nav)
@@ -711,8 +736,16 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         rule.isHidden = !t.paper
         rule.backgroundColor = t.pInk
         buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        buttons.addArrangedSubview(shellButton("Import", symbol: "square.and.arrow.down", theme: t) { [weak owner] in owner?.importFiles() })
-        let nb = shellButton("New notebook", symbol: "plus", theme: t, primary: true) { [weak owner] in owner?.newNotebook() }
+        let narrow = bounds.width < 640
+        let nf = shellButton(narrow ? "" : "New folder", symbol: "folder.badge.plus", theme: t) { [weak owner] in owner?.newFolder() }
+        nf.accessibilityLabel = "New folder"
+        nf.accessibilityIdentifier = "shell-new-folder"
+        buttons.addArrangedSubview(nf)
+        let im = shellButton(narrow ? "" : "Import", symbol: "square.and.arrow.down", theme: t) { [weak owner] in owner?.importFiles() }
+        im.accessibilityLabel = "Import"
+        buttons.addArrangedSubview(im)
+        let nb = shellButton(narrow ? "" : "New notebook", symbol: "plus", theme: t, primary: true) { [weak owner] in owner?.newNotebook() }
+        nb.accessibilityLabel = "New notebook"
         nb.accessibilityIdentifier = "shell-new-notebook"
         buttons.addArrangedSubview(nb)
         // never touch the text while you're typing
@@ -760,7 +793,6 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         chipRow.addArrangedSubview(gap)
         let fav = chip("Favourites", symbol: "star.fill", on: favourites, tint: .systemYellow) { [weak owner] in owner?.pick("★") }
         chipRow.addArrangedSubview(fav)
-        chipRow.addArrangedSubview(chip("Folder", symbol: "plus", on: false) { [weak owner] in owner?.newFolder() })
         setNeedsLayout()
     }
 
@@ -921,12 +953,17 @@ final class ShellFolderPicker: UITableViewController {
     private let excluding: String?
     private let done: (String) -> Void
     private var rows: [(f: ShellFolder?, depth: Int)] = []
+    private var open = Set<String>()
+    private var openedOnce = false
     /// importing: how (a notebook, a planner notebook, or every page on a board) and which project
     var importing = false
+    /// a notebook is open: its pages can take the file too (before / after the page you're on, or at the end)
+    var intoDoc: (id: String, title: String, pageId: String)?
+    private var where_ = "after"
     /// shown inside another sheet (New notebook): goes back instead of closing
     var pushed = false
     var onExtra: (([String: Any]) -> Void)?
-    private var importAs = "notebook"
+    var importAs = "notebook"
     private var projectId = ""
     private var folderSection: Int { importing ? 1 : 0 }
 
@@ -948,7 +985,11 @@ final class ShellFolderPicker: UITableViewController {
         let go = UIBarButtonItem(title: button, primaryAction: UIAction { [weak self] _ in
             guard let self = self else { return }
             let id = self.selected
-            if self.importing { self.onExtra?(["as": self.importAs, "projectId": self.projectId]) }
+            if self.importing {
+                var x: [String: Any] = ["as": self.importAs, "projectId": self.projectId]
+                if self.importAs == "into", let d = self.intoDoc { x["docId"] = d.id; x["pageId"] = d.pageId; x["where"] = self.where_ }
+                self.onExtra?(x)
+            }
             if self.pushed {
                 self.done(id)
                 self.navigationController?.popViewController(animated: true)
@@ -973,12 +1014,18 @@ final class ShellFolderPicker: UITableViewController {
         let all = OrbitShell.state.folders
         let ids = Set(all.map { $0.id })
         rows = [(nil, 0)]
+        // folders fold: those above the chosen one start open; the arrow on the right opens or closes one
+        if !openedOnce {
+            openedOnce = true
+            var f = all.first { $0.id == selected }
+            while let x = f { open.insert(x.id); f = all.first { $0.id == x.parentId } }
+        }
         func walk(_ parent: String, _ depth: Int) {
             let kids = all.filter { parent.isEmpty ? ($0.parentId.isEmpty || !ids.contains($0.parentId)) : $0.parentId == parent }
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             for f in kids where f.id != excluding {
                 rows.append((f, depth))
-                if depth < 12 { walk(f.id, depth + 1) }
+                if depth < 12 && open.contains(f.id) { walk(f.id, depth + 1) }
             }
         }
         walk("", 1)
@@ -1008,9 +1055,9 @@ final class ShellFolderPicker: UITableViewController {
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int { importing ? 2 : 1 }
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { section < folderSection ? 2 : rows.count }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { section < folderSection ? (importAs == "into" ? 3 : 2) : (importAs == "into" ? 0 : rows.count) }
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        importing ? (section == 0 ? "Import as" : "Location") : nil
+        importing ? (section == 0 ? "Import as" : importAs == "into" ? nil : "Location") : nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
@@ -1018,13 +1065,28 @@ final class ShellFolderPicker: UITableViewController {
             let c = UITableViewCell(style: .value1, reuseIdentifier: nil)
             c.selectionStyle = .none
             if ip.row == 0 {
-                let seg = UISegmentedControl(items: ["Notebook", "Planner notebook", "Pages on a board"])
-                seg.selectedSegmentIndex = ["notebook", "planner", "board"].firstIndex(of: importAs) ?? 0
+                let modes = intoDoc == nil ? ["notebook", "planner", "board"] : ["into", "notebook", "planner", "board"]
+                let names = modes.map { ["into": "Into this notebook", "notebook": "Notebook", "planner": "Planner", "board": "On a board"][$0]! }
+                let seg = UISegmentedControl(items: names)
+                seg.selectedSegmentIndex = modes.firstIndex(of: importAs) ?? 0
                 seg.accessibilityIdentifier = "import-as"
-                seg.addAction(UIAction { [weak self, weak seg] _ in self?.importAs = ["notebook", "planner", "board"][seg?.selectedSegmentIndex ?? 0] }, for: .valueChanged)
+                seg.addAction(UIAction { [weak self, weak seg] _ in
+                    self?.importAs = modes[seg?.selectedSegmentIndex ?? 0]
+                    self?.tableView.reloadData()
+                }, for: .valueChanged)
                 seg.translatesAutoresizingMaskIntoConstraints = false
                 c.contentView.addSubview(seg)
                 NSLayoutConstraint.activate([seg.leadingAnchor.constraint(equalTo: c.contentView.layoutMarginsGuide.leadingAnchor), seg.trailingAnchor.constraint(equalTo: c.contentView.layoutMarginsGuide.trailingAnchor), seg.topAnchor.constraint(equalTo: c.contentView.topAnchor, constant: 8), seg.bottomAnchor.constraint(equalTo: c.contentView.bottomAnchor, constant: -8)])
+            } else if ip.row == 1 && importAs == "into" {
+                var cfg = UIListContentConfiguration.valueCell()
+                cfg.text = "Into “\(intoDoc?.title ?? "")”"
+                c.contentConfiguration = cfg
+                let seg = UISegmentedControl(items: ["Before this page", "After this page", "At the end"])
+                seg.selectedSegmentIndex = ["before", "after", "end"].firstIndex(of: where_) ?? 1
+                seg.accessibilityIdentifier = "import-where"
+                seg.addAction(UIAction { [weak self, weak seg] _ in self?.where_ = ["before", "after", "end"][seg?.selectedSegmentIndex ?? 1] }, for: .valueChanged)
+                c.accessoryView = seg
+                seg.sizeToFit()
             } else {
                 var cfg = UIListContentConfiguration.valueCell()
                 cfg.text = "Project"
@@ -1058,6 +1120,25 @@ final class ShellFolderPicker: UITableViewController {
         c.contentConfiguration = cfg
         c.indentationLevel = r.depth
         c.indentationWidth = 18
+        if let f = r.f, OrbitShell.state.folders.contains(where: { $0.parentId == f.id && $0.id != excluding }) {
+            let b = UIButton(type: .system)
+            b.setImage(UIImage(systemName: open.contains(f.id) ? "chevron.down" : "chevron.right"), for: .normal)
+            b.frame = CGRect(x: 0, y: 0, width: 36, height: 36)
+            b.accessibilityLabel = open.contains(f.id) ? "Close \(f.name)" : "Open \(f.name)"
+            b.addAction(UIAction { [weak self] _ in
+                guard let self = self else { return }
+                if self.open.contains(f.id) { self.open.remove(f.id) } else { self.open.insert(f.id) }
+                self.build()
+            }, for: .touchUpInside)
+            c.editingAccessoryView = nil
+            c.accessoryView = (f.id == selected) ? nil : b
+            if f.id == selected {
+                let row = UIStackView(arrangedSubviews: [UIImageView(image: UIImage(systemName: "checkmark")), b])
+                row.spacing = 4
+                row.frame = CGRect(x: 0, y: 0, width: 64, height: 36)
+                c.accessoryView = row
+            }
+        }
         c.accessoryType = (r.f?.id ?? "") == selected ? .checkmark : .none
         c.accessibilityIdentifier = "picker-" + (r.f?.name ?? "top")
         return c
@@ -1611,6 +1692,15 @@ final class ShellRecentStrip: UICollectionViewCell, UIContextMenuInteractionDele
     @objc private func tapped(_ g: UITapGestureRecognizer) {
         guard let i = g.view?.tag else { return }
         if i < 0 { OrbitShell.command("todayCanvas") } else if i < docs.count { OrbitShell.command("openDoc", ["id": docs[i].id]) }
+    }
+
+    /// the tile itself lifts (rounded, no stray background)
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
+        guard let v = interaction.view else { return nil }
+        let p = UIPreviewParameters()
+        p.visiblePath = UIBezierPath(roundedRect: v.bounds, cornerRadius: 14)
+        p.backgroundColor = .clear
+        return UITargetedPreview(view: v, parameters: p)
     }
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
