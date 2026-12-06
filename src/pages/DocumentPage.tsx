@@ -158,9 +158,7 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
               setPick(null)
             }}
           />
-        ) : (
-          'Opening…'
-        )}
+        ) : null /* the native editor opens over this (the last page stays on screen while it does) */}
       </div>
     )
   return <DocumentEditor doc={doc} />

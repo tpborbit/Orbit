@@ -48,9 +48,23 @@ async function backupOne(id: string, force: boolean): Promise<boolean> {
   return false
 }
 
-/** a notebook was closed: back it up (if a folder is on) */
+const waiting = new Set<string>()
+let idleTimer: ReturnType<typeof setTimeout> | undefined
+/** a notebook was closed: back it up later, when nothing is being opened (building its file takes a moment,
+ *  and doing it right away slowed down opening the next notebook) */
 export function backupAfterClose(id: string) {
-  running = running.then(async () => ((await backupTargetsOn()) ? Number(await backupOne(id, false).catch(() => false)) : 0))
+  waiting.add(id)
+  clearTimeout(idleTimer)
+  idleTimer = setTimeout(() => {
+    const ids = [...waiting]
+    waiting.clear()
+    running = running.then(async () => {
+      if (!(await backupTargetsOn())) return 0
+      let n = 0
+      for (const d of ids) n += Number(await backupOne(d, false).catch(() => false))
+      return n
+    })
+  }, 90_000)
 }
 
 /** every notebook changed since its last backup (`all`: every notebook); returns how many were written */
