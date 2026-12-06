@@ -27,9 +27,9 @@ import { remaining } from '../../lib/timer'
 import { createFolder, deleteFolder } from '../folders/folders'
 import { useSync, syncNow } from '../../sync/engine'
 import { signOut } from '../../sync/auth'
-import { useCalendars, connectDeviceCalendars, disconnectDeviceCalendars, setCalendarShown, setAccountShown, accountOf, loadCalendars } from '../calendar/events'
+import { writableTargets, savePlannerEvent as saveEv, deletePlannerEvent, useCalendars, connectDeviceCalendars, disconnectDeviceCalendars, setCalendarShown, setAccountShown, accountOf, loadCalendars } from '../calendar/events'
 import { TOOLBAR_ITEM_LABEL } from '../../canvas/ToolbarCustomizer'
-import { importAnyFile } from '../../pdf/ImportDialog'
+import { importAnyFile, importIntoDoc } from '../../pdf/ImportDialog'
 import { searchEverything } from '../../pdf/searchAll'
 import { Capacitor } from '@capacitor/core'
 import type { ToolbarItem } from '../../db/types'
@@ -37,7 +37,7 @@ import { OrbitNative, isIosApp } from '../../native'
 import { ensureCopied } from '../../pdf/nativePdf'
 import { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled } from '../nativeEditor/nativeEditor'
 import { deleteAllData, exportBackup, importBackup } from '../../lib/backup'
-import { newId, nowIso, toDateKey } from '../../lib/util'
+import { fromDateKey, newId, nowIso, toDateKey } from '../../lib/util'
 
 /** the shell is on (the web app hides its own sidebar and leaves room for the native one) */
 /** the native layout around the web page: the sidebar's width, or (Paper) the tab bar's height at the top */
@@ -49,6 +49,19 @@ export function takeIncoming(f: File) {
   const key = `in-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
   incomingFiles.set(key, f)
   void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'incoming', key, name: f.name }) })
+}
+
+/** bring one file in as the import sheet asked: into the open notebook, or as its own notebook / board */
+async function bringIn(f: File, c: Record<string, unknown>): Promise<string> {
+  const str = (k: string) => (typeof c[k] === 'string' ? (c[k] as string) : '')
+  if (str('as') === 'into' && str('docId')) {
+    const r = await importIntoDoc(f, str('docId'), str('pageId'), (str('where') || 'after') as 'after')
+    // the notebook is open: it shows the new pages and goes to the first one
+    window.dispatchEvent(new CustomEvent('orbit:doc-pages', { detail: { docId: r.doc.id, focus: r.firstPageId } }))
+    return ''
+  }
+  const r = await importAnyFile(f, str('folderId') || undefined, { as: (str('as') || 'notebook') as 'notebook', projectId: str('projectId') })
+  return r.board ? `/board/${r.board.id}` : `/doc/${r.doc.id}`
 }
 
 const SHELL_OFF_KEY = 'orbit-native-shell-off'
@@ -205,6 +218,34 @@ const b64 = (blob: Blob) =>
 /** mounted once in the app: starts the native shell on the iPad and keeps it up to date */
 let restoredLastRoute = false
 
+/** a day's page as a native notebook (dotted, in the "Day pages" folder): the iPad's day page and Today canvas */
+async function getDayNotebook(date: string) {
+  const plan = await db.dayPlans.get(date)
+  if (plan?.docId) {
+    const d = await db.documents.get(plan.docId)
+    if (d) return d
+  }
+  let folder = (await db.folders.toArray()).find((f) => f.name === 'Day pages' && !f.parentId)
+  if (!folder) folder = await createFolder('Day pages', undefined, '#8e8e93')
+  const now = nowIso()
+  const { format } = await import('date-fns')
+  const doc: OrbitDocument = {
+    id: newId(),
+    title: `Day · ${format(fromDateKey(date), 'EEE d MMM yyyy')}`,
+    kind: 'notebook',
+    pages: Array.from({ length: 3 }, () => ({ id: newId(), source: { kind: 'template' as const, template: 'dotted' as const }, width: 595, height: 842, rotation: 0 })),
+    favorite: false,
+    paper: 'white',
+    isPlanner: false,
+    folderId: folder.id,
+    createdAt: now,
+    updatedAt: now,
+  }
+  await db.documents.add(doc)
+  await db.dayPlans.put({ date, priorityTaskIds: plan?.priorityTaskIds ?? [], notes: plan?.notes ?? '', boardId: plan?.boardId, docId: doc.id, updatedAt: now })
+  return doc
+}
+
 export function useNativeShellBridge() {
   // react-router gives a new navigate on every page change: keep the latest in a ref, so the bridge starts once
   // (restarting it on each change also re-ran "back to where you were", which bounced Today away)
@@ -273,6 +314,7 @@ export function useNativeShellBridge() {
             const y = useSync.getState()
             return { email: y.user?.email ?? '', state: y.state, pending: y.pending, lastSync: y.lastSync ?? 0, error: y.error ?? '' }
           })(),
+          eventTargets: writableTargets(),
           calendars: (() => {
             const c = useCalendars.getState()
             return { connected: c.connected, access: c.access ?? '', accounts: c.accounts, list: c.calendars.map((x) => ({ id: x.id, title: x.title, color: x.color, account: accountOf(x), shown: !c.hidden.includes(x.id) })) }
@@ -349,7 +391,7 @@ export function useNativeShellBridge() {
           nav(`/doc/${s('id')}${c.pageId ? `?pageId=${s('pageId')}` : ''}`)
           break
         case 'todayCanvas':
-          nav(`/board/${(await getDayBoard(toDateKey())).id}`)
+          nav(`/doc/${(await getDayNotebook(toDateKey())).id}`)
           break
         case 'addToday':
           if (s('title').trim()) await createTask({ title: s('title').trim(), dueDate: toDateKey() })
@@ -527,13 +569,35 @@ export function useNativeShellBridge() {
               editable: r.writable && !r.recurring,
             }))
           }
-          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'events', from, to, events: [...own.map((e) => ({ id: e.id, title: e.title, start: e.start, end: e.end, allDay: e.allDay, color: e.color, editable: true })), ...ext] }) })
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'events', from, to, events: [...own.map((e) => ({ id: e.id, title: e.title, start: e.start, end: e.end, allDay: e.allDay, color: e.color, notes: e.notes ?? '', editable: true })), ...ext] }) })
           break
         }
         case 'addEvent':
           await savePlannerEvent({ id: newId(), title: s('title').trim() || 'Event', start: Number(c.start), end: Number(c.end), allDay: false, color: '#0a84ff', notes: '', createdAt: nowIso(), updatedAt: nowIso() }, ORBIT)
           void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'eventsChanged' }) })
           break
+        // the native event editor: a new event or a change (title, times, all-day, calendar, notes)
+        case 'saveEvent': {
+          const start = Number(c.start), end = Math.max(Number(c.end), Number(c.start) + 15 * 60000)
+          const base = { id: s('id') || newId(), title: s('title').trim() || 'Event', start, end, allDay: !!c.allDay, color: s('color') || '#0a84ff', notes: s('notes'), createdAt: nowIso(), updatedAt: nowIso() }
+          if (s('eventId')) {
+            await saveEv({ ...base, ext: { provider: 'device', eventId: s('eventId'), calendarId: s('calendarId'), calendarName: '', editable: true, recurring: false } })
+          } else if (s('id')) {
+            const e = await db.events.get(s('id'))
+            await saveEv({ ...(e ?? base), ...base, createdAt: e?.createdAt ?? base.createdAt })
+          } else {
+            await saveEv(base, s('target') || ORBIT)
+          }
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'eventsChanged' }) })
+          break
+        }
+        case 'deleteEvent': {
+          if (s('eventId')) {
+            await deletePlannerEvent({ id: s('id'), title: '', start: 0, end: 0, allDay: false, color: '', notes: '', createdAt: '', updatedAt: '', ext: { provider: 'device', eventId: s('eventId'), calendarId: s('calendarId'), calendarName: '', editable: true, recurring: false } })
+          } else await db.events.delete(s('id'))
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'eventsChanged' }) })
+          break
+        }
         // dragged in the Planner's day: your own events and the iPad's (where the calendar lets you)
         case 'moveEvent': {
           const start = Number(c.start), end = Number(c.end)
@@ -547,6 +611,9 @@ export function useNativeShellBridge() {
           break
         }
         case 'dayPage':
+          nav(`/doc/${(await getDayNotebook(s('date') || toDateKey())).id}`)
+          break
+        case 'dayBoard':
           nav(`/board/${(await getDayBoard(s('date') || toDateKey())).id}`)
           break
         // ---- focus
@@ -717,15 +784,15 @@ export function useNativeShellBridge() {
           for (let i = 0; i < paths.length; i++) {
             try {
               const blob = await (await fetch(Capacitor.convertFileSrc(paths[i]))).blob()
-              const r = await importAnyFile(new File([blob], names[i] ?? 'file', { type: blob.type }), s('folderId') || undefined, { as: (s('as') || 'notebook') as 'notebook', projectId: s('projectId') })
+              last = await bringIn(new File([blob], names[i] ?? 'file', { type: blob.type }), c)
               done++
-              last = r.board ? `board:${r.board.id}` : r.doc.id
             } catch (e) {
               void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `${names[i]}: ${e instanceof Error ? e.message : String(e)}` }) })
             }
           }
           void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: done ? `Imported ${done} file${done === 1 ? '' : 's'}` : 'Nothing imported' }) })
-          if (done === 1 && last) nav(last.startsWith('board:') ? `/board/${last.slice(6)}` : `/doc/${last}`)
+          // what you imported opens (the last one, when there were several)
+          if (last) nav(last)
           break
         }
         // ---- search inside every notebook (PDF text, typed text; handwriting is searched on the iPad)
@@ -762,8 +829,8 @@ export function useNativeShellBridge() {
           incomingFiles.delete(s('key'))
           if (!f) break
           try {
-            const r = await importAnyFile(f, s('folderId') || undefined, { as: (s('as') || 'notebook') as 'notebook', projectId: s('projectId') })
-            nav(r.board ? `/board/${r.board.id}` : `/doc/${r.doc.id}`)
+            const to = await bringIn(f, c)
+            if (to) nav(to)
           } catch (e) {
             void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `${f.name}: ${e instanceof Error ? e.message : String(e)}` }) })
           }
@@ -774,8 +841,8 @@ export function useNativeShellBridge() {
           if (!r.data) break
           const bin = Uint8Array.from(atob(r.data), (x) => x.charCodeAt(0))
           try {
-            const x = await importAnyFile(new File([bin], r.name || 'download.pdf', { type: r.mime || 'application/pdf' }), s('folderId') || undefined, { as: (s('as') || 'notebook') as 'notebook', projectId: s('projectId') })
-            nav(x.board ? `/board/${x.board.id}` : `/doc/${x.doc.id}`)
+            const to = await bringIn(new File([bin], r.name || 'download.pdf', { type: r.mime || 'application/pdf' }), c)
+            if (to) nav(to)
           } catch (e) {
             void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: e instanceof Error ? e.message : String(e) }) })
           }

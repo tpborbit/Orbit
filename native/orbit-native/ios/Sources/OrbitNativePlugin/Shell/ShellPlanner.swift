@@ -7,6 +7,7 @@ final class ShellPlanner: ShellPage {
     private var month: Bool { mode == 2 }
     private var anchor = Date()
     private weak var schedule: ShellDaySchedule?
+    private var monthEvents: [ObjectIdentifier: [String: Any]] = [:]
     private var ghost: UIView?
 
     override func build() -> [UIView] {
@@ -29,6 +30,7 @@ final class ShellPlanner: ShellPage {
         var out: [UIView] = [header("Planner", sub, buttons: [range, prev, todayB, next, addB])]
 
         let by = focusByDay()
+        monthEvents = [:]
         if mode == 0 {
             out.append(contentsOf: dayView())
         } else if !month {
@@ -232,7 +234,8 @@ final class ShellPlanner: ShellPage {
 
     private func itemMenu(_ it: ShellDaySchedule.Item) {
         if it.kind == "event" {
-            root?.toast(it.editable ? "Hold the event to move it; drag its bottom edge to change how long" : "A repeating or read-only event: change it in the Calendar app")
+            // tap: change or delete it (hold to move it, drag its bottom edge for how long)
+            openEvent(it.raw)
             return
         }
         guard it.kind == "task" else { return }
@@ -291,6 +294,9 @@ final class ShellPlanner: ShellPage {
                     l.backgroundColor = shellColor(e.str("color"), .systemGray).withAlphaComponent(0.22)
                     l.layer.cornerRadius = 3
                     l.clipsToBounds = true
+                    // tap an event in the month: change or delete it (the day box looks up which chip was tapped)
+                    l.accessibilityIdentifier = "month-event"
+                    monthEvents[ObjectIdentifier(l)] = e
                     lines.append(l)
                 }
                 let due = st.tasks.filter { $0.str("dueDate") == key && $0.str("status") != "done" }.count
@@ -304,26 +310,38 @@ final class ShellPlanner: ShellPage {
                 col.translatesAutoresizingMaskIntoConstraints = false
                 box.addSubview(col)
                 NSLayoutConstraint.activate([col.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 6), col.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -6), col.topAnchor.constraint(equalTo: box.topAnchor, constant: 6), box.heightAnchor.constraint(equalToConstant: 96)])
-                cells.append(ShellTap(box) { [weak self] in self?.anchor = d; self?.mode = 0; self?.refresh() })
+                let g = ShellTapGesture { [weak self, weak box] p in
+                    guard let self = self, let box = box else { return }
+                    func chip(_ v: UIView) -> UIView? {
+                        if v.accessibilityIdentifier == "month-event", v.convert(v.bounds, to: box).contains(p) { return v }
+                        return v.subviews.lazy.compactMap(chip).first
+                    }
+                    if let c = chip(box), let ev = self.monthEvents[ObjectIdentifier(c)] { self.openEvent(ev); return }
+                    self.anchor = d
+                    self.mode = 0
+                    self.refresh()
+                }
+                box.addGestureRecognizer(g)
+                box.isAccessibilityElement = true
+                box.accessibilityTraits = .button
+                box.accessibilityLabel = ShellDates.fmt(d, "EEEE d MMMM")
+                cells.append(box)
             }
             rows.append(row(cells, spacing: 6, equal: true))
         }
         return column(rows, spacing: 6)
     }
 
+    /// Add event: the full editor (title, all-day, start, end, calendar, notes), starting on the day you're looking at
     private func addEvent() {
-        let a = UIAlertController(title: "Add event", message: "Today, at the next full hour", preferredStyle: .alert)
-        a.addTextField { f in f.placeholder = "Title"; f.autocapitalizationType = .sentences }
-        a.addTextField { f in f.placeholder = "Start time (e.g. 14:30)"; f.keyboardType = .numbersAndPunctuation }
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        a.addAction(UIAlertAction(title: "Add", style: .default) { [weak a] _ in
-            let title = a?.textFields?[0].text ?? ""
-            let tt = (a?.textFields?[1].text ?? "").split(separator: ":").compactMap { Int($0) }
-            var start = Calendar.current.date(bySetting: .minute, value: 0, of: Date().addingTimeInterval(3600)) ?? Date()
-            if tt.count >= 1, let d = Calendar.current.date(bySettingHour: tt[0], minute: tt.count > 1 ? tt[1] : 0, second: 0, of: Date()) { start = d }
-            let ms = start.timeIntervalSince1970 * 1000
-            OrbitShell.command("addEvent", ["title": title, "start": ms, "end": ms + 3_600_000])
-        })
-        root?.present(a)
+        let cal = Calendar.current
+        let base = cal.isDateInToday(anchor) ? Date().addingTimeInterval(3600) : cal.date(bySettingHour: 9, minute: 0, second: 0, of: anchor) ?? anchor
+        openEvent(nil, start: cal.date(bySetting: .minute, value: 0, of: base) ?? base)
+    }
+
+    func openEvent(_ e: [String: Any]?, start: Date? = nil) {
+        let nav = UINavigationController(rootViewController: ShellEventEditor(event: e, start: start))
+        nav.modalPresentationStyle = .formSheet
+        root?.present(nav)
     }
 }

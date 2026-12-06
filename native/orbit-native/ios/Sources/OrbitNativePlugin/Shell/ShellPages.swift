@@ -17,6 +17,7 @@ extension Dictionary where Key == String, Value == Any {
 enum ShellDates {
     static let keyFmt: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f }()
     static func key(_ d: Date = Date()) -> String { keyFmt.string(from: d) }
+    static func parse(_ k: String) -> Date? { k.isEmpty ? nil : keyFmt.date(from: k) }
     static func date(_ k: String) -> Date? { keyFmt.date(from: k) }
     static func fmt(_ d: Date, _ f: String) -> String { let o = DateFormatter(); o.dateFormat = f; return o.string(from: d) }
     static func minutes(_ ms: Double) -> String {
@@ -370,6 +371,31 @@ class ShellPage: UIView {
         return holder
     }
 
+    /// any due date, from a calendar
+    func pickDue(_ task: [String: Any]) {
+        let vc = UIViewController()
+        let p = UIDatePicker()
+        p.datePickerMode = .date
+        p.preferredDatePickerStyle = .inline
+        if let d = ShellDates.parse(task.str("dueDate")) { p.date = d }
+        p.translatesAutoresizingMaskIntoConstraints = false
+        vc.view.addSubview(p)
+        vc.view.backgroundColor = .systemBackground
+        NSLayoutConstraint.activate([p.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: 12), p.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -12), p.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: 8)])
+        vc.title = task.str("title")
+        vc.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak vc] _ in vc?.dismiss(animated: true) })
+        let done = UIBarButtonItem(title: "Set date", primaryAction: UIAction { [weak vc, weak p] _ in
+            if let d = p?.date { OrbitShell.command("updateTask", ["id": task.str("id"), "patch": ["dueDate": ShellDates.key(d)]]) }
+            vc?.dismiss(animated: true)
+        })
+        done.style = .done
+        vc.navigationItem.rightBarButtonItem = done
+        vc.preferredContentSize = CGSize(width: 400, height: 440)
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .formSheet
+        root?.present(nav)
+    }
+
     func taskMenu(_ task: [String: Any]) -> UIMenu {
         let id = task.str("id")
         let cal = Calendar.current
@@ -381,7 +407,16 @@ class ShellPage: UIView {
         ]
         let due = UIMenu(title: "Due", image: UIImage(systemName: "calendar"), children: dates.map { d in
             UIAction(title: d.0, state: task.str("dueDate") == d.1 ? .on : .off) { _ in OrbitShell.command("updateTask", ["id": id, "patch": ["dueDate": d.1.isEmpty ? NSNull() as Any : d.1 as Any]]) }
-        })
+        } + [
+            UIAction(title: "In 2 days", state: .off) { _ in OrbitShell.command("updateTask", ["id": id, "patch": ["dueDate": ShellDates.key(cal.date(byAdding: .day, value: 2, to: Date())!)]]) },
+            UIAction(title: "This weekend", state: .off) { _ in
+                let wd = cal.component(.weekday, from: Date())
+                let sat = cal.date(byAdding: .day, value: (7 - wd + 7) % 7, to: Date())!
+                OrbitShell.command("updateTask", ["id": id, "patch": ["dueDate": ShellDates.key(sat)]])
+            },
+            UIAction(title: "Next month", state: .off) { _ in OrbitShell.command("updateTask", ["id": id, "patch": ["dueDate": ShellDates.key(cal.date(byAdding: .month, value: 1, to: Date())!)]]) },
+            UIAction(title: "Pick a date…", image: UIImage(systemName: "calendar.badge.plus")) { [weak self] _ in self?.pickDue(task) },
+        ])
         let pri = UIMenu(title: "Priority", image: UIImage(systemName: "flag"), children: [("high", "High"), ("medium", "Medium"), ("low", "Low"), ("none", "None")].map { p in
             UIAction(title: p.1, state: task.str("priority") == p.0 ? .on : .off) { _ in OrbitShell.command("updateTask", ["id": id, "patch": ["priority": p.0]]) }
         })
@@ -635,5 +670,20 @@ enum ShellImages {
             cache.setObject(i, forKey: url as NSString)
             DispatchQueue.main.async { if v.accessibilityValue == url { v.image = i } }
         }.resume()
+    }
+}
+
+
+/// a tap with its spot (for views that hold several things you can tap)
+final class ShellTapGesture: UITapGestureRecognizer {
+    private let handler: (CGPoint) -> Void
+    init(_ handler: @escaping (CGPoint) -> Void) {
+        self.handler = handler
+        super.init(target: nil, action: nil)
+        addTarget(self, action: #selector(fire))
+    }
+    @objc private func fire() {
+        guard let v = view else { return }
+        handler(location(in: v))
     }
 }

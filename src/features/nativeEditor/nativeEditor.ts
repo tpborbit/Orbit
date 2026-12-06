@@ -179,8 +179,16 @@ export async function applyNativeSave(json: string): Promise<CanvasObject[]> {
     if (put.length) await db.canvasObjects.bulkPut(put)
     if (del.length) await db.canvasObjects.bulkDelete(del)
   })
+  // writing in a notebook counts as changing it (Notebooks lists the latest change first) — at most every 10 s
+  const now = Date.now()
+  for (const id of new Set(put.map((o) => o.ownerId.split(':')[0]))) {
+    if (now - (touched.get(id) ?? 0) < 10_000) continue
+    touched.set(id, now)
+    void db.documents.update(id, { updatedAt: nowIso() })
+  }
   return put
 }
+const touched = new Map<string, number>()
 
 /** remember the pens and colours chosen in the native editor for both editors */
 function saveTools(tools: Record<string, unknown> | undefined) {
@@ -262,6 +270,18 @@ export async function openNativeEditor(
         .catch((e) => console.error('[orbit] native editor save failed', e))
     }
     let closed = false
+    // pages added from outside (a file imported into this notebook): the open editor picks them up
+    const onPages = (ev: Event) => {
+      const d = (ev as CustomEvent<{ docId: string; focus?: string }>).detail
+      if (closed || d?.docId !== doc.id) return
+      void (async () => {
+        const cur = await db.documents.get(doc.id)
+        if (!cur) return
+        for (const f of new Set(configPages(cur).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f).catch(() => {})
+        send({ pages: configPages(cur), focus: d.focus })
+      })()
+    }
+    window.addEventListener('orbit:doc-pages', onPages)
     const send = (payload: Record<string, unknown>) => {
       if (closed) return
       const json = JSON.stringify(payload)
@@ -1229,6 +1249,7 @@ export async function openNativeEditor(
       })
     })
     closed = true
+    window.removeEventListener('orbit:doc-pages', onPages)
     useNativeEditorOpen.setState({ open: false })
     sub.unsubscribe()
     unIncoming()
