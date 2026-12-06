@@ -1250,6 +1250,8 @@ export async function openNativeEditor(
     })
     closed = true
     window.removeEventListener('orbit:doc-pages', onPages)
+    // closed: this notebook goes to the backup folders (iCloud Drive, Google Drive…) if any are on
+    void import('../backup/folderBackup').then((m) => m.backupAfterClose(doc.id))
     useNativeEditorOpen.setState({ open: false })
     sub.unsubscribe()
     unIncoming()
