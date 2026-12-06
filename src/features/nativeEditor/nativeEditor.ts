@@ -4,7 +4,6 @@
  * This file hands a document to it and stores what comes back, exactly like the classic editor
  * would (same objects in db.canvasObjects), so sync, Android and the web see the changes. */
 import { db } from '../../db/db'
-import { isStale, markFresh, setLive, storingFromNative } from './nativeCopy'
 import type { CanvasObject, InkTool, OrbitDocument } from '../../db/types'
 import { OrbitNative, WEB_ORIGIN, isIosApp } from '../../native'
 import { ensureCopied } from '../../pdf/nativePdf'
@@ -102,10 +101,6 @@ export interface NativeEditorConfig {
   openDocs?: Array<{ id: string; title: string; color?: string }>
   objects: CanvasObject[]
   tools: Record<string, unknown>
-  /** open from the editor's own copy on the iPad (objects aren't sent) */
-  disk?: boolean
-  /** objects sent in full: (re)write the editor's own copy */
-  writeDisk?: boolean
 }
 
 function configPages(doc: OrbitDocument): NativeEditorConfig['pages'] {
@@ -116,17 +111,13 @@ function configPages(doc: OrbitDocument): NativeEditorConfig['pages'] {
   ).map((x, i) => ({ ...x, flagged: !!doc.pages[i].flagged }))
 }
 
-function docObjects(doc: OrbitDocument) {
-  return db.canvasObjects.where('ownerId').startsWith(`${doc.id}:`).toArray() as Promise<CanvasObject[]>
-}
-
-async function buildConfig(doc: OrbitDocument, startPageId?: string, withObjects = true): Promise<NativeEditorConfig> {
+async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<NativeEditorConfig> {
   const pages = configPages(doc)
   const settings = await getSettings()
   // the device needs its own copy of each PDF (once per file)
   const files = [...new Set(pages.map((p) => p.fileId).filter(Boolean) as string[])]
   if (!mock()) await Promise.all(files.map((f) => ensureCopied(f)))
-  const objects = withObjects ? await docObjects(doc) : []
+  const objects = (await db.canvasObjects.where('ownerId').startsWith(`${doc.id}:`).toArray()) as CanvasObject[]
   const o = loadToolOptions()
   let tool = 'fountain'
   try {
@@ -184,13 +175,10 @@ export async function applyNativeSave(json: string): Promise<CanvasObject[]> {
   const { put, del } = JSON.parse(json) as { put: CanvasObject[]; del: string[] }
   // a resized text box gets the height its text needs, like in the classic editor
   for (const o of put) if (o.type === 'text') o.height = measureTextHeight(o.data, o.width)
-  // (already in the native editor's own copy)
-  await storingFromNative([...put.map((o) => o.id), ...del], () =>
-    db.transaction('rw', db.canvasObjects, async () => {
-      if (put.length) await db.canvasObjects.bulkPut(put)
-      if (del.length) await db.canvasObjects.bulkDelete(del)
-    }),
-  )
+  await db.transaction('rw', db.canvasObjects, async () => {
+    if (put.length) await db.canvasObjects.bulkPut(put)
+    if (del.length) await db.canvasObjects.bulkDelete(del)
+  })
   // writing in a notebook counts as changing it (Notebooks lists the latest change first) — at most every 10 s
   const now = Date.now()
   for (const id of new Set(put.map((o) => o.ownerId.split(':')[0]))) {
@@ -255,17 +243,8 @@ export async function openNativeEditor(
 ): Promise<{ reason: 'back' | 'classic' | 'open'; pageId?: string; docId?: string }> {
   if (opening) return { reason: 'classic' }
   opening = true
-  setLive(doc.id, true)
   try {
-    // like GoodNotes: the editor opens from its own copy on the iPad when that's up to date; otherwise
-    // everything is sent once more and the copy is (re)written
-    const fromDisk = !mock() && !isStale(doc.id)
-    let config = await buildConfig(doc, startPageId, !fromDisk)
-    if (fromDisk) config.disk = true
-    else if (!mock()) config.writeDisk = true
-    // every item of the notebook (for item images and changes from other devices): read after it's open
-    let all: Promise<CanvasObject[]> | undefined
-    const allObjects = () => (all ??= fromDisk && !config.writeDisk ? docObjects(doc) : Promise.resolve(config.objects))
+    const config = await buildConfig(doc, startPageId)
     // saves can arrive until the moment it closes; store them in order
     let chain = Promise.resolve()
     // items the native editor changed but doesn't draw itself (moved, resized, recoloured text, cards…) are redrawn
@@ -350,12 +329,9 @@ export async function openNativeEditor(
         }
         if (Object.keys(links).length) send({ links })
       })().catch((e) => console.warn('[orbit] PDF links for the native editor failed', e))
-      void allObjects()
-        .then((list) => {
-          for (const o of list) if (!known.has(o.id)) known.set(o.id, o.updatedAt)
-          return renderSnapshots(doc, list.filter((o) => !NATIVE_TYPES.has(o.type)), (snaps) => send({ snaps }), { firstPageId: config.startPageId, cancelled: () => closed })
-        })
-        .catch((e) => console.warn('[orbit] item images for the native editor failed', e))
+      void renderSnapshots(doc, config.objects, (snaps) => send({ snaps }), { firstPageId: config.startPageId, cancelled: () => closed }).catch((e) =>
+        console.warn('[orbit] item images for the native editor failed', e),
+      )
     }
     // the native editor stepped aside for a picker: show it, store what was picked, hand it back
     const request = (json: string) => {
@@ -1134,7 +1110,6 @@ export async function openNativeEditor(
     }
     // changes from your OTHER devices while the native editor is open: only what cloud sync downloads is
     // passed on, never what this iPad wrote itself (and only if newer than what the iPad already has)
-    // (filled in once every item is read, see sendSnapshots)
     const known = new Map<string, string>(config.objects.map((o) => [o.id, o.updatedAt]))
     const onRemote = (ev: Event) => {
       if (closed) return
@@ -1264,23 +1239,10 @@ export async function openNativeEditor(
         }),
       )
       useNativeEditorOpen.setState({ open: true })
-      const opened = () => {
-        // the copy on the iPad now holds everything
-        if (config.writeDisk) markFresh(doc.id)
+      OrbitNative.openEditor({ config: JSON.stringify(config) }).then(() => {
         sendSnapshots()
         void sendFocus()
-      }
-      OrbitNative.openEditor({ config: JSON.stringify(config) }).then(opened, async (e) => {
-        // no copy on this iPad yet: send everything (and the editor keeps a copy from now on)
-        if (config.disk && String((e as { message?: string })?.message ?? e).includes('cold')) {
-          try {
-            config = { ...(await buildConfig(doc, startPageId)), writeDisk: true }
-            await OrbitNative.openEditor({ config: JSON.stringify(config) })
-            return opened()
-          } catch (e2) {
-            e = e2
-          }
-        }
+      }, (e) => {
         useNativeEditorOpen.setState({ open: false })
         handles.forEach((h) => void h.then((x) => x.remove()))
         reject(e)
@@ -1313,7 +1275,6 @@ export async function openNativeEditor(
     return { reason: result.reason === 'classic' ? 'classic' : 'back', pageId: result.pageId }
   } finally {
     opening = false
-    setLive(doc.id, false)
   }
 }
 

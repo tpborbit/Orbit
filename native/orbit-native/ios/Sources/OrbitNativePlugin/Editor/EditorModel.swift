@@ -1,6 +1,5 @@
 import Foundation
 import CoreGraphics
-import UIKit
 import OrbitInk
 
 /// One page of the document, as the web app describes it.
@@ -255,60 +254,6 @@ final class EditorModel {
     private var dirty = Set<String>()
     private var saveTimer: Timer?
 
-    // MARK: the copy on this iPad (EditorDisk.swift)
-    /// pages are written to the notebook's own copy as they change
-    var diskOn = false
-    /// pages not read from the copy yet (they're never written before they're read)
-    var pendingOwners = Set<String>()
-    /// items deleted since it opened (a page read later doesn't bring them back)
-    private var removedIds = Set<String>()
-    private var diskDirty = Set<String>()
-    private var diskTimer: Timer?
-
-    private func noteDisk(_ owners: Set<String>) {
-        guard diskOn, !owners.isEmpty else { return }
-        diskDirty.formUnion(owners)
-        guard diskTimer == nil else { return }
-        diskTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in self?.writeDisk() }
-    }
-
-    /// write the changed pages now (also when it closes or the app goes to the background)
-    func writeDisk() {
-        diskTimer?.invalidate()
-        diskTimer = nil
-        guard diskOn else { return }
-        let ready = diskDirty.subtracting(pendingOwners)
-        guard !ready.isEmpty else { return }
-        diskDirty.subtract(ready)
-        var byOwner: [String: [[String: Any]]] = [:]
-        for o in ready { byOwner[o] = [] }
-        for o in objects.values where ready.contains(o.ownerId) { byOwner[o.ownerId]?.append(o.json()) }
-        NotebookDisk.write(docId, pages: byOwner)
-    }
-
-    /// the whole notebook to the copy (it came from the web app in full)
-    func writeAllToDisk(pages: [EdPage]) {
-        diskOn = true
-        var byOwner: [String: [[String: Any]]] = [:]
-        for p in pages { byOwner[p.ownerId] = [] }
-        for o in objects.values { byOwner[o.ownerId, default: []].append(o.json()) }
-        NotebookDisk.writeAll(docId, pages: byOwner)
-    }
-
-    /// a page read from the copy after it opened
-    func addLoaded(_ owner: String, _ list: [[String: Any]]) {
-        pendingOwners.remove(owner)
-        var changed = false
-        for d in list {
-            guard let o = EdObject(d), objects[o.id] == nil, !removedIds.contains(o.id) else { continue }
-            objects[o.id] = o
-            changed = true
-        }
-        if changed { onChange?([owner]) }
-        // something arrived for it while it was waiting: now it can be written
-        if diskDirty.contains(owner) { noteDisk([owner]) }
-    }
-
     /// pages whose items changed (ownerIds)
     var onChange: ((Set<String>) -> Void)?
     /// saves for the web app: objects to store, ids to delete
@@ -326,19 +271,9 @@ final class EditorModel {
             guard let self = self, let u = n.userInfo, u["docId"] as? String == self.docId, (u["from"] as? ObjectIdentifier) != ObjectIdentifier(self) else { return }
             self.applyRemote(put: u["put"] as? [[String: Any]] ?? [], del: u["del"] as? [String] ?? [])
         }
-        // leaving the app: the copy on the iPad is written now
-        backgroundToken = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.flush()
-            self?.writeDisk()
-        }
     }
 
-    private var backgroundToken: NSObjectProtocol?
-    deinit {
-        if let t = shareToken { NotificationCenter.default.removeObserver(t) }
-        if let t = backgroundToken { NotificationCenter.default.removeObserver(t) }
-        diskTimer?.invalidate()
-    }
+    deinit { if let t = shareToken { NotificationCenter.default.removeObserver(t) } }
 
     /// changes from your other devices (already stored): shown, not undoable, not saved again
     func applyRemote(put: [[String: Any]], del: [String]) {
@@ -354,8 +289,7 @@ final class EditorModel {
             objects[o.id] = o
             owners.insert(o.ownerId)
         }
-        for id in del { removedIds.insert(id); if let prev = objects.removeValue(forKey: id) { owners.insert(prev.ownerId) } }
-        noteDisk(owners)
+        for id in del { if let prev = objects.removeValue(forKey: id) { owners.insert(prev.ownerId) } }
         if !owners.isEmpty { onChange?(owners) }
     }
 
@@ -404,9 +338,8 @@ final class EditorModel {
             if let prev = objects[id], o.version <= prev.version { o.version = prev.version + 1 }
             objects[id] = o
             owners.insert(o.ownerId)
-        } else { objects.removeValue(forKey: id); removedIds.insert(id) }
+        } else { objects.removeValue(forKey: id) }
         dirty.insert(id)
-        noteDisk(owners)
     }
 
     /// one undoable step (nil = delete)

@@ -398,7 +398,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func close(_ reason: String) {
         endTextEditing()
         model.flush()
-        model.writeDisk()
         let pid = config.pages.indices.contains(currentPage) ? config.pages[currentPage].id : nil
         // switching to another notebook (a tab, the Open list): this notebook's picture stays on screen until the
         // next one is open, so the web app's "Opening…" page never flashes in between
