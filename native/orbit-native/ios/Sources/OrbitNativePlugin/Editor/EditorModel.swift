@@ -260,10 +260,20 @@ final class EditorModel {
     var onSave: (([[String: Any]], [String]) -> Void)?
     var onHistory: (() -> Void)?
 
+    /// the same notebook open in another window (Split View): what's written in one shows in the other at once
+    static let shared = Notification.Name("OrbitInkShared")
+    private var shareToken: NSObjectProtocol?
+
     init(docId: String, objects list: [[String: Any]]) {
         self.docId = docId
         for d in list { if let o = EdObject(d) { objects[o.id] = o } }
+        shareToken = NotificationCenter.default.addObserver(forName: EditorModel.shared, object: nil, queue: .main) { [weak self] n in
+            guard let self = self, let u = n.userInfo, u["docId"] as? String == self.docId, (u["from"] as? ObjectIdentifier) != ObjectIdentifier(self) else { return }
+            self.applyRemote(put: u["put"] as? [[String: Any]] ?? [], del: u["del"] as? [String] ?? [])
+        }
     }
+
+    deinit { if let t = shareToken { NotificationCenter.default.removeObserver(t) } }
 
     /// changes from your other devices (already stored): shown, not undoable, not saved again
     func applyRemote(put: [[String: Any]], del: [String]) {
@@ -416,6 +426,12 @@ final class EditorModel {
         }
         dirty.removeAll()
         onSave?(puts, dels)
+        // other windows with this notebook open: the changes, stamped now (so they count as newer there)
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let now = fmt.string(from: Date())
+        let stamped = puts.map { d -> [String: Any] in var d = d; d["updatedAt"] = now; return d }
+        NotificationCenter.default.post(name: EditorModel.shared, object: nil, userInfo: ["docId": docId, "from": ObjectIdentifier(self), "put": stamped, "del": dels])
     }
 }
 
