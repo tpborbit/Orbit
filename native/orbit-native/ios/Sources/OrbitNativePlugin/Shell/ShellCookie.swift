@@ -318,7 +318,8 @@ final class CookieKitchenView: UIView {
             x += 60; i += 1
         }
         // shelves with jars and cookies
-        let shelfW = min(170, w * 0.22)
+        let ow = min(w * 0.78, 440), oh = min(h * 0.8, ow * 0.86)
+        let shelfW = min(170, max(90, (w - ow) / 2 - 28))
         for (sx, isLeft) in [(CGFloat(20), true), (w - shelfW - 20, false)] {
             let sy: CGFloat = 92
             ctx.setFillColor(UIColor(red: 0.63, green: 0.44, blue: 0.25, alpha: 1).cgColor)
@@ -340,7 +341,6 @@ final class CookieKitchenView: UIView {
             }
         }
         // the oven
-        let ow = min(w * 0.5, 380), oh = min(h * 0.78, ow * 0.92)
         let oven = CGRect(x: (w - ow) / 2, y: h - oh - 10, width: ow, height: oh)
         ctx.setFillColor(UIColor(red: 0.85, green: 0.35, blue: 0.19, alpha: 1).cgColor)
         ctx.addPath(UIBezierPath(roundedRect: oven, cornerRadius: 24).cgPath); ctx.fillPath()
@@ -363,7 +363,7 @@ final class CookieKitchenView: UIView {
         ctx.setFillColor((lit ? UIColor(red: 1, green: 0.8, blue: 0.35, alpha: 1) : UIColor(white: 0.6, alpha: 1)).cgColor)
         ctx.fillEllipse(in: CGRect(x: oven.maxX - 44, y: oven.minY + 22, width: 16, height: 16))
         // the window: dark glass that glows warmer as it heats
-        let win = CGRect(x: oven.minX + 26, y: oven.minY + 62, width: ow - 52, height: oh - 112)
+        let win = CGRect(x: oven.minX + 22, y: oven.minY + 58, width: ow - 44, height: oh - 100)
         let glow = breakTime ? 0 : (running ? 0.35 + 0.45 * min(1, p * 2) : 0.2)
         ctx.setFillColor(UIColor(red: 0.2 + 0.32 * glow, green: 0.12 + 0.13 * glow, blue: 0.07, alpha: 1).cgColor)
         ctx.addPath(UIBezierPath(roundedRect: win, cornerRadius: 16).cgPath); ctx.fillPath()
@@ -376,7 +376,7 @@ final class CookieKitchenView: UIView {
         ctx.setStrokeColor(UIColor(red: 0.98, green: 0.93, blue: 0.9, alpha: 1).cgColor); ctx.setLineWidth(5)
         ctx.addPath(UIBezierPath(roundedRect: win, cornerRadius: 16).cgPath); ctx.strokePath()
         // the tray and the cookie (out on the counter, cooling, on a break)
-        let cr = min(win.width, win.height) * 0.26
+        let cr = min(win.width * 0.22, win.height * 0.3)
         let cookieC: CGPoint
         if breakTime {
             cookieC = CGPoint(x: win.midX, y: win.midY + 6)
@@ -414,7 +414,10 @@ final class CookieKitchenView: UIView {
         let a: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: UIColor(white: 1, alpha: 0.9)]
         let s = state as NSString
         let sz = s.size(withAttributes: a)
-        s.draw(at: CGPoint(x: win.midX - sz.width / 2, y: win.minY + 12), withAttributes: a)
+        let pill = CGRect(x: oven.midX - sz.width / 2 - 12, y: oven.minY - sz.height - 18, width: sz.width + 24, height: sz.height + 8)
+        ctx.setFillColor(UIColor(red: 0.39, green: 0.22, blue: 0.02, alpha: 0.85).cgColor)
+        ctx.addPath(UIBezierPath(roundedRect: pill, cornerRadius: pill.height / 2).cgPath); ctx.fillPath()
+        s.draw(at: CGPoint(x: pill.minX + 12, y: pill.minY + 4), withAttributes: a)
         accessibilityLabel = "Cookie oven: \(state), \(timeText) left"
     }
 }
