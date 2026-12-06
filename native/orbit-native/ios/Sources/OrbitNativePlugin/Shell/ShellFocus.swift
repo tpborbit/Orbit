@@ -7,6 +7,9 @@ final class ShellFocus: ShellPage {
     private weak var timeLabel: UILabel?
     private weak var ring: ShellRing?
     private weak var oven: ShellOven?
+    private var kitchen: CookieKitchenView?
+    /// sprinkles on the cooling cookie (more each tap on a break)
+    private var sprinkles: CGFloat = 0
     /// how the timer looks: the ring, or a cookie baking in an oven
     private var look: String {
         get { UserDefaults.standard.string(forKey: "orbit-focus-look") ?? "timer" }
@@ -14,6 +17,15 @@ final class ShellFocus: ShellPage {
     }
 
     override func apply(_ s: ShellState) {
+        // each focus session that ended today keeps the cookie that was baking
+        var baked = CookieKinds.baked
+        var changed = false
+        for x in s.sessions where x.str("mode") == "focus" && baked[x.str("id")] == nil && !x.str("id").isEmpty {
+            baked[x.str("id")] = CookieKinds.chosen
+            changed = true
+        }
+        if changed { CookieKinds.baked = baked }
+        if s.focusMode == "focus" { sprinkles = 0 }
         super.apply(s)
         clock?.invalidate()
         if s.focusStatus == "running" {
@@ -31,6 +43,8 @@ final class ShellFocus: ShellPage {
         ring?.setNeedsDisplay()
         oven?.progress = CGFloat(1 - st.focusLeft * 1000 / planned)
         oven?.setNeedsDisplay()
+        kitchen?.progress = CGFloat(1 - st.focusLeft * 1000 / planned)
+        kitchen?.timeText = timeLabel?.text ?? ""
     }
 
     override func build() -> [UIView] {
@@ -64,23 +78,32 @@ final class ShellFocus: ShellPage {
         let sub = label(st.focusStatus == "paused" ? "Paused" : mode == "focus" ? "Focus · session \(Int(st.focusLink.num("focusCount")) + 1)" : "Break", t.font(15, .medium), t.text2)
         sub.textAlignment = .center
         let baking = look == "cookie"
-        let box = sized(UIView(), w: 300, h: baking ? 330 : 300)
+        let box = sized(UIView(), w: 300, h: baking ? 84 : 300)
         if baking {
-            // the cookie bakes while you focus: pale dough → golden, chips and all
-            let o = ShellOven()
-            o.progress = idle ? 0 : r.progress
-            o.breakTime = mode != "focus"
-            o.backgroundColor = .clear
-            o.frame = CGRect(x: 10, y: 0, width: 280, height: 230)
-            o.accessibilityIdentifier = "shell-focus-oven"
-            oven = o
+            // the kitchen: the cookie bakes in the oven while you focus (drawn big, across the card)
+            let k = CookieKitchenView()
+            k.kind = CookieKinds.chosen
+            k.running = st.focusStatus == "running"
+            k.breakTime = mode != "focus"
+            k.progress = idle ? 0 : r.progress
+            k.sprinkles = sprinkles
+            k.seed = Int(st.focusLink.num("focusCount")) * 31 + 7
+            k.timeText = tl.text ?? ""
+            k.onCookieTap = { [weak self, weak k] in
+                guard let self = self, let k = k, k.breakTime else { return }
+                self.sprinkles = min(1, self.sprinkles + 0.25)
+                k.sprinkles = self.sprinkles
+            }
+            kitchen = k
+            oven = nil
             ring = nil
-            [o, tl, sub].forEach { box.addSubview($0) }
+            [tl, sub].forEach { box.addSubview($0) }
             tl.font = .monospacedDigitSystemFont(ofSize: 48, weight: .bold)
-            tl.frame = CGRect(x: 0, y: 238, width: 300, height: 56)
-            sub.frame = CGRect(x: 0, y: 296, width: 300, height: 24)
+            tl.frame = CGRect(x: 0, y: 0, width: 300, height: 56)
+            sub.frame = CGRect(x: 0, y: 58, width: 300, height: 24)
         } else {
             oven = nil
+            kitchen = nil
             [r, tl, sub].forEach { box.addSubview($0) }
             r.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
             tl.frame = CGRect(x: 0, y: 110, width: 300, height: 70)
@@ -154,7 +177,13 @@ final class ShellFocus: ShellPage {
         pb.menu = UIMenu(children: [UIAction(title: "Nothing") { _ in OrbitShell.command("focusLink", ["taskId": "", "subject": ""]) }] + todays.map { x in
             UIAction(title: x.str("title"), state: x.str("id") == taskId ? .on : .off) { _ in OrbitShell.command("focusLink", ["taskId": x.str("id")]) }
         })
-        let timerCard = card(nil, [looks, modes, row([spacer(), box, spacer()]), presets, row([spacer()] + controls + [spacer()], spacing: 12), row([spacer(), pb, spacer()])], padding: 20)
+        var bake: [UIView] = []
+        if let k = kitchen {
+            k.heightAnchor.constraint(equalToConstant: 360).isActive = true
+            bake.append(k)
+            bake.append(cookiePicker())
+        }
+        let timerCard = card(nil, [looks, modes] + bake + [row([spacer(), box, spacer()]), presets, row([spacer()] + controls + [spacer()], spacing: 12), row([spacer(), pb, spacer()])], padding: 20)
 
         // today's sessions
         let sessions = st.sessions.filter { $0.str("date") == today && $0.str("mode") == "focus" }.sorted { $0.num("startedAt") > $1.num("startedAt") }
@@ -166,8 +195,16 @@ final class ShellFocus: ShellPage {
             list.append(row([label(ShellDates.fmt(s, "HH:mm"), .monospacedDigitSystemFont(ofSize: 13, weight: .medium), t.text2), label(what, t.font(14, .medium), t.text), spacer(), label(ShellDates.minutes(x.num("elapsedMs")), t.font(13), x.str("status") == "completed" ? t.accentText : t.text3)]))
         }
         if sessions.isEmpty { list.append(empty("No sessions yet today.")) }
-        let baked = sessions.filter { $0.str("status") == "completed" }.count
-        if look == "cookie" { list.insert(label(baked == 0 ? "No cookies baked yet today" : String(repeating: "🍪", count: min(baked, 12)) + "  \(baked) baked today", t.font(15, .medium), t.text), at: 1) }
+        if look == "cookie" {
+            // today's cookie box: well done for finished sessions, pale for stopped ones
+            let kinds = CookieKinds.baked
+            let bx = CookieBoxView()
+            bx.cookies = sessions.reversed().map { (kinds[$0.str("id")] ?? CookieKinds.chosen, $0.str("status") == "completed") }
+            bx.heightAnchor.constraint(equalToConstant: 150).isActive = true
+            let n = sessions.filter { $0.str("status") == "completed" }.count
+            list.insert(label(n == 0 ? "Today's cookie box" : "Today's cookie box · \(n) well done", t.font(15, .semibold), t.text), at: 1)
+            list.insert(bx, at: 2)
+        }
         func lengthButton(_ title: String, _ key: String, _ opts: [Int]) -> UIView {
             let cur = Int(st.focusPrefs.num(key))
             let b = UIButton(type: .system)
@@ -194,6 +231,54 @@ final class ShellFocus: ShellPage {
         sessCard.widthAnchor.constraint(equalToConstant: 320).isActive = true
         out.append(row([timerCard, sessCard], spacing: 14, align: .top))
         return out
+    }
+
+    /// all the focus sessions you've finished (unlocks more cookies)
+    private var totalBaked: Int { st.sessions.filter { $0.str("mode") == "focus" && $0.str("status") == "completed" }.count }
+
+    /// choose the cookie to bake: the ones not yet unlocked say how many more bakes they need
+    private func cookiePicker() -> UIView {
+        let sc = UIScrollView()
+        sc.showsHorizontalScrollIndicator = false
+        sc.heightAnchor.constraint(equalToConstant: 96).isActive = true
+        sc.accessibilityIdentifier = "shell-cookie-picker"
+        let st2 = UIStackView()
+        st2.spacing = 8
+        st2.translatesAutoresizingMaskIntoConstraints = false
+        sc.addSubview(st2)
+        NSLayoutConstraint.activate([st2.leadingAnchor.constraint(equalTo: sc.contentLayoutGuide.leadingAnchor), st2.trailingAnchor.constraint(equalTo: sc.contentLayoutGuide.trailingAnchor), st2.topAnchor.constraint(equalTo: sc.contentLayoutGuide.topAnchor), st2.bottomAnchor.constraint(equalTo: sc.contentLayoutGuide.bottomAnchor), st2.heightAnchor.constraint(equalTo: sc.frameLayoutGuide.heightAnchor)])
+        let have = totalBaked
+        for k in CookieKinds.all {
+            let open = have >= k.unlockAt
+            let on = CookieKinds.chosen == k.id
+            var c = UIButton.Configuration.plain()
+            c.image = CookieKinds.image(k.id, p: open ? 1 : 0, size: 52)
+            c.imagePlacement = .top
+            c.imagePadding = 2
+            c.title = k.name
+            c.subtitle = open ? nil : "\(k.unlockAt - have) more to unlock"
+            c.titleAlignment = .center
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 11, weight: .semibold); return a }
+            c.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 9); return a }
+            c.baseForegroundColor = UIColor(red: 0.39, green: 0.22, blue: 0.02, alpha: 1)
+            c.background.backgroundColor = UIColor(red: 0.98, green: 0.93, blue: 0.85, alpha: on ? 1 : 0.6)
+            c.background.cornerRadius = 14
+            c.background.strokeColor = on ? UIColor(red: 0.73, green: 0.46, blue: 0.09, alpha: 1) : .clear
+            c.background.strokeWidth = 2
+            c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
+            let b = UIButton(configuration: c)
+            b.alpha = open ? 1 : 0.5
+            b.widthAnchor.constraint(equalToConstant: 92).isActive = true
+            b.accessibilityLabel = open ? k.name : "\(k.name), locked"
+            b.accessibilityIdentifier = "shell-cookie-\(k.id)"
+            b.addAction(UIAction { [weak self] _ in
+                guard open else { return }
+                CookieKinds.chosen = k.id
+                self?.refresh()
+            }, for: .touchUpInside)
+            st2.addArrangedSubview(b)
+        }
+        return sc
     }
 
     /// your own focus and break lengths
