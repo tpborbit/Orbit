@@ -16,6 +16,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             session.userInfo = info
         }
 
+        // a file opened from the Files app comes as the original (not a copy): allow reading it first
+        connectionOptions.urlContexts.forEach { _ = $0.url.startAccessingSecurityScopedResource() }
+
         window = UIWindow(windowScene: windowScene)
         window?.rootViewController = CAPBridgeViewController()
         window?.makeKeyAndVisible()
@@ -24,6 +27,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        // opened in place from Files (Orbit Backups are visible there): reading the original needs this
+        URLContexts.forEach { _ = $0.url.startAccessingSecurityScopedResource() }
         SceneDelegateProxy.shared.scene(scene, openURLContexts: URLContexts)
     }
 
