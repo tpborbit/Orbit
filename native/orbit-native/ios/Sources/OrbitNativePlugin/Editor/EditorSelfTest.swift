@@ -7,7 +7,11 @@ import OrbitInk
 /// editor's features one by one, logging "ORBITTEST step …" before each, so a crash or a freeze shows exactly
 /// which feature caused it. The workflow takes a screenshot every few seconds.
 enum SelfTest {
-    static let on = ProcessInfo.processInfo.environment["ORBIT_SELFTEST"] == "1"
+    static let on = ProcessInfo.processInfo.environment["ORBIT_SELFTEST"] == "1" || tour
+    /// the Paper tour: every page and sheet in Paper palettes, light and dark, a named screenshot each
+    static let tour = ProcessInfo.processInfo.environment["ORBIT_TOUR"] == "1"
+    /// runs once, from the first editor (later editors opened by a step don't start it again)
+    static var started = false
 
     static func log(_ s: String) {
         guard on else { return }
@@ -17,9 +21,10 @@ enum SelfTest {
 
 extension EditorViewController {
     func runSelfTest() {
-        guard SelfTest.on else { return }
+        guard SelfTest.on, !SelfTest.started else { return }
+        SelfTest.started = true
         SelfTest.log("editor open")
-        let steps: [(String, () -> Void)] = [
+        let steps: [(String, () -> Void)] = SelfTest.tour ? paperTour() : [
             ("tool eraser", { [weak self] in self?.setTool(.eraser) }),
             ("tool lasso", { [weak self] in self?.setTool(.lasso) }),
             ("tool text", { [weak self] in self?.setTool(.text) }),
@@ -702,7 +707,7 @@ extension EditorViewController {
                 SelfTest.log("step \(i)/\(steps.count) \(name)")
                 run()
                 // native shell pages stay long enough for the workflow's screenshot (one every few seconds)
-                DispatchQueue.main.asyncAfter(deadline: .now() + (name.hasPrefix("native shell") ? 9 : 3)) { next() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (SelfTest.tour ? 4.5 : name.hasPrefix("native shell") ? 9 : 3)) { next() }
             }
             let keep = i < steps.count && ["focus pause", "focus resume", "focus panel (café)", "focus mode short break"].contains(steps[i].0)
             if let p = presentedViewController, !p.isBeingDismissed, !keep {
@@ -711,6 +716,83 @@ extension EditorViewController {
             } else { go() }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { next() }
+    }
+
+    /// every page and sheet in Paper (palettes, light and dark); "snap <name>" asks the workflow for a screenshot
+    func paperTour() -> [(String, () -> Void)] {
+        var out: [(String, () -> Void)] = []
+        func snap(_ n: String) { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { SelfTest.log("snap \(n)") } }
+        out.append(("tour: some things to show", { [weak self] in
+            let now = Date().timeIntervalSince1970 * 1000
+            OrbitShell.command("addTask", ["title": "Read chapter 4", "dueDate": ShellDates.key()])
+            OrbitShell.command("addTask", ["title": "Lab report draft", "dueDate": ShellDates.key(Date().addingTimeInterval(86400 * 2))])
+            OrbitShell.command("addProject", ["name": "COIL presentation", "color": "#af52de"])
+            OrbitShell.command("saveEvent", ["title": "Pharmacology lecture", "start": now + 3_600_000, "end": now + 7_200_000, "allDay": false, "notes": "", "location": "Room 301", "url": "", "repeat": "weekly", "repeatUntil": "", "alerts": [10], "color": "#ff9500", "target": "orbit", "newId": "tour-ev"])
+            OrbitShell.command("saveEvent", ["title": "Exam week", "start": now + 86400_000 * 3, "end": now + 86400_000 * 4, "allDay": true, "notes": "", "location": "", "url": "", "repeat": "", "repeatUntil": "", "alerts": [], "color": "#34c759", "target": "orbit", "newId": "tour-ev2"])
+            self?.close("back")
+        }))
+        let looks: [(String, [String: Any])] = [("pink-light", ["uiStyle": "paper", "paperPalette": "pink", "theme": "light", "cute": false]),
+                                                ("sage-light", ["uiStyle": "paper", "paperPalette": "sage", "theme": "light"]),
+                                                ("ocean-dark", ["uiStyle": "paper", "paperPalette": "ocean", "theme": "dark"]),
+                                                ("classic-dark", ["uiStyle": "paper", "paperPalette": "classic", "theme": "dark"])]
+        for (look, patch) in looks {
+            out.append(("tour \(look): theme", { OrbitShell.command("settings", ["patch": patch]) }))
+            let pages: [(String, String)] = [("today", "/"), ("notebooks", "/documents"), ("planner-day", "/planner"), ("tasks", "/tasks"), ("projects", "/projects"),
+                                             ("focus", "/focus"), ("study", "/study"), ("insights", "/analytics"), ("workspace", "/workspace"), ("trash", "/trash"), ("settings", "/settings")]
+            for (name, route) in pages {
+                out.append(("tour \(look): \(name)", {
+                    guard let r = OrbitShell.root else { return }
+                    if route == "/documents" { r.notebooks.open(folder: "") }
+                    UserDefaults.standard.set("timer", forKey: "orbit-focus-look")
+                    r.go(route)
+                    if route == "/planner" { (r.pages["/planner"] as? ShellPlanner)?.show(mode: 0) }
+                    snap("\(look)-\(name)")
+                }))
+            }
+            out.append(("tour \(look): planner-week", { (OrbitShell.root?.pages["/planner"] as? ShellPlanner)?.show(mode: 1); OrbitShell.root?.go("/planner"); snap("\(look)-planner-week") }))
+            out.append(("tour \(look): planner-month", { (OrbitShell.root?.pages["/planner"] as? ShellPlanner)?.show(mode: 2); OrbitShell.root?.go("/planner"); snap("\(look)-planner-month") }))
+            out.append(("tour \(look): event editor", {
+                guard let r = OrbitShell.root else { return }
+                (r.pages["/planner"] as? ShellPlanner)?.openEvent(nil)
+                snap("\(look)-event-editor")
+            }))
+            out.append(("tour \(look): close", { OrbitShell.root?.host?.presentedViewController?.dismiss(animated: false) }))
+            out.append(("tour \(look): cookie oven", {
+                UserDefaults.standard.set("cookie", forKey: "orbit-focus-look")
+                OrbitShell.root?.pages["/focus"]?.invalidate()
+                OrbitShell.root?.go("/focus")
+                snap("\(look)-cookie-oven")
+            }))
+            out.append(("tour \(look): project", {
+                guard let r = OrbitShell.root, let p = OrbitShell.state.projects.first else { return }
+                r.go("/projects")
+                (r.pages["/projects"] as? ShellProjects)?.openDetail(p.str("id"))
+                snap("\(look)-project")
+            }))
+            out.append(("tour \(look): close 2", { OrbitShell.root?.host?.presentedViewController?.dismiss(animated: false) }))
+            out.append(("tour \(look): select notebooks", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/documents")
+                r.notebooks.setSelecting(true, with: OrbitShell.state.docs.first?.id)
+                snap("\(look)-notebooks-select")
+            }))
+            out.append(("tour \(look): end select", { OrbitShell.root?.notebooks.setSelecting(false) }))
+            out.append(("tour \(look): search", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/documents")
+                r.notebooks.search("chapter")
+                snap("\(look)-search")
+            }))
+            out.append(("tour \(look): end search", { OrbitShell.root?.notebooks.search("") }))
+            out.append(("tour \(look): open a notebook", {
+                guard let d = OrbitShell.state.docs.first else { return }
+                OrbitShell.command("openDoc", ["id": d.str("id")])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SelfTest.log("snap \(look)-editor") }
+            }))
+            out.append(("tour \(look): close notebook", { ShellNotebooks.openEditor()?.close("back") }))
+        }
+        out.append(("tour: back to Orbit", { OrbitShell.command("settings", ["patch": ["uiStyle": "original", "cute": true, "theme": "system"]]) }))
+        return out
     }
 
     /// add a box, select it, drag it in steps like a finger: the drawing on the page must follow every step

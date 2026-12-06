@@ -4,6 +4,8 @@ import UIKit
 /// month as a grid. Tap a day in the week or month to plan it; "Day page" opens its infinite canvas.
 final class ShellPlanner: ShellPage {
     private var mode = 0          // 0 day, 1 week, 2 month
+    /// Day / Week / Month from outside (the Paper tour)
+    func show(mode m: Int) { mode = m; refresh() }
     private var month: Bool { mode == 2 }
     private var anchor = Date()
     private weak var schedule: ShellDaySchedule?
