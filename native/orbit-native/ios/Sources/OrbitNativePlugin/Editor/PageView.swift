@@ -578,9 +578,9 @@ extension PageView {
 
     /// the focus timer card, same layout as the classic editor's
     static func focusLayer(_ o: EdObject, _ f: FocusState?, dark: Bool) -> CALayer {
-        let w = CGFloat(o.width), h = CGFloat(o.height)
+        let W = CGFloat(o.width), H = CGFloat(o.height)
         let card = CALayer()
-        card.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        card.bounds = CGRect(x: 0, y: 0, width: W, height: H)
         card.anchorPoint = .zero
         card.position = CGPoint(x: o.x, y: o.y)
         card.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(o.rotation * .pi / 180)))
@@ -593,17 +593,26 @@ extension PageView {
         card.shadowRadius = 7
         card.shadowOffset = CGSize(width: 0, height: 4)
         let ink = dark ? UIColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 1) : UIColor(red: 0.114, green: 0.114, blue: 0.122, alpha: 1)
+        // everything inside grows and shrinks with the box (made for 280 × 140, like the web's cards)
+        let k = max(0.4, min(5, min(W / 280, H / 140)))
+        let inner = CALayer()
+        inner.anchorPoint = .zero
+        inner.bounds = CGRect(x: 0, y: 0, width: W / k, height: H / k)
+        inner.position = .zero
+        inner.setAffineTransform(CGAffineTransform(scaleX: k, y: k))
+        card.addSublayer(inner)
+        let w = W / k, h = H / k
         let mode = f?.mode ?? "focus"
         let accent = mode == "focus" ? UIColor(red: 0.04, green: 0.52, blue: 1, alpha: 1) : UIColor(red: 0.2, green: 0.78, blue: 0.35, alpha: 1)
-        card.addSublayer(text((f?.label ?? "Focus").uppercased(), size: 11, weight: .bold, color: accent, frame: CGRect(x: 18, y: 16, width: w - 36, height: 15), kern: 0.6))
+        inner.addSublayer(text((f?.label ?? "Focus").uppercased(), size: 11, weight: .bold, color: accent, frame: CGRect(x: 18, y: 16, width: w - 36, height: 15), kern: 0.6))
         let ms = f?.left ?? 25 * 60 * 1000
         let secs = Int((ms / 1000).rounded(.up))
-        card.addSublayer(text(String(format: "%02d:%02d", secs / 60, secs % 60), size: 40, weight: .light, color: ink, frame: CGRect(x: 18, y: 34, width: w - 90, height: 50)))
-        card.addSublayer(text(f?.subtitle ?? "", size: 13, weight: .regular, color: ink.withAlphaComponent(0.6), frame: CGRect(x: 18, y: h - 30, width: w - 90, height: 18)))
+        inner.addSublayer(text(String(format: "%02d:%02d", secs / 60, secs % 60), size: 40, weight: .light, color: ink, frame: CGRect(x: 18, y: 34, width: w - 90, height: 50)))
+        inner.addSublayer(text(f?.subtitle ?? "", size: 13, weight: .regular, color: ink.withAlphaComponent(0.6), frame: CGRect(x: 18, y: h - 30, width: w - 90, height: 18)))
         let btn = CAShapeLayer()
         btn.path = CGPath(ellipseIn: CGRect(x: w - 70, y: h / 2 - 24, width: 48, height: 48), transform: nil)
         btn.fillColor = UIColor(red: 0.04, green: 0.52, blue: 1, alpha: 1).cgColor
-        card.addSublayer(btn)
+        inner.addSublayer(btn)
         let icon = CAShapeLayer()
         let p = CGMutablePath()
         let c = CGPoint(x: w - 46, y: h / 2)
@@ -615,7 +624,9 @@ extension PageView {
         }
         icon.path = p
         icon.fillColor = UIColor.white.cgColor
-        card.addSublayer(icon)
+        inner.addSublayer(icon)
+        // sharp at its size
+        inner.sublayers?.forEach { $0.contentsScale = 4 * max(1, k) }
         return card
     }
 }
