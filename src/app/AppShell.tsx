@@ -15,6 +15,7 @@ import { OpenDocsList } from '../features/docs/OpenDocsList'
 import { useOpenDocs } from '../features/docs/openDocs'
 import { useActiveRecordKey } from '../features/recording/recorder'
 import { nativeShellEnabled, useNativeShell, useNativeShellBridge } from '../features/nativeShell/nativeShell'
+import { setGate } from '../features/nativeShell/nativeGate'
 
 function OrbitMark({ size = 28 }: { size?: number }) {
   return (
@@ -193,6 +194,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     const t = setTimeout(() => setShellWait(false), 3000)
     return () => clearTimeout(t)
   }, [shell.active, shellWait])
+  // iPad: the native start screen goes once your page is drawn
+  useEffect(() => {
+    if (shellWait) return
+    const t = setTimeout(() => setGate({ kind: 'none' }), 120)
+    return () => clearTimeout(t)
+  }, [shellWait])
   // a page the native layout draws itself (Paper / sidebar pages): nothing underneath it, so the older web
   // version never shows through (switching notebooks, Split View, a sheet closing)
   const coveredByNative = (shell.active && shell.native && !immersive) || (shellWait && !shell.active)

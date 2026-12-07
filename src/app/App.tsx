@@ -1,3 +1,4 @@
+import { nativeGate, setGate } from '../features/nativeShell/nativeGate'
 import { AuthGate } from '../sync/AuthGate'
 import { applyPhoneUiSize, cachedPhoneUiSize } from '../lib/util'
 import { ApprovePage } from '../sync/Access'
@@ -85,6 +86,11 @@ function Boot({ children }: { children: ReactNode }) {
       }
     })()
   }, [])
+  // iPad: the native start screen shows meanwhile (and says what went wrong)
+  useEffect(() => {
+    if (err) setGate({ kind: 'error', error: `Orbit could not open its local database. (${err})` })
+  }, [err])
+  if (nativeGate && (err || !ready)) return null
   if (err)
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">

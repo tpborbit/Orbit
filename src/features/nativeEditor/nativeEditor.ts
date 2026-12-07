@@ -61,6 +61,8 @@ const mock = (): NativeEditorMock | null => (import.meta.env.DEV ? ((window as u
 export const nativeEditorAvailable = () => isIosApp || !!mock()
 
 export function nativeEditorEnabled(): boolean {
+  // the iPad app is native all the way: always its own editor
+  if (isIosApp) return true
   try {
     return nativeEditorAvailable() && localStorage.getItem(KEY) === 'on'
   } catch {
@@ -241,7 +243,9 @@ export async function openNativeEditor(
   /** show a web picker (photos, stickers, cards…) and resolve with the new items (stored here) */
   onRequest?: (req: NativeRequest) => Promise<CanvasObject[]>,
 ): Promise<{ reason: 'back' | 'classic' | 'open'; pageId?: string; docId?: string }> {
-  if (opening) return { reason: 'classic' }
+  // another one is still opening (a quick double tap, two windows): wait for it rather than the web editor
+  for (let i = 0; opening && i < 100; i++) await new Promise((r) => setTimeout(r, 50))
+  if (opening) return { reason: isIosApp ? 'back' : 'classic' }
   opening = true
   try {
     const config = await buildConfig(doc, startPageId)

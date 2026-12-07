@@ -7,9 +7,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { LogOut } from 'lucide-react'
 import { GlassButton, GlassPanel } from '../components/glass'
-import { cloudConfigured } from './backend'
+import { cloudConfigured, enabledProviders } from './backend'
 import { lastSignedInUser, startSync, useSync } from './engine'
-import { setNewPassword, signOut, useRecovery } from './auth'
+import { sendMagicLink, sendPasswordReset, setNewPassword, signInWith, signInWithPassword, signOut, signUp, useRecovery } from './auth'
+import { nativeGate, onGateAction, setGate, type GateKind } from '../features/nativeShell/nativeGate'
+import { toast } from '../components/glass/toast'
 import { AccountChoice, SignInForm } from './AccountSection'
 import { ResumeApproveLink, WaitingForApproval, rememberApproveLink } from './Access'
 
@@ -31,10 +33,120 @@ function useOnline() {
   return on
 }
 
+/** which screen: the app itself, or one of the sign-in screens */
+function gateKind(s: ReturnType<typeof useSync.getState>, recovery: boolean, online: boolean): GateKind | 'app' {
+  if (!cloudConfigured || (window as unknown as { __orbitSelfTest?: boolean }).__orbitSelfTest) return 'app'
+  if (recovery) return 'recovery'
+  if (!s.authChecked) return 'boot'
+  if (s.user) {
+    if (s.access && s.access !== 'approved') return s.access === 'denied' ? 'denied' : 'waiting'
+    if (s.state === 'choose') return 'choose'
+    return 'app'
+  }
+  if (!online && lastSignedInUser()) return 'app'
+  return 'signin'
+}
+
+/**
+ * iPad: these screens are native (ShellGate.swift). This says which one to show and does what its buttons ask.
+ */
+function useNativeGate(kind: GateKind | 'app', email: string | undefined, online: boolean) {
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [providers, setProviders] = useState<string[]>([])
+  useEffect(() => {
+    if (!nativeGate || kind !== 'signin') return
+    let live = true
+    void enabledProviders().then((p) => live && setProviders(p))
+    return () => {
+      live = false
+    }
+  }, [kind])
+  // a new screen starts without the last one's message
+  useEffect(() => setMsg(null), [kind])
+  useEffect(() => {
+    if (!nativeGate || kind === 'app') return
+    setGate({ kind, email, online, providers, msg, busy })
+  }, [kind, email, online, providers, msg, busy])
+  // waiting for approval: check again when you come back to Orbit, and every 30 s
+  useEffect(() => {
+    if (!nativeGate || kind !== 'waiting') return
+    const onVis = () => document.visibilityState === 'visible' && void startSync()
+    document.addEventListener('visibilitychange', onVis)
+    const id = window.setInterval(onVis, 30_000)
+    return () => {
+      document.removeEventListener('visibilitychange', onVis)
+      window.clearInterval(id)
+    }
+  }, [kind])
+  useEffect(
+    () =>
+      onGateAction(async (a) => {
+        const email = (a.email ?? '').trim()
+        const pw = a.password ?? ''
+        setBusy(true)
+        setMsg(null)
+        try {
+          switch (a.action) {
+            case 'signin':
+              await signInWithPassword(email, pw)
+              break
+            case 'signup': {
+              const needsConfirm = await signUp(email, pw)
+              if (needsConfirm) setMsg({ ok: true, text: `Almost done — confirm your email from the message we sent to ${email}, then sign in. Orbit is invite-only: you can start once the admin approves your account.` })
+              else toast('Account created — syncing now.', 'success')
+              break
+            }
+            case 'link':
+              await sendMagicLink(email)
+              setMsg({ ok: true, text: `We sent a sign-in link to ${email}. Open it on this iPad.` })
+              break
+            case 'reset':
+              await sendPasswordReset(email)
+              setMsg({ ok: true, text: `Password reset link sent to ${email}.` })
+              break
+            case 'apple':
+            case 'google':
+              await signInWith(a.action)
+              break
+            case 'newPassword':
+              await setNewPassword(pw)
+              break
+            case 'check':
+              await startSync()
+              break
+            case 'signOut':
+              await signOut()
+              break
+            case 'upload':
+            case 'fresh':
+              await startSync(a.action)
+              break
+            case 'reload':
+              location.reload()
+              break
+          }
+        } catch (e) {
+          setMsg({ ok: false, text: (e as Error).message })
+        } finally {
+          setBusy(false)
+        }
+      }),
+    [],
+  )
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const s = useSync()
   const recovery = useRecovery((r) => r.active)
   const online = useOnline()
+  const kind = gateKind(s, recovery, online)
+  useNativeGate(kind, s.user?.email ?? undefined, online)
+  // iPad: the native screens are over this (nothing of the web's shows through)
+  if (nativeGate && kind !== 'app') {
+    if (kind === 'signin') rememberApproveLink()
+    return null
+  }
   if (!cloudConfigured || (window as unknown as { __orbitSelfTest?: boolean }).__orbitSelfTest) return <>{children}</>
   if (recovery)
     return (

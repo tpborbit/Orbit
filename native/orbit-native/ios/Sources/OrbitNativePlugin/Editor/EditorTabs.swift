@@ -93,10 +93,19 @@ final class NotebookTabs: UIView {
         return v
     }
 
+    private var switching = false
+
     @objc private func tapped(_ g: UITapGestureRecognizer) {
         guard let host = host, let id = g.view?.accessibilityIdentifier else { return }
-        // the notebook you're in: tap its tab to rename it
-        if id == host.config.docId { host.renameNotebook(); return }
+        // the notebook you're in: tap its tab to rename it — only once it's been open a moment (a second tap
+        // while switching to it, or a tap that landed as it opened, doesn't)
+        if id == host.config.docId {
+            if Date().timeIntervalSince(host.shownAt) > 1.2 { host.renameNotebook() }
+            return
+        }
+        // switching: one tap is enough (more while it opens are ignored)
+        guard !switching else { return }
+        switching = true
         host.close("open:" + id)
     }
 

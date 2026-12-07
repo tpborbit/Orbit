@@ -1,3 +1,4 @@
+import { isIosApp } from '../native'
 import { backTarget } from '../lib/backTarget'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -118,7 +119,7 @@ export function DocumentPage() {
 function DocumentOpener({ doc }: { doc: OrbitDocument }) {
   const nav = useNavigate()
   const [params] = useSearchParams()
-  const [classic, setClassic] = useState(() => params.get('classic') === '1' || !nativeEditorEnabled() || !nativeEditorCanOpen(doc))
+  const [classic, setClassic] = useState(() => !isIosApp && (params.get('classic') === '1' || !nativeEditorEnabled() || !nativeEditorCanOpen(doc)))
   const started = useRef(false)
   const [pick, setPick] = useState<{ req: NativeRequest; done: (o: CanvasObject[]) => void } | null>(null)
   useEffect(() => {
@@ -132,7 +133,7 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
           nav(`/doc/${r.docId}${r.pageId ? `?pageId=${r.pageId}` : ''}`, { replace: true })
           return
         }
-        if (r.reason === 'classic') {
+        if (r.reason === 'classic' && !isIosApp) {
           // same document, same page, in the classic editor
           nav(`/doc/${doc.id}?classic=1${r.pageId ? `&page=${r.pageId}` : ''}`, { replace: true })
           setClassic(true)
@@ -142,7 +143,9 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
       })
       .catch((e) => {
         toast(`The native editor couldn't open this document: ${(e as Error).message}`, 'error')
-        setClassic(true)
+        // iPad: back to Notebooks (no web editor there)
+        if (isIosApp) nav('/documents')
+        else setClassic(true)
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [classic, doc.id])

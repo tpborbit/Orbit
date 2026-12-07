@@ -117,6 +117,10 @@ interface OrbitNativePlugin {
   /** iPad: the native shell (sidebar, Notebooks, Settings): the whole state as JSON (see features/nativeShell) */
   shellStart(o: { json: string }): Promise<{ owner?: boolean } | void>
   shellState(o: { json: string }): Promise<void>
+  /** the native start / sign-in screens: { kind: boot | signin | recovery | waiting | denied | choose | error | none, … } */
+  gate(o: { json: string }): Promise<void>
+  /** a button on those screens: { action, email?, password? } */
+  addListener(e: 'gateAction', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   /** answers to the shell: a file to share ({ kind: 'file', name, data }) or a PDF ready ({ kind: 'fileReady', fileId }) */
   shellReply(o: { json: string }): Promise<void>
   addListener(e: 'shellCommand', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
