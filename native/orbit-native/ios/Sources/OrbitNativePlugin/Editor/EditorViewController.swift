@@ -432,8 +432,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return found
     }
 
+    /// when this notebook came up (a tap meant for the previous one's tabs doesn't rename this one)
+    var shownAt = Date.distantFuture
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if shownAt == .distantFuture { shownAt = Date() }
         becomeFirstResponder()
         // the previous notebook's picture (a switch) goes once this one is up
         EditorViewController.dropCover(view.window?.viewWithTag(EditorViewController.switchCoverTag))
@@ -2342,9 +2346,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             UIAction(title: "Move page up", image: UIImage(systemName: "arrow.up"), attributes: i == 0 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i - 1]) },
             UIAction(title: "Move page down", image: UIImage(systemName: "arrow.down"), attributes: i >= config.pages.count - 1 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i + 1]) },
             UIAction(title: "Delete page", image: UIImage(systemName: "trash"), attributes: config.pages.count <= 1 ? [.disabled, .destructive] : .destructive) { [weak self] _ in self?.confirmDeletePage() },
-            UIMenu(options: .displayInline, children: [
-                UIAction(title: "Open in Classic editor", image: UIImage(systemName: "rectangle.portrait.and.arrow.right")) { [weak self] _ in self?.openClassic() },
-            ]),
         ])
     }
 

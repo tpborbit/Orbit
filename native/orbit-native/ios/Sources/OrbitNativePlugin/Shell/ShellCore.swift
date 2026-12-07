@@ -266,7 +266,10 @@ enum OrbitShell {
             r.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             host.view.addSubview(r)
             inst.root = r
+            // the start screen stays over it until the page is ready
+            ShellGate.gate(for: host).keepOnTop()
         }
+        if let th = json["theme"] as? [String: Any] { ShellGate.remember(theme: th) }
         inst.root?.apply(inst.state)
     }
 

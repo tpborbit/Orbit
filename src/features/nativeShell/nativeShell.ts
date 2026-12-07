@@ -73,7 +73,8 @@ export function nativeShellAvailable() {
 }
 export function nativeShellEnabled() {
   try {
-    return nativeShellAvailable() && localStorage.getItem(SHELL_OFF_KEY) !== '1'
+    // the iPad app is native all the way (no web layout to switch to)
+    return nativeShellAvailable()
   } catch {
     return false
   }
@@ -91,7 +92,7 @@ export function setNativeShellEnabled(on: boolean) {
 /** the look of the app right now, read from the CSS the themes set (so every theme and colour carries over);
  * each colour is resolved by the browser (rgb() / color(srgb …)), never sent as var() or color-mix() */
 let probe: HTMLDivElement | null = null
-function themeTokens() {
+export function themeTokens() {
   if (!probe) {
     probe = document.createElement('div')
     probe.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none'

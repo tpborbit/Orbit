@@ -42,6 +42,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "setDragTargets", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "windowStart", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shellStart", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "gate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shellState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shellReply", returnType: CAPPluginReturnPromise)
     ]
@@ -57,6 +58,8 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         }
         DispatchQueue.main.async { [weak self] in
             OrbitPdf.screenScale = UIScreen.main.scale
+            // Orbit's own start screen from the first moment (no white page while the web engine starts)
+            if let host = self?.bridge?.viewController { ShellGate.show(in: host) }
             guard let self = self, let view = self.bridge?.viewController?.view else { return }
             let p = UIPencilInteraction()
             p.delegate = self

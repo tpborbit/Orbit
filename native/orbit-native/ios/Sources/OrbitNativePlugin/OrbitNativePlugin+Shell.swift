@@ -21,6 +21,21 @@ extension OrbitNativePlugin {
         }
     }
 
+    /// the start / sign-in screens (Shell/ShellGate.swift): which one to show, or "none"
+    @objc func gate(_ call: CAPPluginCall) {
+        let d = shellJSON(call) ?? [:]
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, let host = self.bridge?.viewController else { call.resolve(); return }
+            let g = ShellGate.gate(for: host)
+            g.send = { [weak self] a in
+                let json = (try? JSONSerialization.data(withJSONObject: a)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                self?.notifyListeners("gateAction", data: ["json": json])
+            }
+            g.apply(d)
+            call.resolve()
+        }
+    }
+
     @objc func shellState(_ call: CAPPluginCall) {
         let d = shellJSON(call) ?? [:]
         DispatchQueue.main.async { [weak self] in

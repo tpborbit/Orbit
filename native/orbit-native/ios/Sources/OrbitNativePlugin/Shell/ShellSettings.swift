@@ -113,9 +113,6 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         appearance.append(.menu("Text font", "Lists, buttons, menus and typed notes", opts("fonts"), s("bodyFont", "default"), { [weak self] v in self?.set(["bodyFont": v]) }))
 
         var writing: [Row] = []
-        if st.nativeEditorAvailable {
-            writing.append(.toggle("Native editor", "Notebooks open in the iPad's own editor (120 fps writing)", s("nativeEditor", false), { [weak self] v in self?.set(["nativeEditor": v]) }))
-        }
         writing += [
             .menu("Pencil & touch", "How fingers behave on the writing surface", [("pencil-write-finger-nav", "Pencil writes, finger navigates"), ("pencil-only", "Pencil only"), ("finger-draw", "Finger draws too")], s("inputMode", "pencil-write-finger-nav"), { [weak self] v in self?.set(["inputMode": v]) }),
             .toggle("Pressure sensitivity", "Uses Apple Pencil pressure", s("pressure", true), { [weak self] v in self?.set(["pressure": v]) }),
@@ -128,9 +125,6 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
         let used = ByteCountFormatter.string(fromByteCount: Int64(st.storage), countStyle: .file)
         sections = [
-            ("layout", "iPad layout", "ipad.landscape", [
-                .segment("Layout", "Native is Orbit's iPad design; Classic is the web layout. Your notebooks and settings stay the same.", [("native", "Native"), ("classic", "Classic")], "native", { v in if v == "classic" { OrbitShell.command("shellOff") } }),
-            ], nil),
             ("account", "Account & sync", "person.crop.circle", accountRows(), "Your notebooks, PDFs, ink, tasks and settings sync across every device signed in to this account."),
             ("storage", "Storage & backups", "externaldrive.badge.icloud", storageRows(), "A copy of every notebook is kept on this iPad (Files → On My iPad → Orbit → Orbit Backups), and in any cloud folder you turn on: iCloud Drive, Google Drive and OneDrive show in Files once their apps are on this iPad. Each notebook is saved as its Orbit file (a PDF any app opens, editable in Orbit); the last 10 copies are kept in Versions."),
             ("calendars", "Calendars", "calendar", calendarRows(), "Your iPad's calendars (iCloud, Google, Outlook…) show in the Planner and Today. Read-only."),
