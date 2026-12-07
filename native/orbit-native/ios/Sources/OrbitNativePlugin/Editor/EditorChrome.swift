@@ -114,7 +114,11 @@ extension EditorViewController {
         b.layer.cornerRadius = 20
         b.accessibilityLabel = label
         b.accessibilityTraits = active ? [.button, .selected] : .button
-        b.addAction(UIAction { _ in handler() }, for: .touchUpInside)
+        b.addAction(UIAction { [weak self] _ in
+            // split view: tapping the tool you're on again folds its second row (colours, sizes…) away / back
+            if active, let self = self, self.chrome.compact, !self.verticalToolbar { self.toggleThinRow(); return }
+            handler()
+        }, for: .touchUpInside)
         b.widthAnchor.constraint(equalToConstant: 40).isActive = true
         b.heightAnchor.constraint(equalToConstant: 40).isActive = true
         return b
@@ -454,6 +458,7 @@ extension EditorViewController {
             thin.addSubview(inner)
             inner.transform = CGAffineTransform(scaleX: k, y: k)
             chrome.thinRow = thin
+            thin.isHidden = EditorViewController.thinFolded
             [top, thin].forEach { row.addArrangedSubview($0) }
             pin(optionStack, in: os)
             c += [grip.widthAnchor.constraint(equalToConstant: 24), grip.heightAnchor.constraint(equalToConstant: 40),
@@ -576,8 +581,28 @@ extension EditorViewController {
         let tool: CGFloat = vertical ? 42 : 42
         return 12 + 24 + 6 + CGFloat(visibleToolCount) * tool + 6 + 1 + 6 + EditorViewController.optionsLength(vertical: vertical) + 6 + 1 + 6 + 3 * 42 + 12
     }
-    /// one row (52) or, in split view, tools + the thin row
-    var toolbarHeight: CGFloat { chrome.compact && !verticalToolbar ? 5 + 44 + 4 + (44 * EditorViewController.thinScale).rounded() + 5 : 52 }
+    /// one row (52) or, in split view, tools + the thin row (folded away: tools only)
+    var toolbarHeight: CGFloat {
+        guard chrome.compact && !verticalToolbar else { return 52 }
+        return EditorViewController.thinFolded ? 5 + 44 + 5 : 5 + 44 + 4 + (44 * EditorViewController.thinScale).rounded() + 5
+    }
+    /// split view: the second row folded away (tap the current tool again)
+    static var thinFolded: Bool {
+        get { UserDefaults.standard.bool(forKey: "orbit-thin-folded") }
+        set { UserDefaults.standard.set(newValue, forKey: "orbit-thin-folded") }
+    }
+    @objc func penHeld(_ g: UILongPressGestureRecognizer) {
+        guard g.state == .began, let b = g.view as? UIButton else { return }
+        // not on the Pen yet: just picks it (the toolbar is redrawn, so the panel waits for the next hold)
+        if case .ink(let t) = tool, t != .pencil, t != .highlighter { openPenTypePanel(from: b) } else { setTool(.ink(config.penType)) }
+    }
+
+    func toggleThinRow() {
+        EditorViewController.thinFolded.toggle()
+        chrome.thinRow?.isHidden = EditorViewController.thinFolded
+        view.setNeedsLayout()
+        UIView.animate(withDuration: 0.2) { self.view.layoutIfNeeded() }
+    }
     static func optionsLength(vertical: Bool) -> CGFloat { vertical ? 310 : 340 } // down the side: 4 colours + 3 sizes
 
     /// (while it is being dragged the toolbar keeps its place under the finger)
@@ -826,6 +851,10 @@ extension EditorViewController {
             self.setTool(.ink(self.config.penType))
         }
         penRef = pen
+        // hold the Pen: pen type (in split view a second tap folds the row, so this is the way there)
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(penHeld(_:)))
+        hold.minimumPressDuration = 0.4
+        pen.addGestureRecognizer(hold)
         buttons["pen"] = pen
         buttons["pencil"] = toolButton("pencil", "Pencil", active: inkActive == .pencil, tint: tinted(.pencil)) { [weak self] in self?.setTool(.ink(.pencil)) }
         buttons["highlighter"] = toolButton("highlighter", "Highlighter", active: inkActive == .highlighter, tint: tinted(.highlighter)) { [weak self] in self?.setTool(.ink(.highlighter)) }
