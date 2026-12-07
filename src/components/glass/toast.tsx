@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { CircleCheck, CircleAlert, Info, X } from 'lucide-react'
 import { newId } from '../../lib/util'
+import { OrbitNative, isIosApp } from '../../native'
 
 type Kind = 'info' | 'success' | 'error'
 interface Toast {
@@ -19,7 +20,20 @@ const useToasts = create<{ items: Toast[]; push: (t: Toast) => void; remove: (id
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 
 /** `key`: a toast with the same key replaces the one on screen (and restarts its timer) instead of stacking */
+/** iPad: toasts are native (the web pages are under the native ones); their buttons run here */
+const nativeActions = new Map<string, () => void>()
+export function runNativeToastAction(id: string) {
+  nativeActions.get(id)?.()
+  nativeActions.delete(id)
+}
+
 export function toast(message: string, kind: Kind = 'info', opts: { action?: Toast['action']; duration?: number; key?: string } = {}) {
+  if (isIosApp) {
+    const actionId = opts.action ? newId() : undefined
+    if (actionId && opts.action) nativeActions.set(actionId, opts.action.run)
+    void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: message, error: kind === 'error', action: opts.action?.label, actionId }) }).catch(() => {})
+    return
+  }
   const id = opts.key ? `key:${opts.key}` : newId()
   const st = useToasts.getState()
   if (opts.key && st.items.some((x) => x.id === id)) useToasts.setState({ items: st.items.map((x) => (x.id === id ? { id, kind, message, action: opts.action } : x)) })

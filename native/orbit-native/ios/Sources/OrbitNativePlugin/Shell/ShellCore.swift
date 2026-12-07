@@ -297,10 +297,24 @@ enum OrbitShell {
         case "eventsChanged":
             ShellEvents.clear()
             root?.refreshPage()
+        case "icons":
+            ShellIconsController.shown?.load(d)
+        case "access":
+            ShellAccessController.shown?.load(d)
+        case "openAccess":
+            // the "wants to join" email: the list, with that request marked
+            let a = ShellAccessController()
+            a.highlight = d["token"] as? String
+            root?.present(UINavigationController(rootViewController: a))
         case "focusInfo", "cafeRoom", "cafeCup":
             ShellCafeHost.shared.reply(d)
         case "toast":
-            root?.toast(d["text"] as? String ?? "")
+            // every message of the web app shows natively (over a notebook too), with its button (Undo…) if it has one
+            guard let v: UIView = (root as UIView?) ?? host?.view else { return }
+            let id = d["actionId"] as? String
+            ShellToast.show(in: v, d["text"] as? String ?? "", error: d["error"] as? Bool ?? false, action: d["action"] as? String) {
+                if let id = id { OrbitShell.command("toastAction", ["id": id]) }
+            }
         case "search":
             root?.notebooks.searchResults(d)
         case "incoming":
@@ -407,21 +421,7 @@ final class ShellRootView: UIView {
         if let p = pages[section] { p.refresh() }
     }
 
-    func toast(_ text: String) {
-        guard !text.isEmpty else { return }
-        let l = UILabel()
-        l.text = "  \(text)  "
-        l.font = .systemFont(ofSize: 14, weight: .semibold)
-        l.textColor = .white
-        l.backgroundColor = UIColor(white: 0.1, alpha: 0.88)
-        l.layer.cornerRadius = 16
-        l.clipsToBounds = true
-        l.textAlignment = .center
-        let w = min(bounds.width - 40, l.intrinsicContentSize.width + 20)
-        l.frame = CGRect(x: (bounds.width - w) / 2, y: bounds.height - safeAreaInsets.bottom - 70, width: w, height: 34)
-        addSubview(l)
-        UIView.animate(withDuration: 0.3, delay: 2, options: []) { l.alpha = 0 } completion: { _ in l.removeFromSuperview() }
-    }
+    func toast(_ text: String) { ShellToast.show(in: self, text) }
     required init?(coder: NSCoder) { fatalError() }
 
     /// sidebar tap: native pages show here; web pages are the web app's
@@ -642,4 +642,52 @@ func shellButton(_ title: String, symbol: String? = nil, theme t: ShellTheme, pr
     let b = UIButton(configuration: c)
     b.addAction(UIAction { _ in action() }, for: .touchUpInside)
     return b
+}
+
+
+/// a short message at the bottom of the window (over everything, a notebook too), with an optional button
+enum ShellToast {
+    static func show(in v: UIView, _ text: String, error: Bool = false, action: String? = nil, run: (() -> Void)? = nil) {
+        guard !text.isEmpty else { return }
+        let target: UIView = v.window ?? v
+        target.viewWithTag(0x7057)?.removeFromSuperview()
+        let box = UIView()
+        box.tag = 0x7057
+        box.backgroundColor = error ? UIColor(red: 0.55, green: 0.12, blue: 0.12, alpha: 0.94) : UIColor(white: 0.1, alpha: 0.9)
+        box.layer.cornerRadius = 18
+        box.layer.cornerCurve = .continuous
+        let l = UILabel()
+        l.text = text
+        l.font = .systemFont(ofSize: 14, weight: .semibold)
+        l.textColor = .white
+        l.numberOfLines = 2
+        let row = UIStackView(arrangedSubviews: [l])
+        row.spacing = 12
+        row.alignment = .center
+        if let a = action, let run = run {
+            let b = UIButton(type: .system)
+            b.setTitle(a, for: .normal)
+            b.titleLabel?.font = .systemFont(ofSize: 14, weight: .bold)
+            b.tintColor = UIColor(red: 1, green: 0.84, blue: 0.4, alpha: 1)
+            b.addAction(UIAction { [weak box] _ in run(); box?.removeFromSuperview() }, for: .touchUpInside)
+            row.addArrangedSubview(b)
+        }
+        row.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 16), row.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -16),
+            row.topAnchor.constraint(equalTo: box.topAnchor, constant: 9), row.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -9),
+        ])
+        let maxW = min(target.bounds.width - 40, 560)
+        let size = box.systemLayoutSizeFitting(CGSize(width: maxW, height: 0), withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .fittingSizeLevel)
+        let w = min(maxW, size.width)
+        let h = box.systemLayoutSizeFitting(CGSize(width: w, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+        box.frame = CGRect(x: (target.bounds.width - w) / 2, y: target.bounds.height - target.safeAreaInsets.bottom - h - 36, width: w, height: h)
+        box.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin]
+        box.alpha = 0
+        target.addSubview(box)
+        UIView.animate(withDuration: 0.2) { box.alpha = 1 } completion: { _ in
+            UIView.animate(withDuration: 0.3, delay: action == nil ? (error ? 5 : 2.6) : 6, options: [.allowUserInteraction]) { box.alpha = 0 } completion: { _ in box.removeFromSuperview() }
+        }
+    }
 }

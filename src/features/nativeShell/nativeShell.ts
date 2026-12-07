@@ -10,6 +10,8 @@ import { liveQuery } from 'dexie'
 import { useNavigate } from 'react-router-dom'
 import { db } from '../../db/db'
 import type { DocFolder, OrbitDocument, Settings } from '../../db/types'
+import { toast } from '../../components/glass/toast'
+import { storeImage } from '../../lib/files'
 import { createBoard, createProject, createTask, deleteProject, deleteTask, getDayBoard, getSettings, setTaskDone, updateSettings, updateTask, deleteDocument, duplicateDocument } from '../../db/repo'
 import type { Board, CalendarEvent, RepeatRule, FocusSession, Playlist, Project, StudyVideo, Task, TrashItem, VideoCategory } from '../../db/types'
 import { emptyTrash, purgeTrash, restoreTrash } from '../../db/trash'
@@ -896,6 +898,79 @@ export function useNativeShellBridge() {
           toast(n ? `Backed up ${n} notebook${n === 1 ? '' : 's'}` : 'Everything is already backed up')
           break
         }
+        // ---- Settings → Icons (native): what can be swapped, Orbit's icons and emoji, and the choice
+        case 'iconList': {
+          const [{ iconPng }, { BUILTIN }, { NAV }, settings] = await Promise.all([import('../nativeEditor/iconPng'), import('../icons/customIcons'), import('../../app/nav'), getSettings()])
+          const custom = settings.customIcons ?? {}
+          const current: Record<string, string> = {}
+          for (const [k, ch] of Object.entries(custom)) {
+            const png = await iconPng(ch, 72).catch(() => null)
+            if (png) current[k] = png
+          }
+          const builtins: Array<{ id: string; name: string; png: string }> = []
+          for (const b of BUILTIN.values()) {
+            const png = await iconPng({ kind: 'builtin', id: b.id }, 72).catch(() => null)
+            if (png) builtins.push({ id: b.id, name: b.name, png })
+          }
+          void OrbitNative.shellReply({
+            json: JSON.stringify({
+              kind: 'icons',
+              groups: [
+                { title: 'Sidebar', items: NAV.map((n) => ({ k: `nav:${n.to}`, label: n.label })) },
+                { title: 'Toolbar tools', items: Object.entries(TOOLBAR_ITEM_LABEL).map(([t, label]) => ({ k: `tool:${t}`, label })) },
+              ],
+              current,
+              builtins,
+            }),
+          })
+          break
+        }
+        case 'iconSet': {
+          const { setCustomIcon } = await import('../icons/customIcons')
+          if (c.builtin) await setCustomIcon(s('k'), { kind: 'builtin', id: s('builtin') })
+          else if (c.image) {
+            const bytes = Uint8Array.from(atob(s('image')), (ch) => ch.charCodeAt(0))
+            const img = await storeImage(new File([bytes], 'icon.png', { type: 'image/png' }))
+            await setCustomIcon(s('k'), { kind: 'image', fileId: img.id, shape: 'square' })
+          } else if (c.reset === 'all') await updateSettings({ customIcons: {} })
+          else await setCustomIcon(s('k'), undefined)
+          break
+        }
+        // ---- Settings → People with access (the admin), native
+        case 'accessList': {
+          const { getBackend } = await import('../../sync/backend')
+          const b = getBackend()
+          let rows: unknown[] = [], error = ''
+          try {
+            rows = b?.accessRequests ? await b.accessRequests() : []
+          } catch (e) {
+            error = (e as Error).message
+          }
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'access', rows, error }) })
+          break
+        }
+        case 'accessReview': {
+          const { getBackend } = await import('../../sync/backend')
+          const b = getBackend()
+          try {
+            if (!b?.reviewAccess) throw new Error('Cloud sync isn’t set up.')
+            await b.reviewAccess(s('token'), !!c.approve)
+            toast(c.approve ? 'Approved — they can use Orbit now' : 'Done — they can’t use Orbit')
+          } catch (e) {
+            toast((e as Error).message, 'error')
+          }
+          const rows = b?.accessRequests ? await b.accessRequests().catch(() => []) : []
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'access', rows }) })
+          break
+        }
+        case 'signInNow':
+          // back online: the sign-in screen comes up by itself; offline: say so
+          if (!navigator.onLine) toast('Connect to the internet to sign in.', 'error')
+          else void (await import('../../sync/engine')).startSync()
+          break
+        case 'toastAction':
+          ;(await import('../../components/glass/toast')).runNativeToastAction(s('id'))
+          break
         // ---- the native Café (Focus page)
         case 'cafeAction': {
           const { cafeAction } = await import('./shellCafe')

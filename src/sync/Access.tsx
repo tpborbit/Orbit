@@ -3,6 +3,7 @@
  * - ApprovePage (#/approve?t=…): opened from the admin's email; approve or decline one request
  * - AccessRequestsSection: the admin's list of requests in Settings (hidden for everyone else)
  * The database enforces it too: unapproved accounts can't read or write any synced data. */
+import { OrbitNative, isIosApp } from '../native'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, Clock, LogOut, RefreshCw, X } from 'lucide-react'
@@ -181,6 +182,23 @@ export function AccessRequestsSection() {
 
 /** #/approve?t=… — opened from the "wants to join" email */
 export function ApprovePage() {
+  return isIosApp ? <NativeApprove /> : <WebApprovePage />
+}
+
+/** iPad: the native list of people with access, with this request marked */
+function NativeApprove() {
+  const [params] = useSearchParams()
+  const nav = useNavigate()
+  useEffect(() => {
+    void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'openAccess', token: params.get('t') ?? '' }) })
+    nav('/settings', { replace: true })
+    // once
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return null
+}
+
+function WebApprovePage() {
   const [params] = useSearchParams()
   const token = params.get('t') ?? ''
   const nav = useNavigate()

@@ -2323,6 +2323,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             let ok = self?.chrome.isSaved ?? true
             done([UIAction(title: ok ? "All changes saved" : "Saving…", image: UIImage(systemName: ok ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath"), attributes: .disabled) { _ in }])
         }
+        // a whiteboard: no page commands
+        if config.board {
+            pageMenuButton.menu = UIMenu(title: config.title, children: [UIMenu(options: .displayInline, children: [status])] + compactItems + [
+                UIAction(title: "Focus timer & Café", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
+                UIAction(title: "Calculator", image: UIImage(systemName: "plus.forwardslash.minus")) { [weak self] _ in self?.toggleCalculator() },
+            ])
+            return
+        }
         pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: [UIMenu(options: .displayInline, children: [status])] + compactItems + [
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
