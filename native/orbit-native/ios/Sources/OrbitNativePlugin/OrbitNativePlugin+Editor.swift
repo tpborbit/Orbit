@@ -29,7 +29,8 @@ enum OrbitEditorHost {
     private static var slots: [ObjectIdentifier: Slot] = [:]
     /// memory is short: the notebooks kept ready go first
     private static let memoryWatch = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
-        for s in slots.values { s.warm.removeAll() }
+        // only the oldest kept notebook goes (the last one you left stays ready); pictures are let go separately
+        for s in slots.values where s.warm.count > 1 { s.warm.removeLast() }
     }
     static func slot(_ plugin: AnyObject) -> Slot {
         _ = memoryWatch
