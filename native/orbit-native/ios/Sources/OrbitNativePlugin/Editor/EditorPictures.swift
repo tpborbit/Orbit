@@ -1022,9 +1022,14 @@ extension StickerPanelController: UICollectionViewDelegateFlowLayout {}
 extension EditorViewController {
     /// the picture file of an item (crop, GIFs)
     func requestImageFile(_ fileId: String, _ done: @escaping (Data, String) -> Void) {
-        let first = fileWaiters[fileId] == nil
+        // asked again when an earlier ask got no answer in 6 s (it waited forever)
+        let stale = Date().timeIntervalSince(fileAskedAt[fileId] ?? .distantPast) > 6
+        let first = fileWaiters[fileId] == nil || stale
         fileWaiters[fileId, default: []].append(done)
-        if first { onCommand?(["cmd": "image-file", "fileId": fileId]) }
+        if first {
+            fileAskedAt[fileId] = Date()
+            onCommand?(["cmd": "image-file", "fileId": fileId])
+        }
     }
 
     func applyPictureExtras(_ d: [String: Any]) {

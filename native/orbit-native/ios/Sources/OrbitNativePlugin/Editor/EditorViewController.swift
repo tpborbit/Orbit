@@ -53,6 +53,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var focusPill: UIButton?
     var textSelection: TextSelectionController?
     var fileWaiters: [String: [(Data, String) -> Void]] = [:]
+    var fileAskedAt: [String: Date] = [:]
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
     weak var stickerPanel: StickerPanelController?
     /// the picture being replaced (the photo picker's result goes to it)
@@ -133,19 +134,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        installPictureLoader()
         pictureToken = NotificationCenter.default.addObserver(forName: Gif.ready, object: nil, queue: .main) { [weak self] n in
             guard let self = self, let fid = n.userInfo?["fid"] as? String else { return }
             let ids = self.model.objects.values.filter { $0.type == "image" && ($0.data["fileId"] as? String) == fid }.map { $0.id }
             if !ids.isEmpty { self.model.redraw(ids) }
-        }
-        // the pictures on the first pages start loading now (the rest when their page comes near: keeping
-        // every picture of a big notebook decoded at once ran the iPad out of memory)
-        let startAt = config.startPageId.flatMap { id in config.pages.firstIndex { $0.id == id } } ?? 0
-        let firstOwners = Set(config.pages.indices.filter { abs($0 - startAt) <= 2 }.map { config.pages[$0].ownerId })
-        for fid in Set(model.objects.values.compactMap { $0.type == "image" && firstOwners.contains($0.ownerId) ? $0.data["fileId"] as? String : nil }) where !Gif.asked.contains(fid) {
-            Gif.asked.insert(fid)
-            Gif.request?(fid)
         }
         view.backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1)
 
@@ -529,7 +521,16 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         if !countedOnScreen { countedOnScreen = true; EditorViewController.onScreen += 1 }
+        // picture loading belongs to the notebook on screen (one loaded ahead in the background had taken it over
+        // when it was made, so pasted pictures never arrived)
         installPictureLoader()
+        // the pictures around the page you're on start loading now (the rest when their page comes near)
+        let startAt = config.pages.indices.contains(currentPage) ? currentPage : 0
+        let near = Set(config.pages.indices.filter { abs($0 - startAt) <= 2 }.map { config.pages[$0].ownerId })
+        for fid in Set(model.objects.values.compactMap { $0.type == "image" && near.contains($0.ownerId) ? $0.data["fileId"] as? String : nil }) where !Gif.asked.contains(fid) {
+            Gif.asked.insert(fid)
+            Gif.request?(fid)
+        }
         // leaving Orbit: the page you're on is remembered (Orbit reopens there)
         if pageToken == nil {
             pageToken = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
