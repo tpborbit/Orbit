@@ -4,7 +4,7 @@
  * This file hands a document to it and stores what comes back, exactly like the classic editor
  * would (same objects in db.canvasObjects), so sync, Android and the web see the changes. */
 import { db } from '../../db/db'
-import type { CanvasObject, InkTool, OrbitDocument } from '../../db/types'
+import type { Board, CanvasObject, InkTool, OrbitDocument } from '../../db/types'
 import { OrbitNative, WEB_ORIGIN, isIosApp } from '../../native'
 import { ensureCopied } from '../../pdf/nativePdf'
 import { pageFileId, pageLinks } from '../../pdf/pdf'
@@ -88,7 +88,7 @@ export interface NativeEditorConfig {
   title: string
   paper: string
   startPageId?: string
-  pages: Array<{ id: string; width: number; height: number; kind: 'pdf' | 'template'; template?: string; fileId?: string; index?: number; flagged?: boolean }>
+  pages: Array<{ id: string; width: number; height: number; kind: 'pdf' | 'template'; template?: string; fileId?: string; index?: number; flagged?: boolean; owner?: string }>
   invert?: boolean
   /** Settings: how fingers behave, and the toolbar's tools in order */
   inputMode?: string
@@ -103,9 +103,54 @@ export interface NativeEditorConfig {
   openDocs?: Array<{ id: string; title: string; color?: string }>
   objects: CanvasObject[]
   tools: Record<string, unknown>
+  /** a whiteboard: one big canvas whose items belong to the board */
+  board?: boolean
+}
+
+/**
+ * Whiteboards in the native editor: one big canvas (its single page has id '' and its items belong to the board).
+ * The canvas is as big as what's on it plus room to grow, and grows while you work near its edge.
+ */
+const BOARD_MARGIN = 600
+const boards = new Map<string, Board>()
+export function boardDoc(board: Board, size: { w: number; h: number }): OrbitDocument {
+  const now = nowIso()
+  const paper = board.background.color === 'dark' ? 'dark' : board.background.color === 'cream' ? 'cream' : 'white'
+  return {
+    id: board.id,
+    title: board.name,
+    kind: 'notebook',
+    paper,
+    pages: [{ id: '', source: { kind: 'template', template: board.background.pattern === 'none' ? 'blank' : board.background.pattern }, width: size.w, height: size.h, rotation: 0 }],
+    favorite: board.favorite,
+    createdAt: board.createdAt ?? now,
+    updatedAt: board.updatedAt ?? now,
+  } as unknown as OrbitDocument
+}
+/** the canvas size for these items (never smaller than a landscape iPad page, several times over) */
+export function boardSize(objs: CanvasObject[]) {
+  let w = 3200, h = 2400
+  for (const o of objs) {
+    w = Math.max(w, o.x + Math.abs(o.width) + BOARD_MARGIN)
+    h = Math.max(h, o.y + Math.abs(o.height) + BOARD_MARGIN)
+  }
+  return { w: Math.ceil(w / 400) * 400, h: Math.ceil(h / 400) * 400 }
+}
+/** items left or above the canvas (the web board has no edge): everything moves right/down once, together */
+export async function boardIntoView(boardId: string): Promise<CanvasObject[]> {
+  const objs = (await db.canvasObjects.where('ownerId').equals(boardId).toArray()) as CanvasObject[]
+  const minX = Math.min(...objs.map((o) => o.x), Infinity), minY = Math.min(...objs.map((o) => o.y), Infinity)
+  const dx = minX < 120 ? Math.ceil(120 - minX) : 0, dy = minY < 120 ? Math.ceil(120 - minY) : 0
+  if (!dx && !dy) return objs
+  const now = nowIso()
+  const moved = objs.map((o) => ({ ...o, x: o.x + dx, y: o.y + dy, updatedAt: now }))
+  await db.canvasObjects.bulkPut(moved)
+  return moved
 }
 
 function configPages(doc: OrbitDocument): NativeEditorConfig['pages'] {
+  const b = boards.get(doc.id)
+  if (b) return [{ id: '', width: doc.pages[0].width, height: doc.pages[0].height, kind: 'template', template: doc.pages[0].source.kind === 'template' ? doc.pages[0].source.template : 'blank', owner: b.id }]
   return doc.pages.map((p) =>
     p.source.kind === 'pdf'
       ? { id: p.id, width: p.width, height: p.height, kind: 'pdf' as const, fileId: p.source.fileId ?? doc.fileId, index: p.source.index }
@@ -119,7 +164,8 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
   // the device needs its own copy of each PDF (once per file)
   const files = [...new Set(pages.map((p) => p.fileId).filter(Boolean) as string[])]
   if (!mock()) await Promise.all(files.map((f) => ensureCopied(f)))
-  const objects = (await db.canvasObjects.where('ownerId').startsWith(`${doc.id}:`).toArray()) as CanvasObject[]
+  const board = boards.has(doc.id)
+  const objects = (await (board ? db.canvasObjects.where('ownerId').equals(doc.id) : db.canvasObjects.where('ownerId').startsWith(`${doc.id}:`)).toArray()) as CanvasObject[]
   const o = loadToolOptions()
   let tool = 'fountain'
   try {
@@ -149,9 +195,10 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     ).then((l) => l.filter((d) => d.title)),
     inputMode: settings.inputMode,
     toolbar: settings.toolbar,
-    startPageId: startPageId ?? doc.lastPageId,
+    startPageId: board ? '' : (startPageId ?? doc.lastPageId),
     pages,
     objects,
+    board,
     tools: {
       tool,
       penType: o.penType,
@@ -187,6 +234,7 @@ export async function applyNativeSave(json: string): Promise<CanvasObject[]> {
     if (now - (touched.get(id) ?? 0) < 10_000) continue
     touched.set(id, now)
     void db.documents.update(id, { updatedAt: nowIso() })
+    if (boards.has(id)) void db.boards.update(id, { updatedAt: nowIso() })
   }
   return put
 }
@@ -261,6 +309,16 @@ export async function openNativeEditor(
           // our own saves aren't sent back as "remote" changes
           for (const o of stored) known.set(o.id, o.updatedAt)
           for (const id of (JSON.parse(json) as { del: string[] }).del) known.delete(id)
+          // a whiteboard grows as you work near its edge
+          if (boards.has(doc.id) && stored.length) {
+            const p = doc.pages[0]
+            const need = boardSize(stored)
+            if (need.w > p.width || need.h > p.height) {
+              p.width = Math.max(p.width, need.w)
+              p.height = Math.max(p.height, need.h)
+              send({ pages: configPages(doc) })
+            }
+          }
           const rich = stored.filter((o) => !NATIVE_TYPES.has(o.type))
           if (!rich.length) return
           rich.forEach((o) => redraw.set(o.id, o))
@@ -687,7 +745,8 @@ export async function openNativeEditor(
           case 'rename': {
             // the notebook's name, changed by tapping the title in the editor's header
             const t = String((c as unknown as { title?: string }).title ?? '').trim()
-            if (t) await db.documents.update(doc.id, { title: t.slice(0, 200), updatedAt: nowIso() })
+            if (t && boards.has(doc.id)) await db.boards.update(doc.id, { name: t.slice(0, 200), updatedAt: nowIso() })
+            else if (t) await db.documents.update(doc.id, { title: t.slice(0, 200), updatedAt: nowIso() })
             break
           }
           case 'invert':
@@ -1121,7 +1180,7 @@ export async function openNativeEditor(
       const put: CanvasObject[] = []
       const del: string[] = []
       for (const o of changed) {
-        if (!o.ownerId.startsWith(`${doc.id}:`)) continue
+        if (!o.ownerId.startsWith(`${doc.id}:`) && o.ownerId !== doc.id) continue
         const k = known.get(o.id)
         if (k !== undefined && o.updatedAt <= k) continue
         known.set(o.id, o.updatedAt)
@@ -1270,7 +1329,7 @@ export async function openNativeEditor(
     // toolbar items and Pencil / finger mode changed in the native toolbar's settings
     const t = result.tools as { toolbar?: string[]; inputMode?: string } | undefined
     if (t?.toolbar || t?.inputMode) await updateSettings({ ...(t.toolbar ? { toolbar: t.toolbar as never } : {}), ...(t.inputMode ? { inputMode: t.inputMode as never } : {}) })
-    if (result.pageId) await db.documents.update(doc.id, { lastPageId: result.pageId })
+    if (result.pageId && !boards.has(doc.id)) await db.documents.update(doc.id, { lastPageId: result.pageId })
     if (result.reason.startsWith('open:')) {
       // "open:<docId>" or "open:<docId>#<pageId>" (a search result in another notebook)
       const [docId, at] = result.reason.slice(5).split('#')
@@ -1279,6 +1338,17 @@ export async function openNativeEditor(
     return { reason: result.reason === 'classic' ? 'classic' : 'back', pageId: result.pageId }
   } finally {
     opening = false
+  }
+}
+
+/** a whiteboard in the native editor (iPad: no web canvas) */
+export async function openNativeBoard(board: Board, onRequest?: (req: NativeRequest) => Promise<CanvasObject[]>) {
+  const objs = await boardIntoView(board.id)
+  boards.set(board.id, board)
+  try {
+    return await openNativeEditor(boardDoc(board, boardSize(objs)), undefined, onRequest)
+  } finally {
+    boards.delete(board.id)
   }
 }
 

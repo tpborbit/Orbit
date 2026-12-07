@@ -555,18 +555,21 @@ extension EditorViewController {
                     SelfTest.log(r.paperBar.isHidden ? "shell paper planner FAIL" : "shell paper planner PASS")
                 }
             }),
-            ("native shell: Café mode in Paper (keeps the tabs)", {
+            ("native shell: Café mode is native (Focus page, keeps the tabs)", {
                 guard let r = OrbitShell.root else { return }
+                UserDefaults.standard.set("cafe", forKey: "orbit-focus-look")
                 r.go("/focus")
-                OrbitShell.command("cafe")
-                r.showWeb()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-                    // the tabs stay, and nothing is painted over the café page below them
-                    var a: CGFloat = 0
-                    (r.backgroundColor ?? .clear).getWhite(nil, alpha: &a)
-                    let ok = !r.paperBar.isHidden && r.content.isHidden && !r.isHidden && a == 0 && r.hitTest(CGPoint(x: r.bounds.midX, y: r.bounds.midY), with: nil) == nil
-                    SelfTest.log(ok ? "shell cafe in paper PASS" : "shell cafe in paper FAIL bar=\(!r.paperBar.isHidden) web=\(r.content.isHidden)")
+                    let cafe = ShellCafeHost.shared.view
+                    let ok = !r.paperBar.isHidden && !r.content.isHidden && cafe?.window != nil
+                    SelfTest.log(ok ? "shell cafe native PASS" : "shell cafe native FAIL bar=\(!r.paperBar.isHidden) page=\(!r.content.isHidden) cafe=\(cafe?.window != nil)")
+                    UserDefaults.standard.set("timer", forKey: "orbit-focus-look")
                 }
+            }),
+            ("native shell: start screen gone, no web layout under the pages", {
+                guard let r = OrbitShell.root, let host = r.window?.rootViewController else { return }
+                let gate = ShellGate.gate(for: host)
+                SelfTest.log(gate.superview == nil ? "start screen gone PASS" : "start screen gone FAIL")
             }),
             ("native shell: switch themes quickly (Paper palettes, Orbit, Cute, Midnight)", {
                 let looks: [[String: Any]] = [

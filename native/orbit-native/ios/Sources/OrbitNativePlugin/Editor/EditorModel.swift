@@ -19,7 +19,8 @@ struct EdPage {
     init?(_ d: [String: Any], docId: String) {
         guard let id = d["id"] as? String else { return nil }
         self.id = id
-        ownerId = "\(docId):\(id)"
+        // a whiteboard's single canvas: its items belong to the board itself
+        ownerId = (d["owner"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "\(docId):\(id)"
         width = num(d["width"], 595)
         height = num(d["height"], 842)
         kind = d["kind"] as? String ?? "template"

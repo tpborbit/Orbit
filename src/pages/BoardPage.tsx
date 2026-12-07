@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronLeft, Download, Ellipsis, Star, Trash2 } from 'lucide-react'
 import { db } from '../db/db'
+import { isIosApp } from '../native'
 import { trashBoard } from '../db/trash'
 import type { Board, Viewport } from '../db/types'
 import { EditorWorkspace, SaveIndicator } from '../canvas/EditorWorkspace'
@@ -16,9 +17,34 @@ import type { Surface } from '../canvas/surface'
 export function BoardPage() {
   const { id = '' } = useParams()
   const board = useLiveQuery(() => db.boards.get(id), [id])
-  if (board === undefined) return <div className="flex h-full items-center justify-center text-[var(--text-2)]">Loading…</div>
+  if (board === undefined) return isIosApp ? null : <div className="flex h-full items-center justify-center text-[var(--text-2)]">Loading…</div>
   if (!board) return <NotFound />
+  // iPad: whiteboards open in the native editor (one big canvas)
+  if (isIosApp) return <NativeBoard key={board.id} board={board} />
   return <BoardEditor key={board.id} board={board} />
+}
+
+function NativeBoard({ board }: { board: Board }) {
+  const nav = useNavigate()
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current) return
+    started.current = true
+    void import('../features/nativeEditor/nativeEditor')
+      .then((m) => m.openNativeBoard(board))
+      .then((r) => {
+        if (r.reason === 'open' && r.docId) nav(`/doc/${r.docId}${r.pageId ? `?pageId=${r.pageId}` : ''}`, { replace: true })
+        else if (window.history.length > 1) nav(-1)
+        else nav('/workspace')
+      })
+      .catch((e) => {
+        toast(`This board couldn’t open: ${(e as Error).message}`, 'error')
+        nav('/workspace')
+      })
+    // once per board
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return null
 }
 
 function NotFound() {

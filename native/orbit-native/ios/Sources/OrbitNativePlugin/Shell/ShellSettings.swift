@@ -158,7 +158,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         let a = st.account
         let email = a.str("email")
         guard !email.isEmpty else {
-            return [.link("Sign in", "Sign in to sync with your other devices", { [weak self] in self?.web("account") })]
+            return [.link("Sign in", "Sign in to sync with your other devices", { OrbitShell.command("signInNow") })]
         }
         let state = a.str("state")
         let last = a.num("lastSync")
@@ -436,9 +436,15 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         return r
     }
 
+    /// the sections that used to be web pages: native now
     private func web(_ section: String) {
-        OrbitShell.command("webSettings", ["section": section])
-        root?.showWeb()
+        switch section {
+        case "icons":
+            root?.present(UINavigationController(rootViewController: ShellIconsController()))
+        default:
+            // Account: people with access (the admin) — signing in itself happens on Orbit's own sign-in screen
+            root?.present(UINavigationController(rootViewController: ShellAccessController()))
+        }
     }
 
     // MARK: table

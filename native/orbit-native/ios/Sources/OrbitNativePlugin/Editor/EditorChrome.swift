@@ -247,9 +247,13 @@ extension EditorViewController {
         right.arrangedSubviews.forEach { $0.removeFromSuperview() }
         searchPill.tag = 202
         [searchPill, pagePill, morePill].forEach { right.addArrangedSubview($0) }
+        // a whiteboard: one canvas (no page list, page numbers or notebook tabs)
+        side.isHidden = config.board
+        pagePill.isHidden = config.board
         // open notebooks as tabs between the title and the right-hand pills
         chrome.tabs?.removeFromSuperview()
         let tabs = NotebookTabs(host: self)
+        tabs.isHidden = config.board
         topBar.contentView.addSubview(tabs)
         chrome.tabs = tabs
         right.spacing = 8

@@ -7,6 +7,8 @@ struct EditorConfig {
     struct InkOpt { var color: String; var size: Double; var sizes: [Double] }
 
     let docId: String
+    /// a whiteboard (one big canvas): no pages, tabs or page menu
+    var board = false
     var title: String
     var pages: [EdPage]
     var invert: Bool
@@ -50,6 +52,7 @@ struct EditorConfig {
     init?(_ d: [String: Any]) {
         guard let docId = d["docId"] as? String, let pageList = d["pages"] as? [[String: Any]] else { return nil }
         self.docId = docId
+        board = d["board"] as? Bool ?? false
         title = d["title"] as? String ?? ""
         pages = pageList.compactMap { EdPage($0, docId: docId) }
         invert = d["invert"] as? Bool ?? false
