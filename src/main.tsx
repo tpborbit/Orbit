@@ -13,6 +13,9 @@ const render = () =>
     </StrictMode>,
   )
 
+// iPad: Orbit windows side by side stay in step
+if (isIosApp) void import('./features/nativeShell/windowSync').then((m) => m.startWindowSync())
+
 // iPad simulator self-test (CI only, launched with ORBIT_SELFTEST=1): skip sign-in, open a test notebook
 if (isIosApp) {
   const timeout = new Promise<{ on: boolean }>((r) => setTimeout(() => r({ on: false }), 800))

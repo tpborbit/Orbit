@@ -435,8 +435,25 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// when this notebook came up (a tap meant for the previous one's tabs doesn't rename this one)
     var shownAt = Date.distantFuture
 
+    /// notebooks on screen (the minimized video player hides inside their timer button)
+    static var onScreen = 0 { didSet { OrbitStudy.window?.dock.place() } }
+    private var studyToken: NSObjectProtocol?
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if countedOnScreen { countedOnScreen = false; EditorViewController.onScreen -= 1 }
+    }
+    private var countedOnScreen = false
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if !countedOnScreen { countedOnScreen = true; EditorViewController.onScreen += 1 }
+        if studyToken == nil {
+            studyToken = NotificationCenter.default.addObserver(forName: OrbitStudy.changed, object: nil, queue: .main) { [weak self] _ in
+                self?.updateFocusPill()
+                self?.view.setNeedsLayout()
+            }
+        }
         if shownAt == .distantFuture { shownAt = Date() }
         becomeFirstResponder()
         // the previous notebook's picture (a switch) goes once this one is up

@@ -43,6 +43,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "windowStart", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shellStart", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "gate", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "windowsBroadcast", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shellState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shellReply", returnType: CAPPluginReturnPromise)
     ]
@@ -51,6 +52,8 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
     private var pencil: UIPencilInteraction?
 
     override public func load() {
+        // this window joins the others (they tell each other what changed)
+        joinWindows()
         // build 1058's extra notebook copies (no longer used; the notebooks themselves are in the app's database)
         DispatchQueue.global(qos: .background).async {
             let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
