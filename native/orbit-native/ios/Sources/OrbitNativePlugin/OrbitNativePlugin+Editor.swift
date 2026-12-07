@@ -142,6 +142,16 @@ extension OrbitNativePlugin {
                 return
             }
             let slot = OrbitEditorHost.slot(self)
+            // the web app restarted under an open notebook (iOS let its memory go): the notebook carries on as it
+            // is, and everything in it is stored again (what was saved just before may not have arrived)
+            if let cur = slot.current, cur.view.window != nil, cur.presentingViewController != nil, !cur.isBeingDismissed {
+                if cur.config.docId == cfg.docId {
+                    cur.model.flush()
+                    cur.model.onSave?(cur.model.objects.values.map { $0.json() }, [])
+                    call.resolve()
+                    return
+                }
+            }
             let vc: EditorViewController
             if let w = slot.take(cfg.docId) {
                 // kept ready: only what changed since comes in

@@ -158,8 +158,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 }
             }
         }
-        // every picture in the notebook starts loading now, not when its page scrolls into view
-        for fid in Set(model.objects.values.compactMap { $0.type == "image" ? $0.data["fileId"] as? String : nil }) where !Gif.asked.contains(fid) {
+        // the pictures on the first pages start loading now (the rest when their page comes near: keeping
+        // every picture of a big notebook decoded at once ran the iPad out of memory)
+        let startAt = config.startPageId.flatMap { id in config.pages.firstIndex { $0.id == id } } ?? 0
+        let firstOwners = Set(config.pages.indices.filter { abs($0 - startAt) <= 2 }.map { config.pages[$0].ownerId })
+        for fid in Set(model.objects.values.compactMap { $0.type == "image" && firstOwners.contains($0.ownerId) ? $0.data["fileId"] as? String : nil }) where !Gif.asked.contains(fid) {
             Gif.asked.insert(fid)
             Gif.request?(fid)
         }

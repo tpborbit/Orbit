@@ -516,7 +516,9 @@ enum Gif {
         return host
     }
 
-    static var stills: [String: CGImage] = [:]
+    /// decoded pictures (up to 2048 px each): kept only up to a memory budget, least recently used go first
+    /// (they were all kept for good: a notebook full of pictures, scrolled through, ran the iPad out of memory)
+    static let stills = PictureMemo<CGImage>(budget: 160 << 20) { $0.width * $0.height * 4 }
 
     /// what a picture shows apart from where it is (file, crop, clip, opacity, loaded or not): when only the
     /// place / size / angle changes, the same layer is moved instead of drawn again (smooth dragging)
@@ -556,7 +558,7 @@ enum Gif {
     }
 
     /// decoded GIFs by file id (shared by all pages)
-    static var cache: [String: (frames: [CGImage], durations: [Double])] = [:]
+    static let cache = PictureMemo<(frames: [CGImage], durations: [Double])>(budget: 120 << 20) { g in g.frames.reduce(0) { $0 + $1.width * $1.height * 4 } }
     static var asked = Set<String>()
     /// set by the editor: fetch and decode a GIF's file, then redraw its items
     static var request: ((String) -> Void)?
@@ -1140,5 +1142,56 @@ extension EditorViewController {
         }
         onCommand?(["cmd": "store-file", "reqId": req, "data": data.base64EncodedString(), "name": name, "type": "image/jpeg"])
         return true
+    }
+}
+
+
+/// decoded pictures in memory up to a budget in bytes: the least recently used go first, and all of them when
+/// iOS says memory is short. A picture let go is fetched again (from the iPad's own copy) when its page shows.
+final class PictureMemo<V> {
+    private var items: [String: (v: V, cost: Int)] = [:]
+    private var order: [String] = []
+    private var total = 0
+    private let budget: Int
+    private let costOf: (V) -> Int
+    private var token: NSObjectProtocol?
+
+    init(budget: Int, cost: @escaping (V) -> Int) {
+        self.budget = budget
+        costOf = cost
+        token = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.removeAll()
+        }
+    }
+
+    var keys: [String] { Array(items.keys) }
+
+    subscript(k: String) -> V? {
+        get {
+            guard let x = items[k] else { return nil }
+            if order.last != k, let i = order.firstIndex(of: k) { order.remove(at: i); order.append(k) }
+            return x.v
+        }
+        set {
+            remove(k)
+            guard let v = newValue else { return }
+            let c = costOf(v)
+            items[k] = (v, c)
+            order.append(k)
+            total += c
+            while total > budget, order.count > 1 { remove(order[0]) }
+        }
+    }
+
+    func remove(_ k: String) {
+        guard let x = items.removeValue(forKey: k) else { return }
+        total -= x.cost
+        if let i = order.firstIndex(of: k) { order.remove(at: i) }
+        // asked again when a page needs it
+        Gif.asked.remove(k)
+    }
+
+    func removeAll() {
+        for k in keys { remove(k) }
     }
 }

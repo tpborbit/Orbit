@@ -137,6 +137,10 @@ final class ShellPlanner: ShellPage {
             let grip = UIImageView(image: UIImage(systemName: "line.3.horizontal"))
             grip.tintColor = t.text3
             grip.translatesAutoresizingMaskIntoConstraints = false
+            grip.contentMode = .scaleAspectFit
+            grip.widthAnchor.constraint(equalToConstant: 18).isActive = true
+            grip.heightAnchor.constraint(equalToConstant: 14).isActive = true
+            chip.textAlignment = .natural
             box.addSubview(grip)
             // tick it when it's done (without planning a time for it)
             let id = x.str("id")
