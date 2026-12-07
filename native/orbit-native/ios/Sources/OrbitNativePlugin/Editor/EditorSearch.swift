@@ -266,6 +266,12 @@ final class SearchPanelController: UIViewController, UITableViewDataSource, UITa
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Esc closes it too (a keyboard)
+    override var keyCommands: [UIKeyCommand]? {
+        [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(closePanel))]
+    }
+    @objc private func closePanel() { dismiss(animated: true) }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
@@ -288,7 +294,18 @@ final class SearchPanelController: UIViewController, UITableViewDataSource, UITa
         table.keyboardDismissMode = .onDrag
         table.rowHeight = UITableView.automaticDimension
         table.estimatedRowHeight = 60
-        let top = UIStackView(arrangedSubviews: [field, scope, status])
+        // a close button beside the search field (tapping the page scrolls it, so it didn't close the panel)
+        let close = UIButton(type: .system)
+        close.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22)), for: .normal)
+        close.tintColor = .secondaryLabel
+        close.accessibilityLabel = "Close search"
+        close.accessibilityIdentifier = "search-close"
+        close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+        close.setContentHuggingPriority(.required, for: .horizontal)
+        let fieldRow = UIStackView(arrangedSubviews: [field, close])
+        fieldRow.spacing = 8
+        fieldRow.alignment = .center
+        let top = UIStackView(arrangedSubviews: [fieldRow, scope, status])
         top.axis = .vertical
         top.spacing = 10
         top.translatesAutoresizingMaskIntoConstraints = false
