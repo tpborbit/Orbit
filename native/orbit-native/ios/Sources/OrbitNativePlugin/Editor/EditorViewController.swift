@@ -133,30 +133,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // GIFs play: fetch the file once, decode its frames, redraw the items that show it
-        Gif.asked = Set(Gif.cache.keys).union(Gif.stills.keys)
-        Gif.request = { [weak self] fid in
-            let done: (String, (frames: [CGImage], durations: [Double])?, CGImage?) -> Void = { fid, g, still in
-                guard let self = self else { return }
-                if let g = g { Gif.cache[fid] = g } else if let s = still { Gif.stills[fid] = s } else { return }
-                self.model.redraw(self.model.objects.values.filter { $0.type == "image" && ($0.data["fileId"] as? String) == fid }.map { $0.id })
-            }
-            // kept on the iPad from before: no trip through the web app
-            DispatchQueue.global(qos: .userInitiated).async {
-                if let data = try? Data(contentsOf: Gif.diskURL(fid)) {
-                    let r = Gif.decode(fid, data)
-                    if r.gif != nil || r.still != nil { DispatchQueue.main.async { done(fid, r.gif, r.still) }; return }
-                }
-                DispatchQueue.main.async {
-                    self?.requestImageFile(fid) { data, _ in
-                        DispatchQueue.global(qos: .userInitiated).async {
-                            try? data.write(to: Gif.diskURL(fid), options: .atomic)
-                            let r = Gif.decode(fid, data)
-                            DispatchQueue.main.async { done(fid, r.gif, r.still) }
-                        }
-                    }
-                }
-            }
+        installPictureLoader()
+        pictureToken = NotificationCenter.default.addObserver(forName: Gif.ready, object: nil, queue: .main) { [weak self] n in
+            guard let self = self, let fid = n.userInfo?["fid"] as? String else { return }
+            let ids = self.model.objects.values.filter { $0.type == "image" && ($0.data["fileId"] as? String) == fid }.map { $0.id }
+            if !ids.isEmpty { self.model.redraw(ids) }
         }
         // the pictures on the first pages start loading now (the rest when their page comes near: keeping
         // every picture of a big notebook decoded at once ran the iPad out of memory)
@@ -418,6 +399,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         dismiss(animated: false)
     }
 
+    /// kept ready in the background: free every page but the one you were on
+    func keepOnlyCurrentPage() {
+        for (i, v) in pageViews.enumerated() where i != currentPage { v.unload() }
+        sidebar?.reload()
+    }
+
     /// the notebook being switched to (its tab shows as chosen at once)
     var switchingTo: String?
 
@@ -467,6 +454,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if let id = c.startPageId, config.pages.indices.contains(currentPage), config.pages[currentPage].id != id,
            let i = config.pages.firstIndex(where: { $0.id == id }) { go(to: i, animated: false) }
         chrome.tabs?.rebuild()
+        // the pages around where you were draw again
+        loadVisible()
         onCommand?(["cmd": "focus-state"])
     }
 
@@ -492,6 +481,41 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// when this notebook came up (a tap meant for the previous one's tabs doesn't rename this one)
     var shownAt = Date.distantFuture
 
+    /// pictures are fetched for the notebook on screen (a notebook kept ready or loaded ahead had taken this over,
+    /// so pasted and new pictures never arrived)
+    func installPictureLoader() {
+        // GIFs play: fetch the file once, decode its frames, redraw the items that show it
+        Gif.asked = Set(Gif.cache.keys).union(Gif.stills.keys)
+        Gif.request = { [weak self] fid in
+            let done: (String, (frames: [CGImage], durations: [Double])?, CGImage?) -> Void = { fid, g, still in
+                guard let self = self else { return }
+                _ = self
+                if let g = g { Gif.cache[fid] = g } else if let s = still { Gif.stills[fid] = s } else { return }
+                // every notebook showing it (the other window's too) draws it now
+                NotificationCenter.default.post(name: Gif.ready, object: nil, userInfo: ["fid": fid])
+            }
+            // kept on the iPad from before: no trip through the web app
+            DispatchQueue.global(qos: .userInitiated).async {
+                if let data = try? Data(contentsOf: Gif.diskURL(fid)) {
+                    let r = Gif.decode(fid, data)
+                    if r.gif != nil || r.still != nil { DispatchQueue.main.async { done(fid, r.gif, r.still) }; return }
+                }
+                DispatchQueue.main.async {
+                    self?.requestImageFile(fid) { data, _ in
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            try? data.write(to: Gif.diskURL(fid), options: .atomic)
+                            let r = Gif.decode(fid, data)
+                            DispatchQueue.main.async { done(fid, r.gif, r.still) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var pictureToken: NSObjectProtocol?
+    private var pageToken: NSObjectProtocol?
+
     /// notebooks on screen (the minimized video player hides inside their timer button)
     static var onScreen = 0 { didSet { OrbitStudy.window?.dock.place() } }
     private var studyToken: NSObjectProtocol?
@@ -505,6 +529,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         if !countedOnScreen { countedOnScreen = true; EditorViewController.onScreen += 1 }
+        installPictureLoader()
+        // leaving Orbit: the page you're on is remembered (Orbit reopens there)
+        if pageToken == nil {
+            pageToken = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                guard let self = self, self.view.window != nil, self.config.pages.indices.contains(self.currentPage) else { return }
+                self.onCommand?(["cmd": "remember-page", "pageId": self.config.pages[self.currentPage].id])
+            }
+        }
         if studyToken == nil {
             studyToken = NotificationCenter.default.addObserver(forName: OrbitStudy.changed, object: nil, queue: .main) { [weak self] _ in
                 self?.updateFocusPill()

@@ -15,6 +15,7 @@ import { OpenDocsList } from '../features/docs/OpenDocsList'
 import { useOpenDocs } from '../features/docs/openDocs'
 import { useActiveRecordKey } from '../features/recording/recorder'
 import { nativeShellEnabled, useNativeShell, useNativeShellBridge } from '../features/nativeShell/nativeShell'
+import { isIosApp } from '../native'
 import { setGate } from '../features/nativeShell/nativeGate'
 
 function OrbitMark({ size = 28 }: { size?: number }) {
@@ -176,10 +177,44 @@ export function FocusPill({ className }: { className?: string }) {
   )
 }
 
+/**
+ * iPad: Orbit opens where you left it — the page, or the notebook (at its page) you were in. The last place is
+ * remembered as you go; at start, a window that opens on the home page goes there instead.
+ */
+const LAST_KEY = 'orbit-last-place'
+let restored = false
+function useReopenWhereLeft(where: string) {
+  const nav = useNavigate()
+  useEffect(() => {
+    if (!isIosApp) return
+    if (!restored) {
+      restored = true
+      let last = ''
+      try {
+        last = localStorage.getItem(LAST_KEY) ?? ''
+      } catch {
+        /* private */
+      }
+      if ((where === '/' || where === '') && last && last !== '/' && /^\/(doc|board|documents|today|planner|calendar|tasks|projects|focus|study|workspace|settings|insights)/.test(last)) {
+        nav(last, { replace: true })
+        return
+      }
+    }
+    // not the passing pages (sign-in links, imports)
+    if (/^\/(approve|shared|auth)/.test(where)) return
+    try {
+      localStorage.setItem(LAST_KEY, where)
+    } catch {
+      /* private */
+    }
+  }, [where, nav])
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const size = useLayoutSize()
   const [expanded, setExpanded] = useState(() => localStorage.getItem('orbit-sidebar') !== 'collapsed')
   const loc = useLocation()
+  useReopenWhereLeft(loc.pathname + loc.search)
   const activeRecordKey = useActiveRecordKey((s) => s.key)
   // Editors (boards & documents) take the full screen; they render their own back button.
   const immersive = /^\/(board|doc)\//.test(loc.pathname)

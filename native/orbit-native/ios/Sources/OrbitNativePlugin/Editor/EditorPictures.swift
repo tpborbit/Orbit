@@ -560,6 +560,8 @@ enum Gif {
     /// decoded GIFs by file id (shared by all pages)
     static let cache = PictureMemo<(frames: [CGImage], durations: [Double])>(budget: 120 << 20) { g in g.frames.reduce(0) { $0 + $1.width * $1.height * 4 } }
     static var asked = Set<String>()
+    /// a picture's file arrived and was decoded (every notebook showing it redraws)
+    static let ready = Notification.Name("OrbitPictureReady")
     /// set by the editor: fetch and decode a GIF's file, then redraw its items
     static var request: ((String) -> Void)?
 }

@@ -279,6 +279,9 @@ function saveTools(tools: Record<string, unknown> | undefined) {
 }
 
 let opening = false
+/** notebooks open in the native editor in this window (backups wait for none) */
+let openCount = 0
+void import('../backup/folderBackup').then((m) => m.setEditorOpenCheck(() => openCount > 0))
 let searchRun = 0
 
 /** custom toolbar icons drawn once (not again for every notebook opened) */
@@ -346,6 +349,7 @@ export async function openNativeEditor(
   for (let i = 0; opening && i < 100; i++) await new Promise((r) => setTimeout(r, 50))
   if (opening) return { reason: isIosApp ? 'back' : 'classic' }
   opening = true
+  openCount++
   try {
     recentDocs.splice(0, recentDocs.length, doc.id, ...recentDocs.filter((id) => id !== doc.id).slice(0, 5))
     // kept ready in this window: only what changed since goes across
@@ -485,6 +489,12 @@ export async function openNativeEditor(
         const rec = useRecorder.getState()
         const play = usePlayback.getState()
         switch (c.cmd) {
+          case 'remember-page':
+            {
+              const pid = (c as unknown as { pageId?: string }).pageId
+              if (!boards.has(doc.id) && pid) await db.documents.update(doc.id, { lastPageId: pid })
+            }
+            break
           case 'store-image': {
             // a photo or file picked in the native editor: stored here like the classic editor's
             const a = c as unknown as { data: string; name: string; type: string; ownerId: string; x: number; y: number; pageWidth: number; width?: number }
@@ -1407,6 +1417,7 @@ export async function openNativeEditor(
     }
     return { reason: result.reason === 'classic' ? 'classic' : 'back', pageId: result.pageId }
   } finally {
+    openCount = Math.max(0, openCount - 1)
     opening = false
   }
 }

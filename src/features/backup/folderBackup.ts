@@ -1,6 +1,7 @@
 /* Automatic backups into folders picked in the iPad's Files app (iCloud Drive, Google Drive, OneDrive…).
  * Each notebook goes as its Orbit file: a PDF any app opens, with Orbit's editable data inside. The native side
- * keeps the last 10 copies in Versions/. Backed up when a notebook closes, and once a day for anything changed. */
+ * keeps the last 10 copies in Versions/. Backed up only when a notebook closes, only if it changed, at most once
+ * every 30 minutes per notebook, and never while a notebook is open (building the file is heavy). */
 import { db } from '../../db/db'
 import { OrbitNative, isNativeApp } from '../../native'
 
@@ -48,6 +49,21 @@ async function backupOne(id: string, force: boolean): Promise<boolean> {
   return false
 }
 
+const TIME_KEY = 'orbit-folder-backup-at' // docId → when it was last backed up
+const EVERY = 30 * 60_000
+const lastAt = (): Record<string, number> => {
+  try {
+    return JSON.parse(localStorage.getItem(TIME_KEY) || '{}') as Record<string, number>
+  } catch {
+    return {}
+  }
+}
+/** a notebook is open in this window (set by the native editor bridge): backups wait */
+let editorOpen = () => false
+export function setEditorOpenCheck(fn: () => boolean) {
+  editorOpen = fn
+}
+
 const waiting = new Set<string>()
 let idleTimer: ReturnType<typeof setTimeout> | undefined
 /** a notebook was closed: back it up later, when nothing is being opened (building its file takes a moment,
@@ -55,16 +71,34 @@ let idleTimer: ReturnType<typeof setTimeout> | undefined
 export function backupAfterClose(id: string) {
   waiting.add(id)
   clearTimeout(idleTimer)
-  idleTimer = setTimeout(() => {
-    const ids = [...waiting]
-    waiting.clear()
-    running = running.then(async () => {
-      if (!(await backupTargetsOn())) return 0
-      let n = 0
-      for (const d of ids) n += Number(await backupOne(d, false).catch(() => false))
-      return n
-    })
-  }, 90_000)
+  const later = () => {
+    clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      // writing in a notebook: not now
+      if (editorOpen()) return later()
+      const at = lastAt()
+      const now = Date.now()
+      // backed up less than 30 minutes ago: that one waits its turn
+      const ids = [...waiting].filter((d) => now - (at[d] ?? 0) >= EVERY)
+      ids.forEach((d) => waiting.delete(d))
+      if (waiting.size) setTimeout(() => backupAfterClose([...waiting][0]), EVERY)
+      if (!ids.length) return
+      running = running.then(async () => {
+        if (!(await backupTargetsOn())) return 0
+        let n = 0
+        for (const d of ids) {
+          if (await backupOne(d, false).catch(() => false)) {
+            n++
+            const m = lastAt()
+            m[d] = Date.now()
+            localStorage.setItem(TIME_KEY, JSON.stringify(m))
+          }
+        }
+        return n
+      })
+    }, 90_000)
+  }
+  later()
 }
 
 /** every notebook changed since its last backup (`all`: every notebook); returns how many were written */
@@ -86,9 +120,5 @@ export function backupChanged(all = false, progress?: (done: number, total: numb
   return running
 }
 
-/** once a day (on opening the app): anything changed */
-export function dailyBackup() {
-  const last = Number(localStorage.getItem(DAY_KEY) || 0)
-  if (Date.now() - last < 20 * 3600_000) return
-  setTimeout(() => void backupChanged(false), 15_000)
-}
+/** (no daily pass any more: backups happen when notebooks close, to keep the iPad's work down) */
+export function dailyBackup() {}
