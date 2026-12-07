@@ -78,8 +78,15 @@ final class ShellFocus: ShellPage {
         let sub = label(st.focusStatus == "paused" ? "Paused" : mode == "focus" ? "Focus · session \(Int(st.focusLink.num("focusCount")) + 1)" : "Break", t.font(15, .medium), t.text2)
         sub.textAlignment = .center
         let baking = look == "cookie"
-        let box = sized(UIView(), w: 300, h: baking ? 84 : 300)
-        if baking {
+        let inCafe = look == "cafe"
+        let box = sized(UIView(), w: 300, h: baking ? 84 : inCafe ? 1 : 300)
+        if inCafe {
+            // the Café: its own room, order, cup and sounds (the timer is the cup)
+            oven = nil
+            kitchen = nil
+            ring = nil
+            timeLabel = nil
+        } else if baking {
             // the kitchen: the cookie bakes in the oven while you focus (drawn big, across the card)
             let k = CookieKitchenView()
             k.kind = CookieKinds.chosen
@@ -111,7 +118,7 @@ final class ShellFocus: ShellPage {
         }
         // the look: Timer · Cookie oven · Café (each its own mode)
         let looks = UISegmentedControl(items: ["Timer", "Cookie oven", "Café"])
-        looks.selectedSegmentIndex = baking ? 1 : 0
+        looks.selectedSegmentIndex = inCafe ? 2 : baking ? 1 : 0
         looks.accessibilityIdentifier = "shell-focus-look"
         looks.selectedSegmentTintColor = t.dark ? UIColor(white: 0.34, alpha: 1) : .white
         looks.setTitleTextAttributes([.foregroundColor: t.text, .font: t.font(14, .semibold)], for: .selected)
@@ -119,10 +126,7 @@ final class ShellFocus: ShellPage {
         looks.addAction(UIAction { [weak self] _ in
             guard let self = self else { return }
             switch looks.selectedSegmentIndex {
-            case 2:
-                looks.selectedSegmentIndex = baking ? 1 : 0
-                OrbitShell.command("cafe")
-                self.root?.showWeb()
+            case 2: self.look = "cafe"; self.refresh()
             case 1: self.look = "cookie"; self.refresh()
             default: self.look = "timer"; self.refresh()
             }
@@ -186,7 +190,14 @@ final class ShellFocus: ShellPage {
             bake.append(k)
             bake.append(cookiePicker())
         }
-        let timerCard = card(nil, [looks, modes] + bake + [row([spacer(), box, spacer()]), presets, row([spacer()] + controls + [spacer()], spacing: 12), row([spacer(), pb, spacer()])], padding: 20)
+        let timerCard: UIView
+        if inCafe {
+            let cafeView = ShellCafeHost.shared.make()
+            cafeView.heightAnchor.constraint(equalToConstant: 640).isActive = true
+            timerCard = card(nil, [looks, cafeView], padding: 20)
+        } else {
+            timerCard = card(nil, [looks, modes] + bake + [row([spacer(), box, spacer()]), presets, row([spacer()] + controls + [spacer()], spacing: 12), row([spacer(), pb, spacer()])], padding: 20)
+        }
 
         // today's sessions
         let sessions = st.sessions.filter { $0.str("date") == today && $0.str("mode") == "focus" }.sorted { $0.num("startedAt") > $1.num("startedAt") }
@@ -220,16 +231,34 @@ final class ShellFocus: ShellPage {
             return b
         }
         list.append(row([lengthButton("Focus", "focusMin", [15, 20, 25, 30, 45, 50, 60, 90]), lengthButton("Short", "shortBreakMin", [3, 5, 10, 15]), lengthButton("Long", "longBreakMin", [10, 15, 20, 30]), spacer()], spacing: 8))
-        // Café mode (the cosy café scene, sounds and cups): opens in place, under the sidebar or Paper's tabs
-        let cafe = button("Café mode", symbol: "cup.and.saucer.fill") { [weak self] in
-            OrbitShell.command("cafe")
-            self?.root?.showWeb()
+        // Café mode (the cosy café scene, sounds and cups): right here, native
+        let cafe = button(inCafe ? "Back to the timer" : "Café mode", symbol: inCafe ? "timer" : "cup.and.saucer.fill") { [weak self] in
+            self?.look = inCafe ? "timer" : "cafe"
+            self?.refresh()
         }
         cafe.accessibilityIdentifier = "shell-cafe"
         list.append(cafe)
-        list.append(button("More focus options (sounds, cups)", symbol: "slider.horizontal.3") { [weak self] in
-            self?.root?.showWeb()
-        })
+        // the rest of the focus settings (no web page for them any more)
+        func toggle(_ title: String, _ key: String, _ def: Bool) -> UIView {
+            let sw = UISwitch()
+            sw.isOn = (st.focusPrefs[key] as? Bool) ?? def
+            sw.onTintColor = t.accent
+            sw.accessibilityLabel = title
+            sw.addAction(UIAction { [weak sw] _ in OrbitShell.command("focusDurations", ["patch": [key: sw?.isOn ?? def]]) }, for: .valueChanged)
+            return row([label(title, t.font(13), t.text), spacer(), sw])
+        }
+        list.append(toggle("Start the break by itself", "autoStartBreak", true))
+        list.append(toggle("Start the next session by itself", "autoStartNext", false))
+        list.append(toggle("Sound when a session ends", "sound", true))
+        list.append(toggle("Notification when a session ends", "notifications", true))
+        let before = Int(st.focusPrefs.num("sessionsBeforeLong"))
+        let lb = UIButton(type: .system)
+        lb.setTitle("Long break after \(max(1, before)) sessions", for: .normal)
+        lb.titleLabel?.font = t.font(12, .semibold)
+        lb.tintColor = t.text2
+        lb.menu = UIMenu(children: [2, 3, 4, 5, 6].map { n in UIAction(title: "\(n) sessions", state: n == before ? .on : .off) { _ in OrbitShell.command("focusDurations", ["patch": ["sessionsBeforeLong": n]]) } })
+        lb.showsMenuAsPrimaryAction = true
+        list.append(row([lb, spacer()]))
         let sessCard = card("Today", list)
         sessCard.widthAnchor.constraint(equalToConstant: 320).isActive = true
         out.append(row([timerCard, sessCard], spacing: 14, align: .top))

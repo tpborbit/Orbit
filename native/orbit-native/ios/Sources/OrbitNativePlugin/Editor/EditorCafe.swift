@@ -3,6 +3,25 @@ import UIKit
 // Café mode, translated from the web (CafeMode.tsx). The artwork is the web's own drawings (art.tsx) as
 // pictures; the timer, sessions, sounds and music stay the web app's.
 
+/// who the Café works for: a notebook's focus panel, or the Focus page (Shell/ShellCafe.swift)
+protocol CafeHost: AnyObject {
+    /// { action: start | finish | did-it | next | break | leave | ambience | room | cup, … }
+    func cafeSend(_ d: [String: Any])
+    /// the timer: pause | resume | reset | video
+    func cafeFocus(_ action: String, _ extra: [String: Any])
+    var cafeAccent: UIColor { get }
+    var cafeAccentSoft: UIColor { get }
+    var cafePresenter: UIViewController? { get }
+}
+
+extension EditorViewController: CafeHost {
+    func cafeSend(_ d: [String: Any]) { var x = d; x["cmd"] = "cafe"; onCommand?(x) }
+    func cafeFocus(_ action: String, _ extra: [String: Any]) { focusAction(action, extra) }
+    var cafeAccent: UIColor { accent }
+    var cafeAccentSoft: UIColor { accentSoft }
+    var cafePresenter: UIViewController? { focusPanel }
+}
+
 enum Cafe {
     static let drinks: [(id: String, label: String, note: String)] = [("americano", "Americano", "bold & simple"), ("matcha", "Matcha", "calm & green"), ("cappuccino", "Cappuccino", "foamy classic"),
                                                                        ("latte", "Latte", "smooth & milky"), ("mocha", "Mocha", "chocolatey"), ("blacktea", "Black Tea", "warm & clear")]
@@ -22,7 +41,7 @@ enum Cafe {
 }
 
 final class CafeView: UIView {
-    weak var host: EditorViewController?
+    weak var host: CafeHost?
     private let room = UIImageView()
     private let people = UIImageView()
     private let content = UIView()
@@ -42,7 +61,7 @@ final class CafeView: UIView {
     private var taskId = ""
     private var answered: String?
 
-    init(host: EditorViewController) {
+    init(host: CafeHost) {
         self.host = host
         super.init(frame: .zero)
         layer.cornerRadius = 28
@@ -70,7 +89,7 @@ final class CafeView: UIView {
         let key = "\(Int(bounds.width))x\(Int(bounds.height))-\(hour)-\(rainOn)"
         guard key != roomKey else { return }
         roomKey = key
-        host?.onCommand?(["cmd": "cafe", "action": "room", "w": Double(bounds.width), "h": Double(bounds.height)])
+        host?.cafeSend(["action": "room", "w": Double(bounds.width), "h": Double(bounds.height)])
     }
 
     func setRoom(_ d: [String: Any]) {
@@ -85,7 +104,7 @@ final class CafeView: UIView {
         if let i = CafeView.cups[key] { return i }
         if !asked.contains(key) {
             asked.insert(key)
-            host?.onCommand?(["cmd": "cafe", "action": "cup", "drink": drink, "fill": f, "name": name ?? "", "cupSize": Double(size), "key": key])
+            host?.cafeSend(["action": "cup", "drink": drink, "fill": f, "name": name ?? "", "cupSize": Double(size), "key": key])
         }
         // meanwhile the nearest one we have
         return CafeView.cups.first { $0.key.hasPrefix("\(drink)|") && $0.key.hasSuffix("|\(name ?? "")|\(Int(size))") }?.value
@@ -219,7 +238,7 @@ final class CafeView: UIView {
         var c: UIButton.Configuration = primary ? .filled() : .gray()
         c.title = t
         c.cornerStyle = .capsule
-        if primary, let a = host?.accent { c.baseBackgroundColor = a }
+        if primary, let a = host?.cafeAccent { c.baseBackgroundColor = a }
         if let i = icon { c.image = UIImage(systemName: i); c.imagePadding = 6 }
         if small { c.buttonSize = .small; c.titleLineBreakMode = .byClipping }
         let b = UIButton(configuration: c)
@@ -304,8 +323,8 @@ final class CafeView: UIView {
         s.layoutMargins = UIEdgeInsets(top: 8, left: 6, bottom: 10, right: 6)
         s.layer.cornerRadius = 18
         s.layer.borderWidth = 2
-        s.layer.borderColor = (on ? (host?.accent ?? .systemBlue) : .clear).cgColor
-        s.backgroundColor = on ? host?.accentSoft : UIColor.tertiarySystemFill
+        s.layer.borderColor = (on ? (host?.cafeAccent ?? .systemBlue) : .clear).cgColor
+        s.backgroundColor = on ? host?.cafeAccentSoft : UIColor.tertiarySystemFill
         if on { s.transform = CGAffineTransform(scaleX: 1.03, y: 1.03) }
         s.isUserInteractionEnabled = true
         s.addGestureRecognizer(UITapGestureRecognizer(target: CafeTap.shared, action: #selector(CafeTap.tapped(_:))))
@@ -344,7 +363,7 @@ final class CafeView: UIView {
         }
     }
 
-    private func ticket(_ d: String, _ z: String, _ host: EditorViewController) -> UIView {
+    private func ticket(_ d: String, _ z: String, _ host: CafeHost) -> UIView {
         let paper = UIStackView()
         paper.axis = .vertical
         paper.spacing = 8
@@ -413,7 +432,7 @@ final class CafeView: UIView {
     private func start() {
         guard let d = drink, let z = size else { return }
         UserDefaults.standard.set(name.trimmingCharacters(in: .whitespaces), forKey: "orbit-cafe-name")
-        host?.onCommand?(["cmd": "cafe", "action": "start", "drink": d, "size": z, "name": name, "intent": intent, "taskId": taskId])
+        host?.cafeSend(["action": "start", "drink": d, "size": z, "name": name, "intent": intent, "taskId": taskId])
         answered = nil
     }
 
@@ -483,16 +502,16 @@ final class CafeView: UIView {
         guard let host = host else { return }
         var items: [UIView] = []
         if info.status == "running" {
-            items.append(button("Pause", icon: "pause.fill", small: true) { host.focusAction("pause") })
+            items.append(button("Pause", icon: "pause.fill", small: true) { host.cafeFocus("pause") })
         } else {
-            items.append(button("Resume", icon: "play.fill", small: true) { host.focusAction("resume") })
+            items.append(button("Resume", icon: "play.fill", small: true) { host.cafeFocus("resume") })
         }
-        if !breakMode { items.append(button("I’m done", primary: true, icon: "cup.and.saucer.fill", small: true) { host.onCommand?(["cmd": "cafe", "action": "finish"]) }) }
+        if !breakMode { items.append(button("I’m done", primary: true, icon: "cup.and.saucer.fill", small: true) { host.cafeSend(["action": "finish"]) }) }
         items.append(button(breakMode ? "Skip break" : "Stop", icon: "stop.fill", small: true) { [weak self] in
-            if breakMode { host.focusAction("reset"); return }
+            if breakMode { host.cafeFocus("reset"); return }
             let a = UIAlertController(title: "Leave without finishing?", message: "Time so far is still saved in your focus log (if over 30 seconds).", preferredStyle: .alert)
             a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            a.addAction(UIAlertAction(title: "Leave", style: .destructive) { _ in host.focusAction("reset") })
+            a.addAction(UIAlertAction(title: "Leave", style: .destructive) { _ in host.cafeFocus("reset") })
             // present from the top-most screen (the Focus panel is itself shown over the editor; presenting
             // from the editor did nothing, so Stop seemed not to work)
             var top = self?.window?.rootViewController
@@ -503,8 +522,8 @@ final class CafeView: UIView {
         items.append(sep)
         let on = info.d["ambience"] as? [String] ?? []
         for (k, label, icon) in [("cafe", "Café", "cup.and.saucer"), ("rain", "Rain", "cloud.rain"), ("fire", "Fire", "flame")] {
-            let b = button(label, icon: icon, small: true) { host.onCommand?(["cmd": "cafe", "action": "ambience", "k": k, "vol": on.contains(k) ? 0 : Cafe.volume]) }
-            if on.contains(k) { b.configuration?.baseBackgroundColor = host.accentSoft }
+            let b = button(label, icon: icon, small: true) { host.cafeSend(["action": "ambience", "k": k, "vol": on.contains(k) ? 0 : Cafe.volume]) }
+            if on.contains(k) { b.configuration?.baseBackgroundColor = host.cafeAccentSoft }
             b.accessibilityTraits = on.contains(k) ? [.button, .selected] : .button
             items.append(b)
         }
@@ -517,7 +536,7 @@ final class CafeView: UIView {
         vol.setContentCompressionResistancePriority(.required, for: .horizontal)
         vol.addAction(UIAction { _ in
             Cafe.volume = Double(vol.value)
-            for k in on { host.onCommand?(["cmd": "cafe", "action": "ambience", "k": k, "vol": Double(vol.value)]) }
+            for k in on { host.cafeSend(["action": "ambience", "k": k, "vol": Double(vol.value)]) }
         }, for: .valueChanged)
         items.append(vol)
         items.append(button("Music", icon: "music.note", small: true) { [weak self] in self?.pickMusic() })
@@ -545,11 +564,11 @@ final class CafeView: UIView {
         guard let host = host else { return }
         let vids = info.d["videos"] as? [[String: Any]] ?? []
         let a = UIAlertController(title: "Play music from Study With Me", message: vids.isEmpty ? "Add a lo-fi or jazz video in Study With Me first." : nil, preferredStyle: .actionSheet)
-        for v in vids.prefix(30) { a.addAction(UIAlertAction(title: v["title"] as? String ?? "Video", style: .default) { _ in host.focusAction("video", ["videoId": v["id"] as? String ?? ""]) }) }
+        for v in vids.prefix(30) { a.addAction(UIAlertAction(title: v["title"] as? String ?? "Video", style: .default) { _ in host.cafeFocus("video", ["videoId": v["id"] as? String ?? ""]) }) }
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.popoverPresentationController?.sourceView = self
         a.popoverPresentationController?.sourceRect = CGRect(x: bounds.midX, y: bounds.maxY - 40, width: 1, height: 1)
-        host.focusPanel?.present(a, animated: true)
+        host.cafePresenter?.present(a, animated: true)
     }
 
     private func buildDone(_ cafe: [String: Any]) {
@@ -574,7 +593,7 @@ final class CafeView: UIView {
             if answered == nil {
                 let yes = button(task != nil ? "Done — tick the task" : "Yes, done!", primary: true, small: true) { [weak self] in
                     self?.answered = "yes"
-                    if task != nil { host.onCommand?(["cmd": "cafe", "action": "did-it"]) }
+                    if task != nil { host.cafeSend(["action": "did-it"]) }
                     self?.go(self?.step ?? "welcome")
                 }
                 let no = button("Not yet", small: true) { [weak self] in self?.answered = "no"; self?.go(self?.step ?? "welcome") }
@@ -590,11 +609,11 @@ final class CafeView: UIView {
         let next = button("Next cuppa", primary: true) { [weak self] in
             self?.answered = nil
             self?.step = "ticket"
-            host.onCommand?(["cmd": "cafe", "action": "next"])
+            host.cafeSend(["action": "next"])
         }
         var btns: [UIView] = [next]
-        if breakReady { btns.append(button("Take a break first") { host.onCommand?(["cmd": "cafe", "action": "break"]) }) }
-        btns.append(button("Leave the café") { [weak self] in self?.step = "welcome"; self?.drink = nil; self?.size = nil; host.onCommand?(["cmd": "cafe", "action": "leave"]) })
+        if breakReady { btns.append(button("Take a break first") { host.cafeSend(["action": "break"]) }) }
+        btns.append(button("Leave the café") { [weak self] in self?.step = "welcome"; self?.drink = nil; self?.size = nil; host.cafeSend(["action": "leave"]) })
         let col = UIStackView(arrangedSubviews: btns); col.axis = .vertical; col.spacing = 8
         col.widthAnchor.constraint(equalToConstant: 380).isActive = true
         v.append(col)
