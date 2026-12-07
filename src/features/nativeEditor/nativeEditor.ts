@@ -291,10 +291,10 @@ function cachedIcons(icons: Parameters<typeof toolIconPngs>[0]) {
 
 /**
  * Notebooks kept ready in the native editor (the one you just left, one loaded ahead): when each was last
- * up to date there. Opening one sends only what changed since. Older than 10 minutes: everything again.
+ * up to date there. Opening one sends only what changed since. Older than 30 minutes: everything again.
  */
 const warmAt = new Map<string, number>()
-const WARM_FRESH = 10 * 60_000
+const WARM_FRESH = 30 * 60_000
 /** notebooks opened, newest first (what to load ahead) */
 const recentDocs: string[] = []
 
