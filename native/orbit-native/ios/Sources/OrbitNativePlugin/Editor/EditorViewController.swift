@@ -437,7 +437,34 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             cover.addSubview(p)
             y += pw * ratio + 18
         }
+        cover.tag = EditorViewController.switchingTag
         view.insertSubview(cover, aboveSubview: scroll)
+    }
+    static let switchingTag = 0x5717C0
+
+    /// opened again after being kept ready: bring it up to date (tabs, title, what changed while it waited)
+    func reuse(_ c: EditorConfig, objects: [[String: Any]], allIds: [String]?) {
+        // it was left while switching away: its own tab and pages again
+        switchingTo = nil
+        view.viewWithTag(EditorViewController.switchingTag)?.removeFromSuperview()
+        config.title = c.title
+        titleLabel.text = c.title
+        config.openDocs = c.openDocs
+        config.openDocColors = c.openDocColors
+        config.pageClip = c.pageClip
+        let gone = allIds.map { Set($0) }.map { keep in model.objects.keys.filter { !keep.contains($0) } } ?? []
+        model.applyRemote(put: objects, del: gone)
+        if c.pages.map({ $0.id }) != config.pages.map({ $0.id }) {
+            config.pages = c.pages
+            layoutPages()
+            pageLabel.text = nil
+            loadVisible()
+            sidebar?.reload()
+        }
+        if let id = c.startPageId, config.pages.indices.contains(currentPage), config.pages[currentPage].id != id,
+           let i = config.pages.firstIndex(where: { $0.id == id }) { go(to: i, animated: false) }
+        chrome.tabs?.rebuild()
+        onCommand?(["cmd": "focus-state"])
     }
 
     static let switchCoverTag = 0x0B17C0
