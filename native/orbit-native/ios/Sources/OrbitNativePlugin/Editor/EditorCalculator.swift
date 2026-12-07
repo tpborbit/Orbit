@@ -190,8 +190,10 @@ final class CalculatorView: UIView, UIScrollViewDelegate {
 
     /// the labels: the job it does now big, its SHIFT / ALPHA jobs small above (lit when that one is on)
     private func refreshKeys() {
-        let keyH = max(28, funcGrid.bounds.height / 4 - 6)
-        let big = min(20, max(11, keyH * 0.36))
+        // as big as the keys allow, in both directions (narrow keys made "SHIFT" break onto two lines)
+        let keyH = max(28, funcGrid.bounds.height / CGFloat(max(1, CalculatorView.funcKeys.count)) - 6)
+        let keyW = max(24, funcGrid.bounds.width / 6 - 6)
+        let big = min(20, max(9, min(keyH * 0.36, keyW * 0.26)))
         for (b, k) in keyButtons {
             b.backgroundColor = keyColor(k)
             var main = k.main
@@ -385,19 +387,29 @@ final class CalculatorView: UIView, UIScrollViewDelegate {
         flags.frame = CGRect(x: 10, y: 6, width: screen.bounds.width - 20, height: 14)
         exprLabel.frame = CGRect(x: 10, y: 20, width: screen.bounds.width - 20, height: 26)
         resultLabel.frame = CGRect(x: 10, y: 46, width: screen.bounds.width - 20, height: sh - 52)
-        // room for both key pages side by side? then no swiping; otherwise two pages you swipe
+        // room for both key pages side by side, or one above the other (tall and narrow)? then no swiping;
+        // otherwise two pages you swipe
         let wide = w >= 560
+        let tall = !wide && h >= 620
         let top = screen.frame.maxY + 10
-        let bottom: CGFloat = wide ? 22 : 30
+        let bottom: CGFloat = wide || tall ? 22 : 30
         pages.frame = CGRect(x: 12, y: top, width: w - 24, height: h - top - bottom)
         let pw = pages.bounds.width, ph = pages.bounds.height
-        dots.isHidden = wide
+        dots.isHidden = wide || tall
         dots.frame = CGRect(x: 0, y: h - 30, width: w, height: 22)
         grip.frame = CGRect(x: w - 26, y: h - 26, width: 24, height: 24)
         if wide {
             let fw = (pw - 10) * 6 / 11
             funcGrid.frame = CGRect(x: 0, y: 0, width: fw, height: ph)
             numGrid.frame = CGRect(x: fw + 10, y: 0, width: pw - fw - 10, height: ph)
+            pages.contentSize = CGSize(width: pw, height: ph)
+            pages.isScrollEnabled = false
+            pages.contentOffset = .zero
+        } else if tall {
+            let fr = CGFloat(CalculatorView.funcKeys.count), nr = CGFloat(CalculatorView.numKeys.count)
+            let fh = (ph - 10) * fr / (fr + nr)
+            funcGrid.frame = CGRect(x: 0, y: 0, width: pw, height: fh)
+            numGrid.frame = CGRect(x: 0, y: fh + 10, width: pw, height: ph - fh - 10)
             pages.contentSize = CGSize(width: pw, height: ph)
             pages.isScrollEnabled = false
             pages.contentOffset = .zero

@@ -75,7 +75,8 @@ extension EditorViewController {
             right.insertArrangedSubview(wrap, at: 0)
             focusPill = pill
         }
-        let color = info.mode == "focus" ? UIColor.systemGreen : FocusText.modeColor["short_break"]!
+        // the theme's own colour (a break keeps its calmer one)
+        let color = info.mode == "focus" || !(info.status != "idle") ? accent : FocusText.modeColor["short_break"]!
         let timing = !focusInfo.isEmpty && info.status != "idle"
         let a = NSMutableAttributedString(string: timing ? FocusText.clock(info.left) + "  " : "Video  ", attributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold), .foregroundColor: chromeInk])
         if timing { a.append(NSAttributedString(string: info.status == "paused" ? "Paused" : (FocusText.modeLabel[info.mode] ?? ""), attributes: [.font: UIFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: chromeInk.withAlphaComponent(0.7)])) }
@@ -142,6 +143,17 @@ final class FocusPanelController: UIViewController {
     private let stack = UIStackView()
     private let timerCard = UIStackView()
     private let modeSeg = UISegmentedControl(items: ["Focus", "Short break", "Long break"])
+    private let lookSeg = UISegmentedControl(items: ["Timer", "🍪 Cookie oven"])
+    private let kitchen = CookieKitchenView()
+
+    /// ring or oven
+    private func applyLook() {
+        let cookie = lookSeg.selectedSegmentIndex == 1
+        ringView.isHidden = cookie
+        kitchen.isHidden = !cookie
+        if cookie { kitchen.kind = CookieKinds.chosen }
+        updateClock()
+    }
     private let ring = CAShapeLayer()
     private let ringTrack = CAShapeLayer()
     private let ringView = UIView()
@@ -302,7 +314,21 @@ final class FocusPanelController: UIViewController {
         links.arrangedSubviews.forEach { ($0 as? UIStackView)?.axis = .vertical; ($0 as? UIStackView)?.spacing = 4 }
         links.spacing = 12
         links.distribution = .fillEqually
-        let c = card([modeSeg, ringView, buttons, links, lockNote], spacing: 16)
+        // the look: the ring, or the cookie oven (same choice as the Focus page)
+        lookSeg.selectedSegmentIndex = UserDefaults.standard.string(forKey: "orbit-focus-look") == "cookie" ? 1 : 0
+        lookSeg.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            UserDefaults.standard.set(self.lookSeg.selectedSegmentIndex == 1 ? "cookie" : "timer", forKey: "orbit-focus-look")
+            self.applyLook()
+        }, for: .valueChanged)
+        kitchen.translatesAutoresizingMaskIntoConstraints = false
+        kitchen.heightAnchor.constraint(equalToConstant: 300).isActive = true
+        kitchen.onCookieTap = { [weak self] in
+            guard let self = self, self.kitchen.breakTime else { return }
+            self.kitchen.sprinkles = min(1, self.kitchen.sprinkles + 0.25)
+        }
+        let c = card([lookSeg, modeSeg, ringView, kitchen, buttons, links, lockNote], spacing: 16)
+        applyLook()
         c.alignment = .fill
         timerCard.addArrangedSubview(c)
         timerCard.axis = .vertical
@@ -444,6 +470,13 @@ final class FocusPanelController: UIViewController {
     func updateClock() {
         let i = info
         clock.text = FocusText.clock(i.left)
+        if !kitchen.isHidden {
+            kitchen.running = i.status == "running"
+            kitchen.breakTime = i.mode != "focus"
+            kitchen.progress = i.status == "idle" ? 0 : CGFloat(i.progress)
+            kitchen.timeText = FocusText.clock(i.left)
+            if !kitchen.breakTime { kitchen.sprinkles = 0 }
+        }
         let b = ringView.bounds
         guard b.width > 0 else { return }
         let side = min(b.width, b.height) - 20

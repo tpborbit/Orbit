@@ -246,6 +246,7 @@ extension EditorViewController {
         let right = chrome.headerRight
         right.arrangedSubviews.forEach { $0.removeFromSuperview() }
         searchPill.tag = 202
+        pagePill.tag = 203
         [searchPill, pagePill, morePill].forEach { right.addArrangedSubview($0) }
         // a whiteboard: one canvas (no page list, page numbers or notebook tabs)
         side.isHidden = config.board
@@ -589,7 +590,9 @@ extension EditorViewController {
         let w = view.bounds.width
         topBar.frame = CGRect(x: 0, y: 0, width: w, height: safe.top + 50)
         let right = chrome.headerRight
+        // split view: search, full screen and the page counter fold into ⋯ (more room for the tabs)
         for tag in [201, 202] { right.viewWithTag(tag)?.isHidden = compactWidth }
+        right.viewWithTag(203)?.isHidden = compactWidth || config.board
         let rs = right.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         right.frame = CGRect(x: w - 12 - rs.width, y: safe.top + 6, width: rs.width, height: 38)
         if let left = topBar.contentView.viewWithTag(101) {

@@ -2426,7 +2426,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let i = currentPage
         let flagged = config.pages.indices.contains(i) && config.pages[i].flagged
         // split view: zoom and search live in here (their header pills are folded away)
-        let compactItems: [UIMenuElement] = compactWidth ? [UIMenu(options: .displayInline, children: [
+        let compactItems: [UIMenuElement] = compactWidth ? [UIMenu(title: "Page \(i + 1) of \(pageViews.count)", options: .displayInline, children: [
+            UIAction(title: "Previous page", image: UIImage(systemName: "chevron.left"), attributes: i > 0 ? [] : .disabled) { [weak self] _ in self?.prevPage() },
+            UIAction(title: "Next page", image: UIImage(systemName: "chevron.right"), attributes: i < pageViews.count - 1 ? [] : .disabled) { [weak self] _ in self?.nextPage() },
+            UIAction(title: "Go to page…", image: UIImage(systemName: "number")) { [weak self] _ in self?.askPage() },
+        ]), UIMenu(options: .displayInline, children: [
             UIAction(title: "Search", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in self?.openSearch() },
             UIAction(title: "Zoom in", image: UIImage(systemName: "plus.magnifyingglass")) { [weak self] _ in self?.zoomIn() },
             UIAction(title: "Zoom out", image: UIImage(systemName: "minus.magnifyingglass")) { [weak self] _ in self?.zoomOut() },
