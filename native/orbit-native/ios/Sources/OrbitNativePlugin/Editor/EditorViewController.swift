@@ -512,6 +512,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             }
         }
         if shownAt == .distantFuture { shownAt = Date() }
+        // (shown again after being kept ready: its tabs answer taps again, its own tab is the chosen one)
+        chrome.tabs?.switching = false
+        if switchingTo != nil {
+            switchingTo = nil
+            view.viewWithTag(EditorViewController.switchingTag)?.removeFromSuperview()
+            titleLabel.text = config.title
+            chrome.tabs?.rebuild()
+        }
         becomeFirstResponder()
         // the previous notebook's picture (a switch) goes once this one is up
         EditorViewController.dropCover(view.window?.viewWithTag(EditorViewController.switchCoverTag))
