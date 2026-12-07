@@ -138,13 +138,29 @@ final class ShellPlanner: ShellPage {
             grip.tintColor = t.text3
             grip.translatesAutoresizingMaskIntoConstraints = false
             box.addSubview(grip)
+            // tick it when it's done (without planning a time for it)
+            let id = x.str("id")
+            let tick = UIButton(type: .system)
+            tick.setImage(UIImage(systemName: "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)), for: .normal)
+            tick.tintColor = t.text3
+            tick.accessibilityLabel = "Mark \(x.str("title")) done"
+            tick.accessibilityIdentifier = "plan-done-" + id
+            tick.addAction(UIAction { [weak tick, weak box] _ in
+                tick?.setImage(UIImage(systemName: "checkmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)), for: .normal)
+                tick?.tintColor = .systemGreen
+                UIView.animate(withDuration: 0.25, delay: 0.25) { box?.alpha = 0.35 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { OrbitShell.command("toggleTask", ["id": id, "done": true]) }
+            }, for: .touchUpInside)
+            tick.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(tick)
             NSLayoutConstraint.activate([
                 grip.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 10), grip.centerYAnchor.constraint(equalTo: box.centerYAnchor),
-                chip.leadingAnchor.constraint(equalTo: grip.trailingAnchor, constant: 8), chip.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -10),
+                tick.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -6), tick.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+                tick.widthAnchor.constraint(equalToConstant: 36), tick.heightAnchor.constraint(equalToConstant: 36),
+                chip.leadingAnchor.constraint(equalTo: grip.trailingAnchor, constant: 8), chip.trailingAnchor.constraint(equalTo: tick.leadingAnchor, constant: -4),
                 chip.topAnchor.constraint(equalTo: box.topAnchor, constant: 9), chip.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -9),
             ])
             box.accessibilityLabel = "\(x.str("title")), hold and drag onto the day"
-            box.isAccessibilityElement = true
             box.accessibilityIdentifier = "plan-" + x.str("id")
             let hold = UILongPressGestureRecognizer(target: self, action: #selector(dragTask(_:)))
             hold.minimumPressDuration = 0.25

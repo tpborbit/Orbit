@@ -502,16 +502,16 @@ final class CafeView: UIView {
         guard let host = host else { return }
         var items: [UIView] = []
         if info.status == "running" {
-            items.append(button("Pause", icon: "pause.fill", small: true) { host.cafeFocus("pause") })
+            items.append(button("Pause", icon: "pause.fill", small: true) { host.cafeFocus("pause", [:]) })
         } else {
-            items.append(button("Resume", icon: "play.fill", small: true) { host.cafeFocus("resume") })
+            items.append(button("Resume", icon: "play.fill", small: true) { host.cafeFocus("resume", [:]) })
         }
         if !breakMode { items.append(button("I’m done", primary: true, icon: "cup.and.saucer.fill", small: true) { host.cafeSend(["action": "finish"]) }) }
         items.append(button(breakMode ? "Skip break" : "Stop", icon: "stop.fill", small: true) { [weak self] in
-            if breakMode { host.cafeFocus("reset"); return }
+            if breakMode { host.cafeFocus("reset", [:]); return }
             let a = UIAlertController(title: "Leave without finishing?", message: "Time so far is still saved in your focus log (if over 30 seconds).", preferredStyle: .alert)
             a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            a.addAction(UIAlertAction(title: "Leave", style: .destructive) { _ in host.cafeFocus("reset") })
+            a.addAction(UIAlertAction(title: "Leave", style: .destructive) { _ in host.cafeFocus("reset", [:]) })
             // present from the top-most screen (the Focus panel is itself shown over the editor; presenting
             // from the editor did nothing, so Stop seemed not to work)
             var top = self?.window?.rootViewController
