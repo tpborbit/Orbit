@@ -67,6 +67,7 @@ async function bringIn(f: File, c: Record<string, unknown>): Promise<string> {
 
 import { backupChanged, dailyBackup } from '../backup/folderBackup'
 
+let stopCafeWatch: (() => void) | undefined
 const SHELL_OFF_KEY = 'orbit-native-shell-off'
 export function nativeShellAvailable() {
   return isIosApp && nativeEditorAvailable()
@@ -893,6 +894,19 @@ export function useNativeShellBridge() {
           toast('Backing up…')
           const n = await backupChanged(!!c.all)
           toast(n ? `Backed up ${n} notebook${n === 1 ? '' : 's'}` : 'Everything is already backed up')
+          break
+        }
+        // ---- the native Café (Focus page)
+        case 'cafeAction': {
+          const { cafeAction } = await import('./shellCafe')
+          await cafeAction(c, (d) => void OrbitNative.shellReply({ json: JSON.stringify(d) }))
+          break
+        }
+        case 'focusInfo': {
+          const m = await import('./shellCafe')
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'focusInfo', focus: await m.focusInfo() }) })
+          stopCafeWatch?.()
+          stopCafeWatch = m.watchCafe((d) => void OrbitNative.shellReply({ json: JSON.stringify(d) }))
           break
         }
         case 'webSettings':

@@ -297,6 +297,8 @@ enum OrbitShell {
         case "eventsChanged":
             ShellEvents.clear()
             root?.refreshPage()
+        case "focusInfo", "cafeRoom", "cafeCup":
+            ShellCafeHost.shared.reply(d)
         case "toast":
             root?.toast(d["text"] as? String ?? "")
         case "search":

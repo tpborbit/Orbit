@@ -1527,7 +1527,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         editingText = id
         page.hideId = id
         page.layer(for: id)?.isHidden = true
-        let tv = UITextView()
+        // the same text layout as the drawn text (TextKit 1, like NSString drawing): with the newer layout the
+        // lines sat a little differently, so the text moved when typing ended
+        let tv: UITextView
+        if #available(iOS 16.0, *) { tv = UITextView(usingTextLayoutManager: false) } else { tv = UITextView() }
         tv.accessibilityIdentifier = "text-editor"
         tv.isScrollEnabled = false
         // typed in place: the page shows through, only a thin dashed outline marks the box (no web-style text field)
