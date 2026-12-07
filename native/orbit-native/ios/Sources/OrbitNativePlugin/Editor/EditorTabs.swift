@@ -32,7 +32,7 @@ final class NotebookTabs: UIView {
     func rebuild() {
         guard let host = host else { return }
         row.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for d in host.config.openDocs { row.addArrangedSubview(tab(d.id, d.title, on: d.id == host.config.docId)) }
+        for d in host.config.openDocs { row.addArrangedSubview(tab(d.id, d.title, on: d.id == (host.switchingTo ?? host.config.docId))) }
         let plus = UIButton(type: .system)
         plus.setImage(host.icon("plus", size: 16), for: .normal)
         plus.tintColor = host.chromeInk

@@ -401,7 +401,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let pid = config.pages.indices.contains(currentPage) ? config.pages[currentPage].id : nil
         // switching to another notebook (a tab, the Open list): this notebook's picture stays on screen until the
         // next one is open, so the web app's "Opening…" page never flashes in between
-        if reason.hasPrefix("open:") || reason.hasPrefix("tab:"), let win = view.window, let snap = view.snapshotView(afterScreenUpdates: false) {
+        // switching notebooks: at once the new tab is the chosen one and its pages show dark while it opens
+        if reason.hasPrefix("open:") { showSwitching(to: String(reason.dropFirst(5).split(separator: "#").first ?? "")) }
+        if reason.hasPrefix("open:") || reason.hasPrefix("tab:"), let win = view.window, let snap = view.snapshotView(afterScreenUpdates: reason.hasPrefix("open:")) {
             snap.frame = win.bounds
             snap.tag = EditorViewController.switchCoverTag
             win.viewWithTag(EditorViewController.switchCoverTag)?.removeFromSuperview()
@@ -411,6 +413,31 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         onClose?(reason, pid, config.toolsJSON())
         dismiss(animated: false)
+    }
+
+    /// the notebook being switched to (its tab shows as chosen at once)
+    var switchingTo: String?
+
+    /// the next notebook's tab chosen, its name up top, and dark pages in place of this one's while it opens
+    func showSwitching(to id: String) {
+        guard !id.isEmpty, id != config.docId else { return }
+        switchingTo = id
+        if let t = config.openDocs.first(where: { $0.id == id })?.title { titleLabel.text = t }
+        chrome.tabs?.rebuild()
+        clearSelection()
+        let cover = UIView(frame: scroll.frame)
+        cover.backgroundColor = UIColor(white: 0.1, alpha: 1)
+        let pw = min(scroll.bounds.width - 48, scroll.bounds.width * 0.9)
+        let ratio: CGFloat = config.pages.indices.contains(currentPage) ? CGFloat(config.pages[currentPage].height / max(1, config.pages[currentPage].width)) : 1.414
+        var y: CGFloat = 24
+        while y < cover.bounds.height {
+            let p = UIView(frame: CGRect(x: (cover.bounds.width - pw) / 2, y: y, width: pw, height: pw * ratio))
+            p.backgroundColor = UIColor(white: 0.17, alpha: 1)
+            p.layer.cornerRadius = 4
+            cover.addSubview(p)
+            y += pw * ratio + 18
+        }
+        view.insertSubview(cover, aboveSubview: scroll)
     }
 
     static let switchCoverTag = 0x0B17C0
