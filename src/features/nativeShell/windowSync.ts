@@ -8,6 +8,8 @@ import { OrbitNative, isIosApp } from '../../native'
  * app (native) which tables changed; they re-read those (every live list re-runs).
  */
 let relaying = false
+/** tables the other windows don't need to hear about at once */
+const QUIET = new Set(['canvasObjects', 'files', 'thumbs', 'syncOutbox', 'syncMeta'])
 let pending = new Set<string>()
 let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -34,7 +36,9 @@ export function startWindowSync() {
     if (relaying) return
     for (const k of Object.keys(parts)) {
       const t = tableOf(k)
-      if (t) pending.add(t)
+      // notebook ink: the open notebooks already share it natively (re-reading every item of the other window's
+      // notebook on each stroke made writing in Split View crash)
+      if (t && !QUIET.has(t)) pending.add(t)
     }
     if (!pending.size || timer) return
     timer = setTimeout(() => {
@@ -42,7 +46,7 @@ export function startWindowSync() {
       const tables = [...pending]
       pending = new Set()
       void OrbitNative.windowsBroadcast({ json: JSON.stringify({ tables }) }).catch(() => {})
-    }, 120)
+    }, 3000)
   })
   // another window changed something: every live list here reads it again
   void OrbitNative.addListener('windowsMessage', (d) => {

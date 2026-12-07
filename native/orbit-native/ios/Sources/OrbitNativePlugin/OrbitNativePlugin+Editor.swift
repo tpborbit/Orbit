@@ -20,6 +20,8 @@ enum OrbitEditorHost {
         /// keep this one ready; the oldest goes (never `protect`, the one about to open)
         func keep(_ vc: EditorViewController, protect: String? = nil) {
             warm.removeAll { $0 === vc || $0.config.docId == vc.config.docId }
+            // kept light: only the page you were on stays drawn (the rest draw again as you scroll back)
+            vc.keepOnlyCurrentPage()
             warm.insert(vc, at: 0)
             while warm.count > Slot.warmMax {
                 if let i = warm.lastIndex(where: { $0.config.docId != protect }) { warm.remove(at: i) } else { break }
@@ -108,6 +110,7 @@ extension OrbitNativePlugin {
             vc.view.frame = host.view.bounds
             vc.view.setNeedsLayout()
             vc.view.layoutIfNeeded()
+            vc.keepOnlyCurrentPage()
             // after the one you just left (that one stays)
             slot.warm.append(vc)
             while slot.warm.count > OrbitEditorHost.Slot.warmMax { slot.warm.removeLast() }
