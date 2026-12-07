@@ -314,7 +314,7 @@ export function useNativeShellBridge() {
           playlists: playlists.map((p) => ({ id: p.id, name: p.name, videoIds: p.videoIds, favorite: p.favorite })),
           trash: trash.map((t) => ({ id: t.id, kind: t.kind, name: t.name, deletedAt: t.deletedAt })),
           boards: boards.map((b) => ({ id: b.id, name: b.name, updatedAt: b.updatedAt, plannerDate: b.plannerDate ?? '', favorite: b.favorite })),
-          focusPrefs: { focusMin: settings.focus.focusMin, shortBreakMin: settings.focus.shortBreakMin, longBreakMin: settings.focus.longBreakMin },
+          focusPrefs: { ...settings.focus },
           focusLink: { taskId: timer.taskId ?? '', subject: timer.subject ?? '', planned: timer.plannedMs, focusCount: timer.focusCount },
           video: { id: useFocus.getState().videoId ?? '', queue: useFocus.getState().queue },
           account: (() => {
