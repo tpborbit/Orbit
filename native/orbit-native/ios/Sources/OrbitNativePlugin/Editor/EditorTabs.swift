@@ -93,7 +93,8 @@ final class NotebookTabs: UIView {
         return v
     }
 
-    private var switching = false
+    /// a tab was tapped and that notebook is opening (more taps wait); back to false once this one shows again
+    var switching = false
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
         guard let host = host, let id = g.view?.accessibilityIdentifier else { return }
