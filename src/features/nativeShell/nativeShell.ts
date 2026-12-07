@@ -942,7 +942,7 @@ export function useNativeShellBridge() {
           const b = getBackend()
           let rows: unknown[] = [], error = ''
           try {
-            rows = b?.accessRequests ? await b.accessRequests() : []
+            rows = (b?.accessRequests ? await b.accessRequests() : null) ?? []
           } catch (e) {
             error = (e as Error).message
           }

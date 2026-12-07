@@ -117,6 +117,9 @@ interface OrbitNativePlugin {
   /** iPad: the native shell (sidebar, Notebooks, Settings): the whole state as JSON (see features/nativeShell) */
   shellStart(o: { json: string }): Promise<{ owner?: boolean } | void>
   shellState(o: { json: string }): Promise<void>
+  /** iPad windows: tell the other Orbit windows what changed ({ tables }) */
+  windowsBroadcast(o: { json: string }): Promise<void>
+  addListener(e: 'windowsMessage', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   /** the native start / sign-in screens: { kind: boot | signin | recovery | waiting | denied | choose | error | none, … } */
   gate(o: { json: string }): Promise<void>
   /** a button on those screens: { action, email?, password? } */

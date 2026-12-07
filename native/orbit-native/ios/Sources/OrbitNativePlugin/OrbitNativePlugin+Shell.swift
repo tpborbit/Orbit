@@ -36,6 +36,24 @@ extension OrbitNativePlugin {
         }
     }
 
+    /// every window's plugin (each Orbit window is a whole Orbit; they tell each other what changed)
+    private static var windows: [WeakPlugin] = []
+    final class WeakPlugin { weak var p: OrbitNativePlugin?; init(_ p: OrbitNativePlugin) { self.p = p } }
+    func joinWindows() {
+        OrbitNativePlugin.windows.removeAll { $0.p == nil || $0.p === self }
+        OrbitNativePlugin.windows.append(WeakPlugin(self))
+    }
+
+    /// { tables }: the other windows read those again
+    @objc func windowsBroadcast(_ call: CAPPluginCall) {
+        let json = call.getString("json") ?? "{}"
+        joinWindows()
+        DispatchQueue.main.async { [weak self] in
+            for w in OrbitNativePlugin.windows where w.p != nil && w.p !== self { w.p?.notifyListeners("windowsMessage", data: ["json": json]) }
+            call.resolve()
+        }
+    }
+
     @objc func shellState(_ call: CAPPluginCall) {
         let d = shellJSON(call) ?? [:]
         DispatchQueue.main.async { [weak self] in

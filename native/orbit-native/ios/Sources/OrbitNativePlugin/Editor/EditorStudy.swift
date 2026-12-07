@@ -20,6 +20,8 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     static let miniHeight: CGFloat = 38
     private let web: WKWebView
     private var current: String?
+    /// a video is loaded (playing or paused)
+    var hasVideo: Bool { current != nil }
     private var playing = false
     private var info: [String: Any] = [:]
     private var pos: CGPoint?
@@ -123,6 +125,11 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
 
     private func rebuildHead() {
         head.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        // minimized (outside a notebook): one round button that brings the player back
+        if OrbitStudy.minimized {
+            head.addArrangedSubview(button("play.rectangle.fill", "Show the video player") { OrbitStudy.minimized = false })
+            return
+        }
         let grip = UIImageView(image: UIImage(systemName: "line.3.horizontal", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12)))
         grip.tintColor = ink.withAlphaComponent(0.55)
         grip.transform = CGAffineTransform(rotationAngle: .pi / 2)
@@ -151,6 +158,8 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         }
         if info["hasPrev"] as? Bool == true { head.addArrangedSubview(button("backward.end.fill", "Previous video") { [weak self] in self?.send("video-prev", [:]) }) }
         if info["hasNext"] as? Bool == true { head.addArrangedSubview(button("forward.end.fill", "Next video") { [weak self] in self?.send("video-next", [:]) }) }
+        // minimize: it tucks into the focus timer button (the video keeps playing)
+        head.addArrangedSubview(button("minus", "Minimize into the timer") { OrbitStudy.minimized = true })
         head.addArrangedSubview(button(collapsed ? "chevron.up" : "chevron.down", collapsed ? "Expand player" : "Collapse player") { [weak self] in self?.send("video-collapse", [:]) })
         head.addArrangedSubview(button("xmark", "Close player") { [weak self] in self?.send("video-close", [:]) })
     }
@@ -158,6 +167,24 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     /// size and place (kept on screen); collapsed: just the bar, the video keeps playing out of sight
     func place() {
         guard let sup = superview else { return }
+        if OrbitStudy.minimized {
+            // in a notebook: inside the timer button (nothing here); elsewhere: a small round button
+            isHidden = EditorViewController.onScreen > 0
+            let side: CGFloat = 46
+            let vb = sup.bounds
+            var o = pos ?? CGPoint(x: 12 + sup.safeAreaInsets.left, y: vb.height - sup.safeAreaInsets.bottom - 12 - side - 60)
+            o.x = min(max(8, o.x), vb.width - side - 8)
+            o.y = min(max(sup.safeAreaInsets.top + 8, o.y), vb.height - side - 8)
+            frame = CGRect(origin: o, size: CGSize(width: side, height: side))
+            layer.cornerRadius = side / 2
+            pill.isHidden = true
+            head.frame = CGRect(x: 8, y: 8, width: side - 16, height: side - 16)
+            // the video stays loaded (its sound goes on), out of sight
+            web.frame = CGRect(x: 0, y: side, width: 1, height: 1)
+            web.alpha = 0.01
+            return
+        }
+        isHidden = false
         let collapsed = info["collapsed"] as? Bool ?? false
         let vb = sup.bounds
         let safe = sup.safeAreaInsets
@@ -187,8 +214,15 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         place()
     }
 
+    /// minimized or back
+    func refresh() {
+        rebuildHead()
+        place()
+    }
+
     /// closed: stop the sound, keep the player for the next video
     func stopVideo() {
+        OrbitStudy.minimized = false
         current = nil
         playing = false
         web.stopLoading()
@@ -219,6 +253,17 @@ final class StudyWindow: UIWindow {
 
 enum OrbitStudy {
     static var window: StudyWindow?
+    /// the player tucked into the focus timer button (a notebook) or a small round button (elsewhere)
+    static var minimized = false {
+        didSet {
+            guard minimized != oldValue else { return }
+            window?.dock.refresh()
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
+    }
+    static let changed = Notification.Name("OrbitStudyChanged")
+    /// a video is loaded and tucked away
+    static var tucked: Bool { minimized && (window?.dock.hasVideo ?? false) }
     static var send: (String, [String: Any]) -> Void = { _, _ in }
 
     /// the player's state from the web app (nil = closed)

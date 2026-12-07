@@ -50,7 +50,9 @@ extension EditorViewController {
         let right = chrome.headerRight
         // the header may have been rebuilt: then make the pill again
         if let p = focusPill, !p.isDescendant(of: right) { focusPill = nil }
-        guard !focusInfo.isEmpty, info.status != "idle" else {
+        // the Study With Me player minimized into it: the button shows even without a timer
+        let tucked = OrbitStudy.tucked
+        guard tucked || (!focusInfo.isEmpty && info.status != "idle") else {
             if let p = focusPill {
                 var v: UIView? = p
                 while let x = v, !(x is UIVisualEffectView) { v = x.superview }
@@ -74,15 +76,29 @@ extension EditorViewController {
             focusPill = pill
         }
         let color = info.mode == "focus" ? UIColor.systemGreen : FocusText.modeColor["short_break"]!
-        let a = NSMutableAttributedString(string: FocusText.clock(info.left) + "  ", attributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold), .foregroundColor: chromeInk])
-        a.append(NSAttributedString(string: info.status == "paused" ? "Paused" : (FocusText.modeLabel[info.mode] ?? ""), attributes: [.font: UIFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: chromeInk.withAlphaComponent(0.7)]))
+        let timing = !focusInfo.isEmpty && info.status != "idle"
+        let a = NSMutableAttributedString(string: timing ? FocusText.clock(info.left) + "  " : "Video  ", attributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold), .foregroundColor: chromeInk])
+        if timing { a.append(NSAttributedString(string: info.status == "paused" ? "Paused" : (FocusText.modeLabel[info.mode] ?? ""), attributes: [.font: UIFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: chromeInk.withAlphaComponent(0.7)])) }
+        // the player tucked in here: tap for the video or the timer
+        if tucked {
+            pill.menu = UIMenu(children: [
+                UIAction(title: "Show the video player", image: UIImage(systemName: "play.rectangle")) { _ in OrbitStudy.minimized = false },
+                UIAction(title: "Focus timer & Café", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
+            ])
+            pill.showsMenuAsPrimaryAction = true
+        } else {
+            pill.menu = nil
+            pill.showsMenuAsPrimaryAction = false
+        }
         // only a new pill or a wider / narrower label needs the header laid out again (never every tick:
         // this runs from the 1 s timer, and laying out from here in a loop froze the app)
         // split view: just the timer icon (tap still opens Focus)
         let shown = compactWidth ? NSAttributedString() : a
         let grew = pill.configuration?.attributedTitle.map { NSAttributedString($0).length } != shown.length || pill.configuration?.image == nil
         pill.configuration?.attributedTitle = shown.length == 0 ? nil : AttributedString(shown)
-        pill.configuration?.image = icon("timer", size: 15)?.withTintColor(color, renderingMode: .alwaysOriginal)
+        pill.configuration?.image = tucked
+            ? UIImage(systemName: "play.rectangle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))?.withTintColor(color, renderingMode: .alwaysOriginal)
+            : icon("timer", size: 15)?.withTintColor(color, renderingMode: .alwaysOriginal)
         if grew { view.setNeedsLayout() }
     }
 
