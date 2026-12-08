@@ -41,6 +41,10 @@ jobs:
           npm ci
           npm run build
           npx cap sync ios
+          # Mac support switched on in the project itself (Xcode only offers the Mac destination then);
+          # done here so the iPad build's project stays as it is
+          perl -0pi -e 's/(\t+)TARGETED_DEVICE_FAMILY = 2;/$1TARGETED_DEVICE_FAMILY = 2;\n$1SUPPORTS_MACCATALYST = YES;\n$1DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;\n$1SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;/g' ios/App/App.xcodeproj/project.pbxproj
+          grep -c 'SUPPORTS_MACCATALYST = YES' ios/App/App.xcodeproj/project.pbxproj
       - name: Compile for Mac (Intel + Apple chip, unsigned)
         run: |
           cd ios/App
@@ -69,6 +73,10 @@ jobs:
           npm ci
           npm run build
           npx cap sync ios
+          # Mac support switched on in the project itself (Xcode only offers the Mac destination then);
+          # done here so the iPad build's project stays as it is
+          perl -0pi -e 's/(\t+)TARGETED_DEVICE_FAMILY = 2;/$1TARGETED_DEVICE_FAMILY = 2;\n$1SUPPORTS_MACCATALYST = YES;\n$1DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;\n$1SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;/g' ios/App/App.xcodeproj/project.pbxproj
+          grep -c 'SUPPORTS_MACCATALYST = YES' ios/App/App.xcodeproj/project.pbxproj
       - name: Write the App Store Connect key
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
