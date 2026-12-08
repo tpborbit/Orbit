@@ -286,6 +286,13 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     static let barBackgrounds: [(String, String)] = [("", "Auto"), ("theme", "Theme"), ("#ffffff", "White"), ("#f2efe9", "Cream"), ("#e6e8ec", "Mist"), ("#fde2ea", "Blush"), ("#dcefe3", "Mint"), ("#dde8f7", "Sky"), ("#2c2c2e", "Graphite"), ("#1f3a5f", "Navy"), ("#24493a", "Forest"), ("#4b2a4f", "Plum"), ("#7a2e4a", "Berry"), ("#000000", "Black")]
     static let barInks: [(String, String)] = [("", "Auto"), ("theme", "Theme"), ("#111111", "Black"), ("#ffffff", "White"), ("#5b5b66", "Grey"), ("#1f3a5f", "Navy"), ("#2563eb", "Blue"), ("#16a34a", "Green"), ("#e11d48", "Red"), ("#ff5fa2", "Pink"), ("#7c3aed", "Purple"), ("#b45309", "Amber")]
 
+    /// the theme's own colours, offered first in each bar colour row (named, so they follow theme changes)
+    static func themeColours(_ t: ShellTheme) -> [(String, String, UIColor)] {
+        [("theme:accent", "Theme accent", t.accent), ("theme:accentText", "Theme accent text", t.accentText), ("theme:bg", "Theme background", t.bg),
+         ("theme:panel", "Theme panel", t.panel), ("theme:text", "Theme text", t.text), ("theme:pDark", "Theme dark", t.pDark),
+         ("theme:pMid", "Theme mid", t.pMid), ("theme:pLight", "Theme light", t.pLight), ("theme:pSand", "Theme sand", t.pSand)]
+    }
+
     private func barColourRow(_ title: String, key: String, cur: String, colours: [(String, String)], _ t: ShellTheme) -> UIView {
         let l = UILabel()
         l.text = title
@@ -293,9 +300,20 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         l.textColor = t.text
         let dots = UIStackView()
         dots.spacing = 8
-        for (hex, name) in colours {
+        // Auto and Theme, then every colour of the theme, a gap, then fixed colours
+        let themed = ShellSettings.themeColours(t)
+        let all: [(String, String)] = Array(colours.prefix(2)) + themed.map { ($0.0, $0.1) } + [("|", "")] + Array(colours.dropFirst(2))
+        for (hex, name) in all {
+            if hex == "|" {
+                let gap = UIView()
+                gap.backgroundColor = t.separator
+                gap.widthAnchor.constraint(equalToConstant: 1).isActive = true
+                dots.addArrangedSubview(gap)
+                continue
+            }
             let b = UIButton(type: .custom)
-            b.backgroundColor = hex.isEmpty ? UIColor(red: 0.3, green: 0.27, blue: 0.3, alpha: 1) : hex == "theme" ? t.accent : shellColor(hex, .darkGray)
+            let tc = themed.first(where: { $0.0 == hex })?.2
+            b.backgroundColor = hex.isEmpty ? UIColor(red: 0.3, green: 0.27, blue: 0.3, alpha: 1) : hex == "theme" ? t.accent : tc ?? shellColor(hex, .darkGray)
             b.layer.cornerRadius = 15
             b.layer.borderWidth = hex == cur ? 3 : 1
             b.layer.borderColor = (hex == cur ? t.accent : t.separator).cgColor

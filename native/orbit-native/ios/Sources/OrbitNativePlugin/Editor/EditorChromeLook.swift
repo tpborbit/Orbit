@@ -10,6 +10,11 @@ extension EditorViewController {
     private func opt(_ key: String) -> UIColor? {
         guard let hex = config.options[key] as? String, !hex.isEmpty else { return nil }
         // "theme": the app theme's colour — itself for icons, a soft shade of it for backgrounds
+        if hex.hasPrefix("theme:") {
+            let name = String(hex.dropFirst(6))
+            if let v = config.themePalette[name] { return shellColor(v, accent) }
+            return name == "accent" ? accent : nil
+        }
         if hex == "theme" {
             if key.hasSuffix("Ink") { return accent }
             return config.darkUI ? accent.blend(UIColor(red: 0.08, green: 0.07, blue: 0.09, alpha: 1), 0.72) : accent.blend(.white, 0.82)
