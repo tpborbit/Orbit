@@ -968,6 +968,17 @@ export function useNativeShellBridge() {
           if (!navigator.onLine) toast('Connect to the internet to sign in.', 'error')
           else void (await import('../../sync/engine')).startSync()
           break
+        // ---- Settings → Storage: a sync folder on / off (the folder is picked first when there's none)
+        case 'syncSet': {
+          const r = await OrbitNative.syncSet({ slot: s('slot'), on: !!c.on })
+          const fs = await import('../sync/folderSync')
+          await fs.syncSlotsOn()
+          if (r.on) {
+            toast('Syncing — your library is being shared through that folder')
+            await fs.syncLibrary(true).catch((e) => toast(`Sync folder: ${(e as Error).message}`, 'error'))
+          } else if (c.on) toast('No folder chosen, so sync stays off')
+          break
+        }
         case 'toastAction':
           ;(await import('../../components/glass/toast')).runNativeToastAction(s('id'))
           break

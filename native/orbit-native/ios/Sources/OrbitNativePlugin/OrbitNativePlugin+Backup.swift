@@ -130,3 +130,109 @@ extension OrbitNativePlugin {
         }
     }
 }
+
+/// Sync folders (Settings → Storage → Sync): Orbit's library kept in a folder you pick in iCloud Drive, Google Drive,
+/// OneDrive or anywhere in Files, read when Orbit or a notebook opens and written when a notebook closes. The web
+/// app does the merging (features/sync/folderSync.ts); this reads and writes the files in "Orbit Sync" there.
+enum OrbitSyncFolder {
+    static func isOn(_ id: String) -> Bool { UserDefaults.standard.bool(forKey: "orbit-sync-\(id)-on") }
+    static func setOn(_ id: String, _ on: Bool) { UserDefaults.standard.set(on, forKey: "orbit-sync-\(id)-on") }
+    /// the slots that sync (a folder picked for it, sync switched on); "local" never syncs (it's this iPad)
+    static var on: [String] { OrbitBackup.slots.map { $0.id }.filter { $0 != "local" && isOn($0) && OrbitBackup.folder($0) != nil } }
+
+    /// run with the slot's "Orbit Sync" folder open (security scope + file coordination)
+    static func with<T>(_ slot: String, writing: Bool, _ body: (URL) -> T?) -> T? {
+        guard let root = OrbitBackup.folder(slot) else { return nil }
+        let ok = root.startAccessingSecurityScopedResource()
+        defer { if ok { root.stopAccessingSecurityScopedResource() } }
+        let dir = root.appendingPathComponent("Orbit Sync", isDirectory: true)
+        if writing { try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+        var out: T?
+        var err: NSError?
+        let c = NSFileCoordinator()
+        if writing { c.coordinate(writingItemAt: dir, options: [], error: &err) { out = body($0) } }
+        else { c.coordinate(readingItemAt: dir, options: [], error: &err) { out = body($0) } }
+        return out
+    }
+
+    static func safePath(_ p: String) -> String? {
+        let parts = p.split(separator: "/").map(String.init)
+        guard !parts.isEmpty, !parts.contains(where: { $0 == ".." || $0.isEmpty }) else { return nil }
+        return parts.joined(separator: "/")
+    }
+}
+
+extension OrbitNativePlugin {
+    /// { slots: [{ id, name, folder, on }] } — every storage choice that has a folder
+    @objc func syncSlots(_ call: CAPPluginCall) {
+        let list: [[String: Any]] = OrbitBackup.slots.filter { $0.id != "local" }.map { s in
+            ["id": s.id, "name": s.name, "folder": OrbitBackup.folderName(s.id) ?? "", "on": OrbitSyncFolder.isOn(s.id) && OrbitBackup.folder(s.id) != nil]
+        }
+        call.resolve(["slots": list, "on": OrbitSyncFolder.on])
+    }
+
+    /// { slot, path } → { exists, text? | b64?, modified }
+    @objc func syncRead(_ call: CAPPluginCall) {
+        guard let slot = call.getString("slot"), let path = call.getString("path").flatMap(OrbitSyncFolder.safePath) else { return call.reject("Bad path") }
+        let binary = call.getBool("binary") ?? false
+        DispatchQueue.global(qos: .utility).async {
+            let r: [String: Any] = OrbitSyncFolder.with(slot, writing: false) { dir in
+                let u = dir.appendingPathComponent(path)
+                // iCloud: a file that isn't downloaded yet is fetched first
+                try? FileManager.default.startDownloadingUbiquitousItem(at: u)
+                guard let d = try? Data(contentsOf: u) else { return ["exists": false] }
+                let m = ((try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+                return binary ? ["exists": true, "b64": d.base64EncodedString(), "modified": m * 1000]
+                              : ["exists": true, "text": String(data: d, encoding: .utf8) ?? "", "modified": m * 1000]
+            } ?? ["exists": false, "error": "The folder can't be reached"]
+            call.resolve(r)
+        }
+    }
+
+    /// { slot, path, text | b64 } → { ok }
+    @objc func syncWrite(_ call: CAPPluginCall) {
+        guard let slot = call.getString("slot"), let path = call.getString("path").flatMap(OrbitSyncFolder.safePath) else { return call.reject("Bad path") }
+        let data: Data? = call.getString("b64").flatMap { Data(base64Encoded: $0) } ?? call.getString("text")?.data(using: .utf8)
+        guard let data = data else { return call.reject("No data") }
+        DispatchQueue.global(qos: .utility).async {
+            let ok: Bool = OrbitSyncFolder.with(slot, writing: true) { dir in
+                let u = dir.appendingPathComponent(path)
+                try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+                return (try? data.write(to: u, options: .atomic)) != nil
+            } ?? false
+            call.resolve(["ok": ok])
+        }
+    }
+
+    /// { slot, dir } → { names }
+    @objc func syncList(_ call: CAPPluginCall) {
+        guard let slot = call.getString("slot") else { return call.reject("No slot") }
+        let sub = call.getString("dir").flatMap(OrbitSyncFolder.safePath)
+        DispatchQueue.global(qos: .utility).async {
+            let names: [String] = OrbitSyncFolder.with(slot, writing: false) { dir in
+                let d = sub.map { dir.appendingPathComponent($0, isDirectory: true) } ?? dir
+                return (try? FileManager.default.contentsOfDirectory(atPath: d.path))?.filter { !$0.hasPrefix(".") }
+            } ?? []
+            call.resolve(["names": names])
+        }
+    }
+
+    /// { slot, on }: sync with that folder on/off (picks the folder first when there's none)
+    @objc func syncSet(_ call: CAPPluginCall) {
+        guard let slot = call.getString("slot") else { return call.reject("No slot") }
+        let on = call.getBool("on") ?? true
+        DispatchQueue.main.async { [weak self] in
+            if !on || OrbitBackup.folder(slot) != nil {
+                OrbitSyncFolder.setOn(slot, on)
+                return call.resolve(["on": on && OrbitBackup.folder(slot) != nil])
+            }
+            guard let host = self?.bridge?.viewController else { return call.resolve(["on": false]) }
+            var top: UIViewController = host
+            while let p = top.presentedViewController { top = p }
+            OrbitBackup.pickFolder(slot, from: top) { ok in
+                OrbitSyncFolder.setOn(slot, ok)
+                call.resolve(["on": ok])
+            }
+        }
+    }
+}

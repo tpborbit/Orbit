@@ -352,6 +352,10 @@ export async function openNativeEditor(
   openCount++
   try {
     recentDocs.splice(0, recentDocs.length, doc.id, ...recentDocs.filter((id) => id !== doc.id).slice(0, 5))
+    // sync folders: this notebook's items from them first (at most 3 s, then it opens anyway)
+    const fromFolder = await Promise.race([import('../sync/folderSync').then((m) => m.syncNotebook(doc.id, false)).catch(() => 0), new Promise<number>((r) => setTimeout(() => r(0), 3000))])
+    // changed from another device: the notebook kept ready here gets everything again
+    if (fromFolder) warmAt.delete(doc.id)
     // kept ready in this window: only what changed since goes across
     const since = warmAt.get(doc.id)
     const warm = since && Date.now() - since < WARM_FRESH ? (await warmIds()).includes(doc.id) : false
@@ -1402,6 +1406,8 @@ export async function openNativeEditor(
     usePlayback.getState().close()
     if (useRecorder.getState().status === 'recording') await useRecorder.getState().stop()
     await chain
+    // sync folders: this notebook and the library saved to them (in the background)
+    void import('../sync/folderSync').then((m) => m.syncAfterClose(doc.id))
     // kept ready natively (not for the classic editor): up to date as of now
     if (result.reason !== 'classic') warmAt.set(doc.id, Date.now())
     else warmAt.delete(doc.id)
