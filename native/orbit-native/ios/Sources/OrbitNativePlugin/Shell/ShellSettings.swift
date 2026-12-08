@@ -215,7 +215,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             let f = RelativeDateTimeFormatter()
             return "Last backup " + f.localizedString(for: d, relativeTo: Date())
         }()
-        rows.append(.button("Back up now", lastText + " · also when you close a notebook, and once a day", "Back up now", false, { [weak self] in
+        rows.append(.button("Back up now", lastText + " · also when you close a notebook (if it changed)", "Back up now", false, { [weak self] in
             guard OrbitBackup.anyOn else { self?.root?.toast("Turn on a backup folder first"); return }
             OrbitShell.command("backupNow", ["all": true])
         }))
@@ -232,7 +232,16 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             self?.root?.go("/documents")
             self?.root?.notebooks.importFiles()
         }))
-        rows.append(.info("iCloud sync", "Coming next: notebooks, tasks and planner across your Apple devices"))
+        // sync folders: the library shared through iCloud Drive / Google Drive / OneDrive / any folder
+        for slot in OrbitBackup.slots where slot.id != "local" {
+            let on = OrbitSyncFolder.isOn(slot.id) && OrbitBackup.folder(slot.id) != nil
+            let sub = on ? "Syncing with " + (OrbitBackup.folderName(slot.id) ?? slot.name) + " · read when Orbit or a notebook opens, saved when a notebook closes"
+                         : "Your notebooks, tasks and planner shared through \(slot.name) with your other devices"
+            rows.append(.toggle("Sync with \(slot.name)", sub, on, { [weak self] v in
+                OrbitShell.command("syncSet", ["slot": slot.id, "on": v])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { guard let self = self else { return }; self.apply(self.st) }
+            }))
+        }
         return rows
     }
 

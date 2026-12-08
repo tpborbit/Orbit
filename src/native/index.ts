@@ -121,6 +121,12 @@ interface OrbitNativePlugin {
   /** iPad: the native shell (sidebar, Notebooks, Settings): the whole state as JSON (see features/nativeShell) */
   shellStart(o: { json: string }): Promise<{ owner?: boolean } | void>
   shellState(o: { json: string }): Promise<void>
+  /** sync folders (iCloud Drive, Google Drive, OneDrive, any folder): see features/sync/folderSync.ts */
+  syncSlots(): Promise<{ slots: Array<{ id: string; name: string; folder: string; on: boolean }>; on: string[] }>
+  syncRead(o: { slot: string; path: string; binary?: boolean }): Promise<{ exists: boolean; text?: string; b64?: string; modified?: number; error?: string }>
+  syncWrite(o: { slot: string; path: string; text?: string; b64?: string }): Promise<{ ok: boolean }>
+  syncList(o: { slot: string; dir?: string }): Promise<{ names: string[] }>
+  syncSet(o: { slot: string; on: boolean }): Promise<{ on: boolean }>
   /** iPad windows: tell the other Orbit windows what changed ({ tables }) */
   windowsBroadcast(o: { json: string }): Promise<void>
   addListener(e: 'windowsMessage', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>

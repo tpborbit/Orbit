@@ -46,6 +46,11 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "shellStart", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "gate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "windowsBroadcast", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncSlots", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncRead", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncWrite", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncList", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shellState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shellReply", returnType: CAPPluginReturnPromise)
     ]

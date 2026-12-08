@@ -13,6 +13,9 @@ const render = () =>
     </StrictMode>,
   )
 
+// iPad: sync folders (iCloud Drive, Google Drive, OneDrive…): the library is read from them at start
+if (isIosApp) setTimeout(() => void import('./features/sync/folderSync').then((m) => m.startFolderSync()), 2500)
+
 // iPad: Orbit windows side by side stay in step
 if (isIosApp) void import('./features/nativeShell/windowSync').then((m) => m.startWindowSync())
 
