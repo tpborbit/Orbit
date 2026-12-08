@@ -5,7 +5,7 @@ import PackageDescription
 // so strokes look identical on iPad (native), Android and the web. Pure Foundation: tested on macOS.
 let package = Package(
     name: "OrbitInk",
-    platforms: [.iOS(.v15), .macOS(.v12)],
+    platforms: [.iOS(.v15), .macOS(.v12), .macCatalyst(.v16)],
     products: [
         .library(name: "OrbitInk", targets: ["OrbitInk"])
     ],
