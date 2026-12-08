@@ -1,5 +1,7 @@
 import { db } from '../../db/db'
-import { OrbitNative, isIosApp } from '../../native'
+import { Capacitor } from '@capacitor/core'
+import { OrbitNative, isIosApp, trail } from '../../native'
+import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
 import type { CanvasObject } from '../../db/types'
 
 /**
@@ -132,6 +134,7 @@ async function mergeRecords(table: string, remote: Record<string, Rec>, remoteDe
 
 /** the library: read every sync folder, merge, and (write) put the merged library back */
 export async function syncLibrary(write: boolean) {
+  trail(`sync folders: library ${write ? 'write' : 'read'}`)
   const slots = slotsOn.length ? slotsOn : await syncSlotsOn()
   if (!slots.length) return
   const lt = await localTombs()
@@ -157,6 +160,7 @@ export async function syncLibrary(write: boolean) {
 
 /** a notebook's (or whiteboard's) items: before it opens (read) and when it closes (write) */
 export async function syncNotebook(id: string, write: boolean): Promise<number> {
+  trail(`sync folders: notebook ${write ? 'write' : 'read'}`)
   const slots = slotsOn.length ? slotsOn : await syncSlotsOn()
   if (!slots.length) return 0
   let changes = 0
@@ -187,26 +191,22 @@ export async function syncNotebook(id: string, write: boolean): Promise<number> 
   return changes
 }
 
-async function blobToB64(b: Blob): Promise<string> {
-  const buf = new Uint8Array(await b.arrayBuffer())
-  let s = ''
-  for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000))
-  return btoa(s)
-}
-
 async function syncFiles(slot: string, write: boolean) {
+  trail(`sync folders: files ${write ? 'write' : 'read'}`)
   const there = new Set((await OrbitNative.syncList({ slot, dir: 'files' })).names)
   const index = (await readJson<Record<string, { name: string; type: string; size: number; createdAt: string }>>(slot, 'files.json')) ?? {}
-  // the folder's files this device doesn't have
+  // the folder's files this device doesn't have: copied file to file by the iPad into its own storage, then read
+  // from there as a file (never as text, which ran the app out of memory on big PDFs)
   for (const id of Object.keys(index)) {
     if (!there.has(id) || (await db.files.get(id))) continue
-    const r = await OrbitNative.syncRead({ slot, path: `files/${id}`, binary: true })
-    if (!r.exists || !r.b64) continue
-    const bytes = Uint8Array.from(atob(r.b64), (c) => c.charCodeAt(0))
     const m = index[id]
+    const r = await OrbitNative.syncCopy({ slot, path: `files/${id}`, fileId: id, pdf: m.type === 'application/pdf', toFolder: false }).catch(() => ({ ok: false, path: undefined }))
+    if (!r.ok || !r.path) continue
+    const blob = await fetch(Capacitor.convertFileSrc(r.path)).then((x) => (x.ok ? x.blob() : null)).catch(() => null)
+    if (!blob) continue
     merging = true
     try {
-      await db.files.put({ id, name: m.name, type: m.type, size: m.size, createdAt: m.createdAt, blob: new Blob([bytes], { type: m.type }) })
+      await db.files.put({ id, name: m.name, type: m.type, size: m.size, createdAt: m.createdAt, blob: new Blob([blob], { type: m.type }) })
     } finally {
       merging = false
     }
@@ -224,7 +224,11 @@ async function syncFiles(slot: string, write: boolean) {
     if (there.has(id)) continue
     const f = await db.files.get(id)
     if (!f) continue
-    await OrbitNative.syncWrite({ slot, path: `files/${id}`, b64: await blobToB64(f.blob) })
+    // the iPad's own copy (made once, in small pieces), then copied file to file into the folder
+    const pdf = f.type === 'application/pdf'
+    if (pdf) await ensureCopied(id).catch(() => {})
+    else await copyPictureToNative(id).catch(() => '')
+    await OrbitNative.syncCopy({ slot, path: `files/${id}`, fileId: id, pdf, toFolder: true }).catch(() => {})
   }
   if (changed) await OrbitNative.syncWrite({ slot, path: 'files.json', text: JSON.stringify(index) })
 }

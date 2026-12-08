@@ -5,8 +5,8 @@
  * would (same objects in db.canvasObjects), so sync, Android and the web see the changes. */
 import { db } from '../../db/db'
 import type { Board, CanvasObject, InkTool, OrbitDocument } from '../../db/types'
-import { OrbitNative, WEB_ORIGIN, isIosApp } from '../../native'
-import { ensureCopied } from '../../pdf/nativePdf'
+import { OrbitNative, WEB_ORIGIN, isIosApp, trail } from '../../native'
+import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
 import { pageFileId, pageLinks } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
 import { useOpenDocs } from '../docs/openDocs'
@@ -352,6 +352,7 @@ export async function openNativeEditor(
   openCount++
   try {
     recentDocs.splice(0, recentDocs.length, doc.id, ...recentDocs.filter((id) => id !== doc.id).slice(0, 5))
+    trail(`opening ${doc.pages.length}-page notebook`)
     // sync folders: this notebook's items from them first (at most 3 s, then it opens anyway)
     const fromFolder = await Promise.race([import('../sync/folderSync').then((m) => m.syncNotebook(doc.id, false)).catch(() => 0), new Promise<number>((r) => setTimeout(() => r(0), 3000))])
     // changed from another device: the notebook kept ready here gets everything again
@@ -437,8 +438,9 @@ export async function openNativeEditor(
       send({ pages: configPages(cur), focus: cur.pages[Math.min(first, cur.pages.length - 1)]?.id, removed: { token, count: ids.length } })
     }
     const sendSnapshots = () => {
-      // tappable links of PDF planners (same rules as the classic editor); a notebook kept ready has them
-      if (!('allIds' in config)) void (async () => {
+      // tappable links of PDF planners: the iPad finds them itself with PDFKit when a page is tapped (opening
+      // the whole PDF here a second time used a lot of memory); only the development stand-in gets them here
+      if (mock() && !('allIds' in config)) void (async () => {
         const links: Record<string, Array<{ x: number; y: number; w: number; h: number; url?: string; pageId?: string }>> = {}
         for (const p of doc.pages) {
           if (closed) return
@@ -825,8 +827,10 @@ export async function openNativeEditor(
           case 'image-file': {
             // the picture's own file (crop, GIF playback)
             const id = (c as unknown as { fileId: string }).fileId
-            const f = await db.files.get(id)
-            if (f) send({ imageFile: { fileId: id, type: f.type, b64: bytesToBase64(new Uint8Array(await f.blob.arrayBuffer())) } })
+            // copied in pieces, one picture at a time, straight into the editor's picture files
+            trail(`copying picture ${id.slice(0, 8)}`)
+            const type = await copyPictureToNative(id).catch(() => '')
+            if (type) send({ imageFile: { fileId: id, type, onDisk: true } })
             break
           }
           case 'store-file': {

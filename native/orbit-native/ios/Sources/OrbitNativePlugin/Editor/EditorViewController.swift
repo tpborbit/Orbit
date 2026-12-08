@@ -499,7 +499,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 DispatchQueue.main.async {
                     self?.requestImageFile(fid) { data, _ in
                         DispatchQueue.global(qos: .userInitiated).async {
-                            try? data.write(to: Gif.diskURL(fid), options: .atomic)
+                            if !FileManager.default.fileExists(atPath: Gif.diskURL(fid).path) { try? data.write(to: Gif.diskURL(fid), options: .atomic) }
                             let r = Gif.decode(fid, data)
                             DispatchQueue.main.async { done(fid, r.gif, r.still) }
                         }
@@ -2759,6 +2759,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             }
         }
         if let snaps = d["snaps"] as? [String: [String: Any]] {
+            OrbitTrail.note("item pictures from the web app: \(snaps.count)")
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 var out: [String: (CGImage, CGRect)] = [:]
                 var animated = Set<String>()
@@ -2796,7 +2797,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             let url = link["url"] as? String, pid = link["pageId"] as? String
             if url != nil || pid != nil { target = (url, pid); break }
         }
-        if target == nil, let hit = model.links[page.page.id]?.first(where: { $0.rect.contains(p) }) { target = (hit.url, hit.pageId) }
+        if target == nil, let hit = pdfLinks(page.page.id)?.first(where: { $0.rect.contains(p) }) { target = (hit.url, hit.pageId) }
         guard let t = target else { return }
         if let pid = t.pageId {
             if let i = config.pages.firstIndex(where: { $0.id == pid }) { go(to: i, animated: true) }

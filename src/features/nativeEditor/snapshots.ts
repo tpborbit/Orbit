@@ -1,4 +1,5 @@
 import { loadTextFonts } from '../../canvas/text'
+import { trail } from '../../native'
 import type { FontKey } from '../../db/types'
 /* Items the native editor doesn't draw itself yet (text, pictures, stickers, cards, widgets,
  * comments) are drawn here with the classic editor's own components — so they look exactly the
@@ -129,6 +130,7 @@ export async function renderSnapshots(doc: OrbitDocument, objects: CanvasObject[
   const scale = opts.scale ?? 3
   const rich = objects.filter((o) => !NATIVE_TYPES.has(o.type))
   if (!rich.length) return
+  trail(`drawing ${rich.length} items as pictures`)
   const data = await canvasData(doc)
   const byPage = new Map<string, CanvasObject[]>()
   for (const o of rich) {

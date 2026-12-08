@@ -53,6 +53,26 @@ export function ensureCopied(fileId: string): Promise<void> {
   return p
 }
 
+/** pictures copied to the native editor one at a time (several big photos at once ran the app out of memory) */
+let pictureQueue: Promise<unknown> = Promise.resolve()
+const PICTURE_CHUNK = 1024 * 1024
+
+/** copy a picture into the native editor's picture files, in pieces; resolves with its type ('' when missing) */
+export function copyPictureToNative(fileId: string): Promise<string> {
+  const run = pictureQueue.then(async () => {
+    const f = await db.files.get(fileId)
+    if (!f?.blob) return ''
+    for (let off = 0; off < f.blob.size || off === 0; off += PICTURE_CHUNK) {
+      const piece = new Uint8Array(await f.blob.slice(off, off + PICTURE_CHUNK).arrayBuffer())
+      await OrbitNative.pdfWrite({ fileId, data: toBase64(piece), first: off === 0, last: off + PICTURE_CHUNK >= f.blob.size, kind: 'picture' })
+      if (f.blob.size === 0) break
+    }
+    return f.type
+  })
+  pictureQueue = run.catch(() => {})
+  return run
+}
+
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()

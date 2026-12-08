@@ -106,7 +106,9 @@ interface OrbitNativePlugin {
   windowStart(): Promise<{ docId: string }>
   /** fast PDF pages (see pdf/nativePdf.ts) */
   pdfStatus(o: { fileId: string }): Promise<{ size: number }>
-  pdfWrite(o: { fileId: string; data: string; first: boolean; last: boolean }): Promise<void>
+  trail(o: { step: string }): Promise<void>
+  syncCopy(o: { slot: string; path: string; fileId: string; pdf: boolean; toFolder: boolean }): Promise<{ ok: boolean; path?: string }>
+  pdfWrite(o: { fileId: string; data: string; first: boolean; last: boolean; kind?: 'picture' }): Promise<void>
   pdfRender(o: { fileId: string; index: number; scale: number }): Promise<{ path: string; width: number; height: number }>
   /** iPad: the native document editor (see features/nativeEditor) */
   openEditor(o: { config: string }): Promise<void>
@@ -321,4 +323,9 @@ export async function closeInAppBrowser() {
 /** iPad: open a document in a new Orbit window, next to this one */
 export async function openInNewWindow(docId: string) {
   await OrbitNative.openWindow({ docId })
+}
+
+/** a step for the "Orbit closed unexpectedly" report (iPad app only; never fails) */
+export function trail(step: string) {
+  if (isIosApp) void OrbitNative.trail({ step }).catch(() => {})
 }
