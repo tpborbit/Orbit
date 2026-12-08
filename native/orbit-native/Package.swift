@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "OrbitNative",
-    platforms: [.iOS(.v15)],
+    platforms: [.iOS(.v15), .macCatalyst(.v16)],
     products: [
         .library(name: "OrbitNative", targets: ["OrbitNativePlugin"])
     ],
