@@ -446,6 +446,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         config.pageClip = c.pageClip
         // bar colours changed in Settings meanwhile
         for k in ["toolbarColor", "toolbarInk", "headerColor", "headerInk"] { config.options[k] = c.options[k] }
+        config.accent = c.accent // ("Theme" bar colours follow a theme change)
         applyChromeLook()
         let gone = allIds.map { Set($0) }.map { keep in model.objects.keys.filter { !keep.contains($0) } } ?? []
         model.applyRemote(put: objects, del: gone)
