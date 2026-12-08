@@ -283,8 +283,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
     /// the editor bars' colours: backgrounds (Auto: see-through toolbar / the theme's top bar) and icons (Auto: dark
     /// over light, light over dark, so they always show)
-    static let barBackgrounds: [(String, String)] = [("", "Auto"), ("#ffffff", "White"), ("#f2efe9", "Cream"), ("#e6e8ec", "Mist"), ("#fde2ea", "Blush"), ("#dcefe3", "Mint"), ("#dde8f7", "Sky"), ("#2c2c2e", "Graphite"), ("#1f3a5f", "Navy"), ("#24493a", "Forest"), ("#4b2a4f", "Plum"), ("#7a2e4a", "Berry"), ("#000000", "Black")]
-    static let barInks: [(String, String)] = [("", "Auto"), ("#111111", "Black"), ("#ffffff", "White"), ("#5b5b66", "Grey"), ("#1f3a5f", "Navy"), ("#2563eb", "Blue"), ("#16a34a", "Green"), ("#e11d48", "Red"), ("#ff5fa2", "Pink"), ("#7c3aed", "Purple"), ("#b45309", "Amber")]
+    static let barBackgrounds: [(String, String)] = [("", "Auto"), ("theme", "Theme"), ("#ffffff", "White"), ("#f2efe9", "Cream"), ("#e6e8ec", "Mist"), ("#fde2ea", "Blush"), ("#dcefe3", "Mint"), ("#dde8f7", "Sky"), ("#2c2c2e", "Graphite"), ("#1f3a5f", "Navy"), ("#24493a", "Forest"), ("#4b2a4f", "Plum"), ("#7a2e4a", "Berry"), ("#000000", "Black")]
+    static let barInks: [(String, String)] = [("", "Auto"), ("theme", "Theme"), ("#111111", "Black"), ("#ffffff", "White"), ("#5b5b66", "Grey"), ("#1f3a5f", "Navy"), ("#2563eb", "Blue"), ("#16a34a", "Green"), ("#e11d48", "Red"), ("#ff5fa2", "Pink"), ("#7c3aed", "Purple"), ("#b45309", "Amber")]
 
     private func barColourRow(_ title: String, key: String, cur: String, colours: [(String, String)], _ t: ShellTheme) -> UIView {
         let l = UILabel()
@@ -295,11 +295,15 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         dots.spacing = 8
         for (hex, name) in colours {
             let b = UIButton(type: .custom)
-            b.backgroundColor = hex.isEmpty ? UIColor(red: 0.3, green: 0.27, blue: 0.3, alpha: 1) : shellColor(hex, .darkGray)
+            b.backgroundColor = hex.isEmpty ? UIColor(red: 0.3, green: 0.27, blue: 0.3, alpha: 1) : hex == "theme" ? t.accent : shellColor(hex, .darkGray)
             b.layer.cornerRadius = 15
             b.layer.borderWidth = hex == cur ? 3 : 1
             b.layer.borderColor = (hex == cur ? t.accent : t.separator).cgColor
-            if hex.isEmpty {
+            if hex == "theme" {
+                // the theme's own colour (follows the theme when it changes)
+                b.setImage(UIImage(systemName: "paintpalette.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)), for: .normal)
+                b.tintColor = .white
+            } else if hex.isEmpty {
                 b.setImage(UIImage(systemName: "sparkles", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)), for: .normal)
                 b.tintColor = .white
             }

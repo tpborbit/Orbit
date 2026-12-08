@@ -17,7 +17,7 @@ struct EditorConfig {
     var toolbar: [String]
     var inputMode2: String = ""
     /// Orbit's accent colour and theme (the toolbar looks like the web app's)
-    let accent: String
+    var accent: String
     let darkUI: Bool
     /// the classic toolbar's other options: palettes, palette sets, custom colours, laser…
     var options: [String: Any]
