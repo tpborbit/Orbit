@@ -281,19 +281,19 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         return rows
     }
 
-    /// the editor toolbar's colours: tap one to change it, hold for Remove, + to add, Reset for Orbit's own
-    /// the editor toolbar's own colour (dark tints, so its white icons stay clear)
-    static let toolbarColours: [(String, String)] = [("", "Default"), ("#2c2c2e", "Graphite"), ("#1f3a5f", "Navy"), ("#24493a", "Forest"), ("#4b2a4f", "Plum"), ("#5a3a2a", "Cocoa"), ("#7a2e4a", "Berry"), ("#3d4a5a", "Slate"), ("#6b4a2a", "Caramel"), ("#2f2a4a", "Indigo")]
+    /// the editor bars' colours: backgrounds (Auto: see-through toolbar / the theme's top bar) and icons (Auto: dark
+    /// over light, light over dark, so they always show)
+    static let barBackgrounds: [(String, String)] = [("", "Auto"), ("#ffffff", "White"), ("#f2efe9", "Cream"), ("#e6e8ec", "Mist"), ("#fde2ea", "Blush"), ("#dcefe3", "Mint"), ("#dde8f7", "Sky"), ("#2c2c2e", "Graphite"), ("#1f3a5f", "Navy"), ("#24493a", "Forest"), ("#4b2a4f", "Plum"), ("#7a2e4a", "Berry"), ("#000000", "Black")]
+    static let barInks: [(String, String)] = [("", "Auto"), ("#111111", "Black"), ("#ffffff", "White"), ("#5b5b66", "Grey"), ("#1f3a5f", "Navy"), ("#2563eb", "Blue"), ("#16a34a", "Green"), ("#e11d48", "Red"), ("#ff5fa2", "Pink"), ("#7c3aed", "Purple"), ("#b45309", "Amber")]
 
-    private func toolbarColourRow(_ t: ShellTheme) -> UIView {
-        let cur = (st.raw["toolColors"] as? [String: Any])?["toolbar"] as? String ?? ""
+    private func barColourRow(_ title: String, key: String, cur: String, colours: [(String, String)], _ t: ShellTheme) -> UIView {
         let l = UILabel()
-        l.text = "Toolbar colour"
+        l.text = title
         l.font = t.font(15, .medium)
         l.textColor = t.text
         let dots = UIStackView()
         dots.spacing = 8
-        for (hex, name) in ShellSettings.toolbarColours {
+        for (hex, name) in colours {
             let b = UIButton(type: .custom)
             b.backgroundColor = hex.isEmpty ? UIColor(red: 0.3, green: 0.27, blue: 0.3, alpha: 1) : shellColor(hex, .darkGray)
             b.layer.cornerRadius = 15
@@ -305,9 +305,9 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             }
             b.widthAnchor.constraint(equalToConstant: 30).isActive = true
             b.heightAnchor.constraint(equalToConstant: 30).isActive = true
-            b.accessibilityLabel = "Toolbar colour \(name)"
+            b.accessibilityLabel = "\(title) \(name)"
             b.accessibilityTraits = hex == cur ? [.button, .selected] : .button
-            b.addAction(UIAction { _ in OrbitShell.command("toolbarColor", ["hex": hex]) }, for: .touchUpInside)
+            b.addAction(UIAction { _ in OrbitShell.command("toolbarColor", ["key": key, "hex": hex]) }, for: .touchUpInside)
             dots.addArrangedSubview(b)
         }
         let sc = UIScrollView()
@@ -324,7 +324,16 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
     private func colourRows() -> [Row] {
         let c = st.raw["toolColors"] as? [String: Any] ?? [:]
-        return [.view(92, { [weak self] t in self?.toolbarColourRow(t) ?? UIView() })] + [("ink", "Pen colours"), ("highlighter", "Highlighter colours")].map { k, title in
+        let bars: [(String, String, String, [(String, String)])] = [
+            ("Toolbar background", "toolbarColor", "toolbar", ShellSettings.barBackgrounds),
+            ("Toolbar icons", "toolbarInk", "toolbarInk", ShellSettings.barInks),
+            ("Top bar background (tabs and buttons)", "headerColor", "headerColor", ShellSettings.barBackgrounds),
+            ("Top bar icons", "headerInk", "headerInk", ShellSettings.barInks),
+        ]
+        return bars.map { title, key, field, colours in
+            let cur = c[field] as? String ?? ""
+            return .view(92, { [weak self] t in self?.barColourRow(title, key: key, cur: cur, colours: colours, t) ?? UIView() })
+        } + [("ink", "Pen colours"), ("highlighter", "Highlighter colours")].map { k, title in
             let colors = c[k] as? [String] ?? []
             return .view(92, { [weak self] t in self?.swatchRow(title, kind: k, colors: colors, t: t) ?? UIView() })
         }

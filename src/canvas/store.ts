@@ -34,6 +34,10 @@ export interface ToolOptions {
   ink: Record<InkTool, InkOptions>
   /** the iPad toolbar's own colour (Settings › Writing & canvas); '' = the default glass */
   toolbarColor?: string
+  /** the iPad bars' other colours (Settings › Toolbar): toolbar icons, top bar background, top bar icons; '' = Auto */
+  toolbarInk?: string
+  headerColor?: string
+  headerInk?: string
   /** user-editable colour palettes (the live toolbar palette = the active set's colours) */
   palettes: { ink: string[]; highlighter: string[] }
   /** saved palette sets the toolbar can switch between */
@@ -439,6 +443,9 @@ export function loadToolOptions(): ToolOptions {
         pinnedPalettes: Array.isArray(p.pinnedPalettes) ? { ink: p.pinnedPalettes } : p.pinnedPalettes && typeof p.pinnedPalettes === 'object' ? p.pinnedPalettes : {},
         highlighterStraight: p.highlighterStraight ?? true,
         toolbarColor: typeof p.toolbarColor === 'string' ? p.toolbarColor : '',
+        toolbarInk: typeof p.toolbarInk === 'string' ? p.toolbarInk : '',
+        headerColor: typeof p.headerColor === 'string' ? p.headerColor : '',
+        headerInk: typeof p.headerInk === 'string' ? p.headerInk : '',
         stabilization: typeof p.stabilization === 'number' ? p.stabilization : 0,
         penType: p.penType ?? DEFAULT_TOOL_OPTIONS.penType,
         selectMode: p.selectMode ?? DEFAULT_TOOL_OPTIONS.selectMode,

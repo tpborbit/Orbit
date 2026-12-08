@@ -54,6 +54,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var textSelection: TextSelectionController?
     var fileWaiters: [String: [(Data, String) -> Void]] = [:]
     var fileAskedAt: [String: Date] = [:]
+    /// the bars' colours (EditorChromeLook): the icon colour painted last per bar, when the page behind the
+    /// see-through toolbar was last looked at, and whether it's light
+    var chromeInkNow: [String: UIColor] = [:]
+    var chromeLookAt: CFTimeInterval = 0
+    var toolbarOverLight = false
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
     weak var stickerPanel: StickerPanelController?
     /// the picture being replaced (the photo picker's result goes to it)
@@ -225,6 +230,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        defer { paintChrome() } // new or moved buttons in the bars' colours
         let safe = view.safeAreaInsets
         // entering / leaving split view: rebuild the toolbar (two rows ↔ one) and the header's ⋯ menu
         if chrome.compact != compactWidth {
@@ -438,6 +444,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         config.openDocs = c.openDocs
         config.openDocColors = c.openDocColors
         config.pageClip = c.pageClip
+        // bar colours changed in Settings meanwhile
+        for k in ["toolbarColor", "toolbarInk", "headerColor", "headerInk"] { config.options[k] = c.options[k] }
+        applyChromeLook()
         let gone = allIds.map { Set($0) }.map { keep in model.objects.keys.filter { !keep.contains($0) } } ?? []
         model.applyRemote(put: objects, del: gone)
         if c.pages.map({ $0.id }) != config.pages.map({ $0.id }) {
@@ -558,6 +567,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             chrome.tabs?.rebuild()
         }
         becomeFirstResponder()
+        applyChromeLook()
         // the previous notebook's picture (a switch) goes once this one is up
         EditorViewController.dropCover(view.window?.viewWithTag(EditorViewController.switchCoverTag))
         if !didAppearOnce {
@@ -591,6 +601,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        checkToolbarBackdrop()
         loadVisible()
         positionTextView()
         textSelection?.layoutMenu()
@@ -2853,4 +2864,11 @@ extension EditorViewController {
         chrome.toolsFit = c
         toolBar.layoutIfNeeded()
     }
+}
+
+extension EditorViewController {
+    // the see-through toolbar looks at the page behind it again once scrolling stops
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { checkToolbarBackdrop(force: true) }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { checkToolbarBackdrop(force: true) } }
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { checkToolbarBackdrop(force: true) }
 }

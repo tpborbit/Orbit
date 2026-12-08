@@ -81,7 +81,7 @@ extension EditorViewController {
         v.layer.borderWidth = config.darkUI ? 0.5 : 1
         v.layer.borderColor = (config.darkUI ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.14)).cgColor
         // near-solid, so each control reads clearly over any page (the header itself is see-through)
-        v.contentView.backgroundColor = config.darkUI ? UIColor(red: 0.13, green: 0.12, blue: 0.14, alpha: 0.92) : UIColor(red: 0.97, green: 0.97, blue: 0.98, alpha: 0.95)
+        v.contentView.backgroundColor = headerFill
         return v
     }
 
@@ -173,12 +173,7 @@ extension EditorViewController {
         toolBar.clipsToBounds = true
         toolBar.layer.borderWidth = 0.5
         toolBar.layer.borderColor = UIColor(white: 1, alpha: 0.16).cgColor
-        // the toolbar's colour, chosen in Settings › Writing & canvas (default: the glass)
-        if let hex = config.options["toolbarColor"] as? String, !hex.isEmpty {
-            toolBar.contentView.backgroundColor = shellColor(hex, .darkGray).withAlphaComponent(0.92)
-        } else {
-            toolBar.contentView.backgroundColor = UIColor(red: 0.16, green: 0.1, blue: 0.15, alpha: config.darkUI ? 0.35 : 0)
-        }
+        // the toolbar's colours (Settings › Toolbar) are put on in applyChromeLook
 
         // header, left: ‹  ▯  title  ✓ Saved
         let left = glass(19)
@@ -338,6 +333,7 @@ extension EditorViewController {
         chrome.optionsBar.effect = toolBar.effect
         applyToolbarSide()
         rebuildTools()
+        applyChromeLook()
         // saving status like the web header
         let save = model.onSave
         model.onSave = { [weak self] puts, dels in
