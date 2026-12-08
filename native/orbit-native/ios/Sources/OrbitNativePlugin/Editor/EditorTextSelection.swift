@@ -96,8 +96,22 @@ final class TextSelectionController {
         guard !b.isEmpty else { return nil }
         var best: Int?
         var bestD = CGFloat.greatestFiniteMagnitude
-        for (k, r) in b.enumerated() where !r.isNull {
-            if r.insetBy(dx: -0.5, dy: -0.5).contains(p) { return k }
+        // maths (Word equations) has characters with huge boxes (invisible ones spanning the whole formula): the
+        // first box under the finger was often one of those, far from where you held. Of the boxes under the finger
+        // the smallest wins, and blanks only when nothing else is there.
+        let text = (pdfPage(host, i)?.string ?? "") as NSString
+        func blank(_ k: Int) -> Bool {
+            guard k < text.length, let u = UnicodeScalar(text.character(at: k)) else { return true }
+            return CharacterSet.whitespacesAndNewlines.union(.controlCharacters).contains(u)
+        }
+        var under: (k: Int, area: CGFloat)?
+        for (k, r) in b.enumerated() where !r.isNull && r.width > 0.01 && r.height > 0.01 {
+            guard r.insetBy(dx: -0.5, dy: -0.5).contains(p) else { continue }
+            let area = r.width * r.height * (blank(k) ? 1000 : 1)
+            if under == nil || area < under!.area { under = (k, area) }
+        }
+        if let u = under { return u.k }
+        for (k, r) in b.enumerated() where !r.isNull && !blank(k) {
             // distance to the box, rows count 3× so the line you're on wins
             let dx = max(r.minX - p.x, 0, p.x - r.maxX)
             let dy = max(r.minY - p.y, 0, p.y - r.maxY)
