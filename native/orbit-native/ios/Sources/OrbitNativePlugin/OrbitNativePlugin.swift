@@ -27,6 +27,8 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "deleteCalendarEvent", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pdfStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pdfWrite", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncCopy", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "trail", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pdfRender", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openEditor", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "editorSnapshots", returnType: CAPPluginReturnPromise),
@@ -59,6 +61,8 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
     private var pencil: UIPencilInteraction?
 
     override public func load() {
+        // the steps list for "Orbit closed unexpectedly" reports
+        OrbitTrail.start()
         // this window joins the others (they tell each other what changed)
         joinWindows()
         // build 1058's extra notebook copies (no longer used; the notebooks themselves are in the app's database)
@@ -71,6 +75,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
             // Orbit's own start screen from the first moment (no white page while the web engine starts)
             if let host = self?.bridge?.viewController { ShellGate.show(in: host) }
             guard let self = self, let view = self.bridge?.viewController?.view else { return }
+            OrbitTrail.offerReport(in: view)
             let p = UIPencilInteraction()
             p.delegate = self
             view.addInteraction(p)

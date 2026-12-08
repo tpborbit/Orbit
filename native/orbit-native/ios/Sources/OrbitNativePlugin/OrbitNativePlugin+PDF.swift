@@ -71,14 +71,16 @@ extension OrbitNativePlugin {
         call.resolve(["size": size])
     }
 
-    /// { fileId, data (base64), first, last } — the PDF arrives in pieces; `last` makes it ready
+    /// { fileId, data (base64), first, last, kind? } — the PDF arrives in pieces; `last` makes it ready.
+    /// kind "picture": a picture copied the same way, in pieces, straight into the editor's picture files
     @objc func pdfWrite(_ call: CAPPluginCall) {
         let id = call.getString("fileId") ?? ""
         guard !id.isEmpty, let b64 = call.getString("data"), let data = Data(base64Encoded: b64) else { return call.reject("Bad PDF data") }
         let first = call.getBool("first") ?? false
         let last = call.getBool("last") ?? false
+        let picture = call.getString("kind") == "picture"
         OrbitPdf.queue.async {
-            let part = OrbitPdf.partURL(id)
+            let part = picture ? Gif.diskURL(id).appendingPathExtension("part") : OrbitPdf.partURL(id)
             do {
                 if first || !FileManager.default.fileExists(atPath: part.path) {
                     try data.write(to: part)
@@ -89,10 +91,11 @@ extension OrbitNativePlugin {
                     try h.write(contentsOf: data)
                 }
                 if last {
-                    let final = OrbitPdf.pdfURL(id)
+                    let final = picture ? Gif.diskURL(id) : OrbitPdf.pdfURL(id)
                     try? FileManager.default.removeItem(at: final)
                     try FileManager.default.moveItem(at: part, to: final)
                     OrbitPdf.docs.removeValue(forKey: id)
+                    OrbitTrail.note("\(picture ? "picture" : "PDF") copied: \(id.prefix(8))")
                 }
                 call.resolve()
             } catch {

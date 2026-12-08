@@ -32,7 +32,7 @@ enum OrbitEditorHost {
     /// memory is short: the notebooks kept ready go first
     private static let memoryWatch = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
         // only the oldest kept notebook goes (the last one you left stays ready); pictures are let go separately
-        for s in slots.values where s.warm.count > 1 { s.warm.removeLast() }
+        for s in slots.values where s.warm.count > 1 { s.warm.removeLast(); OrbitTrail.note("let go of a notebook kept ready") }
     }
     static func slot(_ plugin: AnyObject) -> Slot {
         _ = memoryWatch
@@ -101,6 +101,7 @@ extension OrbitNativePlugin {
               let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let cfg = EditorConfig(d) else { call.resolve(); return }
         let objects = d["objects"] as? [[String: Any]] ?? []
+        OrbitTrail.note("load ahead: \(cfg.pages.count) pages, \(objects.count) items")
         DispatchQueue.main.async { [weak self] in
             guard let self = self, let host = self.bridge?.viewController, host.view.window != nil else { call.resolve(); return }
             let slot = OrbitEditorHost.slot(self)
@@ -140,6 +141,7 @@ extension OrbitNativePlugin {
             return
         }
         let objects = d["objects"] as? [[String: Any]] ?? []
+        OrbitTrail.note("open notebook: \(cfg.pages.count) pages, \(objects.count) items sent\(d["allIds"] != nil ? " (kept ready)" : "")")
         DispatchQueue.main.async { [weak self] in
             guard let self = self, let host = self.bridge?.viewController else {
                 call.reject("No window")
@@ -194,6 +196,7 @@ extension OrbitNativePlugin {
                 }
                 var r: [String: Any] = ["reason": reason, "tools": tools]
                 if let p = pageId { r["pageId"] = p }
+                OrbitTrail.note("notebook closed")
                 self?.notifyListeners("editorClosed", data: r)
             }
             OrbitEditorHost.slot(self).current = vc

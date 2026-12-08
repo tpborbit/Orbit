@@ -189,6 +189,37 @@ extension OrbitNativePlugin {
         }
     }
 
+    /// a library file (PDF or picture) copied between this iPad's own copy and a sync folder, file to file —
+    /// never through the web app as text (big PDFs that way ran the app out of memory).
+    /// { slot, path, fileId, pdf, toFolder } → { ok, path? } (path: this iPad's copy, after reading from the folder)
+    @objc func syncCopy(_ call: CAPPluginCall) {
+        guard let slot = call.getString("slot"), let path = call.getString("path").flatMap(OrbitSyncFolder.safePath),
+              let id = call.getString("fileId"), !id.isEmpty else { return call.reject("Bad path") }
+        let local = (call.getBool("pdf") ?? false) ? OrbitPdf.pdfURL(id) : Gif.diskURL(id)
+        let toFolder = call.getBool("toFolder") ?? false
+        OrbitTrail.note("sync folder: file \(id.prefix(8)) \(toFolder ? "out" : "in")")
+        DispatchQueue.global(qos: .utility).async {
+            let fm = FileManager.default
+            let ok: Bool = OrbitSyncFolder.with(slot, writing: toFolder) { dir in
+                let u = dir.appendingPathComponent(path)
+                if toFolder {
+                    guard fm.fileExists(atPath: local.path) else { return false }
+                    try? fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try? fm.removeItem(at: u)
+                    return (try? fm.copyItem(at: local, to: u)) != nil
+                }
+                try? fm.startDownloadingUbiquitousItem(at: u)
+                guard fm.fileExists(atPath: u.path) else { return false }
+                let part = local.appendingPathExtension("in")
+                try? fm.removeItem(at: part)
+                guard (try? fm.copyItem(at: u, to: part)) != nil else { return false }
+                try? fm.removeItem(at: local)
+                return (try? fm.moveItem(at: part, to: local)) != nil
+            } ?? false
+            call.resolve(ok && !toFolder ? ["ok": true, "path": local.path] : ["ok": ok])
+        }
+    }
+
     /// { slot, path, text | b64 } → { ok }
     @objc func syncWrite(_ call: CAPPluginCall) {
         guard let slot = call.getString("slot"), let path = call.getString("path").flatMap(OrbitSyncFolder.safePath) else { return call.reject("Bad path") }

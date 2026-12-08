@@ -514,3 +514,28 @@ extension EditorViewController {
         UIView.animate(withDuration: 0.3, delay: action == nil ? 2.6 : 8, options: [.allowUserInteraction]) { v.alpha = 0.01 } completion: { _ in v.removeFromSuperview() }
     }
 }
+
+extension EditorViewController {
+    /// a PDF page's own links (planner tabs, contents, web links), found here with PDFKit the first time the
+    /// page is tapped — the web app used to open the whole PDF a second time for them when a notebook opened
+    func pdfLinks(_ pageId: String) -> [PageLink]? {
+        if let l = model.links[pageId] { return l }
+        guard let i = config.pages.firstIndex(where: { $0.id == pageId }), let fid = config.pages[i].fileId,
+              let pg = TextSelectionController.pdfPage(self, i), let m = TextSelectionController.mapping(self, i) else { return nil }
+        var out: [PageLink] = []
+        for a in pg.annotations where a.type == "Link" || a.type == PDFAnnotationSubtype.link.rawValue {
+            let rect = a.bounds.applying(m).standardized
+            var url = a.url?.absoluteString
+            if url == nil, let act = a.action as? PDFActionURL { url = act.url?.absoluteString }
+            var target: String? = nil
+            let dest = a.destination ?? (a.action as? PDFActionGoTo)?.destination
+            if let dp = dest?.page, let doc = pg.document {
+                let idx = doc.index(for: dp)
+                target = config.pages.first(where: { $0.fileId == fid && $0.pdfIndex == idx })?.id
+            }
+            if url != nil || target != nil { out.append(PageLink(rect: rect, url: url, pageId: target)) }
+        }
+        model.links[pageId] = out
+        return out
+    }
+}

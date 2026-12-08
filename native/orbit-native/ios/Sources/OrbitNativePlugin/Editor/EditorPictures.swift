@@ -553,6 +553,7 @@ enum Gif {
 
     /// decode a picture's bytes into the caches (off the main thread); true when it worked
     static func decode(_ fid: String, _ data: Data) -> (gif: (frames: [CGImage], durations: [Double])?, still: CGImage?) {
+        OrbitTrail.note("picture \(fid.prefix(8)): \(data.count / 1024) KB")
         let g = frames(data)
         return (g, g == nil ? still(data) : nil)
     }
@@ -1022,8 +1023,17 @@ extension StickerPanelController: UICollectionViewDelegateFlowLayout {}
 extension EditorViewController {
     /// the picture file of an item (crop, GIFs)
     func requestImageFile(_ fileId: String, _ done: @escaping (Data, String) -> Void) {
-        // asked again when an earlier ask got no answer in 6 s (it waited forever)
-        let stale = Date().timeIntervalSince(fileAskedAt[fileId] ?? .distantPast) > 6
+        // already on the iPad: read here, no trip through the web app
+        if FileManager.default.fileExists(atPath: Gif.diskURL(fileId).path) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let data = try? Data(contentsOf: Gif.diskURL(fileId))
+                DispatchQueue.main.async { if let d = data { done(d, "") } }
+            }
+            return
+        }
+        // the web app copies pictures one at a time, in pieces, into the picture files; asked again only
+        // when nothing came for a whole minute (asking every few seconds piled up copies of big photos)
+        let stale = Date().timeIntervalSince(fileAskedAt[fileId] ?? .distantPast) > 60
         let first = fileWaiters[fileId] == nil || stale
         fileWaiters[fileId, default: []].append(done)
         if first {
@@ -1035,7 +1045,13 @@ extension EditorViewController {
     func applyPictureExtras(_ d: [String: Any]) {
         if let f = d["imageFile"] as? [String: Any], let id = f["fileId"] as? String {
             let waiters = fileWaiters.removeValue(forKey: id) ?? []
-            if let b64 = f["b64"] as? String {
+            if f["onDisk"] as? Bool == true {
+                // copied into the picture files: read it from there
+                DispatchQueue.global(qos: .userInitiated).async {
+                    guard let data = try? Data(contentsOf: Gif.diskURL(id)) else { return }
+                    DispatchQueue.main.async { waiters.forEach { $0(data, f["type"] as? String ?? "") } }
+                }
+            } else if let b64 = f["b64"] as? String {
                 DispatchQueue.global(qos: .userInitiated).async {
                     guard let data = Data(base64Encoded: b64) else { return }
                     DispatchQueue.main.async { waiters.forEach { $0(data, f["type"] as? String ?? "") } }
