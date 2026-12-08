@@ -140,6 +140,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             ("toolbar", "Toolbar", "wrench.and.screwdriver", [
                 .segment("Toolbar position", "On this iPad. You can also drag the toolbar's grip to any side.", [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], s("toolbarSide", "top"), { [weak self] v in self?.set(["toolbarSide": v]) }),
             ] + toolbarRows() + colourRows(), nil),
+            ("barcolours", "Bar colours", "paintpalette.fill", barColourRows(), "Auto icons turn dark over light backgrounds and light over dark ones, so they always show. Theme colours follow your theme. Each item's own colours win over the bar's."),
             ("data", "Data & privacy", "lock.shield", [
                 .link("Recycle Bin", "Deleted notebooks, tasks and boards", { [weak self] in self?.root?.go("/trash") }),
                 .info("Storage", "\(used) used"),
@@ -346,16 +347,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
     private func colourRows() -> [Row] {
         let c = st.raw["toolColors"] as? [String: Any] ?? [:]
-        let bars: [(String, String, String, [(String, String)])] = [
-            ("Toolbar background", "toolbarColor", "toolbar", ShellSettings.barBackgrounds),
-            ("Toolbar icons", "toolbarInk", "toolbarInk", ShellSettings.barInks),
-            ("Top bar background (tabs and buttons)", "headerColor", "headerColor", ShellSettings.barBackgrounds),
-            ("Top bar icons", "headerInk", "headerInk", ShellSettings.barInks),
-        ]
-        return bars.map { title, key, field, colours in
-            let cur = c[field] as? String ?? ""
-            return .view(92, { [weak self] t in self?.barColourRow(title, key: key, cur: cur, colours: colours, t) ?? UIView() })
-        } + [("ink", "Pen colours"), ("highlighter", "Highlighter colours")].map { k, title in
+        return [("ink", "Pen colours"), ("highlighter", "Highlighter colours")].map { k, title in
             let colors = c[k] as? [String] ?? []
             return .view(92, { [weak self] t in self?.swatchRow(title, kind: k, colors: colors, t: t) ?? UIView() })
         }
@@ -869,5 +861,157 @@ final class ShellMenuDelegate: NSObject, UIContextMenuInteractionDelegate {
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
         guard let v = interaction.view, let m = menus[ObjectIdentifier(v)] else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in m }
+    }
+}
+
+
+// MARK: bar colours — the toolbar and top bar as a whole, then each group, notebook tab, tool and toolbar row
+
+extension ShellSettings {
+    private func barColourRows() -> [Row] {
+        let c = st.raw["toolColors"] as? [String: Any] ?? [:]
+        let bars: [(String, String, String, [(String, String)])] = [
+            ("Toolbar background", "toolbarColor", "toolbar", ShellSettings.barBackgrounds),
+            ("Toolbar icons", "toolbarInk", "toolbarInk", ShellSettings.barInks),
+            ("Top bar background (tabs and buttons)", "headerColor", "headerColor", ShellSettings.barBackgrounds),
+            ("Top bar icons", "headerInk", "headerInk", ShellSettings.barInks),
+        ]
+        var rows: [Row] = bars.map { title, key, field, colours in
+            let cur = c[field] as? String ?? ""
+            return .view(92, { [weak self] t in self?.barColourRow(title, key: key, cur: cur, colours: colours, t) ?? UIView() })
+        }
+        let items = c["barItems"] as? [String: [String: String]] ?? [:]
+        var list: [(String, String)] = [
+            ("bar:nav", "Top bar: back, pages and title"), ("bar:tabs", "Top bar: notebook tabs (all)"), ("bar:view", "Top bar: search and fit"),
+            ("bar:pages", "Top bar: page counter"), ("bar:more", "Top bar: ⋯ menu"),
+        ]
+        for id in st.open { if let d = st.docs.first(where: { $0.id == id }) { list.append(("tab:\(id)", "Tab: \(d.title.isEmpty ? "Untitled" : d.title)")) } }
+        list += [("row:tools", "Toolbar: tools row"), ("row:options", "Toolbar: options row (colours, sizes, styles)")]
+        let all = st.toolbar["all"] as? [[String: Any]] ?? []
+        let order = st.toolbar.strs("items") + all.map { $0.str("k") }.filter { !st.toolbar.strs("items").contains($0) }
+        for k in order { list.append(("tool:\(k)", "Tool: \(all.first { $0.str("k") == k }?.str("label") ?? k)")) }
+        rows += list.map { key, title in
+            let cur = items[key] ?? [:]
+            return .view(52, { [weak self] t in self?.itemColourRow(title, item: key, bg: cur["bg"] ?? "", ink: cur["ink"] ?? "", t) ?? UIView() })
+        }
+        return rows
+    }
+
+    /// what a stored colour looks like here ("" = Auto, "theme", "theme:<name>" or #hex)
+    private func swatchColour(_ v: String, _ t: ShellTheme) -> UIColor? {
+        if v.isEmpty { return nil }
+        if v == "theme" { return t.accent }
+        if let c = ShellSettings.themeColours(t).first(where: { $0.0 == v }) { return c.2 }
+        return shellColor(v, .darkGray)
+    }
+
+    private func itemColourRow(_ title: String, item: String, bg: String, ink: String, _ t: ShellTheme) -> UIView {
+        let l = UILabel()
+        l.text = title
+        l.font = t.font(15, .medium)
+        l.textColor = t.text
+        l.numberOfLines = 2
+        l.adjustsFontSizeToFitWidth = true
+        l.minimumScaleFactor = 0.8
+        func swatch(_ part: String, _ v: String, _ name: String) -> UIView {
+            let b = UIButton(type: .custom)
+            let c = swatchColour(v, t)
+            b.backgroundColor = c ?? UIColor(red: 0.3, green: 0.27, blue: 0.3, alpha: 1)
+            b.layer.cornerRadius = 14
+            b.layer.borderWidth = 1
+            b.layer.borderColor = t.separator.cgColor
+            if c == nil {
+                b.setImage(UIImage(systemName: "sparkles", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)), for: .normal)
+                b.tintColor = .white
+            } else if part == "ink" {
+                b.setImage(UIImage(systemName: "pencil.tip", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)), for: .normal)
+                b.tintColor = ShellSettings.lightColour(c!) ? .black : .white
+            }
+            b.widthAnchor.constraint(equalToConstant: 28).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            b.accessibilityLabel = "\(title): \(name)"
+            b.addAction(UIAction { [weak self, weak b] _ in
+                guard let self = self, let b = b else { return }
+                self.pickBarColour("\(title) — \(name)", item: item, part: part, cur: v, from: b, t)
+            }, for: .touchUpInside)
+            let cap = UILabel()
+            cap.text = name
+            cap.font = t.font(11, .medium)
+            cap.textColor = t.text2
+            let col = UIStackView(arrangedSubviews: [b, cap])
+            col.axis = .vertical
+            col.alignment = .center
+            col.spacing = 2
+            return col
+        }
+        let row = UIStackView(arrangedSubviews: [l, swatch("bg", bg, "Background"), swatch("ink", ink, "Icons")])
+        row.spacing = 14
+        row.alignment = .center
+        return row
+    }
+
+    static func lightColour(_ c: UIColor) -> Bool {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 0.299 * r + 0.587 * g + 0.114 * b > 0.6
+    }
+
+    /// a sheet of colours for one item: Auto, Theme, the theme's colours, then fixed colours
+    private func pickBarColour(_ title: String, item: String, part: String, cur: String, from: UIView, _ t: ShellTheme) {
+        let vc = UIViewController()
+        vc.view.backgroundColor = t.panel
+        let head = UILabel()
+        head.text = title
+        head.font = t.font(15, .semibold)
+        head.textColor = t.text
+        head.numberOfLines = 2
+        let fixed = part == "ink" ? ShellSettings.barInks : ShellSettings.barBackgrounds
+        let themed = ShellSettings.themeColours(t)
+        let choices: [(String, String, UIColor?)] = Array(fixed.prefix(2)).map { ($0.0, $0.1, $0.0 == "theme" ? t.accent : nil) } + themed.map { ($0.0, $0.1, $0.2) } + fixed.dropFirst(2).map { ($0.0, $0.1, shellColor($0.0, .darkGray)) }
+        let grid = UIStackView()
+        grid.axis = .vertical
+        grid.spacing = 10
+        var line: UIStackView?
+        for (i, ch) in choices.enumerated() {
+            if i % 7 == 0 {
+                let s = UIStackView()
+                s.spacing = 10
+                grid.addArrangedSubview(s)
+                line = s
+            }
+            let b = UIButton(type: .custom)
+            b.backgroundColor = ch.2 ?? UIColor(red: 0.3, green: 0.27, blue: 0.3, alpha: 1)
+            b.layer.cornerRadius = 17
+            b.layer.borderWidth = ch.0 == cur ? 3 : 1
+            b.layer.borderColor = (ch.0 == cur ? t.accent : t.separator).cgColor
+            if ch.0.isEmpty { b.setImage(UIImage(systemName: "sparkles"), for: .normal); b.tintColor = .white }
+            if ch.0 == "theme" { b.setImage(UIImage(systemName: "paintpalette.fill"), for: .normal); b.tintColor = .white }
+            b.widthAnchor.constraint(equalToConstant: 34).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 34).isActive = true
+            b.accessibilityLabel = ch.1
+            b.addAction(UIAction { [weak vc] _ in
+                OrbitShell.command("barItemColor", ["item": item, "part": part, "hex": ch.0])
+                vc?.dismiss(animated: true)
+            }, for: .touchUpInside)
+            line?.addArrangedSubview(b)
+        }
+        let col = UIStackView(arrangedSubviews: [head, grid])
+        col.axis = .vertical
+        col.spacing = 14
+        col.translatesAutoresizingMaskIntoConstraints = false
+        vc.view.addSubview(col)
+        NSLayoutConstraint.activate([
+            col.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: 18),
+            col.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: 18),
+            col.trailingAnchor.constraint(lessThanOrEqualTo: vc.view.trailingAnchor, constant: -18),
+        ])
+        let rows = CGFloat((choices.count + 6) / 7)
+        vc.preferredContentSize = CGSize(width: 7 * 34 + 6 * 10 + 36, height: 18 + 44 + 14 + rows * 34 + (rows - 1) * 10 + 22)
+        vc.modalPresentationStyle = .popover
+        vc.popoverPresentationController?.sourceView = from
+        vc.popoverPresentationController?.sourceRect = from.bounds
+        var top = root?.host ?? window?.rootViewController
+        while let p = top?.presentedViewController { top = p }
+        top?.present(vc, animated: true)
     }
 }

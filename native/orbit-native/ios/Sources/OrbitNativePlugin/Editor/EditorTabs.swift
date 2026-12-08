@@ -53,7 +53,7 @@ final class NotebookTabs: UIView {
         v.layer.cornerRadius = 11
         v.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         // each tab on its own near-solid backing (the header behind is see-through)
-        v.backgroundColor = host.tabFill(on: on)
+        v.backgroundColor = host.tabFill(on: on, id: id)
         v.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         v.layer.borderWidth = host.config.darkUI ? 0.5 : 1
         v.layer.borderColor = (host.config.darkUI ? UIColor(white: 1, alpha: on ? 0.22 : 0.1) : UIColor(white: 0, alpha: on ? 0.16 : 0.1)).cgColor

@@ -242,6 +242,7 @@ extension EditorViewController {
         pageMenuButton.heightAnchor.constraint(equalToConstant: 32).isActive = true
         updatePageMenu()
         let morePill = pill([pageMenuButton])
+        morePill.tag = 204
         let right = chrome.headerRight
         right.arrangedSubviews.forEach { $0.removeFromSuperview() }
         searchPill.tag = 202
@@ -899,6 +900,7 @@ extension EditorViewController {
                 let r = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { _ in img.draw(in: CGRect(x: 0, y: 0, width: 24, height: 24)) }
                 (b as? UIButton)?.setImage(r.withRenderingMode(.alwaysOriginal), for: .normal)
             }
+            b.accessibilityIdentifier = "tool:\(k)" // (its own colours: Settings › Bar colours)
             toolStack.addArrangedSubview(b)
         }
 

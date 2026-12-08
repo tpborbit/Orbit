@@ -38,6 +38,8 @@ export interface ToolOptions {
   toolbarInk?: string
   headerColor?: string
   headerInk?: string
+  /** each bar item's own colours: 'bar:nav' | 'tab:<docId>' | 'tool:<key>' | 'row:tools' … → { bg, ink } ('' / missing = Auto) */
+  barItems?: Record<string, { bg?: string; ink?: string }>
   /** user-editable colour palettes (the live toolbar palette = the active set's colours) */
   palettes: { ink: string[]; highlighter: string[] }
   /** saved palette sets the toolbar can switch between */
@@ -446,6 +448,7 @@ export function loadToolOptions(): ToolOptions {
         toolbarInk: typeof p.toolbarInk === 'string' ? p.toolbarInk : '',
         headerColor: typeof p.headerColor === 'string' ? p.headerColor : '',
         headerInk: typeof p.headerInk === 'string' ? p.headerInk : '',
+        barItems: p.barItems && typeof p.barItems === 'object' ? p.barItems : {},
         stabilization: typeof p.stabilization === 'number' ? p.stabilization : 0,
         penType: p.penType ?? DEFAULT_TOOL_OPTIONS.penType,
         selectMode: p.selectMode ?? DEFAULT_TOOL_OPTIONS.selectMode,
