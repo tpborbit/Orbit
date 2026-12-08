@@ -200,9 +200,9 @@ async function toolColors() {
   const { loadToolOptions } = await import('../../canvas/store')
   const o = loadToolOptions()
   const of = (k: 'ink' | 'highlighter') => o.paletteSets[k].find((x) => x.id === o.activeSet[k])?.colors ?? o.palettes[k]
-  return { ink: of('ink'), highlighter: of('highlighter'), toolbar: o.toolbarColor ?? '' }
+  return { ink: of('ink'), highlighter: of('highlighter'), toolbar: o.toolbarColor ?? '', toolbarInk: o.toolbarInk ?? '', headerColor: o.headerColor ?? '', headerInk: o.headerInk ?? '' }
 }
-let toolColorsCache: { ink: string[]; highlighter: string[]; toolbar: string } = { ink: [], highlighter: [], toolbar: '' }
+let toolColorsCache: Awaited<ReturnType<typeof toolColors>> = { ink: [], highlighter: [], toolbar: '', toolbarInk: '', headerColor: '', headerInk: '' }
 
 const OPTIONS = {
   accents: Object.entries(ACCENTS).map(([k, a]) => ({ k, label: a.label, color: a.accent })),
@@ -782,7 +782,10 @@ export function useNativeShellBridge() {
         case 'toolbarColor': {
           const { loadToolOptions } = await import('../../canvas/store')
           const o = loadToolOptions()
-          o.toolbarColor = s('hex')
+          // which colour: the toolbar's background (default), its icons, or the top bar's background / icons
+          const key = s('key')
+          const k = key === 'toolbarInk' || key === 'headerColor' || key === 'headerInk' ? key : 'toolbarColor'
+          o[k] = s('hex')
           localStorage.setItem('orbit-tool-options', JSON.stringify(o))
           toolColorsCache = await toolColors()
           push()
