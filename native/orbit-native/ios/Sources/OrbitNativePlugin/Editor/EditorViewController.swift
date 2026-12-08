@@ -75,6 +75,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         /// held still: the stroke became this shape
         var shape: RecognizedShape?
         var holdAt: CGPoint
+        /// after the snap: the shape as recognised, where the Pencil was then (page), and the turn now (radians)
+        var shapeBase: RecognizedShape? = nil
+        var grab: CGPoint = .zero
+        var turn: Double = 0
     }
     var live: Live?
     /// Stabilization 0…1 (pen settings), saved with the tool options
@@ -680,10 +684,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             return
         }
         // the Pencil on empty paper goes straight back to writing
-        if !selection.isEmpty && tool != .lasso { clearSelection() }
+        let hadSelection = !selection.isEmpty
+        if hadSelection && tool != .lasso && tool != .text { clearSelection() }
         switch tool {
         case .text:
-            if let page = pageAt(t) { handleTextTap(page, t.location(in: page)) }
+            if let page = pageAt(t) { handleTextTap(page, t.location(in: page), hadSelection: hadSelection) }
         case .connector:
             if let page = pageAt(t) { handleConnectorTap(page, t.location(in: page)) }
         case .laser:
@@ -787,7 +792,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     func add(_ touches: [UITouch], predicted: [UITouch]) {
         guard var l = live else { return }
-        if l.shape != nil { return } // already a shape: it stays as recognised
+        if l.shape != nil {
+            // already a shape: while the Pencil stays down it keeps adjusting (like GoodNotes) — a line's end
+            // follows the Pencil; other shapes grow, shrink and turn about their middle
+            if let last = touches.last { adjustHeldShape(last.location(in: l.page)) }
+            return
+        }
         if let last = touches.last {
             let v = last.location(in: view)
             if hypot(v.x - l.holdAt.x, v.y - l.holdAt.y) > 5 {
@@ -840,7 +850,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             l.page.liveLayer.path = nil
             l.page.endLivePencil()
             CATransaction.commit()
-            commitRecognized(shp, l)
+            commitRecognized(shp, l, turn: l.turn)
             return
         }
         defer {
@@ -946,6 +956,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     enum SelDrag { case move, resize, rotate, stretchW, stretchH, corner, remove }
     var selDrag: SelDrag?
     var selStart: CGPoint = .zero
+    /// where the drag of a selection is now (a Pencil tap on a selected text box, without moving, types in it)
+    var selLast: CGPoint = .zero
     var selOrig: [String: EdObject] = [:]
     var selBox: CGRect = .null
     /// a lasso group being sized / turned by its corner: (scale, degrees) so its frame turns along
@@ -1020,6 +1032,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if kind == .remove { deleteSelection(); return }
         selDrag = kind
         selStart = p
+        selLast = p
         selBox = selectionBounds()
         selOrig = [:]
         for id in selection { if let o = model.objects[id] { selOrig[id] = o } }
@@ -1030,6 +1043,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     func updateSelDrag(_ p: CGPoint) {
         guard let kind = selDrag else { return }
+        selLast = p
         var changes: [(String, EdObject?)] = []
         if [.stretchW, .stretchH, .corner].contains(kind) && (selOrig.count > 1 || (selOrig.first?.value.isStroke ?? false)) {
             // a lasso selection (several items, or ink): the whole group stretches / sizes and turns
@@ -1134,6 +1148,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if kind == .move { moveSelectionToPageUnderIt() }
         model.endGesture()
         drawSelection()
+        // the text tool: a tap on the selected box (no move) starts typing in it
+        if kind == .move, tool == .text, selection.count == 1, let id = selection.first, model.objects[id]?.type == "text",
+           hypot(selLast.x - selStart.x, selLast.y - selStart.y) * CGFloat(zoom) < 6 {
+            clearSelection()
+            beginTextEditing(id)
+        }
     }
 
     /// dropped on another page: the items move onto that page (same place on screen), one undo step
@@ -1617,11 +1637,21 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return d
     }
 
-    func handleTextTap(_ page: PageView, _ p: CGPoint) {
+    func handleTextTap(_ page: PageView, _ p: CGPoint, hadSelection: Bool = false) {
         if let o = model.on(page.page.ownerId).reversed().first(where: { $0.type == "text" && !$0.locked && $0.pageBounds.contains(p) }) {
-            beginTextEditing(o.id)
+            // first tap: the box is selected with the lasso's handles (move, size, turn); a tap on it again types
+            if selection == [o.id] {
+                clearSelection()
+                beginTextEditing(o.id)
+            } else {
+                selection = [o.id]
+                selectionOwner = page.page.ownerId
+                drawSelection()
+            }
             return
         }
+        // tapping away from a selected box only lets it go (no new empty box)
+        if hadSelection || !selection.isEmpty { clearSelection(); return }
         let data = textDefaults()
         let variant = data["variant"] as? String ?? "text"
         let fs = num(data["fontSize"], 20)
@@ -1850,6 +1880,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             rec = .line([s1.0, s1.1, s2.0, s2.1])
         }
         l.shape = rec
+        l.shapeBase = rec
+        if l.raw.count >= 3 { l.grab = CGPoint(x: l.raw[l.raw.count - 3], y: l.raw[l.raw.count - 2]) }
         live = l
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1863,6 +1895,67 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         ll.lineJoin = .round
         CATransaction.commit()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    /// the middle of a recognised shape (what it grows and turns about)
+    static func shapeCenter(_ r: RecognizedShape) -> CGPoint {
+        switch r {
+        case .line(let p), .polygon(let p):
+            let xs = stride(from: 0, to: p.count, by: 2).map { p[$0] }, ys = stride(from: 1, to: p.count, by: 2).map { p[$0] }
+            return CGPoint(x: ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2, y: ((ys.min() ?? 0) + (ys.max() ?? 0)) / 2)
+        case .rect(let x, let y, let w, let h), .ellipse(let x, let y, let w, let h): return CGPoint(x: x + w / 2, y: y + h / 2)
+        }
+    }
+
+    /// the Pencil moved after the shape snapped (still touching): adjust it
+    func adjustHeldShape(_ q: CGPoint) {
+        guard var l = live, let base = l.shapeBase else { return }
+        var rec = base
+        var turn = 0.0
+        if case .line(let p) = base {
+            // the start stays; the end follows the Pencil (snapping to shapes' corners and middles)
+            let a = anchors(l.page.page.ownerId), tol = 16 / zoom
+            let e = Recognize.snap(Double(q.x), Double(q.y), anchors: a, tol: tol)
+            rec = .line([p[0], p[1], e.0, e.1])
+        } else {
+            let c = EditorViewController.shapeCenter(base)
+            let v0 = CGPoint(x: l.grab.x - c.x, y: l.grab.y - c.y), v1 = CGPoint(x: q.x - c.x, y: q.y - c.y)
+            let d0 = hypot(v0.x, v0.y), d1 = hypot(v1.x, v1.y)
+            guard d0 * CGFloat(zoom) > 8 else { return } // the Pencil sat on the middle: nothing to measure from
+            let k = Double(max(0.1, d1 / d0))
+            turn = Double(atan2(v1.y, v1.x) - atan2(v0.y, v0.x))
+            let cx = Double(c.x), cy = Double(c.y)
+            switch base {
+            case .rect(let x, let y, let w, let h): rec = .rect(cx + (x - cx) * k, cy + (y - cy) * k, w * k, h * k)
+            case .ellipse(let x, let y, let w, let h): rec = .ellipse(cx + (x - cx) * k, cy + (y - cy) * k, w * k, h * k)
+            case .polygon(let p):
+                // corners turned here (a polygon keeps its points, no separate turn)
+                let co = cos(turn), si = sin(turn)
+                var out: [Double] = []
+                var i = 0
+                while i + 1 < p.count {
+                    let dx = (p[i] - cx) * k, dy = (p[i + 1] - cy) * k
+                    out += [cx + dx * co - dy * si, cy + dx * si + dy * co]
+                    i += 2
+                }
+                rec = .polygon(out)
+                turn = 0
+            case .line: break
+            }
+        }
+        l.shape = rec
+        l.turn = turn
+        live = l
+        var path = EditorViewController.shapePath(rec, radius: num(config.shape["radius"], 6))
+        if turn != 0 {
+            let c = EditorViewController.shapeCenter(rec)
+            var t = CGAffineTransform(translationX: c.x, y: c.y).rotated(by: CGFloat(turn)).translatedBy(x: -c.x, y: -c.y)
+            path = path.copy(using: &t) ?? path
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        l.page.liveLayer.path = path
+        CATransaction.commit()
     }
 
     static func shapePath(_ r: RecognizedShape, radius: Double) -> CGPath {
@@ -1880,7 +1973,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// the held stroke becomes a shape item (same as the classic editor)
-    func commitRecognized(_ shp: RecognizedShape, _ l: Live) {
+    func commitRecognized(_ shp: RecognizedShape, _ l: Live, turn: Double = 0) {
         let owner = l.page.page.ownerId
         var data: [String: Any] = ["stroke": l.color, "fill": "", "strokeWidth": max(1, l.size)]
         if l.tool == .highlighter { data["opacity"] = Ink.preset(.highlighter).opacity }
@@ -1897,13 +1990,22 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         case .ellipse(let x, let y, let w, let h):
             geom = (x, y, max(2, w), max(2, h)); data["kind"] = "ellipse"
         }
-        addShape(owner: owner, geom: geom, data: data)
+        var rotation = 0.0
+        if turn != 0 {
+            // shapes turn about their own top-left corner: put that corner where turning about the middle took it
+            let cx = geom.0 + geom.2 / 2, cy = geom.1 + geom.3 / 2
+            let dx = geom.0 - cx, dy = geom.1 - cy
+            geom.0 = cx + dx * cos(turn) - dy * sin(turn)
+            geom.1 = cy + dx * sin(turn) + dy * cos(turn)
+            rotation = turn * 180 / .pi
+        }
+        addShape(owner: owner, geom: geom, data: data, rotation: rotation)
     }
 
-    func addShape(owner: String, geom: (Double, Double, Double, Double), data: [String: Any]) {
+    func addShape(owner: String, geom: (Double, Double, Double, Double), data: [String: Any], rotation: Double = 0) {
         let now = isoNow()
         let d: [String: Any] = ["id": newId(), "ownerId": owner, "type": "shape", "x": geom.0, "y": geom.1, "width": geom.2, "height": geom.3,
-                                "rotation": 0, "z": model.nextZ(owner), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
+                                "rotation": rotation, "z": model.nextZ(owner), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
         if let o = EdObject(d) { model.commit([(o.id, o)]) }
     }
 
