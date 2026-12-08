@@ -104,6 +104,16 @@ final class TextSelectionController {
             guard k < text.length, let u = UnicodeScalar(text.character(at: k)) else { return true }
             return CharacterSet.whitespacesAndNewlines.union(.controlCharacters).contains(u)
         }
+        // PDFKit's own hit-testing first (it knows the real glyph layout): the character it finds is used when its
+        // box is really under or right next to the finger
+        if let pg = pdfPage(host, i), let m = mapping(host, i) {
+            let k = pg.characterIndex(at: p.applying(m.inverted()))
+            if k >= 0, k < b.count, !blank(k), !b[k].isNull {
+                let r = b[k]
+                let d = max(r.minX - p.x, 0, p.x - r.maxX) + max(r.minY - p.y, 0, p.y - r.maxY)
+                if d <= max(6, tol * 0.5) { return k }
+            }
+        }
         var under: (k: Int, area: CGFloat)?
         for (k, r) in b.enumerated() where !r.isNull && r.width > 0.01 && r.height > 0.01 {
             guard r.insetBy(dx: -0.5, dy: -0.5).contains(p) else { continue }
@@ -457,7 +467,15 @@ extension EditorViewController {
             return false
         }
         guard let c = TextSelectionController.charAt(self, i, p, tol: 22 / CGFloat(zoom)),
-              let w = TextSelectionController.wordRange(self, i, c) else { return false }
+              var w = TextSelectionController.wordRange(self, i, c) else { return false }
+        // PDFKit's word at that character when it covers it (its words follow the PDF's own spacing)
+        if let m = TextSelectionController.mapping(self, i) {
+            let q = pg.characterBounds(at: c)
+            let mid = CGPoint(x: q.midX, y: q.midY)
+            if let sel = pg.selectionForWord(at: mid), let r = sel.range(at: 0, on: pg) as NSRange?, r.length > 0, r.length < 80,
+               NSLocationInRange(c, r) { w = r }
+            _ = m
+        }
         textSelection?.clear()
         textSelection = TextSelectionController(host: self, anchor: .init(page: i, char: w.location), focus: .init(page: i, char: w.location + w.length - 1))
         textSelection?.holdWord = (.init(page: i, char: w.location), .init(page: i, char: w.location + w.length - 1))
