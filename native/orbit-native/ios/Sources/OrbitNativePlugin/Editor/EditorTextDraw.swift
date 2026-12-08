@@ -54,8 +54,11 @@ enum TextDraw {
         l.item = o
         l.invert = invert
         let h = max(o.height, fitHeight(o))
-        l.anchorPoint = .zero
-        l.bounds = CGRect(x: -12, y: -12, width: o.width + 24, height: h + 24) // room for the sticky's shadow
+        // room for the sticky's shadow around the box; the turning point (and the position) is the box's own
+        // corner, 12 in from the layer's edge — with the layer's edge there, drawn text sat 12 right and 12 down
+        // from where it is typed, so it jumped when typing ended
+        l.bounds = CGRect(x: -12, y: -12, width: o.width + 24, height: h + 24)
+        l.anchorPoint = CGPoint(x: 12 / (o.width + 24), y: 12 / (h + 24))
         l.position = CGPoint(x: o.x, y: o.y)
         l.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(o.rotation * .pi / 180)))
         l.contentsScale = 4 // sharp when zoomed in
