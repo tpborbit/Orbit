@@ -93,7 +93,7 @@ export interface NativeEditorConfig {
   /** Settings: how fingers behave, and the toolbar's tools in order */
   inputMode?: string
   toolbar?: string[]
-  theme?: { accent: string; dark: boolean }
+  theme?: { accent: string; dark: boolean; palette?: Record<string, string> }
   /** pages on the page clipboard (copy pages → paste into any document) */
   pageClip?: number
   /** where the toolbar sits on this device (shared with the web editor) */
@@ -174,6 +174,9 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     /* ignore */
   }
   const colors = (k: 'ink' | 'highlighter') => o.paletteSets[k].find((s) => s.id === o.activeSet[k])?.colors ?? o.palettes[k]
+  // the theme's colours, for bars coloured "theme:<name>" in Settings › Toolbar (they follow theme changes)
+  const tk = (await import('../nativeShell/nativeShell')).themeTokens()
+  const palette = { accent: tk.accent, accentText: tk.accentText, bg: tk.bg, panel: tk.panel, text: tk.text, pDark: tk.paperSet.dark, pMid: tk.paperSet.mid, pLight: tk.paperSet.light, pSand: tk.paperSet.sand }
   return {
     docId: doc.id,
     title: doc.title,
@@ -215,6 +218,7 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     theme: {
       accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff5fa2',
       dark: document.documentElement.classList.contains('dark') || matchMedia('(prefers-color-scheme: dark)').matches,
+      palette,
     },
   }
 }

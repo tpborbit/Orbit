@@ -18,6 +18,8 @@ struct EditorConfig {
     var inputMode2: String = ""
     /// Orbit's accent colour and theme (the toolbar looks like the web app's)
     var accent: String
+    /// the theme's colours by name (accent, bg, panel, text, pDark…), for "theme:<name>" bar colours
+    var themePalette: [String: String] = [:]
     let darkUI: Bool
     /// the classic toolbar's other options: palettes, palette sets, custom colours, laser…
     var options: [String: Any]
@@ -66,6 +68,7 @@ struct EditorConfig {
         for o in d["openDocs"] as? [[String: Any]] ?? [] { if let id = o["id"] as? String, let c = o["color"] as? String, !c.isEmpty { openDocColors[id] = c } }
         let theme = d["theme"] as? [String: Any] ?? [:]
         accent = theme["accent"] as? String ?? "#ff5fa2"
+        themePalette = theme["palette"] as? [String: String] ?? [:]
         darkUI = theme["dark"] as? Bool ?? true
         startPageId = d["startPageId"] as? String
         paper = d["paper"] as? String ?? "white"
