@@ -200,9 +200,9 @@ async function toolColors() {
   const { loadToolOptions } = await import('../../canvas/store')
   const o = loadToolOptions()
   const of = (k: 'ink' | 'highlighter') => o.paletteSets[k].find((x) => x.id === o.activeSet[k])?.colors ?? o.palettes[k]
-  return { ink: of('ink'), highlighter: of('highlighter'), toolbar: o.toolbarColor ?? '', toolbarInk: o.toolbarInk ?? '', headerColor: o.headerColor ?? '', headerInk: o.headerInk ?? '' }
+  return { ink: of('ink'), highlighter: of('highlighter'), toolbar: o.toolbarColor ?? '', toolbarInk: o.toolbarInk ?? '', headerColor: o.headerColor ?? '', headerInk: o.headerInk ?? '', barItems: o.barItems ?? {} }
 }
-let toolColorsCache: Awaited<ReturnType<typeof toolColors>> = { ink: [], highlighter: [], toolbar: '', toolbarInk: '', headerColor: '', headerInk: '' }
+let toolColorsCache: Awaited<ReturnType<typeof toolColors>> = { ink: [], highlighter: [], toolbar: '', toolbarInk: '', headerColor: '', headerInk: '', barItems: {} }
 
 const OPTIONS = {
   accents: Object.entries(ACCENTS).map(([k, a]) => ({ k, label: a.label, color: a.accent })),
@@ -786,6 +786,24 @@ export function useNativeShellBridge() {
           const key = s('key')
           const k = key === 'toolbarInk' || key === 'headerColor' || key === 'headerInk' ? key : 'toolbarColor'
           o[k] = s('hex')
+          localStorage.setItem('orbit-tool-options', JSON.stringify(o))
+          toolColorsCache = await toolColors()
+          push()
+          break
+        }
+        case 'barItemColor': {
+          // one bar item's own background or icon colour ('' = back to Auto)
+          const { loadToolOptions } = await import('../../canvas/store')
+          const o = loadToolOptions()
+          const item = s('item')
+          const part = s('part') === 'ink' ? 'ink' : 'bg'
+          const items = { ...(o.barItems ?? {}) }
+          const cur = { ...(items[item] ?? {}) }
+          if (s('hex')) cur[part] = s('hex')
+          else delete cur[part]
+          if (cur.bg || cur.ink) items[item] = cur
+          else delete items[item]
+          o.barItems = items
           localStorage.setItem('orbit-tool-options', JSON.stringify(o))
           toolColorsCache = await toolColors()
           push()
