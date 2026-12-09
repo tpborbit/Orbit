@@ -620,6 +620,19 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
         row.distribution = .fillEqually
         row.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(row)
+        // "Remove background" as pictures go in (iPadOS 17+); Undo brings the original back
+        let cutLabel = UILabel()
+        cutLabel.text = "Remove background"
+        cutLabel.font = .systemFont(ofSize: 15, weight: .medium)
+        let cutSwitch = UISwitch()
+        cutSwitch.isOn = Cutout.onAdd
+        cutSwitch.isEnabled = Cutout.available
+        cutSwitch.addAction(UIAction { [weak cutSwitch] _ in Cutout.onAdd = cutSwitch?.isOn ?? false }, for: .valueChanged)
+        let cutRow = UIStackView(arrangedSubviews: [UIImageView(image: UIImage(systemName: "person.and.background.dotted")), cutLabel, UIView(), cutSwitch])
+        cutRow.spacing = 8
+        cutRow.alignment = .center
+        cutRow.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(cutRow)
         status.font = .systemFont(ofSize: 13)
         status.textColor = .secondaryLabel
         status.numberOfLines = 0
@@ -631,7 +644,10 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
             row.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             row.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             row.heightAnchor.constraint(equalToConstant: 40),
-            collection.topAnchor.constraint(equalTo: row.bottomAnchor, constant: 6),
+            cutRow.topAnchor.constraint(equalTo: row.bottomAnchor, constant: 8),
+            cutRow.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            cutRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            collection.topAnchor.constraint(equalTo: cutRow.bottomAnchor, constant: 4),
             collection.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             collection.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             collection.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -714,7 +730,7 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
         manager.requestImage(for: a, targetSize: CGSize(width: 2400, height: 2400), contentMode: .aspectFit, options: o) { [weak self] img, info in
             guard let img = img, (info?[PHImageResultIsDegradedKey] as? Bool) != true else { return }
             let host = self?.host
-            self?.dismiss(animated: true) { host?.sendImage(img, name: "Photo.jpg") }
+            self?.dismiss(animated: true) { host?.sendImage(img, name: "Photo.jpg", cutOut: true) }
         }
     }
 
@@ -730,7 +746,7 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
         let img = info[.originalImage] as? UIImage
         let host = self.host
         picker.dismiss(animated: true) { [weak self] in
-            self?.dismiss(animated: true) { if let i = img { host?.sendImage(i, name: "Camera.jpg") } }
+            self?.dismiss(animated: true) { if let i = img { host?.sendImage(i, name: "Camera.jpg", cutOut: true) } }
         }
     }
 }

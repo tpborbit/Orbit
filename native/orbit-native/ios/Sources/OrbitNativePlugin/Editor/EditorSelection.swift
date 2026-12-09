@@ -193,6 +193,10 @@ extension EditorViewController {
         if items.count == 1, let img = items.first, img.type == "image" {
             views.append(button("Crop", "crop") { [weak self] in self?.openCrop(img) })
             views.append(button("Replace", "replace") { [weak self] in self?.replaceImage(img) })
+            if Cutout.available {
+                views.append(button("Cut out", "person.and.background.dotted") { [weak self] in self?.removeBackground(img) })
+                if img.data["originalFileId"] != nil { views.append(button("Fix", "paintbrush.pointed") { [weak self] in self?.openCutoutFix(img) }) }
+            }
         }
         // pictures, shapes: opacity
         if types.contains("image") || types.contains("shape") {
@@ -414,6 +418,10 @@ extension EditorViewController {
             if !o.locked {
                 acts.append(("Crop…", .default, { [weak self] in self?.openCrop(o) }))
                 acts.append(("Replace…", .default, { [weak self] in self?.replaceImage(o) }))
+                if Cutout.available {
+                    acts.append(("Remove background", .default, { [weak self] in self?.removeBackground(o) }))
+                    if o.data["originalFileId"] != nil { acts.append(("Fix cut-out…", .default, { [weak self] in self?.openCutoutFix(o) })) }
+                }
             }
         }
         acts.append(("Comment", .default, { [weak self] in self?.addComment(page, at: CGPoint(x: o.pageBounds.maxX + 4, y: o.pageBounds.minY - 30)) }))
