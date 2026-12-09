@@ -91,7 +91,8 @@ extension UIView {
     /// so a bar's first buttons sit beside them, not under them; 0 elsewhere
     var windowControlsInset: CGFloat {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        // only once on screen in a window: asked earlier (a notebook reopening as Orbit starts) it crashed
+        if #available(iOS 26.0, *), window != nil, window?.windowScene != nil {
             let a = edgeInsets(for: .safeArea(cornerAdaptation: .horizontal))
             return max(0, a.left - safeAreaInsets.left)
         }

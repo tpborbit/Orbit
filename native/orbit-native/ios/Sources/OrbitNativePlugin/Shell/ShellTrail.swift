@@ -66,7 +66,7 @@ enum OrbitTrail {
         queue.async {
             if pending { return }
             pending = true
-            queue.asyncAfter(deadline: .now() + 0.5) {
+            queue.asyncAfter(deadline: .now() + 0.15) {
                 pending = false
                 let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
                 let j: [String: Any] = ["build": build, "onScreen": screen, "steps": steps]
