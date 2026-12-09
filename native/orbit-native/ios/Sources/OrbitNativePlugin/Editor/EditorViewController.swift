@@ -445,7 +445,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         config.openDocColors = c.openDocColors
         config.pageClip = c.pageClip
         // bar colours changed in Settings meanwhile
-        for k in ["toolbarColor", "toolbarInk", "headerColor", "headerInk", "barItems"] { config.options[k] = c.options[k] }
+        for k in ["toolbarColor", "toolbarInk", "headerColor", "headerInk", "barItems", "tabMode"] { config.options[k] = c.options[k] }
         config.accent = c.accent // ("Theme" bar colours follow a theme change)
         config.themePalette = c.themePalette
         applyChromeLook()

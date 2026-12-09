@@ -40,6 +40,10 @@ export interface ToolOptions {
   headerInk?: string
   /** each bar item's own colours: 'bar:nav' | 'tab:<docId>' | 'tool:<key>' | 'row:tools' … → { bg, ink } ('' / missing = Auto) */
   barItems?: Record<string, { bg?: string; ink?: string }>
+  /** notebook tabs: '' Auto (top bar's colour) | 'paper' (the paper theme's colours in turn; tab n and n+6 match) | 'one' */
+  tabMode?: '' | 'paper' | 'one'
+  /** the ready-made bar style last picked ('' / 'auto', 'paper', 'accent') or 'own' after any change */
+  barStyle?: string
   /** user-editable colour palettes (the live toolbar palette = the active set's colours) */
   palettes: { ink: string[]; highlighter: string[] }
   /** saved palette sets the toolbar can switch between */
@@ -449,6 +453,8 @@ export function loadToolOptions(): ToolOptions {
         headerColor: typeof p.headerColor === 'string' ? p.headerColor : '',
         headerInk: typeof p.headerInk === 'string' ? p.headerInk : '',
         barItems: p.barItems && typeof p.barItems === 'object' ? p.barItems : {},
+        tabMode: p.tabMode === 'paper' || p.tabMode === 'one' ? p.tabMode : '',
+        barStyle: typeof p.barStyle === 'string' ? p.barStyle : '',
         stabilization: typeof p.stabilization === 'number' ? p.stabilization : 0,
         penType: p.penType ?? DEFAULT_TOOL_OPTIONS.penType,
         selectMode: p.selectMode ?? DEFAULT_TOOL_OPTIONS.selectMode,
