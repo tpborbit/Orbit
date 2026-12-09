@@ -646,8 +646,34 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
 
     private func loaded(_ st: PHAuthorizationStatus) {
         guard st == .authorized || st == .limited else {
-            status.text = "Allow Orbit to see your photos in Settings → Orbit → Photos to pick recent ones here. Camera, Photos and Files still work."
+            // refused once: iPadOS doesn't ask again, so the way back is a tap away
+            status.text = "Orbit can't see your photos yet. Camera, Photos and Files above still work."
+            var c = UIButton.Configuration.filled()
+            c.title = "Allow in iPad Settings"
+            c.image = UIImage(systemName: "gearshape")
+            c.imagePadding = 6
+            c.cornerStyle = .capsule
+            let open = UIButton(configuration: c, primaryAction: UIAction { _ in
+                if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+            })
+            open.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(open)
+            NSLayoutConstraint.activate([open.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 14), open.centerXAnchor.constraint(equalTo: status.centerXAnchor)])
             return
+        }
+        if st == .limited {
+            // only some photos shared: let more be chosen here
+            let more = UIButton(configuration: .plain(), primaryAction: UIAction { [weak self] _ in
+                guard let self = self else { return }
+                PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: self) { _ in DispatchQueue.main.async { self.loaded(.limited) } }
+            })
+            more.setTitle("Choose more photos", for: .normal)
+            if view.viewWithTag(0x6d6f) == nil {
+                more.tag = 0x6d6f
+                more.translatesAutoresizingMaskIntoConstraints = false
+                view.addSubview(more)
+                NSLayoutConstraint.activate([more.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8), more.centerXAnchor.constraint(equalTo: view.centerXAnchor)])
+            }
         }
         let opts = PHFetchOptions()
         opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
