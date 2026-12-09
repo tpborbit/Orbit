@@ -6,7 +6,7 @@ import Compression
 /// They ship as web font files (.woff) inside the app; each is unpacked to a normal font here, once, and
 /// used without installing it. A font comes in two halves (latin letters and Thai letters): the Thai half
 /// is the fallback of the latin one, so mixed text shows in the one font.
-enum OrbitFonts {
+enum OrbitAppFonts {
     private static var descriptors: [String: CTFontDescriptor] = [:]
     private static var fonts: [String: UIFont] = [:]
 
