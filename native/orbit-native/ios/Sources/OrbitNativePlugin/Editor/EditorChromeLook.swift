@@ -57,7 +57,8 @@ extension EditorViewController {
     func paperTab(_ k: Int) -> UIColor {
         let p = config.themePalette
         let seq: [UIColor] = [
-            config.darkUI ? UIColor(white: 0.24, alpha: 1) : UIColor(red: 0.94, green: 0.925, blue: 0.894, alpha: 1),
+            // tab 1: the paper's cream in dark mode too (its plain grey looked uncoloured)
+            UIColor(red: 0.94, green: 0.925, blue: 0.894, alpha: 1),
             shellColor(p["pMid"], UIColor(red: 0.73, green: 0.78, blue: 0.80, alpha: 1)),
             shellColor(p["pDark"], UIColor(red: 0.29, green: 0.23, blue: 0.19, alpha: 1)),
             shellColor(p["pSand"], UIColor(red: 0.79, green: 0.69, blue: 0.54, alpha: 1)),
