@@ -74,6 +74,7 @@ export type ToolbarItem =
   | 'record'
   | 'image'
   | 'sticker'
+  | 'ruler'
   | 'insert'
 
 export interface StrokeData {

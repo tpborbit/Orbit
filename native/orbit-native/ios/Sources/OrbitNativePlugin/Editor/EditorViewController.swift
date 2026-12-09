@@ -68,6 +68,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var glideLast: CFTimeInterval = 0
     /// the last 6 pages you've seen (kept ready)
     var recentPages: [Int] = []
+    /// the ruler on screen (tools row › Ruler), its angle, and its finger gestures
+    var ruler: RulerView?
+    var rulerAngle: CGFloat = 0
+    var rulerGestures: RulerGestures?
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
     weak var stickerPanel: StickerPanelController?
     /// the picture being replaced (the photo picker's result goes to it)
@@ -91,6 +95,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         var holdAt: CGPoint
         /// after the snap: the shape as recognised, where the Pencil was then (page), and the turn now (radians)
         var shapeBase: RecognizedShape? = nil
+        /// started along the ruler's edge: every point stays on this line (page coordinates)
+        var ruled: (a: CGPoint, d: CGPoint)? = nil
         var grab: CGPoint = .zero
         var turn: Double = 0
     }
@@ -734,7 +740,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             guard let page = pageAt(t) else { return }
             let opt = config.ink[ink]!
             live = Live(page: page, raw: [], predicted: [], estimation: [:], tool: ink, color: opt.color, size: opt.size, t0: CACurrentMediaTime(), shape: nil, holdAt: t.location(in: view))
-            restartHold()
+            live?.ruled = rulerLine(at: t.location(in: view), on: page)
+            if live?.ruled == nil { restartHold() } // (along the ruler it's already straight)
             page.liveLayer.fillColor = Invert.show(opt.color, config.invert && ink != .highlighter).cgColor
             page.liveLayer.strokeColor = nil // (a shape preview may have left one)
             page.liveLayer.lineWidth = 0
@@ -831,7 +838,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             if let last = touches.last { adjustHeldShape(last.location(in: l.page)) }
             return
         }
-        if let last = touches.last {
+        if l.ruled == nil, let last = touches.last {
             let v = last.location(in: view)
             if hypot(v.x - l.holdAt.x, v.y - l.holdAt.y) > 5 {
                 l.holdAt = v
@@ -849,10 +856,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 x = px + (x - px) * (1 - k)
                 y = py + (y - py) * (1 - k)
             }
+            // along the ruler: kept exactly on its edge
+            if let r = l.ruled {
+                let k = (CGFloat(x) - r.a.x) * r.d.x + (CGFloat(y) - r.a.y) * r.d.y
+                x = Double(r.a.x + r.d.x * k); y = Double(r.a.y + r.d.y * k)
+            }
             l.raw += [x, y, pressure(c)]
         }
         // (predicted points would run ahead of the steadied line)
-        l.predicted = k > 0 ? [] : predicted.flatMap { c -> [Double] in let p = c.location(in: l.page); return [Double(p.x), Double(p.y), pressure(c)] }
+        l.predicted = k > 0 || l.ruled != nil ? [] : predicted.flatMap { c -> [Double] in let p = c.location(in: l.page); return [Double(p.x), Double(p.y), pressure(c)] }
         live = l
         drawLive()
     }

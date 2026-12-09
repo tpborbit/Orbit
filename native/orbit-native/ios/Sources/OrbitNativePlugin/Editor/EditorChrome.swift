@@ -880,6 +880,7 @@ extension EditorViewController {
         buttons["hand"] = toolButton("hand", "Pan", active: tool == .hand) { [weak self] in self?.setTool(.hand) }
         buttons["laser"] = toolButton("laser", "Laser pointer", active: tool == .laser) { [weak self] in self?.setTool(.laser) }
         buttons["record"] = recordButton()
+        buttons["ruler"] = toolButton("ruler", "Ruler", active: ruler != nil) { [weak self] in self?.toggleRuler() }
         // pictures: recent photos, Camera, Photos, Files (like the web's photo strip)
         let image = toolButton("image-plus", "Add image", active: false) {}
         image.addAction(UIAction { [weak self, weak image] _ in if let b = image { self?.openPhotoStrip(from: b) } }, for: .touchUpInside)
@@ -1244,7 +1245,7 @@ extension EditorViewController {
         ("select", "Select", "square-dashed-mouse-pointer"), ("hand", "Pan", "hand"), ("pen", "Pen", "pen-tool"), ("pencil", "Pencil", "pencil"),
         ("highlighter", "Highlighter", "highlighter"), ("eraser", "Eraser", "eraser"), ("text", "Text", "type"), ("shape", "Shapes", "shapes"),
         ("connector", "Connector", "spline"), ("laser", "Laser pointer", "laser"), ("record", "Record audio", "mic"), ("image", "Image", "image-plus"),
-        ("sticker", "Stickers & GIFs", "sticker"), ("insert", "Insert", "plus"),
+        ("sticker", "Stickers & GIFs", "sticker"), ("ruler", "Ruler", "ruler"), ("insert", "Insert", "plus"),
     ]
 
     @objc func openToolbarSettings(_ sender: UIButton) {
