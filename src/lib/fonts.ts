@@ -74,3 +74,25 @@ export function applyFonts(heading: string | undefined, body: string | undefined
   if (h) st.setProperty('--font-heading', h)
   else st.removeProperty('--font-heading')
 }
+
+/* The iPad's native screens draw with the same fonts: they get each chosen font's files (latin and Thai,
+ * regular and bold) as app-bundle paths, and load them themselves. */
+const FONT_FILES = import.meta.glob('/node_modules/@fontsource/*/files/*-{latin,thai}-{400,600,700}-normal.woff', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>
+const PACKAGE: Partial<Record<FontChoice, string>> = {
+  kanit: 'kanit', sarabun: 'sarabun', mitr: 'mitr', chakra: 'chakra-petch', trirong: 'trirong', pridi: 'pridi',
+  itim: 'itim', mali: 'mali', charm: 'charm', pattaya: 'pattaya', mono: 'space-mono',
+}
+/** { 'latin-400': path, 'thai-400': path, 'latin-bold': path, 'thai-bold': path } for a font, or null (the system font) */
+export async function nativeFontFiles(id: string | undefined): Promise<Record<string, string> | null> {
+  const pkg = PACKAGE[normalizeFont(id)]
+  if (!pkg) return null
+  const out: Record<string, string> = {}
+  for (const sub of ['latin', 'thai']) {
+    for (const [w, key] of [['400', '400'], ['600', 'bold'], ['700', 'bold']] as const) {
+      if (out[`${sub}-${key}`]) continue
+      const load = FONT_FILES[`/node_modules/@fontsource/${pkg}/files/${pkg}-${sub}-${w}-normal.woff`]
+      if (load) out[`${sub}-${key}`] = await load()
+    }
+  }
+  return Object.keys(out).length ? out : null
+}
