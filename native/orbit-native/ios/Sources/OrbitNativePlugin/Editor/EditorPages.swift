@@ -576,7 +576,7 @@ final class PageThumbCell: UICollectionViewCell {
                     let pw = rot ? box.height : box.width, ph = rot ? box.width : box.height
                     c.scaleBy(x: w / max(1, pw), y: h / max(1, ph))
                     c.concatenate(pg.getDrawingTransform(.cropBox, rect: CGRect(x: 0, y: 0, width: pw, height: ph), rotate: 0, preserveAspectRatio: true))
-                    c.drawPDFPage(pg)
+                    c.drawPDFPageSafely(pg)
                     c.restoreGState()
                 }
                 // your writing on it

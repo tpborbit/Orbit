@@ -128,7 +128,7 @@ final class PdfImageQuads {
 
     private func scan(_ cs: CGPDFContentStreamRef) {
         let sc = CGPDFScannerCreate(cs, table, Unmanaged.passUnretained(self).toOpaque())
-        CGPDFScannerScan(sc)
+        PdfDrawLock.with { _ = CGPDFScannerScan(sc) }
         CGPDFScannerRelease(sc)
     }
 
