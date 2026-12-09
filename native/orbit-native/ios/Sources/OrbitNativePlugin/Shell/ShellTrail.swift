@@ -1,5 +1,26 @@
 import UIKit
 import Capacitor
+import MachO
+import Darwin
+
+/// where a crash writes what Orbit was running (open from the start, so writing needs nothing at crash time)
+private var crashFD: Int32 = -1
+private let crashSignals: [Int32] = [SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGABRT, SIGFPE]
+
+/// a crash: its kind and the code path, straight into the crash file, then the iPad's own handling
+private func onCrashSignal(_ sig: Int32) {
+    if crashFD >= 0 {
+        let head: StaticString = "\nCRASH signal "
+        _ = write(crashFD, head.utf8Start, head.utf8CodeUnitCount)
+        var digits: [UInt8] = [UInt8(48 + (sig / 10) % 10), UInt8(48 + sig % 10), 10]
+        _ = write(crashFD, &digits, 3)
+        var frames = [UnsafeMutableRawPointer?](repeating: nil, count: 48)
+        let n = backtrace(&frames, 48)
+        backtrace_symbols_fd(&frames, n, crashFD)
+    }
+    for s in crashSignals { signal(s, SIG_DFL) }
+    raise(sig)
+}
 
 /// What Orbit was doing just before it closed by itself.
 /// iPadOS closes an app that uses too much memory without leaving a crash report, so Orbit keeps a short
@@ -32,11 +53,16 @@ enum OrbitTrail {
     static func start() {
         guard !started else { return }
         started = true
+        // the code path written by a crash last time (if any)
+        let crashURL = url.deletingLastPathComponent().appendingPathComponent("orbit-crash.txt")
+        let crash = (try? String(contentsOf: crashURL, encoding: .utf8)).flatMap { $0.contains("CRASH") ? $0 : nil }
         if let d = try? Data(contentsOf: url), let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
-           j["onScreen"] as? Bool == true, let list = j["steps"] as? [String], !list.isEmpty {
+           j["onScreen"] as? Bool == true || crash != nil, let list = j["steps"] as? [String], !list.isEmpty {
             let build = j["build"] as? String ?? "?"
             previous = "Orbit \(build) stopped while open. Last steps (time, memory in MB, step):\n" + list.joined(separator: "\n")
+            if let c = crash { previous! += "\n" + c }
         }
+        installCrashCatcher(crashURL)
         onScreen = UIApplication.shared.applicationState == .active
         let c = NotificationCenter.default
         c.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in onScreen = true; note("on screen") }
@@ -45,6 +71,26 @@ enum OrbitTrail {
         c.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in onScreen = false; save() }
         c.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in note("MEMORY WARNING") }
         note("start")
+    }
+
+    /// a crash (Swift, Objective-C or memory fault) writes its kind and code path into orbit-crash.txt; the file
+    /// starts with where Orbit's code was loaded, so the addresses can be turned into code lines
+    private static func installCrashCatcher(_ file: URL) {
+        crashFD = open(file.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+        guard crashFD >= 0 else { return }
+        var head = "build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")"
+        for i in 0..<_dyld_image_count() {
+            guard let name = _dyld_get_image_name(i).map({ String(cString: $0) }), name.contains(".app/"), let h = _dyld_get_image_header(i) else { continue }
+            head += String(format: "\nimage %@ at 0x%lx", (name as NSString).lastPathComponent, UInt(bitPattern: h))
+        }
+        head += "\n"
+        _ = head.withCString { write(crashFD, $0, strlen($0)) }
+        for s in crashSignals { signal(s, onCrashSignal) }
+        NSSetUncaughtExceptionHandler { e in
+            // an Objective-C exception: its name and reason say a lot; then the code path
+            let text = "\nCRASH exception \(e.name.rawValue): \(e.reason ?? "")\n" + e.callStackReturnAddresses.map { String(format: "0x%lx", $0.uintValue) }.joined(separator: " ") + "\n"
+            if crashFD >= 0 { _ = text.withCString { write(crashFD, $0, strlen($0)) } }
+        }
     }
 
     /// one step (kept: the last 60)
