@@ -863,10 +863,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             }
             l.raw += [x, y, pressure(c)]
         }
-        // the pencil's darkness while drawing = what it'll be once finished (it used to redraw lighter on lift)
-        if l.tool == .pencil { l.page.setLivePencilOpacity(PageView.pencilOpacity(l.raw, pressure: true)) }
         // (predicted points would run ahead of the steadied line)
         l.predicted = k > 0 || l.ruled != nil ? [] : predicted.flatMap { c -> [Double] in let p = c.location(in: l.page); return [Double(p.x), Double(p.y), pressure(c)] }
+        // the pencil's shading while drawing = what it'll be once finished (darker where pressed harder)
+        if l.tool == .pencil { l.page.updateLivePencilShade(l.raw + l.predicted, steady: l.raw.count / 3, size: l.size) }
         live = l
         drawLive()
     }
