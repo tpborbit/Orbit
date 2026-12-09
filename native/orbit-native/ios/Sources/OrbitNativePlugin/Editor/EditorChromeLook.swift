@@ -218,25 +218,18 @@ extension EditorViewController {
         chromeLookAt = now
         let r = toolBar.frame
         guard r.width > 4, r.height > 4 else { return }
-        // a tiny picture of what's behind the toolbar, averaged to one pixel
-        var px = [UInt8](repeating: 0, count: 4)
-        let space = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
-        let s: CGFloat = 0.06
-        let size = CGSize(width: max(2, r.width * s), height: max(2, r.height * s))
-        let fmt = UIGraphicsImageRendererFormat()
-        fmt.scale = 1
-        let img = UIGraphicsImageRenderer(size: size, format: fmt).image { c in
-            (view.backgroundColor ?? .black).setFill()
-            c.fill(CGRect(origin: .zero, size: size))
-            c.cgContext.scaleBy(x: s, y: s)
-            c.cgContext.translateBy(x: -r.minX, y: -r.minY)
-            scroll.drawHierarchy(in: scroll.convert(scroll.bounds, to: view), afterScreenUpdates: false)
+        // what's under the toolbar, from the pages themselves: their paper colour where they reach under it,
+        // else the space around the pages. (A snapshot of the screen while scrolling fast crashed Orbit.)
+        var lightArea: CGFloat = 0, darkArea: CGFloat = 0
+        for v in pageViews {
+            let f = v.convert(v.bounds, to: view).intersection(r)
+            guard !f.isNull, f.width > 0, f.height > 0 else { continue }
+            let a = f.width * f.height
+            if EditorViewController.isLight(v.backgroundColor ?? .white) { lightArea += a } else { darkArea += a }
         }
-        guard let cg = img.cgImage else { return }
-        ctx.interpolationQuality = .medium
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        let lum = (0.299 * Double(px[0]) + 0.587 * Double(px[1]) + 0.114 * Double(px[2])) / 255
+        let rest = max(0, r.width * r.height - lightArea - darkArea)
+        if EditorViewController.isLight(scroll.backgroundColor ?? view.backgroundColor ?? .black) { lightArea += rest } else { darkArea += rest }
+        let lum = Double(lightArea / max(1, lightArea + darkArea))
         // a little give either side, so it doesn't flicker at the edge of a page
         let light = toolbarOverLight ? lum > 0.45 : lum > 0.6
         if light != toolbarOverLight {
