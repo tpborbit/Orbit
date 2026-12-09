@@ -66,6 +66,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var glideLink: CADisplayLink?
     var glideSpeed: CGFloat = 0
     var glideLast: CFTimeInterval = 0
+    /// the last 6 pages you've seen (kept ready)
+    var recentPages: [Int] = []
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
     weak var stickerPanel: StickerPanelController?
     /// the picture being replaced (the photo picker's result goes to it)
@@ -644,7 +646,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         for (i, v) in pageViews.enumerated() {
             if v.frame.intersects(near) {
                 if !v.loaded && (!racing || v.frame.intersects(visible.insetBy(dx: 0, dy: visible.height * 0.25))) { v.focus = focusState; v.load(model.on(v.page.ownerId), snaps: model.snaps) }
-            } else if !v.frame.intersects(far) {
+            } else if !v.frame.intersects(far) && !recentPages.contains(i) {
+                // (the last 6 pages you've seen stay ready, so going back over them is free)
                 v.unload()
             }
             let d = v.frame.minY <= mid && v.frame.maxY >= mid ? 0 : min(abs(v.frame.minY - mid), abs(v.frame.maxY - mid))
@@ -652,6 +655,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         if best != currentPage || pageLabel.text == nil {
             currentPage = best
+            recentPages.removeAll { $0 == best }
+            recentPages.append(best)
+            if recentPages.count > 6 { recentPages.removeFirst(recentPages.count - 6) }
             pageLabel.text = "\(best + 1) / \(pageViews.count)"
             updatePageMenu()
             sidebar?.reload()
@@ -2887,12 +2893,18 @@ extension EditorViewController {
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { scrollSpeed = 0; loadVisible(); checkToolbarBackdrop(force: true) }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { scrollSpeed = 0; loadVisible(); checkToolbarBackdrop(force: true) } }
 
-    /// a flick never goes faster than about 4 screens a second, the whole way (like GoodNotes): racing through
-    /// dozens of pages crashed Orbit. A fast flick is taken over here and glides at that speed, easing to a stop.
+    /// one page's height on screen (with the gap below it)
+    var pageStep: CGFloat {
+        guard pageViews.indices.contains(currentPage) else { return scroll.bounds.height }
+        return max(200, (pageViews[currentPage].frame.height + 16) * scroll.zoomScale)
+    }
+
+    /// flicks: one steady cap, 6 pages a second, both ways and the whole glide (speed changes mid-flick looked
+    /// odd; racing through dozens of pages crashed Orbit)
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         let v = velocity.y * 1000 // points a second
-        let most = scroll.bounds.height * 4 // (1.5 felt too slow)
-        guard abs(v) > most * 0.8 else { return }
+        let most = pageStep * 6
+        guard abs(v) > most * 0.8 else { return } // slower flicks: the iPad's own glide
         targetContentOffset.pointee = scroll.contentOffset
         startGlide(max(-most, min(most, v)))
     }
