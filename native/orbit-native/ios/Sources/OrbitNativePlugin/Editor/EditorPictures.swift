@@ -580,7 +580,7 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
         self.host = host
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .popover
-        preferredContentSize = CGSize(width: 420, height: 380)
+        preferredContentSize = CGSize(width: 420, height: 430)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -624,13 +624,27 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
         let cutLabel = UILabel()
         cutLabel.text = "Remove background"
         cutLabel.font = .systemFont(ofSize: 15, weight: .medium)
+        let cutNote = UILabel()
+        cutNote.text = Cutout.available ? "New pictures go in cut out · Undo restores" : "Needs iPadOS 17 or later"
+        cutNote.font = .systemFont(ofSize: 12)
+        cutNote.textColor = .secondaryLabel
+        let cutText = UIStackView(arrangedSubviews: [cutLabel, cutNote])
+        cutText.axis = .vertical
+        cutText.spacing = 1
         let cutSwitch = UISwitch()
         cutSwitch.isOn = Cutout.onAdd
         cutSwitch.isEnabled = Cutout.available
         cutSwitch.addAction(UIAction { [weak cutSwitch] _ in Cutout.onAdd = cutSwitch?.isOn ?? false }, for: .valueChanged)
-        let cutRow = UIStackView(arrangedSubviews: [UIImageView(image: UIImage(systemName: "person.and.background.dotted")), cutLabel, UIView(), cutSwitch])
-        cutRow.spacing = 8
+        let cutIcon = UIImageView(image: UIImage(systemName: "person.and.background.dotted"))
+        cutIcon.tintColor = .label
+        let cutRow = UIStackView(arrangedSubviews: [cutIcon, cutText, UIView(), cutSwitch])
+        cutRow.spacing = 10
         cutRow.alignment = .center
+        // a light card of its own (the design: one clear switch with a line saying what it does)
+        cutRow.isLayoutMarginsRelativeArrangement = true
+        cutRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+        cutRow.backgroundColor = .secondarySystemBackground
+        cutRow.layer.cornerRadius = 12
         cutRow.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(cutRow)
         status.font = .systemFont(ofSize: 13)
@@ -645,8 +659,8 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
             row.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             row.heightAnchor.constraint(equalToConstant: 40),
             cutRow.topAnchor.constraint(equalTo: row.bottomAnchor, constant: 8),
-            cutRow.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            cutRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            cutRow.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            cutRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             collection.topAnchor.constraint(equalTo: cutRow.bottomAnchor, constant: 4),
             collection.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             collection.trailingAnchor.constraint(equalTo: view.trailingAnchor),

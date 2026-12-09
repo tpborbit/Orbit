@@ -57,7 +57,8 @@ extension EditorViewController {
                     cur = cur.updatingData { d in d["fileId"] = newId; d["originalFileId"] = original }
                     cur.touch()
                     self.model.commit([(o.id, cur)])
-                    self.showToast("Background removed — Undo to bring it back, or ⋯ › Fix cut-out")
+                    self.showToast("Background removed", more: [("Undo", { [weak self] in self?.clearSelection(); self?.model.undo() }),
+                                                                ("Fix", { [weak self] in if let o2 = self?.model.objects[o.id] { self?.openCutoutFix(o2) } })])
                 }
             }
         }
