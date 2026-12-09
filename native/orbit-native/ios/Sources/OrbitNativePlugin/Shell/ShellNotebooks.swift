@@ -589,9 +589,13 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     private var picker: ShellImportPicker?
     private func pickFiles(_ folder: String) {
         var types: [UTType] = [.pdf, .image, .jpeg, .png, .heic]
+        // only kinds iPadOS knows: one it has to make up (a dynamic type, e.g. .orbit, which isn't declared) left
+        // the newest Files sheet empty — no places, no files. Those files come in as plain data instead.
+        var unknown = false
         for ext in ["doc", "docx", "ppt", "pptx", "note", "goodnotes", "orbit"] {
-            if let t = UTType(filenameExtension: ext) { types.append(t) }
+            if let t = UTType(filenameExtension: ext), !t.isDynamic { types.append(t) } else { unknown = true }
         }
+        if unknown { types.append(.data) }
         let p = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         p.allowsMultipleSelection = true
         let d = ShellImportPicker { [weak self] urls in
