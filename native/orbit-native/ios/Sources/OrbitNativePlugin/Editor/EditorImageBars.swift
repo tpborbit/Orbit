@@ -88,7 +88,7 @@ extension EditorViewController {
                 if img.data["originalFileId"] != nil {
                     var f = UIButton.Configuration.gray()
                     f.title = "Fix"
-                    f.image = icon("brush", size: 17)
+                    f.image = UIImage(systemName: "paintbrush.pointed", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium))
                     f.imagePadding = 6
                     f.cornerStyle = .capsule
                     f.baseForegroundColor = chromeInk
