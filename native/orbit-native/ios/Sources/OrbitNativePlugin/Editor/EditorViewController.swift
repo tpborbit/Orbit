@@ -2827,6 +2827,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let cp = g.location(in: content)
         guard let page = pageViews.first(where: { $0.frame.contains(cp) }) else { return }
         let p = g.location(in: page)
+        // a finger tap on the selection's red × deletes it, whatever the tool (with the text tool it used to
+        // start typing in the box, or let it go)
+        if selectionOwner == page.page.ownerId, selHit(p) == .remove { deleteSelection(); return }
         if let f = model.on(page.page.ownerId).reversed().first(where: { $0.type == "focus" && $0.pageBounds.contains(p) }) {
             _ = f
             onCommand?(["cmd": "focus-toggle"])
