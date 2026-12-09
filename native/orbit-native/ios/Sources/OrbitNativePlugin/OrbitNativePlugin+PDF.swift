@@ -135,7 +135,7 @@ extension OrbitNativePlugin {
             // works in points and multiplies by its own image scale, so the size asked for is
             // corrected by the scale it really used (measured once) to get exactly `size` pixels;
             // a page drawn smaller than asked looks grainy when zoomed in.
-            func draw(_ k: CGFloat) -> UIImage { page.thumbnail(of: CGSize(width: size.width / k, height: size.height / k), for: .cropBox) }
+            func draw(_ k: CGFloat) -> UIImage { PdfDrawLock.with { page.thumbnail(of: CGSize(width: size.width / k, height: size.height / k), for: .cropBox) } }
             var image = draw(OrbitPdf.thumbScale ?? OrbitPdf.screenScale)
             let got = CGFloat(image.cgImage?.width ?? 0)
             if got > 0 {

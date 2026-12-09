@@ -124,7 +124,7 @@ enum PdfUnlock {
             // the page as it's shown (its turn included), filling the new page
             ctx.concatenate(page.getDrawingTransform(.cropBox, rect: media, rotate: 0, preserveAspectRatio: true))
             ctx.clip(to: box)
-            ctx.drawPDFPage(page)
+            ctx.drawPDFPageSafely(page)
             ctx.restoreGState()
             ctx.endPDFPage()
         }

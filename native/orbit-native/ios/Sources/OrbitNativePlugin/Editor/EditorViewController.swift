@@ -1579,7 +1579,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 let h = rot ? box.width : box.height
                 c.scaleBy(x: page.bounds.width / max(1, w), y: page.bounds.height / max(1, h))
                 c.concatenate(pdf.getDrawingTransform(.cropBox, rect: CGRect(x: 0, y: 0, width: w, height: h), rotate: 0, preserveAspectRatio: true))
-                c.drawPDFPage(pdf)
+                c.drawPDFPageSafely(pdf)
                 c.restoreGState()
             }
             top.draw(in: r)

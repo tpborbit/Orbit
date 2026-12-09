@@ -645,13 +645,13 @@ enum ExportMerge {
                         ctx.saveGState()
                         ctx.concatenate(src.getDrawingTransform(.cropBox, rect: media, rotate: 0, preserveAspectRatio: true))
                         ctx.clip(to: src.getBoxRect(.cropBox))
-                        ctx.drawPDFPage(src)
+                        ctx.drawPDFPageSafely(src)
                         ctx.restoreGState()
                     }
                 }
                 ctx.saveGState()
                 ctx.concatenate(top.getDrawingTransform(.mediaBox, rect: media, rotate: 0, preserveAspectRatio: true))
-                ctx.drawPDFPage(top)
+                ctx.drawPDFPageSafely(top)
                 ctx.restoreGState()
                 ctx.endPDFPage()
             }

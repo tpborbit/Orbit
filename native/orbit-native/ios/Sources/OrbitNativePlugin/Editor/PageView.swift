@@ -73,7 +73,7 @@ final class PdfTiledView: UIView {
             ctx.addPath(path)
             ctx.clip()
         }
-        ctx.drawPDFPage(page)
+        ctx.drawPDFPageSafely(page)
     }
 
     /// render the tile offscreen, invert it, then paint the pictures back in their real colours
@@ -682,7 +682,7 @@ enum PagePreviews {
                     let pw = rot ? box.height : box.width, ph = rot ? box.width : box.height
                     c.scaleBy(x: w / max(1, pw), y: h / max(1, ph))
                     c.concatenate(page.getDrawingTransform(.cropBox, rect: CGRect(x: 0, y: 0, width: pw, height: ph), rotate: 0, preserveAspectRatio: true))
-                    c.drawPDFPage(page)
+                    c.drawPDFPageSafely(page)
                 }
                 if let d = made.jpegData(compressionQuality: 0.7) { try? d.write(to: url, options: .atomic) }
                 img = made
@@ -694,4 +694,21 @@ enum PagePreviews {
     }
 
     static func clearMemory() { mem.removeAllObjects() }
+}
+
+/// Only one PDF page is drawn at a time, anywhere in Orbit. Page tiles draw on several threads at once, and
+/// drawing PDFs at the same time from several threads broke the iPad's shared font cache (a crash inside
+/// CGContextDrawPDFPage, seen opening a 79-page notebook).
+enum PdfDrawLock {
+    static let lock = NSRecursiveLock()
+    @inline(__always) static func with<T>(_ f: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return f()
+    }
+}
+
+extension CGContext {
+    /// drawPDFPage, one at a time (see PdfDrawLock)
+    func drawPDFPageSafely(_ page: CGPDFPage) { PdfDrawLock.with { drawPDFPage(page) } }
 }
