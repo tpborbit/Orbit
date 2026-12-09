@@ -85,3 +85,17 @@ enum OrbitAppFonts {
         return got == size ? Data(dst) : nil
     }
 }
+
+extension UIView {
+    /// how far in from the left the window's own buttons reach (iPadOS 26 windows: close, minimise, full size),
+    /// so a bar's first buttons sit beside them, not under them; 0 elsewhere
+    var windowControlsInset: CGFloat {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            let a = edgeInsets(for: .safeArea(cornerAdaptation: .horizontal))
+            return max(0, a.left - safeAreaInsets.left)
+        }
+        #endif
+        return 0
+    }
+}

@@ -698,8 +698,13 @@ enum ShellToast {
         box.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin]
         box.alpha = 0
         target.addSubview(box)
+        // the fade starts only after the wait: a fade with a delay makes the toast count as gone at once, so its
+        // button (Copy report, Undo…) took no taps
         UIView.animate(withDuration: 0.2) { box.alpha = 1 } completion: { _ in
-            UIView.animate(withDuration: 0.3, delay: action == nil ? (error ? 5 : 2.6) : 6, options: [.allowUserInteraction]) { box.alpha = 0 } completion: { _ in box.removeFromSuperview() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (action == nil ? (error ? 5 : 2.6) : 8)) { [weak box] in
+                guard let box = box, box.superview != nil else { return }
+                UIView.animate(withDuration: 0.3) { box.alpha = 0 } completion: { _ in box.removeFromSuperview() }
+            }
         }
     }
 }
