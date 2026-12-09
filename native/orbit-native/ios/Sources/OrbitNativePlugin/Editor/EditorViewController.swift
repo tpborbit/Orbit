@@ -2707,18 +2707,20 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             guard let img = obj as? UIImage else { return }
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                if !self.finishReplace(img, name: (item.suggestedName ?? "Photo") + ".jpg") { self.sendImage(img, name: (item.suggestedName ?? "Photo") + ".jpg") }
+                if !self.finishReplace(img, name: (item.suggestedName ?? "Photo") + ".jpg") { self.sendImage(img, name: (item.suggestedName ?? "Photo") + ".jpg", cutOut: true) }
             }
         }
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first, let data = try? Data(contentsOf: url), let img = UIImage(data: data) else { return }
-        if !finishReplace(img, name: url.lastPathComponent) { sendImage(img, name: url.lastPathComponent) }
+        if !finishReplace(img, name: url.lastPathComponent) { sendImage(img, name: url.lastPathComponent, cutOut: true) }
     }
 
     /// hand the picture to the web app to store (like the classic editor); it comes back as an item, selected
-    func sendImage(_ img: UIImage, name: String, at point: CGPoint? = nil, on target: PageView? = nil, width: Double? = nil) {
+    func sendImage(_ img: UIImage, name: String, at point: CGPoint? = nil, on target: PageView? = nil, width: Double? = nil, cutOut: Bool = false, png: Data? = nil, originalFileId: String? = nil) {
+        // the photo panel's "Remove background" switch: cut out first
+        if cutOut, png == nil, Cutout.onAdd, Cutout.available { sendCutout(img, name: name, at: point, on: target); return }
         guard let page = target ?? (pageViews.indices.contains(currentPage) ? pageViews[currentPage] : nil) else { return }
         let visible = scroll.convert(scroll.bounds, to: page).intersection(page.bounds)
         let c = point ?? (visible.isNull ? CGPoint(x: page.bounds.midX, y: page.bounds.midY) : CGPoint(x: visible.midX, y: visible.midY))
@@ -2727,10 +2729,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let k = min(1, maxSide / max(img.size.width, img.size.height))
         let size = CGSize(width: img.size.width * k, height: img.size.height * k)
         let scaled = k < 1 ? UIGraphicsImageRenderer(size: size).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) } : img
-        guard let data = scaled.jpegData(compressionQuality: 0.88) else { return }
-        var cmd: [String: Any] = ["cmd": "store-image", "data": data.base64EncodedString(), "name": name, "type": "image/jpeg",
+        guard let data = png ?? scaled.jpegData(compressionQuality: 0.88) else { return }
+        var cmd: [String: Any] = ["cmd": "store-image", "data": data.base64EncodedString(), "name": name, "type": png == nil ? "image/jpeg" : "image/png",
                                   "ownerId": page.page.ownerId, "x": Double(c.x), "y": Double(c.y), "pageWidth": page.page.width]
         if let w = width { cmd["width"] = w }
+        if let o = originalFileId { cmd["originalFileId"] = o } // (a cut-out remembers its original, for Fix cut-out)
         onCommand?(cmd)
     }
 
