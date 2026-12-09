@@ -25,6 +25,7 @@ import { BREEDS } from '../pets/PetArt'
 import { PAPER_COLORS, PAPER_PATTERNS } from '../../canvas/paper'
 import { useToolbarSide, type ToolbarSide } from '../../canvas/toolbarPosition'
 import { useOpenDocs } from '../docs/openDocs'
+import { nativeFontFiles } from '../../lib/fonts'
 import { useFocus } from '../../stores/focus'
 import { remaining } from '../../lib/timer'
 import { createFolder, deleteFolder } from '../folders/folders'
@@ -288,13 +289,25 @@ export function useNativeShellBridge() {
     let pending = 0
     let started = false
     let notOwner = false
+    let nativeFontsFor = ''
+    let nativeFonts: { heading: Record<string, string> | null; body: Record<string, string> | null } = { heading: null, body: null }
     const push = () => {
       cancelAnimationFrame(pending)
       pending = requestAnimationFrame(() => {
         if (!settings) return
         const timer = useFocus.getState().timer
+        // the chosen app fonts' files, for the native screens (worked out once per choice)
+        const fontKey = `${settings.headingFont ?? ''}|${settings.bodyFont ?? ''}`
+        if (fontKey !== nativeFontsFor) {
+          nativeFontsFor = fontKey
+          const [heading, body] = [settings.headingFont, settings.bodyFont]
+          void Promise.all([nativeFontFiles(heading), nativeFontFiles(body)]).then(([h, b]) => {
+            nativeFonts = { heading: h, body: b }
+            push()
+          })
+        }
         const state = {
-          theme: themeTokens(),
+          theme: { ...themeTokens(), fonts: nativeFonts },
           route: location.hash.replace(/^#/, '').split('?')[0] || '/',
           docs: docs.map(docSummary),
           folders: folders.map((f) => ({ id: f.id, name: f.name, color: f.color, parentId: f.parentId ?? '' })),

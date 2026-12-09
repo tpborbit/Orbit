@@ -48,6 +48,9 @@ struct ShellTheme {
     var paper: Bool { style == "paper" }
     var serif = false
     var rounded = false
+    /// the app fonts chosen in Settings › Appearance (their files), or nil for the iPad's own
+    var headingFiles: [String: String]?
+    var bodyFiles: [String: String]?
     var reduceMotion = false
     var reduceTransparency = false
 
@@ -66,6 +69,10 @@ struct ShellTheme {
         onAccent = shellColor(d["onAccent"] as? String, onAccent)
         accentText = shellColor(d["accentText"] as? String, accentText)
         accentSoft = shellColor(d["accentSoft"] as? String, accent.withAlphaComponent(0.14))
+        if let f = d["fonts"] as? [String: Any] {
+            headingFiles = f["heading"] as? [String: String]
+            bodyFiles = f["body"] as? [String: String]
+        }
         if let p = d["paperDark"] as? String, !p.isEmpty { paperDark = shellColor(p) }
         if let p = d["paperSet"] as? [String: Any] {
             pDark = shellColor(p["dark"] as? String, pDark)
@@ -81,17 +88,22 @@ struct ShellTheme {
     }
 
     func font(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
+        // your text font (Settings › Appearance), bold from semibold up
+        if let files = bodyFiles, let f = OrbitFonts.font(files, size: size, bold: weight >= .semibold) { return f }
         let f = UIFont.systemFont(ofSize: size, weight: weight)
         if rounded, let d = f.fontDescriptor.withDesign(.rounded) { return UIFont(descriptor: d, size: size) }
         return f
     }
     /// page titles: serif in Paper, rounded in Cute
     func title(_ size: CGFloat) -> UIFont {
+        // your heading font (Settings › Appearance)
+        if let files = headingFiles, let f = OrbitFonts.font(files, size: size, bold: true) { return f }
         if serif, let d = UIFont.systemFont(ofSize: size, weight: .semibold).fontDescriptor.withDesign(.serif) { return UIFont(descriptor: d, size: size) }
         return font(size, .bold)
     }
     /// Paper's page titles: italic serif, like a planner's handwritten headings
     func paperTitle(_ size: CGFloat) -> UIFont {
+        if let files = headingFiles, let f = OrbitFonts.font(files, size: size, bold: false) { return f }
         let base = UIFont.systemFont(ofSize: size, weight: .medium).fontDescriptor
         if let d = base.withDesign(.serif)?.withSymbolicTraits(.traitItalic) { return UIFont(descriptor: d, size: size) }
         return title(size)
