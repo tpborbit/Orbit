@@ -73,6 +73,31 @@ extension EditorViewController {
                 b.addAction(UIAction { _ in act() }, for: .touchUpInside)
                 second.append(b)
             }
+            // background remover (iPadOS 17+): Cut out on a cream chip, then Fix once it has been cut
+            if Cutout.available {
+                var c = UIButton.Configuration.gray()
+                c.title = "Cut out"
+                c.image = UIImage(systemName: "person.and.background.dotted", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium))
+                c.imagePadding = 6
+                c.cornerStyle = .capsule
+                c.baseForegroundColor = UIColor(red: 0.184, green: 0.243, blue: 0.322, alpha: 1)
+                c.baseBackgroundColor = UIColor(red: 0.941, green: 0.925, blue: 0.894, alpha: 1)
+                let cut = UIButton(configuration: c)
+                cut.addAction(UIAction { [weak self] _ in self?.removeBackground(img) }, for: .touchUpInside)
+                second.append(cut)
+                if img.data["originalFileId"] != nil {
+                    var f = UIButton.Configuration.gray()
+                    f.title = "Fix"
+                    f.image = icon("brush", size: 17)
+                    f.imagePadding = 6
+                    f.cornerStyle = .capsule
+                    f.baseForegroundColor = chromeInk
+                    f.baseBackgroundColor = UIColor(white: 1, alpha: 0.12)
+                    let fix = UIButton(configuration: f)
+                    fix.addAction(UIAction { [weak self] _ in self?.openCutoutFix(img) }, for: .touchUpInside)
+                    second.append(fix)
+                }
+            }
         }
         let ol = UILabel()
         ol.text = "Opacity"
