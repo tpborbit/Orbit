@@ -144,6 +144,10 @@ final class PageView: UIView {
     let livePencil = CALayer()
     let livePencilShape = CAShapeLayer()
     private let livePencilColor = CALayer()
+    /// the live pencil's shading, a few points at a time (see PencilShade)
+    private var livePencilChunks: [CAShapeLayer] = []
+    private var livePencilTail: CAShapeLayer?
+    private var livePencilInk: UIColor = .black
     private let livePencilGrain = CALayer()
     let overlay = CAShapeLayer()
     private var layers: [String: (version: Int, layer: CALayer)] = [:]
@@ -309,7 +313,7 @@ final class PageView: UIView {
             let p = Ink.strokePath(points: o.points, tool: o.tool, size: o.size, pressure: o.pressure)
             var t = o.transform
             guard let path = p.copy(using: &t) else { return nil }
-            return PageView.strokeLayer(path: path, tool: o.tool, color: invert && o.tool != .highlighter ? Invert.hex(o.color) : o.color, opacity: o.opacity, points: o.points, pressure: o.pressure, frame: bounds)
+            return PageView.strokeLayer(path: path, tool: o.tool, color: invert && o.tool != .highlighter ? Invert.hex(o.color) : o.color, opacity: o.opacity, points: o.points, pressure: o.pressure, frame: bounds, size: o.size, transform: t)
         }
         if o.type == "focus" { return PageView.focusLayer(o, focus, dark: dark) }
         // text boxes: drawn here (no waiting for a picture from the web app)
@@ -488,10 +492,38 @@ final class PageView: UIView {
     func startLivePencil(_ color: UIColor, opacity: Float) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        livePencilColor.backgroundColor = color.cgColor
-        livePencil.opacity = opacity
+        livePencilColor.backgroundColor = nil
+        livePencilInk = color
+        livePencilChunks.forEach { $0.removeFromSuperlayer() }
+        livePencilChunks = []
+        livePencilTail?.removeFromSuperlayer()
+        livePencilTail = nil
+        livePencil.opacity = 1
         livePencilShape.path = nil
         livePencil.isHidden = false
+        CATransaction.commit()
+    }
+
+    /// the live pencil's shading: darker where pressed harder, along the line (finished chunks stay, the end
+    /// follows the Pencil) — the same shading the finished stroke gets, so lifting changes nothing
+    func updateLivePencilShade(_ pts: [Double], steady: Int, size: Double) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let w = PencilShade.width(size)
+        let done = steady / PencilShade.chunk
+        while livePencilChunks.count < done {
+            let i = livePencilChunks.count
+            let l = PencilShade.layer(pts, from: i * PencilShade.chunk, to: (i + 1) * PencilShade.chunk, color: livePencilInk, width: w, transform: .identity, frame: bounds)
+            livePencilColor.addSublayer(l)
+            livePencilChunks.append(l)
+        }
+        livePencilTail?.removeFromSuperlayer()
+        let from = done * PencilShade.chunk, to = pts.count / 3
+        if to > from {
+            let t = PencilShade.layer(pts, from: from, to: to, color: livePencilInk, width: w, transform: .identity, frame: bounds)
+            livePencilColor.addSublayer(t)
+            livePencilTail = t
+        }
         CATransaction.commit()
     }
 
@@ -516,18 +548,35 @@ final class PageView: UIView {
     }
 
     func endLivePencil() {
+        livePencilChunks.forEach { $0.removeFromSuperlayer() }
+        livePencilChunks = []
+        livePencilTail?.removeFromSuperlayer()
+        livePencilTail = nil
         livePencilShape.path = nil
         livePencil.isHidden = true
     }
 
     /// a stroke's layer: a filled outline, or for the pencil a graphite-grain fill shaded by pressure
-    static func strokeLayer(path: CGPath, tool: InkTool, color: String, opacity: Double, points: [Double], pressure: Bool, frame: CGRect) -> CALayer {
+    static func strokeLayer(path: CGPath, tool: InkTool, color: String, opacity: Double, points: [Double], pressure: Bool, frame: CGRect, size: Double = 2, transform: CGAffineTransform = .identity) -> CALayer {
         if tool == .pencil {
             let host = CALayer()
             host.frame = frame
             let colorLayer = CALayer()
             colorLayer.frame = frame
-            colorLayer.backgroundColor = parseColor(color).cgColor
+            if pressure && points.count >= 6 {
+                // darker where pressed harder, along the line (like graphite)
+                let ink = parseColor(color)
+                let k = sqrt(abs(transform.a * transform.d - transform.b * transform.c))
+                let w = PencilShade.width(size) * max(0.1, k)
+                var i = 0
+                let n = points.count / 3
+                while i < n {
+                    colorLayer.addSublayer(PencilShade.layer(points, from: i, to: min(n, i + PencilShade.chunk), color: ink, width: w, transform: transform, frame: frame))
+                    i += PencilShade.chunk
+                }
+            } else {
+                colorLayer.backgroundColor = parseColor(color).cgColor
+            }
             let grain = CALayer()
             grain.frame = frame
             grain.backgroundColor = UIColor(patternImage: Grain.tile).cgColor
@@ -537,8 +586,8 @@ final class PageView: UIView {
             colorLayer.mask = grain // colour through the grain…
             host.addSublayer(colorLayer)
             host.mask = shape // …inside the stroke's outline
-            // darker when pressed harder
-            host.opacity = pencilOpacity(points, pressure: pressure)
+            // (without pressure: one darkness for the whole line)
+            host.opacity = pressure && points.count >= 6 ? 1 : pencilOpacity(points, pressure: pressure)
             return host
         }
         let l = CAShapeLayer()
@@ -711,4 +760,34 @@ enum PdfDrawLock {
 extension CGContext {
     /// drawPDFPage, one at a time (see PdfDrawLock)
     func drawPDFPageSafely(_ page: CGPDFPage) { PdfDrawLock.with { drawPDFPage(page) } }
+}
+
+/// A pencil line's shading: its centre line, a few points at a time, each part as dark as it was pressed.
+/// Drawn wide under the line's own outline (which trims it) and through the graphite grain.
+enum PencilShade {
+    static let chunk = 6
+    static func width(_ size: Double) -> CGFloat { CGFloat(size) * 3 + 6 }
+    static func alpha(_ p: Double) -> CGFloat { CGFloat(min(1, max(0.3, 0.3 + p * 0.9))) }
+
+    /// points [from, to) (x, y, pressure triples), joined to the point before so the parts meet
+    static func layer(_ pts: [Double], from: Int, to: Int, color: UIColor, width: CGFloat, transform: CGAffineTransform, frame: CGRect) -> CAShapeLayer {
+        let l = CAShapeLayer()
+        l.frame = frame
+        let path = CGMutablePath()
+        let start = max(0, from - 1)
+        var sum = 0.0
+        for i in start..<to {
+            let p = CGPoint(x: pts[i * 3], y: pts[i * 3 + 1]).applying(transform)
+            if i == start { path.move(to: p) } else { path.addLine(to: p) }
+            if i >= from { sum += pts[i * 3 + 2] }
+        }
+        if to - start == 1 { path.addLine(to: path.currentPoint.applying(CGAffineTransform(translationX: 0.1, y: 0))) }
+        l.path = path
+        l.fillColor = nil
+        l.strokeColor = color.withAlphaComponent(alpha(sum / Double(max(1, to - from)))).cgColor
+        l.lineWidth = width
+        l.lineCap = .butt
+        l.lineJoin = .round
+        return l
+    }
 }
