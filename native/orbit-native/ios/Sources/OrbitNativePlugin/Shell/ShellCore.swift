@@ -89,7 +89,7 @@ struct ShellTheme {
 
     func font(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
         // your text font (Settings › Appearance), bold from semibold up
-        if let files = bodyFiles, let f = OrbitFonts.font(files, size: size, bold: weight >= .semibold) { return f }
+        if let files = bodyFiles, let f = OrbitAppFonts.font(files, size: size, bold: weight >= .semibold) { return f }
         let f = UIFont.systemFont(ofSize: size, weight: weight)
         if rounded, let d = f.fontDescriptor.withDesign(.rounded) { return UIFont(descriptor: d, size: size) }
         return f
@@ -97,13 +97,13 @@ struct ShellTheme {
     /// page titles: serif in Paper, rounded in Cute
     func title(_ size: CGFloat) -> UIFont {
         // your heading font (Settings › Appearance)
-        if let files = headingFiles, let f = OrbitFonts.font(files, size: size, bold: true) { return f }
+        if let files = headingFiles, let f = OrbitAppFonts.font(files, size: size, bold: true) { return f }
         if serif, let d = UIFont.systemFont(ofSize: size, weight: .semibold).fontDescriptor.withDesign(.serif) { return UIFont(descriptor: d, size: size) }
         return font(size, .bold)
     }
     /// Paper's page titles: italic serif, like a planner's handwritten headings
     func paperTitle(_ size: CGFloat) -> UIFont {
-        if let files = headingFiles, let f = OrbitFonts.font(files, size: size, bold: false) { return f }
+        if let files = headingFiles, let f = OrbitAppFonts.font(files, size: size, bold: false) { return f }
         let base = UIFont.systemFont(ofSize: size, weight: .medium).fontDescriptor
         if let d = base.withDesign(.serif)?.withSymbolicTraits(.traitItalic) { return UIFont(descriptor: d, size: size) }
         return title(size)
