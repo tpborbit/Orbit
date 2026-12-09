@@ -2888,7 +2888,6 @@ extension EditorViewController {
         let most = scroll.bounds.height * 3
         if abs(to - from) > most {
             targetContentOffset.pointee.y = from + (to > from ? most : -most)
-            OrbitTrail.note("flick held to 3 screens")
         }
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { checkToolbarBackdrop(force: true) }
