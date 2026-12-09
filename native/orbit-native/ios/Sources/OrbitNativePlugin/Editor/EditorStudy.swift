@@ -103,11 +103,13 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     /// same glass and tint as the toolbar (follows light / dark)
     private func applyLook() {
         blur.effect = UIBlurEffect(style: dark ? .systemThinMaterialDark : .systemThinMaterialLight)
-        blur.contentView.backgroundColor = UIColor(red: 0.16, green: 0.1, blue: 0.15, alpha: dark ? 0.35 : 0)
-        pill.backgroundColor = UIColor(white: 1, alpha: dark ? 0.08 : 0.12)
+        // a little backing of its own: newer iPadOS made the glass nearly clear
+        blur.contentView.backgroundColor = dark ? UIColor(red: 0.16, green: 0.1, blue: 0.15, alpha: 0.55) : UIColor(white: 1, alpha: 0.72)
+        pill.backgroundColor = dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 0, alpha: 0.05)
     }
 
-    private var ink: UIColor { UIColor(white: 0.97, alpha: 0.94) }
+    /// dark letters on the light glass, light on the dark one (white on light glass couldn't be read)
+    private var ink: UIColor { dark ? UIColor(white: 0.97, alpha: 0.94) : UIColor(white: 0.12, alpha: 0.92) }
 
     private func button(_ sys: String, _ label: String, active: Bool = false, _ act: @escaping () -> Void) -> UIButton {
         let b = UIButton(type: .system)
