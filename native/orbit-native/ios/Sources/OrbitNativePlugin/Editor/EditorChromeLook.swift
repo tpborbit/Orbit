@@ -53,9 +53,32 @@ extension EditorViewController {
         return (bg, ink)
     }
 
+    /// the app's own folder-tab colours in order (Notebooks, Today, Planner, Tasks, Focus, Study)
+    func paperTab(_ k: Int) -> UIColor {
+        let p = config.themePalette
+        let seq: [UIColor] = [
+            config.darkUI ? UIColor(white: 0.24, alpha: 1) : UIColor(red: 0.94, green: 0.925, blue: 0.894, alpha: 1),
+            shellColor(p["pMid"], UIColor(red: 0.73, green: 0.78, blue: 0.80, alpha: 1)),
+            shellColor(p["pDark"], UIColor(red: 0.29, green: 0.23, blue: 0.19, alpha: 1)),
+            shellColor(p["pSand"], UIColor(red: 0.79, green: 0.69, blue: 0.54, alpha: 1)),
+            UIColor(red: 0.847, green: 0.812, blue: 0.769, alpha: 1),
+            shellColor(p["pLight"], UIColor(red: 0.91, green: 0.79, blue: 0.80, alpha: 1)),
+        ]
+        return seq[((k % 6) + 6) % 6]
+    }
+
+    /// a tab's own colour, if it has one: Settings › Bar colours › Notebook tabs (by position: tab n and n+6 match)
+    func tabBase(_ id: String) -> UIColor? {
+        if let c = itemColours("tab:\(id)").bg { return c }
+        if config.options["tabMode"] as? String == "paper", let i = config.openDocs.firstIndex(where: { $0.id == id }) {
+            return itemColours("tabpos:\(i % 6)").bg ?? paperTab(i)
+        }
+        return itemColours("bar:tabs").bg
+    }
+
     /// a notebook tab's backing (the chosen one a little stronger)
     func tabFill(on: Bool, id: String = "") -> UIColor {
-        if let c = itemColours("tab:\(id)").bg ?? itemColours("bar:tabs").bg ?? opt("headerColor") {
+        if let c = tabBase(id) ?? opt("headerColor") {
             let light = EditorViewController.isLight(c)
             return on ? c.blend(light ? .black : .white, 0.12).withAlphaComponent(0.96) : c.withAlphaComponent(0.94)
         }
@@ -117,7 +140,10 @@ extension EditorViewController {
         if let tabs = chrome.tabs {
             if let i = itemColours("bar:tabs").ink { own.append(("bar:tabs", tabs, i)) }
             for id in config.openDocs.map({ $0.id }) {
-                if let i = itemColours("tab:\(id)").ink, let v = find(tabs, { $0.accessibilityIdentifier == id }) { own.append(("tab:\(id)", v, i)) }
+                // a tab with its own colour: its own icons, or dark / light to suit it
+                let base = tabBase(id)
+                let ink = itemColours("tab:\(id)").ink ?? (base == nil ? nil : itemColours("bar:tabs").ink ?? EditorViewController.ink(over: EditorViewController.isLight(base!)))
+                if let i = ink, let v = find(tabs, { $0.accessibilityIdentifier == id }) { own.append(("tab:\(id)", v, i)) }
             }
         }
         for (stack, key) in [(toolStack, "row:tools"), (optionStack, "row:options")] {

@@ -200,9 +200,9 @@ async function toolColors() {
   const { loadToolOptions } = await import('../../canvas/store')
   const o = loadToolOptions()
   const of = (k: 'ink' | 'highlighter') => o.paletteSets[k].find((x) => x.id === o.activeSet[k])?.colors ?? o.palettes[k]
-  return { ink: of('ink'), highlighter: of('highlighter'), toolbar: o.toolbarColor ?? '', toolbarInk: o.toolbarInk ?? '', headerColor: o.headerColor ?? '', headerInk: o.headerInk ?? '', barItems: o.barItems ?? {} }
+  return { ink: of('ink'), highlighter: of('highlighter'), toolbar: o.toolbarColor ?? '', toolbarInk: o.toolbarInk ?? '', headerColor: o.headerColor ?? '', headerInk: o.headerInk ?? '', barItems: o.barItems ?? {}, tabMode: o.tabMode ?? '', barStyle: o.barStyle ?? '' }
 }
-let toolColorsCache: Awaited<ReturnType<typeof toolColors>> = { ink: [], highlighter: [], toolbar: '', toolbarInk: '', headerColor: '', headerInk: '', barItems: {} }
+let toolColorsCache: Awaited<ReturnType<typeof toolColors>> = { ink: [], highlighter: [], toolbar: '', toolbarInk: '', headerColor: '', headerInk: '', barItems: {}, tabMode: '', barStyle: '' }
 
 const OPTIONS = {
   accents: Object.entries(ACCENTS).map(([k, a]) => ({ k, label: a.label, color: a.accent })),
@@ -786,6 +786,31 @@ export function useNativeShellBridge() {
           const key = s('key')
           const k = key === 'toolbarInk' || key === 'headerColor' || key === 'headerInk' ? key : 'toolbarColor'
           o[k] = s('hex')
+          o.barStyle = 'own'
+          localStorage.setItem('orbit-tool-options', JSON.stringify(o))
+          toolColorsCache = await toolColors()
+          push()
+          break
+        }
+        case 'barStyle':
+        case 'tabMode': {
+          // a ready-made bar style (sets everything at once) or how notebook tabs are coloured
+          const { loadToolOptions } = await import('../../canvas/store')
+          const o = loadToolOptions()
+          if (c.cmd === 'tabMode') {
+            const m = s('mode')
+            o.tabMode = m === 'paper' || m === 'one' ? m : ''
+            o.barStyle = 'own'
+          } else {
+            const style = s('style')
+            const looks: Record<string, Partial<typeof o>> = {
+              auto: { toolbarColor: '', toolbarInk: '', headerColor: '', headerInk: '', tabMode: '', barItems: {}, barStyle: '' },
+              paper: { toolbarColor: '', toolbarInk: '', headerColor: 'theme:pDark', headerInk: '', tabMode: 'paper', barItems: {}, barStyle: 'paper' },
+              accent: { toolbarColor: 'theme', toolbarInk: '', headerColor: 'theme', headerInk: 'theme:accentText', tabMode: 'one', barItems: {}, barStyle: 'accent' },
+              own: { barStyle: 'own' },
+            }
+            Object.assign(o, looks[style] ?? {})
+          }
           localStorage.setItem('orbit-tool-options', JSON.stringify(o))
           toolColorsCache = await toolColors()
           push()
@@ -804,6 +829,7 @@ export function useNativeShellBridge() {
           if (cur.bg || cur.ink) items[item] = cur
           else delete items[item]
           o.barItems = items
+          o.barStyle = 'own'
           localStorage.setItem('orbit-tool-options', JSON.stringify(o))
           toolColorsCache = await toolColors()
           push()

@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, UIDocumentPickerDelegate {
     weak var root: ShellRootView?
     private var st = ShellState()
+    /// the theme the bar colour preview was drawn with (its toolbar tap opens a picker)
+    fileprivate var previewTheme: ShellTheme?
     private let index = UIStackView()
     private let indexBox = UIView()
     private let table = UITableView(frame: .zero, style: .insetGrouped)
@@ -865,99 +867,374 @@ final class ShellMenuDelegate: NSObject, UIContextMenuInteractionDelegate {
 }
 
 
-// MARK: bar colours — the toolbar and top bar as a whole, then each group, notebook tab, tool and toolbar row
+// MARK: bar colours — a live preview, ready-made styles, notebook tabs by position, then a short customise list
 
 extension ShellSettings {
-    private func barColourRows() -> [Row] {
-        let c = st.raw["toolColors"] as? [String: Any] ?? [:]
-        let bars: [(String, String, String, [(String, String)])] = [
-            ("Toolbar background", "toolbarColor", "toolbar", ShellSettings.barBackgrounds),
-            ("Toolbar icons", "toolbarInk", "toolbarInk", ShellSettings.barInks),
-            ("Top bar background (tabs and buttons)", "headerColor", "headerColor", ShellSettings.barBackgrounds),
-            ("Top bar icons", "headerInk", "headerInk", ShellSettings.barInks),
-        ]
-        var rows: [Row] = bars.map { title, key, field, colours in
-            let cur = c[field] as? String ?? ""
-            return .view(92, { [weak self] t in self?.barColourRow(title, key: key, cur: cur, colours: colours, t) ?? UIView() })
-        }
-        let items = c["barItems"] as? [String: [String: String]] ?? [:]
-        var list: [(String, String)] = [
-            ("bar:nav", "Top bar: back, pages and title"), ("bar:tabs", "Top bar: notebook tabs (all)"), ("bar:view", "Top bar: search and fit"),
-            ("bar:pages", "Top bar: page counter"), ("bar:more", "Top bar: ⋯ menu"),
-        ]
-        for id in st.open { if let d = st.docs.first(where: { $0.id == id }) { list.append(("tab:\(id)", "Tab: \(d.title.isEmpty ? "Untitled" : d.title)")) } }
-        list += [("row:tools", "Toolbar: tools row"), ("row:options", "Toolbar: options row (colours, sizes, styles)")]
-        let all = st.toolbar["all"] as? [[String: Any]] ?? []
-        let order = st.toolbar.strs("items") + all.map { $0.str("k") }.filter { !st.toolbar.strs("items").contains($0) }
-        for k in order { list.append(("tool:\(k)", "Tool: \(all.first { $0.str("k") == k }?.str("label") ?? k)")) }
-        rows += list.map { key, title in
-            let cur = items[key] ?? [:]
-            return .view(52, { [weak self] t in self?.itemColourRow(title, item: key, bg: cur["bg"] ?? "", ink: cur["ink"] ?? "", t) ?? UIView() })
-        }
-        return rows
+    /// the app's own folder-tab colours in order (Notebooks, Today, Planner, Tasks, Focus, Study): tab n and tab n+6 match
+    static func paperTabs(_ t: ShellTheme) -> [UIColor] {
+        [t.dark ? UIColor(white: 0.24, alpha: 1) : UIColor(red: 0.94, green: 0.925, blue: 0.894, alpha: 1), t.pMid, t.pDark, t.pSand,
+         UIColor(red: 0.847, green: 0.812, blue: 0.769, alpha: 1), t.pLight]
     }
 
-    /// what a stored colour looks like here ("" = Auto, "theme", "theme:<name>" or #hex)
-    private func swatchColour(_ v: String, _ t: ShellTheme) -> UIColor? {
+    private var barOpts: [String: Any] { st.raw["toolColors"] as? [String: Any] ?? [:] }
+    private var barItemMap: [String: [String: String]] { barOpts["barItems"] as? [String: [String: String]] ?? [:] }
+
+    /// a stored bar colour as shown here ("" = Auto → nil)
+    private func resolveBar(_ v: String, ink: Bool, _ t: ShellTheme) -> UIColor? {
         if v.isEmpty { return nil }
-        if v == "theme" { return t.accent }
+        if v == "theme" {
+            if ink { return t.accent }
+            return t.dark ? t.accent.blendTo(UIColor(red: 0.08, green: 0.07, blue: 0.09, alpha: 1), 0.72) : t.accent.blendTo(.white, 0.82)
+        }
         if let c = ShellSettings.themeColours(t).first(where: { $0.0 == v }) { return c.2 }
         return shellColor(v, .darkGray)
     }
+    private func colourName(_ v: String, _ t: ShellTheme) -> String {
+        if v.isEmpty { return "Auto" }
+        if v == "theme" { return "Theme" }
+        if let c = ShellSettings.themeColours(t).first(where: { $0.0 == v }) { return c.1 }
+        return (ShellSettings.barBackgrounds + ShellSettings.barInks).first { $0.0 == v }?.1 ?? v
+    }
+    private func inkOver(_ c: UIColor) -> UIColor { ShellSettings.lightColour(c) ? UIColor(white: 0.12, alpha: 1) : .white }
 
-    private func itemColourRow(_ title: String, item: String, bg: String, ink: String, _ t: ShellTheme) -> UIView {
+    private func barColourRows() -> [Row] {
+        let o = barOpts
+        let str = { (k: String) in o[k] as? String ?? "" }
+        var rows: [Row] = [
+            .view(150, { [weak self] t in self?.barPreview(t) ?? UIView() }),
+            .view(104, { [weak self] t in self?.barStyles(t) ?? UIView() }),
+            .view(112, { [weak self] t in self?.tabColourCard(t) ?? UIView() }),
+            .view(52, { [weak self] t in self?.pairRow("Whole top bar", bg: str("headerColor"), ink: str("headerInk"), t, set: { part, v in OrbitShell.command("toolbarColor", ["key": part == "bg" ? "headerColor" : "headerInk", "hex": v]) }) ?? UIView() }),
+            .view(52, { [weak self] t in self?.pairRow("Whole toolbar", bg: str("toolbar"), ink: str("toolbarInk"), t, bgAuto: "Clear", set: { part, v in OrbitShell.command("toolbarColor", ["key": part == "bg" ? "toolbarColor" : "toolbarInk", "hex": v]) }) ?? UIView() }),
+        ]
+        let all = st.toolbar["all"] as? [[String: Any]] ?? []
+        let order = st.toolbar.strs("items") + all.map { $0.str("k") }.filter { !st.toolbar.strs("items").contains($0) }
+        let groups: [(String, String, [(String, String)])] = [
+            ("Top bar parts", "Back, search, page counter, ⋯", [("bar:nav", "Back, pages and title"), ("bar:view", "Search and fit"), ("bar:pages", "Page counter"), ("bar:more", "⋯ menu")]),
+            ("Toolbar rows", "Tools, options", [("row:tools", "Tools row"), ("row:options", "Options row (colours, sizes, styles)")]),
+            ("Each tool", "\(order.count) tools", order.map { k in ("tool:\(k)", all.first { $0.str("k") == k }?.str("label") ?? k) }),
+        ]
+        for (title, hint, items) in groups {
+            rows.append(.link(title, hint, { [weak self] in self?.itemSheet(title, items) }))
+        }
+        rows.append(.button("Reset bar colours", "Everything back to Auto", "Reset", false, { OrbitShell.command("barStyle", ["style": "auto"]) }))
+        return rows
+    }
+
+    private func caption(_ s: String, _ t: ShellTheme) -> UILabel {
+        let l = UILabel()
+        l.text = s
+        l.font = t.font(12, .regular)
+        l.textColor = t.text2
+        l.numberOfLines = 2
+        return l
+    }
+
+    /// the bars as they'll look; tap a part to change just that part
+    private func barPreview(_ t: ShellTheme) -> UIView {
+        let o = barOpts, items = barItemMap
+        let str = { (k: String) in o[k] as? String ?? "" }
+        let headerBg = resolveBar(str("headerColor"), ink: false, t) ?? (t.dark ? UIColor(red: 0.13, green: 0.12, blue: 0.14, alpha: 1) : UIColor(red: 0.97, green: 0.97, blue: 0.98, alpha: 1))
+        let headerInk = resolveBar(str("headerInk"), ink: true, t)
+        func part(_ key: String) -> (UIColor, UIColor) {
+            let bg = resolveBar(items[key]?["bg"] ?? "", ink: false, t) ?? headerBg
+            let ink = resolveBar(items[key]?["ink"] ?? "", ink: true, t) ?? (items[key]?["bg"].map { _ in inkOver(bg) } ?? headerInk ?? inkOver(bg))
+            return (bg, ink)
+        }
+        func chip(_ text: String?, _ symbol: String?, _ c: (UIColor, UIColor), tab: Bool = false, tap: @escaping () -> Void) -> UIButton {
+            var cf = UIButton.Configuration.filled()
+            cf.baseBackgroundColor = c.0
+            cf.baseForegroundColor = c.1
+            cf.title = text
+            if let s = symbol { cf.image = UIImage(systemName: s, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .medium)) }
+            cf.imagePadding = 6
+            cf.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+            cf.background.cornerRadius = 9
+            cf.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = t.font(12, .medium); return a }
+            let b = UIButton(configuration: cf)
+            if tab { b.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner] }
+            b.layer.borderWidth = 0.5
+            b.layer.borderColor = t.separator.cgColor
+            b.layer.cornerRadius = 9
+            b.addAction(UIAction { _ in tap() }, for: .touchUpInside)
+            return b
+        }
+        let tabMode = str("tabMode")
+        let seq = ShellSettings.paperTabs(t)
+        var top: [UIView] = [chip(nil, "chevron.left", part("bar:nav")) { [weak self] in self?.pickItem("Back, pages and title", "bar:nav", t) }]
+        for i in 0..<4 {
+            var c = part("bar:tabs")
+            if tabMode == "paper" {
+                let bg = resolveBar(items["tabpos:\(i % 6)"]?["bg"] ?? "", ink: false, t) ?? seq[i % 6]
+                c = (bg, resolveBar(items["bar:tabs"]?["ink"] ?? "", ink: true, t) ?? inkOver(bg))
+            }
+            top.append(chip("Tab \(i + 1)", nil, c, tab: true) { [weak self] in
+                if tabMode == "paper" { self?.pickItem("Tab \(i + 1) (and \(i + 7), \(i + 13)…)", "tabpos:\(i % 6)", t, inkToo: false) } else { self?.pickItem("Notebook tabs", "bar:tabs", t) }
+            })
+        }
+        let gap = UIView()
+        gap.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        top += [gap, chip(nil, "magnifyingglass", part("bar:view")) { [weak self] in self?.pickItem("Search and fit", "bar:view", t) },
+                chip("1 / 10", nil, part("bar:pages")) { [weak self] in self?.pickItem("Page counter", "bar:pages", t) },
+                chip(nil, "ellipsis", part("bar:more")) { [weak self] in self?.pickItem("⋯ menu", "bar:more", t) }]
+        let row1 = UIStackView(arrangedSubviews: top)
+        row1.spacing = 6
+        row1.alignment = .center
+        // the toolbar over white paper (Auto icons: dark there)
+        let tbBg = resolveBar(str("toolbar"), ink: false, t)
+        let tbInk = resolveBar(str("toolbarInk"), ink: true, t) ?? inkOver(tbBg ?? .white)
+        let icons = ["lasso", "pencil.tip", "highlighter", "eraser", "textformat", "square.on.circle"].map { name -> UIView in
+            let iv = UIImageView(image: UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular)))
+            iv.tintColor = tbInk
+            return iv
+        }
+        let tools = UIStackView(arrangedSubviews: icons)
+        tools.spacing = 16
+        tools.isLayoutMarginsRelativeArrangement = true
+        tools.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14)
+        tools.backgroundColor = tbBg ?? .clear
+        tools.layer.cornerRadius = 17
+        tools.layer.borderWidth = tbBg == nil ? 1 : 0.5
+        tools.layer.borderColor = (tbBg == nil ? t.text3 : t.separator).cgColor
+        tools.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(previewToolbarTapped)))
+        let paper = UIView()
+        paper.backgroundColor = .white
+        paper.layer.cornerRadius = 12
+        paper.layer.borderWidth = 0.5
+        paper.layer.borderColor = t.separator.cgColor
+        let inner = UIStackView(arrangedSubviews: [row1, tools, caption("Tap any part to change just that part", t)])
+        inner.axis = .vertical
+        inner.spacing = 8
+        inner.alignment = .leading
+        row1.widthAnchor.constraint(equalTo: inner.widthAnchor).isActive = true
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        paper.addSubview(inner)
+        NSLayoutConstraint.activate([inner.topAnchor.constraint(equalTo: paper.topAnchor, constant: 12), inner.leadingAnchor.constraint(equalTo: paper.leadingAnchor, constant: 12),
+                                     inner.trailingAnchor.constraint(equalTo: paper.trailingAnchor, constant: -12), inner.bottomAnchor.constraint(lessThanOrEqualTo: paper.bottomAnchor, constant: -10)])
+        previewTheme = t
+        return paper
+    }
+
+    @objc private func previewToolbarTapped() {
+        guard let t = previewTheme else { return }
+        let o = barOpts
+        pickOverall("Whole toolbar — background", key: "toolbarColor", cur: o["toolbar"] as? String ?? "", ink: false, autoName: "Clear", t, from: self)
+    }
+
+    /// ready-made looks: the paper theme's colours, the theme accent, clear, or your own mix
+    private func barStyles(_ t: ShellTheme) -> UIView {
+        let cur = barOpts["barStyle"] as? String ?? ""
+        let seq = ShellSettings.paperTabs(t)
+        let looks: [(String, String, [UIColor]?)] = [("paper", "Paper theme", Array(seq.prefix(4))), ("accent", "Theme accent", [t.accent]), ("auto", "Clear (Auto)", nil), ("own", "My own", [t.separator])]
+        let cards = looks.map { key, name, cols -> UIView in
+            let swatch = UIStackView()
+            swatch.spacing = 2
+            swatch.distribution = .fillEqually
+            for c in cols ?? [.clear] {
+                let v = UIView()
+                v.backgroundColor = c
+                v.layer.cornerRadius = 3
+                if cols == nil { v.layer.borderWidth = 1; v.layer.borderColor = t.text3.cgColor }
+                swatch.addArrangedSubview(v)
+            }
+            swatch.heightAnchor.constraint(equalToConstant: 12).isActive = true
+            let l = UILabel()
+            l.text = name
+            l.font = t.font(13, .medium)
+            l.textColor = t.text
+            l.textAlignment = .center
+            let col = UIStackView(arrangedSubviews: [swatch, l])
+            col.axis = .vertical
+            col.spacing = 8
+            col.isLayoutMarginsRelativeArrangement = true
+            col.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
+            let on = (cur.isEmpty ? "auto" : cur) == key
+            col.backgroundColor = t.panel
+            col.layer.cornerRadius = 12
+            col.layer.borderWidth = on ? 2 : 0.5
+            col.layer.borderColor = (on ? t.accent : t.separator).cgColor
+            col.accessibilityLabel = name
+            col.accessibilityTraits = on ? [.button, .selected] : .button
+            col.isAccessibilityElement = true
+            let tap = ShellTapGesture { _ in OrbitShell.command("barStyle", ["style": key]) }
+            col.addGestureRecognizer(tap)
+            return col
+        }
+        let row = UIStackView(arrangedSubviews: cards)
+        row.spacing = 10
+        row.distribution = .fillEqually
+        let col = UIStackView(arrangedSubviews: [row, caption("A style sets everything at once; any change after it is \"My own\".", t)])
+        col.axis = .vertical
+        col.spacing = 8
+        return col
+    }
+
+    /// notebook tabs: Auto, the paper theme's colours in turn (tab n and n+6 match), or one colour
+    private func tabColourCard(_ t: ShellTheme) -> UIView {
+        let mode = barOpts["tabMode"] as? String ?? ""
+        let seg = UISegmentedControl(items: ["Auto", "Paper theme, in turn", "One colour"])
+        seg.selectedSegmentIndex = mode == "paper" ? 1 : mode == "one" ? 2 : 0
+        seg.addAction(UIAction { [weak seg] _ in
+            let m = ["", "paper", "one"][seg?.selectedSegmentIndex ?? 0]
+            OrbitShell.command("tabMode", ["mode": m])
+        }, for: .valueChanged)
+        let items = barItemMap
+        let seq = ShellSettings.paperTabs(t)
+        var dots: [UIView] = []
+        if mode == "paper" {
+            for i in 0..<6 {
+                let c = resolveBar(items["tabpos:\(i)"]?["bg"] ?? "", ink: false, t) ?? seq[i]
+                let b = UIButton(type: .custom)
+                b.backgroundColor = c
+                b.layer.cornerRadius = 12
+                b.layer.borderWidth = 0.5
+                b.layer.borderColor = t.separator.cgColor
+                b.setTitle("\(i + 1)", for: .normal)
+                b.setTitleColor(inkOver(c), for: .normal)
+                b.titleLabel?.font = t.font(11, .semibold)
+                b.widthAnchor.constraint(equalToConstant: 24).isActive = true
+                b.heightAnchor.constraint(equalToConstant: 24).isActive = true
+                b.accessibilityLabel = "Tab \(i + 1) colour"
+                b.addAction(UIAction { [weak self] _ in self?.pickItem("Tab \(i + 1) (and \(i + 7), \(i + 13)…)", "tabpos:\(i)", t, inkToo: false) }, for: .touchUpInside)
+                dots.append(b)
+            }
+        } else if mode == "one" {
+            dots.append(pairRow("All tabs", bg: items["bar:tabs"]?["bg"] ?? "", ink: items["bar:tabs"]?["ink"] ?? "", t, set: { part, v in OrbitShell.command("barItemColor", ["item": "bar:tabs", "part": part, "hex": v]) }))
+        }
+        let dotRow = UIStackView(arrangedSubviews: dots)
+        dotRow.spacing = 10
+        let hint = mode == "paper" ? "Tab 7 matches tab 1, tab 8 tab 2, and so on. Tap a number to change it. Icons pick dark or light by themselves."
+            : mode == "one" ? "Every tab in the same colour." : "Tabs follow the top bar's colour."
+        let col = UIStackView(arrangedSubviews: [seg, dotRow, caption(hint, t)])
+        col.axis = .vertical
+        col.spacing = 10
+        col.alignment = .leading
+        return col
+    }
+
+    /// a row with two chips: background and icons
+    private func pairRow(_ title: String, bg: String, ink: String, _ t: ShellTheme, bgAuto: String = "Auto", set: @escaping (String, String) -> Void) -> UIView {
         let l = UILabel()
         l.text = title
         l.font = t.font(15, .medium)
         l.textColor = t.text
         l.numberOfLines = 2
-        l.adjustsFontSizeToFitWidth = true
-        l.minimumScaleFactor = 0.8
-        func swatch(_ part: String, _ v: String, _ name: String) -> UIView {
-            let b = UIButton(type: .custom)
-            let c = swatchColour(v, t)
-            b.backgroundColor = c ?? UIColor(red: 0.3, green: 0.27, blue: 0.3, alpha: 1)
-            b.layer.cornerRadius = 14
-            b.layer.borderWidth = 1
-            b.layer.borderColor = t.separator.cgColor
-            if c == nil {
-                b.setImage(UIImage(systemName: "sparkles", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)), for: .normal)
-                b.tintColor = .white
-            } else if part == "ink" {
-                b.setImage(UIImage(systemName: "pencil.tip", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)), for: .normal)
-                b.tintColor = ShellSettings.lightColour(c!) ? .black : .white
+        l.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let bgChip = colourChip("Background", bg, ink: false, autoName: bgAuto, t)
+        let inkChip = colourChip("Icons", ink, ink: true, autoName: "Auto", t)
+        bgChip.addAction(UIAction { [weak self, weak bgChip] _ in
+            guard let self = self, let c = bgChip else { return }
+            self.pickColour("\(title) — background", cur: bg, ink: false, autoName: bgAuto, t, from: c) { v in
+                set("bg", v)
+                self.styleChip(c, "Background", v, ink: false, autoName: bgAuto, t)
             }
-            b.widthAnchor.constraint(equalToConstant: 28).isActive = true
-            b.heightAnchor.constraint(equalToConstant: 28).isActive = true
-            b.accessibilityLabel = "\(title): \(name)"
-            b.addAction(UIAction { [weak self, weak b] _ in
-                guard let self = self, let b = b else { return }
-                self.pickBarColour("\(title) — \(name)", item: item, part: part, cur: v, from: b, t)
-            }, for: .touchUpInside)
-            let cap = UILabel()
-            cap.text = name
-            cap.font = t.font(11, .medium)
-            cap.textColor = t.text2
-            let col = UIStackView(arrangedSubviews: [b, cap])
-            col.axis = .vertical
-            col.alignment = .center
-            col.spacing = 2
-            return col
-        }
-        let row = UIStackView(arrangedSubviews: [l, swatch("bg", bg, "Background"), swatch("ink", ink, "Icons")])
-        row.spacing = 14
+        }, for: .touchUpInside)
+        inkChip.addAction(UIAction { [weak self, weak inkChip] _ in
+            guard let self = self, let c = inkChip else { return }
+            self.pickColour("\(title) — icons", cur: ink, ink: true, autoName: "Auto", t, from: c) { v in
+                set("ink", v)
+                self.styleChip(c, "Icons", v, ink: true, autoName: "Auto", t)
+            }
+        }, for: .touchUpInside)
+        let row = UIStackView(arrangedSubviews: [l, bgChip, inkChip])
+        row.spacing = 10
         row.alignment = .center
         return row
     }
 
-    static func lightColour(_ c: UIColor) -> Bool {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        c.getRed(&r, green: &g, blue: &b, alpha: &a)
-        return 0.299 * r + 0.587 * g + 0.114 * b > 0.6
+    private func colourChip(_ label: String, _ v: String, ink: Bool, autoName: String, _ t: ShellTheme) -> UIButton {
+        let b = UIButton(configuration: .plain())
+        styleChip(b, label, v, ink: ink, autoName: autoName, t)
+        b.layer.cornerRadius = 15
+        b.layer.borderWidth = 0.5
+        b.layer.borderColor = t.separator.cgColor
+        b.setContentHuggingPriority(.required, for: .horizontal)
+        b.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return b
     }
 
-    /// a sheet of colours for one item: Auto, Theme, the theme's colours, then fixed colours
-    private func pickBarColour(_ title: String, item: String, part: String, cur: String, from: UIView, _ t: ShellTheme) {
+    private func styleChip(_ b: UIButton, _ label: String, _ v: String, ink: Bool, autoName: String, _ t: ShellTheme) {
+        var cf = b.configuration ?? .plain()
+        let c = resolveBar(v, ink: ink, t)
+        let name = v.isEmpty ? autoName : colourName(v, t)
+        cf.title = "\(label) · \(name)"
+        cf.baseForegroundColor = t.text
+        cf.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = t.font(13, .medium); return a }
+        let size = CGSize(width: 16, height: 16)
+        cf.image = UIGraphicsImageRenderer(size: size).image { ctx in
+            let r = CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5)
+            if let c = c {
+                c.setFill()
+                UIBezierPath(ovalIn: r).fill()
+                t.separator.setStroke()
+                UIBezierPath(ovalIn: r).stroke()
+            } else {
+                t.text3.setStroke()
+                let p = UIBezierPath(ovalIn: r)
+                p.setLineDash([2, 2], count: 2, phase: 0)
+                p.stroke()
+            }
+        }.withRenderingMode(.alwaysOriginal)
+        cf.imagePadding = 6
+        cf.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 12)
+        b.configuration = cf
+        b.accessibilityLabel = "\(label): \(name)"
+    }
+
+    /// a list of parts (top bar parts, toolbar rows, each tool), each with background and icon chips
+    private func itemSheet(_ title: String, _ items: [(String, String)]) {
+        let t = previewTheme ?? st.theme
+        let map = barItemMap
+        let vc = UIViewController()
+        vc.view.backgroundColor = t.panel
+        vc.title = title
+        let list = UIStackView()
+        list.axis = .vertical
+        list.spacing = 12
+        for (key, name) in items {
+            let cur = map[key] ?? [:]
+            list.addArrangedSubview(pairRow(name, bg: cur["bg"] ?? "", ink: cur["ink"] ?? "", t, set: { part, v in OrbitShell.command("barItemColor", ["item": key, "part": part, "hex": v]) }))
+        }
+        let sc = UIScrollView()
+        sc.translatesAutoresizingMaskIntoConstraints = false
+        list.translatesAutoresizingMaskIntoConstraints = false
+        sc.addSubview(list)
+        vc.view.addSubview(sc)
+        NSLayoutConstraint.activate([
+            sc.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor), sc.bottomAnchor.constraint(equalTo: vc.view.bottomAnchor),
+            sc.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor), sc.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor),
+            list.topAnchor.constraint(equalTo: sc.contentLayoutGuide.topAnchor, constant: 16), list.bottomAnchor.constraint(equalTo: sc.contentLayoutGuide.bottomAnchor, constant: -16),
+            list.leadingAnchor.constraint(equalTo: sc.frameLayoutGuide.leadingAnchor, constant: 20), list.trailingAnchor.constraint(equalTo: sc.frameLayoutGuide.trailingAnchor, constant: -20),
+        ])
+        vc.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak vc] _ in vc?.dismiss(animated: true) })
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .formSheet
+        present(nav)
+    }
+
+    private func present(_ vc: UIViewController) {
+        var top = root?.host ?? window?.rootViewController
+        while let p = top?.presentedViewController { top = p }
+        top?.present(vc, animated: true)
+    }
+
+    private func pickItem(_ title: String, _ key: String, _ t: ShellTheme, inkToo: Bool = true) {
+        let cur = barItemMap[key] ?? [:]
+        let src = self
+        if !inkToo {
+            pickColour(title, cur: cur["bg"] ?? "", ink: false, autoName: "Auto", t, from: src) { v in OrbitShell.command("barItemColor", ["item": key, "part": "bg", "hex": v]) }
+            return
+        }
+        // background and icons together, in a small sheet
+        itemSheet(title, [(key, title)])
+    }
+
+    private func pickOverall(_ title: String, key: String, cur: String, ink: Bool, autoName: String, _ t: ShellTheme, from: UIView) {
+        pickColour(title, cur: cur, ink: ink, autoName: autoName, t, from: from) { v in OrbitShell.command("toolbarColor", ["key": key, "hex": v]) }
+    }
+
+    /// a sheet of colours: Auto, Theme, the theme's colours, then fixed colours
+    private func pickColour(_ title: String, cur: String, ink: Bool, autoName: String, _ t: ShellTheme, from: UIView, done: @escaping (String) -> Void) {
         let vc = UIViewController()
         vc.view.backgroundColor = t.panel
         let head = UILabel()
@@ -965,9 +1242,9 @@ extension ShellSettings {
         head.font = t.font(15, .semibold)
         head.textColor = t.text
         head.numberOfLines = 2
-        let fixed = part == "ink" ? ShellSettings.barInks : ShellSettings.barBackgrounds
+        let fixed = ink ? ShellSettings.barInks : ShellSettings.barBackgrounds
         let themed = ShellSettings.themeColours(t)
-        let choices: [(String, String, UIColor?)] = Array(fixed.prefix(2)).map { ($0.0, $0.1, $0.0 == "theme" ? t.accent : nil) } + themed.map { ($0.0, $0.1, $0.2) } + fixed.dropFirst(2).map { ($0.0, $0.1, shellColor($0.0, .darkGray)) }
+        let choices: [(String, String, UIColor?)] = [("", autoName, nil), ("theme", "Theme", resolveBar("theme", ink: ink, t))] + themed.map { ($0.0, $0.1, $0.2) } + fixed.dropFirst(2).map { ($0.0, $0.1, shellColor($0.0, .darkGray)) }
         let grid = UIStackView()
         grid.axis = .vertical
         grid.spacing = 10
@@ -980,17 +1257,17 @@ extension ShellSettings {
                 line = s
             }
             let b = UIButton(type: .custom)
-            b.backgroundColor = ch.2 ?? UIColor(red: 0.3, green: 0.27, blue: 0.3, alpha: 1)
+            b.backgroundColor = ch.2 ?? t.panel
             b.layer.cornerRadius = 17
-            b.layer.borderWidth = ch.0 == cur ? 3 : 1
-            b.layer.borderColor = (ch.0 == cur ? t.accent : t.separator).cgColor
-            if ch.0.isEmpty { b.setImage(UIImage(systemName: "sparkles"), for: .normal); b.tintColor = .white }
-            if ch.0 == "theme" { b.setImage(UIImage(systemName: "paintpalette.fill"), for: .normal); b.tintColor = .white }
+            b.layer.borderWidth = ch.0 == cur ? 3 : (ch.2 == nil ? 1 : 0.5)
+            b.layer.borderColor = (ch.0 == cur ? t.accent : ch.2 == nil ? t.text3 : t.separator).cgColor
+            if ch.0.isEmpty { b.setImage(UIImage(systemName: "sparkles"), for: .normal); b.tintColor = t.text2 }
+            if ch.0 == "theme" { b.setImage(UIImage(systemName: "paintpalette.fill"), for: .normal); b.tintColor = inkOver(ch.2 ?? t.accent) }
             b.widthAnchor.constraint(equalToConstant: 34).isActive = true
             b.heightAnchor.constraint(equalToConstant: 34).isActive = true
             b.accessibilityLabel = ch.1
             b.addAction(UIAction { [weak vc] _ in
-                OrbitShell.command("barItemColor", ["item": item, "part": part, "hex": ch.0])
+                done(ch.0)
                 vc?.dismiss(animated: true)
             }, for: .touchUpInside)
             line?.addArrangedSubview(b)
@@ -1010,8 +1287,21 @@ extension ShellSettings {
         vc.modalPresentationStyle = .popover
         vc.popoverPresentationController?.sourceView = from
         vc.popoverPresentationController?.sourceRect = from.bounds
-        var top = root?.host ?? window?.rootViewController
-        while let p = top?.presentedViewController { top = p }
-        top?.present(vc, animated: true)
+        present(vc)
+    }
+
+    static func lightColour(_ c: UIColor) -> Bool {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 0.299 * r + 0.587 * g + 0.114 * b > 0.6
+    }
+}
+
+extension UIColor {
+    func blendTo(_ o: UIColor, _ k: CGFloat) -> UIColor {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0, r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        getRed(&r, green: &g, blue: &b, alpha: &a)
+        o.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return UIColor(red: r + (r2 - r) * k, green: g + (g2 - g) * k, blue: b + (b2 - b) * k, alpha: a)
     }
 }
