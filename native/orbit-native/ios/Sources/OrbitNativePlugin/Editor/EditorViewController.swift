@@ -2887,12 +2887,12 @@ extension EditorViewController {
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { scrollSpeed = 0; loadVisible(); checkToolbarBackdrop(force: true) }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { scrollSpeed = 0; loadVisible(); checkToolbarBackdrop(force: true) } }
 
-    /// a flick never goes faster than about 1.5 screens a second, the whole way (like GoodNotes): racing through
+    /// a flick never goes faster than about 4 screens a second, the whole way (like GoodNotes): racing through
     /// dozens of pages crashed Orbit. A fast flick is taken over here and glides at that speed, easing to a stop.
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         let v = velocity.y * 1000 // points a second
-        let most = scroll.bounds.height * 1.5
-        guard abs(v) > most * 0.6 else { return }
+        let most = scroll.bounds.height * 4 // (1.5 felt too slow)
+        guard abs(v) > most * 0.8 else { return }
         targetContentOffset.pointee = scroll.contentOffset
         startGlide(max(-most, min(most, v)))
     }
