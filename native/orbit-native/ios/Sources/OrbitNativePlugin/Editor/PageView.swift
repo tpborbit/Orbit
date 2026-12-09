@@ -495,6 +495,26 @@ final class PageView: UIView {
         CATransaction.commit()
     }
 
+    /// how dark a pencil stroke is from its pressures (x, y, pressure triples): the same while it's drawn as once
+    /// it's finished, so lifting the Pencil doesn't redraw it lighter or darker
+    static func pencilOpacity(_ points: [Double], pressure: Bool) -> Float {
+        var avg = 0.6
+        if pressure && points.count >= 3 {
+            var s = 0.0
+            var i = 2
+            while i < points.count { s += points[i]; i += 3 }
+            avg = s / Double(points.count / 3)
+        }
+        return Float(min(1, max(0.35, 0.35 + avg * 0.85)))
+    }
+
+    func setLivePencilOpacity(_ o: Float) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        livePencil.opacity = o
+        CATransaction.commit()
+    }
+
     func endLivePencil() {
         livePencilShape.path = nil
         livePencil.isHidden = true
@@ -518,14 +538,7 @@ final class PageView: UIView {
             host.addSublayer(colorLayer)
             host.mask = shape // …inside the stroke's outline
             // darker when pressed harder
-            var avg = 0.6
-            if pressure && points.count >= 3 {
-                var s = 0.0
-                var i = 2
-                while i < points.count { s += points[i]; i += 3 }
-                avg = s / Double(points.count / 3)
-            }
-            host.opacity = Float(min(1, max(0.35, 0.35 + avg * 0.85)))
+            host.opacity = pencilOpacity(points, pressure: pressure)
             return host
         }
         let l = CAShapeLayer()
