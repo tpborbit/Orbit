@@ -32,6 +32,7 @@ import {
   Highlighter,
   ImagePlus,
   Sticker,
+  Ruler,
   Lasso,
   ListChecks,
   Lock,
@@ -155,6 +156,7 @@ export const TOOLBAR_ICON: Record<ToolbarItem, ReactNode> = {
   sticker: <Sticker size={20} />,
   laser: TOOL_META.laser.icon,
   record: <Mic size={20} />,
+  ruler: <Ruler size={20} />,
   insert: <Plus size={20} />,
 }
 
@@ -362,6 +364,8 @@ export function MainToolbar({
               penBtn
             ) : it === 'select' ? (
               selectBtn
+            ) : it === 'ruler' ? (
+              null // (the ruler is in the iPad's editor)
             ) : it === 'record' ? (
               recordKey ? <RecordButton key="record" recordKey={recordKey} recordTitle={recordTitle ?? ''} /> : null
             ) : it === 'sticker' ? (
