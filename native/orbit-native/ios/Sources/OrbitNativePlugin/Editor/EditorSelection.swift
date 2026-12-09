@@ -194,7 +194,16 @@ extension EditorViewController {
             views.append(button("Crop", "crop") { [weak self] in self?.openCrop(img) })
             views.append(button("Replace", "replace") { [weak self] in self?.replaceImage(img) })
             if Cutout.available {
-                views.append(button("Cut out", "person.and.background.dotted") { [weak self] in self?.removeBackground(img) })
+                // (as designed: Cut out on a cream chip, Fix beside it)
+                let cut = button("Cut out", "person.and.background.dotted") { [weak self] in self?.removeBackground(img) }
+                if var c = cut.configuration {
+                    c.baseForegroundColor = UIColor(red: 0.184, green: 0.243, blue: 0.322, alpha: 1)
+                    c.background.backgroundColor = UIColor(red: 0.941, green: 0.925, blue: 0.894, alpha: 1)
+                    c.background.cornerRadius = 10
+                    c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+                    cut.configuration = c
+                }
+                views.append(cut)
                 if img.data["originalFileId"] != nil { views.append(button("Fix", "paintbrush.pointed") { [weak self] in self?.openCutoutFix(img) }) }
             }
         }
