@@ -484,7 +484,8 @@ extension EditorViewController {
     }
 
     /// a short message at the bottom (like the web's toasts)
-    func showToast(_ text: String, action: (String, () -> Void)? = nil) {
+    func showToast(_ text: String, action: (String, () -> Void)? = nil, more: [(String, () -> Void)] = []) {
+        let actions = (action.map { [$0] } ?? []) + more
         let v = glass(18)
         let l = UILabel()
         l.text = text
@@ -492,26 +493,31 @@ extension EditorViewController {
         l.font = .systemFont(ofSize: 14, weight: .medium)
         l.numberOfLines = 2
         l.textAlignment = .center
-        let extra: CGFloat = action == nil ? 0 : 80
+        let extra: CGFloat = CGFloat(actions.count) * 72
         let w = min(view.bounds.width - 40, l.sizeThatFits(CGSize(width: 520, height: 80)).width + 36 + extra)
         let h = l.sizeThatFits(CGSize(width: w - 36 - extra, height: 80)).height + 22
         v.frame = CGRect(x: (view.bounds.width - w) / 2, y: view.bounds.height - view.safeAreaInsets.bottom - h - 24, width: w, height: h)
         l.frame = CGRect(x: 18, y: 11, width: w - 36 - extra, height: h - 22)
         v.contentView.addSubview(l)
-        if let action = action {
-            let run = action.1
+        for (i, a) in actions.enumerated() {
+            let run = a.1
             var c = UIButton.Configuration.plain()
-            c.title = action.0
+            c.title = a.0
             c.baseForegroundColor = accent
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var t = $0; t.font = .systemFont(ofSize: 15, weight: .semibold); return t }
             let b = UIButton(configuration: c)
-            b.frame = CGRect(x: w - extra - 8, y: 0, width: extra, height: h)
+            b.frame = CGRect(x: w - extra - 8 + CGFloat(i) * 72, y: 0, width: 72, height: h)
             b.addAction(UIAction { [weak v] _ in run(); v?.removeFromSuperview() }, for: .touchUpInside)
             v.contentView.addSubview(b)
         }
         v.alpha = 0
         view.addSubview(v)
         UIView.animate(withDuration: 0.2) { v.alpha = 1 }
-        UIView.animate(withDuration: 0.3, delay: action == nil ? 2.6 : 8, options: [.allowUserInteraction]) { v.alpha = 0.01 } completion: { _ in v.removeFromSuperview() }
+        // the fade starts only after the wait (a fade with a delay made the toast count as gone, so its buttons took no taps)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (actions.isEmpty ? 2.6 : 8)) { [weak v] in
+            guard let v = v, v.superview != nil else { return }
+            UIView.animate(withDuration: 0.3) { v.alpha = 0 } completion: { _ in v.removeFromSuperview() }
+        }
     }
 }
 
