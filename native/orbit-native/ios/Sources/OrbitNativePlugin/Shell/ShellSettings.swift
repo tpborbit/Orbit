@@ -872,7 +872,7 @@ final class ShellMenuDelegate: NSObject, UIContextMenuInteractionDelegate {
 extension ShellSettings {
     /// the app's own folder-tab colours in order (Notebooks, Today, Planner, Tasks, Focus, Study): tab n and tab n+6 match
     static func paperTabs(_ t: ShellTheme) -> [UIColor] {
-        [t.dark ? UIColor(white: 0.24, alpha: 1) : UIColor(red: 0.94, green: 0.925, blue: 0.894, alpha: 1), t.pMid, t.pDark, t.pSand,
+        [UIColor(red: 0.94, green: 0.925, blue: 0.894, alpha: 1), t.pMid, t.pDark, t.pSand,
          UIColor(red: 0.847, green: 0.812, blue: 0.769, alpha: 1), t.pLight]
     }
 
