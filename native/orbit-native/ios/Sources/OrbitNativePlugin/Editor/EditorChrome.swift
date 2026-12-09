@@ -623,7 +623,9 @@ extension EditorViewController {
             let tabsOn = chrome.tabs != nil && config.openDocs.count > 0
             titleLabel.isHidden = tabsOn
             let ls = left.systemLayoutSizeFitting(CGSize(width: max(200, right.frame.minX - 24), height: 38), withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .required)
-            left.frame = CGRect(x: 12, y: safe.top + 6, width: min(ls.width, right.frame.minX - 24), height: 38)
+            // beside the window's own buttons (iPadOS 26 windows), not under them
+            let lx = 12 + view.windowControlsInset
+            left.frame = CGRect(x: lx, y: safe.top + 6, width: min(ls.width, right.frame.minX - lx - 12), height: 38)
             if let t = chrome.tabs {
                 t.isHidden = !tabsOn
                 t.frame = CGRect(x: left.frame.maxX + 8, y: safe.top + 4, width: max(0, right.frame.minX - 8 - left.frame.maxX - 8), height: NotebookTabs.height)

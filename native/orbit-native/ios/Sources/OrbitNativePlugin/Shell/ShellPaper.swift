@@ -119,7 +119,7 @@ final class ShellPaperBar: UIView {
         super.layoutSubviews()
         let top = safeAreaInsets.top
         let ls = left.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        left.frame = CGRect(x: 20, y: top + 12, width: ls.width, height: 36)
+        left.frame = CGRect(x: 20 + windowControlsInset, y: top + 12, width: ls.width, height: 36)
         let ts = tabs.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         // after the buttons and the focus pill; when they don't all fit, the tabs scroll sideways
         let pillW: CGFloat = (root?.pill.isHidden ?? true) ? 0 : (root?.pill.bounds.width ?? 0) + 10
