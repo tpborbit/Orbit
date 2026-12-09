@@ -62,6 +62,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// how fast the pages are going by (points a second), to skip loading pages that only fly past
     var scrollSpeed: CGFloat = 0
     var lastScroll: (y: CGFloat, t: CFTimeInterval) = (0, 0)
+    /// a flick gliding at a capped speed (see scrollViewWillEndDragging)
+    var glideLink: CADisplayLink?
+    var glideSpeed: CGFloat = 0
+    var glideLast: CFTimeInterval = 0
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
     weak var stickerPanel: StickerPanelController?
     /// the picture being replaced (the photo picker's result goes to it)
@@ -145,6 +149,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     override func viewDidLoad() {
+        OrbitTrail.note("editor: setting up")
         super.viewDidLoad()
         pictureToken = NotificationCenter.default.addObserver(forName: Gif.ready, object: nil, queue: .main) { [weak self] n in
             guard let self = self, let fid = n.userInfo?["fid"] as? String else { return }
@@ -537,6 +542,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     private var countedOnScreen = false
 
     override func viewDidAppear(_ animated: Bool) {
+        OrbitTrail.note("editor: on screen")
         super.viewDidAppear(animated)
         if !countedOnScreen { countedOnScreen = true; EditorViewController.onScreen += 1 }
         // picture loading belongs to the notebook on screen (one loaded ahead in the background had taken it over
@@ -2881,13 +2887,46 @@ extension EditorViewController {
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { scrollSpeed = 0; loadVisible(); checkToolbarBackdrop(force: true) }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { scrollSpeed = 0; loadVisible(); checkToolbarBackdrop(force: true) } }
 
-    /// a flick goes at most about three screens, like GoodNotes: racing through dozens of pages in a second
-    /// loaded them all at once and ran the iPad out of memory
+    /// a flick never goes faster than about 1.5 screens a second, the whole way (like GoodNotes): racing through
+    /// dozens of pages crashed Orbit. A fast flick is taken over here and glides at that speed, easing to a stop.
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
-        let from = scroll.contentOffset.y, to = targetContentOffset.pointee.y
-        let most = scroll.bounds.height * 3
-        if abs(to - from) > most {
-            targetContentOffset.pointee.y = from + (to > from ? most : -most)
+        let v = velocity.y * 1000 // points a second
+        let most = scroll.bounds.height * 1.5
+        guard abs(v) > most * 0.6 else { return }
+        targetContentOffset.pointee = scroll.contentOffset
+        startGlide(max(-most, min(most, v)))
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { stopGlide() }
+
+    func startGlide(_ v: CGFloat) {
+        stopGlide()
+        glideSpeed = v
+        glideLast = CACurrentMediaTime()
+        let link = CADisplayLink(target: self, selector: #selector(glideStep))
+        link.add(to: .main, forMode: .common)
+        glideLink = link
+    }
+
+    func stopGlide() {
+        glideLink?.invalidate()
+        glideLink = nil
+    }
+
+    @objc func glideStep() {
+        let now = CACurrentMediaTime(), dt = CGFloat(min(0.05, now - glideLast))
+        glideLast = now
+        let minY = -scroll.adjustedContentInset.top
+        let maxY = max(minY, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+        var y = scroll.contentOffset.y + glideSpeed * dt
+        y = max(minY, min(maxY, y))
+        glideSpeed *= pow(0.2, dt) // eases off (gone in about two seconds)
+        scroll.contentOffset.y = y
+        if abs(glideSpeed) < 25 || y == minY || y == maxY {
+            stopGlide()
+            scrollSpeed = 0
+            loadVisible()
+            checkToolbarBackdrop(force: true)
         }
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { checkToolbarBackdrop(force: true) }
