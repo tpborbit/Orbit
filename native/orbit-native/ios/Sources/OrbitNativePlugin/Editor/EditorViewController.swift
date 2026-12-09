@@ -59,6 +59,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var chromeInkNow: [String: UIColor] = [:]
     var chromeLookAt: CFTimeInterval = 0
     var toolbarOverLight = false
+    /// how fast the pages are going by (points a second), to skip loading pages that only fly past
+    var scrollSpeed: CGFloat = 0
+    var lastScroll: (y: CGFloat, t: CFTimeInterval) = (0, 0)
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
     weak var stickerPanel: StickerPanelController?
     /// the picture being replaced (the photo picker's result goes to it)
@@ -603,6 +606,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        let now = CACurrentMediaTime(), y = scroll.contentOffset.y
+        if now - lastScroll.t > 0.001 { scrollSpeed = scrollSpeed * 0.5 + abs(y - lastScroll.y) / CGFloat(now - lastScroll.t) * 0.5 }
+        lastScroll = (y, now)
         checkToolbarBackdrop()
         loadVisible()
         positionTextView()
@@ -627,9 +633,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let mid = visible.midY
         var best = 0
         var bestD = CGFloat.greatestFiniteMagnitude
+        // racing past (faster than about two screens a second): pages flying by aren't drawn; they are once it slows
+        let racing = scrollSpeed > scroll.bounds.height * 2 && (scroll.isDecelerating || scroll.isDragging)
         for (i, v) in pageViews.enumerated() {
             if v.frame.intersects(near) {
-                if !v.loaded { v.focus = focusState; v.load(model.on(v.page.ownerId), snaps: model.snaps) }
+                if !v.loaded && (!racing || v.frame.intersects(visible.insetBy(dx: 0, dy: visible.height * 0.25))) { v.focus = focusState; v.load(model.on(v.page.ownerId), snaps: model.snaps) }
             } else if !v.frame.intersects(far) {
                 v.unload()
             }
@@ -2870,7 +2878,18 @@ extension EditorViewController {
 
 extension EditorViewController {
     // the see-through toolbar looks at the page behind it again once scrolling stops
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { checkToolbarBackdrop(force: true) }
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { checkToolbarBackdrop(force: true) } }
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { scrollSpeed = 0; loadVisible(); checkToolbarBackdrop(force: true) }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { scrollSpeed = 0; loadVisible(); checkToolbarBackdrop(force: true) } }
+
+    /// a flick goes at most about three screens, like GoodNotes: racing through dozens of pages in a second
+    /// loaded them all at once and ran the iPad out of memory
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        let from = scroll.contentOffset.y, to = targetContentOffset.pointee.y
+        let most = scroll.bounds.height * 3
+        if abs(to - from) > most {
+            targetContentOffset.pointee.y = from + (to > from ? most : -most)
+            OrbitTrail.note("flick held to 3 screens")
+        }
+    }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { checkToolbarBackdrop(force: true) }
 }
