@@ -149,6 +149,7 @@ function docSummary(d: OrbitDocument) {
     kind: d.kind,
     folderId: d.folderId ?? '',
     favorite: !!d.favorite,
+    locked: !!d.locked,
     updatedAt: d.updatedAt,
     pages: d.pages.length,
     page: at >= 0 ? at + 1 : 1,
@@ -768,6 +769,9 @@ export function useNativeShellBridge() {
           if (id) nav(`/doc/${id}`)
           break
         }
+        case 'lockDoc':
+          await db.documents.update(s('id'), { locked: !!c.on })
+          break
         case 'setBackupPlan':
           setBackupPlan(s('every') || 'close')
           push()

@@ -352,6 +352,11 @@ export async function openNativeEditor(
   // another one is still opening (a quick double tap, two windows): wait for it rather than the web editor
   for (let i = 0; opening && i < 100; i++) await new Promise((r) => setTimeout(r, 50))
   if (opening) return { reason: isIosApp ? 'back' : 'classic' }
+  // a locked notebook: Face ID or the lock password first
+  if (doc.locked && isIosApp) {
+    const r = await OrbitNative.notebookUnlock({ id: doc.id, title: doc.title }).catch(() => ({ ok: false }))
+    if (!r.ok) return { reason: 'back' }
+  }
   opening = true
   openCount++
   try {
@@ -766,6 +771,8 @@ export async function openNativeEditor(
               const docs = (await db.documents.toArray()).sort((x, y) => (y.updatedAt > x.updatedAt ? 1 : -1))
               for (const d of docs) {
                 if (run !== searchRun) return
+                // locked notebooks stay out of search
+                if (d.locked) continue
                 const order = new Map(d.pages.map((p, i) => [p.id, i]))
                 if (d.title.toLowerCase().includes(ql)) hits.push({ docId: d.id, title: d.title, kind: 'title', snippet: d.title })
                 const objs = (await db.canvasObjects.where('ownerId').startsWith(`${d.id}:`).toArray()) as CanvasObject[]

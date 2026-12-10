@@ -23,6 +23,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "calendarEvents", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveCalendarEvent", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "backupTargets", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "notebookUnlock", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "backupWrite", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "deleteCalendarEvent", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pdfStatus", returnType: CAPPluginReturnPromise),

@@ -540,8 +540,26 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
             },
             UIAction(title: "Duplicate", image: UIImage(systemName: "plus.square.on.square")) { _ in OrbitShell.command("duplicateDoc", ["id": d.id]) },
             UIAction(title: "Version history…", image: UIImage(systemName: "clock.arrow.circlepath")) { _ in OrbitShell.command("showVersions", ["id": d.id]) },
+            UIAction(title: d.locked ? "Remove lock…" : "Lock…", image: UIImage(systemName: d.locked ? "lock.open" : "lock")) { [weak self] _ in self?.toggleLock(d) },
             UIAction(title: "Move to Recycle Bin", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in OrbitShell.command("deleteDoc", ["id": d.id]) },
         ])
+    }
+
+    /// Lock… (choosing the lock password the first time) / Remove lock… (after Face ID or the password)
+    private func toggleLock(_ d: ShellDoc) {
+        guard let vc = root?.host else { return }
+        if d.locked {
+            NotebookLock.unlock(id: d.id, title: d.title, from: vc) { ok in if ok { OrbitShell.command("lockDoc", ["id": d.id, "on": false]) } }
+        } else if NotebookLock.hasPassword {
+            OrbitShell.command("lockDoc", ["id": d.id, "on": true])
+            root?.toast("“\(d.title)” locked")
+        } else {
+            NotebookLock.choosePassword(from: vc) { [weak self] ok in
+                guard ok else { return }
+                OrbitShell.command("lockDoc", ["id": d.id, "on": true])
+                self?.root?.toast("“\(d.title)” locked")
+            }
+        }
     }
 
     private func rename(_ d: ShellDoc) {
@@ -674,6 +692,8 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     func cover(_ d: ShellDoc) -> UIImage? {
+        // locked: a padlock, not the page
+        if d.locked && !NotebookLock.unlocked.contains(d.id) { return NotebookLock.cover(aspect: CGFloat(d.h / max(1, d.w))) }
         let ink = "\(d.id)|\(d.updatedAt)"
         if let c = ShellNotebooks.inkCovers.object(forKey: ink as NSString) { return c }
         if !coverAsked.contains(ink) {
