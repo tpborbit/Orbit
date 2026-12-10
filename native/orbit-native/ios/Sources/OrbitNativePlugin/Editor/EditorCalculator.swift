@@ -1256,7 +1256,7 @@ extension EditorViewController {
         data["variant"] = "text"
         data["text"] = text
         data.removeValue(forKey: "items")
-        let lines = text.split(separator: "\n").map { $0.count }.max() ?? 10
+        let lines = text.components(separatedBy: "\n").map { $0.count }.max() ?? 10
         let w = min(Double(page.bounds.width) * 0.8, max(120, Double(lines) * num(data["fontSize"], 20) * 0.62 + 24))
         let d: [String: Any] = ["id": newId(), "ownerId": page.page.ownerId, "type": "text", "x": Double(c.x) - w / 2, "y": Double(c.y) - 20, "width": w, "height": 40,
                                 "rotation": 0, "z": model.nextZ(page.page.ownerId), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
