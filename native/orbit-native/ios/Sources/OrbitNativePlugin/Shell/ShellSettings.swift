@@ -153,13 +153,14 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
                 .toggle("Send crash reports automatically", "What went wrong and on which screen — never your notes", OrbitTrail.autoSend, { v in OrbitTrail.autoSend = v }),
                 .link("See what was sent", OrbitTrail.lastSent == nil ? "Nothing sent yet" : nil, { [weak self] in self?.showReport(OrbitTrail.lastSent ?? "Nothing has been sent.") }),
                 .link("Copy last report", OrbitTrail.lastReport == nil ? "No report yet" : nil, { [weak self] in
-                    guard let r = OrbitTrail.lastReport, let v = self?.view else { return }
+                    guard let r = OrbitTrail.lastReport, let v = self else { return }
                     UIPasteboard.general.string = r
                     ShellToast.show(in: v, "Report copied")
                 }),
             ], nil),
             ("about", "About Orbit", "info.circle", [
                 .info("Orbit for iPad", "Native"),
+                .link("Tour", "Seven tips for the gestures you can't see", { [weak self] in if let v = self { OrbitTour.show(in: v) } }),
             ], nil),
         ]
     }
@@ -175,7 +176,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         c.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak c] _ in c?.dismiss(animated: true) })
         let nav = UINavigationController(rootViewController: c)
         nav.modalPresentationStyle = .formSheet
-        present(nav, animated: true)
+        present(nav)
     }
 
     private func accountRows() -> [Row] {

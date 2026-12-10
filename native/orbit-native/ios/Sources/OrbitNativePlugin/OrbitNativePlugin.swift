@@ -78,6 +78,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
             if let host = self?.bridge?.viewController { ShellGate.show(in: host) }
             guard let self = self, let view = self.bridge?.viewController?.view else { return }
             OrbitTrail.offerReport(in: view)
+            OrbitTour.showIfNew(in: view)
             let p = UIPencilInteraction()
             p.delegate = self
             view.addInteraction(p)
