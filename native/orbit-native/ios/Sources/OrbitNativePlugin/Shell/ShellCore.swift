@@ -117,7 +117,7 @@ struct ShellTheme {
 
 struct ShellDoc {
     var id = "", title = "", kind = "", folderId = "", updatedAt = "", paper = ""
-    var favorite = false, planner = false
+    var favorite = false, planner = false, locked = false
     var pages = 0, page = 1
     var pageIds: [String] = []
     var firstKind = "", fileId = "", template = "", index = 0
@@ -131,6 +131,7 @@ struct ShellDoc {
         paper = d["paper"] as? String ?? ""
         pageIds = d["pageIds"] as? [String] ?? []
         favorite = d["favorite"] as? Bool ?? false
+        locked = d["locked"] as? Bool ?? false
         planner = d["planner"] as? Bool ?? false
         pages = (d["pages"] as? NSNumber)?.intValue ?? 0
         page = (d["page"] as? NSNumber)?.intValue ?? 1

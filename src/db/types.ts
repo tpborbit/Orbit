@@ -279,6 +279,8 @@ export interface DocPage {
 
 export interface OrbitDocument extends BaseRecord {
   title: string
+  /** locked: opens only with Face ID or the lock password (iPad) */
+  locked?: boolean
   /** view the document with inverted colours (dark page, light ink); pictures keep their colours */
   invert?: boolean
   kind: 'pdf' | 'notebook'
