@@ -2541,7 +2541,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         pageMenuButton.menu = UIMenu(title: "Page \(i + 1)", children: [UIMenu(options: .displayInline, children: [status])] + compactItems + [
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
-                UIAction(title: "Version history…", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.close("versions") },
                 UIAction(title: "Layers…", image: UIImage(systemName: "square.3.layers.3d")) { [weak self] _ in self?.openLayers() },
                 UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus"), attributes: UIApplication.shared.supportsMultipleScenes ? [] : .disabled) { [weak self] _ in self?.onCommand?(["cmd": "new-window"]) },
                 UIAction(title: "Focus timer & Café", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },

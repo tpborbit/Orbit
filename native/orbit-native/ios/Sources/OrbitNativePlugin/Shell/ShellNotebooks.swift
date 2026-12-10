@@ -539,7 +539,6 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
                 self?.askWhere(title: "Move to", subtitle: d.title, button: "Move here", start: d.folderId) { id in OrbitShell.command("moveDoc", ["id": d.id, "folderId": id]) }
             },
             UIAction(title: "Duplicate", image: UIImage(systemName: "plus.square.on.square")) { _ in OrbitShell.command("duplicateDoc", ["id": d.id]) },
-            UIAction(title: "Version history…", image: UIImage(systemName: "clock.arrow.circlepath")) { _ in OrbitShell.command("showVersions", ["id": d.id]) },
             UIAction(title: d.locked ? "Remove lock…" : "Lock…", image: UIImage(systemName: d.locked ? "lock.open" : "lock")) { [weak self] _ in self?.toggleLock(d) },
             UIAction(title: "Move to Recycle Bin", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in OrbitShell.command("deleteDoc", ["id": d.id]) },
         ])

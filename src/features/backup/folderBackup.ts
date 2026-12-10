@@ -69,8 +69,6 @@ let idleTimer: ReturnType<typeof setTimeout> | undefined
 /** a notebook was closed: back it up later, when nothing is being opened (building its file takes a moment,
  *  and doing it right away slowed down opening the next notebook) */
 export function backupAfterClose(id: string) {
-  // a version for Version history too (cheap: no file is built)
-  void import('../versions/versions').then((m) => m.snapshotDoc(id)).catch(() => {})
   // backups once a day / week instead: they happen in dailyBackup
   if (backupPlan() !== 'close') return
   waiting.add(id)

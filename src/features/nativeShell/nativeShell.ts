@@ -69,7 +69,7 @@ async function bringIn(f: File, c: Record<string, unknown>): Promise<string> {
 }
 
 import { backupChanged, backupPlan, dailyBackup, setBackupPlan } from '../backup/folderBackup'
-import { restoreVersion, snapshotDoc, startVersioning } from '../versions/versions'
+import { restoreVersion, snapshotDoc } from '../versions/versions'
 
 let stopCafeWatch: (() => void) | undefined
 const SHELL_OFF_KEY = 'orbit-native-shell-off'
@@ -389,7 +389,6 @@ export function useNativeShellBridge() {
     const unCal = useCalendars.subscribe(push)
     // once a day: notebooks changed since their last backup go to the backup folders (if any are on)
     dailyBackup()
-    startVersioning()
     void loadCalendars()
     void toolColors().then((c) => ((toolColorsCache = c), push()))
     void (async () => {
