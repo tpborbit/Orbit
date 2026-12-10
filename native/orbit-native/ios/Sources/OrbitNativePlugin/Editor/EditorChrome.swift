@@ -890,7 +890,9 @@ extension EditorViewController {
         insert.menu = UIMenu(children: [("task", "Task card", "square-check-big"), ("project", "Project card", "folder-kanban"), ("goal", "Goal card", "target"), ("note", "Note card", "notebook-text"),
                                         ("calendar", "Calendar", "calendar-days"), ("focus", "Focus timer", "timer"), ("habits", "Habit tracker", "repeat")].map { k, title, ic in
             UIAction(title: title, image: icon(ic, size: 20)) { [weak self] _ in self?.requestPicker(k) }
-        })
+        } + [UIMenu(options: .displayInline, children: [
+            UIAction(title: "Scan document", subtitle: "Add pages from the camera", image: UIImage(systemName: "doc.viewfinder")) { [weak self] _ in self?.scanDocument() },
+        ])])
         insert.showsMenuAsPrimaryAction = true
         buttons["insert"] = insert
         // your toolbar (toolbar settings or Settings → Toolbar): the tools you keep, in your order

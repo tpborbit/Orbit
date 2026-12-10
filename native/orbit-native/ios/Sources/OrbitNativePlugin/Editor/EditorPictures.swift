@@ -615,6 +615,7 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
             b("Camera", "camera") { [weak self] in self?.camera() },
             b("Photos", "photo.on.rectangle") { [weak self] in self?.dismiss(animated: true) { host.pickPhoto() } },
             b("Files", "folder") { [weak self] in self?.dismiss(animated: true) { host.pickImageFile() } },
+            b("Scan", "doc.viewfinder") { [weak self] in self?.dismiss(animated: true) { host.scanDocument() } },
         ])
         row.spacing = 8
         row.distribution = .fillEqually

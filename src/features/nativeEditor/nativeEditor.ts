@@ -1127,6 +1127,30 @@ export async function openNativeEditor(
             useOpenDocs.getState().move(a.from, a.to)
             break
           }
+          case 'scan-pages': {
+            // pages from the document camera: one PDF (scans with their text hidden underneath for search),
+            // added as pages after this one
+            const a = c as unknown as { pageId: string; data: string; count: number }
+            const cur = await db.documents.get(doc.id)
+            if (!cur) break
+            const bytes = Uint8Array.from(atob(a.data), (ch) => ch.charCodeAt(0))
+            const { PDFDocument } = await import('pdf-lib')
+            const pdf = await PDFDocument.load(bytes, { updateMetadata: false })
+            const fid = newId()
+            await db.files.add({ id: fid, name: `Scan ${new Date().toLocaleDateString()}.pdf`, type: 'application/pdf', size: bytes.byteLength, blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), createdAt: nowIso() })
+            const made: DocPage[] = pdf.getPages().map((pg, k) => {
+              const { width, height } = pg.getSize()
+              return { id: newId(), source: { kind: 'pdf', index: k, fileId: fid }, width, height, rotation: 0 }
+            })
+            const pages = [...cur.pages]
+            const i = pages.findIndex((p) => p.id === a.pageId)
+            pages.splice(i < 0 ? pages.length : i + 1, 0, ...made)
+            await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
+            const next = { ...cur, pages }
+            if (!mock()) await ensureCopied(fid).catch(() => {})
+            send({ pages: configPages(next), focus: made[0]?.id ?? a.pageId, objects: [] })
+            break
+          }
           case 'page-add':
           case 'page-duplicate':
           case 'page-delete':

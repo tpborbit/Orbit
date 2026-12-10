@@ -75,6 +75,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var writeBatch: [String] = []
     weak var writePage: PageView?
     var writeTimer: Timer?
+    var scanDelegate: ScanDelegate?
     var rulerAngle: CGFloat = 0
     var rulerGestures: RulerGestures?
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
