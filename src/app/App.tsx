@@ -34,6 +34,7 @@ const FocusPage = lazy(() => import('../pages/FocusPage').then((m) => ({ default
 const StudyPage = lazy(() => import('../pages/StudyPage').then((m) => ({ default: m.StudyPage })))
 const AnalyticsPage = lazy(() => import('../pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })))
 const TrashPage = lazy(() => import('../pages/TrashPage').then((m) => ({ default: m.TrashPage })))
+const VersionsPage = lazy(() => import('../pages/VersionsPage').then((m) => ({ default: m.VersionsPage })))
 const SettingsPage = lazy(() => import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -149,6 +150,7 @@ export function App() {
                 <Route path="/study" element={<StudyPage />} />
                 <Route path="/documents" element={<DocumentsPage />} />
                 <Route path="/trash" element={<TrashPage />} />
+                <Route path="/versions" element={<VersionsPage />} />
                 <Route path="/doc/:id" element={<DocumentPage />} />
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />

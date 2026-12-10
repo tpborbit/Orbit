@@ -135,6 +135,8 @@ export async function purgeTrash(t: TrashItem) {
     }
     await db.trash.delete(t.id)
   })
+  // its Version history goes too
+  for (const d of [t.payload.document, ...(t.payload.documents ?? [])]) if (d) await db.versions.where('docId').equals(d.id).delete()
 }
 
 export async function emptyTrash() {

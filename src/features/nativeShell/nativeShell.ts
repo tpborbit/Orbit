@@ -13,7 +13,7 @@ import type { DocFolder, OrbitDocument, Settings } from '../../db/types'
 import { toast } from '../../components/glass/toast'
 import { storeImage } from '../../lib/files'
 import { createBoard, createProject, createTask, deleteProject, deleteTask, getDayBoard, getSettings, setTaskDone, updateSettings, updateTask, deleteDocument, duplicateDocument } from '../../db/repo'
-import type { Board, CalendarEvent, RepeatRule, FocusSession, Playlist, Project, StudyVideo, Task, TrashItem, VideoCategory } from '../../db/types'
+import type { Board, CalendarEvent, DocVersion, RepeatRule, FocusSession, Playlist, Project, StudyVideo, Task, TrashItem, VideoCategory } from '../../db/types'
 import { emptyTrash, purgeTrash, restoreTrash } from '../../db/trash'
 import { ORBIT, savePlannerEvent, shownCalendars, expandOwn, saveToDevice, refreshCalendars } from '../calendar/events'
 import { deleteDeviceEvent } from '../calendar/device'
@@ -68,7 +68,8 @@ async function bringIn(f: File, c: Record<string, unknown>): Promise<string> {
   return r.board ? `/board/${r.board.id}` : `/doc/${r.doc.id}`
 }
 
-import { backupChanged, dailyBackup } from '../backup/folderBackup'
+import { backupChanged, backupPlan, dailyBackup, setBackupPlan } from '../backup/folderBackup'
+import { restoreVersion, snapshotDoc, startVersioning } from '../versions/versions'
 
 let stopCafeWatch: (() => void) | undefined
 const SHELL_OFF_KEY = 'orbit-native-shell-off'
@@ -284,6 +285,7 @@ export function useNativeShellBridge() {
     let cats: VideoCategory[] = []
     let playlists: Playlist[] = []
     let trash: TrashItem[] = []
+    let versions: DocVersion[] = []
     let boards: Board[] = []
     let storage = 0
     let pending = 0
@@ -326,6 +328,14 @@ export function useNativeShellBridge() {
           categories: cats.map((c) => ({ id: c.id, name: c.name })),
           playlists: playlists.map((p) => ({ id: p.id, name: p.name, videoIds: p.videoIds, favorite: p.favorite })),
           trash: trash.map((t) => ({ id: t.id, kind: t.kind, name: t.name, deletedAt: t.deletedAt })),
+          versions: (() => {
+            // the notebook whose history is shown: /versions?doc=<id>
+            const q = location.hash.split('?')[1] ?? ''
+            const versionsFor = location.hash.startsWith('#/versions') ? new URLSearchParams(q).get('doc') ?? '' : ''
+            const d = docs.find((x) => x.id === versionsFor)
+            return { docId: versionsFor, title: d?.title ?? '', list: versions.filter((v) => v.docId === versionsFor).sort((a, b) => b.at - a.at).map((v) => ({ id: v.id, at: v.at, pages: v.pages, changed: v.changed })) }
+          })(),
+          backupPlan: backupPlan(),
           boards: boards.map((b) => ({ id: b.id, name: b.name, updatedAt: b.updatedAt, plannerDate: b.plannerDate ?? '', favorite: b.favorite })),
           focusPrefs: { ...settings.focus },
           focusLink: { taskId: timer.taskId ?? '', subject: timer.subject ?? '', planned: timer.plannedMs, focusCount: timer.focusCount },
@@ -369,6 +379,7 @@ export function useNativeShellBridge() {
       liveQuery(() => db.videoCategories.toArray()).subscribe((x) => ((cats = x), push())),
       liveQuery(() => db.playlists.toArray()).subscribe((x) => ((playlists = x), push())),
       liveQuery(() => db.trash.toArray()).subscribe((x) => ((trash = x), push())),
+      liveQuery(() => db.versions.toArray()).subscribe((x) => ((versions = x), push())),
       liveQuery(() => db.boards.orderBy('updatedAt').reverse().limit(60).toArray()).subscribe((x) => ((boards = x), push())),
     ]
     const unOpen = useOpenDocs.subscribe(push)
@@ -377,6 +388,7 @@ export function useNativeShellBridge() {
     const unCal = useCalendars.subscribe(push)
     // once a day: notebooks changed since their last backup go to the backup folders (if any are on)
     dailyBackup()
+    startVersioning()
     void loadCalendars()
     void toolColors().then((c) => ((toolColorsCache = c), push()))
     void (async () => {
@@ -742,6 +754,24 @@ export function useNativeShellBridge() {
           await db.playlists.delete(s('id'))
           break
         // ---- recycle bin & boards
+        case 'showVersions': {
+          await snapshotDoc(s('id')).catch(() => false)
+          nav(`/versions?doc=${s('id')}`)
+          break
+        }
+        case 'restoreVersion': {
+          const v = await db.versions.get(s('id'))
+          if (!v) break
+          // the notebook can't be open while it's put back
+          if (!c.copy) useOpenDocs.getState().close(v.docId)
+          const id = await restoreVersion(s('id'), !!c.copy)
+          if (id) nav(`/doc/${id}`)
+          break
+        }
+        case 'setBackupPlan':
+          setBackupPlan(s('every') || 'close')
+          push()
+          break
         case 'restoreTrash': {
           const t = await db.trash.get(s('id'))
           if (t) await restoreTrash(t)

@@ -171,6 +171,10 @@ struct ShellState {
     var categories: [[String: Any]] = []
     var playlists: [[String: Any]] = []
     var trash: [[String: Any]] = []
+    /// Version history of the notebook being looked at: docId, title, list [{id, at, pages, changed}]
+    var versions: [String: Any] = [:]
+    /// backups: "close" | "day" | "week"
+    var backupPlan = "close"
     var boards: [[String: Any]] = []
     var focusPrefs: [String: Any] = [:]
     var focusLink: [String: Any] = [:]
@@ -206,6 +210,8 @@ struct ShellState {
         categories = d["categories"] as? [[String: Any]] ?? []
         playlists = d["playlists"] as? [[String: Any]] ?? []
         trash = d["trash"] as? [[String: Any]] ?? []
+        versions = d["versions"] as? [String: Any] ?? [:]
+        backupPlan = d["backupPlan"] as? String ?? "close"
         boards = d["boards"] as? [[String: Any]] ?? []
         focusPrefs = d["focusPrefs"] as? [String: Any] ?? [:]
         focusLink = d["focusLink"] as? [String: Any] ?? [:]
@@ -360,6 +366,7 @@ final class ShellRootView: UIView {
         "/study": ShellStudy(),
         "/analytics": ShellInsights(),
         "/trash": ShellTrash(),
+        "/versions": ShellVersions(),
         "/workspace": ShellWorkspace(),
     ]
     let pill = ShellFocusPill()

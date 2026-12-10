@@ -348,7 +348,7 @@ export async function openNativeEditor(
   startPageId?: string,
   /** show a web picker (photos, stickers, cards…) and resolve with the new items (stored here) */
   onRequest?: (req: NativeRequest) => Promise<CanvasObject[]>,
-): Promise<{ reason: 'back' | 'classic' | 'open'; pageId?: string; docId?: string }> {
+): Promise<{ reason: 'back' | 'classic' | 'open' | 'versions'; pageId?: string; docId?: string }> {
   // another one is still opening (a quick double tap, two windows): wait for it rather than the web editor
   for (let i = 0; opening && i < 100; i++) await new Promise((r) => setTimeout(r, 50))
   if (opening) return { reason: isIosApp ? 'back' : 'classic' }
@@ -1429,6 +1429,7 @@ export async function openNativeEditor(
       const [docId, at] = result.reason.slice(5).split('#')
       return { reason: 'open', docId, pageId: at || undefined }
     }
+    if (result.reason === 'versions') return { reason: 'versions', pageId: result.pageId }
     return { reason: result.reason === 'classic' ? 'classic' : 'back', pageId: result.pageId }
   } finally {
     openCount = Math.max(0, openCount - 1)

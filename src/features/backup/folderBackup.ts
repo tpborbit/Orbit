@@ -69,6 +69,10 @@ let idleTimer: ReturnType<typeof setTimeout> | undefined
 /** a notebook was closed: back it up later, when nothing is being opened (building its file takes a moment,
  *  and doing it right away slowed down opening the next notebook) */
 export function backupAfterClose(id: string) {
+  // a version for Version history too (cheap: no file is built)
+  void import('../versions/versions').then((m) => m.snapshotDoc(id)).catch(() => {})
+  // backups once a day / week instead: they happen in dailyBackup
+  if (backupPlan() !== 'close') return
   waiting.add(id)
   clearTimeout(idleTimer)
   const later = () => {
@@ -120,5 +124,30 @@ export function backupChanged(all = false, progress?: (done: number, total: numb
   return running
 }
 
-/** (no daily pass any more: backups happen when notebooks close, to keep the iPad's work down) */
-export function dailyBackup() {}
+const PLAN_KEY = 'orbit-backup-every'
+export type BackupPlan = 'close' | 'day' | 'week'
+/** how often backups happen: when a notebook closes (default), once a day or once a week */
+export function backupPlan(): BackupPlan {
+  const v = localStorage.getItem(PLAN_KEY)
+  return v === 'day' || v === 'week' ? v : 'close'
+}
+export function setBackupPlan(v: string) {
+  localStorage.setItem(PLAN_KEY, v === 'day' || v === 'week' ? v : 'close')
+  dailyBackup()
+}
+
+let planTimer: ReturnType<typeof setTimeout> | undefined
+/** daily / weekly plans: when Orbit is open and the time has come (and no notebook is being written in),
+ *  every notebook changed since its last backup is backed up */
+export function dailyBackup() {
+  clearTimeout(planTimer)
+  const plan = backupPlan()
+  if (plan === 'close') return
+  const every = plan === 'day' ? 86_400_000 : 7 * 86_400_000
+  const last = Number(localStorage.getItem(DAY_KEY) || 0)
+  const wait = Math.max(60_000, last + every - Date.now())
+  planTimer = setTimeout(() => {
+    if (editorOpen()) return dailyBackup()
+    void backupChanged().finally(() => dailyBackup())
+  }, Math.min(wait, 2 ** 31 - 1))
+}

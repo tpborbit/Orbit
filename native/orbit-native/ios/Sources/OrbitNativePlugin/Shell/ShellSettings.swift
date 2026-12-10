@@ -218,7 +218,14 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             let f = RelativeDateTimeFormatter()
             return "Last backup " + f.localizedString(for: d, relativeTo: Date())
         }()
-        rows.append(.button("Back up now", lastText + " · also when you close a notebook (if it changed)", "Back up now", false, { [weak self] in
+        rows.append(.menu("How often", "Notebooks that changed since their last backup", [("close", "When a notebook closes"), ("day", "Once a day"), ("week", "Once a week")], st.backupPlan, { v in
+            OrbitShell.command("setBackupPlan", ["every": v])
+        }))
+        rows.append(.menu("Older copies kept", "Per notebook, in the backup folder's Versions", [("5", "5"), ("10", "10"), ("20", "20"), ("30", "30")], "\(OrbitBackup.keep)", { [weak self] v in
+            OrbitBackup.keep = Int(v) ?? 10
+            if let s = self { s.apply(s.st) }
+        }))
+        rows.append(.button("Back up now", lastText, "Back up now", false, { [weak self] in
             guard OrbitBackup.anyOn else { self?.root?.toast("Turn on a backup folder first"); return }
             OrbitShell.command("backupNow", ["all": true])
         }))
