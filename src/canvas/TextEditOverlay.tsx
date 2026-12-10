@@ -66,7 +66,7 @@ export function TextEditOverlay({
         return
       }
     } else {
-      data = { ...data, text: value }
+      data = { ...data, text: value, ...(value !== data.text ? { spans: undefined } : {}) }
       if (!value.trim()) {
         s.commit([{ id: cur.id, delete: true }])
         return

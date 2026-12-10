@@ -7,7 +7,7 @@ import { db } from '../db/db'
 import type { CanvasObject, TextData } from '../db/types'
 import { strokePath, INK_PRESETS } from './ink'
 import { drawPencil } from './pencil'
-import { CHECK_ROW, FONT_FAMILY, LINE_HEIGHT, TEXT_PAD, fontStack, fontStyle, loadTextFonts } from './text'
+import { CHECK_ROW, FONT_FAMILY, LINE_HEIGHT, TEXT_PAD, fontStack, fontStyle, layoutRich, loadTextFonts } from './text'
 import { invertColor, tapGate, useCanvasData, useInvert, useViewScale } from './context'
 import { useDisplayImage, usePdfPageBitmap } from './media'
 import { animateGif, loadGif, type GifPlayer } from './gif'
@@ -125,7 +125,27 @@ export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>;
       {d.variant !== 'sticky' && d.variant !== 'callout' && (
         <Rect width={o.width} height={o.height} fill={d.fill || 'rgba(0,0,0,0)'} cornerRadius={8} />
       )}
-      {!editing && d.variant !== 'checklist' && (
+      {!editing && d.variant !== 'checklist' && !!d.spans?.length && !isEmpty && (
+        <Shape
+          x={pad}
+          y={pad}
+          listening={false}
+          perfectDrawEnabled={false}
+          sceneFunc={(kctx) => {
+            const ctx = kctx._context
+            const follow = inv && d.variant !== 'sticky' && d.variant !== 'callout' && !d.fill
+            const { pieces } = layoutRich(d, Math.max(10, o.width - pad * 2), ink)
+            ctx.textBaseline = 'middle'
+            for (const p of pieces) {
+              ctx.font = p.font
+              ctx.fillStyle = follow && p.color !== ink ? invertColor(p.color) : p.color
+              ctx.fillText(p.text, p.x, p.y)
+              if (p.underline) ctx.fillRect(p.x, p.y + p.size * 0.42, p.width, Math.max(1, p.size / 14))
+            }
+          }}
+        />
+      )}
+      {!editing && d.variant !== 'checklist' && !d.spans?.length && (
         <Text
           x={pad}
           y={pad}
@@ -135,6 +155,7 @@ export const TextNode = memo(function TextNode({ o, editing }: { o: Obj<'text'>;
           fontSize={d.fontSize}
           fontFamily={fontStack(d.font)}
           fontStyle={fontStyle(d)}
+          textDecoration={d.underline ? 'underline' : ''}
           fill={ink}
           align={d.align}
           lineHeight={LINE_HEIGHT}
@@ -221,7 +242,8 @@ export const ShapeNode = memo(function ShapeNode({ o }: { o: Obj<'shape'> }) {
     perfectDrawEnabled: false,
     hitStrokeWidth: Math.max(14, d.strokeWidth * 3),
     opacity: d.opacity ?? 1,
-    dash: d.dash ? [d.strokeWidth * 3, d.strokeWidth * 2.2] : undefined,
+    dash: d.dotted ? [0.001, d.strokeWidth * 2] : d.dash ? [d.strokeWidth * 3, d.strokeWidth * 2.2] : undefined,
+    ...(d.dotted ? { lineCap: 'round' as const } : {}),
   }
   switch (d.kind) {
     case 'rect':

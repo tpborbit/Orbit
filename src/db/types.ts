@@ -108,6 +108,22 @@ export interface TextData {
   /** font family key (see canvas/text.ts FONTS) */
   font?: FontKey
   items?: ChecklistItem[]
+  underline?: boolean
+  /** parts styled differently from the box: [s, e) in UTF-16 offsets of `text`, sorted, not overlapping */
+  spans?: TextSpan[]
+}
+
+/** a styled part of a text box (missing = as the box) */
+export interface TextSpan {
+  s: number
+  e: number
+  b?: boolean
+  i?: boolean
+  u?: boolean
+  /** colour (#rrggbb) */
+  c?: string
+  /** font size */
+  z?: number
 }
 
 export type FontKey = 'sans' | 'serif' | 'rounded' | 'mono' | 'hand' | 'marker' | 'elegant' | 'sarabun' | 'times'
@@ -125,6 +141,8 @@ export interface ShapeData {
   /** 0–1, default 1 */
   opacity?: number
   dash?: boolean
+  /** dotted line (round dots) */
+  dotted?: boolean
   /** rectangle corner radius (canvas units); missing = 6 */
   radius?: number
   /** study tape: covering what's under it (tap to peek / cover again); missing = covering */

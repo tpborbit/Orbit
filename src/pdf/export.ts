@@ -227,7 +227,8 @@ function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperato
     const d = o.data
     const ops: PDFOperator[] = [setLineWidth(d.strokeWidth), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round)]
     if ((d.opacity ?? 1) < 1) ops.push(opacityState(pdf, page, d.opacity!))
-    if (d.dash) ops.push(setDashPattern([d.strokeWidth * 3, d.strokeWidth * 2.2], 0))
+    if (d.dotted) ops.push(setDashPattern([0, d.strokeWidth * 2], 0))
+    else if (d.dash) ops.push(setDashPattern([d.strokeWidth * 3, d.strokeWidth * 2.2], 0))
     const [sr, sg, sb] = rgb(d.stroke || '#000000')
     ops.push(setStrokingRgbColor(sr, sg, sb))
     if (d.kind === 'polygon') {

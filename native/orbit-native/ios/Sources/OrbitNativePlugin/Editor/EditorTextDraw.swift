@@ -45,6 +45,11 @@ enum TextDraw {
         }
         let text = (d["text"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Text"
         let w = max(10, CGFloat(o.width) - s.pad * 2)
+        if RichText.hasStyles(d) {
+            let a = RichText.attributed(text, styles: RichText.styles(d, length: (text as NSString).length), d: d, scale: 1, color: { parseColor($0) })
+            let h = a.boundingRect(with: CGSize(width: w, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin], context: nil).height
+            return Double(ceil(max(h, s.size * lineHeight) + s.pad * 2))
+        }
         let h = (text as NSString).boundingRect(with: CGSize(width: w, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin], attributes: attributes(s, color: .black), context: nil).height
         return Double(ceil(max(h, s.size * lineHeight) + s.pad * 2))
     }
@@ -138,6 +143,12 @@ enum TextDraw {
         }
         let raw = d["text"] as? String ?? ""
         let text = raw.isEmpty ? "Text" : raw
+        if !raw.isEmpty, RichText.hasStyles(d) {
+            let follow = invert && s.variant != "sticky" && s.variant != "callout" && fill.isEmpty
+            let a = RichText.attributed(raw, styles: RichText.styles(d, length: (raw as NSString).length), d: d, scale: 1, color: { parseColor(follow ? Invert.hex($0) : $0) })
+            a.draw(with: CGRect(x: s.pad, y: s.pad, width: max(10, w - s.pad * 2), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin], context: nil)
+            return
+        }
         let a = attributes(s, color: raw.isEmpty ? ink.withAlphaComponent(0.35) : ink)
         (text as NSString).draw(with: CGRect(x: s.pad, y: s.pad, width: max(10, w - s.pad * 2), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin], attributes: a, context: nil)
     }
