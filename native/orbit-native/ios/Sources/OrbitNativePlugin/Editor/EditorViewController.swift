@@ -1621,6 +1621,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     var textView: UITextView?
     var editingText: String?
+    /// how the typed text was last laid out (the box's style and zoom), to read the parts' styles back
+    var textBuilt: (base: RichText.Base, scale: CGFloat)?
+    /// what the text bar last showed while typing (rebuilt only when it changes)
+    var textBarSig: String?
     /// grows the box as lines are added (Return makes a new line) and keeps the caret in view
     lazy var textDelegate = TextBoxDelegate(host: self)
 
@@ -1683,6 +1687,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         default: break
         }
         if let f = config.text["font"] as? String { d["font"] = f }
+        if config.text["underline"] as? Bool == true { d["underline"] = true }
         return d
     }
 
@@ -1719,6 +1724,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         endTextEditing()
         guard let o = model.objects[id], let page = pageViews.first(where: { $0.page.ownerId == o.ownerId }) else { return }
         editingText = id
+        textBuilt = nil
+        textBarSig = nil
         page.hideId = id
         page.layer(for: id)?.isHidden = true
         // the same text layout as the drawn text (TextKit 1, like NSString drawing): with the newer layout the
@@ -1739,6 +1746,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         tv.delegate = textDelegate
         tv.autocorrectionType = .default
         tv.smartQuotesType = .no
+        // the iPad's own B / I / U (in the menu over selected words) style just those words
+        tv.allowsEditingTextAttributes = true
         let d = o.data
         if d["variant"] as? String == "checklist" {
             tv.text = ((d["items"] as? [[String: Any]]) ?? []).map { $0["text"] as? String ?? "" }.joined(separator: "\n")
@@ -1750,6 +1759,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         styleTextView()
         positionTextView()
         tv.becomeFirstResponder()
+        typedSelectionMoved() // the bar shows "Whole box" / "Selection"
     }
 
     func styleTextView() {
@@ -1776,18 +1786,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let z = CGFloat(zoom)
         let variant = d["variant"] as? String ?? "text"
         let pad = CGFloat(EditorViewController.textPad[variant] ?? 4) * z
-        tv.font = EditorViewController.uiFont(d["font"] as? String, size: CGFloat(num(d["fontSize"], 20)) * z, bold: (d["bold"] as? Bool ?? false) || variant == "heading", italic: d["italic"] as? Bool ?? false)
         tv.textContainerInset = UIEdgeInsets(top: pad, left: pad, bottom: pad, right: pad)
         tv.textContainer.lineFragmentPadding = 0
-        // the same line spacing as the drawn text, so nothing jumps when typing starts or ends
-        if tv.markedTextRange == nil, let f = tv.font {
-            let st = TextDraw.Style(variant: variant, font: f, size: CGFloat(num(d["fontSize"], 20)) * z, pad: pad, align: tv.textAlignment)
-            let attrs = TextDraw.attributes(st, color: tv.textColor ?? .label)
-            let sel = tv.selectedRange
-            tv.attributedText = NSAttributedString(string: tv.text ?? "", attributes: attrs)
-            tv.typingAttributes = attrs
-            tv.selectedRange = sel
-        }
+        // the same line spacing as the drawn text, so nothing jumps when typing starts or ends; parts keep
+        // their own bold / colour / size
+        rebuildTypedText()
         let r = page.convert(CGRect(x: o.x, y: o.y, width: o.width, height: o.height), to: view)
         let fit = tv.sizeThatFits(CGSize(width: r.width, height: .greatestFiniteMagnitude))
         tv.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: max(r.height, fit.height))
@@ -1800,8 +1803,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// store the typed text (an empty new box is removed)
     func endTextEditing() {
         guard let tv = textView, let id = editingText else { return }
+        let styles = currentTextStyles()
         textView = nil
         editingText = nil
+        textBuilt = nil
+        textBarSig = nil
+        if tool == .text { DispatchQueue.main.async { [weak self] in self?.rebuildTools() } }
         tv.resignFirstResponder()
         tv.removeFromSuperview()
         becomeFirstResponder() // keyboard shortcuts again
@@ -1822,6 +1829,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 }
             } else {
                 d["text"] = text
+                let sp = RichText.spans(styles, base: RichText.base(d))
+                d["spans"] = sp.isEmpty ? nil : sp
             }
         }
         // exactly as tall as the text drawn here needs
@@ -1831,6 +1840,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     /// text tool options: kind, font, size, colour, bold / italic, alignment (also change the text being edited)
     func setTextOpt(_ key: String, _ value: Any) {
+        // words selected while typing: only they change
+        if styleSelectedText(key, value) { return }
         config.text[key] = value
         if let id = editingText, let o = model.objects[id] {
             model.live([(id, o.updatingData { $0[key] = value })])
@@ -1838,53 +1849,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             styleTextView()
         }
         rebuildTools()
-    }
-
-    func buildTextOptions() {
-        optionStack.addArrangedSubview(segment(EditorViewController.textVariants, selected: config.text["variant"] as? String ?? "text") { [weak self] v in
-            self?.config.text["variant"] = v
-        })
-        var fc = UIButton.Configuration.plain()
-        fc.title = OrbitFonts.label(config.text["font"] as? String)
-        fc.baseForegroundColor = .white
-        let font = UIButton(configuration: fc)
-        font.menu = UIMenu(children: EditorViewController.fontNames.map { k, label in
-            UIAction(title: label) { [weak self] _ in self?.setTextOpt("font", k) }
-        } + [UIMenu(options: .displayInline, children: [UIAction(title: "More fonts…", image: UIImage(systemName: "textformat")) { [weak self] _ in
-            guard let self = self else { return }
-            self.openFontPicker(current: self.config.text["font"] as? String) { [weak self] k in self?.setTextOpt("font", k) }
-        }])])
-        font.showsMenuAsPrimaryAction = true
-        optionStack.addArrangedSubview(font)
-        let size = num(config.text["fontSize"], 20)
-        let minus = toolButton("minus", "Smaller text", active: false) { [weak self] in self?.setTextOpt("fontSize", max(8, size - 2)) }
-        let label = UILabel()
-        label.text = "\(Int(size))"
-        label.textColor = .white
-        label.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
-        let plus = toolButton("plus", "Bigger text", active: false) { [weak self] in self?.setTextOpt("fontSize", min(200, size + 2)) }
-        [minus, label, plus].forEach { optionStack.addArrangedSubview($0) }
-        let bold = config.text["bold"] as? Bool ?? false
-        let italic = config.text["italic"] as? Bool ?? false
-        optionStack.addArrangedSubview(toolButton("bold", "Bold", active: bold) { [weak self] in self?.setTextOpt("bold", !bold) })
-        optionStack.addArrangedSubview(toolButton("italic", "Italic", active: italic) { [weak self] in self?.setTextOpt("italic", !italic) })
-        let align = config.text["align"] as? String ?? "left"
-        optionStack.addArrangedSubview(toolButton(align == "center" ? "text.aligncenter" : align == "right" ? "text.alignright" : "text.alignleft", "Alignment", active: false) { [weak self] in
-            self?.setTextOpt("align", align == "left" ? "center" : align == "center" ? "right" : "left")
-        })
-        let current = (config.text["color"] as? String ?? "#1d1d1f").lowercased()
-        for c in config.inkPalette {
-            let b = UIButton(type: .custom)
-            b.backgroundColor = Invert.show(c, config.invert)
-            b.layer.cornerRadius = 12
-            b.layer.borderWidth = c.lowercased() == current ? 3 : 1
-            b.layer.borderColor = (c.lowercased() == current ? UIColor(red: 1, green: 0.55, blue: 0.75, alpha: 1) : UIColor(white: 1, alpha: 0.3)).cgColor
-            b.widthAnchor.constraint(equalToConstant: 24).isActive = true
-            b.heightAnchor.constraint(equalToConstant: 24).isActive = true
-            b.accessibilityLabel = "Text colour \(c)"
-            b.addAction(UIAction { [weak self] _ in self?.setTextOpt("color", c) }, for: .touchUpInside)
-            optionStack.addArrangedSubview(b)
-        }
     }
 
     // MARK: shapes & connectors
@@ -2068,6 +2032,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         case "ellipse": p.addEllipse(in: r)
         case "line", "arrow": p.move(to: d.start); p.addLine(to: d.cur)
         case "tape": p.addRoundedRect(in: r, cornerWidth: min(4, r.width / 2), cornerHeight: min(4, r.height / 2))
+        case "rounded": let rad = min(r.width, r.height) * 0.25; p.addRoundedRect(in: r, cornerWidth: rad, cornerHeight: rad)
+        case "triangle": p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY)); p.closeSubpath()
         default: let rad = min(CGFloat(num(config.shape["radius"], 6)), r.width / 2, r.height / 2); p.addRoundedRect(in: r, cornerWidth: rad, cornerHeight: rad)
         }
         CATransaction.begin()
@@ -2080,6 +2046,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if kind == "tape" { ll.fillColor = parseColor(config.shape["stroke"] as? String ?? "#ff9f0a").cgColor }
         ll.strokeColor = parseColor(config.shape["stroke"] as? String ?? "#1d1d1f").cgColor
         ll.lineWidth = CGFloat(num(config.shape["strokeWidth"], 2))
+        let lw = Double(ll.lineWidth)
+        switch config.shape["lineStyle"] as? String {
+        case "dashed": ll.lineDashPattern = [NSNumber(value: lw * 3), NSNumber(value: lw * 2.2)]; ll.lineCap = .butt
+        case "dotted": ll.lineDashPattern = [0, NSNumber(value: lw * 2)]; ll.lineCap = .round
+        default: ll.lineDashPattern = nil
+        }
         CATransaction.commit()
     }
 
@@ -2087,6 +2059,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         guard let d = shapeDrag else { return }
         shapeDrag = nil
         d.page.liveLayer.path = nil
+        d.page.liveLayer.lineDashPattern = nil
+        d.page.liveLayer.lineCap = .butt
         let kind = config.shape["kind"] as? String ?? "rect"
         let isLine = kind == "line" || kind == "arrow"
         var a = d.start, b = d.cur
@@ -2101,6 +2075,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         var data: [String: Any] = ["kind": kind, "stroke": config.shape["stroke"] as? String ?? "#1d1d1f", "fill": isLine ? "" : (config.shape["fill"] as? String ?? ""), "strokeWidth": num(config.shape["strokeWidth"], 2)]
         if isLine { data["points"] = [Double(a.x) - x, Double(a.y) - y, Double(b.x) - x, Double(b.y) - y] }
         if kind == "rect" { data["radius"] = num(config.shape["radius"], 6) }
+        // rounded: a rectangle with big corners · triangle: a closed three-point shape
+        if kind == "rounded" { data["kind"] = "rect"; data["radius"] = (min(w, h) * 0.25).rounded() }
+        if kind == "triangle" { data["kind"] = "polygon"; data["points"] = [w / 2, 0, w, h, 0, h] }
+        applyLineStyle(&data)
         // study tape: covers in the chosen colour; tap it to peek, tap again to cover
         if kind == "tape" { data = ["kind": "tape", "stroke": "", "fill": config.shape["stroke"] as? String ?? "#ff9f0a", "strokeWidth": 0, "radius": 4, "revealed": false] }
         addShape(owner: d.page.page.ownerId, geom: (x, y, w, h), data: data)
@@ -2121,66 +2099,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func setShapeOpt(_ key: String, _ value: Any) {
         config.shape[key] = value
         rebuildTools()
-    }
-
-    func buildShapeOptions() {
-        optionStack.addArrangedSubview(segment([("rect", "Rectangle"), ("ellipse", "Ellipse"), ("line", "Line"), ("arrow", "Arrow"), ("tape", "Tape")], selected: config.shape["kind"] as? String ?? "rect") { [weak self] v in
-            self?.config.shape["kind"] = v
-        })
-        let stroke = (config.shape["stroke"] as? String ?? "#1d1d1f").lowercased()
-        for c in config.inkPalette {
-            let b = UIButton(type: .custom)
-            b.backgroundColor = Invert.show(c, config.invert)
-            b.layer.cornerRadius = 12
-            let on = c.lowercased() == stroke
-            b.layer.borderWidth = on ? 3 : 1
-            b.layer.borderColor = (on ? UIColor(red: 1, green: 0.55, blue: 0.75, alpha: 1) : UIColor(white: 1, alpha: 0.3)).cgColor
-            b.widthAnchor.constraint(equalToConstant: 24).isActive = true
-            b.heightAnchor.constraint(equalToConstant: 24).isActive = true
-            b.accessibilityLabel = "Line colour \(c)"
-            b.addAction(UIAction { [weak self] _ in
-                guard let self = self else { return }
-                // a filled shape takes the colour as a light fill
-                if !((self.config.shape["fill"] as? String ?? "").isEmpty) { self.config.shape["fill"] = c + "33" }
-                self.setShapeOpt("stroke", c)
-            }, for: .touchUpInside)
-            optionStack.addArrangedSubview(b)
-        }
-        let filled = !((config.shape["fill"] as? String ?? "").isEmpty)
-        optionStack.addArrangedSubview(toolButton(filled ? "square.fill" : "square", filled ? "Filled" : "No fill", active: filled) { [weak self] in
-            guard let self = self else { return }
-            self.setShapeOpt("fill", filled ? "" : (self.config.shape["stroke"] as? String ?? "#1d1d1f") + "33")
-        })
-        let sw = num(config.shape["strokeWidth"], 2)
-        for (i, w) in [1.0, 2.0, 4.0, 8.0].enumerated() {
-            let b = UIButton(type: .custom)
-            b.widthAnchor.constraint(equalToConstant: 32).isActive = true
-            b.heightAnchor.constraint(equalToConstant: 32).isActive = true
-            let bar = UIView(frame: CGRect(x: 6, y: 16 - CGFloat(1 + i), width: 20, height: CGFloat(2 + i * 2)))
-            bar.backgroundColor = .white
-            bar.layer.cornerRadius = CGFloat(1 + i)
-            bar.isUserInteractionEnabled = false
-            b.addSubview(bar)
-            b.layer.cornerRadius = 16
-            b.backgroundColor = abs(sw - w) < 0.01 ? UIColor(white: 1, alpha: 0.22) : .clear
-            b.accessibilityLabel = "Line width \(Int(w))"
-            b.addAction(UIAction { [weak self] _ in self?.setShapeOpt("strokeWidth", w) }, for: .touchUpInside)
-            optionStack.addArrangedSubview(b)
-        }
-        // rectangle corners (also used when a drawn box turns into a rectangle)
-        let radius = num(config.shape["radius"], 6)
-        let corners = UIButton(type: .system)
-        corners.setTitle(radius == 0 ? "Square" : "◜ \(Int(radius))", for: .normal)
-        corners.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
-        corners.tintColor = chromeInk
-        corners.accessibilityLabel = "Rectangle corners"
-        corners.widthAnchor.constraint(equalToConstant: 58).isActive = true
-        let radii: [Double] = [0, 3, 6, 12, 20, 30, 45, 60]
-        corners.menu = UIMenu(title: "Rectangle corners", children: radii.map { r in
-            UIAction(title: r == 0 ? "Square" : String(Int(r)), state: abs(r - radius) < 0.5 ? .on : .off) { [weak self] _ in self?.setShapeOpt("radius", r) }
-        })
-        corners.showsMenuAsPrimaryAction = true
-        optionStack.addArrangedSubview(corners)
     }
 
     // the connector tool: tap one item, then another
@@ -2869,6 +2787,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 final class TextBoxDelegate: NSObject, UITextViewDelegate {
     weak var host: EditorViewController?
     init(host: EditorViewController) { self.host = host }
+    func textViewDidChangeSelection(_ tv: UITextView) { host?.typedSelectionMoved() }
     func textViewDidChange(_ tv: UITextView) {
         guard tv.markedTextRange == nil, let host = host else { return }
         let sel = tv.selectedRange

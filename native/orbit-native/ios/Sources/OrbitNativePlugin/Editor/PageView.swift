@@ -359,7 +359,8 @@ final class PageView: UIView {
             let kind = d["kind"] as? String ?? "rect"
             let sw = num(d["strokeWidth"], 0)
             let strokeHex = d["stroke"] as? String ?? ""
-            let dash: [NSNumber]? = (d["dash"] as? Bool ?? false) ? [NSNumber(value: sw * 3), NSNumber(value: sw * 2.2)] : nil
+            let dotted = d["dotted"] as? Bool ?? false
+            let dash: [NSNumber]? = dotted ? [0, NSNumber(value: sw * 2)] : (d["dash"] as? Bool ?? false) ? [NSNumber(value: sw * 3), NSNumber(value: sw * 2.2)] : nil
             let opacity = Float(num(d["opacity"], 1))
             // translucent shapes (highlights) keep their colour; solid shapes follow the inverted page
             let inv = invert && opacity > 0.6
