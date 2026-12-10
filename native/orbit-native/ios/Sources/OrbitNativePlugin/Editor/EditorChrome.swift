@@ -841,9 +841,9 @@ extension EditorViewController {
         let penActive = inkActive.map { $0 != .pencil && $0 != .highlighter } ?? false
         func tinted(_ t: InkTool) -> UIColor? { inkActive == t ? Invert.show(config.ink[t]?.color ?? "#ffffff", config.invert && t != .highlighter) : nil }
         var buttons: [String: UIView] = [:]
-        let penIcon = EditorViewController.penTypes.first { $0.0 == config.penType }?.2 ?? "pen-tool"
+        let penIcon = writeToText ? "type" : EditorViewController.penTypes.first { $0.0 == config.penType }?.2 ?? "pen-tool"
         var penRef: UIButton?
-        let pen = toolButton(penIcon, "Pen: \(EditorViewController.penTypes.first { $0.0 == config.penType }?.1 ?? "Pen") (tap again to change type)", active: penActive, tint: penActive ? tinted(config.penType) : nil) { [weak self] in
+        let pen = toolButton(penIcon, "Pen: \(writeToText ? "Write to text" : EditorViewController.penTypes.first { $0.0 == config.penType }?.1 ?? "Pen") (tap again to change type)", active: penActive, tint: penActive ? tinted(config.penType) : nil) { [weak self] in
             guard let self = self else { return }
             // tap the Pen again: pen type, with Stabilization under it
             if penActive { self.openPenTypePanel(from: penRef); return }
@@ -1443,7 +1443,7 @@ extension EditorViewController {
             c.imagePadding = 10
             c.baseForegroundColor = .label
             c.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 6, bottom: 9, trailing: 6)
-            let on = t == config.penType
+            let on = t == config.penType && !writeToText
             let b = UIButton(configuration: c)
             b.contentHorizontalAlignment = .leading
             b.backgroundColor = on ? accent.withAlphaComponent(0.16) : .clear
@@ -1459,8 +1459,32 @@ extension EditorViewController {
             b.addAction(UIAction { [weak self, weak vc] _ in
                 guard let self = self else { return }
                 self.config.penType = t
+                self.writeToText = false
                 vc?.dismiss(animated: true)
                 self.setTool(.ink(t))
+            }, for: .touchUpInside)
+            stack.addArrangedSubview(b)
+        }
+        // Write to text: what you write with it becomes typed text, in place
+        do {
+            var c = UIButton.Configuration.plain()
+            c.title = "Write to text"
+            c.subtitle = "Turns into typed text as you write"
+            c.image = UIImage(systemName: "character.cursor.ibeam", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
+            c.imagePadding = 10
+            c.baseForegroundColor = .label
+            c.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 6, bottom: 9, trailing: 6)
+            let b = UIButton(configuration: c)
+            b.contentHorizontalAlignment = .leading
+            b.backgroundColor = writeToText ? accent.withAlphaComponent(0.16) : .clear
+            b.layer.cornerRadius = 10
+            b.accessibilityIdentifier = "pen-type-write"
+            b.addAction(UIAction { [weak self, weak vc] _ in
+                guard let self = self else { return }
+                self.writeToText = true
+                self.config.penType = .ballpoint
+                vc?.dismiss(animated: true)
+                self.setTool(.ink(.ballpoint))
             }, for: .touchUpInside)
             stack.addArrangedSubview(b)
         }
