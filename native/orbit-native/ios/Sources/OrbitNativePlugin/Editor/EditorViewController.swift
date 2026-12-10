@@ -612,6 +612,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         updateZoomLabel()
+        updateRulerScale()
         centerContent()
         loadVisible()
         positionTextView()
