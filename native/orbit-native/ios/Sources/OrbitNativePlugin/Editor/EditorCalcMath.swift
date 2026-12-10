@@ -7,7 +7,7 @@ struct Cx: Equatable {
     var re: Double
     var im: Double
     init(_ re: Double, _ im: Double = 0) { self.re = re; self.im = im }
-    var isReal: Bool { abs(im) <= 1e-12 * max(1, abs(re)) }
+    var isReal: Bool { Swift.abs(im) <= 1e-12 * max(1, Swift.abs(re)) }
     var abs: Double { hypot(re, im) }
     var arg: Double { atan2(im, re) }
     var conj: Cx { Cx(re, -im) }
@@ -700,7 +700,7 @@ enum CalcMath {
             if d == 0 || !d.isFinite { break }
             let nx = x - y / d
             if !nx.isFinite { break }
-            if abs(nx - x) < 1e-13 * max(1, abs(x)) { x = nx; if abs(try f(x)) < 1e-8 * max(1, abs(y)) || abs(try f(x)) < 1e-9 { return clean(x) }; break }
+            if abs(nx - x) < 1e-13 * max(1, abs(x)) { x = nx; let fx = abs(try f(x)); if fx < 1e-8 * max(1, abs(y)) || fx < 1e-9 { return clean(x) }; break }
             x = nx
         }
         if (try? f(x)).map({ abs($0) < 1e-9 }) == true { return clean(x) }
@@ -1189,7 +1189,7 @@ enum CalcFormat {
         var s = exact && st.fix == nil && st.sci == nil ? (CalcFormat.exact(v, mixed: st.mixed) ?? decimal(v, st)) : decimal(v, st)
         if v < 0, s.hasPrefix("-") { s = "−" + s.dropFirst() }
         if st.digitSep, !s.contains("×"), !s.contains("/") {
-            let parts = s.split(separator: ".", maxSplits: 1).map(String.init)
+            let parts = s.split(separator: Character("."), maxSplits: 1).map(String.init)
             var whole = parts[0]
             let neg = whole.hasPrefix("−")
             if neg { whole.removeFirst() }

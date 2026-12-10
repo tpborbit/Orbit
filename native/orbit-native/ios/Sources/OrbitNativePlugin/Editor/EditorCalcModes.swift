@@ -256,7 +256,7 @@ extension CalculatorView {
     func cellShown(_ id: String, selected: Bool) -> String {
         if selected, !formBuffer.isEmpty { return shownExpr(formBuffer, caret: formBuffer.count) }
         if id.hasPrefix("st:") {
-            let p = id.split(separator: ":").compactMap { Int($0) }
+            let p = id.split(separator: Character(":")).compactMap { Int($0) }
             guard let n = editingStore, p.count == 2 else { return "" }
             if n.hasPrefix("Mat"), let m = env.mats[n], p[0] < m.count, p[1] < m[p[0]].count { return f(m[p[0]][p[1]]) }
             if n.hasPrefix("Vct"), let v = env.vcts[n], p[1] < v.count { return f(v[p[1]]) }
@@ -328,7 +328,7 @@ extension CalculatorView {
         if !text.isEmpty {
             if id.hasPrefix("st:"), let n = editingStore {
                 guard let v = try? env.run(text).real else { form.error = "Syntax ERROR"; return }
-                let p = id.split(separator: ":").compactMap { Int($0) }
+                let p = id.split(separator: Character(":")).compactMap { Int($0) }
                 if n.hasPrefix("Mat"), var m = env.mats[n], p[0] < m.count, p[1] < m[p[0]].count { m[p[0]][p[1]] = v; env.mats[n] = m }
                 if n.hasPrefix("Vct"), var vv = env.vcts[n], p[1] < vv.count { vv[p[1]] = v; env.vcts[n] = vv }
             } else if id == "t:f" || id == "t:g" || id.hasPrefix("x:") {
@@ -394,7 +394,7 @@ extension CalculatorView {
     }
 
     func cellName(_ id: String) -> String {
-        let p = id.split(separator: ":").map(String.init)
+        let p = id.split(separator: Character(":")).map(String.init)
         switch p.first {
         case "s": return (["x", "y", "Freq"][Int(p[2]) ?? 0]) + "\(Int(p[1])! + 1)"
         case "d": let ps = CalculatorView.distParams[form.distType]; let i = Int(p[1]) ?? 0; return i < ps.count ? ps[i].0 : ""
