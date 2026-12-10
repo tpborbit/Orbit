@@ -2306,7 +2306,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: voice recording & playback (the web app records and plays; ink fades in time)
 
-    struct RecItem { let id: String; let title: String; let startedAt: Double; let durationMs: Double }
+    struct RecItem { let id: String; let title: String; let startedAt: Double; let durationMs: Double; var transcript = "" }
     var recording = false
     weak var fingerTap: UITapGestureRecognizer?
     weak var fingerHold: UILongPressGestureRecognizer?
@@ -2328,8 +2328,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if !recordings.isEmpty && !recording {
             // each recording: play it, or move it to the Recycle Bin (restore there within 30 days)
             items.append(UIMenu(title: "Recordings", options: .displayInline, children: recordings.prefix(12).map { r in
-                UIMenu(title: r.title, subtitle: EditorViewController.time(r.durationMs), image: UIImage(systemName: "waveform"), children: [
+                UIMenu(title: r.title, subtitle: EditorViewController.time(r.durationMs) + (r.transcript == "working" ? " · writing out…" : ""), image: UIImage(systemName: "waveform"), children: [
                     UIAction(title: "Play", image: UIImage(systemName: "play.fill")) { [weak self] _ in self?.onCommand?(["cmd": "play", "id": r.id]) },
+                    UIAction(title: r.transcript == "working" ? "Transcript (writing out…)" : "Transcript", image: UIImage(systemName: "text.quote")) { [weak self] _ in self?.onCommand?(["cmd": "transcript", "id": r.id]) },
                     UIAction(title: "Move to Recycle Bin", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.onCommand?(["cmd": "recording-delete", "id": r.id]) },
                 ])
             }))
@@ -2375,9 +2376,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             rebuildTools()
         }
         if let list = d["recordings"] as? [[String: Any]] {
-            recordings = list.map { RecItem(id: $0["id"] as? String ?? "", title: $0["title"] as? String ?? "Recording", startedAt: num($0["startedAt"]), durationMs: num($0["durationMs"])) }
+            recordings = list.map { RecItem(id: $0["id"] as? String ?? "", title: $0["title"] as? String ?? "Recording", startedAt: num($0["startedAt"]), durationMs: num($0["durationMs"]), transcript: $0["transcript"] as? String ?? "") }
             rebuildTools()
         }
+        if let t = d["transcript"] as? [String: Any] { showTranscript(t) }
         if d.keys.contains("playback") {
             if let p = d["playback"] as? [String: Any] {
                 playback = (p["id"] as? String ?? "", p["title"] as? String ?? "", num(p["startedAt"]), num(p["durationMs"]), num(p["at"]), p["playing"] as? Bool ?? false)

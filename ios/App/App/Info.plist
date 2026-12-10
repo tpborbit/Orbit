@@ -151,6 +151,8 @@
 	<string>Orbit shows the events from your calendars in the Planner and can add or change events you edit in Orbit.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>Orbit shows the events from your calendars in the Planner and can add or change events you edit in Orbit.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Orbit turns your recordings into text so you can read and search what was said.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Orbit records audio while you take notes, so you can play it back alongside your writing.</string>
 	<key>NSCameraUsageDescription</key>

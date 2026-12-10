@@ -335,6 +335,10 @@ export interface Recording extends BaseRecord {
   /** epoch ms when recording started (ink createdAt is compared against this) */
   startedAt: number
   durationMs: number
+  /** what was said: lines with their time in the recording (ms), written on the iPad */
+  transcript?: { t: number; text: string }[]
+  transcriptState?: 'working' | 'done' | 'failed'
+  transcriptLang?: string
 }
 
 export interface StoredFile {

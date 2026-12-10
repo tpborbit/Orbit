@@ -90,6 +90,8 @@ interface OrbitNativePlugin {
   backupTargets(): Promise<{ on: boolean; targets: string[]; last: number }>
   /** a locked notebook: Face ID or the lock password (true once unlocked, until Orbit goes to the background) */
   notebookUnlock(o: { id: string; title: string }): Promise<{ ok: boolean }>
+  /** speech to text on the iPad (on-device when the language allows): lines with their times */
+  transcribe(o: { data: string; type: string; lang: string }): Promise<{ lines: { t: number; text: string }[]; lang: string }>
   /** one notebook's Orbit file (base64) into every backup folder that's on */
   backupWrite(o: { name: string; data: string }): Promise<{ written: number }>
   deleteCalendarEvent(o: { id: string }): Promise<void>
