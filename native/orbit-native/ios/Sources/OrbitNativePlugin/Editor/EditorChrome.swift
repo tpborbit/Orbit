@@ -892,6 +892,7 @@ extension EditorViewController {
             UIAction(title: title, image: icon(ic, size: 20)) { [weak self] _ in self?.requestPicker(k) }
         } + [UIMenu(options: .displayInline, children: [
             UIAction(title: "Scan document", subtitle: "Add pages from the camera", image: UIImage(systemName: "doc.viewfinder")) { [weak self] _ in self?.scanDocument() },
+            signatureMenu(),
         ])])
         insert.showsMenuAsPrimaryAction = true
         buttons["insert"] = insert
