@@ -150,11 +150,32 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
                 .button("Back up everything", "One .zip with all records plus your PDFs and pictures", "Back up", false, { [weak self] in self?.backup() }),
                 .button("Restore from backup", "Replaces all data on this iPad", "Restore…", false, { [weak self] in self?.restore() }),
                 .button("Delete all data", "Removes everything from this iPad. This can’t be undone.", "Delete…", true, { [weak self] in self?.deleteAll() }),
+                .toggle("Send crash reports automatically", "What went wrong and on which screen — never your notes", OrbitTrail.autoSend, { v in OrbitTrail.autoSend = v }),
+                .link("See what was sent", OrbitTrail.lastSent == nil ? "Nothing sent yet" : nil, { [weak self] in self?.showReport(OrbitTrail.lastSent ?? "Nothing has been sent.") }),
+                .link("Copy last report", OrbitTrail.lastReport == nil ? "No report yet" : nil, { [weak self] in
+                    guard let r = OrbitTrail.lastReport, let v = self?.view else { return }
+                    UIPasteboard.general.string = r
+                    ShellToast.show(in: v, "Report copied")
+                }),
             ], nil),
             ("about", "About Orbit", "info.circle", [
                 .info("Orbit for iPad", "Native"),
             ], nil),
         ]
+    }
+
+    private func showReport(_ text: String) {
+        let c = UIViewController()
+        c.title = "Last crash report"
+        let tv = UITextView()
+        tv.text = text
+        tv.isEditable = false
+        tv.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        c.view = tv
+        c.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak c] _ in c?.dismiss(animated: true) })
+        let nav = UINavigationController(rootViewController: c)
+        nav.modalPresentationStyle = .formSheet
+        present(nav, animated: true)
     }
 
     private func accountRows() -> [Row] {

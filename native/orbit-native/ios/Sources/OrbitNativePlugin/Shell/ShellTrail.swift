@@ -71,6 +71,7 @@ enum OrbitTrail {
         c.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in onScreen = false; save() }
         c.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in note("MEMORY WARNING") }
         note("start")
+        sendPending()
     }
 
     /// a crash (Swift, Objective-C or memory fault) writes its kind and code path into orbit-crash.txt; the file
@@ -121,10 +122,55 @@ enum OrbitTrail {
         }
     }
 
-    /// next start after a stop while open: a toast with "Copy report"
+    /// Settings › Data & privacy › Send crash reports automatically (off until turned on)
+    static var autoSend: Bool {
+        get { UserDefaults.standard.bool(forKey: "orbit-crash-auto") }
+        set { UserDefaults.standard.set(newValue, forKey: "orbit-crash-auto"); if newValue { sendPending() } }
+    }
+    /// the last report sent (Settings › See what was sent)
+    static var lastSent: String? { UserDefaults.standard.string(forKey: "orbit-crash-last") }
+    /// the last report found (Settings › Copy last report), sent or not
+    static var lastReport: String? { UserDefaults.standard.string(forKey: "orbit-crash-report") }
+
+    /// The report goes to Orbit's developer: the steps (what screen, how many pages or items, memory) and the
+    /// code path. Never note text, titles or pictures. One that can't go now waits for the next start.
+    static func sendPending() {
+        guard autoSend, let r = UserDefaults.standard.string(forKey: "orbit-crash-pending"),
+              let url = URL(string: "https://xxpwplhjtanrtpxlfsnd.supabase.co/rest/v1/crash_reports") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        let key = "sb_publishable_aoKc4C3aLhegZvJxJ4qZBA_jmZYKqzf"
+        req.setValue(key, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
+        var sys = utsname(); uname(&sys)
+        let model = withUnsafeBytes(of: &sys.machine) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+        let body: [String: Any] = ["build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?", "os": UIDevice.current.systemVersion, "device": model, "report": String(r.prefix(60_000))]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: req) { _, resp, _ in
+            guard let h = resp as? HTTPURLResponse, (200..<300).contains(h.statusCode) else { return }
+            UserDefaults.standard.set(r, forKey: "orbit-crash-last")
+            UserDefaults.standard.removeObject(forKey: "orbit-crash-pending")
+        }.resume()
+    }
+
+    /// next start after a stop while open: sent automatically (if on), and a toast with "Copy report"
     static func offerReport(in v: UIView) {
         guard let r = previous else { return }
         previous = nil
+        UserDefaults.standard.set(r, forKey: "orbit-crash-report")
+        UserDefaults.standard.set(r, forKey: "orbit-crash-pending")
+        sendPending()
+        if autoSend {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak v] in
+                guard let v = v else { return }
+                ShellToast.show(in: v, "Orbit closed unexpectedly last time. A report was sent.", error: false, action: "Copy report") {
+                    UIPasteboard.general.string = r
+                }
+            }
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak v] in
             guard let v = v else { return }
             ShellToast.show(in: v, "Orbit closed unexpectedly last time.", error: true, action: "Copy report") {
