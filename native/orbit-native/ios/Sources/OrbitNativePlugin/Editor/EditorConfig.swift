@@ -7,6 +7,8 @@ struct EditorConfig {
     struct InkOpt { var color: String; var size: Double; var sizes: [Double] }
 
     let docId: String
+    /// layers above the first (bottom to top): id, name, hidden, locked
+    var layers: [[String: Any]] = []
     /// a whiteboard (one big canvas): no pages, tabs or page menu
     var board = false
     var title: String
@@ -44,6 +46,8 @@ struct EditorConfig {
     let highlighterPalette: [String]
     var laserMode = "fade"
     var eraserMode: String
+    /// what the eraser takes: all, pen (pens and pencils), highlighter or shapes
+    var eraserOnly = "all"
     var eraserSize: Double
     let highlighterStraight: Bool
     /// text tool: variant, colour, fontSize, font
@@ -54,6 +58,7 @@ struct EditorConfig {
     init?(_ d: [String: Any]) {
         guard let docId = d["docId"] as? String, let pageList = d["pages"] as? [[String: Any]] else { return nil }
         self.docId = docId
+        layers = d["layers"] as? [[String: Any]] ?? []
         board = d["board"] as? Bool ?? false
         title = d["title"] as? String ?? ""
         pages = pageList.compactMap { EdPage($0, docId: docId) }
@@ -90,6 +95,7 @@ struct EditorConfig {
         highlighterPalette = t["highlighterPalette"] as? [String] ?? ["#ffcc00", "#34c759", "#5ac8fa", "#ff6482", "#bf5af2", "#ff9500"]
         let e = t["eraser"] as? [String: Any] ?? [:]
         eraserMode = e["mode"] as? String ?? "stroke"
+        eraserOnly = e["only"] as? String ?? "all"
         eraserSize = num(e["size"], 14)
         highlighterStraight = t["highlighterStraight"] as? Bool ?? true
         options = t["options"] as? [String: Any] ?? [:]
@@ -104,7 +110,7 @@ struct EditorConfig {
         for (k, v) in self.ink { ink[k.rawValue] = ["color": v.color, "size": v.size, "sizes": v.sizes] }
         var o = options
         o["laser"] = ["mode": laserMode]
-        return ["tool": tool, "penType": penType.rawValue, "ink": ink, "eraser": ["mode": eraserMode, "size": eraserSize], "text": text, "shape": shape,
+        return ["tool": tool, "penType": penType.rawValue, "ink": ink, "eraser": ["mode": eraserMode, "size": eraserSize, "only": eraserOnly], "text": text, "shape": shape,
                 "options": o, "toolbar": toolbar, "inputMode": inputMode]
     }
 }

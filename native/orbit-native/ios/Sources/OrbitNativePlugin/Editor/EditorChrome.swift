@@ -911,6 +911,18 @@ extension EditorViewController {
         case .ink(let t): buildInkOptions(t)
         case .eraser:
             optionStack.addArrangedSubview(segment([("stroke", "Whole stroke"), ("partial", "Partial")], selected: config.eraserMode) { [weak self] v in self?.config.eraserMode = v })
+            // selective: erase only one kind (e.g. highlights, leaving the writing)
+            let only: [(String, String)] = [("all", "All"), ("pen", "Pen"), ("highlighter", "Highlighter"), ("shapes", "Shapes")]
+            var oc = UIButton.Configuration.plain()
+            oc.title = "Erase: " + (only.first { $0.0 == config.eraserOnly }?.1 ?? "All") + " ▾"
+            oc.baseForegroundColor = chromeInk
+            oc.background.backgroundColor = config.eraserOnly == "all" ? chromeInk.withAlphaComponent(0.08) : accentSoft
+            oc.background.cornerRadius = 10
+            let ob = UIButton(configuration: oc)
+            ob.accessibilityLabel = "Erase only"
+            ob.menu = UIMenu(children: only.map { k, n in UIAction(title: n, state: k == config.eraserOnly ? .on : .off) { [weak self] _ in self?.config.eraserOnly = k; self?.rebuildTools() } })
+            ob.showsMenuAsPrimaryAction = true
+            optionStack.addArrangedSubview(ob)
             let slider = UISlider()
             slider.minimumValue = 6
             slider.maximumValue = 60
