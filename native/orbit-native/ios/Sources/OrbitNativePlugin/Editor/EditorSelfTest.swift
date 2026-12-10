@@ -93,14 +93,49 @@ extension EditorViewController {
                 UIPasteboard.general.items = []
             }),
             ("since 1048: calculator works out sums", {
-                func ev(_ x: String, deg: Bool = true) -> Double? { var c = CalcEval(x, deg: deg, ans: 7, vars: ["A": 2]); return try? c.run() }
-                func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 1e-9 * max(1, abs(b)) } ?? false }
+                func ev(_ x: String, deg: Bool = true) -> Double? {
+                    var e = CalcEnv()
+                    e.setup.angle = deg ? 0 : 1
+                    e.ans = .s(Cx(7))
+                    e.vars = ["A": Cx(2)]
+                    return try? e.run(x).real
+                }
+                func near(_ a: Double?, _ b: Double, _ tol: Double = 1e-9) -> Bool { a.map { abs($0 - b) < tol * max(1, abs(b)) } ?? false }
                 let cases: [(String, Double)] = [("2+3×4", 14), ("(2+3)×4", 20), ("2^(10", 1024), ("−3²", -9), ("sin(30)", 0.5), ("cos(60)", 0.5), ("2π", 2 * .pi), ("5!", 120),
-                                                 ("5P2", 20), ("5C2", 10), ("√(16)", 4), ("3ˣ√(27)", 3), ("1.5ᴇ3", 1500), ("Ans+1", 8), ("3A", 6), ("50%", 0.5), ("log(1000)", 3), ("e^(0)", 1), ("4⁻¹", 0.25)]
+                                                 ("5ᴘ2", 20), ("5ᴄ2", 10), ("√(16)", 4), ("3ˣ√(27)", 3), ("1.5ᴇ3", 1500), ("Ans+1", 8), ("3A", 6), ("50%", 0.5), ("log(1000)", 3), ("e^(0)", 1), ("4⁻¹", 0.25),
+                                                 ("d/dx(X²+3X,2)", 7), ("Σ(2X+1,1,5)", 35), ("log(2,32)", 5), ("2⌟3+3⌟4", 17.0 / 12), ("10ᴄ4", 210), ("GCD(12,18)", 6), ("sinh(0)", 0)]
                 let bad = cases.filter { !near(ev($0.0), $0.1) }.map { "\($0.0)=\(String(describing: ev($0.0)))" }
+                let integral = near(ev("∫(X²,0,2)"), 8.0 / 3, 1e-8)
                 let syntax = ev("2++×") == nil
-                let fmt = CalcEval.format(1.5e12) == "1.5×10¹²" && CalcEval.format(0.1 + 0.2) == "0.3"
-                SelfTest.log(bad.isEmpty && syntax && fmt ? "calculator maths PASS" : "calculator maths FAIL \(bad) syntax=\(syntax) fmt=\(CalcEval.format(1.5e12))")
+                let fmt = CalcFormat.decimal(1.5e12, CalcSetup()) == "1.5×10¹²" && CalcFormat.decimal(0.1 + 0.2, CalcSetup()) == "0.3"
+                    && CalcFormat.exact(17.0 / 12, mixed: false) == "17/12" && CalcFormat.exact(sqrt(2) / 2, mixed: false) == "√2/2" && CalcFormat.exact(.pi / 3, mixed: false) == "π/3"
+                    && CalcMath.factor(1014) == "2×3×13²"
+                SelfTest.log(bad.isEmpty && integral && syntax && fmt ? "calculator maths PASS" : "calculator maths FAIL \(bad) ∫=\(integral) syntax=\(syntax) fmt=\(fmt)")
+            }),
+            ("calculator modes: statistics, distributions, equations, matrices, base-N, complex", {
+                func near(_ a: Double?, _ b: Double, _ tol: Double = 1e-4) -> Bool { a.map { abs($0 - b) < tol * max(1, abs(b)) } ?? false }
+                var fails: [String] = []
+                if let s = try? CalcMath.stats([(70, 0, 1), (75, 0, 1), (80, 0, 1), (85, 0, 1), (90, 0, 1)], type: 0) {
+                    if !(near(s.meanX, 80) && near(s.sxPop, 7.0710678) && near(s.sx, 7.9056942) && s.med == 80) { fails.append("1-var") }
+                } else { fails.append("1-var nil") }
+                if let s = try? CalcMath.stats([(1, 2, 1), (2, 4, 1), (3, 6, 1), (4, 8, 1)], type: 1) { if !(near(s.a, 0, 1e-9) && near(s.b, 2) && near(s.r, 1)) { fails.append("linreg") } } else { fails.append("linreg nil") }
+                if !near(CalcMath.normalCD(-1e99, 115, 15, 100), 0.841344746) { fails.append("normCD") }
+                if !near(try? CalcMath.inverseNormal(0.95, 15, 100), 124.6728) { fails.append("invN") }
+                if !near(try? CalcMath.binomialPD(8, 10, 0.9), 0.1937102) { fails.append("binPD") }
+                if !near(try? CalcMath.poissonPD(2, 3), 0.2240418) { fails.append("poisPD") }
+                if !near(try? CalcMath.poissonCD(0, 2, 3), 0.4231900) { fails.append("poisCD") }
+                if let x = CalcMath.simultaneous([[2, 1, 7], [1, -1, 2]]) { if !(near(x[0], 3) && near(x[1], 1)) { fails.append("simul") } } else { fails.append("simul nil") }
+                if let r = CalcMath.polyRoots([1, -5, 6]) { if !(near(r[0].re, 3) && near(r[1].re, 2)) { fails.append("quad") } } else { fails.append("quad nil") }
+                if let r = CalcMath.polyRoots([1, -6, 11, -6]) { if Set(r.map { $0.re.rounded() }) != [1, 2, 3] { fails.append("cubic") } } else { fails.append("cubic nil") }
+                if CalcMath.inequality([1, -5, 6], "<", format: { CalcFormat.decimal($0, CalcSetup()) }) != "2 < x < 3" { fails.append("ineq") }
+                if !near(try? CalcMatrix.det([[2, 1], [1, 1]]), 1) { fails.append("det") }
+                if (try? CalcMatrix.inverse([[2, 1], [1, 1]])) != [[1, -1], [-1, 2]] { fails.append("inverse") }
+                if (try? CalcBase.run("1010", base: 2, ans: 0)) != 10 || CalcBase.show(555, base: 1) != "22B" { fails.append("base") }
+                var e = CalcEnv(); e.complexMode = true
+                if case .s(let c)? = try? e.run("(3+2i)(1+4i)") { if !(near(c.re, -5) && near(c.im, 14)) { fails.append("complex") } } else { fails.append("complex nil") }
+                e.vcts = ["VctA": [1, 2], "VctB": [3, 4]]
+                if !near(try? e.run("VctA•VctB").real, 11) || !near(try? e.run("Abs(VctB)").real, 5) { fails.append("vector") }
+                SelfTest.log(fails.isEmpty ? "calculator modes PASS" : "calculator modes FAIL \(fails)")
             }),
             ("since 1048: calculator floats, folds and swipes", { [weak self] in
                 guard let s = self else { return }
