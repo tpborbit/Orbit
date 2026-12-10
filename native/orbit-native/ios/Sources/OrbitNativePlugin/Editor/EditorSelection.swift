@@ -225,7 +225,8 @@ extension EditorViewController {
         let grouped = Set(items.compactMap { $0.groupId }).count == 1 && items.allSatisfy { $0.groupId != nil }
         // handwriting → text (any language the iPad reads): shown to check and edit, then copy; the writing stays
         let hasInk = items.contains { $0.isStroke && $0.tool != .highlighter }
-        let convert: [UIMenuElement] = hasInk ? [UIAction(title: "Read text", image: icon("scan-text", size: 18)) { [weak self] _ in self?.convertInkToText() }] : []
+        let convert: [UIMenuElement] = hasInk ? [UIAction(title: "Read text", image: icon("scan-text", size: 18)) { [weak self] _ in self?.convertInkToText() },
+                                                 UIAction(title: "Convert to text", image: UIImage(systemName: "character.textbox")) { [weak self] _ in self?.convertSelectionInPlace() }] : []
         if hasInk {
             // lasso round your writing: Read text one tap away
             let readB = button(nil, "scan-text") { [weak self] in self?.convertInkToText() }

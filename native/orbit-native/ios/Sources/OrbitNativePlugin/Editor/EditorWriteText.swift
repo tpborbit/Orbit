@@ -1,0 +1,69 @@
+import UIKit
+
+/// Handwriting into typed text, in place: the Write to text pen (as you write) and lasso › Convert to text.
+extension EditorViewController {
+    func queueWriteToText(_ id: String, _ page: PageView) {
+        // another page: what was written on the last one is done first
+        if let p = writePage, p !== page { flushWriteToText() }
+        writePage = page
+        writeBatch.append(id)
+        writeTimer?.invalidate()
+        writeTimer = Timer.scheduledTimer(withTimeInterval: 1.3, repeats: false) { [weak self] _ in self?.flushWriteToText() }
+    }
+
+    func flushWriteToText() {
+        writeTimer?.invalidate()
+        guard let page = writePage, !writeBatch.isEmpty else { return }
+        let ids = writeBatch
+        writeBatch = []
+        // still writing (the Pencil is down): wait
+        if live != nil { writeBatch = ids; writeTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in self?.flushWriteToText() }; return }
+        replaceInkWithText(ids, on: page, quiet: true)
+    }
+
+    func convertSelectionInPlace() {
+        guard let page = selPage else { return }
+        let ids = selection.filter { model.objects[$0]?.isStroke == true && model.objects[$0]?.tool != .highlighter }
+        guard !ids.isEmpty else { showToast("Select handwriting first"); return }
+        clearSelection()
+        replaceInkWithText(ids, on: page, quiet: false)
+    }
+
+    /// the writing is read on the iPad; it's swapped for a text box where it was, about its size and in its colour
+    /// (one step: Undo brings the writing back)
+    func replaceInkWithText(_ ids: [String], on page: PageView, quiet: Bool) {
+        let items = ids.compactMap { model.objects[$0] }
+        guard let (img, b) = inkImage(items, on: page) else { return }
+        if !quiet { showToast("Reading your handwriting…") }
+        EditorViewController.recognize(img) { [weak self] lines in
+            guard let self = self else { return }
+            let text = lines.map { $0.0 }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            // erased or changed meanwhile: leave it
+            let still = ids.compactMap { self.model.objects[$0] }
+            guard still.count == items.count else { return }
+            guard !text.isEmpty else { if !quiet { self.showToast("No writing recognised") }; return }
+            let n = CGFloat(max(1, lines.count))
+            let size = (min(72, max(12, (b.height - 24) / n * 0.6))).rounded()
+            // the colour most of the writing is in
+            var counts: [String: Int] = [:]
+            for o in still { counts[o.data["color"] as? String ?? "#1d1d1f", default: 0] += 1 }
+            let color = counts.max { $0.value < $1.value }?.key ?? "#1d1d1f"
+            var data = self.textDefaults()
+            data["variant"] = "text"
+            data["text"] = text
+            data["fontSize"] = Double(size)
+            data["color"] = color
+            data.removeValue(forKey: "items")
+            if let l = still.first?.data["layer"] { data["layer"] = l }
+            let now = isoNow()
+            let owner = page.page.ownerId
+            let d: [String: Any] = ["id": newId(), "ownerId": owner, "type": "text", "x": Double(b.minX + 6), "y": Double(b.minY + 6),
+                                    "width": Double(max(60, b.width)), "height": 40, "rotation": 0, "z": self.model.nextZ(owner), "locked": false,
+                                    "data": data, "createdAt": now, "updatedAt": now]
+            guard var t = EdObject(d) else { return }
+            t.height = TextDraw.fitHeight(t)
+            self.model.commit(still.map { ($0.id, nil) } + [(t.id, t)])
+            if !quiet { self.showToast("Converted to text · Undo brings the writing back") }
+        }
+    }
+}

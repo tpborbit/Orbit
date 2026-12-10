@@ -70,6 +70,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var recentPages: [Int] = []
     /// the ruler on screen (tools row › Ruler), its angle, and its finger gestures
     var ruler: RulerView?
+    /// the Write to text pen (a pen type): writing becomes typed text a moment after you stop
+    var writeToText = UserDefaults.standard.bool(forKey: "orbit-write-to-text") { didSet { UserDefaults.standard.set(writeToText, forKey: "orbit-write-to-text") } }
+    var writeBatch: [String] = []
+    weak var writePage: PageView?
+    var writeTimer: Timer?
     var rulerAngle: CGFloat = 0
     var rulerGestures: RulerGestures?
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
@@ -926,6 +931,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // drawn along the ruler, or a straightened highlight: a finger tap can pick it up later (freehand ink can't)
         if l.ruled != nil || straight != nil { o.setData("lined", true) }
         model.commit([(o.id, o)])
+        // the Write to text pen: a moment after you stop writing, the writing becomes text
+        if writeToText, l.tool != .pencil, l.tool != .highlighter { queueWriteToText(o.id, l.page) }
     }
 
     // MARK: eraser
