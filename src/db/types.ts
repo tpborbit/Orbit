@@ -650,3 +650,18 @@ export interface TrashItem extends BaseRecord {
     documents?: OrbitDocument[]
   }
 }
+
+/** a saved version of a notebook (Version history, kept on this iPad only) */
+export interface DocVersion {
+  id: string
+  docId: string
+  /** when it was saved (ms) */
+  at: number
+  title: string
+  pages: number
+  /** items changed since the version before */
+  changed: number
+  /** the notebook record and its items, as gzip'd JSON */
+  blob: Blob
+  gz: boolean
+}

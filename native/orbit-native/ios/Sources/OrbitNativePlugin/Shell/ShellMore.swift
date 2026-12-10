@@ -178,3 +178,42 @@ final class ShellBoardPreview: UIView {
         b.stroke()
     }
 }
+
+/// Version history of one notebook (⋯ › Version history): saved on this iPad while you write — every 10 minutes
+/// for 2 hours, hourly for a day, daily for 30 days. Restore puts it back (saving how it is now first); Open as a
+/// copy makes a new notebook from it.
+final class ShellVersions: ShellPage {
+    override func build() -> [UIView] {
+        let v = st.versions
+        let title = v["title"] as? String ?? ""
+        let list = v["list"] as? [[String: Any]] ?? []
+        var out: [UIView] = [header("Version history", title.isEmpty ? "Kept on this iPad" : "\(title) · kept on this iPad", buttons: [
+            button("Notebooks", symbol: "chevron.left") { [weak self] in self?.root?.go("/documents") },
+        ])]
+        var rows: [UIView] = []
+        let df = DateFormatter()
+        df.dateFormat = "d MMM yyyy, HH:mm"
+        let rel = RelativeDateTimeFormatter()
+        for (k, it) in list.enumerated() {
+            let at = Date(timeIntervalSince1970: ((it["at"] as? NSNumber)?.doubleValue ?? 0) / 1000)
+            let pages = (it["pages"] as? NSNumber)?.intValue ?? 0
+            let changed = (it["changed"] as? NSNumber)?.intValue ?? 0
+            let id = it.str("id")
+            let icon = UIImageView(image: UIImage(systemName: k == 0 ? "clock.badge.checkmark" : "clock"))
+            icon.tintColor = t.text2
+            let info = column([label(df.string(from: at) + (k == 0 ? " · latest" : ""), t.font(15, .medium), t.text),
+                               label("\(rel.localizedString(for: at, relativeTo: Date())) · \(pages) page\(pages == 1 ? "" : "s") · \(changed) change\(changed == 1 ? "" : "s")", t.font(12), t.text2)], spacing: 2)
+            let copy = button("Open as a copy", symbol: "plus.square.on.square") { OrbitShell.command("restoreVersion", ["id": id, "copy": true]) }
+            let restore = button("Restore", symbol: "arrow.uturn.backward") { [weak self] in
+                let a = UIAlertController(title: "Restore this version?", message: "The notebook goes back to how it was on \(df.string(from: at)). How it is now is saved first, so you can come back to it.", preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                a.addAction(UIAlertAction(title: "Restore", style: .default) { _ in OrbitShell.command("restoreVersion", ["id": id]) })
+                self?.root?.present(a)
+            }
+            rows.append(row([sized(icon, w: 24, h: 24), info, spacer(), copy, restore]))
+        }
+        if rows.isEmpty { rows.append(empty("No versions yet. They're saved while you write, every few minutes.")) }
+        out.append(card(nil, rows))
+        return out
+    }
+}
