@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// Orbit's editable data inside); older copies go into Versions/<notebook>/ (the last 10 are kept).
 enum OrbitBackup {
     struct Slot { let id: String; let name: String; let symbol: String }
-    static let slots: [Slot] = [Slot(id: "local", name: "On this iPad", symbol: "ipad"), Slot(id: "icloud", name: "iCloud Drive", symbol: "icloud"), Slot(id: "gdrive", name: "Google Drive", symbol: "externaldrive.connected.to.line.below"), Slot(id: "onedrive", name: "OneDrive", symbol: "cloud"), Slot(id: "other", name: "Another folder", symbol: "folder")]
+    static let slots: [Slot] = [Slot(id: "local", name: "On this iPad", symbol: "ipad"), Slot(id: "icloud", name: "iCloud Drive", symbol: "icloud"), Slot(id: "gdrive", name: "Google Drive", symbol: "externaldrive.connected.to.line.below"), Slot(id: "onedrive", name: "OneDrive", symbol: "cloud"), Slot(id: "dropbox", name: "Dropbox", symbol: "shippingbox"), Slot(id: "other", name: "Another folder", symbol: "folder")]
     /// how many older copies of each notebook stay in Versions/ (Settings › Storage)
     static var keep: Int {
         get { max(1, UserDefaults.standard.object(forKey: "orbit-backup-keep") as? Int ?? 10) }
