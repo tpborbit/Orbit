@@ -128,7 +128,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         let used = ByteCountFormatter.string(fromByteCount: Int64(st.storage), countStyle: .file)
         sections = [
             ("account", "Account & sync", "person.crop.circle", accountRows(), "Your notebooks, PDFs, ink, tasks and settings sync across every device signed in to this account."),
-            ("storage", "Storage & backups", "externaldrive.badge.icloud", storageRows(), "A copy of every notebook is kept on this iPad (Files → On My iPad → Orbit → Orbit Backups), and in any cloud folder you turn on: iCloud Drive, Google Drive and OneDrive show in Files once their apps are on this iPad. Each notebook is saved as its Orbit file (a PDF any app opens, editable in Orbit); the last 10 copies are kept in Versions."),
+            ("storage", "Storage & backups", "externaldrive.badge.icloud", storageRows(), "A copy of every notebook is kept on this iPad (Files → On My iPad → Orbit → Orbit Backups), and in any cloud folder you turn on: iCloud Drive, Google Drive, OneDrive and Dropbox show in Files once their apps are on this iPad. Each notebook is saved as its Orbit file (a PDF any app opens, editable in Orbit); the last 10 copies are kept in Versions."),
             ("calendars", "Calendars", "calendar", calendarRows(), "Your iPad's calendars (iCloud, Google, Outlook…) show in the Planner and Today. Read-only."),
             ("appearance", "Appearance", "paintpalette", appearance, "Your notes, notebooks and paper don’t change with the theme."),
             ("pets", "Pets", "pawprint", [.view(petsHeight(), { [weak self] t in self?.petsGrid(t) ?? UIView() })], "Pets live in every theme. They wander around — tap one, or hold and drag it anywhere. Your Pencil writes straight through them."),
@@ -260,7 +260,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             a.popoverPresentationController?.sourceRect = CGRect(x: self.bounds.midX, y: self.bounds.midY, width: 1, height: 1)
             host.present(a, animated: true)
         }))
-        rows.append(.button("Import from iCloud Drive, Google Drive or OneDrive", "PDFs, Word, PowerPoint, pictures, Orbit and Goodnotes files", "Import…", false, { [weak self] in
+        rows.append(.button("Import from iCloud Drive, Google Drive, OneDrive or Dropbox", "PDFs, Word, PowerPoint, pictures, Orbit and Goodnotes files", "Import…", false, { [weak self] in
             self?.root?.go("/documents")
             self?.root?.notebooks.importFiles()
         }))
