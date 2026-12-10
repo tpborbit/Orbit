@@ -6,6 +6,8 @@ import UIKit
 final class RulerView: UIView {
     static let thickness: CGFloat = 96
     var angle: CGFloat = 0 { didSet { transform = CGAffineTransform(rotationAngle: angle); label.text = degrees } }
+    /// screen points in one inch of the page (follows zoom, so the marks match the page as printed)
+    var pointsPerInch: CGFloat = 72 { didSet { if abs(oldValue - pointsPerInch) > 0.01 { setNeedsDisplay() } } }
     private let label = UILabel()
     private let dark: Bool
 
@@ -41,18 +43,49 @@ final class RulerView: UIView {
         (dark ? UIColor(white: 1, alpha: 0.35) : UIColor(white: 0, alpha: 0.28)).setStroke()
         body.lineWidth = 1
         body.stroke()
-        // marks along both long edges: short every 10, long every 50
-        c.setStrokeColor((dark ? UIColor(white: 1, alpha: 0.6) : UIColor(white: 0, alpha: 0.5)).cgColor)
+        // top edge: centimetres (millimetre marks); bottom edge: inches (eighths), both to the page's scale
+        let ink = dark ? UIColor(white: 1, alpha: 0.7) : UIColor(white: 0, alpha: 0.55)
+        let text = dark ? UIColor(white: 1, alpha: 0.85) : UIColor(white: 0.15, alpha: 1)
+        c.setStrokeColor(ink.cgColor)
         c.setLineWidth(1)
-        var x: CGFloat = 10
-        while x < bounds.width - 4 {
-            let long = Int(x) % 50 == 0
-            let h: CGFloat = long ? 16 : 8
-            c.move(to: CGPoint(x: x, y: 0)); c.addLine(to: CGPoint(x: x, y: h))
-            c.move(to: CGPoint(x: x, y: bounds.height)); c.addLine(to: CGPoint(x: x, y: bounds.height - h))
-            x += 10
+        let x0: CGFloat = 14
+        let h = bounds.height
+        let font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: text]
+        func number(_ n: Int, at x: CGFloat, y: CGFloat) {
+            let t = "\(n)" as NSString
+            let w = t.size(withAttributes: attrs).width
+            t.draw(at: CGPoint(x: n == 0 ? x : x - w / 2, y: y), withAttributes: attrs)
+        }
+        // centimetres
+        let mm = pointsPerInch / 25.4
+        let mmStep = mm >= 3 ? 1 : mm * 5 >= 3 ? 5 : 10       // fewer marks when zoomed far out
+        let labelEvery = mm * 10 >= 22 ? 1 : mm * 10 >= 10 ? 2 : 5
+        var k = 0
+        while x0 + CGFloat(k) * mm < bounds.width - 4 {
+            let x = x0 + CGFloat(k) * mm
+            let len: CGFloat = k % 10 == 0 ? 16 : k % 5 == 0 ? 11 : 6
+            c.move(to: CGPoint(x: x, y: 0)); c.addLine(to: CGPoint(x: x, y: len))
+            if k % 10 == 0, (k / 10) % labelEvery == 0 { number(k / 10, at: x, y: 18) }
+            k += mmStep
+        }
+        // inches
+        let eighth = pointsPerInch / 8
+        let eStep = eighth >= 4 ? 1 : eighth * 2 >= 4 ? 2 : 4
+        let inchEvery = pointsPerInch >= 22 ? 1 : 2
+        k = 0
+        while x0 + CGFloat(k) * eighth < bounds.width - 4 {
+            let x = x0 + CGFloat(k) * eighth
+            let len: CGFloat = k % 8 == 0 ? 16 : k % 4 == 0 ? 12 : k % 2 == 0 ? 9 : 6
+            c.move(to: CGPoint(x: x, y: h)); c.addLine(to: CGPoint(x: x, y: h - len))
+            if k % 8 == 0, (k / 8) % inchEvery == 0 { number(k / 8, at: x, y: h - 32) }
+            k += eStep
         }
         c.strokePath()
+        // which edge is which, beside the angle
+        let small: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: text.withAlphaComponent(0.7)]
+        ("cm" as NSString).draw(at: CGPoint(x: bounds.midX - 7, y: h / 2 - 30), withAttributes: small)
+        ("in" as NSString).draw(at: CGPoint(x: bounds.midX - 5, y: h / 2 + 15), withAttributes: small)
     }
 
     /// a straight-edge line for a stroke starting at p (in the editor's coordinates): the long edge it's beside,
@@ -101,6 +134,7 @@ extension EditorViewController {
             let r = RulerView(length: length, dark: config.darkUI)
             r.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
             r.angle = rulerAngle
+            r.pointsPerInch = rulerPointsPerInch
             r.alpha = 0
             view.insertSubview(r, aboveSubview: scroll)
             UIView.animate(withDuration: 0.15) { r.alpha = 1 }
@@ -154,4 +188,15 @@ extension EditorViewController {
         guard len > 0 else { return nil }
         return (a, CGPoint(x: (b.x - a.x) / len, y: (b.y - a.y) / len))
     }
+}
+
+extension EditorViewController {
+    /// one inch of the page, in screen points right now (zoom included)
+    var rulerPointsPerInch: CGFloat {
+        guard let p = pageViews.first else { return 72 * CGFloat(zoom) }
+        let r = p.convert(CGRect(x: 0, y: 0, width: 72, height: 1), to: view)
+        return r.width > 1 ? r.width : 72 * CGFloat(zoom)
+    }
+
+    func updateRulerScale() { ruler?.pointsPerInch = rulerPointsPerInch }
 }
