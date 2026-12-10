@@ -3,6 +3,7 @@
  * with Orbit's own pens ported to Swift (native/orbit-ink — tested against src/canvas/ink.ts).
  * This file hands a document to it and stores what comes back, exactly like the classic editor
  * would (same objects in db.canvasObjects), so sync, Android and the web see the changes. */
+import { setTranscribeLang, transcribe, transcribeLang } from '../recording/transcribe'
 import { db } from '../../db/db'
 import type { Board, CanvasObject, InkTool, OrbitDocument } from '../../db/types'
 import { OrbitNative, WEB_ORIGIN, isIosApp, trail } from '../../native'
@@ -491,7 +492,7 @@ export async function openNativeEditor(
     // native editor shows the controls and fades ink written later than the playback position)
     const sendRecordings = async () => {
       const list = await db.recordings.where('ownerKey').equals(doc.id).toArray()
-      send({ recordings: list.sort((a, b) => b.startedAt - a.startedAt).map((r) => ({ id: r.id, title: r.title, startedAt: r.startedAt, durationMs: r.durationMs })) })
+      send({ recordings: list.sort((a, b) => b.startedAt - a.startedAt).map((r) => ({ id: r.id, title: r.title, startedAt: r.startedAt, durationMs: r.durationMs, transcript: r.transcriptState ?? '' })) })
     }
     let playTimer: ReturnType<typeof setInterval> | undefined
     const sendPlayback = () => {
@@ -691,10 +692,30 @@ export async function openNativeEditor(
             await rec.start(doc.id, doc.title)
             send({ recording: { status: useRecorder.getState().status, startedAt: useRecorder.getState().startedAt } })
             break
-          case 'record-stop':
-            await rec.stop()
+          case 'record-stop': {
+            const r = await rec.stop()
             send({ recording: { status: 'idle' } })
             await sendRecordings()
+            // what was said, as text (in the background)
+            if (r) transcribe(r, () => void sendRecordings())
+            break
+          }
+          case 'transcript': {
+            const r = c.id ? await db.recordings.get(c.id) : undefined
+            if (r) send({ transcript: { id: r.id, title: r.title, state: r.transcriptState ?? '', lines: r.transcript ?? [], lang: transcribeLang() } })
+            break
+          }
+          case 'transcribe-again': {
+            const r = c.id ? await db.recordings.get(c.id) : undefined
+            if (r) transcribe(r, () => void (async () => {
+              await sendRecordings()
+              const x = await db.recordings.get(r.id)
+              if (x) send({ transcript: { id: x.id, title: x.title, state: x.transcriptState ?? '', lines: x.transcript ?? [], lang: transcribeLang() } })
+            })())
+            break
+          }
+          case 'transcribe-lang':
+            setTranscribeLang((c as { lang?: string }).lang ?? '')
             break
           case 'recordings':
             await sendRecordings()
@@ -717,6 +738,7 @@ export async function openNativeEditor(
             const r = c.id ? await db.recordings.get(c.id) : undefined
             if (!r) break
             if (play.rec?.id !== r.id) await play.open(r, c.ms ?? 0)
+            else if (typeof c.ms === 'number') play.seek(c.ms)
             if (!usePlayback.getState().playing) usePlayback.getState().toggle()
             clearInterval(playTimer)
             playTimer = setInterval(sendPlayback, 200)
@@ -790,6 +812,12 @@ export async function openNativeEditor(
                   for (const p of pdfPages.filter((x) => x.fileId === f)) {
                     const h = found.find((x) => x.pageIndex === p.index)
                     if (h) hits.push({ docId: d.id, title: d.title, pageId: p.id, page: (order.get(p.id) ?? 0) + 1, kind: 'pdf', snippet: h.snippet })
+                  }
+                }
+                // what was said in its recordings
+                for (const r of await db.recordings.where('ownerKey').equals(d.id).toArray()) {
+                  for (const line of r.transcript ?? []) {
+                    if (line.text.toLowerCase().includes(ql)) hits.push({ docId: d.id, title: d.title, kind: 'audio', snippet: `🎙 ${Math.floor(line.t / 60000)}:${String(Math.floor(line.t / 1000) % 60).padStart(2, '0')} ${snip(line.text)}` })
                   }
                 }
                 // results so far, while the rest are searched
