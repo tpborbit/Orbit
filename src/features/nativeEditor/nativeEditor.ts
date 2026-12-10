@@ -5,7 +5,7 @@
  * would (same objects in db.canvasObjects), so sync, Android and the web see the changes. */
 import { setTranscribeLang, transcribe, transcribeLang } from '../recording/transcribe'
 import { db } from '../../db/db'
-import type { Board, CanvasObject, InkTool, OrbitDocument } from '../../db/types'
+import type { Board, CanvasObject, InkTool, OrbitDocument, DocLayer } from '../../db/types'
 import { OrbitNative, WEB_ORIGIN, isIosApp, trail } from '../../native'
 import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
 import { pageFileId, pageLinks } from '../../pdf/pdf'
@@ -85,6 +85,8 @@ export function nativeEditorCanOpen(_doc: OrbitDocument): boolean {
 }
 
 export interface NativeEditorConfig {
+  /** the notebook's layers above the first (Layers panel) */
+  layers?: DocLayer[]
   docId: string
   title: string
   paper: string
@@ -182,6 +184,7 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
     docId: doc.id,
     title: doc.title,
     paper: doc.paper,
+    layers: doc.layers ?? [],
     invert: !!doc.invert,
     // the Open tab: documents you have open, in your order
     pageClip: pageClipboard()?.pages.length ?? 0,
@@ -714,6 +717,10 @@ export async function openNativeEditor(
             })())
             break
           }
+          case 'layers':
+            // the Layers panel: names, order, hidden / locked
+            await db.documents.update(doc.id, { layers: (c as unknown as { layers: DocLayer[] }).layers ?? [] })
+            break
           case 'transcribe-lang':
             setTranscribeLang((c as { lang?: string }).lang ?? '')
             break

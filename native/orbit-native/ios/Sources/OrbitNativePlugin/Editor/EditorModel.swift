@@ -83,7 +83,11 @@ struct EdObject {
         guard let s = raw["createdAt"] as? String, let d = isoParser.date(from: s) ?? isoParserPlain.date(from: s) else { return 0 }
         return d.timeIntervalSince1970 * 1000
     }
-    var locked: Bool { raw["locked"] as? Bool ?? false }
+    var locked: Bool { (raw["locked"] as? Bool ?? false) || EdObject.lockedLayers.contains(layer) }
+    /// its layer ("" = the first)
+    var layer: String { (raw["data"] as? [String: Any])?["layer"] as? String ?? "" }
+    /// layers locked in the Layers panel: their items can't be changed
+    static var lockedLayers = Set<String>()
     var groupId: String? { raw["groupId"] as? String }
 
     static func newStroke(ownerId: String, z: Double, abs: [Double], tool: InkTool, color: String, size: Double, pressure: Bool) -> EdObject {
@@ -317,8 +321,38 @@ final class EditorModel {
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
 
+    // ---- layers (Layers panel): hidden ones aren't drawn or touched; higher layers draw on top
+    var layerOrder: [String: Int] = [:]
+    var hiddenLayers = Set<String>()
+    /// new items go on this layer
+    var currentLayer = ""
+
+    func applyLayers(_ list: [[String: Any]]) {
+        layerOrder = [:]
+        hiddenLayers = []
+        var locked = Set<String>()
+        for (i, l) in list.enumerated() {
+            let id = l["id"] as? String ?? ""
+            layerOrder[id] = i + 1
+            if l["hidden"] as? Bool == true { hiddenLayers.insert(id) }
+            if l["locked"] as? Bool == true { locked.insert(id) }
+        }
+        EdObject.lockedLayers = locked
+        if !currentLayer.isEmpty && layerOrder[currentLayer] == nil { currentLayer = "" }
+    }
+
     func on(_ ownerId: String) -> [EdObject] {
-        objects.values.filter { $0.ownerId == ownerId }.sorted { $0.z < $1.z }
+        objects.values.filter { $0.ownerId == ownerId && !hiddenLayers.contains($0.layer) }.sorted {
+            let a = layerOrder[$0.layer] ?? 0, b = layerOrder[$1.layer] ?? 0
+            return a != b ? a < b : $0.z < $1.z
+        }
+    }
+
+    /// a new item goes on the current layer
+    private func onLayer(_ id: String, _ o: EdObject?) -> EdObject? {
+        guard !currentLayer.isEmpty, objects[id] == nil, var n = o, n.data["layer"] == nil else { return o }
+        n.setData("layer", currentLayer)
+        return n
     }
 
     func nextZ(_ ownerId: String) -> Double {
@@ -348,7 +382,8 @@ final class EditorModel {
         if changes.isEmpty { return }
         var owners = Set<String>()
         var entry: [(String, EdObject?, EdObject?)] = []
-        for (id, after) in changes {
+        for (id, after0) in changes {
+            let after = onLayer(id, after0)
             entry.append((id, objects[id], after))
             set(id, after, owners: &owners)
         }
@@ -364,7 +399,8 @@ final class EditorModel {
     func live(_ changes: [(String, EdObject?)]) {
         if gesture == nil { gesture = [:] }
         var owners = Set<String>()
-        for (id, after) in changes {
+        for (id, after0) in changes {
+            let after = onLayer(id, after0)
             if gesture![id] == nil { gesture![id] = .some(objects[id]) }
             set(id, after, owners: &owners)
         }

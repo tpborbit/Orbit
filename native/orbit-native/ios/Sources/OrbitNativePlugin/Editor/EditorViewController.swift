@@ -121,6 +121,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         self.config = config
         TextDraw.accentHex = config.accent
         model = EditorModel(docId: config.docId, objects: objects)
+        model.applyLayers(config.layers)
         switch config.tool {
         case "eraser": tool = .eraser
         case "lasso", "select": tool = .lasso
@@ -959,11 +960,16 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             for o in model.on(t.owner) where !o.locked {
                 // on a neighbouring page: only what sticks out past its own page
                 if !t.own, let q = pageViews.first(where: { $0.page.ownerId == t.owner }), q.bounds.contains(o.pageBounds) { continue }
+                // the selective eraser: only one kind
+                let only = config.eraserOnly
                 if o.type == "shape" {
+                    guard only == "all" || only == "shapes" else { continue }
                     if o.pageBounds.insetBy(dx: -r, dy: -r).contains(s), shapeNear(o, s, r) { changes.append((o.id, nil)) }
                     continue
                 }
-                guard o.isStroke else { continue }
+                guard o.isStroke, only != "shapes" else { continue }
+                let marker = o.data["tool"] as? String == "highlighter"
+                if only == "pen" && marker || only == "highlighter" && !marker { continue }
                 if config.eraserMode == "partial" {
                     guard let runs = o.split(s, r: r) else { continue }
                     changes.append((o.id, nil))
@@ -977,6 +983,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                         piece.width = g.width
                         piece.height = g.height
                         piece.points = g.points
+                        piece.setData("layer", o.layer) // pieces stay on the stroke's layer
                         changes.append((piece.id, piece))
                     }
                 } else if o.hit(s, r: r) {
@@ -2526,6 +2533,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
                 UIAction(title: "Version history…", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.close("versions") },
+                UIAction(title: "Layers…", image: UIImage(systemName: "square.3.layers.3d")) { [weak self] _ in self?.openLayers() },
                 UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus"), attributes: UIApplication.shared.supportsMultipleScenes ? [] : .disabled) { [weak self] _ in self?.onCommand?(["cmd": "new-window"]) },
                 UIAction(title: "Focus timer & Café", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
                 UIAction(title: "Calculator", image: UIImage(systemName: "plus.forwardslash.minus")) { [weak self] _ in self?.toggleCalculator() },

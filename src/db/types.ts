@@ -281,6 +281,8 @@ export interface OrbitDocument extends BaseRecord {
   title: string
   /** locked: opens only with Face ID or the lock password (iPad) */
   locked?: boolean
+  /** layers above the first one (items carry data.layer; none = the first layer), bottom to top */
+  layers?: DocLayer[]
   /** view the document with inverted colours (dark page, light ink); pictures keep their colours */
   invert?: boolean
   kind: 'pdf' | 'notebook'
@@ -670,4 +672,12 @@ export interface DocVersion {
   /** the notebook record and its items, as gzip'd JSON */
   blob: Blob
   gz: boolean
+}
+
+/** a layer of a notebook (Layers panel) */
+export interface DocLayer {
+  id: string
+  name: string
+  hidden?: boolean
+  locked?: boolean
 }
