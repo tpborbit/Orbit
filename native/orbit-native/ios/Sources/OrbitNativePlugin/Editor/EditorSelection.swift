@@ -17,8 +17,13 @@ extension EditorViewController {
     /// finger tap: select the item (with its group); returns false when nothing was hit
     func fingerSelect(_ page: PageView, _ p: CGPoint) -> Bool {
         if singlePicture != nil, selectionOwner == page.page.ownerId, selHit(p) == .remove { deleteSelection(); return true }
-        // pen lines and highlights too: a finger tap selects them with the lasso's handles
-        guard let o = itemAt(page, p, includeInk: true), o.raw["link"] == nil || (o.raw["link"] as? [String: Any])?.isEmpty == true else {
+        // shaped or lined pen and highlight too (not freehand ink): a finger tap selects them with the lasso's handles
+        // ink: only lines drawn along the ruler / straightened highlights; held shapes are shape items already
+        guard let o = model.on(page.page.ownerId).reversed().first(where: { o in
+            guard o.type != "connector" else { return false }
+            if o.isStroke { return o.data["lined"] as? Bool == true && o.hit(p, r: 6) }
+            return o.pageBounds.insetBy(dx: -4, dy: -4).contains(p)
+        }), o.raw["link"] == nil || (o.raw["link"] as? [String: Any])?.isEmpty == true else {
             if !selection.isEmpty { clearSelection(); return true }
             return false
         }

@@ -920,7 +920,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         lastInk = (owner, l.raw[(n - 1) * 3], l.raw[(n - 1) * 3 + 1], now)
         let straight = l.tool == .highlighter && config.highlighterStraight ? Ink.straighten(l.raw, scale: zoom) : nil
         let pts = straight ?? (n == 1 ? l.raw + [l.raw[0] + 0.1, l.raw[1], l.raw[2]] : Ink.smooth(Ink.steadyLiftOff(l.raw), step: Ink.step(for: l.size), minDist: 0.6 / zoom))
-        let o = EdObject.newStroke(ownerId: owner, z: model.nextZ(owner), abs: pts, tool: l.tool, color: l.color, size: l.size, pressure: true)
+        var o = EdObject.newStroke(ownerId: owner, z: model.nextZ(owner), abs: pts, tool: l.tool, color: l.color, size: l.size, pressure: true)
+        // drawn along the ruler, or a straightened highlight: a finger tap can pick it up later (freehand ink can't)
+        if l.ruled != nil || straight != nil { o.setData("lined", true) }
         model.commit([(o.id, o)])
     }
 
