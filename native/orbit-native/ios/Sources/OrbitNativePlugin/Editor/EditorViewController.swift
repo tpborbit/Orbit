@@ -76,6 +76,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     weak var writePage: PageView?
     var writeTimer: Timer?
     var scanDelegate: ScanDelegate?
+    var formEditing: (String, String)?
     var rulerAngle: CGFloat = 0
     var rulerGestures: RulerGestures?
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
@@ -659,7 +660,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let racing = scrollSpeed > scroll.bounds.height * 2 && (scroll.isDecelerating || scroll.isDragging)
         for (i, v) in pageViews.enumerated() {
             if v.frame.intersects(near) {
-                if !v.loaded && (!racing || v.frame.intersects(visible.insetBy(dx: 0, dy: visible.height * 0.25))) { v.focus = focusState; v.load(model.on(v.page.ownerId), snaps: model.snaps) }
+                if !v.loaded && (!racing || v.frame.intersects(visible.insetBy(dx: 0, dy: visible.height * 0.25))) { v.focus = focusState; v.load(model.on(v.page.ownerId), snaps: model.snaps); showFormTint(v) }
             } else if !v.frame.intersects(far) && !recentPages.contains(i) {
                 // (the last 6 pages you've seen stay ready, so going back over them is free)
                 v.unload()
@@ -2779,6 +2780,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             return
         }
         if toggleTape(page, p) { return }
+        if formTap(page, p) { return }
         if tool == .text { handleTextTap(page, p); return }
         if tool == .connector { handleConnectorTap(page, p); return }
         if cardTap(page, p) { return }
@@ -2808,6 +2810,11 @@ final class TextBoxDelegate: NSObject, UITextViewDelegate {
     weak var host: EditorViewController?
     init(host: EditorViewController) { self.host = host }
     func textViewDidChangeSelection(_ tv: UITextView) { host?.typedSelectionMoved() }
+    func textView(_ tv: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        // Return in a one-line PDF form field goes to the next field
+        if text == "\n", let host = host, host.formReturn() { return false }
+        return true
+    }
     func textViewDidChange(_ tv: UITextView) {
         guard tv.markedTextRange == nil, let host = host else { return }
         let sel = tv.selectedRange
