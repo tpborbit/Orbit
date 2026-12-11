@@ -44,7 +44,7 @@ final class TourView: UIView {
     private let heading = UILabel()
     private let body = UILabel()
     private let back = UIButton(configuration: .gray())
-    private let next = UIButton(configuration: .borderedProminent())
+    private let nextButton = UIButton(configuration: .borderedProminent())
     private let dots = UIPageControl()
 
     init(start: Int) {
@@ -73,9 +73,9 @@ final class TourView: UIView {
         skip.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside)
         back.setTitle("Back", for: .normal)
         back.addAction(UIAction { [weak self] _ in self?.move(-1) }, for: .touchUpInside)
-        next.addAction(UIAction { [weak self] _ in self?.move(1) }, for: .touchUpInside)
+        nextButton.addAction(UIAction { [weak self] _ in self?.move(1) }, for: .touchUpInside)
         let top = UIStackView(arrangedSubviews: [welcome, UIView(), step])
-        let buttons = UIStackView(arrangedSubviews: [skip, UIView(), back, next])
+        let buttons = UIStackView(arrangedSubviews: [skip, UIView(), back, nextButton])
         buttons.spacing = 8
         let stack = UIStackView(arrangedSubviews: [top, icon, heading, body, dots, buttons])
         stack.axis = .vertical; stack.spacing = 14
@@ -114,7 +114,7 @@ final class TourView: UIView {
         }
         dots.currentPage = i
         back.isHidden = i == 0
-        next.setTitle(i == OrbitTour.tips.count - 1 ? "Done" : "Next", for: .normal)
+        nextButton.setTitle(i == OrbitTour.tips.count - 1 ? "Done" : "Next", for: .normal)
     }
 
     private func move(_ d: Int) {

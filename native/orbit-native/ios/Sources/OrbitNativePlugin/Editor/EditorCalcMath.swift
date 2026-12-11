@@ -959,7 +959,10 @@ enum CalcMath {
         guard k >= 0, k <= n, k == k.rounded() else { return 0 }
         if p == 0 { return k == 0 ? 1 : 0 }
         if p == 1 { return k == n ? 1 : 0 }
-        return Foundation.exp(lgamma(n + 1) - lgamma(k + 1) - lgamma(n - k + 1) + k * Foundation.log(p) + (n - k) * Foundation.log(1 - p))
+        let ln: Double = lgamma(n + 1) - lgamma(k + 1) - lgamma(n - k + 1)
+        let lp: Double = k * Foundation.log(p)
+        let lq: Double = (n - k) * Foundation.log(1 - p)
+        return Foundation.exp(ln + lp + lq)
     }
     static func binomialCD(_ lo: Double, _ hi: Double, _ n: Double, _ p: Double) throws -> Double {
         var s = 0.0
@@ -970,7 +973,9 @@ enum CalcMath {
     static func poissonPD(_ k: Double, _ mu: Double) throws -> Double {
         guard mu > 0 else { throw CalcParser.Err.math }
         guard k >= 0, k == k.rounded() else { return 0 }
-        return Foundation.exp(k * Foundation.log(mu) - mu - lgamma(k + 1))
+        let a: Double = k * Foundation.log(mu)
+        let b: Double = lgamma(k + 1)
+        return Foundation.exp(a - mu - b)
     }
     static func poissonCD(_ lo: Double, _ hi: Double, _ mu: Double) throws -> Double {
         var s = 0.0
