@@ -41,7 +41,7 @@ extension EditorViewController {
             // erased or changed meanwhile: leave it
             let still = ids.compactMap { self.model.objects[$0] }
             guard still.count == items.count else { return }
-            guard !text.isEmpty else { if !quiet { self.showToast("No writing recognised") }; return }
+            guard !text.isEmpty else { self.showToast(quiet ? "Couldn't read that writing · it stays as ink" : "No writing recognised"); return }
             let n = CGFloat(max(1, lines.count))
             let size = (min(72, max(12, (b.height - 24) / n * 0.6))).rounded()
             // the colour most of the writing is in
