@@ -873,8 +873,11 @@ final class CalculatorView: UIView, UIScrollViewDelegate {
         menuView.frame = CGRect(x: 12, y: 40, width: w - 24, height: h - 40 - 12)
         layoutMenu()
         let wide = w >= 600
-        let tall = !wide && h >= 700 && !formMode
         let top = screen.frame.maxY + 10
+        // tall enough for both key pages at once (every key at least 34 high): no swiping between them
+        let rowsAll = CGFloat(currentFuncKeys.count + CalculatorView.numKeys.count)
+        let keyH = (h - top - 22 - 10 - 6 * (rowsAll - 2)) / rowsAll
+        let tall = !wide && !formMode && keyH >= 34
         let bottom: CGFloat = wide || tall ? 22 : 30
         pages.frame = CGRect(x: 12, y: top, width: w - 24, height: h - top - bottom)
         let pw = pages.bounds.width, ph = pages.bounds.height
