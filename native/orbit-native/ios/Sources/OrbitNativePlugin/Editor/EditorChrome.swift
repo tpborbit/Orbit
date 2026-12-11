@@ -1490,6 +1490,52 @@ extension EditorViewController {
                 self.setTool(.ink(.ballpoint))
             }, for: .touchUpInside)
             stack.addArrangedSubview(b)
+            // what the writing turns into: font and size, chosen before you write
+            func pill(_ title: String, _ menu: UIMenu) -> UIButton {
+                var pc = UIButton.Configuration.gray()
+                pc.title = title
+                pc.image = UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))
+                pc.imagePlacement = .trailing
+                pc.imagePadding = 4
+                pc.titleLineBreakMode = .byTruncatingTail
+                pc.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = UIFont.systemFont(ofSize: 13, weight: .medium); return a }
+                pc.cornerStyle = .capsule
+                pc.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+                let x = UIButton(configuration: pc)
+                x.menu = menu
+                x.showsMenuAsPrimaryAction = true
+                return x
+            }
+            var fontPill: UIButton!
+            var sizePill: UIButton!
+            let pickFont: (String?) -> Void = { [weak self] k in
+                EditorViewController.writeFont = k
+                fontPill?.configuration?.title = EditorViewController.writeFontLabel()
+                if self?.writeToText == false { self?.writeToText = true; self?.config.penType = .ballpoint; self?.setTool(.ink(.ballpoint)) }
+            }
+            let fontMenu = UIMenu(title: "Font for Write to text", children: [UIAction(title: "As the Text tool", state: EditorViewController.writeFont == nil ? .on : .off) { _ in pickFont(nil) }]
+                + EditorViewController.fontNames.map { k, label in
+                    UIAction(title: label, state: EditorViewController.writeFont == k ? .on : .off) { _ in pickFont(k) }
+                } + [UIMenu(options: .displayInline, children: [UIAction(title: "More fonts…", image: UIImage(systemName: "textformat")) { [weak self, weak vc] _ in
+                    vc?.dismiss(animated: true) { self?.openFontPicker(current: EditorViewController.writeFont) { k in pickFont(k) } }
+                }])])
+            fontPill = pill(EditorViewController.writeFontLabel(), fontMenu)
+            let sizeLabel = { EditorViewController.writeSize > 0 ? "Size \(Int(EditorViewController.writeSize))" : "Size: match writing" }
+            let sizeMenu = UIMenu(title: "Size for Write to text", children: [UIAction(title: "Match my writing", state: EditorViewController.writeSize == 0 ? .on : .off) { _ in
+                EditorViewController.writeSize = 0; sizePill?.configuration?.title = sizeLabel()
+            }] + EditorViewController.writeSizes.map { v in
+                UIAction(title: "\(Int(v)) pt", state: EditorViewController.writeSize == v ? .on : .off) { _ in
+                    EditorViewController.writeSize = v; sizePill?.configuration?.title = sizeLabel()
+                }
+            })
+            sizePill = pill(sizeLabel(), sizeMenu)
+            let row = UIStackView(arrangedSubviews: [fontPill, sizePill])
+            row.spacing = 6
+            row.distribution = .fillProportionally
+            let pad = UIStackView(arrangedSubviews: [row])
+            pad.isLayoutMarginsRelativeArrangement = true
+            pad.layoutMargins = UIEdgeInsets(top: 0, left: 34, bottom: 0, right: 0)
+            stack.addArrangedSubview(pad)
         }
         stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
         // Stabilization: steadies the line while you write — 0 follows the Pencil exactly

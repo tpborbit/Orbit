@@ -2,6 +2,22 @@ import UIKit
 
 /// Handwriting into typed text, in place: the Write to text pen (as you write) and lasso › Convert to text.
 extension EditorViewController {
+    /// the font the writing turns into (nil: the Text tool's font)
+    static var writeFont: String? {
+        get { UserDefaults.standard.string(forKey: "orbit-wtt-font") }
+        set { UserDefaults.standard.set(newValue, forKey: "orbit-wtt-font") }
+    }
+    /// its size: 0 matches the size you wrote at
+    static var writeSize: Double {
+        get { UserDefaults.standard.double(forKey: "orbit-wtt-size") }
+        set { UserDefaults.standard.set(newValue, forKey: "orbit-wtt-size") }
+    }
+    static let writeSizes: [Double] = [12, 14, 16, 18, 20, 24, 28, 32, 40, 48]
+    static func writeFontLabel() -> String {
+        guard let k = writeFont else { return "Font: as Text tool" }
+        return "Font: " + (fontNames.first { $0.0 == k }?.1 ?? k)
+    }
+
     func queueWriteToText(_ id: String, _ page: PageView) {
         // another page: what was written on the last one is done first
         if let p = writePage, p !== page { flushWriteToText() }
@@ -43,7 +59,8 @@ extension EditorViewController {
             guard still.count == items.count else { return }
             guard !text.isEmpty else { self.showToast(quiet ? "Couldn't read that writing · it stays as ink" : "No writing recognised"); return }
             let n = CGFloat(max(1, lines.count))
-            let size = (min(72, max(12, (b.height - 24) / n * 0.6))).rounded()
+            let fixed = EditorViewController.writeSize
+            let size = fixed > 0 ? CGFloat(fixed) : (min(72, max(12, (b.height - 24) / n * 0.6))).rounded()
             // the colour most of the writing is in
             var counts: [String: Int] = [:]
             for o in still { counts[o.data["color"] as? String ?? "#1d1d1f", default: 0] += 1 }
@@ -54,6 +71,7 @@ extension EditorViewController {
             data["fontSize"] = Double(size)
             data["color"] = color
             data.removeValue(forKey: "items")
+            if let f = EditorViewController.writeFont { data["font"] = f }
             if let l = still.first?.data["layer"] { data["layer"] = l }
             let now = isoNow()
             let owner = page.page.ownerId
