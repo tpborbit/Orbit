@@ -173,7 +173,7 @@ final class SignaturePad: UIView {
     func clear() { strokes = []; setNeedsDisplay() }
     private func path() -> UIBezierPath {
         let p = UIBezierPath()
-        p.lineWidth = 3; p.lineCapStyle = .round; p.lineJoin = .round
+        p.lineWidth = 3; p.lineCapStyle = .round; p.lineJoinStyle = .round
         for s in strokes {
             guard let f = s.first else { continue }
             p.move(to: f)
