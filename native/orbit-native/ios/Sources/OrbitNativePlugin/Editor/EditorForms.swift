@@ -159,24 +159,42 @@ enum Signatures {
     }
 }
 
+/// starts the moment a finger or Pencil touches, so the sheet around it never gets the drag
+final class DrawGesture: UIGestureRecognizer {
+    var onPoints: (_ began: Bool, _ pts: [CGPoint]) -> Void = { _, _ in }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent) {
+        guard state == .possible, let touch = t.first else { state = .failed; return }
+        onPoints(true, [touch.location(in: view)])
+        state = .began
+    }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent) {
+        guard let touch = t.first else { return }
+        onPoints(false, (e.coalescedTouches(for: touch) ?? [touch]).map { $0.location(in: view) })
+        state = .changed
+    }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent) { state = .ended }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent) { state = .cancelled }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { true }
+}
+
 final class SignaturePad: UIView {
     private var strokes: [[CGPoint]] = []
     var isEmpty: Bool { strokes.isEmpty }
     override init(frame: CGRect) {
-        super.init(frame: frame); backgroundColor = .white; isMultipleTouchEnabled = false
-        // a do-nothing drag on the pad itself: it wins over the sheet's own drag, so the pen writes instead of moving the sheet
-        let hold = UIPanGestureRecognizer(target: nil, action: nil)
-        hold.cancelsTouchesInView = false
-        hold.delaysTouchesBegan = false
-        addGestureRecognizer(hold)
+        super.init(frame: frame)
+        backgroundColor = .white
+        isMultipleTouchEnabled = false
+        // drawing is a gesture that wins from the first touch: the pen signs, the sheet stays put
+        let g = DrawGesture()
+        g.onPoints = { [weak self] began, pts in
+            guard let self = self else { return }
+            if began || self.strokes.isEmpty { self.strokes.append(pts) } else { self.strokes[self.strokes.count - 1] += pts }
+            self.setNeedsDisplay()
+        }
+        addGestureRecognizer(g)
     }
     required init?(coder: NSCoder) { fatalError() }
-    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { if let p = t.first?.location(in: self) { strokes.append([p]); setNeedsDisplay() } }
-    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) {
-        guard let touch = t.first else { return }
-        for c in e?.coalescedTouches(for: touch) ?? [touch] { strokes[strokes.count - 1].append(c.location(in: self)) }
-        setNeedsDisplay()
-    }
     func clear() { strokes = []; setNeedsDisplay() }
     private func path() -> UIBezierPath {
         let p = UIBezierPath()

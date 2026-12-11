@@ -977,8 +977,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                     continue
                 }
                 guard o.isStroke, only != "shapes" else { continue }
-                let marker = o.data["tool"] as? String == "highlighter"
-                if only == "pen" && marker || only == "highlighter" && !marker { continue }
+                // only when a kind is picked (reading the stroke's data on every move made the eraser lag)
+                if only != "all" {
+                    let marker = o.tool == .highlighter
+                    if only == "pen" && marker || only == "highlighter" && !marker { continue }
+                }
                 if config.eraserMode == "partial" {
                     guard let runs = o.split(s, r: r) else { continue }
                     changes.append((o.id, nil))
