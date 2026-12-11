@@ -1520,6 +1520,10 @@ extension EditorViewController {
             stack.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -12),
             stack.topAnchor.constraint(equalTo: vc.view.topAnchor, constant: 12),
         ])
+        // as tall as what's in it (pen types, Write to text, Stabilization), so nothing is cut off
+        let fit = stack.systemLayoutSizeFitting(CGSize(width: 266, height: UIView.layoutFittingCompressedSize.height),
+                                                withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        vc.preferredContentSize = CGSize(width: 290, height: max(250, ceil(fit.height) + 24))
         popover(vc, from: anchor) { [weak self] in self?.rebuildTools() }
     }
 }
