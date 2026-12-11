@@ -841,7 +841,7 @@ extension EditorViewController {
         let penActive = inkActive.map { $0 != .pencil && $0 != .highlighter } ?? false
         func tinted(_ t: InkTool) -> UIColor? { inkActive == t ? Invert.show(config.ink[t]?.color ?? "#ffffff", config.invert && t != .highlighter) : nil }
         var buttons: [String: UIView] = [:]
-        let penIcon = writeToText ? "type" : EditorViewController.penTypes.first { $0.0 == config.penType }?.2 ?? "pen-tool"
+        let penIcon = writeToText ? "character.cursor.ibeam" : EditorViewController.penTypes.first { $0.0 == config.penType }?.2 ?? "pen-tool"
         var penRef: UIButton?
         let pen = toolButton(penIcon, "Pen: \(writeToText ? "Write to text" : EditorViewController.penTypes.first { $0.0 == config.penType }?.1 ?? "Pen") (tap again to change type)", active: penActive, tint: penActive ? tinted(config.penType) : nil) { [weak self] in
             guard let self = self else { return }
