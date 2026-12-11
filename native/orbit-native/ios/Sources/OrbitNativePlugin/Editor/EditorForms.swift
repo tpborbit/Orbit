@@ -162,7 +162,14 @@ enum Signatures {
 final class SignaturePad: UIView {
     private var strokes: [[CGPoint]] = []
     var isEmpty: Bool { strokes.isEmpty }
-    override init(frame: CGRect) { super.init(frame: frame); backgroundColor = .white; isMultipleTouchEnabled = false }
+    override init(frame: CGRect) {
+        super.init(frame: frame); backgroundColor = .white; isMultipleTouchEnabled = false
+        // a do-nothing drag on the pad itself: it wins over the sheet's own drag, so the pen writes instead of moving the sheet
+        let hold = UIPanGestureRecognizer(target: nil, action: nil)
+        hold.cancelsTouchesInView = false
+        hold.delaysTouchesBegan = false
+        addGestureRecognizer(hold)
+    }
     required init?(coder: NSCoder) { fatalError() }
     override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { if let p = t.first?.location(in: self) { strokes.append([p]); setNeedsDisplay() } }
     override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) {
@@ -207,6 +214,18 @@ final class SignatureController: UIViewController {
     var onSave: (Data, Bool) -> Void = { _, _ in }
     private let pad = SignaturePad()
     private let kind = UISegmentedControl(items: ["Signature", "Initials"])
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // the sheet mustn't move or close while you sign: only Cancel / Save close it
+        navigationController?.isModalInPresentation = true
+        var v: UIView? = navigationController?.view
+        while let x = v {
+            x.gestureRecognizers?.filter { $0 is UIPanGestureRecognizer }.forEach { $0.isEnabled = false }
+            v = x.superview
+            if x === navigationController?.presentationController?.containerView { break }
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground

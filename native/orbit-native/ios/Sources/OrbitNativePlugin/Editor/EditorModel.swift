@@ -83,7 +83,7 @@ struct EdObject {
         guard let s = raw["createdAt"] as? String, let d = isoParser.date(from: s) ?? isoParserPlain.date(from: s) else { return 0 }
         return d.timeIntervalSince1970 * 1000
     }
-    var locked: Bool { (raw["locked"] as? Bool ?? false) || EdObject.lockedLayers.contains(layer) }
+    var locked: Bool { (raw["locked"] as? Bool ?? false) || (!EdObject.lockedLayers.isEmpty && EdObject.lockedLayers.contains(layer)) }
     /// its layer ("" = the first)
     var layer: String { (raw["data"] as? [String: Any])?["layer"] as? String ?? "" }
     /// layers locked in the Layers panel: their items can't be changed
@@ -342,7 +342,11 @@ final class EditorModel {
     }
 
     func on(_ ownerId: String) -> [EdObject] {
-        objects.values.filter { $0.ownerId == ownerId && !hiddenLayers.contains($0.layer) }.sorted {
+        // no layers (most notebooks): the quick way, as before layers — the eraser asks this on every move
+        if layerOrder.count <= 1 && hiddenLayers.isEmpty {
+            return objects.values.filter { $0.ownerId == ownerId }.sorted { $0.z < $1.z }
+        }
+        return objects.values.filter { $0.ownerId == ownerId && !hiddenLayers.contains($0.layer) }.sorted {
             let a = layerOrder[$0.layer] ?? 0, b = layerOrder[$1.layer] ?? 0
             return a != b ? a < b : $0.z < $1.z
         }
