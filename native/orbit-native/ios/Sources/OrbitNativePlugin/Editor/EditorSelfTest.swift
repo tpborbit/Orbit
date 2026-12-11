@@ -34,6 +34,7 @@ extension EditorViewController {
             ("tool hand", { [weak self] in self?.setTool(.hand) }),
             ("tool back to the first", { [weak self] in guard let s = self else { return }; s.setTool(s.selfTestFirstTool ?? .hand) }),
             ("drag check", { [weak self] in self?.selfTestDrag() }),
+            ("write to text: handwriting becomes typed text", { [weak self] in self?.selfTestWriteToText() }),
             ("picture: web-style bars + properties", { [weak self] in self?.selfTestPicture() }),
             ("lasso ink size + colour", { [weak self] in self?.selfTestInk() }),
             ("shape: stretch + corner like pictures", { [weak self] in self?.selfTestShapeFrame() }),
@@ -888,6 +889,55 @@ extension EditorViewController {
         }
         model.commit([(id, nil)])
         clearSelection()
+    }
+
+    /// Write to text: the word "hello" drawn as pen strokes (letter outlines), a moment later it's a text box
+    func selfTestWriteToText() {
+        guard let page = pageViews.first else { SelfTest.log("write to text FAIL no page"); return }
+        let font = CTFontCreateWithName("Helvetica" as CFString, 64, nil)
+        var ids: [String] = []
+        var x: CGFloat = 120
+        let owner = page.page.ownerId
+        for ch in "hello".utf16 {
+            var c = ch, g: CGGlyph = 0
+            CTFontGetGlyphsForCharacters(font, &c, &g, 1)
+            var adv = CGSize.zero
+            CTFontGetAdvancesForGlyphs(font, .horizontal, &g, &adv, 1)
+            if let path = CTFontCreatePathForGlyph(font, g, nil) {
+                var subs: [[Double]] = [], cur: [Double] = []
+                let ox = Double(x), oy = 320.0
+                func pt(_ q: CGPoint) { cur += [ox + Double(q.x), oy - Double(q.y), 0.5] }
+                path.applyWithBlock { e in
+                    let el = e.pointee
+                    switch el.type {
+                    case .moveToPoint: if cur.count > 3 { subs.append(cur) }; cur = []; pt(el.points[0])
+                    case .addLineToPoint: pt(el.points[0])
+                    case .addQuadCurveToPoint: pt(el.points[0]); pt(el.points[1])
+                    case .addCurveToPoint: pt(el.points[0]); pt(el.points[1]); pt(el.points[2])
+                    case .closeSubpath: if cur.count >= 3 { cur += Array(cur[0..<3]) }
+                    @unknown default: break
+                    }
+                }
+                if cur.count > 3 { subs.append(cur) }
+                for sp in subs {
+                    let o = EdObject.newStroke(ownerId: owner, z: model.nextZ(owner), abs: sp, tool: .ballpoint, color: "#1d1d1f", size: 2.5, pressure: false)
+                    model.commit([(o.id, o)])
+                    ids.append(o.id)
+                    queueWriteToText(o.id, page)
+                }
+            }
+            x += adv.width
+        }
+        SelfTest.log("write to text: \(ids.count) strokes written")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard let self = self else { return }
+            let left = ids.filter { self.model.objects[$0] != nil }.count
+            let texts = self.model.on(owner).filter { $0.raw["type"] as? String == "text" }.compactMap { $0.data["text"] as? String }
+            let got = texts.first { $0.lowercased().contains("hel") || $0.lowercased().contains("llo") }
+            SelfTest.log(got != nil && left == 0 ? "write to text PASS (\"\(got!)\")" : "write to text FAIL (strokes left \(left)/\(ids.count), texts \(texts))")
+            if let t = self.model.on(owner).first(where: { ($0.data["text"] as? String) == got }) { self.model.commit([(t.id, nil)]) }
+            self.model.commit(ids.filter { self.model.objects[$0] != nil }.map { ($0, nil) })
+        }
     }
 
     /// a picture: select it → the web's two bars and the Image properties card; arrange, rotate, opacity, lock
