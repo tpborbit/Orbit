@@ -605,8 +605,16 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
             var c = UIButton.Configuration.gray()
             c.title = t
             c.image = UIImage(systemName: sys)
-            c.imagePadding = 6
-            c.cornerStyle = .capsule
+            // icon above a one-line label, so four fit side by side without the words breaking
+            c.imagePlacement = .top
+            c.imagePadding = 4
+            c.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
+            c.titleLineBreakMode = .byTruncatingTail
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in
+                var a = a; a.font = UIFont.systemFont(ofSize: 13, weight: .medium); return a
+            }
+            c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4)
+            c.cornerStyle = .large
             let x = UIButton(configuration: c)
             x.addAction(UIAction { _ in act() }, for: .touchUpInside)
             return x
