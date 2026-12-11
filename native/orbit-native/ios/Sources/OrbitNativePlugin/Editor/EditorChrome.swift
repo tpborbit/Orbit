@@ -1490,7 +1490,7 @@ extension EditorViewController {
                 self.setTool(.ink(.ballpoint))
             }, for: .touchUpInside)
             stack.addArrangedSubview(b)
-            // what the writing turns into: font and size, chosen before you write
+            // the font the writing turns into, chosen before you write (the size follows your handwriting)
             func pill(_ title: String, _ menu: UIMenu) -> UIButton {
                 var pc = UIButton.Configuration.gray()
                 pc.title = title
@@ -1507,7 +1507,6 @@ extension EditorViewController {
                 return x
             }
             var fontPill: UIButton!
-            var sizePill: UIButton!
             let pickFont: (String?) -> Void = { [weak self] k in
                 EditorViewController.writeFont = k
                 fontPill?.configuration?.title = EditorViewController.writeFontLabel()
@@ -1520,16 +1519,7 @@ extension EditorViewController {
                     vc?.dismiss(animated: true) { self?.openFontPicker(current: EditorViewController.writeFont) { k in pickFont(k) } }
                 }])])
             fontPill = pill(EditorViewController.writeFontLabel(), fontMenu)
-            let sizeLabel = { EditorViewController.writeSize > 0 ? "Size \(Int(EditorViewController.writeSize))" : "Size: match writing" }
-            let sizeMenu = UIMenu(title: "Size for Write to text", children: [UIAction(title: "Match my writing", state: EditorViewController.writeSize == 0 ? .on : .off) { _ in
-                EditorViewController.writeSize = 0; sizePill?.configuration?.title = sizeLabel()
-            }] + EditorViewController.writeSizes.map { v in
-                UIAction(title: "\(Int(v)) pt", state: EditorViewController.writeSize == v ? .on : .off) { _ in
-                    EditorViewController.writeSize = v; sizePill?.configuration?.title = sizeLabel()
-                }
-            })
-            sizePill = pill(sizeLabel(), sizeMenu)
-            let row = UIStackView(arrangedSubviews: [fontPill, sizePill])
+            let row = UIStackView(arrangedSubviews: [fontPill, UIView()])
             row.spacing = 6
             row.distribution = .fillProportionally
             let pad = UIStackView(arrangedSubviews: [row])
