@@ -787,6 +787,56 @@ extension EditorViewController {
             while let p = top.presentedViewController, !(p is EditorViewController) { top = p }
             if top !== w.rootViewController { top.presentingViewController?.dismiss(animated: false) }
         }
+        // the editor's tools, each in a named screenshot (the review's pictures)
+        out.append(("tour editor: sample page", { [weak self] in
+            guard let self = self, let page = self.pageViews.first else { return }
+            let owner = page.page.ownerId
+            let now = isoNow()
+            var data = self.textDefaults()
+            data["variant"] = "heading"; data["text"] = "Pharmacokinetics"; data["fontSize"] = 30.0; data.removeValue(forKey: "items")
+            let d: [String: Any] = ["id": newId(), "ownerId": owner, "type": "text", "x": 80.0, "y": 70.0, "width": 520.0, "height": 44.0, "rotation": 0,
+                                    "z": self.model.nextZ(owner), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
+            if let o = EdObject(d) { self.model.commit([(o.id, o)]) }
+            for (i, st) in UnderlineStyle.allCases.enumerated() {
+                self.config.shape["underline"] = st.rawValue
+                self.config.shape["stroke"] = i % 3 == 0 ? "#1d3a8a" : i % 3 == 1 ? "#5b9bd5" : "#1d1d1f"
+                self.addUnderline(page: page, from: CGPoint(x: 90, y: 150 + CGFloat(i) * 30), to: CGPoint(x: 420, y: 150 + CGFloat(i) * 30))
+            }
+            self.config.shape["underline"] = "straight"; self.config.shape["stroke"] = "#1d1d1f"
+            _ = self.glyphStrokes("half-life", x: 90, baseline: 500, size: 34, owner: owner)
+            snap("editor-sample-underlines")
+        }))
+        out.append(("tour editor: underline tool", { [weak self] in self?.setUnderlineTool(); snap("editor-underline-tool") }))
+        out.append(("tour editor: pen panel", { [weak self] in
+            guard let self = self else { return }
+            self.setTool(.ink(.ballpoint))
+            self.openPenTypePanel(from: self.toolStack.arrangedSubviews.first { $0.accessibilityIdentifier == "tool:pen" } ?? self.toolStack)
+            snap("editor-pen-panel")
+        }))
+        out.append(("tour editor: laser pointer", { [weak self] in
+            guard let self = self else { return }
+            self.setTool(.laser); self.laserPointer = true; self.rebuildTools()
+            self.movePointer(to: CGPoint(x: self.view.bounds.midX, y: self.view.bounds.midY))
+            snap("editor-laser-pointer")
+        }))
+        out.append(("tour editor: calculator", { [weak self] in
+            guard let self = self else { return }
+            self.fadePointer(); self.laserPointer = false; self.setTool(.ink(.ballpoint))
+            self.toggleCalculator()
+            snap("editor-calculator")
+        }))
+        out.append(("tour editor: ruler", { [weak self] in self?.toggleCalculator(); self?.toggleRuler(); snap("editor-ruler") }))
+        out.append(("tour editor: layers", { [weak self] in self?.toggleRuler(); self?.openLayers(); snap("editor-layers") }))
+        out.append(("tour editor: search", { [weak self] in self?.openSearch(); snap("editor-search") }))
+        out.append(("tour editor: signature", { [weak self] in self?.newSignature(); snap("editor-signature") }))
+        out.append(("tour editor: pictures", { [weak self] in guard let self = self else { return }; self.openPhotoStrip(from: self.toolStack); snap("editor-pictures") }))
+        out.append(("tour editor: stickers", { [weak self] in self?.openStickers(); snap("editor-stickers") }))
+        out.append(("tour editor: first-run tour", { [weak self] in
+            guard let self = self else { return }
+            OrbitTour.show(in: self.view)
+            snap("editor-tour-card")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.view.window?.subviews.filter { $0 is TourView }.forEach { $0.removeFromSuperview() } }
+        }))
         out.append(("tour: some things to show", { [weak self] in
             let now = Date().timeIntervalSince1970 * 1000
             OrbitShell.command("addTask", ["title": "Read chapter 4", "dueDate": ShellDates.key()])
