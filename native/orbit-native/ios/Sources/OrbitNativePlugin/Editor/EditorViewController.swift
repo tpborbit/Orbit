@@ -79,6 +79,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var formEditing: (String, String)?
     /// Write into text boxes: the box the queued writing goes into (nil: a new text box)
     var writeTarget: String?
+    /// the selected text box this Pencil stroke started in (Write into text boxes)
+    var writeSelectedBox: String?
     var rulerAngle: CGFloat = 0
     var rulerGestures: RulerGestures?
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
@@ -729,13 +731,20 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func pencilBegan(_ t: UITouch, _ e: UIEvent) {
         if textView != nil { endTextEditing(); return }
         // a selection (from a finger tap or the lasso) can be moved / resized / rotated with the Pencil in any tool
-        if !selection.isEmpty, let page = pageAt(t), selectionOwner == page.page.ownerId, let kind = selHit(t.location(in: page)) {
+        // a selected text box: a pen writes inside it (into the box); its handles still size and turn it
+        writeSelectedBox = nil
+        if EditorViewController.writeIntoBoxes, case .ink(let it) = tool, it != .highlighter, selection.count == 1,
+           let box = model.objects[selection[0]], box.type == "text", let page = pageAt(t), selectionOwner == page.page.ownerId,
+           selHit(t.location(in: page)) == .move, textBoxUnder(t.location(in: page), on: page)?.id == box.id {
+            writeSelectedBox = box.id
+        }
+        if writeSelectedBox == nil, !selection.isEmpty, let page = pageAt(t), selectionOwner == page.page.ownerId, let kind = selHit(t.location(in: page)) {
             beginSelDrag(kind, at: t.location(in: page))
             return
         }
         // the Pencil on empty paper goes straight back to writing
         let hadSelection = !selection.isEmpty
-        if hadSelection && tool != .lasso && tool != .text { clearSelection() }
+        if hadSelection && tool != .lasso && tool != .text && writeSelectedBox == nil { clearSelection() }
         switch tool {
         case .text:
             if let page = pageAt(t) { handleTextTap(page, t.location(in: page), hadSelection: hadSelection) }
@@ -938,8 +947,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // the Write to text pen: a moment after you stop writing, the writing becomes text
         if writeToText, l.tool != .pencil, l.tool != .highlighter { writeTarget = nil; queueWriteToText(o.id, l.page) }
         // any pen started on a text box: the words go into the box
-        else if EditorViewController.writeIntoBoxes, l.tool != .highlighter, let box = textBoxUnder(CGPoint(x: l.raw[0], y: l.raw[1]), on: l.page) {
-            queueWriteInto(o.id, l.page, box: box.id)
+        // a pen writing on the selected text box: the words go into the box
+        else if let boxId = writeSelectedBox, l.tool != .highlighter, model.objects[boxId] != nil {
+            queueWriteInto(o.id, l.page, box: boxId)
         }
     }
 
