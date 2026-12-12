@@ -23,6 +23,7 @@ extension EditorViewController {
 
     func flushWriteToText() {
         writeTimer?.invalidate()
+        SelfTest.log("write to text: flush \(writeBatch.count), live \(live != nil), target \(writeTarget ?? "-")")
         guard let page = writePage, !writeBatch.isEmpty else { return }
         let ids = writeBatch
         writeBatch = []
@@ -44,11 +45,13 @@ extension EditorViewController {
     /// (one step: Undo brings the writing back)
     func replaceInkWithText(_ ids: [String], on page: PageView, quiet: Bool) {
         let items = ids.compactMap { model.objects[$0] }
-        guard let (img, b) = inkImage(items, on: page) else { return }
+        guard let (img, b) = inkImage(items, on: page) else { SelfTest.log("write to text: no ink image"); return }
         if !quiet { showToast("Reading your handwriting…") }
+        SelfTest.log("write to text: reading \(items.count) strokes, image \(Int(img.size.width))×\(Int(img.size.height))")
         EditorViewController.recognize(img) { [weak self] lines in
             guard let self = self else { return }
             let text = lines.map { $0.0 }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            SelfTest.log("write to text: read \"\(text)\", still \(ids.compactMap { self.model.objects[$0] }.count)/\(items.count)")
             // erased or changed meanwhile: leave it
             let still = ids.compactMap { self.model.objects[$0] }
             guard still.count == items.count else { return }
