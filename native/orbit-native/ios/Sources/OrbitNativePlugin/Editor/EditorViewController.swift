@@ -77,6 +77,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var writeTimer: Timer?
     var scanDelegate: ScanDelegate?
     var formEditing: (String, String)?
+    /// Write into text boxes: the box the queued writing goes into (nil: a new text box)
+    var writeTarget: String?
     var rulerAngle: CGFloat = 0
     var rulerGestures: RulerGestures?
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
@@ -934,7 +936,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if l.ruled != nil || straight != nil { o.setData("lined", true) }
         model.commit([(o.id, o)])
         // the Write to text pen: a moment after you stop writing, the writing becomes text
-        if writeToText, l.tool != .pencil, l.tool != .highlighter { queueWriteToText(o.id, l.page) }
+        if writeToText, l.tool != .pencil, l.tool != .highlighter { writeTarget = nil; queueWriteToText(o.id, l.page) }
+        // any pen started on a text box: the words go into the box
+        else if EditorViewController.writeIntoBoxes, l.tool != .highlighter, let box = textBoxUnder(CGPoint(x: l.raw[0], y: l.raw[1]), on: l.page) {
+            queueWriteInto(o.id, l.page, box: box.id)
+        }
     }
 
     // MARK: eraser
@@ -2051,6 +2057,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         switch kind {
         case "ellipse": p.addEllipse(in: r)
         case "line", "arrow": p.move(to: d.start); p.addLine(to: d.cur)
+        case "underline": p.move(to: d.start); p.addLine(to: CGPoint(x: d.cur.x, y: d.start.y))
         case "tape": p.addRoundedRect(in: r, cornerWidth: min(4, r.width / 2), cornerHeight: min(4, r.height / 2))
         case "rounded": let rad = min(r.width, r.height) * 0.25; p.addRoundedRect(in: r, cornerWidth: rad, cornerHeight: rad)
         case "triangle": p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY)); p.closeSubpath()
@@ -2062,7 +2069,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         ll.path = p
         ll.opacity = 1
         let fill = config.shape["fill"] as? String ?? ""
-        ll.fillColor = fill.isEmpty || kind == "line" || kind == "arrow" ? nil : parseColor(fill).cgColor
+        ll.fillColor = fill.isEmpty || kind == "line" || kind == "arrow" || kind == "underline" ? nil : parseColor(fill).cgColor
         if kind == "tape" { ll.fillColor = parseColor(config.shape["stroke"] as? String ?? "#ff9f0a").cgColor }
         ll.strokeColor = parseColor(config.shape["stroke"] as? String ?? "#1d1d1f").cgColor
         ll.lineWidth = CGFloat(num(config.shape["strokeWidth"], 2))
@@ -2082,6 +2089,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         d.page.liveLayer.lineDashPattern = nil
         d.page.liveLayer.lineCap = .butt
         let kind = config.shape["kind"] as? String ?? "rect"
+        if kind == "underline" { addUnderline(page: d.page, from: d.start, to: d.cur); return }
         let isLine = kind == "line" || kind == "arrow"
         var a = d.start, b = d.cur
         if hypot(b.x - a.x, b.y - a.y) * CGFloat(zoom) < 8 { b = CGPoint(x: a.x + 160, y: a.y + (isLine ? 0 : 110)) }
@@ -2219,6 +2227,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     static let laserRed = UIColor(red: 1, green: 45 / 255, blue: 85 / 255, alpha: 1)
 
     func laserAdd(_ touches: [UITouch], begin: Bool) {
+        // Pointer: a soft arrow at the pen, no trail
+        if laserPointer, let t = touches.last { movePointer(to: t.location(in: view)); return }
         if laserLayer.superlayer == nil {
             laserLayer.frame = view.bounds
             view.layer.insertSublayer(laserLayer, below: topBar.layer)
@@ -2238,7 +2248,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
-    func laserLift() { laserDown = false; laserLastUse = CACurrentMediaTime() }
+    func laserLift() {
+        laserDown = false
+        laserLastUse = CACurrentMediaTime()
+        if laserPointer { fadePointer() }
+    }
 
     @objc func laserTick() {
         let now = CACurrentMediaTime()

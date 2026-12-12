@@ -191,6 +191,22 @@ extension EditorViewController {
 
     func buildShapeOptions() {
         let kind = config.shape["kind"] as? String ?? "rect"
+        if kind == "underline" {
+            // like the shape options: style, line colour, line width
+            optionStack.addArrangedSubview(optionCaption("Style"))
+            let style = optionPill(underlineStyle.preview(chromeInk), underlineStyle.title, label: "Underline style") { _ in }
+            style.menu = underlineStyleMenu()
+            style.showsMenuAsPrimaryAction = true
+            optionStack.addArrangedSubview(style)
+            optionStack.addArrangedSubview(divider())
+            let stroke = (config.shape["stroke"] as? String ?? "#1d1d1f").lowercased()
+            optionStack.addArrangedSubview(optionCaption("Line"))
+            optionStack.addArrangedSubview(optionDot(stroke, label: "Line colour") { [weak self] b in self?.openShapePanel(from: b) })
+            let sw = num(config.shape["strokeWidth"], 2)
+            optionStack.addArrangedSubview(optionPill(widthImage(sw), "\(Int(sw))", label: "Line width \(Int(sw))") { [weak self] b in self?.openShapePanel(from: b) })
+            optionStack.addArrangedSubview(hint("Drag under words"))
+            return
+        }
         let kinds: [(String, String, String)] = [("rect", "rectangle", "Rectangle"), ("rounded", "app", "Rounded rectangle"), ("ellipse", "oval", "Oval"),
                                                  ("triangle", "triangle", "Triangle"), ("line", "line.diagonal", "Line"), ("arrow", "arrow.up.right", "Arrow"),
                                                  ("tape", "rectangle.dashed", "Study tape")]
@@ -226,7 +242,7 @@ extension EditorViewController {
 
     func openShapePanel(from: UIView) {
         let kind = config.shape["kind"] as? String ?? "rect"
-        let isLine = kind == "line" || kind == "arrow"
+        let isLine = kind == "line" || kind == "arrow" || kind == "underline"
         let stroke = (config.shape["stroke"] as? String ?? "#1d1d1f").lowercased()
         let fill = config.shape["fill"] as? String ?? ""
         let p = OptionPanel()
@@ -252,7 +268,7 @@ extension EditorViewController {
         let sw = num(config.shape["strokeWidth"], 2)
         p.addSegments(widths.map { "\(Int($0))" }, selected: widths.firstIndex { abs($0 - sw) < 0.01 }) { [weak self] i in self?.setShapeOpt("strokeWidth", widths[i]) }
         let styles = ["solid", "dashed", "dotted"]
-        p.addSegments(["Solid", "Dashed", "Dotted"], selected: styles.firstIndex(of: config.shape["lineStyle"] as? String ?? "solid")) { [weak self] i in self?.setShapeOpt("lineStyle", styles[i]) }
+        if kind != "underline" { p.addSegments(["Solid", "Dashed", "Dotted"], selected: styles.firstIndex(of: config.shape["lineStyle"] as? String ?? "solid")) { [weak self] i in self?.setShapeOpt("lineStyle", styles[i]) } }
         if kind == "rect" {
             p.addSection("Corners")
             let radii: [Double] = [0, 6, 12, 20, 999]

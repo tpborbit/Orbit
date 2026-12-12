@@ -875,7 +875,8 @@ extension EditorViewController {
         }
         buttons["select"] = sel
         buttons["text"] = toolButton("type", "Text", active: tool == .text) { [weak self] in self?.setTool(.text) }
-        buttons["shape"] = toolButton("shapes", "Shapes", active: tool == .shape) { [weak self] in self?.setTool(.shape) }
+        buttons["shape"] = toolButton("shapes", "Shapes", active: tool == .shape && !isUnderlineTool) { [weak self] in self?.leaveUnderlineKind(); self?.setTool(.shape); self?.rebuildTools() }
+        buttons["underline"] = toolButton("underline", "Underline", active: isUnderlineTool) { [weak self] in self?.setUnderlineTool() }
         buttons["connector"] = toolButton("spline", "Connector", active: tool == .connector) { [weak self] in self?.setTool(.connector) }
         buttons["hand"] = toolButton("hand", "Pan", active: tool == .hand) { [weak self] in self?.setTool(.hand) }
         buttons["laser"] = toolButton("laser", "Laser pointer", active: tool == .laser) { [weak self] in self?.setTool(.laser) }
@@ -897,6 +898,12 @@ extension EditorViewController {
         insert.showsMenuAsPrimaryAction = true
         buttons["insert"] = insert
         // your toolbar (toolbar settings or Settings → Toolbar): the tools you keep, in your order
+        // the Underline tool is new: put it after Shapes once in a toolbar someone arranged (they can remove it)
+        if !config.toolbar.isEmpty, !config.toolbar.contains("underline"), !UserDefaults.standard.bool(forKey: "orbit-toolbar-underline-added") {
+            UserDefaults.standard.set(true, forKey: "orbit-toolbar-underline-added")
+            let at = (config.toolbar.firstIndex(of: "shape").map { $0 + 1 }) ?? config.toolbar.count
+            config.toolbar.insert("underline", at: at)
+        }
         var order = config.toolbar.filter { buttons[$0] != nil }
         if order.isEmpty { order = EditorViewController.allToolbarItems.map { $0.0 } }
         for k in order {
@@ -959,7 +966,10 @@ extension EditorViewController {
         case .text: buildTextOptions()
         case .shape: buildShapeOptions()
         case .laser:
-            optionStack.addArrangedSubview(segment([("fade", "Fade"), ("stay", "Stay")], selected: laserStay ? "stay" : "fade") { [weak self] v in self?.laserStay = v == "stay" })
+            optionStack.addArrangedSubview(segment([("dot", "Dot"), ("pointer", "Pointer")], selected: laserPointer ? "pointer" : "dot") { [weak self] v in self?.laserPointer = v == "pointer"; self?.rebuildTools() })
+            if !laserPointer {
+                optionStack.addArrangedSubview(segment([("fade", "Fade"), ("stay", "Stay")], selected: laserStay ? "stay" : "fade") { [weak self] v in self?.laserStay = v == "stay" })
+            }
         case .hand: optionStack.addArrangedSubview(hint("Drag to move around"))
         case .connector: optionStack.addArrangedSubview(hint(connectFrom == nil ? "Tap one object, then another" : "Now tap the object to join it to"))
         }
@@ -1258,7 +1268,7 @@ extension EditorViewController {
 
     static let allToolbarItems: [(String, String, String)] = [
         ("select", "Select", "square-dashed-mouse-pointer"), ("hand", "Pan", "hand"), ("pen", "Pen", "pen-tool"), ("pencil", "Pencil", "pencil"),
-        ("highlighter", "Highlighter", "highlighter"), ("eraser", "Eraser", "eraser"), ("text", "Text", "type"), ("shape", "Shapes", "shapes"),
+        ("highlighter", "Highlighter", "highlighter"), ("eraser", "Eraser", "eraser"), ("text", "Text", "type"), ("shape", "Shapes", "shapes"), ("underline", "Underline", "underline"),
         ("connector", "Connector", "spline"), ("laser", "Laser pointer", "laser"), ("record", "Record audio", "mic"), ("image", "Image", "image-plus"),
         ("sticker", "Stickers & GIFs", "sticker"), ("ruler", "Ruler", "ruler"), ("insert", "Insert", "plus"),
     ]
@@ -1526,6 +1536,25 @@ extension EditorViewController {
             pad.isLayoutMarginsRelativeArrangement = true
             pad.layoutMargins = UIEdgeInsets(top: 0, left: 34, bottom: 0, right: 0)
             stack.addArrangedSubview(pad)
+            // any pen: writing that starts on a text box types into it
+            let into = UISwitch()
+            into.isOn = EditorViewController.writeIntoBoxes
+            into.addAction(UIAction { [weak into] _ in EditorViewController.writeIntoBoxes = into?.isOn ?? true }, for: .valueChanged)
+            let intoTitle = UILabel()
+            intoTitle.text = "Write into text boxes"
+            intoTitle.font = .systemFont(ofSize: 15)
+            intoTitle.textColor = .white
+            let intoSub = UILabel()
+            intoSub.text = "Writing on a text box types into it"
+            intoSub.font = .systemFont(ofSize: 12)
+            intoSub.textColor = UIColor(white: 1, alpha: 0.6)
+            let intoText = UIStackView(arrangedSubviews: [intoTitle, intoSub])
+            intoText.axis = .vertical
+            let intoRow = UIStackView(arrangedSubviews: [intoText, UIView(), into])
+            intoRow.alignment = .center
+            intoRow.isLayoutMarginsRelativeArrangement = true
+            intoRow.layoutMargins = UIEdgeInsets(top: 6, left: 6, bottom: 0, right: 4)
+            stack.addArrangedSubview(intoRow)
         }
         stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
         // Stabilization: steadies the line while you write — 0 follows the Pencil exactly

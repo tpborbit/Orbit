@@ -35,6 +35,8 @@ extension EditorViewController {
             ("tool back to the first", { [weak self] in guard let s = self else { return }; s.setTool(s.selfTestFirstTool ?? .hand) }),
             ("drag check", { [weak self] in self?.selfTestDrag() }),
             ("write to text: handwriting becomes typed text", { [weak self] in self?.selfTestWriteToText() }),
+            ("underline: every style makes its shapes", { [weak self] in self?.selfTestUnderline() }),
+            ("write into a text box with the pen", { [weak self] in self?.selfTestWriteInto() }),
             ("picture: web-style bars + properties", { [weak self] in self?.selfTestPicture() }),
             ("lasso ink size + colour", { [weak self] in self?.selfTestInk() }),
             ("shape: stretch + corner like pictures", { [weak self] in self?.selfTestShapeFrame() }),
@@ -937,6 +939,86 @@ extension EditorViewController {
             SelfTest.log(got != nil && left == 0 ? "write to text PASS (\"\(got!)\")" : "write to text FAIL (strokes left \(left)/\(ids.count), texts \(texts))")
             if let t = self.model.on(owner).first(where: { ($0.data["text"] as? String) == got }) { self.model.commit([(t.id, nil)]) }
             self.model.commit(ids.filter { self.model.objects[$0] != nil }.map { ($0, nil) })
+        }
+    }
+
+    /// letter outlines of `word` as ballpoint strokes, from (x, baseline)
+    func glyphStrokes(_ word: String, x start: CGFloat, baseline: CGFloat, size: CGFloat, owner: String) -> [String] {
+        let font = CTFontCreateWithName("Helvetica" as CFString, size, nil)
+        var ids: [String] = []
+        var x = start
+        for ch in word.utf16 {
+            var c = ch, g: CGGlyph = 0
+            CTFontGetGlyphsForCharacters(font, &c, &g, 1)
+            var adv = CGSize.zero
+            CTFontGetAdvancesForGlyphs(font, .horizontal, &g, &adv, 1)
+            if let path = CTFontCreatePathForGlyph(font, g, nil) {
+                var subs: [[Double]] = [], cur: [Double] = []
+                let ox = Double(x), oy = Double(baseline)
+                func pt(_ q: CGPoint) { cur += [ox + Double(q.x), oy - Double(q.y), 0.5] }
+                path.applyWithBlock { e in
+                    let el = e.pointee
+                    switch el.type {
+                    case .moveToPoint: if cur.count > 3 { subs.append(cur) }; cur = []; pt(el.points[0])
+                    case .addLineToPoint: pt(el.points[0])
+                    case .addQuadCurveToPoint: pt(el.points[0]); pt(el.points[1])
+                    case .addCurveToPoint: pt(el.points[0]); pt(el.points[1]); pt(el.points[2])
+                    case .closeSubpath: if cur.count >= 3 { cur += Array(cur[0..<3]) }
+                    @unknown default: break
+                    }
+                }
+                if cur.count > 3 { subs.append(cur) }
+                for sp in subs {
+                    let o = EdObject.newStroke(ownerId: owner, z: model.nextZ(owner), abs: sp, tool: .ballpoint, color: "#1d1d1f", size: 2.5, pressure: false)
+                    model.commit([(o.id, o)])
+                    ids.append(o.id)
+                }
+            }
+            x += adv.width
+        }
+        return ids
+    }
+
+    func selfTestUnderline() {
+        guard let page = pageViews.first else { SelfTest.log("underline FAIL no page"); return }
+        let owner = page.page.ownerId
+        let before = Set(model.on(owner).map { $0.id })
+        var bad: [String] = []
+        for (i, s) in UnderlineStyle.allCases.enumerated() {
+            config.shape["underline"] = s.rawValue
+            let n0 = model.on(owner).count
+            addUnderline(page: page, from: CGPoint(x: 80, y: 420 + CGFloat(i) * 22), to: CGPoint(x: 360, y: 426 + CGFloat(i) * 22))
+            if model.on(owner).count <= n0 { bad.append(s.rawValue) }
+            _ = s.preview(.black)
+        }
+        let made = model.on(owner).filter { !before.contains($0.id) }
+        SelfTest.log(bad.isEmpty ? "underline PASS (\(made.count) shapes, 10 styles)" : "underline FAIL \(bad)")
+        model.commit(made.map { ($0.id, nil) })
+        config.shape["underline"] = "straight"
+    }
+
+    func selfTestWriteInto() {
+        guard let page = pageViews.first else { SelfTest.log("write into FAIL no page"); return }
+        let owner = page.page.ownerId
+        let now = isoNow()
+        var data = textDefaults()
+        data["variant"] = "text"; data["text"] = "hello"; data["fontSize"] = 24.0; data.removeValue(forKey: "items")
+        let d: [String: Any] = ["id": newId(), "ownerId": owner, "type": "text", "x": 100.0, "y": 560.0, "width": 520.0, "height": 40.0, "rotation": 0,
+                                "z": model.nextZ(owner), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
+        guard let box = EdObject(d) else { return }
+        model.commit([(box.id, box)])
+        // "world" written starting inside the box, after "hello"
+        let ids = glyphStrokes("world", x: 200, baseline: 590, size: 40, owner: owner)
+        let starts = ids.compactMap { model.objects[$0] }.map { CGPoint(x: $0.x, y: $0.y + 4) }
+        let hit = textBoxUnder(CGPoint(x: 205, y: 575), on: page)?.id == box.id
+        for id in ids { queueWriteInto(id, page, box: box.id) }
+        _ = starts
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard let self = self else { return }
+            let t = (self.model.objects[box.id]?.data["text"] as? String ?? "").lowercased()
+            let left = ids.filter { self.model.objects[$0] != nil }.count
+            SelfTest.log(hit && t.contains("hello") && t.contains("wor") && left == 0 ? "write into PASS (\"\(t)\")" : "write into FAIL (hit \(hit), text \"\(t)\", strokes left \(left))")
+            self.model.commit([(box.id, nil)] + ids.filter { self.model.objects[$0] != nil }.map { ($0, nil) })
         }
     }
 
