@@ -1,6 +1,6 @@
 import UIKit
 
-// MARK: Write into text boxes: start writing on a typed text box with any pen (not the highlighter) and, a
+// MARK: Write into text boxes: select a text box (finger tap), then write on it with any pen (not the highlighter); a
 // moment after you stop, the words go into that box where you wrote them, in the box's own font, size and
 // colour. Scratching out words in a box deletes them. One step: Undo brings the ink back.
 

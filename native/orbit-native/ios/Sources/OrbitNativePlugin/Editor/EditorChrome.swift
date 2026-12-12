@@ -1545,7 +1545,7 @@ extension EditorViewController {
             intoTitle.font = .systemFont(ofSize: 15)
             intoTitle.textColor = .white
             let intoSub = UILabel()
-            intoSub.text = "Writing on a text box types into it"
+            intoSub.text = "Select a text box, then write on it"
             intoSub.font = .systemFont(ofSize: 12)
             intoSub.textColor = UIColor(white: 1, alpha: 0.6)
             let intoText = UIStackView(arrangedSubviews: [intoTitle, intoSub])
