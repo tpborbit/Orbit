@@ -981,7 +981,8 @@ extension EditorViewController {
             x += adv.width
         }
         SelfTest.log("write to text: \(ids.count) strokes written")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+        // the first handwriting read after launch loads Apple's recogniser: give it time
+        DispatchQueue.main.asyncAfter(deadline: .now() + 14) { [weak self] in
             guard let self = self else { return }
             let left = ids.filter { self.model.objects[$0] != nil }.count
             let texts = self.model.on(owner).filter { $0.raw["type"] as? String == "text" }.compactMap { $0.data["text"] as? String }
