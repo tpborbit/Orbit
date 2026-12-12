@@ -28,6 +28,7 @@ extension EditorViewController {
         writeBatch = []
         // still writing (the Pencil is down): wait
         if live != nil { writeBatch = ids; writeTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in self?.flushWriteToText() }; return }
+        if let box = writeTarget { writeTarget = nil; writeInkIntoBox(ids, on: page, boxId: box); return }
         replaceInkWithText(ids, on: page, quiet: true)
     }
 
