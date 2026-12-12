@@ -485,6 +485,7 @@ extension EditorViewController {
 
     /// a short message at the bottom (like the web's toasts)
     func showToast(_ text: String, action: (String, () -> Void)? = nil, more: [(String, () -> Void)] = []) {
+        SelfTest.log("toast \(text)")
         let actions = (action.map { [$0] } ?? []) + more
         let v = glass(18)
         let l = UILabel()
