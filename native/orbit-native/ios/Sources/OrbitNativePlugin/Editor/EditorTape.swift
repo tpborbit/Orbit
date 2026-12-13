@@ -315,12 +315,20 @@ extension EditorViewController {
     }
 
     /// selected washi tapes take the panel's look (their own length and width stay)
-    func applyWashiToSelection() {
+    func applyWashiToSelection(width: Bool = false) {
         let st = washiStyleRaw
         var changes: [(String, EdObject?)] = []
         for id in selection {
-            guard let o = model.objects[id], (o.data["kind"] as? String) == "washi" else { continue }
+            guard var o = model.objects[id], (o.data["kind"] as? String) == "washi" else { continue }
             var look = st
+            if width, abs(o.height - st.width) > 0.5 {
+                // wider or narrower about the tape's middle line (it turns about its top-left corner)
+                let th = o.rotation * .pi / 180
+                let dh = st.width - o.height
+                o.x = o.x + sin(th) * dh / 2
+                o.y = o.y - cos(th) * dh / 2
+                o.height = st.width
+            }
             look.width = o.height
             let png = look.image(w: CGFloat(o.width), h: CGFloat(o.height), seed: o.id, scale: 2).pngData()?.base64EncodedString() ?? ""
             changes.append((id, o.updatingData { d in
@@ -350,7 +358,7 @@ extension EditorViewController {
         let k = config.shape["kind"] as? String ?? ""
         if !["tape", "washi"].contains(k) {
             if k != "underline" { config.shape["lastKind"] = k.isEmpty ? "rect" : k }
-            config.shape["kind"] = config.shape["tapeKind"] as? String ?? "washi"
+            config.shape["kind"] = "washi"
         }
         setTool(.shape)
         rebuildTools()
@@ -397,17 +405,8 @@ extension EditorViewController {
     // MARK: options bar
 
     func buildTapeOptions() {
-        let kind = config.shape["kind"] as? String ?? "washi"
-        optionStack.addArrangedSubview(segment([("tape", "Study tape"), ("washi", "Washi tape")], selected: kind) { [weak self] v in
-            self?.config.shape["kind"] = v; self?.config.shape["tapeKind"] = v; self?.rebuildTools()
-        })
-        if kind == "tape" {
-            optionStack.addArrangedSubview(divider())
-            optionStack.addArrangedSubview(optionDot((config.shape["stroke"] as? String ?? "#ff9f0a").lowercased(), label: "Tape colour") { [weak self] b in self?.openShapePanel(from: b) })
-            optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye.slash"), "Cover all", label: "Cover all tape on this page") { [weak self] _ in self?.setAllTape(revealed: false) })
-            optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye"), "Reveal all", label: "Reveal all tape on this page") { [weak self] _ in self?.setAllTape(revealed: true) })
-            return
-        }
+        // one tape, Washi: study tape's tap-to-peek, customised (old study tapes still work)
+        if config.shape["kind"] as? String == "tape" { config.shape["kind"] = "washi" }
         let st = washiStyle
         optionStack.addArrangedSubview(divider())
         // your tape: tap for My tapes
@@ -415,12 +414,12 @@ extension EditorViewController {
         look.menu = myTapesMenu()
         look.showsMenuAsPrimaryAction = true
         optionStack.addArrangedSubview(look)
-        let cust = optionPill(UIImage(systemName: "slider.horizontal.3"), "Customise", label: "Customise tape") { [weak self] b in self?.openTapePanel(from: b) }
+        let cust = optionPill(UIImage(systemName: "slider.horizontal.3"), "Customise", label: "Customise washi") { [weak self] b in self?.openTapePanel(from: b) }
         cust.accessibilityIdentifier = "tape-customise"
         optionStack.addArrangedSubview(cust)
-        optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye.slash"), "Cover all", label: "Cover all tape on this page") { [weak self] _ in self?.setAllTape(revealed: false) })
-        optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye"), "Reveal all", label: "Reveal all tape on this page") { [weak self] _ in self?.setAllTape(revealed: true) })
-        optionStack.addArrangedSubview(hint("Drag to lay tape"))
+        optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye.slash"), "Cover all", label: "Cover all washi on this page") { [weak self] _ in self?.setAllTape(revealed: false) })
+        optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye"), "Reveal all", label: "Reveal all washi on this page") { [weak self] _ in self?.setAllTape(revealed: true) })
+        optionStack.addArrangedSubview(hint("Drag to lay washi"))
     }
 
     private func updateWashi(_ f: (inout WashiStyle) -> Void) { var s = washiStyle; f(&s); washiStyle = s }

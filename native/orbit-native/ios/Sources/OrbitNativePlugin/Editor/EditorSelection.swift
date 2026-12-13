@@ -255,7 +255,7 @@ extension EditorViewController {
                 self.washiEditingBottomRaw = false
                 self.openTapePanel(from: tb ?? self.selectionBar ?? self.view)
             }
-            tb?.accessibilityLabel = "Customise tape"
+            tb?.accessibilityLabel = "Customise washi"
             tb?.accessibilityIdentifier = "sel-customise-tape"
             if let tb = tb { views.append(tb) }
         }

@@ -236,6 +236,8 @@ extension EditorViewController {
                 let panel = TapePanelController(host: s)
                 panel.loadViewIfNeeded()
                 panel.setOpacity(0.45, final: true)
+                panel.setWidth(120, final: true, rebuild: false)
+                let wide = abs((s.model.objects[id]?.height ?? 0) - 120) < 0.5
                 let o = s.model.objects[id]
                 let op = num(((o?.data["washi"] as? [String: Any])?["opacity"]), 0)
                 let hasSlider = panel.view.subviews.first.map { v -> Bool in
@@ -250,7 +252,7 @@ extension EditorViewController {
                 let covered = s.toggleTape(page, CGPoint(x: 230, y: 600)) && (s.model.objects[id]?.data["revealed"] as? Bool) == false
                 SelfTest.log(opened && dashed && covered ? "washi peek PASS (tap shows a dashed outline, tap again covers)" : "washi peek FAIL (open \(opened), dashed \(dashed), cover \(covered))")
                 if !SelfTest.tour { s.model.commit([(id, nil)]) }
-                SelfTest.log(abs(op - 0.45) < 0.01 && hasSlider ? "tape panel PASS (opacity 45% on the selected tape)" : "tape panel FAIL (opacity \(op), slider \(hasSlider))")
+                SelfTest.log(abs(op - 0.45) < 0.01 && hasSlider && wide ? "tape panel PASS (opacity 45% and width 120 pt on the selected tape)" : "tape panel FAIL (opacity \(op), slider \(hasSlider), width \(wide))")
             }),
             ("since 1027: text in TH Sarabun New and Times New Roman", {
                 let th = EditorViewController.uiFont("sarabun", size: 16, bold: false, italic: false)
