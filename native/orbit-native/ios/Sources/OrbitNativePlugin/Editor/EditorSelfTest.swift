@@ -220,8 +220,9 @@ extension EditorViewController {
                 s.config.shape["washi"] = WashiStyle().dict
                 s.addWashi(page: page, from: CGPoint(x: 80, y: 600), to: CGPoint(x: 380, y: 600))
                 guard let id = s.model.on(page.page.ownerId).filter({ ($0.data["kind"] as? String) == "washi" }).max(by: { $0.z < $1.z })?.id else { SelfTest.log("tape panel FAIL no tape"); return }
-                s.selection = [id]
                 s.setTapeTool()
+                s.setTool(.lasso)
+                s.selection = [id]
                 let panel = TapePanelController(host: s)
                 panel.loadViewIfNeeded()
                 panel.setOpacity(0.45, final: true)
