@@ -722,14 +722,24 @@ export function useNativeShellBridge() {
             void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: 'That isn’t a YouTube link.' }) })
             break
           }
-          if (await db.videos.where('videoId').equals(vid).count()) {
-            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: 'That video is already in your library.' }) })
+          // added while a playlist is open: it goes into that playlist too
+          const intoPlaylist = async (videoRowId: string) => {
+            const pl = s('playlistId') ? await db.playlists.get(s('playlistId')) : undefined
+            if (pl && !pl.videoIds.includes(videoRowId)) await db.playlists.update(pl.id, { videoIds: [...pl.videoIds, videoRowId], updatedAt: nowIso() })
+            return pl
+          }
+          const existing = await db.videos.where('videoId').equals(vid).first()
+          if (existing) {
+            const pl = await intoPlaylist(existing.id)
+            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: pl ? `Added to “${pl.name}” (it was already in your library)` : 'That video is already in your library.' }) })
             break
           }
           const meta = await fetchOEmbed(vid).catch(() => null)
           const now = nowIso()
-          await db.videos.add({ id: newId(), videoId: vid, url: watchUrl(vid), title: meta?.title || 'Untitled video', channel: meta?.channel ?? '', description: '', categoryId: s('categoryId') || undefined, favorite: false, sample: false, createdAt: now, updatedAt: now })
-          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: 'Video added' }) })
+          const rowId = newId()
+          await db.videos.add({ id: rowId, videoId: vid, url: watchUrl(vid), title: meta?.title || 'Untitled video', channel: meta?.channel ?? '', description: '', categoryId: s('categoryId') || undefined, favorite: false, sample: false, createdAt: now, updatedAt: now })
+          const pl = await intoPlaylist(rowId)
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: pl ? `Video added to “${pl.name}”` : 'Video added' }) })
           break
         }
         case 'videoCategory':
@@ -748,6 +758,56 @@ export function useNativeShellBridge() {
         case 'removeFromPlaylist': {
           const p = await db.playlists.get(s('playlistId'))
           if (p) await db.playlists.update(p.id, { videoIds: p.videoIds.filter((x) => x !== s('videoId')), updatedAt: nowIso() })
+          break
+        }
+        // several videos at once (Select in Study With Me)
+        case 'videosBulk': {
+          const ids = (c.ids as string[]) ?? []
+          const now = nowIso()
+          const action = s('action')
+          if (action === 'playlistAdd' || action === 'playlistRemove') {
+            const pl = await db.playlists.get(s('playlistId'))
+            if (pl) {
+              const videoIds = action === 'playlistAdd' ? [...pl.videoIds, ...ids.filter((x) => !pl.videoIds.includes(x))] : pl.videoIds.filter((x) => !ids.includes(x))
+              await db.playlists.update(pl.id, { videoIds, updatedAt: now })
+              void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `${ids.length} video${ids.length === 1 ? '' : 's'} ${action === 'playlistAdd' ? 'added to' : 'removed from'} “${pl.name}”` }) })
+            }
+          } else if (action === 'newPlaylist') {
+            await db.playlists.add({ id: newId(), name: s('name').trim() || 'New playlist', videoIds: ids, favorite: false, createdAt: now, updatedAt: now })
+          } else if (action === 'favorite') {
+            await db.videos.bulkUpdate(ids.map((id) => ({ key: id, changes: { favorite: !!c.on, updatedAt: now } })))
+          } else if (action === 'category') {
+            await db.videos.bulkUpdate(ids.map((id) => ({ key: id, changes: { categoryId: s('categoryId') || undefined, updatedAt: now } })))
+          } else if (action === 'delete') {
+            await db.videos.bulkDelete(ids)
+            const pls = await db.playlists.toArray()
+            for (const pl of pls) if (pl.videoIds.some((x) => ids.includes(x))) await db.playlists.update(pl.id, { videoIds: pl.videoIds.filter((x) => !ids.includes(x)), updatedAt: now })
+          }
+          break
+        }
+        // arrange a playlist: one video to a new place, or the whole list by name / date / creator
+        case 'playlistMove': {
+          const pl = await db.playlists.get(s('id'))
+          if (pl) {
+            const ids = pl.videoIds.filter((x) => x !== s('videoId'))
+            ids.splice(Math.max(0, Math.min(ids.length, Number(c.to) || 0)), 0, s('videoId'))
+            await db.playlists.update(pl.id, { videoIds: ids, updatedAt: nowIso() })
+          }
+          break
+        }
+        case 'playlistSort': {
+          const pl = await db.playlists.get(s('id'))
+          if (pl) {
+            const vids = (await db.videos.bulkGet(pl.videoIds)).filter((v): v is NonNullable<typeof v> => !!v)
+            const by = s('by')
+            const cmp = (a: (typeof vids)[number], b: (typeof vids)[number]) =>
+              by === 'oldest' ? a.createdAt.localeCompare(b.createdAt)
+              : by === 'name' ? a.title.localeCompare(b.title)
+              : by === 'nameDesc' ? b.title.localeCompare(a.title)
+              : by === 'channel' ? (a.channel || '').localeCompare(b.channel || '') || a.title.localeCompare(b.title)
+              : b.createdAt.localeCompare(a.createdAt)
+            await db.playlists.update(pl.id, { videoIds: vids.sort(cmp).map((v) => v.id), updatedAt: nowIso() })
+          }
           break
         }
         case 'deletePlaylist':
