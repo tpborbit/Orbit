@@ -320,7 +320,8 @@ extension EditorViewController {
     func openTapePanel(from anchor: UIView) {
         let p = TapePanelController(host: self)
         p.preferredContentSize = CGSize(width: 400, height: 640)
-        popover(p, from: anchor) { [weak self] in self?.rebuildTools() }
+        // from a selection: keep it (the panel changes the picked tapes)
+        popover(p, from: anchor) { [weak self] in if self?.selection.isEmpty ?? true { self?.rebuildTools() } }
     }
 
     /// which part the pattern and colour buttons change (two parts: top or bottom)

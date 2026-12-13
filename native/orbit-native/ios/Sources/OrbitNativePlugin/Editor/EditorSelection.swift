@@ -246,6 +246,19 @@ extension EditorViewController {
             readB.accessibilityIdentifier = "sel-read-text"
             views.append(readB)
         }
+        // washi tapes picked: their look in the Customise panel (opacity, pattern, edges…)
+        if let tape = items.first(where: { ($0.data["kind"] as? String) == "washi" }) {
+            var tb: UIButton?
+            tb = button(nil, "sliders-horizontal") { [weak self] in
+                guard let self = self else { return }
+                if let w = tape.data["washi"] as? [String: Any] { var st = WashiStyle(w); st.width = tape.height; self.washiStyleRaw = st }
+                self.washiEditingBottomRaw = false
+                self.openTapePanel(from: tb ?? self.selectionBar ?? self.view)
+            }
+            tb?.accessibilityLabel = "Customise tape"
+            tb?.accessibilityIdentifier = "sel-customise-tape"
+            if let tb = tb { views.append(tb) }
+        }
         // Move to layer (when the notebook has layers)
         let layerMove: [UIMenuElement] = config.layers.count > 1 ? [UIMenu(title: "Move to layer", image: UIImage(systemName: "square.3.layers.3d"), children: config.layers.map { l in
             let lid = l["id"] as? String ?? ""
