@@ -106,8 +106,9 @@ final class TapePanelController: UIViewController {
         })
         header("Width")
         stack.addArrangedSubview(seg(WashiStyle.widths.map { $0.1 }, selected: WashiStyle.widths.firstIndex { abs($0.0 - st.width) < 1 } ?? -1, id: "tape-width") { [weak self] i in
-            self?.changeStyle { $0.width = WashiStyle.widths[i].0 }
+            self?.setWidth(WashiStyle.widths[i].0, final: true, rebuild: true)
         })
+        stack.addArrangedSubview(widthRow(st.width))
 
         header("Opacity")
         stack.addArrangedSubview(opacityRow(st.opacity))
@@ -215,6 +216,61 @@ final class TapePanelController: UIViewController {
         }, for: .touchUpInside)
         v.append(any)
         return v
+    }
+
+    private let widthLabel = UILabel()
+    static let maxWidth = 400.0
+
+    /// any width: a slider (2 to 400 pt) with − and + (2 pt at a time)
+    private func widthRow(_ value: Double) -> UIView {
+        let minus = UIButton(type: .system), plus = UIButton(type: .system)
+        let slider = UISlider()
+        // a curve, so thin tapes are easy to set and very wide ones still reachable
+        slider.minimumValue = 0
+        slider.maximumValue = 1
+        slider.value = Float(sqrt((value - 2) / (Self.maxWidth - 2)))
+        slider.accessibilityIdentifier = "tape-width-slider"
+        let toWidth: (Float) -> Double = { v in (2 + Double(v * v) * (Self.maxWidth - 2)).rounded() }
+        widthLabel.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
+        widthLabel.textAlignment = .right
+        widthLabel.text = "\(Int(value.rounded())) pt"
+        widthLabel.widthAnchor.constraint(equalToConstant: 58).isActive = true
+        for (b, sym, d) in [(minus, "minus", -2.0), (plus, "plus", 2.0)] {
+            b.setImage(UIImage(systemName: sym, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)), for: .normal)
+            b.backgroundColor = .secondarySystemBackground
+            b.layer.cornerRadius = 8
+            b.accessibilityLabel = d < 0 ? "Narrower" : "Wider"
+            b.widthAnchor.constraint(equalToConstant: 36).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 34).isActive = true
+            b.addAction(UIAction { [weak self, weak slider] _ in
+                guard let self = self else { return }
+                let v = min(Self.maxWidth, max(2, self.style.width + d))
+                slider?.value = Float(sqrt((v - 2) / (Self.maxWidth - 2)))
+                self.setWidth(v, final: true, rebuild: false)
+            }, for: .touchUpInside)
+        }
+        slider.addAction(UIAction { [weak self] a in
+            guard let s = a.sender as? UISlider else { return }
+            self?.setWidth(toWidth(s.value), final: false, rebuild: false)
+        }, for: .valueChanged)
+        slider.addAction(UIAction { [weak self] a in
+            guard let s = a.sender as? UISlider else { return }
+            self?.setWidth(toWidth(s.value), final: true, rebuild: true)
+        }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        let row = UIStackView(arrangedSubviews: [minus, slider, plus, widthLabel])
+        row.spacing = 10
+        row.alignment = .center
+        return row
+    }
+
+    func setWidth(_ v: Double, final: Bool, rebuild again: Bool) {
+        var s = style
+        s.width = max(2, min(Self.maxWidth, v))
+        widthLabel.text = "\(Int(s.width.rounded())) pt"
+        style = s
+        refreshPreview()
+        if final { host?.applyWashiToSelection(width: true) }
+        if again { rebuild() }
     }
 
     private func opacityRow(_ value: Double) -> UIView {

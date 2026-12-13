@@ -889,7 +889,7 @@ extension EditorViewController {
         }
         buttons["select"] = sel
         buttons["text"] = toolButton("type", "Text", active: tool == .text) { [weak self] in self?.setTool(.text) }
-        buttons["tape"] = toolButton("rectangle.dashed", "Tape", active: isTapeTool) { [weak self] in self?.setTapeTool() }
+        buttons["tape"] = toolButton("rectangle.dashed", "Washi", active: isTapeTool) { [weak self] in self?.setTapeTool() }
         buttons["shape"] = toolButton("shapes", "Shapes", active: tool == .shape && !isUnderlineTool && !isTapeTool) { [weak self] in self?.leaveUnderlineKind(); self?.setTool(.shape); self?.rebuildTools() }
         buttons["underline"] = toolButton("underline", "Underline", active: isUnderlineTool) { [weak self] in self?.setUnderlineTool() }
         buttons["hand"] = toolButton("hand", "Pan", active: tool == .hand) { [weak self] in self?.setTool(.hand) }
@@ -1290,7 +1290,7 @@ extension EditorViewController {
 
     static let allToolbarItems: [(String, String, String)] = [
         ("select", "Select", "square-dashed-mouse-pointer"), ("hand", "Pan", "hand"), ("pen", "Pen", "pen-tool"), ("pencil", "Pencil", "pencil"),
-        ("highlighter", "Highlighter", "highlighter"), ("eraser", "Eraser", "eraser"), ("text", "Text", "type"), ("shape", "Shapes", "shapes"), ("underline", "Underline", "underline"), ("tape", "Tape", "rectangle.dashed"),
+        ("highlighter", "Highlighter", "highlighter"), ("eraser", "Eraser", "eraser"), ("text", "Text", "type"), ("shape", "Shapes", "shapes"), ("underline", "Underline", "underline"), ("tape", "Washi tape", "rectangle.dashed"),
         ("laser", "Laser pointer", "laser"), ("record", "Record audio", "mic"), ("image", "Image", "image-plus"),
         ("sticker", "Stickers & GIFs", "sticker"), ("ruler", "Ruler", "ruler"), ("insert", "Insert", "plus"),
     ]
