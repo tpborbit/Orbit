@@ -2201,10 +2201,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         addShape(owner: d.page.page.ownerId, geom: (x, y, w, h), data: data)
     }
 
-    /// study tape under `p`: tap to peek (it turns to an outline), tap again to cover — with any tool
+    /// study or washi tape under `p`: tap to peek (it turns to a dashed outline), tap again to cover — with any tool
     @discardableResult
     func toggleTape(_ page: PageView, _ p: CGPoint) -> Bool {
-        guard let o = model.on(page.page.ownerId).reversed().first(where: { $0.type == "shape" && ($0.data["kind"] as? String) == "tape" && !$0.locked && CGRect(x: 0, y: 0, width: $0.width, height: $0.height).contains($0.local(p)) }) else { return false }
+        guard let o = model.on(page.page.ownerId).reversed().first(where: { $0.type == "shape" && ["tape", "washi"].contains($0.data["kind"] as? String ?? "") && !$0.locked && CGRect(x: 0, y: 0, width: $0.width, height: $0.height).contains($0.local(p)) }) else { return false }
         var n = o
         n.setData("revealed", !(o.data["revealed"] as? Bool ?? false))
         n.touch()
@@ -2286,7 +2286,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func setAllTape(revealed: Bool) {
         guard pageViews.indices.contains(currentPage) else { return }
         let owner = pageViews[currentPage].page.ownerId
-        let tapes = model.on(owner).filter { $0.type == "shape" && ($0.data["kind"] as? String) == "tape" && !$0.locked && ($0.data["revealed"] as? Bool ?? false) != revealed }
+        let tapes = model.on(owner).filter { $0.type == "shape" && ["tape", "washi"].contains($0.data["kind"] as? String ?? "") && !$0.locked && ($0.data["revealed"] as? Bool ?? false) != revealed }
         guard !tapes.isEmpty else { showToast(revealed ? "Nothing covered on this page" : "Nothing to cover on this page"); return }
         model.commit(tapes.map { o in var n = o; n.setData("revealed", revealed); n.touch(); return (n.id, n) })
         showToast(revealed ? "Revealed \(tapes.count)" : "Covered \(tapes.count)")
