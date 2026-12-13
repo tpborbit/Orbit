@@ -249,18 +249,18 @@ final class PaletteMakerController: UIViewController, UITextFieldDelegate {
         var mean = SIMD3<Float>.zero
         for p in pts { mean += p }
         mean /= Float(n)
-        centres.append(pts.min { simd_dist(mean, $0) < simd_dist(mean, $1) } ?? mean)
-        var near = pts.map { simd_dist($0, centres[0]) }
+        centres.append(pts.min { simd_distance(mean, $0) < simd_distance(mean, $1) } ?? mean)
+        var near = pts.map { simd_distance($0, centres[0]) }
         while centres.count < k {
             guard let far = near.indices.max(by: { near[$0] < near[$1] }), near[far] > 1 else { break }
             centres.append(pts[far])
-            for i in 0..<n { near[i] = min(near[i], simd_dist(pts[i], pts[far])) }
+            for i in 0..<n { near[i] = min(near[i], simd_distance(pts[i], pts[far])) }
         }
         var label = [Int](repeating: 0, count: n)
         for _ in 0..<10 {
             for i in 0..<n {
                 var best = 0, bd = Float.greatestFiniteMagnitude
-                for (c, ce) in centres.enumerated() { let d = simd_dist(pts[i], ce); if d < bd { bd = d; best = c } }
+                for (c, ce) in centres.enumerated() { let d = simd_distance(pts[i], ce); if d < bd { bd = d; best = c } }
                 label[i] = best
             }
             var sum = [SIMD3<Float>](repeating: .zero, count: centres.count), cnt = [Int](repeating: 0, count: centres.count)
@@ -273,7 +273,7 @@ final class PaletteMakerController: UIViewController, UITextFieldDelegate {
         return order.map { c in
             // the pixel nearest the cluster's colour: where the dot goes
             var best = 0, bd = Float.greatestFiniteMagnitude
-            for i in 0..<n where label[i] == c { let d = simd_dist(pts[i], centres[c]); if d < bd { bd = d; best = i } }
+            for i in 0..<n where label[i] == c { let d = simd_distance(pts[i], centres[c]); if d < bd { bd = d; best = i } }
             let at = CGPoint(x: (CGFloat(best % w) + 0.5) / CGFloat(w), y: (CGFloat(best / w) + 0.5) / CGFloat(h))
             let v = centres[c]
             return (String(format: "#%02x%02x%02x", Int(v.x), Int(v.y), Int(v.z)), at)
