@@ -598,7 +598,20 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             bc.baseBackgroundColor = t.hover
             bc.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = t.font(14); return a }
             let b = UIButton(configuration: bc)
-            b.menu = UIMenu(children: items.map { it in UIAction(title: it.1, state: it.0 == cur ? .on : .off) { _ in act(it.0) } })
+            // the row shows the pick at once (tick and label), whether the setting is kept here or in the app
+            func fill(_ b: UIButton, _ now: String) {
+                b.menu = UIMenu(children: items.map { it in UIAction(title: it.1, state: it.0 == now ? .on : .off) { [weak b] _ in
+                    act(it.0)
+                    guard let b = b, it.0 != "custom" else { return }
+                    var cfg = b.configuration
+                    cfg?.title = it.1
+                    b.configuration = cfg
+                    b.sizeToFit()
+                    b.frame.size.width = min(260, b.frame.width + 8)
+                    fill(b, it.0)
+                } })
+            }
+            fill(b, cur)
             b.showsMenuAsPrimaryAction = true
             b.accessibilityLabel = title
             b.sizeToFit()
