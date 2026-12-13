@@ -276,7 +276,7 @@ final class PaletteMakerController: UIViewController, UITextFieldDelegate {
             for i in 0..<n where label[i] == c { let d = simd_distance(pts[i], centres[c]); if d < bd { bd = d; best = i } }
             let at = CGPoint(x: (CGFloat(best % w) + 0.5) / CGFloat(w), y: (CGFloat(best / w) + 0.5) / CGFloat(h))
             let v = centres[c]
-            return (String(format: "#%02x%02x%02x", Int(v.x), Int(v.y), Int(v.z)), at)
+            return (String(format: "#%02x%02x%02x", Int(v.x.rounded()), Int(v.y.rounded()), Int(v.z.rounded())), at)
         }
     }
 
