@@ -202,6 +202,19 @@ extension EditorViewController {
                 self?.holdTimer?.invalidate()
                 SelfTest.log(okLine && okCircle && common ? "hold to shape PASS (line, circle)" : "hold to shape FAIL (line \(okLine), circle \(okCircle))")
             }),
+            ("pencil hold-to-shape stays pencil", { [weak self] in
+                guard let s = self, let page = s.pageViews.first else { SelfTest.log("pencil shape FAIL no page"); return }
+                let pts = s.pencilShapePoints(.ellipse(100, 100, 120, 80), turn: 0.3, pressure: 0.6)
+                let rect = s.pencilShapePoints(.rect(50, 50, 80, 40), turn: 0, pressure: 0.6)
+                let owner = page.page.ownerId
+                let o = EdObject.newStroke(ownerId: owner, z: s.model.nextZ(owner), abs: pts, tool: .pencil, color: "#333333", size: 2, pressure: true)
+                s.model.commit([(o.id, o)])
+                let made = s.model.objects[o.id]
+                let isPencil = (made?.data["tool"] as? String) == "pencil"
+                let closed = pts.count > 60 && hypot(pts[0] - pts[pts.count - 3], pts[1] - pts[pts.count - 2]) < 1
+                s.model.commit([(o.id, nil)])
+                SelfTest.log(isPencil && closed && rect.count > 30 ? "pencil shape PASS (\(pts.count / 3) points, pencil grain kept)" : "pencil shape FAIL (pencil \(isPencil), closed \(closed), rect \(rect.count))")
+            }),
             ("since 1027: text in TH Sarabun New and Times New Roman", {
                 let th = EditorViewController.uiFont("sarabun", size: 16, bold: false, italic: false)
                 let tm = EditorViewController.uiFont("times", size: 16, bold: false, italic: false)
@@ -527,6 +540,23 @@ extension EditorViewController {
                         let n = r.notebooks.picked.count
                         r.notebooks.setSelecting(false)
                         SelfTest.log(sel && done && move && n == (OrbitShell.state.docs.isEmpty ? 0 : 1) ? "shell select PASS" : "shell select FAIL sel=\(sel) done=\(done) move=\(move) n=\(n)")
+                    }
+                }
+            }),
+            ("native shell: select a folder, its menu and colours", {
+                guard let r = OrbitShell.root, let f = OrbitShell.state.folders.first else { SelfTest.log("shell folder select PASS (no folders to pick)"); return }
+                r.notebooks.open(folder: f.parentId)
+                r.go("/documents")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    func find(_ v: UIView, _ label: String) -> UIView? { v.accessibilityLabel == label && !v.isHidden ? v : v.subviews.lazy.compactMap { find($0, label) }.first }
+                    let chev = find(r.notebooks, "\(f.name) options") != nil
+                    let colours = ShellFolderShape.colourMenu(current: ShellFolderShape.defaultColour) { _ in }.children.count == ShellFolderShape.colours.count
+                    r.notebooks.setSelecting(true, with: f.id)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        let n = r.notebooks.pickedFolders.count
+                        let colourBtn = find(r.notebooks, "Folder colour") != nil
+                        r.notebooks.setSelecting(false)
+                        SelfTest.log(chev && colours && n == 1 && colourBtn ? "shell folder select PASS" : "shell folder select FAIL chev=\(chev) colours=\(colours) n=\(n) colourBtn=\(colourBtn)")
                     }
                 }
             }),

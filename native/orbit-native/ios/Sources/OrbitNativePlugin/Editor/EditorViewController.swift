@@ -1942,7 +1942,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let ll = l.page.liveLayer
-        l.page.endLivePencil() // the recognised shape replaces the grainy pencil preview
+        if l.tool == .pencil {
+            // the Pencil keeps its grain: the shape is shown as a pencil line along it
+            CATransaction.commit()
+            showPencilShape(l, rec, turn: 0)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            return
+        }
+        l.page.endLivePencil() // the recognised shape replaces the live preview
         ll.path = EditorViewController.shapePath(rec, radius: num(config.shape["radius"], 6))
         ll.fillColor = nil
         ll.strokeColor = parseColor(l.color).cgColor
@@ -2002,6 +2009,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         l.shape = rec
         l.turn = turn
         live = l
+        if l.tool == .pencil { showPencilShape(l, rec, turn: turn); return }
         var path = EditorViewController.shapePath(rec, radius: num(config.shape["radius"], 6))
         if turn != 0 {
             let c = EditorViewController.shapeCenter(rec)
@@ -2029,8 +2037,65 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     /// the held stroke becomes a shape item (same as the classic editor)
+    /// points (x, y, pressure) along a recognised shape, turned about its middle: how a Pencil-tool shape is drawn
+    func pencilShapePoints(_ r: RecognizedShape, turn: Double, pressure: Double) -> [Double] {
+        var pts: [CGPoint] = []
+        let step = max(1.5, 3 / zoom)
+        func seg(_ a: CGPoint, _ b: CGPoint) {
+            let n = max(1, Int(hypot(b.x - a.x, b.y - a.y) / step))
+            for i in 0..<n { let t = CGFloat(i) / CGFloat(n); pts.append(CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)) }
+        }
+        switch r {
+        case .line(let p):
+            seg(CGPoint(x: p[0], y: p[1]), CGPoint(x: p[2], y: p[3])); pts.append(CGPoint(x: p[2], y: p[3]))
+        case .polygon(let p):
+            let c = stride(from: 0, to: p.count - 1, by: 2).map { CGPoint(x: p[$0], y: p[$0 + 1]) }
+            for i in c.indices { seg(c[i], c[(i + 1) % c.count]) }
+            if let f = c.first { pts.append(f) }
+        case .rect(let x, let y, let w, let h):
+            let c = [CGPoint(x: x, y: y), CGPoint(x: x + w, y: y), CGPoint(x: x + w, y: y + h), CGPoint(x: x, y: y + h)]
+            for i in 0..<4 { seg(c[i], c[(i + 1) % 4]) }
+            pts.append(c[0])
+        case .ellipse(let x, let y, let w, let h):
+            let n = max(24, Int(Double.pi * (w + h) / 2 / Double(step)))
+            for i in 0...n { let a = 2 * Double.pi * Double(i) / Double(n); pts.append(CGPoint(x: x + w / 2 + cos(a) * w / 2, y: y + h / 2 + sin(a) * h / 2)) }
+        }
+        if turn != 0 {
+            let c = EditorViewController.shapeCenter(r)
+            let t = CGAffineTransform(translationX: c.x, y: c.y).rotated(by: CGFloat(turn)).translatedBy(x: -c.x, y: -c.y)
+            pts = pts.map { $0.applying(t) }
+        }
+        return pts.flatMap { [Double($0.x), Double($0.y), pressure] }
+    }
+
+    /// the pressure the stroke was drawn with (so the snapped shape is as dark as the line was)
+    private func heldPressure(_ l: Live) -> Double {
+        var s = 0.0, n = 0, i = 2
+        while i < l.raw.count { s += l.raw[i]; n += 1; i += 3 }
+        return n > 0 ? s / Double(n) : 0.5
+    }
+
+    /// the held shape drawn live as a pencil line
+    func showPencilShape(_ l: Live, _ r: RecognizedShape, turn: Double) {
+        let pts = pencilShapePoints(r, turn: turn, pressure: heldPressure(l))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        l.page.liveLayer.path = nil
+        l.page.startLivePencil(Invert.show(l.color, config.invert), opacity: PageView.pencilOpacity(pts, pressure: true))
+        l.page.updateLivePencilShade(pts, steady: 0, size: l.size)
+        l.page.livePencilShape.path = Ink.path(Ink.outline(pts, tool: .pencil, size: l.size, pressure: true, complete: true))
+        CATransaction.commit()
+    }
+
     func commitRecognized(_ shp: RecognizedShape, _ l: Live, turn: Double = 0) {
         let owner = l.page.page.ownerId
+        if l.tool == .pencil {
+            // a Pencil-tool shape stays pencil: a pencil stroke along the shape, grain and all
+            let pts = pencilShapePoints(shp, turn: turn, pressure: heldPressure(l))
+            let o = EdObject.newStroke(ownerId: owner, z: model.nextZ(owner), abs: pts, tool: .pencil, color: l.color, size: l.size, pressure: true)
+            model.commit([(o.id, o)])
+            return
+        }
         var data: [String: Any] = ["stroke": l.color, "fill": "", "strokeWidth": max(1, l.size)]
         if l.tool == .highlighter { data["opacity"] = Ink.preset(.highlighter).opacity }
         var geom: (Double, Double, Double, Double)
