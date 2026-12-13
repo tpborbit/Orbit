@@ -342,7 +342,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             }
             v.frame.origin = CGPoint(x: (maxW - p.width) / 2, y: y)
             pageViews.append(v)
-            if EditorViewController.desk != "dark" { v.layer.shadowColor = UIColor.black.cgColor; v.layer.shadowOpacity = 0.18; v.layer.shadowRadius = 6; v.layer.shadowOffset = CGSize(width: 0, height: 1) }
+            if deskLook != "dark" { v.layer.shadowColor = UIColor.black.cgColor; v.layer.shadowOpacity = 0.18; v.layer.shadowRadius = 6; v.layer.shadowOffset = CGSize(width: 0, height: 1) }
             y += p.height + 5 // same gap as the web app
         }
         keep.values.forEach { $0.removeFromSuperview() }
@@ -2140,11 +2140,24 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     /// Settings › Writing & canvas › Around the pages: dark (as before), grey, light grey (#F6F6F6) or white
     static var desk: String {
-        get { UserDefaults.standard.string(forKey: "orbit-desk") ?? "dark" }
+        get { UserDefaults.standard.string(forKey: "orbit-desk") ?? "auto" }
         set { UserDefaults.standard.set(newValue, forKey: "orbit-desk"); NotificationCenter.default.post(name: Notification.Name("orbit-desk"), object: nil) }
     }
+    /// what's around the pages now: "auto" is #F6F6F6 with the light theme and dark with the dark theme
+    var deskLook: String {
+        let d = EditorViewController.desk
+        guard d == "auto" else { return d }
+        return traitCollection.userInterfaceStyle == .dark ? "dark" : "light"
+    }
+
+    // light ↔ dark theme while a notebook is open: "Match theme" follows
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle, EditorViewController.desk == "auto" { applyDesk() }
+    }
+
     func applyDesk() {
-        switch EditorViewController.desk {
+        switch deskLook {
         case "white": view.backgroundColor = .white
         case "grey": view.backgroundColor = UIColor(white: 0.86, alpha: 1)
         case "light": view.backgroundColor = UIColor(red: 0xF6 / 255.0, green: 0xF6 / 255.0, blue: 0xF6 / 255.0, alpha: 1) // #F6F6F6
@@ -2153,9 +2166,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // white pages on a white desk: a soft edge so each page still shows
         for p in pageViews {
             p.layer.shadowColor = UIColor.black.cgColor
-            p.layer.shadowOpacity = EditorViewController.desk == "dark" ? p.layer.shadowOpacity : 0.18
-            p.layer.shadowRadius = EditorViewController.desk == "dark" ? p.layer.shadowRadius : 6
-            p.layer.shadowOffset = EditorViewController.desk == "dark" ? p.layer.shadowOffset : CGSize(width: 0, height: 1)
+            p.layer.shadowOpacity = self.deskLook == "dark" ? p.layer.shadowOpacity : 0.18
+            p.layer.shadowRadius = self.deskLook == "dark" ? p.layer.shadowRadius : 6
+            p.layer.shadowOffset = self.deskLook == "dark" ? p.layer.shadowOffset : CGSize(width: 0, height: 1)
         }
         view.setNeedsLayout()
     }
@@ -2606,7 +2619,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
                 UIAction(title: "Layers…", image: UIImage(systemName: "square.3.layers.3d")) { [weak self] _ in self?.openLayers() },
-                UIMenu(title: "Around the pages", image: UIImage(systemName: "rectangle.inset.filled"), children: [("dark", "Dark"), ("grey", "Grey"), ("light", "Light grey"), ("white", "White")].map { k, t in
+                UIMenu(title: "Around the pages", image: UIImage(systemName: "rectangle.inset.filled"), children: [("auto", "Match theme"), ("dark", "Dark"), ("grey", "Grey"), ("light", "Light grey"), ("white", "White")].map { k, t in
                     UIAction(title: t, state: EditorViewController.desk == k ? .on : .off) { _ in EditorViewController.desk = k }
                 }),
                 UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus"), attributes: UIApplication.shared.supportsMultipleScenes ? [] : .disabled) { [weak self] _ in self?.onCommand?(["cmd": "new-window"]) },
