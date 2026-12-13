@@ -372,6 +372,7 @@ final class PageView: UIView {
                 return PageView.arrowLayer(from: a, to: b, color: Invert.show(strokeHex.isEmpty ? "#1d1d1f" : strokeHex, inv), width: sw, head: 8 + sw * 2, frame: bounds, dash: dash, opacity: opacity)
             }
             if kind == "tape" { return PageView.tapeLayer(o, d, frame: bounds, invert: invert) }
+            if kind == "washi" { return PageView.washiLayer(o, d, frame: bounds) }
             let l = CAShapeLayer()
             l.frame = bounds
             let path = CGMutablePath()

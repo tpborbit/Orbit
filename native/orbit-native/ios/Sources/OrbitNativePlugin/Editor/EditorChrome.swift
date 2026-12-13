@@ -888,9 +888,9 @@ extension EditorViewController {
         }
         buttons["select"] = sel
         buttons["text"] = toolButton("type", "Text", active: tool == .text) { [weak self] in self?.setTool(.text) }
-        buttons["shape"] = toolButton("shapes", "Shapes", active: tool == .shape && !isUnderlineTool) { [weak self] in self?.leaveUnderlineKind(); self?.setTool(.shape); self?.rebuildTools() }
+        buttons["tape"] = toolButton("rectangle.dashed", "Tape", active: isTapeTool) { [weak self] in self?.setTapeTool() }
+        buttons["shape"] = toolButton("shapes", "Shapes", active: tool == .shape && !isUnderlineTool && !isTapeTool) { [weak self] in self?.leaveUnderlineKind(); self?.setTool(.shape); self?.rebuildTools() }
         buttons["underline"] = toolButton("underline", "Underline", active: isUnderlineTool) { [weak self] in self?.setUnderlineTool() }
-        buttons["connector"] = toolButton("spline", "Connector", active: tool == .connector) { [weak self] in self?.setTool(.connector) }
         buttons["hand"] = toolButton("hand", "Pan", active: tool == .hand) { [weak self] in self?.setTool(.hand) }
         buttons["laser"] = toolButton("laser", "Laser pointer", active: tool == .laser) { [weak self] in self?.setTool(.laser) }
         buttons["record"] = recordButton()
@@ -912,6 +912,11 @@ extension EditorViewController {
         buttons["insert"] = insert
         // your toolbar (toolbar settings or Settings → Toolbar): the tools you keep, in your order
         // the Underline tool is new: put it after Shapes once in a toolbar someone arranged (they can remove it)
+        if !config.toolbar.isEmpty, !config.toolbar.contains("tape"), !UserDefaults.standard.bool(forKey: "orbit-toolbar-tape-added") {
+            UserDefaults.standard.set(true, forKey: "orbit-toolbar-tape-added")
+            let at = (config.toolbar.firstIndex(of: "underline") ?? config.toolbar.firstIndex(of: "shape")).map { $0 + 1 } ?? config.toolbar.count
+            config.toolbar.insert("tape", at: at)
+        }
         if !config.toolbar.isEmpty, !config.toolbar.contains("underline"), !UserDefaults.standard.bool(forKey: "orbit-toolbar-underline-added") {
             UserDefaults.standard.set(true, forKey: "orbit-toolbar-underline-added")
             let at = (config.toolbar.firstIndex(of: "shape").map { $0 + 1 }) ?? config.toolbar.count
@@ -1284,8 +1289,8 @@ extension EditorViewController {
 
     static let allToolbarItems: [(String, String, String)] = [
         ("select", "Select", "square-dashed-mouse-pointer"), ("hand", "Pan", "hand"), ("pen", "Pen", "pen-tool"), ("pencil", "Pencil", "pencil"),
-        ("highlighter", "Highlighter", "highlighter"), ("eraser", "Eraser", "eraser"), ("text", "Text", "type"), ("shape", "Shapes", "shapes"), ("underline", "Underline", "underline"),
-        ("connector", "Connector", "spline"), ("laser", "Laser pointer", "laser"), ("record", "Record audio", "mic"), ("image", "Image", "image-plus"),
+        ("highlighter", "Highlighter", "highlighter"), ("eraser", "Eraser", "eraser"), ("text", "Text", "type"), ("shape", "Shapes", "shapes"), ("underline", "Underline", "underline"), ("tape", "Tape", "rectangle.dashed"),
+        ("laser", "Laser pointer", "laser"), ("record", "Record audio", "mic"), ("image", "Image", "image-plus"),
         ("sticker", "Stickers & GIFs", "sticker"), ("ruler", "Ruler", "ruler"), ("insert", "Insert", "plus"),
     ]
 

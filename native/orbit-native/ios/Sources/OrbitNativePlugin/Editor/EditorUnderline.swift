@@ -112,7 +112,7 @@ extension EditorViewController {
     var isUnderlineTool: Bool { tool == .shape && (config.shape["kind"] as? String) == "underline" }
 
     func setUnderlineTool() {
-        if (config.shape["kind"] as? String) != "underline" { config.shape["lastKind"] = config.shape["kind"] as? String ?? "rect" }
+        if !["underline", "tape", "washi"].contains(config.shape["kind"] as? String ?? "") { config.shape["lastKind"] = config.shape["kind"] as? String ?? "rect" }
         config.shape["kind"] = "underline"
         setTool(.shape)
         rebuildTools()
@@ -120,7 +120,7 @@ extension EditorViewController {
 
     /// the shapes button when the underline tool was last: back to the last shape kind
     func leaveUnderlineKind() {
-        if (config.shape["kind"] as? String) == "underline" { config.shape["kind"] = config.shape["lastKind"] as? String ?? "rect" }
+        if ["underline", "tape", "washi"].contains(config.shape["kind"] as? String ?? "") { config.shape["kind"] = config.shape["lastKind"] as? String ?? "rect" }
     }
 
     func underlineStyleMenu() -> UIMenu {

@@ -212,6 +212,28 @@ async function imageObjectOps(pdf: PDFDocument, page: PDFPage, o: Extract<Canvas
   return [pushGraphicsState(), ...alpha, concatTransformationMatrix(o.width, 0, 0, -o.height, 0, o.height), drawObject(name), popGraphicsState()]
 }
 
+/** washi tape: the picture of it the iPad saved with it (pattern, edges, stickers), or its base colour */
+async function washiOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): Promise<PDFOperator[]> {
+  if (o.type !== 'shape') return []
+  const d = o.data as unknown as { preview?: string; base?: string; opacity?: number }
+  const alpha = (d.opacity ?? 1) < 1 ? [opacityState(pdf, page, d.opacity!)] : []
+  if (d.preview) {
+    try {
+      const bytes = Uint8Array.from(atob(d.preview), (c) => c.charCodeAt(0))
+      const img = await pdf.embedPng(bytes)
+      const name = page.node.newXObject('OrbitTape', img.ref).asString().slice(1)
+      return [pushGraphicsState(), ...alpha, concatTransformationMatrix(o.width, 0, 0, -o.height, 0, o.height), drawObject(name), popGraphicsState()]
+    } catch {
+      /* falls through to the plain colour */
+    }
+  }
+  const [r, g, b] = rgb(d.base || '#f9c6d6')
+  const out: PDFOperator[] = [...alpha, setFillingRgbColor(r, g, b)]
+  pushAll(out, roundRectOps(o.width, o.height, 1))
+  out.push(fill())
+  return out
+}
+
 function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperator[] {
   if (o.type === 'stroke') {
     const pts = o.data.points.length === 3 ? [...o.data.points, o.data.points[0] + 0.1, o.data.points[1] + 0.1, o.data.points[2]] : o.data.points
@@ -492,6 +514,7 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
       // (pushAll, not push(...x): a long stroke has tens of thousands of drawing steps — spreading them overflowed
       // the stack: "Maximum call stack size exceeded")
       if (o.type === 'image') pushAll(ops, await imageObjectOps(pdf, page, o))
+      else if (o.type === 'shape' && o.data.kind === 'washi') pushAll(ops, await washiOps(pdf, page, o))
       else pushAll(ops, vectorOps(pdf, page, o))
       ops.push(popGraphicsState())
     }

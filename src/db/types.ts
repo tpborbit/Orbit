@@ -129,7 +129,7 @@ export interface TextSpan {
 export type FontKey = 'sans' | 'serif' | 'rounded' | 'mono' | 'hand' | 'marker' | 'elegant' | 'sarabun' | 'times'
 
 /** polygon: closed shape from `points` (e.g. triangles from hold-to-shape) */
-export type ShapeKind = 'rect' | 'ellipse' | 'line' | 'arrow' | 'polygon' | 'tape'
+export type ShapeKind = 'rect' | 'ellipse' | 'line' | 'arrow' | 'polygon' | 'tape' | 'washi'
 
 export interface ShapeData {
   kind: ShapeKind

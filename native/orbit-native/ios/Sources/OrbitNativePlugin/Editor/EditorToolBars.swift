@@ -196,6 +196,7 @@ extension EditorViewController {
 
     func buildShapeOptions() {
         let kind = config.shape["kind"] as? String ?? "rect"
+        if kind == "tape" || kind == "washi" { buildTapeOptions(); return }
         if kind == "underline" {
             // like the shape options: style, line colour, line width
             optionStack.addArrangedSubview(optionCaption("Style"))
@@ -213,8 +214,7 @@ extension EditorViewController {
             return
         }
         let kinds: [(String, String, String)] = [("rect", "rectangle", "Rectangle"), ("rounded", "app", "Rounded rectangle"), ("ellipse", "oval", "Oval"),
-                                                 ("triangle", "triangle", "Triangle"), ("star", "star", "Star"), ("bubble", "bubble.left", "Speech bubble"), ("line", "line.diagonal", "Line"), ("arrow", "arrow.up.right", "Arrow"),
-                                                 ("tape", "rectangle.dashed", "Study tape")]
+                                                 ("triangle", "triangle", "Triangle"), ("star", "star", "Star"), ("bubble", "bubble.left", "Speech bubble"), ("line", "line.diagonal", "Line"), ("arrow", "arrow.up.right", "Arrow")]
         optionStack.addArrangedSubview(optionGroup(kinds.map { k, s, label in
             optionIconButton(sym(s), label: label, on: k == kind) { [weak self] in self?.setShapeOpt("kind", k) }
         }))
