@@ -419,9 +419,12 @@ extension EditorViewController {
 
     private func colourPill(_ hex: String, _ title: String, _ set: @escaping (String) -> Void) -> UIButton {
         let b = optionDot(hex.lowercased(), label: title) { _ in }
-        b.menu = UIMenu(title: title, children: [UIMenu(options: .displayInline, preferredElementSize: .small, children: WashiStyle.colours.map { c in
+        let swatches: [UIMenuElement] = WashiStyle.colours.map { c in
             UIAction(title: "", image: UIImage(systemName: c.lowercased() == hex.lowercased() ? "checkmark.circle.fill" : "circle.fill")?.withTintColor(parseColor(c), renderingMode: .alwaysOriginal)) { _ in set(c) }
-        }), UIAction(title: "Any colour…", image: UIImage(systemName: "paintpalette")) { [weak self] _ in
+        }
+        let grid: UIMenu
+        if #available(iOS 16.0, *) { grid = UIMenu(options: .displayInline, preferredElementSize: .small, children: swatches) } else { grid = UIMenu(options: .displayInline, children: swatches) }
+        b.menu = UIMenu(title: title, children: [grid, UIAction(title: "Any colour…", image: UIImage(systemName: "paintpalette")) { [weak self] _ in
             let p = UIColorPickerViewController()
             p.selectedColor = parseColor(hex)
             p.supportsAlpha = false
