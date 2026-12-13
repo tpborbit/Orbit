@@ -289,6 +289,40 @@ extension EditorViewController {
         get { WashiStyle(config.shape["washi"] as? [String: Any]) }
         set { config.shape["washi"] = newValue.dict; rebuildTools() }
     }
+    var washiStyleRaw: WashiStyle {
+        get { WashiStyle(config.shape["washi"] as? [String: Any]) }
+        set { config.shape["washi"] = newValue.dict }
+    }
+    var washiEditingBottomRaw: Bool {
+        get { config.shape["washiPart"] as? String == "bottom" }
+        set { config.shape["washiPart"] = newValue ? "bottom" : "top" }
+    }
+
+    /// selected washi tapes take the panel's look (their own length and width stay)
+    func applyWashiToSelection() {
+        let st = washiStyleRaw
+        var changes: [(String, EdObject?)] = []
+        for id in selection {
+            guard let o = model.objects[id], (o.data["kind"] as? String) == "washi" else { continue }
+            var look = st
+            look.width = o.height
+            let png = look.image(w: CGFloat(o.width), h: CGFloat(o.height), seed: o.id, scale: 2).pngData()?.base64EncodedString() ?? ""
+            changes.append((id, o.updatingData { d in
+                d["washi"] = look.dict
+                d["base"] = look.top.base
+                d["opacity"] = look.opacity
+                if png.count < 400_000 { d["preview"] = png } else { d["preview"] = nil }
+            }))
+        }
+        if !changes.isEmpty { model.commit(changes) }
+    }
+
+    func openTapePanel(from anchor: UIView) {
+        let p = TapePanelController(host: self)
+        p.preferredContentSize = CGSize(width: 400, height: 640)
+        popover(p, from: anchor) { [weak self] in self?.rebuildTools() }
+    }
+
     /// which part the pattern and colour buttons change (two parts: top or bottom)
     var washiEditingBottom: Bool {
         get { config.shape["washiPart"] as? String == "bottom" }
@@ -358,55 +392,15 @@ extension EditorViewController {
             return
         }
         let st = washiStyle
-        let part = washiEditingBottom ? (st.bottom ?? st.top) : st.top
         optionStack.addArrangedSubview(divider())
-        // the look so far
-        let look = optionPill(st.image(w: 70, h: 16, seed: "preview", scale: UIScreen.main.scale), "", label: "Washi tape style") { _ in }
+        // your tape: tap for My tapes
+        let look = optionPill(st.image(w: 70, h: 16, seed: "preview", scale: UIScreen.main.scale), "", label: "My tapes") { _ in }
         look.menu = myTapesMenu()
         look.showsMenuAsPrimaryAction = true
         optionStack.addArrangedSubview(look)
-        // two parts: which one the next buttons change
-        if st.bottom != nil {
-            optionStack.addArrangedSubview(segment([("top", "Top"), ("bottom", "Bottom")], selected: washiEditingBottom ? "bottom" : "top") { [weak self] v in self?.washiEditingBottom = v == "bottom" })
-        }
-        let pat = optionPill(UIImage(systemName: "square.grid.3x3"), WashiStyle.patterns.first { $0.0 == part.pattern }?.1 ?? (part.pattern == "photo" ? "Photo" : "Pattern"), label: "Pattern") { _ in }
-        pat.menu = UIMenu(title: "Pattern", children: WashiStyle.patterns.map { k, t in
-            UIAction(title: t, image: WashiStyle.swatch(k, base: part.base, ink: part.ink), state: part.pattern == k ? .on : .off) { [weak self] _ in self?.updatePart { $0.pattern = k } }
-        } + [UIAction(title: "From a photo…", image: UIImage(systemName: "photo")) { [weak self] _ in self?.pickTapePhoto() }])
-        pat.showsMenuAsPrimaryAction = true
-        optionStack.addArrangedSubview(pat)
-        optionStack.addArrangedSubview(colourPill(part.base, "Base colour") { [weak self] c in self?.updatePart { $0.base = c } })
-        optionStack.addArrangedSubview(colourPill(part.ink, "Pattern colour") { [weak self] c in self?.updatePart { $0.ink = c } })
-        // edges and ends
-        let edges = optionPill(UIImage(systemName: "scribble"), "Edges", label: "Top edge, bottom edge and ends") { _ in }
-        edges.menu = UIMenu(title: "Edges & ends", children: [
-            UIMenu(title: "Top edge", image: UIImage(systemName: "arrow.up.to.line"), children: WashiStyle.edges.map { k, t in UIAction(title: t, state: st.edgeTop == k ? .on : .off) { [weak self] _ in self?.updateWashi { $0.edgeTop = k } } }),
-            UIMenu(title: "Bottom edge", image: UIImage(systemName: "arrow.down.to.line"), children: WashiStyle.edges.map { k, t in UIAction(title: t, state: st.edgeBottom == k ? .on : .off) { [weak self] _ in self?.updateWashi { $0.edgeBottom = k } } }),
-            UIMenu(title: "Ends", image: UIImage(systemName: "arrow.left.and.right"), children: WashiStyle.endsList.map { k, t in UIAction(title: t, state: st.ends == k ? .on : .off) { [weak self] _ in self?.updateWashi { $0.ends = k } } }),
-        ])
-        edges.showsMenuAsPrimaryAction = true
-        optionStack.addArrangedSubview(edges)
-        // two parts on / off, where they split
-        let parts = optionPill(UIImage(systemName: "rectangle.split.1x2"), st.bottom == nil ? "One part" : "Two parts", label: "Top and bottom parts") { _ in }
-        parts.menu = UIMenu(title: "Parts", children: [
-            UIAction(title: "One part", state: st.bottom == nil ? .on : .off) { [weak self] _ in self?.updateWashi { $0.bottom = nil }; self?.washiEditingBottom = false },
-            UIAction(title: "Two parts (top and bottom designed separately)", state: st.bottom != nil ? .on : .off) { [weak self] _ in
-                self?.updateWashi { s in if s.bottom == nil { var b = s.top; b.pattern = "plain"; b.base = "#cfe8ff"; s.bottom = b; if s.edgeBottom == "straight" { s.edgeBottom = "scallop" } } }
-                self?.washiEditingBottom = true
-            },
-            UIMenu(title: "Top part takes", children: [(0.35, "A third"), (0.5, "Half"), (0.65, "Two thirds")].map { v, t in UIAction(title: t, state: abs(st.split - v) < 0.05 ? .on : .off) { [weak self] _ in self?.updateWashi { $0.split = v } } }),
-        ])
-        parts.showsMenuAsPrimaryAction = true
-        optionStack.addArrangedSubview(parts)
-        // width, see-through, stickers
-        let size = optionPill(UIImage(systemName: "arrow.up.and.down"), WashiStyle.widths.first { abs($0.0 - st.width) < 1 }?.1 ?? "\(Int(st.width))", label: "Width") { _ in }
-        size.menu = UIMenu(title: "Width & look", children: [
-            UIMenu(title: "Width", options: .displayInline, children: WashiStyle.widths.map { v, t in UIAction(title: t, state: abs(st.width - v) < 1 ? .on : .off) { [weak self] _ in self?.updateWashi { $0.width = v } } }),
-            UIMenu(title: "See-through", image: UIImage(systemName: "circle.lefthalf.filled"), children: [(1.0, "Solid"), (0.92, "A little"), (0.8, "Some"), (0.65, "A lot")].map { v, t in UIAction(title: t, state: abs(st.opacity - v) < 0.02 ? .on : .off) { [weak self] _ in self?.updateWashi { $0.opacity = v } } }),
-            UIMenu(title: "Stickers on the tape", image: UIImage(systemName: "sparkles"), children: [("none", "None"), ("few", "A few"), ("many", "Many")].map { k, t in UIAction(title: t, state: st.stickers == k ? .on : .off) { [weak self] _ in self?.updateWashi { $0.stickers = k } } }),
-        ])
-        size.showsMenuAsPrimaryAction = true
-        optionStack.addArrangedSubview(size)
+        let cust = optionPill(UIImage(systemName: "slider.horizontal.3"), "Customise", label: "Customise tape") { [weak self] b in self?.openTapePanel(from: b) }
+        cust.accessibilityIdentifier = "tape-customise"
+        optionStack.addArrangedSubview(cust)
         optionStack.addArrangedSubview(hint("Drag to lay tape"))
     }
 
@@ -454,7 +448,7 @@ extension EditorViewController {
     }
 
     /// a photo as the pattern: cut to a strip and repeated along the tape
-    func pickTapePhoto() {
+    func pickTapePhoto(onDone: (() -> Void)? = nil) {
         var c = PHPickerConfiguration()
         c.filter = .images
         c.selectionLimit = 1
@@ -465,11 +459,15 @@ extension EditorViewController {
             let f = UIGraphicsImageRendererFormat(); f.scale = 1
             let small = UIGraphicsImageRenderer(size: CGSize(width: min(w, 512), height: h), format: f).image { _ in img.draw(in: CGRect(x: 0, y: 0, width: min(w, 512), height: h)) }
             guard let png = small.pngData()?.base64EncodedString() else { return }
-            self.updatePart { $0.pattern = "photo"; $0.tile = png }
+            var s = self.washiStyleRaw
+            if self.washiEditingBottomRaw, var b = s.bottom { b.pattern = "photo"; b.tile = png; s.bottom = b } else { s.top.pattern = "photo"; s.top.tile = png }
+            self.washiStyleRaw = s
+            self.applyWashiToSelection()
+            onDone?()
         }
         tapePhotoDelegate = d
         p.delegate = d
-        present(p, animated: true)
+        (presentedViewController ?? self).present(p, animated: true)
     }
 }
 
