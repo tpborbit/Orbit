@@ -170,6 +170,11 @@ extension EditorViewController {
         optionStack.addArrangedSubview(optionGroup([("left", "text.alignleft", "Align left"), ("center", "text.aligncenter", "Centre"), ("right", "text.alignright", "Align right")].map { k, s, label in
             optionIconButton(sym(s, 15), label: label, on: align == k, width: 36) { [weak self] in self?.setTextOpt("align", k) }
         }))
+        // lists: bullets or numbers on the lines you're in (Return carries the list on; Return on an empty item ends it)
+        optionStack.addArrangedSubview(optionGroup([
+            optionIconButton(sym("list.bullet", 15), label: "Bulleted list", on: false, width: 36) { [weak self] in self?.toggleTextList(numbered: false) },
+            optionIconButton(sym("list.number", 15), label: "Numbered list", on: false, width: 36) { [weak self] in self?.toggleTextList(numbered: true) },
+        ]))
         // colour: one dot, opens the colours
         optionStack.addArrangedSubview(divider())
         optionStack.addArrangedSubview(optionDot(shown.color, label: "Text colour") { [weak self] b in self?.openTextPanel(from: b) })
@@ -208,7 +213,7 @@ extension EditorViewController {
             return
         }
         let kinds: [(String, String, String)] = [("rect", "rectangle", "Rectangle"), ("rounded", "app", "Rounded rectangle"), ("ellipse", "oval", "Oval"),
-                                                 ("triangle", "triangle", "Triangle"), ("line", "line.diagonal", "Line"), ("arrow", "arrow.up.right", "Arrow"),
+                                                 ("triangle", "triangle", "Triangle"), ("star", "star", "Star"), ("bubble", "bubble.left", "Speech bubble"), ("line", "line.diagonal", "Line"), ("arrow", "arrow.up.right", "Arrow"),
                                                  ("tape", "rectangle.dashed", "Study tape")]
         optionStack.addArrangedSubview(optionGroup(kinds.map { k, s, label in
             optionIconButton(sym(s), label: label, on: k == kind) { [weak self] in self?.setShapeOpt("kind", k) }

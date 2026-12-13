@@ -245,6 +245,15 @@ final class SearchPanelController: UIViewController, UITableViewDataSource, UITa
     weak var host: EditorViewController?
     private let field = UISearchTextField()
     private let scope = UISegmentedControl(items: ["This notebook", "All notebooks"])
+    /// only some kinds of result: all · handwriting · typed · PDF · pictures
+    private let kinds = UISegmentedControl(items: ["All", "Handwriting", "Typed", "PDF", "Pictures"])
+    static var lastKinds = 0
+    /// recent searches (shown while the field is empty)
+    static var history: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "orbit-search-history") ?? [] }
+        set { UserDefaults.standard.set(Array(newValue.prefix(8)), forKey: "orbit-search-history") }
+    }
+    private var showingHistory: Bool { query.isEmpty && !SearchPanelController.history.isEmpty }
     private let status = UILabel()
     private let table = UITableView(frame: .zero, style: .plain)
     private var results: [SearchResult] = []
@@ -305,7 +314,12 @@ final class SearchPanelController: UIViewController, UITableViewDataSource, UITa
         let fieldRow = UIStackView(arrangedSubviews: [field, close])
         fieldRow.spacing = 8
         fieldRow.alignment = .center
-        let top = UIStackView(arrangedSubviews: [fieldRow, scope, status])
+        kinds.selectedSegmentIndex = SearchPanelController.lastKinds
+        kinds.addAction(UIAction { [weak self] _ in
+            SearchPanelController.lastKinds = self?.kinds.selectedSegmentIndex ?? 0
+            self?.merge()
+        }, for: .valueChanged)
+        let top = UIStackView(arrangedSubviews: [fieldRow, scope, kinds, status])
         top.axis = .vertical
         top.spacing = 10
         top.translatesAutoresizingMaskIntoConstraints = false
@@ -431,6 +445,11 @@ final class SearchPanelController: UIViewController, UITableViewDataSource, UITa
 
     private func merge() {
         guard let host = host else { return }
+        defer {
+            // the kind filter
+            let keep: Set<String>? = [nil, ["ink"], ["text", "title"], ["pdf", "scan"], ["pic"]][max(0, kinds.selectedSegmentIndex)]
+            if let k = keep { results = results.filter { k.contains($0.kind) }; table.reloadData(); updateStatus() }
+        }
         if scope.selectedSegmentIndex == 0 {
             results = (pdf + local).sorted { $0.page != $1.page ? $0.page < $1.page : $0.kind < $1.kind }
         } else {
@@ -457,9 +476,19 @@ final class SearchPanelController: UIViewController, UITableViewDataSource, UITa
         }
     }
 
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { results.count }
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { showingHistory ? SearchPanelController.history.count : results.count }
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { showingHistory ? "Recent searches" : nil }
 
     func tableView(_ tableView: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
+        if showingHistory {
+            let c = UITableViewCell(style: .default, reuseIdentifier: nil)
+            var cfg = c.defaultContentConfiguration()
+            cfg.text = SearchPanelController.history[ip.row]
+            cfg.image = UIImage(systemName: "clock.arrow.circlepath")
+            cfg.imageProperties.tintColor = .secondaryLabel
+            c.contentConfiguration = cfg
+            return c
+        }
         let cell = tableView.dequeueReusableCell(withIdentifier: "r") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "r")
         let r = results[ip.row]
         var c = cell.defaultContentConfiguration()
@@ -483,6 +512,13 @@ final class SearchPanelController: UIViewController, UITableViewDataSource, UITa
     func tableView(_ tableView: UITableView, didSelectRowAt ip: IndexPath) {
         tableView.deselectRow(at: ip, animated: true)
         guard let host = host else { return }
+        if showingHistory {
+            field.text = SearchPanelController.history[ip.row]
+            run()
+            return
+        }
+        // remember what was searched for (most recent first)
+        SearchPanelController.history = [query] + SearchPanelController.history.filter { $0.caseInsensitiveCompare(query) != .orderedSame }
         let r = results[ip.row]
         field.resignFirstResponder()
         if r.docId == host.config.docId {
