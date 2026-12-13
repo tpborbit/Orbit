@@ -343,7 +343,8 @@ class ShellPage: UIView {
             meta.append(due == today ? "Today" : due < today && !done ? "Overdue · \(due)" : due)
         }
         if !task.str("dueTime").isEmpty { meta.append(task.str("dueTime")) }
-        if task.num("subtasks") > 0 { meta.append("\(Int(task.num("subtasksDone")))/\(Int(task.num("subtasks")))") }
+        if task.num("subtasks") > 0 { meta.append("☑︎ \(Int(task.num("subtasksDone")))/\(Int(task.num("subtasks")))") }
+        if !task.str("repeat").isEmpty { meta.append("↻ " + (["daily:1": "daily", "weekly:1": "weekly", "weekly:2": "every 2 weeks", "monthly:1": "monthly"][task.str("repeat")] ?? "repeats")) }
         var right: [UIView] = []
         if let p = st.projects.first(where: { $0.str("id") == task.str("projectId") }) {
             let pl = label("● \(p.str("name"))", t.font(12, .medium), shellColor(p.str("color"), t.text2))
@@ -429,6 +430,26 @@ class ShellPage: UIView {
             st.projects.filter { $0.str("status") != "archived" }.map { p in
                 UIAction(title: p.str("name"), state: task.str("projectId") == p.str("id") ? .on : .off) { _ in OrbitShell.command("updateTask", ["id": id, "patch": ["projectId": p.str("id")]]) }
             })
+        // repeats: done → the next one appears (every day / week / month, or every 2 weeks …)
+        let rep = task.str("repeat")
+        let repeats: [(String, String)] = [("", "Never"), ("daily:1", "Every day"), ("weekly:1", "Every week"), ("weekly:2", "Every 2 weeks"), ("monthly:1", "Every month")]
+        let repeatMenu = UIMenu(title: "Repeat", image: UIImage(systemName: "repeat"), children: repeats.map { r in
+            UIAction(title: r.1, state: rep == r.0 ? .on : .off) { _ in
+                let parts = r.0.split(separator: ":")
+                let patch: [String: Any] = r.0.isEmpty ? ["recurrence": NSNull()] : ["recurrence": ["freq": String(parts[0]), "interval": Int(parts[1]) ?? 1], "dueDate": task.str("dueDate").isEmpty ? ShellDates.key() : task.str("dueDate")]
+                OrbitShell.command("updateTask", ["id": id, "patch": patch])
+            }
+        })
+        let time = UIMenu(title: "Time", image: UIImage(systemName: "clock"), children: ["08:00", "09:00", "12:00", "15:00", "18:00", "20:00"].map { tm in
+            UIAction(title: tm, state: task.str("dueTime") == tm ? .on : .off) { _ in OrbitShell.command("updateTask", ["id": id, "patch": ["dueTime": tm, "dueDate": task.str("dueDate").isEmpty ? ShellDates.key() : task.str("dueDate")]]) }
+        } + [UIAction(title: "No time", state: task.str("dueTime").isEmpty ? .on : .off) { _ in OrbitShell.command("updateTask", ["id": id, "patch": ["dueTime": NSNull()]]) }])
+        let n = Int(task.num("subtasks"))
+        let checklist = UIAction(title: n > 0 ? "Checklist (\(Int(task.num("subtasksDone")))/\(n))…" : "Checklist…", image: UIImage(systemName: "checklist")) { [weak self] _ in
+            let c = ShellSubtasks(task: task)
+            let nav = UINavigationController(rootViewController: c)
+            nav.modalPresentationStyle = .formSheet
+            self?.root?.present(nav)
+        }
         return UIMenu(children: [
             UIAction(title: "Focus on this", image: UIImage(systemName: "timer")) { [weak self] _ in
                 OrbitShell.command("focusStart", ["taskId": id])
@@ -437,7 +458,8 @@ class ShellPage: UIView {
             UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { [weak self] _ in
                 self?.ask("Rename task", text: task.str("title")) { v in OrbitShell.command("updateTask", ["id": id, "patch": ["title": v]]) }
             },
-            due, pri, proj,
+            checklist,
+            due, time, repeatMenu, pri, proj,
             UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in OrbitShell.command("deleteTask", ["id": id]) },
         ])
     }
@@ -786,5 +808,88 @@ final class ShellNewTaskSheet: UITableViewController {
         }
         c.contentConfiguration = cfg
         return c
+    }
+}
+
+
+/// a task's checklist: tick, add, rename (tap), delete (swipe); saved as you go
+final class ShellSubtasks: UITableViewController {
+    private let taskId: String
+    private var items: [[String: Any]]
+    init(task: [String: Any]) {
+        taskId = task.str("id")
+        items = (task["subtaskList"] as? [[String: Any]]) ?? []
+        super.init(style: .insetGrouped)
+        title = task.str("title")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .add, primaryAction: UIAction { [weak self] _ in self?.add() })
+        preferredContentSize = CGSize(width: 460, height: 520)
+    }
+    private func save() {
+        OrbitShell.command("updateTask", ["id": taskId, "patch": ["subtasks": items]])
+    }
+    private func add() {
+        let a = UIAlertController(title: "Add to checklist", message: nil, preferredStyle: .alert)
+        a.addTextField { $0.placeholder = "Step"; $0.autocapitalizationType = .sentences }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Add", style: .default) { [weak self, weak a] _ in
+            let v = a?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            guard let self = self, !v.isEmpty else { return }
+            self.items.append(["id": UUID().uuidString.lowercased(), "title": v, "done": false])
+            self.save(); self.tableView.reloadData()
+        })
+        present(a, animated: true)
+    }
+    override func tableView(_ tv: UITableView, numberOfRowsInSection s: Int) -> Int { max(1, items.count) }
+    override func tableView(_ tv: UITableView, titleForFooterInSection s: Int) -> String? { "Tap the circle to tick a step, tap its name to rename it, swipe to delete. + adds a step." }
+    override func tableView(_ tv: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
+        let c = UITableViewCell(style: .default, reuseIdentifier: nil)
+        guard !items.isEmpty else {
+            c.textLabel?.text = "No steps yet — tap + to add one"
+            c.textLabel?.textColor = .secondaryLabel
+            return c
+        }
+        let it = items[ip.row]
+        let done = it["done"] as? Bool ?? false
+        var cfg = c.defaultContentConfiguration()
+        cfg.text = it["title"] as? String ?? ""
+        cfg.textProperties.color = done ? .secondaryLabel : .label
+        cfg.image = UIImage(systemName: done ? "checkmark.circle.fill" : "circle")
+        cfg.imageProperties.tintColor = done ? .tintColor : .tertiaryLabel
+        c.contentConfiguration = cfg
+        let tick = UIButton(type: .custom)
+        tick.frame = CGRect(x: 0, y: 0, width: 54, height: 44)
+        tick.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            self.items[ip.row]["done"] = !done
+            self.save(); self.tableView.reloadRows(at: [ip], with: .none)
+        }, for: .touchUpInside)
+        tick.translatesAutoresizingMaskIntoConstraints = false
+        c.contentView.addSubview(tick)
+        NSLayoutConstraint.activate([tick.leadingAnchor.constraint(equalTo: c.contentView.leadingAnchor), tick.topAnchor.constraint(equalTo: c.contentView.topAnchor), tick.bottomAnchor.constraint(equalTo: c.contentView.bottomAnchor), tick.widthAnchor.constraint(equalToConstant: 54)])
+        return c
+    }
+    override func tableView(_ tv: UITableView, didSelectRowAt ip: IndexPath) {
+        tv.deselectRow(at: ip, animated: true)
+        guard !items.isEmpty else { add(); return }
+        let a = UIAlertController(title: "Rename step", message: nil, preferredStyle: .alert)
+        a.addTextField { $0.text = self.items[ip.row]["title"] as? String }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak a] _ in
+            guard let self = self else { return }
+            self.items[ip.row]["title"] = a?.textFields?.first?.text ?? ""
+            self.save(); self.tableView.reloadRows(at: [ip], with: .none)
+        })
+        present(a, animated: true)
+    }
+    override func tableView(_ tv: UITableView, trailingSwipeActionsConfigurationForRowAt ip: IndexPath) -> UISwipeActionsConfiguration? {
+        guard !items.isEmpty else { return nil }
+        return UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: "Delete") { [weak self] _, _, done in
+            self?.items.remove(at: ip.row); self?.save(); self?.tableView.reloadData(); done(true)
+        }])
     }
 }

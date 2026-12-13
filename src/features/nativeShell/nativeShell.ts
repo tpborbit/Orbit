@@ -69,6 +69,7 @@ async function bringIn(f: File, c: Record<string, unknown>): Promise<string> {
 }
 
 import { backupChanged, backupPlan, dailyBackup, setBackupPlan } from '../backup/folderBackup'
+import { parseTaskEntry } from '../tasks/quickEntry'
 import { restoreVersion, snapshotDoc } from '../versions/versions'
 
 let stopCafeWatch: (() => void) | undefined
@@ -322,7 +323,7 @@ export function useNativeShellBridge() {
             at: Date.now(),
           },
           settings: settingsSummary(settings),
-          tasks: tasks.filter((t) => t.status !== 'cancelled').map((t) => ({ id: t.id, title: t.title, status: t.status, priority: t.priority, dueDate: t.dueDate ?? '', dueTime: t.dueTime ?? '', projectId: t.projectId ?? '', subject: t.subject ?? '', completedAt: t.completedAt ?? '', subtasks: t.subtasks.length, subtasksDone: t.subtasks.filter((x) => x.done).length, scheduledStart: t.scheduledStart ?? 0, estimate: t.estimateMinutes ?? 0, updatedAt: t.updatedAt })),
+          tasks: tasks.filter((t) => t.status !== 'cancelled').map((t) => ({ id: t.id, title: t.title, status: t.status, priority: t.priority, dueDate: t.dueDate ?? '', dueTime: t.dueTime ?? '', projectId: t.projectId ?? '', subject: t.subject ?? '', completedAt: t.completedAt ?? '', subtasks: t.subtasks.length, subtasksDone: t.subtasks.filter((x) => x.done).length, subtaskList: t.subtasks, repeat: t.recurrence ? `${t.recurrence.freq}:${t.recurrence.interval}` : '', scheduledStart: t.scheduledStart ?? 0, estimate: t.estimateMinutes ?? 0, updatedAt: t.updatedAt })),
           projects: projects.map((p) => ({ id: p.id, name: p.name, color: p.color, icon: p.icon, status: p.status, targetDate: p.targetDate ?? '', description: p.description })),
           sessions: sessions.map((x) => ({ date: x.date, mode: x.mode, elapsedMs: x.elapsedMs, startedAt: x.startedAt, endedAt: x.endedAt, subject: x.subject ?? '', taskId: x.taskId ?? '', projectId: x.projectId ?? '', status: x.status })),
           videos: videos.map((v) => ({ id: v.id, videoId: v.videoId, title: v.title, channel: v.channel, categoryId: v.categoryId ?? '', favorite: v.favorite, sample: v.sample, durationSec: v.durationSec ?? 0, createdAt: v.createdAt })),
@@ -551,15 +552,19 @@ export function useNativeShellBridge() {
           location.reload()
           break
         // ---- tasks & projects
-        case 'addTask':
-          if (s('title').trim())
+        case 'addTask': {
+          // typed dates: "lab report fri 3pm" → due Friday at 15:00
+          const qe = parseTaskEntry(s('title'))
+          if (qe.title)
             await createTask({
-              title: s('title').trim(),
-              dueDate: s('dueDate') || undefined,
+              title: qe.title,
+              dueDate: qe.dueDate || s('dueDate') || undefined,
+              ...(qe.dueTime ? { dueTime: qe.dueTime } : {}),
               projectId: s('projectId') || undefined,
               ...(Number(c.scheduledStart) > 0 ? { scheduledStart: Number(c.scheduledStart), estimateMinutes: Number(c.estimateMinutes) || 30 } : {}),
             })
           break
+        }
         case 'toggleTask':
           await setTaskDone(s('id'), !!c.done)
           break
