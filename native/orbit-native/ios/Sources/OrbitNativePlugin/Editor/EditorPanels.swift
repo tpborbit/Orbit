@@ -1,5 +1,7 @@
 import UIKit
 import OrbitInk
+import PhotosUI
+import UniformTypeIdentifiers
 
 /// The colour panel from the palette's rainbow + (or the selected colour tapped again), like the web's
 /// PalettePanel: palette sets (switch, new = copy, rename, delete), 33 presets (✓ = in the palette),
@@ -122,7 +124,7 @@ final class PalettePanelController: UIViewController {
         return l
     }
 
-    private func swatchGrid(_ colors: [String], mark: Set<String>, columns: Int = 9, removable: Bool = false, remove: ((String) -> Void)? = nil, plus: (() -> Void)? = nil, tap: @escaping (String) -> Void) -> UIView {
+    private func swatchGrid(_ colors: [String], mark: Set<String>, columns: Int = 9, removable: Bool = false, remove: ((String) -> Void)? = nil, plus: (() -> Void)? = nil, menu: ((String) -> UIMenu?)? = nil, tap: @escaping (String) -> Void) -> UIView {
         let grid = UIStackView()
         grid.axis = .vertical
         grid.spacing = 6
@@ -156,7 +158,9 @@ final class PalettePanelController: UIViewController {
             }
             b.addAction(UIAction { _ in tap(c) }, for: .touchUpInside)
             // hold a swatch: Delete
-            if let remove = remove, !removable {
+            if let menu = menu, let m = menu(c) {
+                b.menu = m
+            } else if let remove = remove, !removable {
                 b.menu = UIMenu(title: c.uppercased(), children: [UIAction(title: "Delete", image: Lucide.image("trash-2"), attributes: .destructive) { _ in remove(c) }])
             }
             row?.addArrangedSubview(b)
@@ -183,28 +187,64 @@ final class PalettePanelController: UIViewController {
         return grid
     }
 
-    /// the fixed header: swatch · title · Remove · Save (top-right corner)
+    /// which tab: Colours · Custom · Palettes (remembered; editing a toolbar colour opens Custom)
+    private var tabNow: Int?
+    private var tab: Int {
+        get { tabNow ?? (editIndex != nil ? 1 : min(2, max(0, UserDefaults.standard.integer(forKey: "orbit-colour-tab")))) }
+        set { tabNow = newValue; if editIndex == nil { UserDefaults.standard.set(newValue, forKey: "orbit-colour-tab") } }
+    }
+    /// a palette colour being edited (hold › Edit): Custom shows "Replace in …"
+    private var replacing: (set: String, index: Int)?
+
+    /// the palette the colour is in (the one on the toolbar first)
+    private func whereSet(_ c: String) -> [String: Any]? {
+        let l = c.lowercased()
+        let all = sets
+        if let a = all.first(where: { $0["id"] as? String == activeId }), (a["colors"] as? [String] ?? []).contains(where: { $0.lowercased() == l }) { return a }
+        return all.first { ($0["colors"] as? [String] ?? []).contains { $0.lowercased() == l } }
+    }
+
+    /// the fixed header: the three tabs, then the colour, its code and which palette it's in
     private func buildHeader() {
         header.subviews.forEach { $0.removeFromSuperview() }
         guard let host = host else { return }
+        let seg = UISegmentedControl(items: ["Colours", "Custom", "Palettes"])
+        seg.selectedSegmentIndex = tab
+        seg.accessibilityIdentifier = "colour-tabs"
+        seg.addAction(UIAction { [weak self] a in
+            guard let self = self, let s = a.sender as? UISegmentedControl else { return }
+            self.tab = s.selectedSegmentIndex
+            self.build()
+        }, for: .valueChanged)
         let card = UIView()
         card.backgroundColor = .secondarySystemFill
         card.layer.cornerRadius = 16
-        card.translatesAutoresizingMaskIntoConstraints = false
-        header.addSubview(card)
         let sw = UIView()
         sw.backgroundColor = PalettePanelController.shown(draft)
-        sw.layer.cornerRadius = 18
-        sw.layer.borderWidth = 0.5
-        sw.layer.borderColor = UIColor(white: 0.5, alpha: 0.4).cgColor
-        sw.widthAnchor.constraint(equalToConstant: 36).isActive = true
-        sw.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        sw.layer.cornerRadius = 20
+        sw.layer.borderWidth = 3
+        sw.layer.borderColor = UIColor.white.cgColor
+        sw.layer.shadowColor = UIColor.black.cgColor
+        sw.layer.shadowOpacity = 0.25
+        sw.layer.shadowRadius = 2
+        sw.layer.shadowOffset = .zero
+        sw.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        sw.heightAnchor.constraint(equalToConstant: 40).isActive = true
         let t = UILabel()
-        t.text = editIndex == nil ? "Add a colour" : "Edit colour"
-        t.font = .systemFont(ofSize: 15, weight: .semibold)
+        t.text = draft.uppercased()
+        t.font = .monospacedSystemFont(ofSize: 16, weight: .semibold)
         let sub = UILabel()
-        let isNew = !host.presetColors.contains { $0.lowercased() == draft.lowercased() }
-        sub.text = editIndex == nil ? (isNew ? "New colour: Save adds it to your presets" : "Tap a colour to use it") : (isNew ? "Changed · Save also keeps it in presets" : "Changes apply right away")
+        let inUse = host.config.ink[tool]?.color.lowercased() == draft.lowercased()
+        if editIndex != nil {
+            sub.text = "Editing a toolbar colour · changes apply at once"
+        } else if let s = whereSet(draft) {
+            sub.text = (inUse ? "In use · " : "") + "in “\(s["name"] as? String ?? "Palette")” palette"
+        } else if host.presetColors.contains(where: { $0.lowercased() == draft.lowercased() }) {
+            sub.text = (inUse ? "In use · " : "") + "a preset"
+        } else {
+            sub.text = "Not in a palette yet"
+        }
+        sub.accessibilityIdentifier = "colour-where"
         sub.font = .systemFont(ofSize: 12)
         sub.textColor = .secondaryLabel
         sub.numberOfLines = 2
@@ -221,28 +261,20 @@ final class PalettePanelController: UIViewController {
             remove.addAction(UIAction { [weak self] _ in self?.remove(ei) }, for: .touchUpInside)
             row.append(remove)
         }
-        // Save only for a new colour (one that isn't in your presets yet): it goes into the presets
-        if isNew {
-        var sc = UIButton.Configuration.filled()
-        sc.title = "Save"
-        sc.cornerStyle = .capsule
-        sc.baseBackgroundColor = host.accent
-        sc.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 18, bottom: 8, trailing: 18)
-        let save = UIButton(configuration: sc)
-        save.accessibilityLabel = editIndex == nil ? "Save: add this colour" : "Save this colour"
-        save.accessibilityLabel = "Save: add this colour to presets"
-        save.addAction(UIAction { [weak self] _ in self?.save() }, for: .touchUpInside)
-        row.append(save)
-        }
         let h = UIStackView(arrangedSubviews: row)
-        h.spacing = 10
+        h.spacing = 12
         h.alignment = .center
         h.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(h)
         texts.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let outer = UIStackView(arrangedSubviews: [seg, card])
+        outer.axis = .vertical
+        outer.spacing = 10
+        outer.translatesAutoresizingMaskIntoConstraints = false
+        header.addSubview(outer)
         NSLayoutConstraint.activate([
-            card.leadingAnchor.constraint(equalTo: header.leadingAnchor), card.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            card.topAnchor.constraint(equalTo: header.topAnchor), card.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+            outer.leadingAnchor.constraint(equalTo: header.leadingAnchor), outer.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            outer.topAnchor.constraint(equalTo: header.topAnchor), outer.bottomAnchor.constraint(equalTo: header.bottomAnchor),
             h.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12), h.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -10),
             h.topAnchor.constraint(equalTo: card.topAnchor, constant: 10), h.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -10),
         ])
@@ -281,56 +313,37 @@ final class PalettePanelController: UIViewController {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         buildHeader()
         guard let host = host else { return }
+        switch tab {
+        case 1: buildCustom(host)
+        case 2: buildPalettes(host)
+        default: buildColours(host)
+        }
+    }
+
+    private func note(_ s: String) -> UILabel {
+        let l = UILabel()
+        l.text = s
+        l.font = .systemFont(ofSize: 11.5)
+        l.textColor = .secondaryLabel
+        l.numberOfLines = 0
+        return l
+    }
+
+    // MARK: Colours tab: on your toolbar, presets, recent
+
+    private func buildColours(_ host: EditorViewController) {
         let palette = host.palette(tool)
         let inPalette = Set(palette.map { $0.lowercased() })
-
         if editIndex == nil {
-            // palettes: your top three as rows (you choose them); everything else — your other sets, the
-            // ready-made ones, a new set — in the "More palettes" drop-down
-            stack.addArrangedSubview(heading("Palettes"))
-            let all = paletteEntries()
-            let pins = pinnedIds(all)
-            let list = UIStackView()
-            list.axis = .vertical
-            list.spacing = 6
-            for e in pins.compactMap({ id in all.first { $0.id == id } }) { list.addArrangedSubview(paletteRow(e)) }
-            var mc = UIButton.Configuration.gray()
-            let activeHidden = !pins.contains("set:\(activeId)")
-            mc.title = "More palettes"
-            if activeHidden, let cur = all.first(where: { $0.id == "set:\(activeId)" }) { mc.subtitle = "Using “\(cur.name)”" }
-            mc.image = UIImage(systemName: "chevron.down")
-            mc.imagePlacement = .trailing
-            mc.imagePadding = 6
-            mc.cornerStyle = .large
-            let more = UIButton(configuration: mc)
-            more.contentHorizontalAlignment = .leading
-            more.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-            let others = all.filter { !pins.contains($0.id) }
-            let use = UIMenu(title: "", options: .displayInline, children: others.map { e in
-                UIAction(title: e.name, subtitle: e.isSet ? nil : "Ready-made", image: PalettePanelController.dotsImage(Array(e.colors.prefix(8))), state: e.id == "set:\(activeId)" ? .on : .off) { [weak self] _ in self?.usePalette(e) }
-            })
-            let make = UIMenu(title: "", options: .displayInline, children: [
-                UIAction(title: "New set…", image: UIImage(systemName: "plus")) { [weak self] _ in self?.newSet() },
-            ])
-            // tick your top three (a fourth tick replaces the oldest)
-            let pick = UIMenu(title: "Choose top three", image: UIImage(systemName: "pin"), children: all.map { e in
-                UIAction(title: e.name, subtitle: e.isSet ? nil : "Ready-made", image: PalettePanelController.dotsImage(Array(e.colors.prefix(8))), state: pins.contains(e.id) ? .on : .off) { [weak self] _ in self?.togglePin(e.id, all) }
-            })
-            more.menu = UIMenu(children: [use, make, pick])
-            more.showsMenuAsPrimaryAction = true
-            more.accessibilityIdentifier = "more-palettes"
-            list.addArrangedSubview(more)
-            stack.addArrangedSubview(list)
-
-            // the colours in the palette now: tap to use or remove
-            stack.addArrangedSubview(heading("In this palette · tap to use · tap the ticked one again to remove"))
-            stack.addArrangedSubview(swatchGrid(palette, mark: [], columns: 9) { [weak self] c in self?.paletteColorTapped(c) })
+            let name = sets.first { $0["id"] as? String == activeId }?["name"] as? String ?? "My palette"
+            stack.addArrangedSubview(heading("On your toolbar (\(name))"))
+            stack.addArrangedSubview(swatchGrid(palette, mark: [], menu: { [weak self] c in self?.toolbarColourMenu(c) }) { [weak self] c in self?.paletteColorTapped(c) })
+            stack.addArrangedSubview(note("Tap to use · tap the ringed one again to take it off the toolbar · hold to move"))
         }
-
-        // presets: yours to change — Edit: tap one to remove it, + adds the colour you're making, Reset = Orbit's own
+        // presets: yours to change — Edit: tap one to remove it, Reset = Orbit's own
         let ph = UIStackView()
         ph.alignment = .center
-        ph.addArrangedSubview(heading(editingPresets ? "Presets · tap one to delete it" : "Presets · hold one to delete"))
+        ph.addArrangedSubview(heading(editingPresets ? "Presets · tap one to delete it" : "Presets"))
         ph.addArrangedSubview(UIView())
         if editingPresets {
             var rc = UIButton.Configuration.plain()
@@ -359,45 +372,45 @@ final class PalettePanelController: UIViewController {
                 host.presetColors = host.presetColors.filter { $0.lowercased() != c.lowercased() }
                 self?.build()
             })
-            var ac = UIButton.Configuration.gray()
-            ac.title = "Add the colour above to presets"
-            ac.image = Lucide.image("plus", size: 14)
-            ac.imagePadding = 6
-            ac.cornerStyle = .capsule
-            let add = UIButton(configuration: ac)
-            add.isEnabled = !presets.contains { $0.lowercased() == draft.lowercased() }
-            add.addAction(UIAction { [weak self] _ in
-                guard let self = self, let host = self.host else { return }
-                host.presetColors = host.presetColors + [self.draft]
-                self.build()
-            }, for: .touchUpInside)
-            stack.addArrangedSubview(add)
         } else {
             stack.addArrangedSubview(swatchGrid(presets, mark: inPalette, remove: { [weak self] c in
                 guard let host = self?.host else { return }
                 host.presetColors = host.presetColors.filter { $0.lowercased() != c.lowercased() }
                 self?.build()
-            }, plus: { [weak self] in
-                guard let self = self, let host = self.host, !host.presetColors.contains(where: { $0.lowercased() == self.draft.lowercased() }) else { return }
-                host.presetColors = host.presetColors + [self.draft]
-                self.build()
             }) { [weak self] c in self?.choose(c) })
+            if editIndex == nil { stack.addArrangedSubview(note("✓ = on your toolbar. Tap to use and add · tap a ticked one to take it off · hold to delete")) }
         }
         let recent = host.config.options["recentColors"] as? [String] ?? []
-        do {
-            stack.addArrangedSubview(heading(recent.isEmpty ? "Your custom colours" : "Your custom colours · hold one to delete"))
-            stack.addArrangedSubview(swatchGrid(recent, mark: inPalette, remove: { [weak self] c in
-                guard let host = self?.host else { return }
-                host.config.options["recentColors"] = recent.filter { $0.lowercased() != c.lowercased() }
-                self?.build()
-            }, plus: { [weak self] in
-                guard let self = self, let host = self.host, !recent.contains(where: { $0.lowercased() == self.draft.lowercased() }) else { return }
-                host.config.options["recentColors"] = recent + [self.draft]
-                self.build()
-            }) { [weak self] c in self?.choose(c) })
+        if !recent.isEmpty {
+            stack.addArrangedSubview(heading("Recent"))
+            stack.addArrangedSubview(swatchGrid(Array(recent.prefix(9)), mark: inPalette) { [weak self] c in self?.choose(c) })
         }
-        // custom: the colour square, the hue bar, the code, and picking a colour off the page
-        stack.addArrangedSubview(heading("Custom"))
+    }
+
+    /// hold a toolbar colour: move it along, or take it off
+    private func toolbarColourMenu(_ c: String) -> UIMenu? {
+        guard let host = host else { return nil }
+        let p = host.palette(tool)
+        guard let i = p.firstIndex(where: { $0.lowercased() == c.lowercased() }) else { return nil }
+        func move(_ d: Int) {
+            var q = p
+            let j = i + d
+            guard q.indices.contains(j) else { return }
+            q.swapAt(i, j)
+            host.setPalette(q, tool)
+            host.rebuildTools()
+            build()
+        }
+        return UIMenu(title: c.uppercased(), children: [
+            UIAction(title: "Move left", image: UIImage(systemName: "arrow.left"), attributes: i > 0 ? [] : .disabled) { _ in move(-1) },
+            UIAction(title: "Move right", image: UIImage(systemName: "arrow.right"), attributes: i < p.count - 1 ? [] : .disabled) { _ in move(1) },
+            UIAction(title: "Take off the toolbar", image: UIImage(systemName: "minus.circle"), attributes: .destructive) { [weak self] _ in self?.removeFromPalette(c) },
+        ])
+    }
+
+    // MARK: Custom tab: picker, code, from the page, Use, Add to presets, my colours (no limit)
+
+    private func buildCustom(_ host: EditorViewController) {
         let picker = HSVPicker(hex: draft) { [weak self] hex in self?.draftChanged(hex) }
         picker.heightAnchor.constraint(equalToConstant: 250).isActive = true
         stack.addArrangedSubview(picker)
@@ -405,6 +418,8 @@ final class PalettePanelController: UIViewController {
         let prev = UIView()
         prev.backgroundColor = PalettePanelController.shown(draft)
         prev.layer.cornerRadius = 20
+        prev.layer.borderWidth = 2
+        prev.layer.borderColor = UIColor.white.cgColor
         prev.widthAnchor.constraint(equalToConstant: 40).isActive = true
         prev.heightAnchor.constraint(equalToConstant: 40).isActive = true
         preview = prev
@@ -417,6 +432,7 @@ final class PalettePanelController: UIViewController {
         field.leftViewMode = .always
         field.autocapitalizationType = .allCharacters
         field.autocorrectionType = .no
+        field.accessibilityLabel = "Colour code"
         field.heightAnchor.constraint(equalToConstant: 40).isActive = true
         field.addAction(UIAction { [weak self, weak field] _ in
             guard let t = field?.text?.trimmingCharacters(in: .whitespaces), let hex = PalettePanelController.normalHex(t) else { return }
@@ -427,18 +443,434 @@ final class PalettePanelController: UIViewController {
             self?.buildHeader()
         }, for: .editingChanged)
         hexField = field
-        let hrow = UIStackView(arrangedSubviews: [prev, field])
-        hrow.spacing = 10
+        var eyeC = UIButton.Configuration.gray()
+        eyeC.title = "From page"
+        eyeC.image = Lucide.image("pipette", size: 15)
+        eyeC.imagePadding = 6
+        eyeC.cornerStyle = .large
+        let eye = UIButton(configuration: eyeC)
+        eye.accessibilityLabel = "Pick the colour from the page"
+        eye.setContentHuggingPriority(.required, for: .horizontal)
+        eye.addAction(UIAction { [weak self] _ in self?.pickFromPage() }, for: .touchUpInside)
+        let hrow = UIStackView(arrangedSubviews: [prev, field, eye])
+        hrow.spacing = 8
         hrow.alignment = .center
         stack.addArrangedSubview(hrow)
-        var eyeC = UIButton.Configuration.gray()
-        eyeC.title = "Pick the new colour from the page"
-        eyeC.image = Lucide.image("pipette", size: 16)
-        eyeC.imagePadding = 8
-        eyeC.cornerStyle = .capsule
-        let eye = UIButton(configuration: eyeC)
-        eye.addAction(UIAction { [weak self] _ in self?.pickFromPage() }, for: .touchUpInside)
-        stack.addArrangedSubview(eye)
+
+        if let r = replacing, let s = sets.first(where: { $0["id"] as? String == r.set }) {
+            var rc = UIButton.Configuration.filled()
+            rc.title = "Replace in “\(s["name"] as? String ?? "palette")”"
+            rc.cornerStyle = .large
+            rc.baseBackgroundColor = host.accent
+            let rb = UIButton(configuration: rc)
+            rb.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            rb.addAction(UIAction { [weak self] _ in
+                guard let self = self, let r = self.replacing else { return }
+                var cs = self.colours(of: r.set)
+                if cs.indices.contains(r.index) { cs[r.index] = self.draft }
+                self.setColours(r.set, cs)
+                self.replacing = nil
+                self.tab = 2
+                self.build()
+            }, for: .touchUpInside)
+            stack.addArrangedSubview(rb)
+        }
+        var uc = UIButton.Configuration.gray()
+        uc.title = editIndex == nil ? "Use" : "Done"
+        uc.cornerStyle = .large
+        let use = UIButton(configuration: uc)
+        use.accessibilityIdentifier = "colour-use"
+        use.addAction(UIAction { [weak self] _ in self?.useDraft() }, for: .touchUpInside)
+        var ac = UIButton.Configuration.filled()
+        ac.title = "Add to presets"
+        ac.image = UIImage(systemName: "plus")
+        ac.imagePadding = 6
+        ac.cornerStyle = .large
+        ac.baseBackgroundColor = host.accent
+        let add = UIButton(configuration: ac)
+        add.accessibilityIdentifier = "colour-add-preset"
+        let inPresets = host.presetColors.contains { $0.lowercased() == draft.lowercased() }
+        add.isEnabled = !inPresets
+        if inPresets { add.configuration?.title = "In presets" ; add.configuration?.image = UIImage(systemName: "checkmark") }
+        add.addAction(UIAction { [weak self] _ in self?.addDraftToPresets() }, for: .touchUpInside)
+        let brow = UIStackView(arrangedSubviews: [use, add])
+        brow.spacing = 8
+        brow.distribution = .fillEqually
+        brow.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        stack.addArrangedSubview(brow)
+
+        let recent = host.config.options["recentColors"] as? [String] ?? []
+        stack.addArrangedSubview(heading("My colours · \(recent.count)"))
+        stack.addArrangedSubview(swatchGrid(recent, mark: [], remove: { [weak self] c in
+            guard let host = self?.host else { return }
+            host.config.options["recentColors"] = recent.filter { $0.lowercased() != c.lowercased() }
+            self?.build()
+        }, plus: { [weak self] in
+            guard let self = self, let host = self.host else { return }
+            host.rememberCustom(self.draft)
+            self.build()
+        }) { [weak self] c in
+            guard let self = self else { return }
+            self.draft = c
+            self.applyNow()
+            self.host?.rebuildTools()
+            self.build()
+        })
+        stack.addArrangedSubview(note("No limit — keeps growing. ＋ saves the colour above · tap one to use it · hold to delete"))
+    }
+
+    /// Use: the colour goes on the toolbar and the pen (a new one is also kept in My colours)
+    private func useDraft() {
+        guard let host = host else { return }
+        if editIndex != nil { applyNow(); dismiss(animated: true) { host.rebuildTools() }; return }
+        applyNow()
+        if !host.presetColors.contains(where: { $0.lowercased() == draft.lowercased() }) { host.rememberCustom(draft) }
+        host.rebuildTools()
+        build()
+    }
+
+    private func addDraftToPresets() {
+        guard let host = host, !host.presetColors.contains(where: { $0.lowercased() == draft.lowercased() }) else { return }
+        host.presetColors = host.presetColors + [draft]
+        host.showToast("Added to presets")
+        build()
+    }
+
+    // MARK: Palettes tab: every palette as a card (no limit), made from anything
+
+    private var hiddenExamples: [String] {
+        get { host?.config.options["hiddenExamples"] as? [String] ?? [] }
+        set { host?.config.options["hiddenExamples"] = newValue }
+    }
+    private var examples: [(String, [String])] {
+        let have = Set(sets.map { ($0["colors"] as? [String] ?? []).map { $0.lowercased() } })
+        let hidden = Set(hiddenExamples)
+        return ((tool == .highlighter ? PalettePanelController.readyMadeHighlight : []) + PalettePanelController.readyMade)
+            .filter { !have.contains($0.1.map { $0.lowercased() }) && !hidden.contains($0.0) }
+    }
+    private var sourceDelegate: PaletteSourceDelegate?
+    private var photoDelegate: TapePhotoDelegate?
+
+    private func colours(of id: String) -> [String] { sets.first { $0["id"] as? String == id }?["colors"] as? [String] ?? [] }
+
+    /// a palette's colours changed (the one on the toolbar changes the toolbar too)
+    private func setColours(_ id: String, _ cs: [String]) {
+        guard let host = host else { return }
+        if id == activeId { host.setPalette(cs, tool) } else { sets = sets.map { s in var s = s; if s["id"] as? String == id { s["colors"] = cs }; return s } }
+        host.rebuildTools()
+    }
+
+    func addSet(_ name: String, _ colors: [String]) {
+        var seen = Set<String>(), cs: [String] = []
+        for c in colors { let l = c.lowercased(); if !seen.contains(l) { seen.insert(l); cs.append(l) } }
+        guard !cs.isEmpty else { host?.showToast("No colours found"); return }
+        var s = sets
+        s.append(["id": newId(), "name": name.isEmpty ? "Palette \(s.count + 1)" : name, "colors": cs])
+        sets = s
+        tab = 2
+        build()
+        host?.showToast("Added “\(name)” · \(cs.count) colours")
+    }
+
+    private func buildPalettes(_ host: EditorViewController) {
+        let all = sets
+        let top = UIStackView()
+        top.alignment = .center
+        let title = UILabel()
+        title.text = "Your palettes · \(all.count)"
+        title.font = .systemFont(ofSize: 16, weight: .semibold)
+        top.addArrangedSubview(title)
+        top.addArrangedSubview(UIView())
+        let plus = UIButton(type: .system)
+        plus.setImage(UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)), for: .normal)
+        plus.accessibilityLabel = "New palette"
+        plus.accessibilityIdentifier = "palette-new"
+        plus.menu = newPaletteMenu(from: plus)
+        plus.showsMenuAsPrimaryAction = true
+        top.addArrangedSubview(plus)
+        stack.addArrangedSubview(top)
+        let ringIn = whereSet(draft)?["id"] as? String
+        for (i, s) in all.enumerated() {
+            let id = s["id"] as? String ?? ""
+            stack.addArrangedSubview(paletteCard(name: s["name"] as? String ?? "Palette", sub: id == activeId ? "on your toolbar" : nil, colors: s["colors"] as? [String] ?? [],
+                                                 active: id == activeId, ring: id == ringIn, setId: id, index: i, count: all.count))
+        }
+        for e in examples {
+            stack.addArrangedSubview(paletteCard(name: e.0, sub: "example", colors: e.1, active: false, ring: false, setId: nil, index: 0, count: 0))
+        }
+        stack.addArrangedSubview(note("Tap a palette to put it on your toolbar · tap a colour to use it · hold a colour to edit, copy, move or delete · ＋ adds the colour you're using"))
+    }
+
+    private func newPaletteMenu(from anchor: UIView) -> UIMenu {
+        UIMenu(children: [
+            UIAction(title: "Create new palette", image: UIImage(systemName: "square.grid.3x3")) { [weak self] _ in self?.newSet() },
+            UIAction(title: "New from camera", image: UIImage(systemName: "camera"), attributes: UIImagePickerController.isSourceTypeAvailable(.camera) ? [] : .disabled) { [weak self] _ in self?.fromCamera() },
+            UIAction(title: "New from photos", image: UIImage(systemName: "photo")) { [weak self] _ in self?.fromPhotos() },
+            UIAction(title: "New from file", subtitle: "A picture, or .swatches, .ase, .gpl", image: UIImage(systemName: "folder")) { [weak self] _ in self?.fromFile() },
+            UIAction(title: "From this page", subtitle: "Colours used on this page", image: UIImage(systemName: "doc.richtext")) { [weak self] _ in
+                guard let self = self, let host = self.host else { return }
+                self.addSet("Page \(host.currentPage + 1) colours", host.pageColours())
+            },
+            UIAction(title: "From my toolbar", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in
+                guard let self = self, let host = self.host else { return }
+                let name = self.sets.first { $0["id"] as? String == self.activeId }?["name"] as? String ?? "My palette"
+                self.addSet("\(name) copy", host.palette(self.tool))
+            },
+            UIMenu(options: .displayInline, children: [
+                UIAction(title: "Restore example palettes", image: UIImage(systemName: "arrow.counterclockwise"), attributes: hiddenExamples.isEmpty ? .disabled : []) { [weak self] _ in
+                    self?.hiddenExamples = []
+                    self?.build()
+                },
+            ]),
+        ])
+    }
+
+    private func openMaker(_ img: UIImage, name: String, retake: (() -> Void)? = nil) {
+        let m = PaletteMakerController(image: img, name: name, retake: retake) { [weak self] n, cs in self?.addSet(n, cs) }
+        let nav = UINavigationController(rootViewController: m)
+        nav.modalPresentationStyle = .formSheet
+        nav.preferredContentSize = CGSize(width: 560, height: 760)
+        present(nav, animated: true)
+    }
+
+    private func fromCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else { host?.showToast("No camera here"); return }
+        let p = UIImagePickerController()
+        p.sourceType = .camera
+        let d = PaletteSourceDelegate()
+        d.image = { [weak self] img in self?.openMaker(img, name: "Camera colours", retake: { [weak self] in self?.fromCamera() }) }
+        sourceDelegate = d
+        p.delegate = d
+        present(p, animated: true)
+    }
+
+    private func fromPhotos() {
+        var c = PHPickerConfiguration()
+        c.filter = .images
+        c.selectionLimit = 1
+        let p = PHPickerViewController(configuration: c)
+        let d = TapePhotoDelegate { [weak self] img in
+            guard let img = img else { return }
+            self?.openMaker(img, name: "Photo colours")
+        }
+        photoDelegate = d
+        p.delegate = d
+        present(p, animated: true)
+    }
+
+    private func fromFile() {
+        let types: [UTType] = [.image, .data, .plainText] + ["gpl", "ase", "swatches"].compactMap { UTType(filenameExtension: $0) }
+        let p = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        let d = PaletteSourceDelegate()
+        d.file = { [weak self] url in
+            guard let self = self, let data = try? Data(contentsOf: url) else { self?.host?.showToast("Orbit couldn't open that file"); return }
+            let name = url.deletingPathExtension().lastPathComponent
+            if let img = UIImage(data: data) { self.openMaker(img, name: name); return }
+            if let (n, cs) = PaletteMakerController.readPaletteFile(data, name: name) { self.addSet(n, cs); return }
+            self.host?.showToast("Orbit can't read that file: use a picture, .swatches, .ase or .gpl")
+        }
+        sourceDelegate = d
+        p.delegate = d
+        present(p, animated: true)
+    }
+
+    /// one palette as a card: name, •••, its colours as squares (ring on the colour in use), ＋ at the end
+    private func paletteCard(name: String, sub: String?, colors: [String], active: Bool, ring: Bool, setId: String?, index: Int, count: Int) -> UIView {
+        guard let host = host else { return UIView() }
+        let card = UIView()
+        card.backgroundColor = .secondarySystemFill
+        card.layer.cornerRadius = 13
+        if active { card.layer.borderWidth = 2; card.layer.borderColor = host.accent.cgColor }
+        card.accessibilityIdentifier = setId == nil ? "palette-example" : "palette-card"
+        let t = UILabel()
+        let txt = NSMutableAttributedString(string: (active ? "✓ " : "") + name, attributes: [.font: UIFont.systemFont(ofSize: 13.5, weight: .semibold), .foregroundColor: UIColor.label])
+        if let s = sub { txt.append(NSAttributedString(string: " · \(s)", attributes: [.font: UIFont.systemFont(ofSize: 12.5), .foregroundColor: UIColor.secondaryLabel])) }
+        t.attributedText = txt
+        t.lineBreakMode = .byTruncatingTail
+        let more = UIButton(type: .system)
+        more.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
+        more.tintColor = .secondaryLabel
+        more.accessibilityLabel = "\(name) options"
+        more.showsMenuAsPrimaryAction = true
+        more.setContentHuggingPriority(.required, for: .horizontal)
+        if let id = setId {
+            more.menu = UIMenu(title: name, children: [
+                UIAction(title: "Use on my toolbar", image: UIImage(systemName: "checkmark.circle"), state: active ? .on : .off) { [weak self] _ in self?.switchSet(id) },
+                UIAction(title: "Rename", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.renameSet(id) },
+                UIAction(title: "Duplicate", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.addSet("\(name) copy", colors) },
+                UIAction(title: "Share", image: UIImage(systemName: "square.and.arrow.up")) { [weak self, weak more] _ in self?.share(name, colors, from: more) },
+                UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Move up", image: UIImage(systemName: "arrow.up"), attributes: index > 0 ? [] : .disabled) { [weak self] _ in self?.moveSet(id, -1) },
+                    UIAction(title: "Move down", image: UIImage(systemName: "arrow.down"), attributes: index < count - 1 ? [] : .disabled) { [weak self] _ in self?.moveSet(id, 1) },
+                ]),
+                UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: count > 1 ? .destructive : [.destructive, .disabled]) { [weak self] _ in self?.deleteSet(id) },
+            ])
+        } else {
+            more.menu = UIMenu(title: name, children: [
+                UIAction(title: "Add to my palettes", image: UIImage(systemName: "plus")) { [weak self] _ in self?.addSet(name, colors) },
+                UIAction(title: "Use on my toolbar", image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in self?.useReadyMade(name, colors); self?.build() },
+                UIAction(title: "Hide", image: UIImage(systemName: "eye.slash")) { [weak self] _ in self?.hiddenExamples.append(name); self?.build() },
+            ])
+        }
+        let top = UIStackView(arrangedSubviews: [t, UIView(), more])
+        top.alignment = .center
+        // the colours: squares, 12 to a row, as many rows as it takes
+        let cols = 12, side: CGFloat = 26
+        let grid = UIStackView()
+        grid.axis = .vertical
+        grid.alignment = .leading
+        grid.layer.cornerRadius = 6
+        grid.clipsToBounds = true
+        var row: UIStackView?
+        let items = colors.count + (setId == nil ? 0 : 1)
+        for i in 0..<items {
+            if i % cols == 0 { row = UIStackView(); grid.addArrangedSubview(row!) }
+            let b = UIButton(type: .custom)
+            b.widthAnchor.constraint(equalToConstant: side).isActive = true
+            b.heightAnchor.constraint(equalToConstant: side).isActive = true
+            if i < colors.count {
+                let c = colors[i]
+                b.backgroundColor = PalettePanelController.shown(c)
+                b.accessibilityLabel = c
+                if ring && c.lowercased() == draft.lowercased() {
+                    let r = UIView(frame: CGRect(x: 2.5, y: 2.5, width: side - 5, height: side - 5))
+                    r.isUserInteractionEnabled = false
+                    r.layer.borderWidth = 2.5
+                    r.layer.borderColor = UIColor.white.cgColor
+                    r.layer.cornerRadius = 4
+                    r.layer.shadowColor = UIColor.black.cgColor
+                    r.layer.shadowOpacity = 0.7
+                    r.layer.shadowRadius = 1
+                    r.layer.shadowOffset = .zero
+                    b.addSubview(r)
+                    b.accessibilityTraits.insert(.selected)
+                }
+                b.addAction(UIAction { [weak self] _ in self?.useFromPalette(c, setId: setId, name: name, colors: colors) }, for: .touchUpInside)
+                b.menu = colourMenu(c, index: i, setId: setId)
+            } else {
+                b.backgroundColor = .tertiarySystemFill
+                b.setImage(UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)), for: .normal)
+                b.tintColor = .secondaryLabel
+                b.accessibilityLabel = "Add the colour in use to \(name)"
+                b.addAction(UIAction { [weak self] _ in
+                    guard let self = self, let id = setId else { return }
+                    var cs = self.colours(of: id)
+                    guard !cs.contains(where: { $0.lowercased() == self.draft.lowercased() }) else { self.host?.showToast("Already in “\(name)”"); return }
+                    cs.append(self.draft)
+                    self.setColours(id, cs)
+                    self.build()
+                }, for: .touchUpInside)
+            }
+            row?.addArrangedSubview(b)
+        }
+        let v = UIStackView(arrangedSubviews: [top, grid])
+        v.axis = .vertical
+        v.spacing = 6
+        v.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(v)
+        NSLayoutConstraint.activate([
+            v.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 9), v.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -6),
+            v.topAnchor.constraint(equalTo: card.topAnchor, constant: 6), v.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -9),
+        ])
+        // tap the card (not a colour): put this palette on the toolbar
+        let tap = UITapGestureRecognizer(target: nil, action: nil)
+        tap.cancelsTouchesInView = false
+        card.addGestureRecognizer(tap)
+        tap.addTarget(self, action: #selector(cardTapped(_:)))
+        card.accessibilityValue = setId ?? "rm:\(name)"
+        return card
+    }
+
+    @objc private func cardTapped(_ g: UITapGestureRecognizer) {
+        guard let card = g.view, let key = card.accessibilityValue else { return }
+        // a tap on a colour or ••• is theirs
+        let p = g.location(in: card)
+        if let hit = card.hitTest(p, with: nil), hit is UIButton || hit.superview is UIButton { return }
+        if key.hasPrefix("rm:") {
+            let n = String(key.dropFirst(3))
+            if let e = examples.first(where: { $0.0 == n }) { useReadyMade(e.0, e.1); build() }
+        } else if key != activeId { switchSet(key) }
+    }
+
+    /// a colour tapped in a palette: that palette goes on the toolbar and the pen uses the colour
+    private func useFromPalette(_ c: String, setId: String?, name: String, colors: [String]) {
+        guard let host = host else { return }
+        if let id = setId { if id != activeId { switchSet(id) } } else { useReadyMade(name, colors) }
+        draft = c
+        host.config.ink[tool]?.color = c
+        host.rebuildTools()
+        build()
+    }
+
+    /// hold a palette colour: Edit, Copy code, Move to…, Delete
+    private func colourMenu(_ c: String, index: Int, setId: String?) -> UIMenu {
+        var items: [UIMenuElement] = []
+        if let id = setId {
+            items.append(UIAction(title: "Edit", image: UIImage(systemName: "slider.horizontal.3")) { [weak self] _ in
+                guard let self = self else { return }
+                self.replacing = (id, index)
+                self.draft = c
+                self.tab = 1
+                self.build()
+            })
+        }
+        items.append(UIAction(title: "Copy code", subtitle: c.uppercased(), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+            UIPasteboard.general.string = c.uppercased()
+            self?.host?.showToast("Copied \(c.uppercased())")
+        })
+        if let id = setId {
+            let others = sets.filter { $0["id"] as? String != id }
+            if !others.isEmpty {
+                items.append(UIMenu(title: "Move to…", image: UIImage(systemName: "arrow.right.square"), children: others.map { o in
+                    let oid = o["id"] as? String ?? ""
+                    return UIAction(title: o["name"] as? String ?? "Palette") { [weak self] _ in
+                        guard let self = self else { return }
+                        var from = self.colours(of: id)
+                        guard from.count > 1 else { self.host?.showToast("A palette keeps at least one colour"); return }
+                        from.removeAll { $0.lowercased() == c.lowercased() }
+                        var to = self.colours(of: oid)
+                        if !to.contains(where: { $0.lowercased() == c.lowercased() }) { to.append(c) }
+                        self.setColours(id, from)
+                        self.setColours(oid, to)
+                        self.build()
+                    }
+                }))
+            }
+            items.append(UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
+                guard let self = self else { return }
+                var cs = self.colours(of: id)
+                guard cs.count > 1 else { self.host?.showToast("A palette keeps at least one colour"); return }
+                if cs.indices.contains(index) { cs.remove(at: index) }
+                self.setColours(id, cs)
+                self.build()
+            })
+        }
+        return UIMenu(title: c.uppercased(), children: items)
+    }
+
+    private func moveSet(_ id: String, _ d: Int) {
+        var s = sets
+        guard let i = s.firstIndex(where: { $0["id"] as? String == id }), s.indices.contains(i + d) else { return }
+        s.swapAt(i, i + d)
+        sets = s
+        build()
+    }
+
+    /// a palette as a GIMP / Inkscape .gpl file (opens in most drawing apps)
+    private func share(_ name: String, _ colors: [String], from: UIView?) {
+        var t = "GIMP Palette\nName: \(name)\nColumns: 12\n#\n"
+        for c in colors {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            parseColor(c).getRed(&r, green: &g, blue: &b, alpha: &a)
+            t += String(format: "%3d %3d %3d\t%@\n", Int(r * 255), Int(g * 255), Int(b * 255), c.uppercased())
+        }
+        let safe = name.replacingOccurrences(of: "/", with: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safe.isEmpty ? "Palette" : safe).gpl")
+        try? t.data(using: .utf8)?.write(to: url)
+        let a = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        a.popoverPresentationController?.sourceView = from ?? view
+        a.popoverPresentationController?.sourceRect = (from ?? view).bounds
+        present(a, animated: true)
     }
 
     private var editingPresets = false
@@ -746,6 +1178,21 @@ final class PalettePanelController: UIViewController {
         present(a, animated: true)
     }
 
+}
+
+extension EditorViewController {
+    /// every colour used on the page in view: ink, highlighter, shapes, text
+    func pageColours() -> [String] {
+        guard pageViews.indices.contains(currentPage) else { return [] }
+        var out: [String] = []
+        for o in model.on(pageViews[currentPage].page.ownerId) {
+            for k in ["color", "stroke", "fill"] {
+                guard let c = (o.data[k] as? String)?.lowercased(), c.hasPrefix("#"), c.count == 7, !out.contains(c) else { continue }
+                out.append(c)
+            }
+        }
+        return out
+    }
 }
 
 extension UIColor {

@@ -225,6 +225,58 @@ extension EditorViewController {
                     SelfTest.log(ok ? "desk PASS (picked colour shows at once, theme \(s.config.darkUI ? "dark" : "light"))" : "desk FAIL (shows \(s.view.backgroundColor.map { DeskColourDelegate.hex($0) } ?? "none"))")
                 }
             }),
+            ("colour panel: three tabs, palettes from a picture and from files", { [weak self] in
+                guard let s = self else { return }
+                // a picture with four colours: the four come out
+                let img = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { c in
+                    for (i, col) in [UIColor.red, .green, .blue, .yellow].enumerated() { col.setFill(); c.fill(CGRect(x: CGFloat(i % 2) * 50, y: CGFloat(i / 2) * 50, width: 50, height: 50)) }
+                }
+                let (px, w, h) = PaletteMakerController.pixels(img)
+                let found = Set(PaletteMakerController.mainColours(px, w, h, count: 4).map { $0.hex })
+                let pictureOK = found == ["#ff0000", "#00ff00", "#0000ff", "#ffff00"]
+                // palette files
+                let gpl = PaletteMakerController.readPaletteFile("GIMP Palette\nName: Test\n#\n255 0 0 Red\n0 128 255 Blue\n".data(using: .utf8)!, name: "x")
+                var ase = Data("ASEF".utf8) + Data([0, 1, 0, 0, 0, 0, 0, 1])
+                var block = Data([0, 2, 0, 65, 0, 0]) + Data("RGB ".utf8)
+                for f: Float in [1, 0.5, 0] { var b = f.bitPattern.bigEndian; block.append(Data(bytes: &b, count: 4)) }
+                block += Data([0, 2])
+                var len = UInt32(block.count).bigEndian
+                ase += Data([0, 1]) + Data(bytes: &len, count: 4) + block
+                let aseR = PaletteMakerController.readPaletteFile(ase, name: "Adobe")
+                // a Procreate .swatches: a zip (stored) with Swatches.json
+                let json = Data(#"[{"name":"Proc","swatches":[{"hue":0,"saturation":1,"brightness":1},null,{"hue":0.6666667,"saturation":1,"brightness":1}]}]"#.utf8)
+                func le16(_ v: Int) -> Data { Data([UInt8(v & 255), UInt8(v >> 8 & 255)]) }
+                func le32(_ v: Int) -> Data { le16(v & 0xffff) + le16(v >> 16) }
+                let nm = Data("Swatches.json".utf8)
+                var zip = le32(0x04034b50) + le16(10) + le16(0) + le16(0) + le16(0) + le16(0) + le32(0) + le32(json.count) + le32(json.count) + le16(nm.count) + le16(0) + nm + json
+                let cd = zip.count
+                zip += le32(0x02014b50) + le16(20) + le16(10) + le16(0) + le16(0) + le16(0) + le16(0) + le32(0) + le32(json.count) + le32(json.count) + le16(nm.count) + le16(0) + le16(0) + le16(0) + le16(0) + le32(0) + le32(0) + nm
+                let cdLen = zip.count - cd
+                zip += le32(0x06054b50) + le16(0) + le16(0) + le16(1) + le16(1) + le32(cdLen) + le32(cd) + le16(0)
+                let sw = PaletteMakerController.readPaletteFile(zip, name: "z")
+                let filesOK = gpl?.1 == ["#ff0000", "#0080ff"] && gpl?.0 == "Test" && aseR?.1 == ["#ff7f00"] && sw?.0 == "Proc" && sw?.1 == ["#ff0000", "#0000ff"]
+                // the panel: three tabs, a card per palette, a new palette added
+                let before = ((s.config.options["paletteSets"] as? [String: Any])?["ink"] as? [[String: Any]])?.count ?? 0
+                let panel = PalettePanelController(host: s, tool: .pen, editIndex: nil)
+                panel.loadViewIfNeeded()
+                panel.view.frame = CGRect(x: 0, y: 0, width: 360, height: 700)
+                func all(_ v: UIView, _ id: String) -> [UIView] { (v.accessibilityIdentifier == id ? [v] : []) + v.subviews.flatMap { all($0, id) } }
+                guard let seg = all(panel.view, "colour-tabs").first as? UISegmentedControl else { SelfTest.log("colour panel FAIL no tabs"); return }
+                seg.selectedSegmentIndex = 1; seg.sendActions(for: .valueChanged)
+                let customOK = !all(panel.view, "colour-add-preset").isEmpty
+                if let seg2 = all(panel.view, "colour-tabs").first as? UISegmentedControl { seg2.selectedSegmentIndex = 2; seg2.sendActions(for: .valueChanged) }
+                panel.addSet("Self-test palette", ["#112233", "#445566"])
+                let cards = all(panel.view, "palette-card").count
+                let after = ((s.config.options["paletteSets"] as? [String: Any])?["ink"] as? [[String: Any]])?.count ?? 0
+                // tidy up
+                if var sets = (s.config.options["paletteSets"] as? [String: Any])?["ink"] as? [[String: Any]] {
+                    sets.removeAll { $0["name"] as? String == "Self-test palette" }
+                    var a = s.config.options["paletteSets"] as? [String: Any] ?? [:]; a["ink"] = sets; s.config.options["paletteSets"] = a
+                }
+                UserDefaults.standard.set(0, forKey: "orbit-colour-tab")
+                let ok = pictureOK && filesOK && customOK && after == max(1, before) + (before == 0 ? 1 : 1) && cards == after
+                SelfTest.log(ok ? "colour panel PASS (picture → 4 colours, .gpl .ase .swatches read, \(cards) palette cards)" : "colour panel FAIL picture=\(found.sorted()) files=\(filesOK) gpl=\(String(describing: gpl)) ase=\(String(describing: aseR)) sw=\(String(describing: sw)) custom=\(customOK) sets \(before)→\(after) cards=\(cards)")
+            }),
             ("tape: Customise panel and opacity", { [weak self] in
                 guard let s = self, let page = s.pageViews.first else { SelfTest.log("tape panel FAIL no page"); return }
                 s.config.shape["washi"] = WashiStyle().dict
