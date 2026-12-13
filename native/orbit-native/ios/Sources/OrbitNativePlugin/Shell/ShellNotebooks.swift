@@ -15,6 +15,8 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     /// Select: tap notebooks to pick several, then move / favourite / delete them together
     private(set) var selecting = false
     private(set) var picked = Set<String>()
+    /// folders picked in Select mode
+    private(set) var pickedFolders = Set<String>()
     private var shown: [ShellDoc] = []
     private var subfolders: [ShellFolder] = []
     private var recent: [ShellDoc] = []
@@ -113,24 +115,44 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     func setSelecting(_ on: Bool, with id: String? = nil) {
         selecting = on
         picked = []
-        if on, let id = id { picked.insert(id) }
+        pickedFolders = []
+        if on, let id = id { if st.folders.contains(where: { $0.id == id }) { pickedFolders.insert(id) } else { picked.insert(id) } }
         top.set(st, folder: folder, favourites: favourites, query: query)
         grid.reloadData()
     }
 
     func selectAll() {
-        picked = picked.count == shown.count ? [] : Set(shown.map { $0.id })
+        let everything = picked.count == shown.count && pickedFolders.count == subfolders.count
+        picked = everything ? [] : Set(shown.map { $0.id })
+        pickedFolders = everything ? [] : Set(subfolders.map { $0.id })
         top.set(st, folder: folder, favourites: favourites, query: query)
-        grid.reloadSections(IndexSet(integer: 2))
+        grid.reloadSections(IndexSet([1, 2]))
+    }
+
+    /// "2 folders, 1 notebook"
+    var pickedSummary: String {
+        var parts: [String] = []
+        if !pickedFolders.isEmpty { parts.append("\(pickedFolders.count) folder\(pickedFolders.count == 1 ? "" : "s")") }
+        if !picked.isEmpty { parts.append("\(picked.count) notebook\(picked.count == 1 ? "" : "s")") }
+        return parts.joined(separator: ", ")
     }
 
     func movePicked() {
-        let ids = Array(picked)
-        guard !ids.isEmpty else { return }
-        askWhere(title: "Move to", subtitle: "\(ids.count) notebook\(ids.count == 1 ? "" : "s")", button: "Move here", start: folder) { [weak self] id in
+        let ids = Array(picked), fids = Array(pickedFolders)
+        guard !ids.isEmpty || !fids.isEmpty else { return }
+        // a folder can't go inside itself (or a folder inside it)
+        let blocked = fids.count == 1 ? fids[0] : nil
+        askWhere(title: "Move to", subtitle: pickedSummary, button: "Move here", start: folder, excluding: blocked) { [weak self] id in
+            guard let self = self else { return }
+            for f in fids where f != id && !self.path(id).contains(where: { $0.id == f }) { OrbitShell.command("moveFolder", ["id": f, "parentId": id]) }
             for d in ids { OrbitShell.command("moveDoc", ["id": d, "folderId": id]) }
-            self?.setSelecting(false)
+            self.setSelecting(false)
         }
+    }
+
+    func colourPicked(_ c: String) {
+        for f in pickedFolders { OrbitShell.command("folderColor", ["id": f, "color": c]) }
+        setSelecting(false)
     }
 
     func favouritePicked() {
@@ -141,11 +163,14 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     func deletePicked() {
-        let ids = Array(picked)
-        guard !ids.isEmpty, let vc = window?.rootViewController.map({ var v = $0; while let p = v.presentedViewController { v = p }; return v }) else { return }
-        let a = UIAlertController(title: "Move \(ids.count) notebook\(ids.count == 1 ? "" : "s") to the Recycle Bin?", message: "You can put them back from the Recycle Bin.", preferredStyle: .alert)
+        let ids = Array(picked), fids = Array(pickedFolders)
+        guard !ids.isEmpty || !fids.isEmpty, let vc = window?.rootViewController.map({ var v = $0; while let p = v.presentedViewController { v = p }; return v }) else { return }
+        let title = fids.isEmpty ? "Move \(ids.count) notebook\(ids.count == 1 ? "" : "s") to the Recycle Bin?" : "Delete \(pickedSummary)?"
+        let msg = fids.isEmpty ? "You can put them back from the Recycle Bin." : ids.isEmpty ? "The notebooks inside the folders stay in your library." : "The notebooks inside the folders stay in your library. The picked notebooks go to the Recycle Bin."
+        let a = UIAlertController(title: title, message: msg, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        a.addAction(UIAlertAction(title: "Move to Recycle Bin", style: .destructive) { [weak self] _ in
+        a.addAction(UIAlertAction(title: fids.isEmpty ? "Move to Recycle Bin" : "Delete", style: .destructive) { [weak self] _ in
+            for f in fids { OrbitShell.command("deleteFolder", ["id": f]) }
             for d in ids { OrbitShell.command("deleteDoc", ["id": d]) }
             self?.setSelecting(false)
         })
@@ -279,7 +304,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         switch section {
         case 0: return atHome ? 1 : 0   // one strip: Today canvas + your recent notebooks, scrolling sideways
         // the New folder tile only beside other folders (it's also next to Import at the top)
-        case 1: return subfolders.isEmpty ? 0 : subfolders.count + (query.isEmpty && !favourites ? 1 : 0)
+        case 1: return subfolders.isEmpty ? 0 : subfolders.count + (query.isEmpty && !favourites && !selecting ? 1 : 0)
         case 2: return shown.count
         default: return query.trimmingCharacters(in: .whitespaces).count >= 2 ? max(hits.count, 1) : 0
         }
@@ -296,7 +321,8 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
             let c = collectionView.dequeueReusableCell(withReuseIdentifier: "folder", for: ip) as! ShellFolderCell
             if ip.item < subfolders.count {
                 let f = subfolders[ip.item]
-                c.set(f.name, sub: counts(f), color: shellColor(f.color, t.accent), theme: t)
+                c.set(f.name, sub: counts(f), color: shellColor(f.color.isEmpty ? ShellFolderShape.defaultColour : f.color), theme: t, menu: selecting ? nil : folderMenu(f))
+                c.mark(selecting ? pickedFolders.contains(f.id) : nil, theme: t)
             } else {
                 c.setNew(t)
             }
@@ -313,7 +339,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         default:
             let c = collectionView.dequeueReusableCell(withReuseIdentifier: "doc", for: ip) as! ShellDocCell
             let d = shown[ip.item]
-            c.set(d, theme: t, folder: (favourites || !query.isEmpty) ? st.folders.first { $0.id == d.folderId } : nil, cover: cover(d))
+            c.set(d, theme: t, folder: (favourites || !query.isEmpty) ? st.folders.first { $0.id == d.folderId } : nil, cover: cover(d), menu: selecting ? nil : menu(for: d))
             c.mark(selecting ? picked.contains(d.id) : nil, theme: t)
             return c
         }
@@ -366,6 +392,13 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         case 0:
             break   // the strip's own tiles open things
         case 1:
+            if selecting, ip.item < subfolders.count {
+                let id = subfolders[ip.item].id
+                if pickedFolders.contains(id) { pickedFolders.remove(id) } else { pickedFolders.insert(id) }
+                top.set(st, folder: folder, favourites: favourites, query: query)
+                grid.reloadItems(at: [ip])
+                return
+            }
             if ip.item < subfolders.count { open(folder: subfolders[ip.item].id) } else { newFolder() }
         case 3:
             guard ip.item < hits.count else { return }
@@ -645,7 +678,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     func folderMenu(_ f: ShellFolder) -> UIMenu {
-        let colours = ["#ff6b6b", "#ff9f0a", "#ffd60a", "#34c759", "#30b0c7", "#0a84ff", "#5e5ce6", "#af52de", "#ff2d55", "#8e8e93"]
+        let current = f.color.isEmpty ? ShellFolderShape.defaultColour : f.color.lowercased()
         return UIMenu(title: f.name, children: [
             UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { [weak self] _ in
                 let a = UIAlertController(title: "Rename folder", message: nil, preferredStyle: .alert)
@@ -662,9 +695,12 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
             UIAction(title: "Move to…", image: UIImage(systemName: "arrow.right.square")) { [weak self] _ in
                 self?.askWhere(title: "Move folder to", subtitle: f.name, button: "Move here", start: f.parentId, excluding: f.id) { id in OrbitShell.command("moveFolder", ["id": f.id, "parentId": id]) }
             },
-            UIMenu(title: "Colour", image: UIImage(systemName: "paintpalette"), children: colours.map { c in
-                UIAction(title: c, image: UIImage(systemName: "circle.fill")?.withTintColor(shellColor(c), renderingMode: .alwaysOriginal), state: f.color.lowercased() == c ? .on : .off) { _ in OrbitShell.command("folderColor", ["id": f.id, "color": c]) }
-            }),
+            UIAction(title: "Export all notebooks", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
+                self?.root?.toast("Getting “\(f.name)” ready…")
+                OrbitShell.command("exportFolder", ["id": f.id])
+            },
+            UIAction(title: "Select", image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in self?.setSelecting(true, with: f.id) },
+            ShellFolderShape.colourMenu(current: current) { c in OrbitShell.command("folderColor", ["id": f.id, "color": c]) },
             UIAction(title: "Delete folder", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
                 let a = UIAlertController(title: "Delete “\(f.name)”?", message: "Its notebooks stay in your library.", preferredStyle: .alert)
                 a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
@@ -819,8 +855,8 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         let narrow = bounds.width < 1000
         if owner.selecting {
             // picking notebooks: what to do with them
-            let n = owner.picked.count
-            title.text = n == 0 ? "Select notebooks" : "\(n) selected"
+            let n = owner.picked.count + owner.pickedFolders.count
+            title.text = n == 0 ? "Select" : owner.pickedSummary
             let all = shellButton(narrow ? "" : "All", symbol: "checklist", theme: t) { [weak owner] in owner?.selectAll() }
             all.accessibilityLabel = "Select all"
             let mv = shellButton(narrow ? "" : "Move", symbol: "folder", theme: t) { [weak owner] in owner?.movePicked() }
@@ -831,10 +867,16 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
             let dl = shellButton("", symbol: "trash", theme: t) { [weak owner] in owner?.deletePicked() }
             dl.accessibilityLabel = "Move to Recycle Bin"
             dl.tintColor = .systemRed
-            for b in [mv, fv, dl] { b.isEnabled = n > 0 }
+            for b in [mv, dl] { b.isEnabled = n > 0 }
+            fv.isEnabled = !owner.picked.isEmpty
+            let co = shellButton(narrow ? "" : "Colour", symbol: "paintpalette", theme: t) { }
+            co.accessibilityLabel = "Folder colour"
+            co.menu = ShellFolderShape.colourMenu(current: nil) { [weak owner] c in owner?.colourPicked(c) }
+            co.showsMenuAsPrimaryAction = true
+            co.isHidden = owner.pickedFolders.isEmpty
             let done = shellButton("Done", theme: t, primary: true) { [weak owner] in owner?.setSelecting(false) }
             done.accessibilityIdentifier = "shell-select-done"
-            [all, mv, fv, dl, done].forEach { buttons.addArrangedSubview($0) }
+            [all, mv, co, fv, dl, done].forEach { buttons.addArrangedSubview($0) }
         } else {
         let sel = shellButton(narrow ? "" : "Select", symbol: "checkmark.circle", theme: t) { [weak owner] in owner?.setSelecting(true) }
         sel.accessibilityLabel = "Select"
@@ -951,7 +993,17 @@ final class ShellFolderCell: UICollectionViewCell {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func set(_ title: String, sub s: String, color: UIColor, theme t: ShellTheme) {
+    /// the ⌄ by the name: the folder's menu, straight away (like Goodnotes)
+    private let chev = UIButton(type: .system)
+    private let check = UIImageView()
+
+    func set(_ title: String, sub s: String, color: UIColor, theme t: ShellTheme, menu: UIMenu? = nil) {
+        if chev.superview == nil { contentView.addSubview(chev); contentView.addSubview(check) }
+        chev.setImage(UIImage(systemName: "chevron.down.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular))?.withTintColor(t.text3, renderingMode: .alwaysOriginal), for: .normal)
+        chev.menu = menu
+        chev.showsMenuAsPrimaryAction = true
+        chev.isHidden = menu == nil
+        chev.accessibilityLabel = "\(title) options"
         shape.color = color
         shape.dashed = false
         shape.plus = false
@@ -966,10 +1018,27 @@ final class ShellFolderCell: UICollectionViewCell {
         accessibilityIdentifier = "shell-folder"
     }
 
+    /// Select mode: an empty circle, or a filled tick when picked (nil: not selecting)
+    func mark(_ on: Bool?, theme t: ShellTheme) {
+        check.isHidden = on == nil
+        let cfg = UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)
+        check.image = UIImage(systemName: on == true ? "checkmark.circle.fill" : "circle", withConfiguration: cfg)
+        check.tintColor = on == true ? t.accent : .white
+        check.layer.shadowColor = UIColor.black.cgColor
+        check.layer.shadowOpacity = 0.35
+        check.layer.shadowRadius = 2
+        check.layer.shadowOffset = .zero
+        shape.alpha = on == false ? 0.75 : 1
+        if on == true { accessibilityTraits.insert(.selected) } else { accessibilityTraits.remove(.selected) }
+        setNeedsLayout()
+    }
+
     func setNew(_ t: ShellTheme) {
         shape.color = t.text3
         shape.dashed = true
         shape.plus = true
+        chev.isHidden = true
+        check.isHidden = true
         name.text = "New folder"
         name.font = t.font(14, .medium)
         name.textColor = t.text2
@@ -983,12 +1052,51 @@ final class ShellFolderCell: UICollectionViewCell {
         let w = contentView.bounds.width
         shape.frame = CGRect(x: 0, y: 0, width: w, height: w * 0.78)
         name.frame = CGRect(x: 0, y: shape.frame.maxY + 8, width: w, height: 18)
+        if !chev.isHidden {
+            // the name and its ⌄ centred together
+            let tw = min(w - 30, name.sizeThatFits(CGSize(width: w, height: 18)).width)
+            name.frame = CGRect(x: (w - tw - 26) / 2, y: name.frame.minY, width: tw, height: 18)
+            chev.frame = CGRect(x: name.frame.maxX + 2, y: name.frame.midY - 14, width: 28, height: 28)
+        }
+        check.frame = CGRect(x: w - 38, y: 10, width: 26, height: 26)
         sub.frame = CGRect(x: 0, y: name.frame.maxY + 2, width: w, height: 16)
     }
 }
 
 /// a drawn folder: a back with a tab, and a front panel a little lighter
 final class ShellFolderShape: UIView {
+    /// a new folder's colour: Goodnotes' soft blue-grey
+    static let defaultColour = "#5b7fae"
+    static let colours = ["#5b7fae", "#ff6b6b", "#ff9f0a", "#ffd60a", "#34c759", "#30b0c7", "#0a84ff", "#5e5ce6", "#af52de", "#8e8e93"]
+    static let colourNames = ["Blue-grey", "Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Indigo", "Purple", "Grey"]
+
+    /// the back and front of a soft folder in this colour
+    static func soft(_ color: UIColor) -> (UIColor, UIColor) {
+        var h: CGFloat = 0, sat: CGFloat = 0, br: CGFloat = 0, a: CGFloat = 0
+        color.getHue(&h, saturation: &sat, brightness: &br, alpha: &a)
+        return (UIColor(hue: h, saturation: sat * 0.48, brightness: min(1, br * 0.35 + 0.56), alpha: 1),
+                UIColor(hue: h, saturation: sat * 0.38, brightness: min(1, br * 0.35 + 0.66), alpha: 1))
+    }
+
+    /// a little folder exactly as it will look, for the colour choices (a tick on the current one)
+    static func swatch(_ hex: String, ticked: Bool) -> UIImage {
+        let v = ShellFolderShape(frame: CGRect(x: 0, y: 0, width: 34, height: 27))
+        v.color = shellColor(hex)
+        return UIGraphicsImageRenderer(size: v.bounds.size).image { c in
+            v.draw(v.bounds)
+            if ticked, let tick = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))?.withTintColor(UIColor(white: 0.15, alpha: 1), renderingMode: .alwaysOriginal) {
+                tick.draw(at: CGPoint(x: 17 - tick.size.width / 2, y: 16 - tick.size.height / 2))
+            }
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
+    /// Colour ›: each choice drawn as the soft folder it makes
+    static func colourMenu(current: String?, _ set: @escaping (String) -> Void) -> UIMenu {
+        let items: [UIMenuElement] = colours.enumerated().map { i, c in
+            UIAction(title: colourNames[i], image: swatch(c, ticked: current == c), state: current == c ? .on : .off) { _ in set(c) }
+        }
+        return UIMenu(title: "Colour", image: UIImage(systemName: "paintpalette"), children: items)
+    }
     var color = UIColor.systemBlue { didSet { setNeedsDisplay() } }
     var dashed = false { didSet { setNeedsDisplay() } }
     var plus = false { didSet { setNeedsDisplay() } }
@@ -1034,10 +1142,8 @@ final class ShellFolderShape: UIView {
             return
         }
         // light, soft folders (like Goodnotes): the folder's colour mixed well into white
-        var h: CGFloat = 0, sat: CGFloat = 0, br: CGFloat = 0, a: CGFloat = 0
-        color.getHue(&h, saturation: &sat, brightness: &br, alpha: &a)
-        let light = UIColor(hue: h, saturation: sat * 0.38, brightness: min(1, br * 0.35 + 0.66), alpha: 1)
-        UIColor(hue: h, saturation: sat * 0.48, brightness: min(1, br * 0.35 + 0.56), alpha: 1).setFill()
+        let (backC, light) = ShellFolderShape.soft(color)
+        backC.setFill()
         back.fill()
         // a sheet of paper peeking out
         UIColor(white: 1, alpha: 0.92).setFill()
@@ -1278,7 +1384,15 @@ final class ShellDocCell: UICollectionViewCell {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func set(_ d: ShellDoc, theme t: ShellTheme, folder: ShellFolder?, cover: UIImage?) {
+    private let chev = UIButton(type: .system)
+
+    func set(_ d: ShellDoc, theme t: ShellTheme, folder: ShellFolder?, cover: UIImage?, menu: UIMenu? = nil) {
+        if chev.superview == nil { contentView.addSubview(chev) }
+        chev.setImage(UIImage(systemName: "chevron.down.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular))?.withTintColor(t.text3, renderingMode: .alwaysOriginal), for: .normal)
+        chev.menu = menu
+        chev.showsMenuAsPrimaryAction = true
+        chev.isHidden = menu == nil
+        chev.accessibilityLabel = "\(d.title) options"
         img.image = cover
         img.backgroundColor = t.panel
         img.layer.borderColor = t.separator.cgColor
@@ -1335,6 +1449,12 @@ final class ShellDocCell: UICollectionViewCell {
         img.frame = CGRect(x: (w - iw) / 2, y: box - ih, width: iw, height: ih)
         star.frame = CGRect(x: img.frame.maxX - 24, y: img.frame.minY + 6, width: 18, height: 18)
         title.frame = CGRect(x: 2, y: box + 8, width: w - 4, height: 18)
+        if !chev.isHidden {
+            let tw = min(w - 32, title.sizeThatFits(CGSize(width: w, height: 18)).width)
+            let x0: CGFloat = title.textAlignment == .center ? (w - tw - 26) / 2 : 2
+            title.frame = CGRect(x: x0, y: box + 8, width: tw, height: 18)
+            chev.frame = CGRect(x: title.frame.maxX + 2, y: title.frame.midY - 14, width: 28, height: 28)
+        }
         meta.frame = CGRect(x: 2, y: title.frame.maxY + 2, width: w - 4, height: 16)
         check.frame = CGRect(x: img.frame.minX + 6, y: img.frame.maxY - 32, width: 26, height: 26)
     }

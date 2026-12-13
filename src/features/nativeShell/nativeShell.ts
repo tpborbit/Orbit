@@ -536,6 +536,35 @@ export function useNativeShellBridge() {
           else nav('/focus')
           break
         }
+        case 'exportFolder': {
+          // a folder's notebooks (and its folders' notebooks) as Orbit files, in one zip with the folders inside
+          const all = await db.folders.toArray()
+          const root = all.find((f) => f.id === s('id'))
+          if (!root) break
+          const safe = (x: string) => x.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'Untitled'
+          const { exportOrbitPdf } = await import('../../import/orbitFile')
+          const { canvasData } = await import('../nativeEditor/snapshots')
+          const { zipSync } = await import('fflate')
+          const files: Record<string, Uint8Array> = {}
+          const walk = async (id: string, path: string) => {
+            const docs = await db.documents.filter((d) => d.folderId === id).toArray()
+            for (const d of docs) {
+              let name = `${path}${safe(d.title)}.orbit.pdf`
+              for (let k = 2; files[name]; k++) name = `${path}${safe(d.title)} (${k}).orbit.pdf`
+              const f = await exportOrbitPdf(d, await canvasData(d))
+              files[name] = new Uint8Array(await f.arrayBuffer())
+            }
+            for (const sub of all.filter((f) => f.parentId === id)) await walk(sub.id, `${path}${safe(sub.name)}/`)
+          }
+          await walk(root.id, '')
+          if (!Object.keys(files).length) {
+            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `“${root.name}” has no notebooks to export` }) })
+            break
+          }
+          const zip = zipSync(files, { level: 0 })
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'file', name: `${safe(root.name)}.zip`, data: await b64(new Blob([zip], { type: 'application/zip' })) }) })
+          break
+        }
         case 'backup': {
           const blob = await exportBackup()
           void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'file', name: `orbit-backup-${toDateKey()}.zip`, data: await b64(blob) }) })
