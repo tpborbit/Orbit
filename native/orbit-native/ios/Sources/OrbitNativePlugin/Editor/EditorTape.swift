@@ -318,15 +318,18 @@ extension EditorViewController {
         let len = hypot(dx, dy)
         let ang = atan2(dy, dx) * 180 / .pi
         let w = CGFloat(st.width)
-        let cx = a.x + dx / 2, cy = a.y + dy / 2
+        // items turn about their top-left corner: put that corner so the tape's middle line runs from a to b
+        let rot = abs(ang) < 2 ? 0 : ang
+        let th = rot * .pi / 180
+        let ox = a.x + sin(th) * w / 2, oy = a.y - cos(th) * w / 2
         let now = isoNow()
         let id = newId()
         // the picture kept for exports made elsewhere (web, Android)
         let png = st.image(w: len, h: w, seed: id, scale: 2).pngData()?.base64EncodedString() ?? ""
         var data: [String: Any] = ["kind": "washi", "stroke": "", "fill": "", "strokeWidth": 0, "washi": st.dict, "base": st.top.base, "opacity": st.opacity]
         if png.count < 400_000 { data["preview"] = png }
-        let d: [String: Any] = ["id": id, "ownerId": page.page.ownerId, "type": "shape", "x": Double(cx - len / 2), "y": Double(cy - w / 2), "width": Double(len), "height": Double(w),
-                                "rotation": Double(abs(ang) < 2 ? 0 : ang), "z": model.nextZ(page.page.ownerId), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
+        let d: [String: Any] = ["id": id, "ownerId": page.page.ownerId, "type": "shape", "x": Double(ox), "y": Double(oy), "width": Double(len), "height": Double(w),
+                                "rotation": Double(rot), "z": model.nextZ(page.page.ownerId), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
         if let o = EdObject(d) { model.commit([(o.id, o)]) }
     }
 
