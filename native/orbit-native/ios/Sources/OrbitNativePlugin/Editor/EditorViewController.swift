@@ -2076,6 +2076,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         case "tape": p.addRoundedRect(in: r, cornerWidth: min(4, r.width / 2), cornerHeight: min(4, r.height / 2))
         case "rounded": let rad = min(r.width, r.height) * 0.25; p.addRoundedRect(in: r, cornerWidth: rad, cornerHeight: rad)
         case "triangle": p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY)); p.closeSubpath()
+        case "star", "bubble":
+            let pts = EditorViewController.shapePoints(kind, w: r.width, h: r.height)
+            if pts.count >= 2 { p.move(to: CGPoint(x: r.minX + pts[0], y: r.minY + pts[1])); var i = 2; while i + 1 < pts.count { p.addLine(to: CGPoint(x: r.minX + pts[i], y: r.minY + pts[i + 1])); i += 2 }; p.closeSubpath() }
         default: let rad = min(CGFloat(num(config.shape["radius"], 6)), r.width / 2, r.height / 2); p.addRoundedRect(in: r, cornerWidth: rad, cornerHeight: rad)
         }
         CATransaction.begin()
@@ -2121,6 +2124,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // rounded: a rectangle with big corners · triangle: a closed three-point shape
         if kind == "rounded" { data["kind"] = "rect"; data["radius"] = (min(w, h) * 0.25).rounded() }
         if kind == "triangle" { data["kind"] = "polygon"; data["points"] = [w / 2, 0, w, h, 0, h] }
+        if kind == "star" || kind == "bubble" { data["kind"] = "polygon"; data["points"] = EditorViewController.shapePoints(kind, w: CGFloat(w), h: CGFloat(h)).map { Double($0) } }
         applyLineStyle(&data)
         // study tape: covers in the chosen colour; tap it to peek, tap again to cover
         if kind == "tape" { data = ["kind": "tape", "stroke": "", "fill": config.shape["stroke"] as? String ?? "#ff9f0a", "strokeWidth": 0, "radius": 4, "revealed": false] }
@@ -2182,6 +2186,31 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             p.layer.shadowOffset = self.deskLook == "dark" ? p.layer.shadowOffset : CGSize(width: 0, height: 1)
         }
         view.setNeedsLayout()
+    }
+
+    /// a 5-point star, or a speech bubble with its tail at the bottom left, as polygon points in a w×h box
+    static func shapePoints(_ kind: String, w: CGFloat, h: CGFloat) -> [CGFloat] {
+        if kind == "star" {
+            var out: [CGFloat] = []
+            for i in 0..<10 {
+                let a = -CGFloat.pi / 2 + CGFloat(i) * .pi / 5
+                let rr: CGFloat = i % 2 == 0 ? 0.5 : 0.2
+                out += [w / 2 + cos(a) * w * rr, h * 0.52 + sin(a) * h * rr * 1.04]
+            }
+            return out
+        }
+        // bubble: rounded box over the top 78%, a tail down at a quarter of the width
+        let bh = h * 0.78, rr = min(w, bh) * 0.18
+        var out: [CGFloat] = []
+        func arc(_ cx: CGFloat, _ cy: CGFloat, _ from: CGFloat) {
+            for k in 0...4 { let a = from + CGFloat(k) * (.pi / 2) / 4; out += [cx + cos(a) * rr, cy + sin(a) * rr] }
+        }
+        arc(rr, rr, .pi)                 // top left
+        arc(w - rr, rr, -.pi / 2)        // top right
+        arc(w - rr, bh - rr, 0)          // bottom right
+        out += [w * 0.34, bh, w * 0.16, h, w * 0.2, bh]  // the tail
+        arc(rr, bh - rr, .pi / 2)        // bottom left
+        return out
     }
 
     func setAllTape(revealed: Bool) {
@@ -2905,6 +2934,7 @@ final class TextBoxDelegate: NSObject, UITextViewDelegate {
     func textView(_ tv: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
         // Return in a one-line PDF form field goes to the next field
         if text == "\n", let host = host, host.formReturn() { return false }
+        if text == "\n", let host = host, host.continueList(tv, at: range) { return false }
         return true
     }
     func textViewDidChange(_ tv: UITextView) {

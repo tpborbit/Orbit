@@ -1453,6 +1453,11 @@ extension EditorViewController {
 
 extension EditorViewController {
     /// the Pen tapped again: Fountain / Ballpoint / Brush, then Stabilization under them (like GoodNotes 6)
+    static var penFavourites: [[String: Any]] {
+        get { UserDefaults.standard.array(forKey: "orbit-pen-favs") as? [[String: Any]] ?? [] }
+        set { UserDefaults.standard.set(Array(newValue.prefix(5)), forKey: "orbit-pen-favs") }
+    }
+
     func openPenTypePanel(from anchor: UIView?) {
         let vc = UIViewController()
         vc.preferredContentSize = CGSize(width: 290, height: 250)
@@ -1460,6 +1465,65 @@ extension EditorViewController {
         stack.axis = .vertical
         stack.spacing = 4
         stack.translatesAutoresizingMaskIntoConstraints = false
+        // favourite pens: type, colour and size in one tap (up to 5); ＋ saves the pen you have now; hold one to remove it
+        let favHead = UILabel()
+        favHead.text = "FAVOURITES"
+        favHead.font = .systemFont(ofSize: 12, weight: .semibold)
+        favHead.textColor = .secondaryLabel
+        stack.addArrangedSubview(favHead)
+        let favRow = UIStackView()
+        favRow.spacing = 8
+        favRow.alignment = .center
+        for (i, f) in EditorViewController.penFavourites.enumerated() {
+            let ft = InkTool(rawValue: f["type"] as? String ?? "") ?? .ballpoint
+            let col = f["color"] as? String ?? "#1d1d1f"
+            let sz = f["size"] as? Double ?? 2
+            var c = UIButton.Configuration.plain()
+            c.image = UIImage(systemName: "circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: CGFloat(min(26, 10 + sz * 2))))?.withTintColor(parseColor(col), renderingMode: .alwaysOriginal)
+            c.background.backgroundColor = UIColor.secondarySystemFill
+            c.background.cornerRadius = 19
+            let b = UIButton(configuration: c)
+            b.widthAnchor.constraint(equalToConstant: 38).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 38).isActive = true
+            b.accessibilityLabel = "\(EditorViewController.penTypes.first { $0.0 == ft }?.1 ?? "Pen"), size \(Int(sz))"
+            b.addAction(UIAction { [weak self, weak vc] _ in
+                guard let self = self else { return }
+                self.writeToText = false
+                self.config.penType = ft
+                self.config.ink[ft]?.color = col
+                self.config.ink[ft]?.size = sz
+                self.setTool(.ink(ft))
+                self.rebuildTools()
+                vc?.dismiss(animated: true)
+            }, for: .touchUpInside)
+            b.menu = UIMenu(children: [UIAction(title: "Remove favourite", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak vc] _ in
+                var all = EditorViewController.penFavourites
+                if all.indices.contains(i) { all.remove(at: i) }
+                EditorViewController.penFavourites = all
+                vc?.dismiss(animated: true)
+            }])
+            favRow.addArrangedSubview(b)
+        }
+        if EditorViewController.penFavourites.count < 5 {
+            var c = UIButton.Configuration.gray()
+            c.image = UIImage(systemName: "plus")
+            c.cornerStyle = .capsule
+            let add = UIButton(configuration: c)
+            add.accessibilityLabel = "Save this pen as a favourite"
+            add.widthAnchor.constraint(equalToConstant: 38).isActive = true
+            add.heightAnchor.constraint(equalToConstant: 38).isActive = true
+            add.addAction(UIAction { [weak self, weak vc] _ in
+                guard let self = self else { return }
+                let t = self.config.penType
+                EditorViewController.penFavourites.append(["type": t.rawValue, "color": self.config.ink[t]?.color ?? "#1d1d1f", "size": self.config.ink[t]?.size ?? 2])
+                self.showToast("Saved as a favourite")
+                vc?.dismiss(animated: true)
+            }, for: .touchUpInside)
+            favRow.addArrangedSubview(add)
+        }
+        favRow.addArrangedSubview(UIView())
+        stack.addArrangedSubview(favRow)
+        stack.setCustomSpacing(12, after: favRow)
         let head = UILabel()
         head.text = "PEN TYPE"
         head.font = .systemFont(ofSize: 12, weight: .semibold)

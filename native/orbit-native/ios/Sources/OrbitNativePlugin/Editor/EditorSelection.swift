@@ -197,6 +197,18 @@ extension EditorViewController {
         // a picture: crop, replace
         if items.count == 1, let img = items.first, img.type == "image" {
             views.append(button("Crop", "crop") { [weak self] in self?.openCrop(img) })
+            // a quarter turn each tap
+            let rot = button(nil, "rotate-cw") { [weak self] in
+                self?.change { o in
+                    guard o.type == "image" else { return nil }
+                    var n = o
+                    n.rotation = (o.rotation + 90).truncatingRemainder(dividingBy: 360)
+                    n.touch()
+                    return n
+                }
+            }
+            rot.accessibilityLabel = "Rotate 90°"
+            views.append(rot)
             views.append(button("Replace", "replace") { [weak self] in self?.replaceImage(img) })
             if Cutout.available {
                 // (as designed: Cut out on a cream chip, Fix beside it)
