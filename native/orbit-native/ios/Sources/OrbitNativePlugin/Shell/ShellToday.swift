@@ -3,6 +3,48 @@ import UIKit
 /// Today: numbers at the top, the day as a timeline, today's plan (add from here), focus, schedule
 /// (opens the Planner), Today canvas & notebooks, and the week.
 final class ShellToday: ShellPage {
+    static let cardNames: [(String, String)] = [("day", "Your day"), ("planfocus", "Today’s plan & Focus"), ("schednb", "Schedule & notebooks"), ("week", "This week")]
+    static var order: [String] {
+        get {
+            let saved = UserDefaults.standard.stringArray(forKey: "orbit-today-order") ?? []
+            return saved.filter { k in cardNames.contains { $0.0 == k } } + cardNames.map { $0.0 }.filter { !saved.contains($0) }
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "orbit-today-order") }
+    }
+    static var hidden: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "orbit-today-hidden") ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: "orbit-today-hidden") }
+    }
+
+    /// Customise: show or hide each card, and move it up or down
+    private func customiseMenu() -> UIMenu {
+        let order = ShellToday.order
+        let show = UIMenu(title: "Show", options: .displayInline, children: order.map { k in
+            let name = ShellToday.cardNames.first { $0.0 == k }?.1 ?? k
+            return UIAction(title: name, state: ShellToday.hidden.contains(k) ? .off : .on) { [weak self] _ in
+                var h = ShellToday.hidden
+                if h.contains(k) { h.remove(k) } else { h.insert(k) }
+                ShellToday.hidden = h
+                self?.refresh()
+            }
+        })
+        let arrange = UIMenu(title: "Order", image: UIImage(systemName: "arrow.up.arrow.down"), children: order.enumerated().map { i, k in
+            let name = ShellToday.cardNames.first { $0.0 == k }?.1 ?? k
+            return UIMenu(title: "\(i + 1). \(name)", children: [
+                UIAction(title: "Move up", image: UIImage(systemName: "arrow.up"), attributes: i == 0 ? .disabled : []) { [weak self] _ in
+                    var o = order; o.swapAt(i, i - 1); ShellToday.order = o; self?.refresh()
+                },
+                UIAction(title: "Move down", image: UIImage(systemName: "arrow.down"), attributes: i == order.count - 1 ? .disabled : []) { [weak self] _ in
+                    var o = order; o.swapAt(i, i + 1); ShellToday.order = o; self?.refresh()
+                },
+            ])
+        })
+        let reset = UIAction(title: "Reset", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
+            ShellToday.order = ShellToday.cardNames.map { $0.0 }; ShellToday.hidden = []; self?.refresh()
+        }
+        return UIMenu(title: "Customise Today", children: [show, arrange, reset])
+    }
+
     override func build() -> [UIView] {
         let today = ShellDates.key()
         let by = focusByDay()
@@ -16,7 +58,11 @@ final class ShellToday: ShellPage {
         let overdue = tasks.filter { let d = $0.str("dueDate"); return !d.isEmpty && d < today && $0.str("status") != "done" }.count
 
         var out: [UIView] = []
-        out.append(header("Today", ShellDates.fmt(Date(), "EEEE d MMMM yyyy"), buttons: [button("Plan", symbol: "calendar") { [weak self] in self?.root?.go("/planner") }]))
+        let custom = button("Customise", symbol: "slider.horizontal.3") {}
+        custom.menu = customiseMenu()
+        custom.showsMenuAsPrimaryAction = true
+        out.append(header("Today", ShellDates.fmt(Date(), "EEEE d MMMM yyyy"), buttons: [custom, button("Plan", symbol: "calendar") { [weak self] in self?.root?.go("/planner") }]))
+        var cards: [String: UIView] = [:]
         // A: the numbers
         out.append(row([
             stat("Focused today", ShellDates.minutes(focusToday), action: { [weak self] in self?.root?.go("/analytics") }),
@@ -52,7 +98,7 @@ final class ShellToday: ShellPage {
             let s = Date(timeIntervalSince1970: x.num("scheduledStart") / 1000)
             return ShellTimeline.Block(start: s, end: s.addingTimeInterval(max(30, x.num("estimate")) * 60), color: t.accentText, dashed: true, title: x.str("title"))
         }
-        out.append(card("Your day", action: ("Open in Planner", { [weak self] in self?.root?.go("/planner") }), [sized(tl, h: 64), label("Solid: focus done · dotted: planned and events · tap a block to see what it is", t.font(12), t.text3)]))
+        cards["day"] = (card("Your day", action: ("Open in Planner", { [weak self] in self?.root?.go("/planner") }), [sized(tl, h: 64), label("Solid: focus done · dotted: planned and events · tap a block to see what it is", t.font(12), t.text3)]))
 
         // plan + focus side by side
         var plan: [UIView] = mine.isEmpty ? [empty("Nothing due today. Add something below.")] : mine.prefix(8).map { taskRow($0, showDate: $0.str("dueDate") != today) }
@@ -80,7 +126,7 @@ final class ShellToday: ShellPage {
         }
         let focusCard = card("Focus", action: ("Open", { [weak self] in self?.root?.go("/focus") }), [row([spacer(), ringBox, spacer()]), main, label("\(st.sessions.filter { $0.str("date") == today && $0.str("mode") == "focus" }.count) sessions today", t.font(12), t.text2)])
         focusCard.widthAnchor.constraint(equalToConstant: 280).isActive = true
-        out.append(row([planCard, focusCard], spacing: 14, align: .top))
+        cards["planfocus"] = row([planCard, focusCard], spacing: 14, align: .top)
 
         // schedule → planner
         var sched: [UIView] = []
@@ -93,6 +139,13 @@ final class ShellToday: ShellPage {
             sched.append(ShellTap(r) { [weak self] in self?.root?.go("/planner") })
         }
         if sched.isEmpty { sched.append(empty(ShellEvents.get(from: d0, to: d0.addingTimeInterval(86400)) == nil ? "Loading…" : "No events today.")) }
+        // in the evening: what's first tomorrow
+        if Calendar.current.component(.hour, from: Date()) >= 20, let tm = ShellEvents.get(from: d0.addingTimeInterval(86400), to: d0.addingTimeInterval(2 * 86400)),
+           let first = tm.filter({ !$0.bool("allDay") }).min(by: { $0.num("start") < $1.num("start") }) ?? tm.first {
+            let s = Date(timeIntervalSince1970: first.num("start") / 1000)
+            sched.append(label("TOMORROW", t.font(11, .semibold), t.text3))
+            sched.append(ShellTap(row([label(first.str("title"), t.font(14, .medium), t.text), spacer(), label(first.bool("allDay") ? "All day" : ShellDates.fmt(s, "HH:mm"), t.font(12), t.text2)])) { [weak self] in self?.root?.go("/planner") })
+        }
         let schedCard = card("Schedule", action: ("Planner", { [weak self] in self?.root?.go("/planner") }), sched)
 
         // Today canvas & notebooks
@@ -103,7 +156,7 @@ final class ShellToday: ShellPage {
         }
         nb.forEach { ($0.subviews.first as? UIStackView)?.arrangedSubviews.first.map { ($0 as? UIImageView)?.tintColor = t.accentText } }
         let nbCard = card("Today canvas & notebooks", action: ("Notebooks", { [weak self] in self?.root?.go("/documents") }), nb)
-        out.append(row([schedCard, nbCard], spacing: 14, equal: true))
+        cards["schednb"] = row([schedCard, nbCard], spacing: 14, equal: true)
 
         // the week
         let bars = ShellBars()
@@ -120,7 +173,9 @@ final class ShellToday: ShellPage {
         bars.labels = labs
         let weekMs = (0..<7).reduce(0.0) { $0 + (by[ShellDates.key(weekStart.addingTimeInterval(Double($1) * 86400))] ?? 0) }
         let doneWeek = tasks.filter { $0.str("status") == "done" && $0.str("completedAt") >= ShellDates.key(weekStart) }.count
-        out.append(card("This week", action: ("Insights", { [weak self] in self?.root?.go("/analytics") }), [row([label("\(ShellDates.minutes(weekMs)) focused", t.font(14, .medium), t.text), label("\(doneWeek) tasks done", t.font(14, .medium), t.text), label("\(streak())-day streak", t.font(14, .medium), t.text), spacer()], spacing: 18), sized(bars, h: 90)]))
+        cards["week"] = (card("This week", action: ("Insights", { [weak self] in self?.root?.go("/analytics") }), [row([label("\(ShellDates.minutes(weekMs)) focused", t.font(14, .medium), t.text), label("\(doneWeek) tasks done", t.font(14, .medium), t.text), label("\(streak())-day streak", t.font(14, .medium), t.text), spacer()], spacing: 18), sized(bars, h: 90)]))
+        // the cards in your order, without the ones you hid (Customise)
+        for k in ShellToday.order where !ShellToday.hidden.contains(k) { if let v = cards[k] { out.append(v) } }
         return out
     }
 }

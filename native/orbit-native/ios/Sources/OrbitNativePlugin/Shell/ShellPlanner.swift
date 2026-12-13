@@ -89,7 +89,9 @@ final class ShellPlanner: ShellPage {
         for x in st.tasks where x.num("scheduledStart") > 0 {
             let s = Date(timeIntervalSince1970: x.num("scheduledStart") / 1000)
             if cal.isDate(s, inSameDayAs: d) {
-                items.append(.init(id: x.str("id"), title: x.str("title"), start: s, minutes: max(15, x.num("estimate") > 0 ? x.num("estimate") : 30), color: t.accent, kind: "task", done: x.str("status") == "done"))
+                // in its project's colour (the accent when it has none)
+                let pc = st.projects.first { $0.str("id") == x.str("projectId") }.map { shellColor($0.str("color"), t.accent) } ?? t.accent
+                items.append(.init(id: x.str("id"), title: x.str("title"), start: s, minutes: max(15, x.num("estimate") > 0 ? x.num("estimate") : 30), color: pc, kind: "task", done: x.str("status") == "done"))
             }
         }
         let events = ShellEvents.get(from: d0, to: d1) ?? []
@@ -132,6 +134,15 @@ final class ShellPlanner: ShellPage {
             let box = UIView()
             box.backgroundColor = t.hover
             box.layer.cornerRadius = 10
+            // its project's colour down the left edge
+            if let pr = st.projects.first(where: { $0.str("id") == x.str("projectId") }) {
+                let edge = UIView()
+                edge.backgroundColor = shellColor(pr.str("color"), t.accent)
+                edge.layer.cornerRadius = 2
+                edge.translatesAutoresizingMaskIntoConstraints = false
+                box.addSubview(edge)
+                NSLayoutConstraint.activate([edge.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 3), edge.topAnchor.constraint(equalTo: box.topAnchor, constant: 6), edge.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -6), edge.widthAnchor.constraint(equalToConstant: 4)])
+            }
             chip.translatesAutoresizingMaskIntoConstraints = false
             box.addSubview(chip)
             let grip = UIImageView(image: UIImage(systemName: "line.3.horizontal"))
@@ -176,6 +187,17 @@ final class ShellPlanner: ShellPage {
         if todo.isEmpty { list.append(empty("Nothing left to plan.")) }
         list.append(entry("Add a task for this day…", id: "planner-day-add") { v in OrbitShell.command("addTask", ["title": v, "dueDate": key]) })
         if !allDay.isEmpty { list.insert(label("All day: " + allDay.joined(separator: ", "), t.font(12, .medium), t.text2, lines: 0), at: 0) }
+        // a month to jump to any day
+        let jump = UIDatePicker()
+        jump.datePickerMode = .date
+        jump.preferredDatePickerStyle = .compact
+        jump.date = d
+        jump.addAction(UIAction { [weak self, weak jump] _ in
+            guard let self = self, let j = jump else { return }
+            self.anchor = j.date
+            self.refresh()
+        }, for: .valueChanged)
+        list.insert(row([label("Go to", t.font(13, .semibold), t.text2), spacer(), jump]), at: 0)
         list.append(label("Tap a task to put it in the next free time, or hold and drag it onto the hours. Hold a block or event to move it; drag its bottom edge to change how long. Tap an empty hour to plan something there.", t.font(12), t.text3, lines: 0))
         list.append(button("Open the day page", symbol: "scribble") { OrbitShell.command("dayPage", ["date": key]) })
         let side = card("To plan", list)
