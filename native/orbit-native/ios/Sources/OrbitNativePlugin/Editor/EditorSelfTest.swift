@@ -215,6 +215,16 @@ extension EditorViewController {
                 s.model.commit([(o.id, nil)])
                 SelfTest.log(isPencil && closed && rect.count > 30 ? "pencil shape PASS (\(pts.count / 3) points, pencil grain kept)" : "pencil shape FAIL (pencil \(isPencil), closed \(closed), rect \(rect.count))")
             }),
+            ("around the pages follows Orbit's theme and changes at once", { [weak self] in
+                guard let s = self else { return }
+                let old = EditorViewController.desk(dark: s.config.darkUI)
+                EditorViewController.setDesk("#ABCDEF", dark: s.config.darkUI)
+                DispatchQueue.main.async {
+                    let ok = s.view.backgroundColor.map { DeskColourDelegate.hex($0).uppercased() == "#ABCDEF" } ?? false
+                    EditorViewController.setDesk(old, dark: s.config.darkUI)
+                    SelfTest.log(ok ? "desk PASS (picked colour shows at once, theme \(s.config.darkUI ? "dark" : "light"))" : "desk FAIL (shows \(s.view.backgroundColor.map { DeskColourDelegate.hex($0) } ?? "none"))")
+                }
+            }),
             ("tape: Customise panel and opacity", { [weak self] in
                 guard let s = self, let page = s.pageViews.first else { SelfTest.log("tape panel FAIL no page"); return }
                 s.config.shape["washi"] = WashiStyle().dict

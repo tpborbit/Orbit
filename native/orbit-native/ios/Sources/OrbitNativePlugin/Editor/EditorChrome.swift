@@ -161,6 +161,7 @@ extension EditorViewController {
     // MARK: building
 
     func buildBars() {
+        applyDesk() // Orbit's theme may have changed
         topBar.effect = nil
         // see-through: the page shows behind the header, and each control sits on its own near-solid glass
         topBar.backgroundColor = .clear
