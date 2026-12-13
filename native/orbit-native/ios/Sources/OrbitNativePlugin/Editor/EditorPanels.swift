@@ -323,7 +323,7 @@ final class PalettePanelController: UIViewController {
             stack.addArrangedSubview(list)
 
             // the colours in the palette now: tap to use or remove
-            stack.addArrangedSubview(heading("In this palette · tap to use or remove"))
+            stack.addArrangedSubview(heading("In this palette · tap to use · tap the ticked one again to remove"))
             stack.addArrangedSubview(swatchGrid(palette, mark: [], columns: 9) { [weak self] c in self?.paletteColorTapped(c) })
         }
 
@@ -459,6 +459,8 @@ final class PalettePanelController: UIViewController {
 
     /// a swatch tapped: it becomes the colour being made (Save adds / replaces)
     private func choose(_ c: String) {
+        // a ticked colour is already in the palette: tapping it again takes it out
+        if editIndex == nil, host?.palette(tool).contains(where: { $0.lowercased() == c.lowercased() }) == true { removeFromPalette(c); return }
         draft = c
         applyNow()
         build()
@@ -507,29 +509,26 @@ final class PalettePanelController: UIViewController {
     }
 
     /// a colour of the palette tapped in the panel: use it or take it out
+    /// In this palette: tap a colour to use it; tap the ticked one (the colour in use) again to take it out
     private func paletteColorTapped(_ c: String) {
         guard let host = host else { return }
-        let a = UIAlertController(title: c.uppercased(), message: nil, preferredStyle: .actionSheet)
-        a.addAction(UIAlertAction(title: "Use this colour", style: .default) { [weak self] _ in
-            guard let self = self else { return }
-            host.config.ink[self.tool]?.color = c
-            host.rebuildTools()
-            self.build()
-        })
-        a.addAction(UIAlertAction(title: "Remove from palette", style: .destructive) { [weak self] _ in
-            guard let self = self else { return }
-            var p = host.palette(self.tool)
-            guard p.count > 1 else { return }
-            p.removeAll { $0.lowercased() == c.lowercased() }
-            host.setPalette(p, self.tool)
-            if host.config.ink[self.tool].map({ i in !p.contains { $0.lowercased() == i.color.lowercased() } }) == true, let f = p.first { host.config.ink[self.tool]?.color = f }
-            host.rebuildTools()
-            self.build()
-        })
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        a.popoverPresentationController?.sourceView = view
-        a.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-        present(a, animated: true)
+        let current = host.config.ink[tool]?.color.lowercased() == c.lowercased()
+        if current { removeFromPalette(c); return }
+        host.config.ink[tool]?.color = c
+        host.rebuildTools()
+        build()
+    }
+
+    /// out of this palette (it always keeps one colour); the pen moves to the first colour left if it was using it
+    private func removeFromPalette(_ c: String) {
+        guard let host = host else { return }
+        var p = host.palette(tool)
+        guard p.count > 1 else { host.showToast("A palette keeps at least one colour"); return }
+        p.removeAll { $0.lowercased() == c.lowercased() }
+        host.setPalette(p, tool)
+        if host.config.ink[tool].map({ i in !p.contains { $0.lowercased() == i.color.lowercased() } }) == true, let f = p.first { host.config.ink[tool]?.color = f }
+        host.rebuildTools()
+        build()
     }
 
     private func replace(_ i: Int) {
