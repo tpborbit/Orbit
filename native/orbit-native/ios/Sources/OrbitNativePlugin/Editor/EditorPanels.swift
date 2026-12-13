@@ -189,7 +189,7 @@ final class PalettePanelController: UIViewController {
 
     /// which tab: Colours · Custom · Palettes (remembered; editing a toolbar colour opens Custom)
     private var tabNow: Int?
-    private var tab: Int {
+    private var colourTab: Int {
         get { tabNow ?? (editIndex != nil ? 1 : min(2, max(0, UserDefaults.standard.integer(forKey: "orbit-colour-tab")))) }
         set { tabNow = newValue; if editIndex == nil { UserDefaults.standard.set(newValue, forKey: "orbit-colour-tab") } }
     }
@@ -209,11 +209,11 @@ final class PalettePanelController: UIViewController {
         header.subviews.forEach { $0.removeFromSuperview() }
         guard let host = host else { return }
         let seg = UISegmentedControl(items: ["Colours", "Custom", "Palettes"])
-        seg.selectedSegmentIndex = tab
+        seg.selectedSegmentIndex = colourTab
         seg.accessibilityIdentifier = "colour-tabs"
         seg.addAction(UIAction { [weak self] a in
             guard let self = self, let s = a.sender as? UISegmentedControl else { return }
-            self.tab = s.selectedSegmentIndex
+            self.colourTab = s.selectedSegmentIndex
             self.build()
         }, for: .valueChanged)
         let card = UIView()
@@ -313,7 +313,7 @@ final class PalettePanelController: UIViewController {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         buildHeader()
         guard let host = host else { return }
-        switch tab {
+        switch colourTab {
         case 1: buildCustom(host)
         case 2: buildPalettes(host)
         default: buildColours(host)
@@ -470,7 +470,7 @@ final class PalettePanelController: UIViewController {
                 if cs.indices.contains(r.index) { cs[r.index] = self.draft }
                 self.setColours(r.set, cs)
                 self.replacing = nil
-                self.tab = 2
+                self.colourTab = 2
                 self.build()
             }, for: .touchUpInside)
             stack.addArrangedSubview(rb)
@@ -567,7 +567,7 @@ final class PalettePanelController: UIViewController {
         var s = sets
         s.append(["id": newId(), "name": name.isEmpty ? "Palette \(s.count + 1)" : name, "colors": cs])
         sets = s
-        tab = 2
+        colourTab = 2
         build()
         host?.showToast("Added “\(name)” · \(cs.count) colours")
     }
@@ -810,7 +810,7 @@ final class PalettePanelController: UIViewController {
                 guard let self = self else { return }
                 self.replacing = (id, index)
                 self.draft = c
-                self.tab = 1
+                self.colourTab = 1
                 self.build()
             })
         }
