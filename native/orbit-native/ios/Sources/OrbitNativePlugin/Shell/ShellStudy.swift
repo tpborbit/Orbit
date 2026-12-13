@@ -6,7 +6,39 @@ import UIKit
 final class ShellStudy: ShellPage {
     private var list = "all"        // all | fav | recent | cat:<id> | pl:<id>
     private var query = ""
+    /// Select: several videos at once (add to a playlist, group, favourite, remove, delete)
+    private var selecting = false
+    private var selected = Set<String>()
     override var maxWidth: CGFloat { 1300 }
+
+    /// how the library is sorted; a playlist keeps its own order (arranged by you) unless sorted
+    enum Sort: String, CaseIterable {
+        case newest, oldest, name, nameDesc, channel
+        var title: String {
+            switch self {
+            case .newest: return "Date added · newest first"
+            case .oldest: return "Date added · oldest first"
+            case .name: return "Name A–Z"
+            case .nameDesc: return "Name Z–A"
+            case .channel: return "Creator"
+            }
+        }
+        func apply(_ v: [[String: Any]]) -> [[String: Any]] {
+            switch self {
+            case .newest: return v.sorted { $0.str("createdAt") > $1.str("createdAt") }
+            case .oldest: return v.sorted { $0.str("createdAt") < $1.str("createdAt") }
+            case .name: return v.sorted { $0.str("title").localizedCaseInsensitiveCompare($1.str("title")) == .orderedAscending }
+            case .nameDesc: return v.sorted { $0.str("title").localizedCaseInsensitiveCompare($1.str("title")) == .orderedDescending }
+            case .channel: return v.sorted { ($0.str("channel"), $0.str("title")) < ($1.str("channel"), $1.str("title")) }
+            }
+        }
+    }
+    private var sort: Sort {
+        get { Sort(rawValue: UserDefaults.standard.string(forKey: "orbit-video-sort") ?? "") ?? .newest }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "orbit-video-sort") }
+    }
+    /// inside a playlist: its own order (nil) or a sort just for viewing
+    private var playlistSort: Sort?
 
     override func build() -> [UIView] {
         let vids = st.videos
@@ -35,7 +67,19 @@ final class ShellStudy: ShellPage {
             title = "Results"
         }
 
+        let sortB = button(playlist != nil ? (playlistSort?.title ?? "Your order") : sort.title, symbol: "arrow.up.arrow.down") {}
+        sortB.menu = sortMenu(playlist: playlist)
+        sortB.showsMenuAsPrimaryAction = true
+        sortB.accessibilityLabel = "Sort videos"
         var out: [UIView] = [header("Study With Me", "Plays with the official YouTube player", buttons: [
+            sortB,
+            button(selecting ? "Done" : "Select", symbol: selecting ? "checkmark" : "checkmark.circle") { [weak self] in
+                guard let self = self else { return }
+                self.selecting.toggle()
+                self.selected = []
+                self.pickingFor = nil
+                self.refresh()
+            },
             button("New playlist", symbol: "text.badge.plus") { [weak self] in
                 self?.ask("New playlist", placeholder: "Playlist name", button: "Create") { v in OrbitShell.command("newPlaylist", ["name": v]) }
             },
@@ -43,6 +87,8 @@ final class ShellStudy: ShellPage {
                 self?.ask("Add a video", placeholder: "YouTube link", button: "Add") { v in
                     var d: [String: Any] = ["url": v]
                     if let l = self?.list, l.hasPrefix("cat:") { d["categoryId"] = String(l.dropFirst(4)) }
+                    // added while a playlist is open: straight into that playlist
+                    if let l = self?.list, l.hasPrefix("pl:") { d["playlistId"] = String(l.dropFirst(3)) }
                     OrbitShell.command("addVideo", d)
                 }
             },
@@ -69,7 +115,7 @@ final class ShellStudy: ShellPage {
             r.layoutMargins = UIEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
             r.backgroundColor = on ? t.accentSoft : .clear
             r.layer.cornerRadius = 9
-            return ShellTap(r) { [weak self] in self?.list = key; self?.query = ""; self?.refresh() }
+            return ShellTap(r) { [weak self] in self?.list = key; self?.query = ""; self?.playlistSort = nil; self?.refresh() }
         }
         func head(_ s: String) -> UIView { label(s.uppercased(), t.font(11, .semibold), t.text3) }
         var side: [UIView] = [head("Library"), item("all", "All videos", vids.count, symbol: "play.rectangle"), item("fav", "Favourites", vids.filter { $0.bool("favorite") }.count, symbol: "heart"), item("recent", "Recently added", min(20, vids.count), symbol: "clock.arrow.circlepath"), head("Groups")]
@@ -82,6 +128,16 @@ final class ShellStudy: ShellPage {
                     let ids = p.strs("videoIds")
                     if let f = ids.first { OrbitShell.command("playVideo", ["id": f, "queue": ids]) }
                 },
+                UIAction(title: "Add videos from your library…", image: UIImage(systemName: "plus.rectangle.on.rectangle")) { [weak self] _ in
+                    // pick from All videos; the bar's "Add to “…”" puts them in
+                    self?.list = "all"; self?.query = ""
+                    self?.selecting = true; self?.selected = []
+                    self?.pickingFor = p.str("id")
+                    self?.refresh()
+                },
+                UIMenu(title: "Arrange by", image: UIImage(systemName: "arrow.up.arrow.down"), children: Sort.allCases.map { so in
+                    UIAction(title: so.title) { _ in OrbitShell.command("playlistSort", ["id": p.str("id"), "by": so.rawValue]) }
+                }),
                 UIAction(title: "Delete playlist", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in OrbitShell.command("deletePlaylist", ["id": p.str("id")]) },
             ]))
             v.translatesAutoresizingMaskIntoConstraints = false
@@ -110,6 +166,7 @@ final class ShellStudy: ShellPage {
         searchField = search
         var right: [UIView] = [search]
         let playing = st.video.str("id")
+        if selecting { right.append(selectionBar(playlist: playlist)) }
         if let v = vids.first(where: { $0.str("id") == playing }) {
             let q = st.video.strs("queue")
             let pos = (q.firstIndex(of: playing) ?? 0) + 1
@@ -117,12 +174,96 @@ final class ShellStudy: ShellPage {
         }
         videosBox = column([], spacing: 14)
         right.append(videosBox!)
+        if playlist != nil { if let so = playlistSort { shown = so.apply(shown) } } else if q.isEmpty && list != "recent" { shown = sort.apply(shown) }
         currentShown = shown
         currentTitle = title
         let rightCol = column(right, spacing: 14)
         out.append(row([sideCard, rightCol], spacing: 18, align: .top))
         fillVideos()
         return out
+    }
+
+    /// "Add videos from your library…": the playlist the selection goes into
+    private var pickingFor: String?
+
+    private func sortMenu(playlist: [String: Any]?) -> UIMenu {
+        if playlist != nil {
+            return UIMenu(title: "Show this playlist", children: [UIAction(title: "Your order", state: playlistSort == nil ? .on : .off) { [weak self] _ in self?.playlistSort = nil; self?.refresh() }]
+                + Sort.allCases.map { so in UIAction(title: so.title, state: playlistSort == so ? .on : .off) { [weak self] _ in self?.playlistSort = so; self?.refresh() } })
+        }
+        return UIMenu(title: "Sort videos", children: Sort.allCases.map { so in
+            UIAction(title: so.title, state: sort == so ? .on : .off) { [weak self] _ in self?.sort = so; self?.refresh() }
+        })
+    }
+
+    /// the bar while selecting: count, Select all, Add to playlist, Group, Favourite, Remove, Delete
+    private func selectionBar(playlist: [String: Any]?) -> UIView {
+        let ids = Array(selected)
+        let n = ids.count
+        let countL = label(n == 0 ? "Tap videos to select them" : "\(n) selected", t.font(14, .semibold), t.text)
+        let all = button(selected.count == currentShown.count && n > 0 ? "Select none" : "Select all", symbol: "checklist") { [weak self] in
+            guard let self = self else { return }
+            let every = Set(self.currentShown.map { $0.str("id") })
+            self.selected = self.selected == every ? [] : every
+            self.refresh()
+        }
+        var parts: [UIView] = [countL, spacer(), all]
+        if let target = pickingFor, let pl = st.playlists.first(where: { $0.str("id") == target }) {
+            let add = button("Add to “\(pl.str("name"))”", symbol: "text.badge.plus", primary: true) { [weak self] in
+                guard let self = self, n > 0 else { return }
+                OrbitShell.command("videosBulk", ["ids": ids, "action": "playlistAdd", "playlistId": target])
+                self.selecting = false; self.selected = []; self.pickingFor = nil
+                self.list = "pl:\(target)"
+                self.refresh()
+            }
+            parts.append(add)
+        } else {
+            let addB = button("Add to playlist", symbol: "text.badge.plus") {}
+            addB.menu = UIMenu(children: st.playlists.map { p in
+                UIAction(title: p.str("name")) { [weak self] _ in
+                    guard n > 0 else { return }
+                    OrbitShell.command("videosBulk", ["ids": ids, "action": "playlistAdd", "playlistId": p.str("id")])
+                    self?.selected = []; self?.refresh()
+                }
+            } + [UIAction(title: "New playlist…", image: UIImage(systemName: "plus")) { [weak self] _ in
+                guard n > 0 else { return }
+                self?.ask("New playlist", placeholder: "Playlist name", button: "Create") { name in
+                    OrbitShell.command("videosBulk", ["ids": ids, "action": "newPlaylist", "name": name])
+                    self?.selected = []; self?.refresh()
+                }
+            }])
+            addB.showsMenuAsPrimaryAction = true
+            let groupB = button("Group", symbol: "folder") {}
+            groupB.menu = UIMenu(children: [UIAction(title: "No group") { [weak self] _ in
+                OrbitShell.command("videosBulk", ["ids": ids, "action": "category", "categoryId": ""]); self?.selected = []; self?.refresh()
+            }] + st.categories.map { c in
+                UIAction(title: c.str("name")) { [weak self] _ in
+                    OrbitShell.command("videosBulk", ["ids": ids, "action": "category", "categoryId": c.str("id")]); self?.selected = []; self?.refresh()
+                }
+            })
+            groupB.showsMenuAsPrimaryAction = true
+            let favB = button("Favourite", symbol: "heart") { [weak self] in
+                guard n > 0 else { return }
+                OrbitShell.command("videosBulk", ["ids": ids, "action": "favorite", "on": true]); self?.selected = []; self?.refresh()
+            }
+            parts += [addB, groupB, favB]
+            if let pl = playlist {
+                parts.append(button("Remove from playlist", symbol: "minus.circle") { [weak self] in
+                    guard n > 0 else { return }
+                    OrbitShell.command("videosBulk", ["ids": ids, "action": "playlistRemove", "playlistId": pl.str("id")]); self?.selected = []; self?.refresh()
+                })
+            }
+            parts.append(button("Delete", symbol: "trash") { [weak self] in
+                guard n > 0 else { return }
+                let a = UIAlertController(title: "Delete \(n) video\(n == 1 ? "" : "s")?", message: "They’re removed from your library and every playlist.", preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                a.addAction(UIAlertAction(title: "Delete", style: .destructive) { _ in
+                    OrbitShell.command("videosBulk", ["ids": ids, "action": "delete"]); self?.selected = []; self?.refresh()
+                })
+                OrbitShell.root?.present(a)
+            })
+        }
+        return card(nil, [row(parts, spacing: 8)], padding: 10)
     }
 
     private weak var searchField: UISearchTextField?
@@ -204,8 +345,30 @@ final class ShellStudy: ShellPage {
         let bottom = row([texts, heart, more], spacing: 4, align: .top)
         let col = column([img, bottom], spacing: 8)
         img.isUserInteractionEnabled = true
-        let play = ShellTap(UIView()) { OrbitShell.command("playVideo", ["id": v.str("id"), "queue": queue]) }
-        play.accessibilityLabel = "Play \(v.str("title"))"
+        let vid = v.str("id")
+        let picked = selected.contains(vid)
+        let play = ShellTap(UIView()) { [weak self] in
+            guard let self = self else { return }
+            if self.selecting {
+                if self.selected.contains(vid) { self.selected.remove(vid) } else { self.selected.insert(vid) }
+                self.refresh()
+            } else {
+                OrbitShell.command("playVideo", ["id": vid, "queue": queue])
+            }
+        }
+        play.accessibilityLabel = selecting ? (picked ? "Deselect \(v.str("title"))" : "Select \(v.str("title"))") : "Play \(v.str("title"))"
+        if selecting {
+            img.layer.borderWidth = picked ? 3 : 0
+            img.layer.borderColor = t.accent.cgColor
+            img.alpha = picked ? 1 : 0.85
+            let tick = UIImageView(image: UIImage(systemName: picked ? "checkmark.circle.fill" : "circle"))
+            tick.tintColor = picked ? t.accent : .white
+            tick.backgroundColor = picked ? .white : UIColor.black.withAlphaComponent(0.25)
+            tick.layer.cornerRadius = 13
+            tick.translatesAutoresizingMaskIntoConstraints = false
+            img.addSubview(tick)
+            NSLayoutConstraint.activate([tick.widthAnchor.constraint(equalToConstant: 26), tick.heightAnchor.constraint(equalToConstant: 26), tick.topAnchor.constraint(equalTo: img.topAnchor, constant: 8), tick.trailingAnchor.constraint(equalTo: img.trailingAnchor, constant: -8)])
+        }
         play.translatesAutoresizingMaskIntoConstraints = false
         img.addSubview(play)
         NSLayoutConstraint.activate([play.leadingAnchor.constraint(equalTo: img.leadingAnchor), play.trailingAnchor.constraint(equalTo: img.trailingAnchor), play.topAnchor.constraint(equalTo: img.topAnchor), play.bottomAnchor.constraint(equalTo: img.bottomAnchor)])
@@ -227,6 +390,18 @@ final class ShellStudy: ShellPage {
         items.append(UIMenu(title: "Group", image: UIImage(systemName: "folder"), children: [UIAction(title: "No group", state: v.str("categoryId").isEmpty ? .on : .off) { _ in OrbitShell.command("videoCategory", ["id": id, "categoryId": ""]) }] + st.categories.map { c in
             UIAction(title: c.str("name"), state: v.str("categoryId") == c.str("id") ? .on : .off) { _ in OrbitShell.command("videoCategory", ["id": id, "categoryId": c.str("id")]) }
         }))
+        if list.hasPrefix("pl:"), let pl = st.playlists.first(where: { "pl:" + $0.str("id") == list }) {
+            let order = pl.strs("videoIds")
+            let at = order.firstIndex(of: id) ?? 0
+            func move(_ to: Int) { OrbitShell.command("playlistMove", ["id": pl.str("id"), "videoId": id, "to": max(0, min(order.count - 1, to))]) }
+            items.append(UIMenu(title: "Arrange", image: UIImage(systemName: "arrow.up.arrow.down"), children: [
+                UIAction(title: "Move to top", image: UIImage(systemName: "arrow.up.to.line"), attributes: at == 0 ? .disabled : []) { _ in move(0) },
+                UIAction(title: "Move up", image: UIImage(systemName: "arrow.up"), attributes: at == 0 ? .disabled : []) { _ in move(at - 1) },
+                UIAction(title: "Move down", image: UIImage(systemName: "arrow.down"), attributes: at >= order.count - 1 ? .disabled : []) { _ in move(at + 1) },
+                UIAction(title: "Move to bottom", image: UIImage(systemName: "arrow.down.to.line"), attributes: at >= order.count - 1 ? .disabled : []) { _ in move(order.count - 1) },
+            ]))
+            items.append(UIAction(title: "Remove from this playlist", image: UIImage(systemName: "minus.circle")) { _ in OrbitShell.command("removeFromPlaylist", ["playlistId": pl.str("id"), "videoId": id]) })
+        }
         items.append(UIAction(title: "Delete video", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in OrbitShell.command("deleteVideo", ["id": id]) })
         return UIMenu(children: items)
     }

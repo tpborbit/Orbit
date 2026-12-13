@@ -614,7 +614,8 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
             if let t = UTType(filenameExtension: ext), !t.isDynamic { types.append(t) } else { unknown = true }
         }
         if unknown { types.append(.data) }
-        let p = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        // open in place (not asCopy): Orbit reads each file itself, so a cloud file is downloaded first
+        let p = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
         p.allowsMultipleSelection = true
         let d = ShellImportPicker { [weak self] urls in
             guard !urls.isEmpty else { return }
@@ -1423,7 +1424,60 @@ final class ShellRecentCell: UICollectionViewCell {
 final class ShellImportPicker: NSObject, UIDocumentPickerDelegate {
     let done: ([URL]) -> Void
     init(_ done: @escaping ([URL]) -> Void) { self.done = done }
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { done(urls) }
+
+    /// Orbit's own copy of each picked file, made straight away: the picker's copies can be gone by the time
+    /// "Where should this go?" is answered, and a Google Drive / OneDrive / Dropbox file may not be downloaded
+    /// yet — a coordinated read makes the provider fetch it first. Google Docs, Sheets and Slides aren't files
+    /// on the iPad (only links), so they get a message instead.
+    static func stage(_ urls: [URL]) -> (staged: [URL], skipped: [String], failed: [String]) {
+        let fm = FileManager.default
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("OrbitImport", isDirectory: true)
+        // leftovers from earlier imports (over a day old)
+        if let old = try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: [.creationDateKey]) {
+            for u in old where ((try? u.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()) < Date().addingTimeInterval(-86_400) { try? fm.removeItem(at: u) }
+        }
+        let dir = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var staged: [URL] = [], skipped: [String] = [], failed: [String] = []
+        for u in urls {
+            let name = u.lastPathComponent
+            if ["gdoc", "gsheet", "gslides", "gdraw", "gform", "gmap", "gsite", "gjam"].contains(u.pathExtension.lowercased()) { skipped.append(name); continue }
+            let scoped = u.startAccessingSecurityScopedResource()
+            defer { if scoped { u.stopAccessingSecurityScopedResource() } }
+            var err: NSError?
+            var copied: URL?
+            NSFileCoordinator().coordinate(readingItemAt: u, options: [.forUploading], error: &err) { readable in
+                let to = dir.appendingPathComponent(name)
+                try? fm.removeItem(at: to)
+                if (try? fm.copyItem(at: readable, to: to)) != nil { copied = to }
+            }
+            // .forUploading zips folders; a plain read for anything that didn't copy
+            if copied == nil {
+                NSFileCoordinator().coordinate(readingItemAt: u, options: [], error: &err) { readable in
+                    let to = dir.appendingPathComponent(name)
+                    try? fm.removeItem(at: to)
+                    if (try? fm.copyItem(at: readable, to: to)) != nil { copied = to }
+                }
+            }
+            if let c = copied, ((try? c.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 { staged.append(c) } else { failed.append(name) }
+        }
+        return (staged, skipped, failed)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        let r = ShellImportPicker.stage(urls)
+        var notes: [String] = []
+        if !r.skipped.isEmpty { notes.append("\(r.skipped.joined(separator: ", ")): Google Docs, Sheets and Slides are links, not files. In Google Drive, use ⋯ › Share & export › Save as Word / PDF, then import that.") }
+        if !r.failed.isEmpty { notes.append("\(r.failed.joined(separator: ", ")) couldn't be read. Check you're online, or open the file once in its app so it downloads, then try again.") }
+        if !notes.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (r.staged.isEmpty ? 0.5 : 1.2)) {
+                let a = UIAlertController(title: r.staged.isEmpty ? "Nothing imported" : "Some files weren’t imported", message: notes.joined(separator: "\n\n"), preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "OK", style: .default))
+                OrbitShell.root?.present(a)
+            }
+        }
+        done(r.staged)
+    }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done([]) }
 }
 
