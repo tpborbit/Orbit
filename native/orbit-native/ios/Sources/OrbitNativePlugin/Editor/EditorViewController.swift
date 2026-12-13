@@ -180,7 +180,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             if !ids.isEmpty { self.model.redraw(ids) }
         }
         applyDesk()
-        NotificationCenter.default.addObserver(forName: Notification.Name("orbit-desk"), object: nil, queue: .main) { [weak self] _ in self?.applyDesk() }
+        NotificationCenter.default.addObserver(forName: Notification.Name("orbit-desk"), object: nil, queue: .main) { [weak self] _ in
+            self?.applyDesk()
+            self?.updatePageMenu() // the tick moves to the colour just picked
+        }
 
         scroll.delegate = self
         scroll.minimumZoomScale = 0.1
@@ -2225,7 +2228,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         NotificationCenter.default.post(name: Notification.Name("orbit-desk"), object: nil)
     }
     /// the colour around the pages now (follows the theme)
-    var deskHex: String { EditorViewController.desk(dark: traitCollection.userInterfaceStyle == .dark) }
+    /// follows Orbit's own theme, not the iPad's (an iPad in dark mode can run Orbit light)
+    var deskHex: String { EditorViewController.desk(dark: config.darkUI) }
     /// dark around the pages → the old look (no page shadow); light → a soft edge so white pages still show
     var deskLook: String { EditorViewController.isLight(parseColor(deskHex)) ? "light" : "dark" }
 
