@@ -215,6 +215,26 @@ extension EditorViewController {
                 s.model.commit([(o.id, nil)])
                 SelfTest.log(isPencil && closed && rect.count > 30 ? "pencil shape PASS (\(pts.count / 3) points, pencil grain kept)" : "pencil shape FAIL (pencil \(isPencil), closed \(closed), rect \(rect.count))")
             }),
+            ("tape: Customise panel and opacity", { [weak self] in
+                guard let s = self, let page = s.pageViews.first else { SelfTest.log("tape panel FAIL no page"); return }
+                s.config.shape["washi"] = WashiStyle().dict
+                s.addWashi(page: page, from: CGPoint(x: 80, y: 600), to: CGPoint(x: 380, y: 600))
+                guard let id = s.model.on(page.page.ownerId).filter({ ($0.data["kind"] as? String) == "washi" }).max(by: { $0.z < $1.z })?.id else { SelfTest.log("tape panel FAIL no tape"); return }
+                s.selection = [id]
+                s.setTapeTool()
+                let panel = TapePanelController(host: s)
+                panel.loadViewIfNeeded()
+                panel.setOpacity(0.45, final: true)
+                let o = s.model.objects[id]
+                let op = num(((o?.data["washi"] as? [String: Any])?["opacity"]), 0)
+                let hasSlider = panel.view.subviews.first.map { v -> Bool in
+                    func find(_ v: UIView) -> Bool { v.accessibilityIdentifier == "tape-opacity" || v.subviews.contains(where: find) }
+                    return find(v)
+                } ?? false
+                s.selection = []
+                if !SelfTest.tour { s.model.commit([(id, nil)]) }
+                SelfTest.log(abs(op - 0.45) < 0.01 && hasSlider ? "tape panel PASS (opacity 45% on the selected tape)" : "tape panel FAIL (opacity \(op), slider \(hasSlider))")
+            }),
             ("since 1027: text in TH Sarabun New and Times New Roman", {
                 let th = EditorViewController.uiFont("sarabun", size: 16, bold: false, italic: false)
                 let tm = EditorViewController.uiFont("times", size: 16, bold: false, italic: false)
@@ -843,6 +863,14 @@ extension EditorViewController {
             self.selfTestWashi()
             self.setTapeTool()
             snap("editor-tape-tool")
+        }))
+        out.append(("tour editor: tape customise panel", { [weak self] in
+            guard let self = self else { return }
+            func find(_ v: UIView) -> UIView? { v.accessibilityIdentifier == "tape-customise" ? v : v.subviews.lazy.compactMap(find).first }
+            guard let b = find(self.view) else { snap("editor-tape-panel"); return }
+            self.openTapePanel(from: b)
+            snap("editor-tape-panel")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.presentedViewController?.dismiss(animated: false) }
         }))
         out.append(("tour editor: pen panel", { [weak self] in
             guard let self = self else { return }
