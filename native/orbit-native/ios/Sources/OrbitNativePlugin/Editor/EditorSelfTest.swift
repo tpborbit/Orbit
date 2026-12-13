@@ -36,6 +36,7 @@ extension EditorViewController {
             ("drag check", { [weak self] in self?.selfTestDrag() }),
             ("write to text: handwriting becomes typed text", { [weak self] in self?.selfTestWriteToText() }),
             ("underline: every style makes its shapes", { [weak self] in self?.selfTestUnderline() }),
+            ("tape: washi patterns, two parts, edges", { [weak self] in self?.selfTestWashi() }),
             ("write into a text box with the pen", { [weak self] in self?.selfTestWriteInto() }),
             ("picture: web-style bars + properties", { [weak self] in self?.selfTestPicture() }),
             ("lasso ink size + colour", { [weak self] in self?.selfTestInk() }),
@@ -807,6 +808,12 @@ extension EditorViewController {
             snap("editor-sample-underlines")
         }))
         out.append(("tour editor: underline tool", { [weak self] in self?.setUnderlineTool(); snap("editor-underline-tool") }))
+        out.append(("tour editor: tape tool", { [weak self] in
+            guard let self = self else { return }
+            self.selfTestWashi()
+            self.setTapeTool()
+            snap("editor-tape-tool")
+        }))
         out.append(("tour editor: pen panel", { [weak self] in
             guard let self = self else { return }
             self.setTool(.ink(.ballpoint))
@@ -1028,6 +1035,28 @@ extension EditorViewController {
             x += adv.width
         }
         return ids
+    }
+
+    func selfTestWashi() {
+        guard let page = pageViews.first else { SelfTest.log("washi FAIL no page"); return }
+        let owner = page.page.ownerId
+        let before = Set(model.on(owner).map { $0.id })
+        var st = WashiStyle()
+        for (i, (k, _)) in WashiStyle.patterns.enumerated() {
+            st.top.pattern = k
+            st.edgeTop = WashiStyle.edges[i % WashiStyle.edges.count].0
+            st.edgeBottom = WashiStyle.edges[(i + 2) % WashiStyle.edges.count].0
+            st.ends = WashiStyle.endsList[i % 3].0
+            st.stickers = i % 3 == 0 ? "few" : "none"
+            st.bottom = i % 2 == 0 ? { var b = WashiPart(); b.pattern = "dots"; b.base = "#cfe8ff"; b.ink = "#7cc4e8"; return b }() : nil
+            config.shape["washi"] = st.dict
+            addWashi(page: page, from: CGPoint(x: 80, y: 120 + CGFloat(i) * 34), to: CGPoint(x: 420, y: 120 + CGFloat(i) * 34 + (i == 3 ? 60 : 0)))
+        }
+        let made = model.on(owner).filter { !before.contains($0.id) && ($0.data["kind"] as? String) == "washi" }
+        let withPic = made.filter { ($0.data["preview"] as? String)?.isEmpty == false }.count
+        let turned = made.contains { abs($0.rotation) > 1 }
+        SelfTest.log(made.count == WashiStyle.patterns.count && withPic == made.count && turned ? "washi PASS (\(made.count) tapes, pictures kept, one laid at an angle)" : "washi FAIL (made \(made.count), pictures \(withPic), angled \(turned))")
+        if !SelfTest.tour { model.commit(made.map { ($0.id, nil) }) }
     }
 
     func selfTestUnderline() {
