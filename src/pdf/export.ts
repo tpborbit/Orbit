@@ -215,7 +215,8 @@ async function imageObjectOps(pdf: PDFDocument, page: PDFPage, o: Extract<Canvas
 /** washi tape: the picture of it the iPad saved with it (pattern, edges, stickers), or its base colour */
 async function washiOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): Promise<PDFOperator[]> {
   if (o.type !== 'shape') return []
-  const d = o.data as unknown as { preview?: string; base?: string; opacity?: number }
+  const d = o.data as unknown as { preview?: string; base?: string; opacity?: number; revealed?: boolean }
+  if (d.revealed) return [] // peeked, like study tape: what's under it shows
   const alpha = (d.opacity ?? 1) < 1 ? [opacityState(pdf, page, d.opacity!)] : []
   if (d.preview) {
     try {

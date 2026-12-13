@@ -257,6 +257,22 @@ extension PageView {
     /// a washi tape on the page (rotated as laid)
     static func washiLayer(_ o: EdObject, _ d: [String: Any], frame: CGRect) -> CALayer {
         let style = WashiStyle(d["washi"] as? [String: Any])
+        if d["revealed"] as? Bool == true {
+            // peeked (like study tape): only a dashed outline of the tape, its own edges and ends
+            var t = o.transform
+            let l = CAShapeLayer()
+            l.frame = frame
+            l.path = style.outline(w: CGFloat(o.width), h: CGFloat(o.height), seed: o.id).copy(using: &t)
+            var ink = parseColor(style.top.ink)
+            var wh: CGFloat = 0, a: CGFloat = 0
+            ink.getWhite(&wh, alpha: &a)
+            if wh > 0.78 { ink = UIColor(white: 0.55, alpha: 1) }  // a very light pattern colour wouldn't show
+            l.fillColor = ink.withAlphaComponent(0.08).cgColor
+            l.strokeColor = ink.cgColor
+            l.lineWidth = 1.2
+            l.lineDashPattern = [5, 4]
+            return l
+        }
         let key = "\(o.id)|\(o.raw["updatedAt"] as? String ?? "")|\(((o.raw["data"] as? [String: Any])?["washi"] as? [String: Any]).map { "\($0.count)" } ?? "")|\(Int(o.width))x\(Int(o.height))" as NSString
         let img: UIImage
         if let c = washiCache.object(forKey: key) { img = c } else {
@@ -361,7 +377,7 @@ extension EditorViewController {
         let id = newId()
         // the picture kept for exports made elsewhere (web, Android)
         let png = st.image(w: len, h: w, seed: id, scale: 2).pngData()?.base64EncodedString() ?? ""
-        var data: [String: Any] = ["kind": "washi", "stroke": "", "fill": "", "strokeWidth": 0, "washi": st.dict, "base": st.top.base, "opacity": st.opacity]
+        var data: [String: Any] = ["kind": "washi", "stroke": "", "fill": "", "strokeWidth": 0, "revealed": false, "washi": st.dict, "base": st.top.base, "opacity": st.opacity]
         if png.count < 400_000 { data["preview"] = png }
         let d: [String: Any] = ["id": id, "ownerId": page.page.ownerId, "type": "shape", "x": Double(ox), "y": Double(oy), "width": Double(len), "height": Double(w),
                                 "rotation": Double(rot), "z": model.nextZ(page.page.ownerId), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
@@ -402,6 +418,8 @@ extension EditorViewController {
         let cust = optionPill(UIImage(systemName: "slider.horizontal.3"), "Customise", label: "Customise tape") { [weak self] b in self?.openTapePanel(from: b) }
         cust.accessibilityIdentifier = "tape-customise"
         optionStack.addArrangedSubview(cust)
+        optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye.slash"), "Cover all", label: "Cover all tape on this page") { [weak self] _ in self?.setAllTape(revealed: false) })
+        optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye"), "Reveal all", label: "Reveal all tape on this page") { [weak self] _ in self?.setAllTape(revealed: true) })
         optionStack.addArrangedSubview(hint("Drag to lay tape"))
     }
 

@@ -233,6 +233,12 @@ extension EditorViewController {
                     return find(v)
                 } ?? false
                 s.selection = []
+                // tap to peek and cover, like study tape
+                let opened = s.toggleTape(page, CGPoint(x: 230, y: 600)) && (s.model.objects[id]?.data["revealed"] as? Bool) == true
+                let layer = s.model.objects[id].map { PageView.washiLayer($0, $0.data, frame: page.bounds) } as? CAShapeLayer
+                let dashed = layer?.lineDashPattern != nil
+                let covered = s.toggleTape(page, CGPoint(x: 230, y: 600)) && (s.model.objects[id]?.data["revealed"] as? Bool) == false
+                SelfTest.log(opened && dashed && covered ? "washi peek PASS (tap shows a dashed outline, tap again covers)" : "washi peek FAIL (open \(opened), dashed \(dashed), cover \(covered))")
                 if !SelfTest.tour { s.model.commit([(id, nil)]) }
                 SelfTest.log(abs(op - 0.45) < 0.01 && hasSlider ? "tape panel PASS (opacity 45% on the selected tape)" : "tape panel FAIL (opacity \(op), slider \(hasSlider))")
             }),
