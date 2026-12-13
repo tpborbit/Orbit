@@ -191,7 +191,7 @@ final class TapePanelController: UIViewController {
             b.layer.borderColor = UIColor.separator.cgColor
             if c.lowercased() == current.lowercased() {
                 b.setImage(UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)), for: .normal)
-                b.tintColor = parseColor(c).isLight ? .black : .white
+                b.tintColor = tapeTickDark(c) ? .black : .white
                 b.layer.borderWidth = 2.5
                 b.layer.borderColor = UIColor.systemBlue.cgColor
             }
@@ -303,6 +303,6 @@ final class TapePanelController: UIViewController {
     }
 }
 
-private extension UIColor {
-    var isLight: Bool { var w: CGFloat = 0; var a: CGFloat = 0; getWhite(&w, alpha: &a); return w > 0.7 }
-}
+
+/// a light colour gets a dark tick
+private func tapeTickDark(_ hex: String) -> Bool { var w: CGFloat = 0, a: CGFloat = 0; parseColor(hex).getWhite(&w, alpha: &a); return w > 0.7 }
