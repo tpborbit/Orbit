@@ -12,6 +12,20 @@ extension EditorViewController {
         return "Font: " + (fontNames.first { $0.0 == k }?.1 ?? k)
     }
 
+    private static var warmed = false
+    /// one tiny read in the background: the recogniser's models are loaded before the first real conversion
+    static func warmUpRecognizer() {
+        guard !warmed else { return }
+        warmed = true
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.5) {
+            let img = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 40)).image { c in
+                UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 120, height: 40))
+                ("ok" as NSString).draw(at: CGPoint(x: 10, y: 8), withAttributes: [.font: UIFont.systemFont(ofSize: 20), .foregroundColor: UIColor.black])
+            }
+            DispatchQueue.main.async { recognize(img) { _ in } }
+        }
+    }
+
     func queueWriteToText(_ id: String, _ page: PageView) {
         // another page: what was written on the last one is done first
         if let p = writePage, p !== page { flushWriteToText() }

@@ -678,8 +678,25 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
             status.centerYAnchor.constraint(equalTo: collection.centerYAnchor),
             status.widthAnchor.constraint(equalTo: collection.widthAnchor, constant: -40),
         ])
-        PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] st in
-            DispatchQueue.main.async { self?.loaded(st) }
+        // asked only when you choose to see recent photos here (not the moment the panel opens)
+        let now = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if now == .notDetermined {
+            status.text = "Camera, Photos, Files and Scan work straight away."
+            var c = UIButton.Configuration.gray()
+            c.title = "Show my recent photos here"
+            c.image = UIImage(systemName: "photo.on.rectangle")
+            c.imagePadding = 6
+            c.cornerStyle = .capsule
+            let ask = UIButton(configuration: c)
+            ask.addAction(UIAction { [weak self, weak ask] _ in
+                ask?.removeFromSuperview()
+                PHPhotoLibrary.requestAuthorization(for: .readWrite) { st in DispatchQueue.main.async { self?.status.text = nil; self?.loaded(st) } }
+            }, for: .touchUpInside)
+            ask.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(ask)
+            NSLayoutConstraint.activate([ask.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 12), ask.centerXAnchor.constraint(equalTo: status.centerXAnchor)])
+        } else {
+            loaded(now)
         }
     }
 
@@ -887,6 +904,8 @@ final class StickerPanelController: UIViewController, UICollectionViewDataSource
             keyRow.isHidden = false
             if mine.isEmpty { status.text = "Pictures and GIFs you add here stay on this device and in your sync." }
         }
+        // Orbit's stickers are drawn the first time the panel opens: say so instead of an empty grid
+        if t == 0 && packList.isEmpty { status.text = "Getting Orbit’s stickers ready…" }
         if t == 2 && gifs.isEmpty {
             host.onCommand?(["cmd": "giphy-search", "q": search.text ?? "", "kind": gifKind])
         }
@@ -937,6 +956,7 @@ final class StickerPanelController: UIViewController, UICollectionViewDataSource
             packs.removeAllSegments()
             for (i, p) in packList.enumerated() { packs.insertSegment(withTitle: p.name, at: i, animated: false) }
             packs.selectedSegmentIndex = 0
+            if tabs.selectedSegmentIndex == 0 { status.text = nil }
         }
         if let ms = d["stickers"] as? [[String: Any]] {
             var list: [Item] = []

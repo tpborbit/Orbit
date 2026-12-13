@@ -119,6 +119,10 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             .menu("Pencil & touch", "How fingers behave on the writing surface", [("pencil-write-finger-nav", "Pencil writes, finger navigates"), ("pencil-only", "Pencil only"), ("finger-draw", "Finger draws too")], s("inputMode", "pencil-write-finger-nav"), { [weak self] v in self?.set(["inputMode": v]) }),
             .toggle("Pressure sensitivity", "Uses Apple Pencil pressure", s("pressure", true), { [weak self] v in self?.set(["pressure": v]) }),
             .segment("Pencil pressure", "Soft: a light hand gets bold lines. Firm: press harder for bold.", [("soft", "Soft"), ("normal", "Normal"), ("firm", "Firm")], UserDefaults.standard.string(forKey: "orbit-pencil-pressure") ?? "normal", { v in UserDefaults.standard.set(v, forKey: "orbit-pencil-pressure") }),
+            .segment("Around the pages", "The colour behind the pages in a notebook", [("dark", "Dark"), ("grey", "Grey"), ("light", "Light grey"), ("white", "White")], UserDefaults.standard.string(forKey: "orbit-desk") ?? "dark", { v in
+                UserDefaults.standard.set(v, forKey: "orbit-desk")
+                NotificationCenter.default.post(name: Notification.Name("orbit-desk"), object: nil)
+            }),
             .toggle("Snap to grid", "Objects snap to a 24-point grid while dragging", s("snapToGrid", false), { [weak self] v in self?.set(["snapToGrid": v]) }),
             .menu("Default paper colour", "For new boards", opts("paperColors"), s("paperColor", "white"), { [weak self] v in self?.set(["paperColor": v]) }),
             .menu("Default paper pattern", nil, opts("paperPatterns"), s("paperPattern", "blank"), { [weak self] v in self?.set(["paperPattern": v]) }),

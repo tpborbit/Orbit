@@ -176,7 +176,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             let ids = self.model.objects.values.filter { $0.type == "image" && ($0.data["fileId"] as? String) == fid }.map { $0.id }
             if !ids.isEmpty { self.model.redraw(ids) }
         }
-        view.backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1)
+        applyDesk()
+        NotificationCenter.default.addObserver(forName: Notification.Name("orbit-desk"), object: nil, queue: .main) { [weak self] _ in self?.applyDesk() }
 
         scroll.delegate = self
         scroll.minimumZoomScale = 0.1
@@ -341,6 +342,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             }
             v.frame.origin = CGPoint(x: (maxW - p.width) / 2, y: y)
             pageViews.append(v)
+            if EditorViewController.desk != "dark" { v.layer.shadowColor = UIColor.black.cgColor; v.layer.shadowOpacity = 0.18; v.layer.shadowRadius = 6; v.layer.shadowOffset = CGSize(width: 0, height: 1) }
             y += p.height + 5 // same gap as the web app
         }
         keep.values.forEach { $0.removeFromSuperview() }
@@ -562,6 +564,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     private var countedOnScreen = false
 
     override func viewDidAppear(_ animated: Bool) {
+        // load Apple's handwriting reader now, so the first Write to text / write-into-a-box isn't slow
+        if writeToText || EditorViewController.writeIntoBoxes { EditorViewController.warmUpRecognizer() }
         OrbitTrail.note("editor: on screen")
         super.viewDidAppear(animated)
         if !countedOnScreen { countedOnScreen = true; EditorViewController.onScreen += 1 }
@@ -2134,6 +2138,37 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return true
     }
 
+    /// Settings › Writing & canvas › Around the pages: dark (as before), grey, light grey (#F6F6F6) or white
+    static var desk: String {
+        get { UserDefaults.standard.string(forKey: "orbit-desk") ?? "dark" }
+        set { UserDefaults.standard.set(newValue, forKey: "orbit-desk"); NotificationCenter.default.post(name: Notification.Name("orbit-desk"), object: nil) }
+    }
+    func applyDesk() {
+        switch EditorViewController.desk {
+        case "white": view.backgroundColor = .white
+        case "grey": view.backgroundColor = UIColor(white: 0.86, alpha: 1)
+        case "light": view.backgroundColor = UIColor(red: 0xF6 / 255.0, green: 0xF6 / 255.0, blue: 0xF6 / 255.0, alpha: 1) // #F6F6F6
+        default: view.backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1)
+        }
+        // white pages on a white desk: a soft edge so each page still shows
+        for p in pageViews {
+            p.layer.shadowColor = UIColor.black.cgColor
+            p.layer.shadowOpacity = EditorViewController.desk == "dark" ? p.layer.shadowOpacity : 0.18
+            p.layer.shadowRadius = EditorViewController.desk == "dark" ? p.layer.shadowRadius : 6
+            p.layer.shadowOffset = EditorViewController.desk == "dark" ? p.layer.shadowOffset : CGSize(width: 0, height: 1)
+        }
+        view.setNeedsLayout()
+    }
+
+    func setAllTape(revealed: Bool) {
+        guard pageViews.indices.contains(currentPage) else { return }
+        let owner = pageViews[currentPage].page.ownerId
+        let tapes = model.on(owner).filter { $0.type == "shape" && ($0.data["kind"] as? String) == "tape" && !$0.locked && ($0.data["revealed"] as? Bool ?? false) != revealed }
+        guard !tapes.isEmpty else { showToast(revealed ? "Nothing covered on this page" : "Nothing to cover on this page"); return }
+        model.commit(tapes.map { o in var n = o; n.setData("revealed", revealed); n.touch(); return (n.id, n) })
+        showToast(revealed ? "Revealed \(tapes.count)" : "Covered \(tapes.count)")
+    }
+
     func setShapeOpt(_ key: String, _ value: Any) {
         config.shape[key] = value
         rebuildTools()
@@ -2239,6 +2274,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func laserAdd(_ touches: [UITouch], begin: Bool) {
         // Pointer: a soft arrow at the pen, no trail
         if laserPointer, let t = touches.last { movePointer(to: t.location(in: view)); return }
+        if laserLook == "spotlight", let t = touches.last { moveSpotlight(to: t.location(in: view)); return }
         if laserLayer.superlayer == nil {
             laserLayer.frame = view.bounds
             view.layer.insertSublayer(laserLayer, below: topBar.layer)
@@ -2262,6 +2298,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         laserDown = false
         laserLastUse = CACurrentMediaTime()
         if laserPointer { fadePointer() }
+        if laserLook == "spotlight" { fadeSpotlight() }
     }
 
     @objc func laserTick() {
@@ -2569,6 +2606,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
                 UIAction(title: "Layers…", image: UIImage(systemName: "square.3.layers.3d")) { [weak self] _ in self?.openLayers() },
+                UIMenu(title: "Around the pages", image: UIImage(systemName: "rectangle.inset.filled"), children: [("dark", "Dark"), ("grey", "Grey"), ("light", "Light grey"), ("white", "White")].map { k, t in
+                    UIAction(title: t, state: EditorViewController.desk == k ? .on : .off) { _ in EditorViewController.desk = k }
+                }),
                 UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus"), attributes: UIApplication.shared.supportsMultipleScenes ? [] : .disabled) { [weak self] _ in self?.onCommand?(["cmd": "new-window"]) },
                 UIAction(title: "Focus timer & Café", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
                 UIAction(title: "Calculator", image: UIImage(systemName: "plus.forwardslash.minus")) { [weak self] _ in self?.toggleCalculator() },
