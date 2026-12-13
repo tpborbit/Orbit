@@ -230,7 +230,13 @@ extension EditorViewController {
             }
             optionStack.addArrangedSubview(dot)
         }
-        guard kind != "tape" else { return }
+        if kind == "tape" {
+            // every tape on this page at once: hide the answers again, or show them all
+            optionStack.addArrangedSubview(divider())
+            optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye.slash"), "Cover all", label: "Cover all tape on this page") { [weak self] _ in self?.setAllTape(revealed: false) })
+            optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye"), "Reveal all", label: "Reveal all tape on this page") { [weak self] _ in self?.setAllTape(revealed: true) })
+            return
+        }
         optionStack.addArrangedSubview(divider())
         let sw = num(config.shape["strokeWidth"], 2)
         optionStack.addArrangedSubview(optionPill(widthImage(sw), "\(Int(sw))", label: "Line width \(Int(sw))") { [weak self] b in self?.openShapePanel(from: b) })

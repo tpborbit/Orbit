@@ -1043,7 +1043,7 @@ extension EditorViewController {
             _ = s.preview(.black)
         }
         let made = model.on(owner).filter { !before.contains($0.id) }
-        SelfTest.log(bad.isEmpty ? "underline PASS (\(made.count) shapes, 10 styles)" : "underline FAIL \(bad)")
+        SelfTest.log(bad.isEmpty ? "underline PASS (\(made.count) shapes, \(UnderlineStyle.allCases.count) styles)" : "underline FAIL \(bad)")
         model.commit(made.map { ($0.id, nil) })
         config.shape["underline"] = "straight"
     }

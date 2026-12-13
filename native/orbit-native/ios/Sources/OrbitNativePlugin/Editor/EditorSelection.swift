@@ -234,7 +234,21 @@ extension EditorViewController {
             readB.accessibilityIdentifier = "sel-read-text"
             views.append(readB)
         }
-        let more = UIMenu(children: convert + [
+        // Move to layer (when the notebook has layers)
+        let layerMove: [UIMenuElement] = config.layers.count > 1 ? [UIMenu(title: "Move to layer", image: UIImage(systemName: "square.3.layers.3d"), children: config.layers.map { l in
+            let lid = l["id"] as? String ?? ""
+            return UIAction(title: l["name"] as? String ?? "Layer", state: items.allSatisfy { $0.layer == lid } ? .on : .off) { [weak self] _ in
+                guard let self = self else { return }
+                self.model.commit(items.compactMap { o in
+                    guard var n = self.model.objects[o.id] else { return nil }
+                    n.setData("layer", lid.isEmpty ? nil : lid)
+                    n.touch()
+                    return (n.id, n)
+                })
+                self.showToast("Moved to \(l["name"] as? String ?? "layer")")
+            }
+        })] : []
+        let more = UIMenu(children: convert + layerMove + [
             UIAction(title: "Cut", image: icon("scissors", size: 18)) { [weak self] _ in self?.copySelection(); self?.deleteSelection() },
             UIAction(title: "Copy", image: icon("copy", size: 18)) { [weak self] _ in self?.copySelection() },
             UIAction(title: "Duplicate", image: icon("files", size: 18)) { [weak self] _ in self?.duplicateSelection() },

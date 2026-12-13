@@ -19,15 +19,21 @@ enum OrbitTour {
     static func showIfNew(in v: UIView) {
         let seen = UserDefaults.standard.integer(forKey: key)
         guard seen < version else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak v] in
-            guard let v = v, v.window != nil else { return }
-            show(in: v, from: seen)
+        func tryShow(_ left: Int) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak v] in
+                guard let v = v, v.window != nil else { return }
+                // a notebook (or a sheet) is open on top: wait for it to close, then show
+                if v.window?.rootViewController?.presentedViewController != nil, left > 0 { tryShow(left - 1); return }
+                show(in: v, from: seen)
+            }
         }
+        tryShow(150)
     }
 
     static func show(in v: UIView, from first: Int = 0) {
         let host = v.window ?? v
-        guard !host.subviews.contains(where: { $0 is TourView }) else { return }
+        // one already open (maybe left behind a notebook that opened over it): bring it forward
+        if let open = host.subviews.first(where: { $0 is TourView }) { host.bringSubviewToFront(open); return }
         let t = TourView(start: min(first, tips.count - 1))
         t.frame = host.bounds
         t.autoresizingMask = [.flexibleWidth, .flexibleHeight]

@@ -675,6 +675,19 @@ extension EditorViewController {
 
     func rebuildTools() {
         rebuildToolsBase()
+        // the layer new writing goes on, when there's more than one (tap to change it)
+        if config.layers.count > 1, !verticalToolbar {
+            let name = config.layers.first { ($0["id"] as? String ?? "") == model.currentLayer }?["name"] as? String ?? "Layer 1"
+            let pill = optionPill(UIImage(systemName: "square.3.layers.3d"), name, label: "Layer: \(name)") { _ in }
+            pill.menu = UIMenu(title: "Write on layer", children: config.layers.map { l in
+                let id = l["id"] as? String ?? ""
+                return UIAction(title: l["name"] as? String ?? "Layer", state: id == model.currentLayer ? .on : .off) { [weak self] _ in
+                    self?.model.currentLayer = id; self?.rebuildTools()
+                }
+            } + [UIAction(title: "Layers…", image: UIImage(systemName: "square.3.layers.3d")) { [weak self] _ in self?.openLayers() }])
+            pill.showsMenuAsPrimaryAction = true
+            optionStack.addArrangedSubview(pill)
+        }
         chrome.toolsFitFor = -1 // the tools strip is fitted to whole buttons again
         view.setNeedsLayout()
         if verticalToolbar { adaptOptionsVertical() }
@@ -966,8 +979,11 @@ extension EditorViewController {
         case .text: buildTextOptions()
         case .shape: buildShapeOptions()
         case .laser:
-            optionStack.addArrangedSubview(segment([("dot", "Dot"), ("pointer", "Pointer")], selected: laserPointer ? "pointer" : "dot") { [weak self] v in self?.laserPointer = v == "pointer"; self?.rebuildTools() })
-            if !laserPointer {
+            optionStack.addArrangedSubview(segment([("dot", "Dot"), ("pointer", "Pointer"), ("spotlight", "Spotlight")], selected: laserLook) { [weak self] v in self?.laserLook = v; self?.rebuildTools() })
+            if laserLook == "pointer" {
+                optionStack.addArrangedSubview(segment([("grey", "Grey"), ("white", "White"), ("pen", "Pen colour")], selected: pointerColour) { [weak self] v in self?.pointerColour = v; PointerLayer.layer?.removeFromSuperlayer(); PointerLayer.layer = nil })
+            }
+            if laserLook == "dot" {
                 optionStack.addArrangedSubview(segment([("fade", "Fade"), ("stay", "Stay")], selected: laserStay ? "stay" : "fade") { [weak self] v in self?.laserStay = v == "stay" })
             }
         case .hand: optionStack.addArrangedSubview(hint("Drag to move around"))
@@ -1494,7 +1510,7 @@ extension EditorViewController {
             b.accessibilityIdentifier = "pen-type-write"
             b.addAction(UIAction { [weak self, weak vc] _ in
                 guard let self = self else { return }
-                self.writeToText = true
+                self.writeToText = true; EditorViewController.warmUpRecognizer()
                 self.config.penType = .ballpoint
                 vc?.dismiss(animated: true)
                 self.setTool(.ink(.ballpoint))

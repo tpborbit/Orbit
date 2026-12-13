@@ -7,7 +7,7 @@ import UIKit
 typealias UnderlinePart = (kind: String, pts: [CGPoint], rect: CGRect, filled: Bool, extra: [String: Any])
 
 enum UnderlineStyle: String, CaseIterable {
-    case straight, double, wavy, dashed, dotted, swoosh, diamond, ring, star, marker
+    case straight, double, wavy, dashed, dotted, swoosh, diamond, ring, star, marker, arrow, bracket
     var title: String {
         switch self {
         case .straight: return "Straight"
@@ -20,6 +20,8 @@ enum UnderlineStyle: String, CaseIterable {
         case .ring: return "Ring centre"
         case .star: return "Star centre"
         case .marker: return "Marker band"
+        case .arrow: return "Arrow"
+        case .bracket: return "Bracket"
         }
     }
 
@@ -52,18 +54,18 @@ enum UnderlineStyle: String, CaseIterable {
             }
             return [(kind: "line", pts: pts, rect: .zero, filled: false, extra: [:])]
         case .diamond:
-            let s = max(5, sw * 2.6)
+            let s = max(8, sw * 3.6)
             func dia(_ c: CGFloat) -> UnderlinePart {
                 (kind: "polygon", pts: [CGPoint(x: c - s, y: y), CGPoint(x: c, y: y - s * 0.45), CGPoint(x: c + s, y: y), CGPoint(x: c, y: y + s * 0.45)], rect: .zero, filled: true, extra: [:])
             }
             return [line(x0 + s * 2, x1 - s * 2, y), dia(x0 + s), dia(x1 - s)]
         case .ring:
-            let r = max(3.5, sw * 1.8), gap = r + max(3, sw)
+            let r = max(5.5, sw * 2.6), gap = r + max(3, sw)
             let o: UnderlinePart = (kind: "ellipse", pts: [], rect: CGRect(x: cx - r, y: y - r, width: r * 2, height: r * 2), filled: false, extra: [:])
             let i: UnderlinePart = (kind: "ellipse", pts: [], rect: CGRect(x: cx - r / 3, y: y - r / 3, width: r / 1.5, height: r / 1.5), filled: true, extra: [:])
             return [line(x0, cx - gap, y), line(cx + gap, x1, y), o, i]
         case .star:
-            let s = max(5, sw * 2.8), k = s * 0.28, d = max(1.8, sw * 0.9)
+            let s = max(8, sw * 4), k = s * 0.28, d = max(2.4, sw * 1.1)
             let star = [CGPoint(x: cx, y: y - s), CGPoint(x: cx + k, y: y - k), CGPoint(x: cx + s, y: y), CGPoint(x: cx + k, y: y + k),
                         CGPoint(x: cx, y: y + s), CGPoint(x: cx - k, y: y + k), CGPoint(x: cx - s, y: y), CGPoint(x: cx - k, y: y - k)]
             let st: UnderlinePart = (kind: "polygon", pts: star, rect: .zero, filled: true, extra: [:])
@@ -71,6 +73,13 @@ enum UnderlineStyle: String, CaseIterable {
             let e2: UnderlinePart = (kind: "ellipse", pts: [], rect: CGRect(x: x1 - d * 2, y: y - d, width: d * 2, height: d * 2), filled: true, extra: [:])
             return [line(x0 + d * 2, x1 - d * 2, y), st, e1, e2]
         case .marker: return [line(x0, x1, y, ["strokeWidth": Double(max(8, sw * 4)), "opacity": 0.4])]
+        case .arrow:
+            let h = max(7, sw * 3.4)
+            let head: UnderlinePart = (kind: "polygon", pts: [CGPoint(x: x1, y: y), CGPoint(x: x1 - h * 1.4, y: y - h * 0.6), CGPoint(x: x1 - h * 1.1, y: y), CGPoint(x: x1 - h * 1.4, y: y + h * 0.6)], rect: .zero, filled: true, extra: [:])
+            return [line(x0, x1 - h, y), head]
+        case .bracket:
+            let h = max(6, sw * 3)
+            return [(kind: "line", pts: [CGPoint(x: x0, y: y - h), CGPoint(x: x0, y: y), CGPoint(x: x1, y: y), CGPoint(x: x1, y: y - h)], rect: .zero, filled: false, extra: [:])]
         }
     }
 
