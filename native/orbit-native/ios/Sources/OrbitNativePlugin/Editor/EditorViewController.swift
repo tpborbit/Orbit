@@ -81,6 +81,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var writeTarget: String?
     /// the selected text box this Pencil stroke started in (Write into text boxes)
     var writeSelectedBox: String?
+    var deskPickerDelegate: DeskColourDelegate?
     var rulerAngle: CGFloat = 0
     var rulerGestures: RulerGestures?
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
@@ -2138,31 +2139,41 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return true
     }
 
-    /// Settings › Writing & canvas › Around the pages: dark (as before), grey, light grey (#F6F6F6) or white
-    static var desk: String {
-        get { UserDefaults.standard.string(forKey: "orbit-desk") ?? "auto" }
-        set { UserDefaults.standard.set(newValue, forKey: "orbit-desk"); NotificationCenter.default.post(name: Notification.Name("orbit-desk"), object: nil) }
+    /// Settings › Writing & canvas › Around the pages: a colour for the light theme (#F6F6F6 unless changed)
+    /// and one for the dark theme (dark as before unless changed), chosen separately
+    static let deskPresetsLight: [(String, String)] = [("#F6F6F6", "Light grey"), ("#FFFFFF", "White"), ("#F3EFE6", "Warm paper"), ("#DBDBDB", "Grey"), ("#121217", "Dark")]
+    static let deskPresetsDark: [(String, String)] = [("#121217", "Dark"), ("#000000", "Black"), ("#2A2A2E", "Charcoal"), ("#3A3A40", "Slate"), ("#F6F6F6", "Light grey")]
+    static func desk(dark: Bool) -> String {
+        UserDefaults.standard.string(forKey: dark ? "orbit-desk-dark" : "orbit-desk-light") ?? (dark ? "#121217" : "#F6F6F6")
     }
-    /// what's around the pages now: "auto" is #F6F6F6 with the light theme and dark with the dark theme
-    var deskLook: String {
-        let d = EditorViewController.desk
-        guard d == "auto" else { return d }
-        return traitCollection.userInterfaceStyle == .dark ? "dark" : "light"
+    static func setDesk(_ hex: String, dark: Bool) {
+        UserDefaults.standard.set(hex, forKey: dark ? "orbit-desk-dark" : "orbit-desk-light")
+        NotificationCenter.default.post(name: Notification.Name("orbit-desk"), object: nil)
     }
+    /// the colour around the pages now (follows the theme)
+    var deskHex: String { EditorViewController.desk(dark: traitCollection.userInterfaceStyle == .dark) }
+    /// dark around the pages → the old look (no page shadow); light → a soft edge so white pages still show
+    var deskLook: String { EditorViewController.isLight(parseColor(deskHex)) ? "light" : "dark" }
 
-    // light ↔ dark theme while a notebook is open: "Match theme" follows
+    // light ↔ dark theme while a notebook is open: the other colour
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle, EditorViewController.desk == "auto" { applyDesk() }
+        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle { applyDesk() }
+    }
+
+    func pickDeskColour(dark: Bool) {
+        let p = UIColorPickerViewController()
+        p.selectedColor = parseColor(EditorViewController.desk(dark: dark))
+        p.supportsAlpha = false
+        p.title = dark ? "Around the pages · dark theme" : "Around the pages · light theme"
+        let d = DeskColourDelegate(dark: dark)
+        deskPickerDelegate = d
+        p.delegate = d
+        present(p, animated: true)
     }
 
     func applyDesk() {
-        switch deskLook {
-        case "white": view.backgroundColor = .white
-        case "grey": view.backgroundColor = UIColor(white: 0.86, alpha: 1)
-        case "light": view.backgroundColor = UIColor(red: 0xF6 / 255.0, green: 0xF6 / 255.0, blue: 0xF6 / 255.0, alpha: 1) // #F6F6F6
-        default: view.backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1)
-        }
+        view.backgroundColor = parseColor(deskHex)
         // white pages on a white desk: a soft edge so each page still shows
         for p in pageViews {
             p.layer.shadowColor = UIColor.black.cgColor
@@ -2619,8 +2630,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() },
                 UIAction(title: "Layers…", image: UIImage(systemName: "square.3.layers.3d")) { [weak self] _ in self?.openLayers() },
-                UIMenu(title: "Around the pages", image: UIImage(systemName: "rectangle.inset.filled"), children: [("auto", "Match theme"), ("dark", "Dark"), ("grey", "Grey"), ("light", "Light grey"), ("white", "White")].map { k, t in
-                    UIAction(title: t, state: EditorViewController.desk == k ? .on : .off) { _ in EditorViewController.desk = k }
+                UIMenu(title: "Around the pages", image: UIImage(systemName: "rectangle.inset.filled"), children: [false, true].map { dk in
+                    UIMenu(title: dk ? "Dark theme" : "Light theme", children: (dk ? EditorViewController.deskPresetsDark : EditorViewController.deskPresetsLight).map { hex, t in
+                        UIAction(title: t, image: UIImage(systemName: "square.fill")?.withTintColor(parseColor(hex), renderingMode: .alwaysOriginal), state: EditorViewController.desk(dark: dk).uppercased() == hex ? .on : .off) { _ in EditorViewController.setDesk(hex, dark: dk) }
+                    } + [UIAction(title: "Custom colour…", image: UIImage(systemName: "paintpalette")) { [weak self] _ in self?.pickDeskColour(dark: dk) }])
                 }),
                 UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus"), attributes: UIApplication.shared.supportsMultipleScenes ? [] : .disabled) { [weak self] _ in self?.onCommand?(["cmd": "new-window"]) },
                 UIAction(title: "Focus timer & Café", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
@@ -2989,4 +3002,19 @@ extension EditorViewController {
         }
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { checkToolbarBackdrop(force: true) }
+}
+
+
+/// the colour picker for "Around the pages": each pick is saved for its theme
+final class DeskColourDelegate: NSObject, UIColorPickerViewControllerDelegate {
+    let dark: Bool
+    init(dark: Bool) { self.dark = dark }
+    static func hex(_ c: UIColor) -> String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return String(format: "#%02X%02X%02X", Int(round(max(0, min(1, r)) * 255)), Int(round(max(0, min(1, g)) * 255)), Int(round(max(0, min(1, b)) * 255)))
+    }
+    func colorPickerViewController(_ vc: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
+        EditorViewController.setDesk(DeskColourDelegate.hex(color), dark: dark)
+    }
 }

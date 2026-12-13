@@ -119,10 +119,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             .menu("Pencil & touch", "How fingers behave on the writing surface", [("pencil-write-finger-nav", "Pencil writes, finger navigates"), ("pencil-only", "Pencil only"), ("finger-draw", "Finger draws too")], s("inputMode", "pencil-write-finger-nav"), { [weak self] v in self?.set(["inputMode": v]) }),
             .toggle("Pressure sensitivity", "Uses Apple Pencil pressure", s("pressure", true), { [weak self] v in self?.set(["pressure": v]) }),
             .segment("Pencil pressure", "Soft: a light hand gets bold lines. Firm: press harder for bold.", [("soft", "Soft"), ("normal", "Normal"), ("firm", "Firm")], UserDefaults.standard.string(forKey: "orbit-pencil-pressure") ?? "normal", { v in UserDefaults.standard.set(v, forKey: "orbit-pencil-pressure") }),
-            .segment("Around the pages", "The colour behind the pages in a notebook", [("auto", "Match theme"), ("dark", "Dark"), ("grey", "Grey"), ("light", "Light grey"), ("white", "White")], UserDefaults.standard.string(forKey: "orbit-desk") ?? "auto", { v in
-                UserDefaults.standard.set(v, forKey: "orbit-desk")
-                NotificationCenter.default.post(name: Notification.Name("orbit-desk"), object: nil)
-            }),
+            deskRow(dark: false),
+            deskRow(dark: true),
             .toggle("Snap to grid", "Objects snap to a 24-point grid while dragging", s("snapToGrid", false), { [weak self] v in self?.set(["snapToGrid": v]) }),
             .menu("Default paper colour", "For new boards", opts("paperColors"), s("paperColor", "white"), { [weak self] v in self?.set(["paperColor": v]) }),
             .menu("Default paper pattern", nil, opts("paperPatterns"), s("paperPattern", "blank"), { [weak self] v in self?.set(["paperPattern": v]) }),
@@ -168,6 +166,27 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             ], nil),
         ]
     }
+
+    /// Around the pages, one row per theme: a few colours, or any colour
+    private func deskRow(dark: Bool) -> Row {
+        let cur = EditorViewController.desk(dark: dark).uppercased()
+        var opts = dark ? EditorViewController.deskPresetsDark : EditorViewController.deskPresetsLight
+        if !opts.contains(where: { $0.0 == cur }) { opts.append((cur, "Custom \(cur)")) }
+        opts.append(("custom", "Custom colour…"))
+        return .menu(dark ? "Around the pages · dark theme" : "Around the pages · light theme",
+                     dark ? "Behind the pages while Orbit is dark" : "Behind the pages while Orbit is light", opts, cur, { [weak self] v in
+            guard v == "custom" else { EditorViewController.setDesk(v, dark: dark); return }
+            let picker = UIColorPickerViewController()
+            picker.selectedColor = shellColor(EditorViewController.desk(dark: dark))
+            picker.supportsAlpha = false
+            picker.title = dark ? "Around the pages · dark theme" : "Around the pages · light theme"
+            let d = DeskColourDelegate(dark: dark)
+            self?.deskDelegate = d
+            picker.delegate = d
+            self?.present(picker)
+        })
+    }
+    private var deskDelegate: DeskColourDelegate?
 
     private func showReport(_ text: String) {
         let c = UIViewController()
