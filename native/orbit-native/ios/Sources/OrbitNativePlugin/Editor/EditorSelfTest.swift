@@ -1172,9 +1172,19 @@ extension EditorViewController {
             var a = s.config.options["paletteSets"] as? [String: Any] ?? [:]; a["ink"] = sets; s.config.options["paletteSets"] = a
         }
         UserDefaults.standard.set(0, forKey: "orbit-colour-tab")
+        // the magnifier for picking from the page reads the colour under the touch
+        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 2
+        let shot = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 200), format: fmt).image { c in
+            UIColor(red: 0.2, green: 0.4, blue: 0.6, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 100, height: 200))
+            UIColor(red: 1, green: 0.8, blue: 0, alpha: 1).setFill(); c.fill(CGRect(x: 100, y: 0, width: 100, height: 200))
+        }
+        let (spx, sw2, sh2) = PaletteMakerController.rawPixels(shot)
+        let sampler = SamplerView(frame: CGRect(x: 0, y: 0, width: 200, height: 200), shot: shot, pixels: spx, width: sw2, height: sh2)
+        sampler.show(at: CGPoint(x: 150, y: 150))
+        let loupeOK = sampler.colour(at: CGPoint(x: 40, y: 40)) == "#336699" && sampler.accessibilityValue == "#ffcc00"
         let countsOK: Bool = after == max(1, before) + 1 && cards == after
-        let ok = pictureOK && filesOK && customOK && countsOK
-        SelfTest.log(ok ? "colour panel PASS (picture → 4 colours, .gpl .ase .swatches read, \(cards) palette cards)" : "colour panel FAIL picture=\(found.sorted()) files=\(filesOK) gpl=\(String(describing: gpl)) ase=\(String(describing: aseR)) sw=\(String(describing: sw)) custom=\(customOK) sets \(before)→\(after) cards=\(cards)")
+        let ok = pictureOK && filesOK && customOK && countsOK && loupeOK
+        SelfTest.log(ok ? "colour panel PASS (picture → 4 colours, .gpl .ase .swatches read, \(cards) palette cards)" : "colour panel FAIL picture=\(found.sorted()) files=\(filesOK) gpl=\(String(describing: gpl)) ase=\(String(describing: aseR)) sw=\(String(describing: sw)) custom=\(customOK) loupe=\(loupeOK) sets \(before)→\(after) cards=\(cards)")
     }
 
     func selfTestWashi() {

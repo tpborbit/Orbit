@@ -1499,29 +1499,21 @@ final class HSVPicker: UIView {
 
 extension EditorViewController {
     /// "pick the colour from the page": the next tap anywhere on screen gives its colour
+    /// pick a colour from the page with a magnifier: touch and move (finger or Pencil), let go to take it
     func samplePageColor(_ done: @escaping (String?) -> Void) {
-        let cover = UIView(frame: view.bounds)
+        // the screen as it is now, once (the magnifier reads from this)
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 2
+        let shot = UIGraphicsImageRenderer(bounds: view.bounds, format: fmt).image { _ in view.drawHierarchy(in: view.bounds, afterScreenUpdates: false) }
+        let (px, pw, ph) = PaletteMakerController.rawPixels(shot)
+        let cover = SamplerView(frame: view.bounds, shot: shot, pixels: px, width: pw, height: ph)
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        cover.backgroundColor = UIColor.black.withAlphaComponent(0.001)
-        let hint = PaddedLabel()
-        hint.text = "Tap the colour you want"
-        hint.font = .systemFont(ofSize: 15, weight: .semibold)
-        hint.textColor = .white
-        hint.backgroundColor = UIColor.black.withAlphaComponent(0.75)
-        hint.layer.cornerRadius = 16
-        hint.clipsToBounds = true
-        let size = hint.intrinsicContentSize
-        hint.frame = CGRect(x: (view.bounds.width - size.width) / 2, y: chromeTop + 16, width: size.width, height: size.height + 8)
-        cover.addSubview(hint)
-        view.addSubview(cover)
-        let tap = UITapGestureRecognizer()
-        tap.addTarget(self, action: #selector(samplerTapped(_:)))
-        cover.addGestureRecognizer(tap)
-        sampleDone = { [weak self, weak cover] p in
+        cover.hint.frame.origin.y = chromeTop + 16
+        cover.onDone = { [weak cover] hex in
             cover?.removeFromSuperview()
-            guard let self = self, let p = p else { done(nil); return }
-            done(self.colorOnScreen(at: p))
+            done(hex)
         }
+        view.addSubview(cover)
     }
 
     @objc func samplerTapped(_ g: UITapGestureRecognizer) {
@@ -1547,3 +1539,147 @@ extension EditorViewController {
         return String(format: "#%02x%02x%02x", px[0], px[1], px[2])
     }
 }
+
+/// the page with a magnifier on top: a loupe above the touch showing the spot enlarged, a crosshair on the pixel,
+/// a ring in that colour and its code. Let go to take the colour; Cancel (or a tap on it) leaves it.
+final class SamplerView: UIView {
+    let hint = PaddedLabel()
+    var onDone: ((String?) -> Void)?
+    private let shot: UIImage
+    private let px: [UInt8]
+    private let pw: Int, ph: Int
+    private let loupe = UIView()
+    private let zoomed = UIImageView()
+    private let ring = CAShapeLayer()
+    private let cross = UIView()
+    private let code = PaddedLabel()
+    private var current: String?
+    static let size: CGFloat = 132, zoom: CGFloat = 5
+
+    init(frame: CGRect, shot: UIImage, pixels: [UInt8], width: Int, height: Int) {
+        self.shot = shot
+        px = pixels; pw = width; ph = height
+        super.init(frame: frame)
+        backgroundColor = UIColor.black.withAlphaComponent(0.001)
+        accessibilityIdentifier = "colour-sampler"
+        hint.text = "Touch and move to the colour, then let go"
+        hint.font = .systemFont(ofSize: 15, weight: .semibold)
+        hint.textColor = .white
+        hint.backgroundColor = UIColor.black.withAlphaComponent(0.75)
+        hint.layer.cornerRadius = 16
+        hint.clipsToBounds = true
+        let sz = hint.intrinsicContentSize
+        hint.frame = CGRect(x: (frame.width - sz.width) / 2, y: 16, width: sz.width, height: sz.height + 8)
+        hint.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin]
+        addSubview(hint)
+        var cc = UIButton.Configuration.filled()
+        cc.title = "Cancel"
+        cc.cornerStyle = .capsule
+        cc.baseBackgroundColor = UIColor.black.withAlphaComponent(0.75)
+        let cancel = UIButton(configuration: cc)
+        cancel.sizeToFit()
+        cancel.frame.origin = CGPoint(x: (frame.width - cancel.frame.width) / 2, y: hint.frame.maxY + 10)
+        cancel.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin]
+        cancel.addAction(UIAction { [weak self] _ in self?.finish(nil) }, for: .touchUpInside)
+        addSubview(cancel)
+
+        let s = SamplerView.size
+        loupe.frame = CGRect(x: 0, y: 0, width: s, height: s)
+        loupe.isHidden = true
+        loupe.isUserInteractionEnabled = false
+        zoomed.frame = loupe.bounds
+        zoomed.layer.cornerRadius = s / 2
+        zoomed.clipsToBounds = true
+        zoomed.layer.magnificationFilter = .nearest   // crisp pixels
+        zoomed.contentMode = .scaleToFill
+        zoomed.backgroundColor = .white
+        loupe.addSubview(zoomed)
+        ring.path = UIBezierPath(ovalIn: loupe.bounds.insetBy(dx: 6, dy: 6)).cgPath
+        ring.fillColor = UIColor.clear.cgColor
+        ring.lineWidth = 12
+        loupe.layer.addSublayer(ring)
+        let outline = CAShapeLayer()
+        outline.path = UIBezierPath(ovalIn: loupe.bounds).cgPath
+        outline.fillColor = UIColor.clear.cgColor
+        outline.strokeColor = UIColor.white.cgColor
+        outline.lineWidth = 1.5
+        loupe.layer.addSublayer(outline)
+        loupe.layer.shadowColor = UIColor.black.cgColor
+        loupe.layer.shadowOpacity = 0.35
+        loupe.layer.shadowRadius = 8
+        loupe.layer.shadowOffset = CGSize(width: 0, height: 3)
+        // the pixel being picked: a small square in the middle
+        let cs = SamplerView.zoom + 4
+        cross.frame = CGRect(x: (s - cs) / 2, y: (s - cs) / 2, width: cs, height: cs)
+        cross.layer.borderColor = UIColor.white.cgColor
+        cross.layer.borderWidth = 1.5
+        cross.layer.shadowColor = UIColor.black.cgColor
+        cross.layer.shadowOpacity = 0.8
+        cross.layer.shadowRadius = 1
+        cross.layer.shadowOffset = .zero
+        loupe.addSubview(cross)
+        code.font = .monospacedSystemFont(ofSize: 13, weight: .semibold)
+        code.textColor = .white
+        code.backgroundColor = UIColor.black.withAlphaComponent(0.75)
+        code.layer.cornerRadius = 10
+        code.clipsToBounds = true
+        code.isHidden = true
+        addSubview(loupe)
+        addSubview(code)
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(track(_:)))
+        press.minimumPressDuration = 0
+        addGestureRecognizer(press)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func track(_ g: UILongPressGestureRecognizer) {
+        let p = g.location(in: self)
+        switch g.state {
+        case .began, .changed:
+            show(at: p)
+        case .ended:
+            show(at: p)
+            finish(current)
+        default:
+            finish(nil)
+        }
+    }
+
+    private func finish(_ hex: String?) {
+        let f = onDone
+        onDone = nil
+        f?(hex)
+    }
+
+    func show(at p: CGPoint) {
+        let s = SamplerView.size, z = SamplerView.zoom
+        // the enlarged spot: a (s / z)-point square around the touch from the snapshot
+        let side = s / z
+        let k = shot.scale
+        if let cg = shot.cgImage?.cropping(to: CGRect(x: (p.x - side / 2) * k, y: (p.y - side / 2) * k, width: side * k, height: side * k)) {
+            zoomed.image = UIImage(cgImage: cg, scale: k, orientation: .up)
+        }
+        let hex = colour(at: p)
+        current = hex
+        ring.strokeColor = parseColor(hex).cgColor
+        // above the touch (below it near the top edge), kept on screen
+        var c = CGPoint(x: p.x, y: p.y - s * 0.5 - 56)
+        if c.y - s / 2 < safeAreaInsets.top + 8 { c.y = p.y + s * 0.5 + 56 }
+        c.x = min(bounds.width - s / 2 - 8, max(s / 2 + 8, c.x))
+        loupe.center = c
+        loupe.isHidden = false
+        code.text = hex.uppercased()
+        let cz = code.intrinsicContentSize
+        code.frame = CGRect(x: c.x - cz.width / 2, y: c.y + s / 2 + 6, width: cz.width, height: cz.height + 4)
+        code.isHidden = false
+        accessibilityValue = hex
+    }
+
+    func colour(at p: CGPoint) -> String {
+        let x = min(pw - 1, max(0, Int(p.x * shot.scale))), y = min(ph - 1, max(0, Int(p.y * shot.scale)))
+        let i = (y * pw + x) * 4
+        guard i + 2 < px.count else { return "#000000" }
+        return String(format: "#%02x%02x%02x", px[i], px[i + 1], px[i + 2])
+    }
+}
+

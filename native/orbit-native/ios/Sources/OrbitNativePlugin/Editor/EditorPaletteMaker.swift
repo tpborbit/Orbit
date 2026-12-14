@@ -224,6 +224,19 @@ final class PaletteMakerController: UIViewController, UITextFieldDelegate {
         return (data, w, h)
     }
 
+    /// a picture's pixels at full size, as RGBA bytes
+    static func rawPixels(_ img: UIImage) -> ([UInt8], Int, Int) {
+        guard let cg = img.cgImage else { return ([0, 0, 0, 255], 1, 1) }
+        let w = cg.width, h = cg.height
+        var data = [UInt8](repeating: 0, count: w * h * 4)
+        data.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        return (data, w, h)
+    }
+
     /// the colour around a spot (3×3 average)
     static func sample(_ px: [UInt8], _ w: Int, _ h: Int, _ at: CGPoint) -> String {
         let cx = min(w - 1, max(0, Int(at.x * CGFloat(w)))), cy = min(h - 1, max(0, Int(at.y * CGFloat(h))))
