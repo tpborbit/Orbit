@@ -128,6 +128,7 @@ final class PalettePanelController: UIViewController {
         let grid = UIStackView()
         grid.axis = .vertical
         grid.spacing = 6
+        grid.alignment = .leading // rows keep their circles' size (not stretched to the panel's width)
         var row: UIStackView?
         for (i, c) in colors.enumerated() {
             if i % columns == 0 {
