@@ -96,6 +96,7 @@ final class PalettePanelController: UIViewController {
         header.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(header)
         let scroll = UIScrollView()
+        scrollView = scroll
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
         stack.axis = .vertical
@@ -191,9 +192,33 @@ final class PalettePanelController: UIViewController {
     /// which tab: Colours · Custom · Palettes (remembered; editing a toolbar colour opens Custom)
     private var tabNow: Int?
     private var colourTab: Int {
-        get { tabNow ?? (editIndex != nil ? 1 : min(2, max(0, UserDefaults.standard.integer(forKey: "orbit-colour-tab")))) }
-        set { tabNow = newValue; if editIndex == nil { UserDefaults.standard.set(newValue, forKey: "orbit-colour-tab") } }
+        get { tabNow ?? min(2, max(0, UserDefaults.standard.integer(forKey: "orbit-colour-tab"))) }
+        set {
+            saveScroll()
+            tabNow = newValue
+            UserDefaults.standard.set(newValue, forKey: "orbit-colour-tab")
+            restoreScrollPending = true
+        }
     }
+    /// where each tab was scrolled to, kept between openings
+    private weak var scrollView: UIScrollView?
+    private var restoreScrollPending = true
+    private func saveScroll() {
+        guard let sv = scrollView else { return }
+        UserDefaults.standard.set(Double(sv.contentOffset.y), forKey: "orbit-colour-scroll-\(tabNow ?? min(2, max(0, UserDefaults.standard.integer(forKey: "orbit-colour-tab"))))")
+    }
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard restoreScrollPending, let sv = scrollView, sv.contentSize.height > 0 else { return }
+        restoreScrollPending = false
+        let y = CGFloat(UserDefaults.standard.double(forKey: "orbit-colour-scroll-\(colourTab)"))
+        sv.contentOffset.y = max(0, min(y, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom))
+    }
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        saveScroll()
+    }
+
     /// a palette colour being edited (hold › Edit): Custom shows "Replace in …"
     private var replacing: (set: String, index: Int)?
 
@@ -545,12 +570,49 @@ final class PalettePanelController: UIViewController {
     }
     private var examples: [(String, [String])] {
         let have = Set(sets.map { ($0["colors"] as? [String] ?? []).map { $0.lowercased() } })
+        let names = Set(sets.compactMap { $0["name"] as? String })
         let hidden = Set(hiddenExamples)
         return ((tool == .highlighter ? PalettePanelController.readyMadeHighlight : []) + PalettePanelController.readyMade)
-            .filter { !have.contains($0.1.map { $0.lowercased() }) && !hidden.contains($0.0) }
+            .filter { !have.contains($0.1.map { $0.lowercased() }) && !hidden.contains($0.0) && !names.contains($0.0) }
     }
     private var sourceDelegate: PaletteSourceDelegate?
     private var photoDelegate: TapePhotoDelegate?
+
+    /// the colours a palette started with (kept when it's made; ready-made ones and the first palette are known by name)
+    private func original(of set: [String: Any]) -> [String]? {
+        if let o = set["original"] as? [String], !o.isEmpty { return o }
+        let name = set["name"] as? String ?? ""
+        if let r = (PalettePanelController.readyMadeHighlight + PalettePanelController.readyMade).first(where: { $0.0 == name }) { return r.1 }
+        if set["id"] as? String == "default" || name == "My palette" { return tool == .highlighter ? host?.config.highlighterPalette : host?.config.inkPalette }
+        return nil
+    }
+
+    private func revertAction(_ id: String, _ colors: [String]) -> UIAction {
+        let set = sets.first { $0["id"] as? String == id } ?? [:]
+        let o = original(of: set)
+        var same = true
+        if let o = o { same = o.map { $0.lowercased() } == colors.map { $0.lowercased() } }
+        let sub: String = o == nil ? "No original kept for this palette" : (same ? "Already as it started" : "\(o?.count ?? 0) colours")
+        return UIAction(title: "Revert to original", subtitle: sub, image: UIImage(systemName: "arrow.uturn.backward"), attributes: same ? .disabled : []) { [weak self] _ in self?.revert(id) }
+    }
+
+    private func revert(_ id: String) {
+        guard let set = sets.first(where: { $0["id"] as? String == id }), let o = original(of: set) else { return }
+        let name = set["name"] as? String ?? "palette"
+        let a = UIAlertController(title: "Revert “\(name)” to original?", message: "It goes back to its \(o.count) original colours. Colours you added or changed in it are removed.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Revert", style: .destructive) { [weak self] _ in
+            self?.revertNow(id)
+            self?.host?.showToast("“\(name)” is back to its original colours")
+        })
+        present(a, animated: true)
+    }
+
+    func revertNow(_ id: String) {
+        guard let set = sets.first(where: { $0["id"] as? String == id }), let o = original(of: set) else { return }
+        setColours(id, o)
+        build()
+    }
 
     private func colours(of id: String) -> [String] { sets.first { $0["id"] as? String == id }?["colors"] as? [String] ?? [] }
 
@@ -566,7 +628,7 @@ final class PalettePanelController: UIViewController {
         for c in colors { let l = c.lowercased(); if !seen.contains(l) { seen.insert(l); cs.append(l) } }
         guard !cs.isEmpty else { host?.showToast("No colours found"); return }
         var s = sets
-        s.append(["id": newId(), "name": name.isEmpty ? "Palette \(s.count + 1)" : name, "colors": cs])
+        s.append(["id": newId(), "name": name.isEmpty ? "Palette \(s.count + 1)" : name, "colors": cs, "original": cs])
         sets = s
         colourTab = 2
         build()
@@ -699,6 +761,7 @@ final class PalettePanelController: UIViewController {
                 UIAction(title: "Use on my toolbar", image: UIImage(systemName: "checkmark.circle"), state: active ? .on : .off) { [weak self] _ in self?.switchSet(id) },
                 UIAction(title: "Rename", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.renameSet(id) },
                 UIAction(title: "Duplicate", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.addSet("\(name) copy", colors) },
+                revertAction(id, colors),
                 UIAction(title: "Share", image: UIImage(systemName: "square.and.arrow.up")) { [weak self, weak more] _ in self?.share(name, colors, from: more) },
                 UIMenu(options: .displayInline, children: [
                     UIAction(title: "Move up", image: UIImage(systemName: "arrow.up"), attributes: index > 0 ? [] : .disabled) { [weak self] _ in self?.moveSet(id, -1) },
@@ -1121,7 +1184,7 @@ final class PalettePanelController: UIViewController {
         }
         let id = newId()
         var s = sets
-        s.append(["id": id, "name": name, "colors": colors])
+        s.append(["id": id, "name": name, "colors": colors, "original": colors])
         sets = s
         // a pinned ready-made palette stays pinned as the set made from it
         var pins = pinnedIds(paletteEntries())
@@ -1143,7 +1206,7 @@ final class PalettePanelController: UIViewController {
             let cur = self.host?.config.ink[self.tool]?.color ?? "#1d1d1f"
             let id = newId()
             var s = self.sets
-            s.append(["id": id, "name": typed.isEmpty ? "Palette \(s.count + 1)" : typed, "colors": copy ? (self.host?.palette(self.tool) ?? [cur]) : [cur]])
+            s.append(["id": id, "name": typed.isEmpty ? "Palette \(s.count + 1)" : typed, "colors": copy ? (self.host?.palette(self.tool) ?? [cur]) : [cur], "original": copy ? (self.host?.palette(self.tool) ?? [cur]) : [cur]])
             self.sets = s
             self.switchSet(id)
         }

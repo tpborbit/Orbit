@@ -1164,6 +1164,19 @@ extension EditorViewController {
         let customOK = !all(panel.view, "colour-add-preset").isEmpty
         if let seg2 = all(panel.view, "colour-tabs").first as? UISegmentedControl { seg2.selectedSegmentIndex = 2; seg2.sendActions(for: .valueChanged) }
         panel.addSet("Self-test palette", ["#112233", "#445566"])
+        // revert: change the new palette, then put it back
+        var revertOK = false
+        if var sets = (s.config.options["paletteSets"] as? [String: Any])?["ink"] as? [[String: Any]], let i = sets.firstIndex(where: { $0["name"] as? String == "Self-test palette" }), let id = sets[i]["id"] as? String {
+            sets[i]["colors"] = ["#abcdef"]
+            var a = s.config.options["paletteSets"] as? [String: Any] ?? [:]; a["ink"] = sets; s.config.options["paletteSets"] = a
+            panel.revertNow(id)
+            let now = ((s.config.options["paletteSets"] as? [String: Any])?["ink"] as? [[String: Any]])?.first { $0["id"] as? String == id }?["colors"] as? [String]
+            revertOK = now == ["#112233", "#445566"]
+        }
+        // the panel opens on the tab last used, also when editing a toolbar colour
+        let again = PalettePanelController(host: s, tool: .pen, editIndex: 0)
+        again.loadViewIfNeeded()
+        let tabKept = (all(again.view, "colour-tabs").first as? UISegmentedControl)?.selectedSegmentIndex == 2
         let cards = all(panel.view, "palette-card").count
         let after = ((s.config.options["paletteSets"] as? [String: Any])?["ink"] as? [[String: Any]])?.count ?? 0
         // tidy up
@@ -1183,8 +1196,8 @@ extension EditorViewController {
         sampler.show(at: CGPoint(x: 150, y: 150))
         let loupeOK = sampler.colour(at: CGPoint(x: 40, y: 40)) == "#336699" && sampler.accessibilityValue == "#ffcc00"
         let countsOK: Bool = after == max(1, before) + 1 && cards == after
-        let ok = pictureOK && filesOK && customOK && countsOK && loupeOK
-        SelfTest.log(ok ? "colour panel PASS (picture → 4 colours, .gpl .ase .swatches read, \(cards) palette cards)" : "colour panel FAIL picture=\(found.sorted()) files=\(filesOK) gpl=\(String(describing: gpl)) ase=\(String(describing: aseR)) sw=\(String(describing: sw)) custom=\(customOK) loupe=\(loupeOK) sets \(before)→\(after) cards=\(cards)")
+        let ok = pictureOK && filesOK && customOK && countsOK && loupeOK && revertOK && tabKept
+        SelfTest.log(ok ? "colour panel PASS (picture → 4 colours, .gpl .ase .swatches read, \(cards) palette cards)" : "colour panel FAIL picture=\(found.sorted()) files=\(filesOK) gpl=\(String(describing: gpl)) ase=\(String(describing: aseR)) sw=\(String(describing: sw)) custom=\(customOK) loupe=\(loupeOK) revert=\(revertOK) tab=\(tabKept) sets \(before)→\(after) cards=\(cards)")
     }
 
     func selfTestWashi() {
