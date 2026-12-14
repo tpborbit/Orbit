@@ -1248,8 +1248,16 @@ extension EditorViewController {
     func popover(_ vc: UIViewController, from anchor: UIView?, onClose: (() -> Void)? = nil) {
         vc.modalPresentationStyle = .popover
         vc.overrideUserInterfaceStyle = config.darkUI ? .dark : .light
-        vc.popoverPresentationController?.sourceView = anchor ?? toolBar
-        vc.popoverPresentationController?.sourceRect = (anchor ?? toolBar).bounds
+        // pinned to where the button is on screen, not to the button: the toolbar is rebuilt while panels are open
+        // (a colour changed, a tool set), and a panel tied to a button that's gone jumps to a corner
+        let a = anchor ?? toolBar
+        if a.window != nil {
+            vc.popoverPresentationController?.sourceView = view
+            vc.popoverPresentationController?.sourceRect = a.convert(a.bounds, to: view)
+        } else {
+            vc.popoverPresentationController?.sourceView = a
+            vc.popoverPresentationController?.sourceRect = a.bounds
+        }
         vc.popoverPresentationController?.permittedArrowDirections = [.up, .down]
         let d = PopoverCloser(onClose)
         vc.popoverPresentationController?.delegate = d
