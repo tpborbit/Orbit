@@ -225,6 +225,7 @@ extension EditorViewController {
                     SelfTest.log(ok ? "desk PASS (picked colour shows at once, theme \(s.config.darkUI ? "dark" : "light"))" : "desk FAIL (shows \(s.view.backgroundColor.map { DeskColourDelegate.hex($0) } ?? "none"))")
                 }
             }),
+            ("text & underline: sizes, tap, handwriting size, favourites, selected box", { [weak self] in self?.selfTestTextUnderline() }),
             ("colour panel: three tabs, palettes from a picture and from files", { [weak self] in self?.selfTestColourPanel() }),
             ("tape: Customise panel and opacity", { [weak self] in
                 guard let s = self, let page = s.pageViews.first else { SelfTest.log("tape panel FAIL no page"); return }
@@ -1113,6 +1114,62 @@ extension EditorViewController {
             x += adv.width
         }
         return ids
+    }
+
+    func selfTestTextUnderline() {
+        guard let page = pageViews.first else { SelfTest.log("text underline FAIL no page"); return }
+        let owner = page.page.ownerId
+        let before = Set(model.on(owner).map { $0.id })
+        // a tap with the underline tool on empty page: nothing
+        setUnderlineTool()
+        addUnderline(page: page, from: CGPoint(x: 300, y: 700), to: CGPoint(x: 303, y: 700))
+        let tapNothing = model.on(owner).filter { !before.contains($0.id) }.isEmpty
+        // three sizes: the thick one draws a thicker line than the thin one
+        underlineStyle = .straight
+        underlineSizeIndex = 0
+        addUnderline(page: page, from: CGPoint(x: 80, y: 720), to: CGPoint(x: 260, y: 720))
+        underlineSizeIndex = 2
+        addUnderline(page: page, from: CGPoint(x: 80, y: 740), to: CGPoint(x: 260, y: 740))
+        let lines = model.on(owner).filter { !before.contains($0.id) && ($0.data["kind"] as? String) == "line" }.sorted { $0.y < $1.y }
+        let sizesOK = lines.count == 2 && num(lines[0].data["strokeWidth"], 0) < num(lines[1].data["strokeWidth"], 0)
+        let endsOK = lines.first.map { abs(CGFloat($0.x + $0.width) - 260) < 2 } ?? false
+        underlineSizeIndex = 1
+        // a tap on a text box underlines that box
+        var d = textDefaults(); d["text"] = "Hello"
+        let now = isoNow()
+        let boxD: [String: Any] = ["id": newId(), "ownerId": owner, "type": "text", "x": 100, "y": 780, "width": 160, "height": 40, "rotation": 0,
+                                   "z": model.nextZ(owner), "locked": false, "data": d, "createdAt": now, "updatedAt": now]
+        var tapBox = false
+        if let box = EdObject(boxD) {
+            model.commit([(box.id, box)])
+            let n0 = model.on(owner).count
+            addUnderline(page: page, from: CGPoint(x: 150, y: 800), to: CGPoint(x: 151, y: 800))
+            tapBox = model.on(owner).count > n0
+            // the Text tool's bar changes a selected box
+            setTool(.text)
+            selection = [box.id]
+            setTextOpt("fontSize", 44)
+            let sel = num(model.objects[box.id]?.data["fontSize"], 0) == 44
+            // favourites: saved and used
+            let had = EditorViewController.textFavourites
+            config.text["font"] = "serif"; config.text["color"] = "#e04557"; config.text["fontSize"] = 30
+            saveTextFavourite()
+            config.text["font"] = "mono"; config.text["fontSize"] = 12
+            if let f = EditorViewController.textFavourites.last { applyTextFavourite(f) }
+            let favOK = config.text["font"] as? String == "serif" && num(config.text["fontSize"], 0) == 30 && (model.objects[box.id]?.data["font"] as? String) == "serif"
+            EditorViewController.textFavourites = had
+            selection = []
+            SelfTest.log(sel && favOK ? "text box PASS (bar changes a selected box, favourite saved and used)" : "text box FAIL (selected \(sel), favourite \(favOK))")
+        }
+        // handwriting size: the letters of "NOTE" come out as tall as the ink
+        let size = EditorViewController.textSize(matching: 60, lines: ["NOTE"], font: nil, bold: false)
+        let f = EditorViewController.uiFont(nil, size: size, bold: false, italic: false)
+        let h = CTLineGetImageBounds(CTLineCreateWithAttributedString(NSAttributedString(string: "NOTE", attributes: [.font: f])), nil).height
+        let sizeOK = abs(h - 60) < 3
+        model.commit(model.on(owner).filter { !before.contains($0.id) }.map { ($0.id, nil) })
+        setTool(.ink(config.penType))
+        SelfTest.log(tapNothing && sizesOK && endsOK && tapBox && sizeOK ? "underline PASS (tap draws nothing, 3 sizes, ends where lifted, tap on text underlines it; NOTE \(Int(size)) pt for 60 pt ink)" :
+            "underline FAIL (tap \(tapNothing), sizes \(sizesOK), ends \(endsOK), tap box \(tapBox), NOTE height \(Int(h)) for 60)")
     }
 
     func selfTestColourPanel() {

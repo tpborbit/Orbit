@@ -1889,6 +1889,18 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // words selected while typing: only they change
         if styleSelectedText(key, value) { return }
         config.text[key] = value
+        // text boxes selected (not being typed in), also ones made from handwriting: they change too
+        if editingText == nil {
+            let boxes = selection.compactMap { model.objects[$0] }.filter { $0.type == "text" && !$0.locked }
+            if !boxes.isEmpty {
+                model.commit(boxes.map { o -> (String, EdObject?) in
+                    var n = o.updatingData { $0[key] = value }
+                    n.height = TextDraw.fitHeight(n)
+                    return (n.id, n)
+                })
+                drawSelection()
+            }
+        }
         if let id = editingText, let o = model.objects[id] {
             model.live([(id, o.updatingData { $0[key] = value })])
             model.endGesture()
@@ -2162,7 +2174,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if kind == "tape" { ll.fillColor = parseColor(config.shape["stroke"] as? String ?? "#ff9f0a").cgColor }
         if kind == "washi" { ll.fillColor = parseColor(washiStyle.top.base).withAlphaComponent(0.8).cgColor }
         ll.strokeColor = parseColor(config.shape["stroke"] as? String ?? "#1d1d1f").cgColor
-        ll.lineWidth = CGFloat(num(config.shape["strokeWidth"], 2))
+        ll.lineWidth = CGFloat(kind == "underline" ? underlineWidth : num(config.shape["strokeWidth"], 2))
         let lw = Double(ll.lineWidth)
         switch config.shape["lineStyle"] as? String {
         case "dashed": ll.lineDashPattern = [NSNumber(value: lw * 3), NSNumber(value: lw * 2.2)]; ll.lineCap = .butt

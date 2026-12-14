@@ -84,13 +84,13 @@ enum UnderlineStyle: String, CaseIterable {
     }
 
     /// a small picture of the style for the menu
-    func preview(_ color: UIColor) -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 64, height: 18)).image { ctx in
+    func preview(_ color: UIColor, sw base: CGFloat = 1.6, width: CGFloat = 64, height: CGFloat = 18) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: width, height: height)).image { ctx in
             let c = ctx.cgContext
             c.setStrokeColor(color.cgColor); c.setFillColor(color.cgColor)
             c.setLineCap(.round); c.setLineJoin(.round)
-            for p in parts(x0: 4, x1: 60, y: 9, sw: 1.6) {
-                let sw = CGFloat((p.extra["strokeWidth"] as? Double).map { min($0, 7) } ?? 1.6)
+            for p in parts(x0: 4, x1: width - 4, y: height / 2, sw: base) {
+                let sw = CGFloat((p.extra["strokeWidth"] as? Double).map { min($0, height * 0.4) } ?? Double(base))
                 c.setLineWidth(sw)
                 c.setAlpha(CGFloat(p.extra["opacity"] as? Double ?? 1))
                 if p.extra["dash"] as? Bool == true { c.setLineDash(phase: 0, lengths: [5, 3]) } else if p.extra["dotted"] as? Bool == true { c.setLineDash(phase: 0, lengths: [0, 4]) } else { c.setLineDash(phase: 0, lengths: []) }
@@ -130,13 +130,112 @@ extension EditorViewController {
         })
     }
 
-    /// the drag from `a` to `b`: horizontal at the start's height
+    /// three sizes like the pen, kept for each style (thin · medium · thick)
+    static let underlineDefaultSizes: [Double] = [1.5, 3, 5]
+    var underlineSizes: [Double] {
+        get {
+            let all = config.shape["ulSizes"] as? [String: Any] ?? [:]
+            let v = (all[underlineStyle.rawValue] as? [Any])?.map { num($0, 2) } ?? []
+            return v.count == 3 ? v : EditorViewController.underlineDefaultSizes
+        }
+        set {
+            var all = config.shape["ulSizes"] as? [String: Any] ?? [:]
+            all[underlineStyle.rawValue] = newValue
+            config.shape["ulSizes"] = all
+        }
+    }
+    var underlineSizeIndex: Int {
+        get { min(2, max(0, Int(num(config.shape["ulSize"], 1)))) }
+        set { config.shape["ulSize"] = newValue }
+    }
+    var underlineWidth: Double { underlineSizes[underlineSizeIndex] }
+
+    /// the three size dots on the underline bar: tap one to use it, tap the one in use to set its size
+    func underlineSizeButtons() -> [UIView] {
+        let colour = config.shape["stroke"] as? String ?? "#1d1d1f"
+        return underlineSizes.enumerated().map { i, sz in
+            let active = i == underlineSizeIndex
+            let b = UIButton(type: .custom)
+            b.widthAnchor.constraint(equalToConstant: 36).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 40).isActive = true
+            b.layer.cornerRadius = 12
+            b.backgroundColor = active ? accentSoft : .clear
+            let d = min(22, max(3, CGFloat(sz) * 3))
+            let dot = UIView(frame: CGRect(x: (36 - d) / 2, y: (40 - d) / 2, width: d, height: d))
+            dot.backgroundColor = Invert.show(colour, config.invert)
+            dot.layer.cornerRadius = d / 2
+            dot.isUserInteractionEnabled = false
+            b.addSubview(dot)
+            b.accessibilityLabel = String(format: "Underline size %d (%.1f)", i + 1, sz)
+            b.accessibilityIdentifier = "underline-size-\(i)"
+            b.addAction(UIAction { [weak self, weak b] _ in
+                guard let self = self else { return }
+                if active { self.openUnderlineSizeEditor(slot: i, from: b) } else { self.underlineSizeIndex = i; self.rebuildTools() }
+            }, for: .touchUpInside)
+            return b
+        }
+    }
+
+    func openUnderlineSizeEditor(slot: Int, from anchor: UIView?) {
+        let vc = UIViewController()
+        vc.preferredContentSize = CGSize(width: 290, height: 150)
+        let title = UILabel()
+        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        title.text = "\(underlineStyle.title) · size \(slot + 1)"
+        let value = UILabel()
+        value.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        value.textColor = .secondaryLabel
+        let preview = UIImageView()
+        preview.backgroundColor = UIColor.secondarySystemFill
+        preview.layer.cornerRadius = 12
+        preview.contentMode = .center
+        let slider = UISlider()
+        slider.minimumValue = 0.5
+        slider.maximumValue = 12
+        slider.minimumTrackTintColor = accent
+        let colour = parseColor(config.shape["stroke"] as? String ?? "#1d1d1f")
+        func show() {
+            let v = underlineSizes[slot]
+            value.text = String(format: "%.1f", v)
+            slider.value = Float(v)
+            preview.image = underlineStyle.preview(colour, sw: CGFloat(v), width: 220, height: 44)
+        }
+        slider.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            var s = self.underlineSizes
+            s[slot] = Double((slider.value * 2).rounded() / 2)
+            self.underlineSizes = s
+            show()
+        }, for: .valueChanged)
+        let head = UIStackView(arrangedSubviews: [title, UIView(), value])
+        let stack = UIStackView(arrangedSubviews: [head, preview, slider])
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        vc.view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -14),
+            stack.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: 14),
+            preview.heightAnchor.constraint(equalToConstant: 48),
+        ])
+        show()
+        popover(vc, from: anchor) { [weak self] in self?.rebuildTools() }
+    }
+
+    /// the drag from `a` to `b`: horizontal at the start's height, ending where you lift.
+    /// A tap (or a very short drag) underlines the text box under it, or draws nothing.
     func addUnderline(page: PageView, from a: CGPoint, to b: CGPoint) {
-        let x0 = min(a.x, b.x)
+        var x0 = min(a.x, b.x)
         var x1 = max(a.x, b.x)
-        if x1 - x0 < 12 { x1 = x0 + 160 }
-        let y = a.y
-        let sw = CGFloat(num(config.shape["strokeWidth"], 2))
+        var y = a.y
+        if x1 - x0 < 12 {
+            guard let box = model.on(page.page.ownerId).first(where: { $0.type == "text" && $0.rotation == 0 && CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height).insetBy(dx: -4, dy: -6).contains(a) }) else { return }
+            x0 = CGFloat(box.x) + 4
+            x1 = CGFloat(box.x + box.width) - 4
+            y = CGFloat(box.y + box.height) + 2
+        }
+        let sw = CGFloat(underlineWidth)
         let colour = config.shape["stroke"] as? String ?? "#1d1d1f"
         let owner = page.page.ownerId
         let parts = underlineStyle.parts(x0: x0, x1: x1, y: y, sw: sw)
