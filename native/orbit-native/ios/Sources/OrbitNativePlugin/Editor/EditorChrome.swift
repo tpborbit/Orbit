@@ -888,7 +888,15 @@ extension EditorViewController {
             sel.showsMenuAsPrimaryAction = true
         }
         buttons["select"] = sel
-        buttons["text"] = toolButton("type", "Text", active: tool == .text) { [weak self] in self?.setTool(.text) }
+        var textRef: UIButton?
+        let textActive = tool == .text
+        let textBtn = toolButton("type", "Text (tap again for favourites)", active: textActive) { [weak self] in
+            guard let self = self else { return }
+            // tapped again (like the pen): text favourites and fonts
+            if textActive { self.openTextFavouritesPanel(from: textRef) } else { self.setTool(.text) }
+        }
+        textRef = textBtn
+        buttons["text"] = textBtn
         buttons["tape"] = toolButton("rectangle.dashed", "Washi", active: isTapeTool) { [weak self] in self?.setTapeTool() }
         buttons["shape"] = toolButton("shapes", "Shapes", active: tool == .shape && !isUnderlineTool && !isTapeTool) { [weak self] in self?.leaveUnderlineKind(); self?.setTool(.shape); self?.rebuildTools() }
         buttons["underline"] = toolButton("underline", "Underline", active: isUnderlineTool) { [weak self] in self?.setUnderlineTool() }
@@ -1000,6 +1008,7 @@ extension EditorViewController {
 
     func hint(_ s: String) -> UILabel {
         let l = UILabel()
+        l.setContentCompressionResistancePriority(.required, for: .horizontal) // the bar scrolls; the words aren't cut
         l.text = s
         l.textColor = UIColor(white: 1, alpha: 0.6)
         l.font = .systemFont(ofSize: 13)

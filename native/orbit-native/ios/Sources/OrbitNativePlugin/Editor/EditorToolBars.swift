@@ -135,7 +135,7 @@ extension EditorViewController {
         let font = UIButton(configuration: fc)
         font.accessibilityLabel = "Font"
         font.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        font.menu = UIMenu(children: EditorViewController.fontNames.map { k, label in
+        font.menu = UIMenu(children: [textFavouritesMenu()] + EditorViewController.fontNames.map { k, label in
             UIAction(title: label, state: k == (fontKey ?? "sans") ? .on : .off) { [weak self] _ in self?.setTextOpt("font", k) }
         } + [UIMenu(options: .displayInline, children: [UIAction(title: "More fonts…", image: UIImage(systemName: "textformat")) { [weak self] _ in
             guard let self = self else { return }
@@ -208,8 +208,9 @@ extension EditorViewController {
             let stroke = (config.shape["stroke"] as? String ?? "#1d1d1f").lowercased()
             optionStack.addArrangedSubview(optionCaption("Line"))
             optionStack.addArrangedSubview(optionDot(stroke, label: "Line colour") { [weak self] b in self?.openShapePanel(from: b) })
-            let sw = num(config.shape["strokeWidth"], 2)
-            optionStack.addArrangedSubview(optionPill(widthImage(sw), "\(Int(sw))", label: "Line width \(Int(sw))") { [weak self] b in self?.openShapePanel(from: b) })
+            optionStack.addArrangedSubview(divider())
+            underlineSizeButtons().forEach { optionStack.addArrangedSubview($0) }
+            optionStack.addArrangedSubview(divider())
             optionStack.addArrangedSubview(hint("Drag under words"))
             return
         }
