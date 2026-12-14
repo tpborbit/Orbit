@@ -1485,8 +1485,9 @@ extension EditorViewController {
         favHead.font = .systemFont(ofSize: 12, weight: .semibold)
         favHead.textColor = .secondaryLabel
         stack.addArrangedSubview(favHead)
+        stack.setCustomSpacing(10, after: favHead)
         let favRow = UIStackView()
-        favRow.spacing = 8
+        favRow.spacing = 10
         favRow.alignment = .center
         for (i, f) in EditorViewController.penFavourites.enumerated() {
             let ft = InkTool(rawValue: f["type"] as? String ?? "") ?? .ballpoint
@@ -1520,12 +1521,18 @@ extension EditorViewController {
         }
         if EditorViewController.penFavourites.count < 5 {
             var c = UIButton.Configuration.gray()
-            c.image = UIImage(systemName: "plus")
+            c.image = UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))
             c.cornerStyle = .capsule
+            // with no favourites yet the button says what it does
+            if EditorViewController.penFavourites.isEmpty {
+                c.title = "Save this pen"
+                c.imagePadding = 6
+                c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 16)
+            }
             let add = UIButton(configuration: c)
             add.accessibilityLabel = "Save this pen as a favourite"
-            add.widthAnchor.constraint(equalToConstant: 38).isActive = true
             add.heightAnchor.constraint(equalToConstant: 38).isActive = true
+            if !EditorViewController.penFavourites.isEmpty { add.widthAnchor.constraint(equalToConstant: 38).isActive = true }
             add.addAction(UIAction { [weak self, weak vc] _ in
                 guard let self = self else { return }
                 let t = self.config.penType
@@ -1537,7 +1544,14 @@ extension EditorViewController {
         }
         favRow.addArrangedSubview(UIView())
         stack.addArrangedSubview(favRow)
-        stack.setCustomSpacing(12, after: favRow)
+        let favNote = UILabel()
+        favNote.text = EditorViewController.penFavourites.isEmpty ? "Keeps the pen type, colour and size — one tap to get it back" : "Tap one to use it · hold to remove"
+        favNote.font = .systemFont(ofSize: 12)
+        favNote.textColor = .secondaryLabel
+        favNote.numberOfLines = 0
+        stack.setCustomSpacing(8, after: favRow)
+        stack.addArrangedSubview(favNote)
+        stack.setCustomSpacing(22, after: favNote)
         let head = UILabel()
         head.text = "PEN TYPE"
         head.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -1675,14 +1689,14 @@ extension EditorViewController {
         stack.addArrangedSubview(stab)
         vc.view.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: 12),
-            stack.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -12),
-            stack.topAnchor.constraint(equalTo: vc.view.topAnchor, constant: 12),
+            stack.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: 18),
+            stack.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -18),
+            stack.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: 18),
         ])
-        // as tall as what's in it (pen types, Write to text, Stabilization), so nothing is cut off
-        let fit = stack.systemLayoutSizeFitting(CGSize(width: 266, height: UIView.layoutFittingCompressedSize.height),
+        // as tall as what's in it (favourites, pen types, Write to text, Stabilization), so nothing is cut off
+        let fit = stack.systemLayoutSizeFitting(CGSize(width: 274, height: UIView.layoutFittingCompressedSize.height),
                                                 withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-        vc.preferredContentSize = CGSize(width: 290, height: max(250, ceil(fit.height) + 24))
+        vc.preferredContentSize = CGSize(width: 310, height: max(250, ceil(fit.height) + 40))
         popover(vc, from: anchor) { [weak self] in self?.rebuildTools() }
     }
 }
