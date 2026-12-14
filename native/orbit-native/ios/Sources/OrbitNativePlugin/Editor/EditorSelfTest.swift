@@ -1123,7 +1123,13 @@ extension EditorViewController {
         }
         let (px, w, h) = PaletteMakerController.pixels(img)
         let found = Set(PaletteMakerController.mainColours(px, w, h, count: 4).map { $0.hex })
-        let pictureOK = found == ["#ff0000", "#00ff00", "#0000ff", "#ffff00"]
+        // within a shade or two (iPadOS converts colour spaces when drawing)
+        func near(_ a: String, _ b: String) -> Bool {
+            var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, x: CGFloat = 0
+            parseColor(a).getRed(&r1, green: &g1, blue: &b1, alpha: &x); parseColor(b).getRed(&r2, green: &g2, blue: &b2, alpha: &x)
+            return max(abs(r1 - r2), abs(g1 - g2), abs(b1 - b2)) < 4 / 255
+        }
+        let pictureOK = found.count == 4 && ["#ff0000", "#00ff00", "#0000ff", "#ffff00"].allSatisfy { want in found.contains { near($0, want) } }
         // palette files
         let gpl = PaletteMakerController.readPaletteFile("GIMP Palette\nName: Test\n#\n255 0 0 Red\n0 128 255 Blue\n".data(using: .utf8)!, name: "x")
         var ase = Data("ASEF".utf8)
