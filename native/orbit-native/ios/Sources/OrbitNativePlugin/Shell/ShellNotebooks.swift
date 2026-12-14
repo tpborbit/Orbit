@@ -999,7 +999,7 @@ final class ShellFolderCell: UICollectionViewCell {
 
     func set(_ title: String, sub s: String, color: UIColor, theme t: ShellTheme, menu: UIMenu? = nil) {
         if chev.superview == nil { contentView.addSubview(chev); contentView.addSubview(check) }
-        chev.setImage(UIImage(systemName: "chevron.down.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular))?.withTintColor(t.text3, renderingMode: .alwaysOriginal), for: .normal)
+        chev.setImage(UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))?.withTintColor(t.accent, renderingMode: .alwaysOriginal), for: .normal)
         chev.menu = menu
         chev.showsMenuAsPrimaryAction = true
         chev.isHidden = menu == nil
@@ -1388,7 +1388,7 @@ final class ShellDocCell: UICollectionViewCell {
 
     func set(_ d: ShellDoc, theme t: ShellTheme, folder: ShellFolder?, cover: UIImage?, menu: UIMenu? = nil) {
         if chev.superview == nil { contentView.addSubview(chev) }
-        chev.setImage(UIImage(systemName: "chevron.down.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular))?.withTintColor(t.text3, renderingMode: .alwaysOriginal), for: .normal)
+        chev.setImage(UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))?.withTintColor(t.accent, renderingMode: .alwaysOriginal), for: .normal)
         chev.menu = menu
         chev.showsMenuAsPrimaryAction = true
         chev.isHidden = menu == nil
