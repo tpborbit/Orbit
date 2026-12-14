@@ -214,11 +214,6 @@ final class PalettePanelController: UIViewController {
         let y = CGFloat(UserDefaults.standard.double(forKey: "orbit-colour-scroll-\(colourTab)"))
         sv.contentOffset.y = max(0, min(y, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom))
     }
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        saveScroll()
-    }
-
     /// a palette colour being edited (hold › Edit): Custom shows "Replace in …"
     private var replacing: (set: String, index: Int)?
 
@@ -330,6 +325,7 @@ final class PalettePanelController: UIViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        saveScroll()
         // a colour made with the picker (not saved to presets) is still kept under Your custom colours
         guard let host = host, editIndex != nil || host.palette(tool).contains(where: { $0.lowercased() == draft.lowercased() }) else { return }
         if !host.presetColors.contains(where: { $0.lowercased() == draft.lowercased() }) { host.rememberCustom(draft) }
