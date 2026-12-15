@@ -21,7 +21,7 @@ if (isIosApp) void import('./features/nativeShell/windowSync').then((m) => m.sta
 
 // iPad simulator self-test (CI only, launched with ORBIT_SELFTEST=1): skip sign-in, open a test notebook
 if (isIosApp) {
-  const timeout = new Promise<{ on: boolean }>((r) => setTimeout(() => r({ on: false }), 800))
+  const timeout = new Promise<{ on: boolean }>((r) => setTimeout(() => r({ on: false }), 2500))
   void Promise.race([OrbitNative.selfTest().catch(() => ({ on: false })), timeout]).then(async ({ on }) => {
     if (on) {
       ;(window as unknown as { __orbitSelfTest?: boolean }).__orbitSelfTest = true
