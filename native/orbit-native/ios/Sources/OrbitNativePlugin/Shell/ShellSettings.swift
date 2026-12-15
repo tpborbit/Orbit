@@ -118,6 +118,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         writing += [
             .menu("Pencil & touch", "How fingers behave on the writing surface", [("pencil-write-finger-nav", "Pencil writes, finger navigates"), ("pencil-only", "Pencil only"), ("finger-draw", "Finger draws too")], s("inputMode", "pencil-write-finger-nav"), { [weak self] v in self?.set(["inputMode": v]) }),
             .toggle("Pressure sensitivity", "Uses Apple Pencil pressure", s("pressure", true), { [weak self] v in self?.set(["pressure": v]) }),
+            .toggle("Scratch to erase", "Scribble over ink with a pen to erase it", UserDefaults.standard.object(forKey: "orbit-scratch-erase") as? Bool ?? true, { v in UserDefaults.standard.set(v, forKey: "orbit-scratch-erase") }),
             .segment("Pencil pressure", "Soft: a light hand gets bold lines. Firm: press harder for bold.", [("soft", "Soft"), ("normal", "Normal"), ("firm", "Firm")], UserDefaults.standard.string(forKey: "orbit-pencil-pressure") ?? "normal", { v in UserDefaults.standard.set(v, forKey: "orbit-pencil-pressure") }),
             deskRow(dark: false),
             deskRow(dark: true),

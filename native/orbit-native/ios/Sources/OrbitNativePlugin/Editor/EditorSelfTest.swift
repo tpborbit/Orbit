@@ -227,7 +227,7 @@ extension EditorViewController {
             }),
             ("text & underline: sizes, tap, handwriting size, favourites, selected box", { [weak self] in self?.selfTestTextUnderline() }),
             ("colour panel: three tabs, palettes from a picture and from files", { [weak self] in self?.selfTestColourPanel() }),
-            ("tools redesign: short bars, tap-again panels, erase only text, arrow heads", { [weak self] in self?.selfTestToolsRedesign() }),
+            ("tools redesign: short bars, tap-again panels, erase only text, arrow heads, scratch to erase", { [weak self] in self?.selfTestToolsRedesign() }),
             ("tape: Customise panel and opacity", { [weak self] in
                 guard let s = self, let page = s.pageViews.first else { SelfTest.log("tape panel FAIL no page"); return }
                 s.config.shape["washi"] = WashiStyle().dict
@@ -1240,6 +1240,19 @@ extension EditorViewController {
         let laserOK = laserColour == "#30d158"
         laserColour = oldC
         SelfTest.log((both.sublayers?.count ?? 0) == 3 && (one.sublayers?.count ?? 0) == 2 && laserOK ? "arrow heads & laser colour PASS" : "arrow heads FAIL (both \(both.sublayers?.count ?? 0), one \(one.sublayers?.count ?? 0), laser \(laserOK))")
+        // scratch to erase: a zig-zag over a line erases it; a "W" (3 turns) and a zig-zag on empty paper don't
+        let line = EdObject.newStroke(ownerId: owner, z: model.nextZ(owner), abs: [300, 960, 0.5, 340, 940, 0.5, 380, 920, 0.5, 420, 900, 0.5], tool: .ballpoint, color: "#d22", size: 2, pressure: true)
+        model.commit([(line.id, line)])
+        var zig: [Double] = []
+        for k in 0..<7 { for t in 0..<6 { let y = k % 2 == 0 ? 905 + Double(t) * 8 : 945 - Double(t) * 8; zig += [340 + Double(k) * 6 + Double(t), y, 0.5] } }
+        var w: [Double] = []
+        for k in 0..<4 { for t in 0..<8 { let y = k % 2 == 0 ? 1000 + Double(t) * 6 : 1042 - Double(t) * 6; w += [100 + Double(k) * 28 + Double(t) * 3.5, y, 0.5] } }
+        let scribbleOK = EditorViewController.isScribble(zig, zoom: zoom) && !EditorViewController.isScribble(w, zoom: zoom)
+        let empty = zig.enumerated().map { $0.offset % 3 == 1 ? $0.element + 300 : $0.element }
+        let emptyKept = !scratchErased(empty, owner: owner, width: 2)
+        let erased = scratchErased(zig, owner: owner, width: 2) && model.objects[line.id] == nil
+        SelfTest.log(scribbleOK && emptyKept && erased ? "scratch to erase PASS" : "scratch to erase FAIL (scribble \(scribbleOK), empty \(emptyKept), erased \(erased))")
+        if model.objects[line.id] != nil { model.commit([(line.id, nil)]) }
         config.shape = oldShape
         config.eraserOnly = oldOnly
         setTool(.ink(config.penType))
@@ -1437,7 +1450,8 @@ extension EditorViewController {
             check("hit right edge", selHit(h.right) == .stretchW)
             check("hit top edge", selHit(h.top) == .stretchH)
             check("hit corner", selHit(h.corner) == .corner)
-            check("hit ×", selHit(h.remove) == .remove)
+            check("hit turn handle", selHit(h.turn) == .turn)
+            check("hit left side", selHit(h.left) == .edgeL)
             beginSelDrag(.stretchW, at: h.right); updateSelDrag(CGPoint(x: h.right.x + 80, y: h.right.y)); endSelDrag()
             check("landscape (width 160 → 240)", abs((model.objects[a]?.width ?? 0) - 240) < 1)
             let bottom = (model.objects[a]?.y ?? 0) + (model.objects[a]?.height ?? 0)
@@ -1446,14 +1460,14 @@ extension EditorViewController {
             check("portrait (height 120 → 220, bottom stays)", abs((n?.height ?? 0) - 220) < 1 && abs(((n?.y ?? 0) + (n?.height ?? 0)) - bottom) < 1)
             if let n = n {
                 let c = CGPoint(x: n.width / 2, y: n.height / 2).applying(n.transform)
-                let k = pictureHandles(n).corner
-                // drag the corner to the point turned 45° about the middle, twice as far
+                let k = pictureHandles(n).turn
+                // drag the turn handle to the point turned 45° about the middle
                 let v = CGPoint(x: k.x - c.x, y: k.y - c.y), r = CGFloat.pi / 4
-                let to = CGPoint(x: c.x + 2 * (v.x * cos(r) - v.y * sin(r)), y: c.y + 2 * (v.x * sin(r) + v.y * cos(r)))
-                beginSelDrag(.corner, at: k); updateSelDrag(to); endSelDrag()
+                let to = CGPoint(x: c.x + (v.x * cos(r) - v.y * sin(r)), y: c.y + (v.x * sin(r) + v.y * cos(r)))
+                beginSelDrag(.turn, at: k); updateSelDrag(to); endSelDrag()
                 let m = model.objects[a]
                 let c2 = m.map { CGPoint(x: $0.width / 2, y: $0.height / 2).applying($0.transform) } ?? .zero
-                check("corner resize ×2 + turn 45° (middle stays)", abs((m?.width ?? 0) - n.width * 2) < 1 && abs((m?.rotation ?? 0) - 45) < 0.5 && hypot(c2.x - c.x, c2.y - c.y) < 1)
+                check("turn handle 45° (size and middle stay)", abs((m?.width ?? 0) - n.width) < 1 && abs((m?.rotation ?? 0) - 45) < 0.5 && hypot(c2.x - c.x, c2.y - c.y) < 1)
             }
         }
         setLocked(true)
@@ -1486,9 +1500,9 @@ extension EditorViewController {
         let f2 = selectionFrame()!
         let c = CGPoint(x: (f2.outline[0].x + f2.outline[2].x) / 2, y: (f2.outline[0].y + f2.outline[2].y) / 2)
         // corner dragged a quarter turn around the middle
-        let k = f2.corner
+        let k = f2.turn
         let turned = CGPoint(x: c.x - (k.y - c.y), y: c.y + (k.x - c.x))
-        beginSelDrag(.corner, at: k); updateSelDrag(turned); endSelDrag()
+        beginSelDrag(.turn, at: k); updateSelDrag(turned); endSelDrag()
         let rot = model.objects[a]?.rotation ?? 0
         SelfTest.log(hitOK && w1 > w0 * 1.6 && abs(abs(rot) - 90) < 1 ? "lasso ink frame PASS (width \(Int(w0)) → \(Int(w1)), turned \(Int(rot))°)" : "lasso ink frame FAIL (hits \(hitOK), width \(Int(w0)) → \(Int(w1)), turn \(rot))")
         selection = [t]
@@ -1496,14 +1510,15 @@ extension EditorViewController {
         let tf = selectionFrame()
         var size = 0.0
         if let tf = tf {
-            let o = model.objects[t]!
-            let cc = CGPoint(x: o.width / 2, y: o.height / 2).applying(o.transform)
-            beginSelDrag(.corner, at: tf.corner)
-            updateSelDrag(CGPoint(x: cc.x + (tf.corner.x - cc.x) * 2, y: cc.y + (tf.corner.y - cc.y) * 2))
+            // the left side: wider to the left, the right side stays
+            let right = (model.objects[t]?.x ?? 0) + (model.objects[t]?.width ?? 0)
+            beginSelDrag(.edgeL, at: tf.left)
+            updateSelDrag(CGPoint(x: tf.left.x - 60, y: tf.left.y))
             endSelDrag()
-            size = num(model.objects[t]?.data["fontSize"], 0)
+            let n = model.objects[t]
+            size = abs(((n?.x ?? 0) + (n?.width ?? 0)) - right) < 1 ? n?.width ?? 0 : 0
         }
-        SelfTest.log(tf != nil && size > 30 ? "text frame PASS (font 18 → \(Int(size)))" : "text frame FAIL (frame \(tf != nil), font \(size))")
+        SelfTest.log(tf != nil && size > 255 ? "text frame PASS (left side: width 200 → \(Int(size)), right side stays)" : "text frame FAIL (frame \(tf != nil), width \(size))")
         clearSelection()
         model.commit([(a, nil), (b, nil), (t, nil)])
     }
@@ -1600,6 +1615,18 @@ extension EditorViewController {
             beginSelDrag(.stretchH, at: t); updateSelDrag(CGPoint(x: t.x, y: t.y - 40)); endSelDrag()
         }
         ok = ok && abs((model.objects[id]?.height ?? 0) - 100) < 1
+        // every side: the left side and the bottom-left corner move only themselves
+        if let n = model.objects[id] {
+            let f = pictureHandles(n)
+            let right = n.x + n.width, top = n.y
+            ok = ok && selHit(f.left) == .edgeL && selHit(f.bottom) == .edgeB && selHit(f.bl) == .cornerBL && selHit(f.tr) == .cornerTR
+            beginSelDrag(.cornerBL, at: f.bl); updateSelDrag(CGPoint(x: f.bl.x - 30, y: f.bl.y + 20)); endSelDrag()
+            if let m = model.objects[id] {
+                let sides = abs(m.x + m.width - right) < 1 && abs(m.y - top) < 1 && abs(m.width - 210) < 1 && abs(m.height - 120) < 1
+                if !sides { SelfTest.log("shape frame corner: \(m.x) \(m.y) \(m.width) × \(m.height)") }
+                ok = ok && sides
+            }
+        }
         SelfTest.log(ok ? "shape frame PASS" : "shape frame FAIL (\(model.objects[id]?.width ?? 0) × \(model.objects[id]?.height ?? 0))")
         clearSelection()
         model.commit([(id, nil)])
