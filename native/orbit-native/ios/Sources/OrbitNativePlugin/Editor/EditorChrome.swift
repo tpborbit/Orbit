@@ -871,7 +871,14 @@ extension EditorViewController {
         buttons["pen"] = pen
         buttons["pencil"] = toolButton("pencil", "Pencil", active: inkActive == .pencil, tint: tinted(.pencil)) { [weak self] in self?.setTool(.ink(.pencil)) }
         buttons["highlighter"] = toolButton("highlighter", "Highlighter", active: inkActive == .highlighter, tint: tinted(.highlighter)) { [weak self] in self?.setTool(.ink(.highlighter)) }
-        buttons["eraser"] = toolButton("eraser", "Eraser", active: tool == .eraser) { [weak self] in self?.setTool(.eraser) }
+        // Eraser, Laser and Shapes tapped again (like the Pen and Text): their panel
+        var eraserRef: UIButton?, laserRef: UIButton?, shapeRef: UIButton?
+        let eraserBtn = toolButton("eraser", "Eraser (tap again for options)", active: tool == .eraser) { [weak self] in
+            guard let self = self else { return }
+            if self.tool == .eraser { self.openEraserPanel(from: eraserRef) } else { self.setTool(.eraser) }
+        }
+        eraserRef = eraserBtn
+        buttons["eraser"] = eraserBtn
         let sel = toolButton(boxMode ? "square-dashed-mouse-pointer" : "lasso", "Select: \(boxMode ? "Box" : "Lasso") (tap again to switch)", active: tool == .lasso) { [weak self] in
             guard let self = self, self.tool != .lasso else { return }
             self.setTool(.lasso)
@@ -890,18 +897,30 @@ extension EditorViewController {
         buttons["select"] = sel
         var textRef: UIButton?
         let textActive = tool == .text
-        let textBtn = toolButton("type", "Text (tap again for favourites)", active: textActive) { [weak self] in
+        let textBtn = toolButton("type", "Text (tap again for options)", active: textActive) { [weak self] in
             guard let self = self else { return }
             // tapped again (like the pen): text favourites and fonts
-            if textActive { self.openTextFavouritesPanel(from: textRef) } else { self.setTool(.text) }
+            if textActive { self.openTextToolPanel(from: textRef) } else { self.setTool(.text) }
         }
         textRef = textBtn
         buttons["text"] = textBtn
         buttons["tape"] = toolButton("rectangle.dashed", "Washi", active: isTapeTool) { [weak self] in self?.setTapeTool() }
-        buttons["shape"] = toolButton("shapes", "Shapes", active: tool == .shape && !isUnderlineTool && !isTapeTool) { [weak self] in self?.leaveUnderlineKind(); self?.setTool(.shape); self?.rebuildTools() }
+        let shapesActive = tool == .shape && !isUnderlineTool && !isTapeTool
+        let shapeBtn = toolButton("shapes", "Shapes (tap again for options)", active: shapesActive) { [weak self] in
+            guard let self = self else { return }
+            if shapesActive { self.openShapeToolPanel(from: shapeRef); return }
+            self.leaveUnderlineKind(); self.setTool(.shape); self.rebuildTools()
+        }
+        shapeRef = shapeBtn
+        buttons["shape"] = shapeBtn
         buttons["underline"] = toolButton("underline", "Underline", active: isUnderlineTool) { [weak self] in self?.setUnderlineTool() }
         buttons["hand"] = toolButton("hand", "Pan", active: tool == .hand) { [weak self] in self?.setTool(.hand) }
-        buttons["laser"] = toolButton("laser", "Laser pointer", active: tool == .laser) { [weak self] in self?.setTool(.laser) }
+        let laserBtn = toolButton("laser", "Laser pointer (tap again for options)", active: tool == .laser) { [weak self] in
+            guard let self = self else { return }
+            if self.tool == .laser { self.openLaserPanel(from: laserRef) } else { self.setTool(.laser) }
+        }
+        laserRef = laserBtn
+        buttons["laser"] = laserBtn
         buttons["record"] = recordButton()
         buttons["ruler"] = toolButton("ruler", "Ruler", active: ruler != nil) { [weak self] in self?.toggleRuler() }
         // pictures: recent photos, Camera, Photos, Files (like the web's photo strip)
@@ -946,38 +965,7 @@ extension EditorViewController {
 
         switch tool {
         case .ink(let t): buildInkOptions(t)
-        case .eraser:
-            optionStack.addArrangedSubview(segment([("stroke", "Whole stroke"), ("partial", "Partial")], selected: config.eraserMode) { [weak self] v in self?.config.eraserMode = v })
-            // selective: erase only one kind (e.g. highlights, leaving the writing)
-            let only: [(String, String)] = [("all", "All"), ("pen", "Pen"), ("highlighter", "Highlighter"), ("shapes", "Shapes")]
-            var oc = UIButton.Configuration.plain()
-            oc.title = "Erase: " + (only.first { $0.0 == config.eraserOnly }?.1 ?? "All") + " ▾"
-            oc.baseForegroundColor = chromeInk
-            oc.background.backgroundColor = config.eraserOnly == "all" ? chromeInk.withAlphaComponent(0.08) : accentSoft
-            oc.background.cornerRadius = 10
-            let ob = UIButton(configuration: oc)
-            ob.accessibilityLabel = "Erase only"
-            ob.menu = UIMenu(children: only.map { k, n in UIAction(title: n, state: k == config.eraserOnly ? .on : .off) { [weak self] _ in self?.config.eraserOnly = k; self?.rebuildTools() } })
-            ob.showsMenuAsPrimaryAction = true
-            optionStack.addArrangedSubview(ob)
-            let slider = UISlider()
-            slider.minimumValue = 6
-            slider.maximumValue = 60
-            slider.value = Float(config.eraserSize)
-            slider.minimumTrackTintColor = accent
-            slider.widthAnchor.constraint(equalToConstant: 150).isActive = true
-            slider.addAction(UIAction { [weak self, weak slider] _ in if let v = slider?.value { self?.config.eraserSize = Double(v) } }, for: .valueChanged)
-            optionStack.addArrangedSubview(slider)
-            // Clear page: everything on the page you're on, in one go (one Undo brings it back)
-            var cc = UIButton.Configuration.plain()
-            cc.title = "Clear page"
-            cc.image = icon("trash-2", size: 17)
-            cc.imagePadding = 6
-            cc.baseForegroundColor = chromeInk
-            let clear = UIButton(configuration: cc)
-            clear.accessibilityIdentifier = "clear-page"
-            clear.addAction(UIAction { [weak self, weak clear] _ in self?.askClearPage(from: clear) }, for: .touchUpInside)
-            optionStack.addArrangedSubview(clear)
+        case .eraser: buildEraserOptions()
         case .lasso:
             if EditorViewController.hasOrbitClipboard {
                 var c = UIButton.Configuration.plain()
@@ -992,14 +980,7 @@ extension EditorViewController {
             optionStack.addArrangedSubview(hint(boxMode ? "Drag a box around items · drag inside to move" : "Circle items · drag inside to move"))
         case .text: buildTextOptions()
         case .shape: buildShapeOptions()
-        case .laser:
-            optionStack.addArrangedSubview(segment([("dot", "Dot"), ("pointer", "Pointer"), ("spotlight", "Spotlight")], selected: laserLook) { [weak self] v in self?.laserLook = v; self?.rebuildTools() })
-            if laserLook == "pointer" {
-                optionStack.addArrangedSubview(segment([("grey", "Grey"), ("white", "White"), ("pen", "Pen colour")], selected: pointerColour) { [weak self] v in self?.pointerColour = v; PointerLayer.layer?.removeFromSuperlayer(); PointerLayer.layer = nil })
-            }
-            if laserLook == "dot" {
-                optionStack.addArrangedSubview(segment([("fade", "Fade"), ("stay", "Stay")], selected: laserStay ? "stay" : "fade") { [weak self] v in self?.laserStay = v == "stay" })
-            }
+        case .laser: buildLaserOptions()
         case .hand: optionStack.addArrangedSubview(hint("Drag to move around"))
         case .connector: optionStack.addArrangedSubview(hint(connectFrom == nil ? "Tap one object, then another" : "Now tap the object to join it to"))
         }
