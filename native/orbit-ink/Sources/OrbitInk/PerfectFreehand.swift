@@ -127,7 +127,18 @@ enum PF {
             if o.simulate { pr = simulatePressure(prevPressure, p.distance, size) }
             prevPressure = (prevPressure + pr) / 2
         }
-        var r = radius(size, o.thinning, points[points.count - 1].pressure)
+        // every point's pressure first (simulated or the Pencil's), then the ends evened out: the first and last few
+        // points take the pressure of the line next to them, so the round ends are exactly as wide as the line
+        // (a hard touch-down or a lift used to leave a knob at the start and a blob at the end)
+        var pres = [Double](repeating: 0.5, count: points.count)
+        var pp = prevPressure
+        for i in 0..<points.count {
+            let pr = o.simulate ? simulatePressure(pp, points[i].distance, size) : points[i].pressure
+            pres[i] = pr
+            pp = pr
+        }
+        evenEnds(&pres)
+        var r = radius(size, o.thinning, pres[points.count - 1])
         var firstRadius: Double? = nil
         var prevVector = points[0].vector
         var prevLeft = points[0].point
@@ -137,7 +148,7 @@ enum PF {
         var prevSharp = false
 
         for i in 0..<points.count {
-            var pressure = points[i].pressure
+            var pressure = pres[i]
             let point = points[i].point
             let vector = points[i].vector
             let distance = points[i].distance
@@ -145,7 +156,7 @@ enum PF {
             let isLast = i == points.count - 1
             if !isLast && totalLength - running < endNoiseThreshold { continue }
             if o.thinning != 0 {
-                if o.simulate { pressure = simulatePressure(prevPressure, distance, size) }
+                _ = distance
                 r = radius(size, o.thinning, pressure)
             } else {
                 r = size / 2
@@ -185,12 +196,13 @@ enum PF {
             }
             let off = mul(per(lrp(nextVector, vector, nextDpr)), r)
             tempLeft = sub(point, off)
-            if i <= 1 || dist2(prevLeft, tempLeft) > minDistance {
+            let nearEnd = i <= 3 || i >= points.count - 4
+            if nearEnd || dist2(prevLeft, tempLeft) > minDistance {
                 leftPts.append(tempLeft)
                 prevLeft = tempLeft
             }
             tempRight = add(point, off)
-            if i <= 1 || dist2(prevRight, tempRight) > minDistance {
+            if nearEnd || dist2(prevRight, tempRight) > minDistance {
                 rightPts.append(tempRight)
                 prevRight = tempRight
             }
@@ -232,6 +244,16 @@ enum PF {
             }
         }
         return leftPts + endCap + rightPts.reversed() + startCap
+    }
+
+    /// the first and last few pressures take the value of the line just inside them (no knob, no end blob)
+    static func evenEnds(_ p: inout [Double]) {
+        let n = p.count
+        let k = min(4, (n - 1) / 3)
+        guard k >= 1 else { return }
+        let a = p[k..<min(n, 2 * k)].reduce(0, +) / Double(min(n, 2 * k) - k)
+        let b = p[max(0, n - 2 * k)..<(n - k)].reduce(0, +) / Double(n - k - max(0, n - 2 * k))
+        for i in 0..<k { p[i] = a; p[n - 1 - i] = b }
     }
 
     static func dot(_ center: V, _ r: Double) -> [V] {

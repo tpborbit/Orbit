@@ -1,4 +1,5 @@
-import { getStrokeOutlinePoints, getStrokePoints } from 'perfect-freehand'
+import { getStrokePoints } from 'perfect-freehand'
+import { outline as freehandOutline } from './freehand'
 import type { InkTool, StrokeData } from '../db/types'
 
 export interface InkPreset {
@@ -221,7 +222,9 @@ export function strokeOutline(points: number[], data: Pick<StrokeData, 'tool' | 
   }
   const sp = getStrokePoints(scaled, { ...opts, size: 1e-6 })
   if (!sp.length) return []
-  return getStrokeOutlinePoints(sp, opts).map(([x, y]) => [x / K, y / K])
+  // Orbit's own outline (src/canvas/freehand.ts): round ends exactly as wide as the line next to them
+  return freehandOutline(sp, { size: opts.size, thinning: opts.thinning, smoothing: opts.smoothing, simulate,
+    taperStart: p.taperStart * K, taperEnd: p.taperEnd * K, last: complete }).map(([x, y]) => [x / K, y / K])
 }
 
 const avg = (a: number, b: number) => (a + b) / 2
