@@ -952,6 +952,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         lastInk = (owner, l.raw[(n - 1) * 3], l.raw[(n - 1) * 3 + 1], now)
         let straight = l.tool == .highlighter && config.highlighterStraight ? Ink.straighten(l.raw, scale: zoom) : nil
         let pts = straight ?? (n == 1 ? l.raw + [l.raw[0] + 0.1, l.raw[1], l.raw[2]] : Ink.smooth(Ink.steadyLiftOff(l.raw), step: Ink.step(for: l.size), minDist: 0.6 / zoom))
+        // scratch to erase: a scribble over ink takes the ink away (not while writing into text: that has its own scratch-out)
+        if !writeToText, writeSelectedBox == nil, straight == nil, l.ruled == nil, scratchErased(l.raw, owner: owner, width: l.size) { return }
         var o = EdObject.newStroke(ownerId: owner, z: model.nextZ(owner), abs: pts, tool: l.tool, color: l.color, size: l.size, pressure: true)
         // drawn along the ruler, or a straightened highlight: a finger tap can pick it up later (freehand ink can't)
         if l.ruled != nil || straight != nil { o.setData("lined", true) }
@@ -1053,16 +1055,16 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: selection (lasso or box)
 
-    /// a single picture works like GoodNotes: right edge = width, top edge = height (portrait / landscape),
-    /// the bottom-right corner resizes and turns at once, × deletes
-    enum SelDrag { case move, resize, rotate, stretchW, stretchH, corner, remove }
+    /// the frame around a selection: a dot on every side and corner (drag one: only that side / corner moves,
+    /// the opposite one stays put) and a round turn handle on a stem above the top
+    enum SelDrag { case move, resize, rotate, stretchW, stretchH, corner, remove, edgeL, edgeB, cornerTL, cornerTR, cornerBL, turn }
     var selDrag: SelDrag?
     var selStart: CGPoint = .zero
     /// where the drag of a selection is now (a Pencil tap on a selected text box, without moving, types in it)
     var selLast: CGPoint = .zero
     var selOrig: [String: EdObject] = [:]
     var selBox: CGRect = .null
-    /// a lasso group being sized / turned by its corner: (scale, degrees) so its frame turns along
+    /// a lasso group being turned: (scale, degrees) so its frame turns along
     var groupTurn: (s: Double, deg: Double)?
     lazy var boxMode: Bool = config.tool == "select"
     /// copied items (kept while the app runs, for any document)
@@ -1081,18 +1083,31 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         (CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.midX, y: b.minY - CGFloat(26 / zoom)))
     }
 
+    /// which edges a handle moves: left, top, right, bottom
+    static func edgesOf(_ k: SelDrag) -> (l: Bool, t: Bool, r: Bool, b: Bool)? {
+        switch k {
+        case .stretchW: return (false, false, true, false)
+        case .stretchH: return (false, true, false, false)
+        case .edgeL: return (true, false, false, false)
+        case .edgeB: return (false, false, false, true)
+        case .corner: return (false, false, true, true)
+        case .cornerTL: return (true, true, false, false)
+        case .cornerTR: return (false, true, true, false)
+        case .cornerBL: return (true, false, false, true)
+        default: return nil
+        }
+    }
+
     /// what a touch at `p` on the selection's page grabs
     func selHit(_ p: CGPoint) -> SelDrag? {
         guard !selection.isEmpty else { return nil }
-        // the same GoodNotes frame for a picture, a text box, a card, a shape and a lasso selection (ink too):
-        // × removes, right tab = width, top tab = height, corner = size and turn together, inside = move
         guard let h = selectionFrame() else { return nil }
-        let r = CGFloat(26 / zoom)
+        let r = CGFloat(22 / zoom)
         func near(_ q: CGPoint) -> Bool { hypot(p.x - q.x, p.y - q.y) <= r }
-        if near(h.corner) { return .corner }
-        if near(h.remove) { return .remove }
-        if near(h.right) { return .stretchW }
-        if near(h.top) { return .stretchH }
+        if near(h.turn) { return .turn }
+        // corners before sides: on a small item they're close together
+        for (k, q) in [(SelDrag.corner, h.corner), (.cornerTL, h.tl), (.cornerTR, h.tr), (.cornerBL, h.bl)] where near(q) { return k }
+        for (k, q) in [(SelDrag.stretchW, h.right), (.stretchH, h.top), (.edgeL, h.left), (.edgeB, h.bottom)] where near(q) { return k }
         if let o = singlePicture {
             let l = o.local(p)
             let pad = CGFloat(12 / zoom)
@@ -1104,37 +1119,42 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         return outline.boundingBox.insetBy(dx: -12, dy: -12).contains(p) ? .move : nil
     }
 
-    typealias SelFrame = (remove: CGPoint, top: CGPoint, right: CGPoint, corner: CGPoint, outline: [CGPoint], rotation: Double)
+    struct SelFrame {
+        var tl, top, tr, right, corner, bottom, bl, left, turn: CGPoint
+        var outline: [CGPoint]
+        var rotation: Double
+        /// (the old × spot, top-left)
+        var remove: CGPoint { tl }
+    }
 
-    /// the frame around what's selected: one item turns with it; a group is its box (turned and sized live
-    /// while the corner is dragged)
+    /// the frame of a box (w × h) placed by `at`, its turn handle `lift` above the top middle
+    func selFrame(w: CGFloat, h: CGFloat, ox: CGFloat = 0, oy: CGFloat = 0, rotation: Double, _ at: (CGFloat, CGFloat) -> CGPoint) -> SelFrame {
+        let lift = CGFloat(34 / zoom)
+        let x0 = ox, y0 = oy, x1 = ox + w, y1 = oy + h, mx = ox + w / 2, my = oy + h / 2
+        return SelFrame(tl: at(x0, y0), top: at(mx, y0), tr: at(x1, y0), right: at(x1, my), corner: at(x1, y1), bottom: at(mx, y1), bl: at(x0, y1), left: at(x0, my),
+                        turn: at(mx, y0 - lift), outline: [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)], rotation: rotation)
+    }
+
+    /// the frame around what's selected: one item turns with it; a group is its box (turned live while turning)
     func selectionFrame() -> SelFrame? {
-        if let o = singlePicture {
-            let h = pictureHandles(o)
-            return (h.remove, h.top, h.right, h.corner, h.outline, o.rotation)
-        }
+        if let o = singlePicture { return pictureHandles(o) }
         guard !selection.isEmpty else { return nil }
         let live = groupTurn != nil && !selBox.isNull
         let b = (live ? selBox : selectionBounds()).insetBy(dx: -6, dy: -6)
         let c = CGPoint(x: b.midX, y: b.midY)
         let t = groupTurn.map { g in CGAffineTransform(translationX: c.x, y: c.y).rotated(by: CGFloat(g.deg * .pi / 180)).scaledBy(x: CGFloat(g.s), y: CGFloat(g.s)).translatedBy(x: -c.x, y: -c.y) } ?? .identity
-        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y).applying(t) }
-        return (at(b.minX, b.minY), at(b.midX, b.minY), at(b.maxX, b.midY), at(b.maxX, b.maxY),
-                [at(b.minX, b.minY), at(b.maxX, b.minY), at(b.maxX, b.maxY), at(b.minX, b.maxY)], groupTurn?.deg ?? 0)
+        return selFrame(w: b.width, h: b.height, ox: b.minX, oy: b.minY, rotation: groupTurn?.deg ?? 0) { CGPoint(x: $0, y: $1).applying(t) }
     }
 
-    /// the one selected picture (handles follow its turn)
-    /// one picture or one shape (a drawn box, circle, line…): the GoodNotes frame — stretch either way, corner resizes + turns
+    /// one picture or one shape (a drawn box, circle, line…), a text box or a card: its own frame, turned with it
     var singlePicture: EdObject? {
         guard selection.count == 1, let o = model.objects[selection[0]], !o.isStroke, !["connector", "focus", "comment", "stroke"].contains(o.type) else { return nil }
         return o
     }
 
-    func pictureHandles(_ o: EdObject) -> (remove: CGPoint, top: CGPoint, right: CGPoint, corner: CGPoint, outline: [CGPoint]) {
+    func pictureHandles(_ o: EdObject) -> SelFrame {
         let t = o.transform
-        let w = CGFloat(o.width), h = CGFloat(o.height)
-        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y).applying(t) }
-        return (at(0, 0), at(w / 2, 0), at(w, h / 2), at(w, h), [at(0, 0), at(w, 0), at(w, h), at(0, h)])
+        return selFrame(w: CGFloat(o.width), h: CGFloat(o.height), rotation: o.rotation) { CGPoint(x: $0, y: $1).applying(t) }
     }
 
     func beginSelDrag(_ kind: SelDrag, at p: CGPoint) {
@@ -1154,29 +1174,28 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         guard let kind = selDrag else { return }
         selLast = p
         var changes: [(String, EdObject?)] = []
-        if [.stretchW, .stretchH, .corner].contains(kind) && (selOrig.count > 1 || (selOrig.first?.value.isStroke ?? false)) {
-            // a lasso selection (several items, or ink): the whole group stretches / sizes and turns
+        let group = selOrig.count > 1 || (selOrig.first?.value.isStroke ?? false)
+        if group, kind == .turn || EditorViewController.edgesOf(kind) != nil {
+            // a lasso selection (several items, or ink): the whole group
             let b = selBox
             guard b.width > 0 || b.height > 0 else { return }
-            if kind == .corner {
+            if kind == .turn {
                 let c = CGPoint(x: b.midX, y: b.midY)
-                let d0 = hypot(selStart.x - c.x, selStart.y - c.y)
-                guard d0 > 1 else { return }
-                let s = max(0.1, Double(hypot(p.x - c.x, p.y - c.y) / d0))
                 var deg = Double(atan2(p.y - c.y, p.x - c.x) - atan2(selStart.y - c.y, selStart.x - c.x)) * 180 / .pi
                 deg = (deg + 540).truncatingRemainder(dividingBy: 360) - 180
                 for k in [-180.0, -90, 0, 90, 180] where abs(deg - k) < 3 { deg = k }
-                groupTurn = (s, deg)
-                for (id, o) in selOrig { changes.append((id, o.scaled(s, about: c).rotated(deg, about: c))) }
-            } else if kind == .stretchW {
-                let a = CGPoint(x: b.minX, y: b.midY)
-                let sx = max(0.1, Double((p.x - a.x) / max(1, selStart.x - a.x)))
-                for (id, o) in selOrig { changes.append((id, o.stretched(sx, 1, about: a))) }
-            } else {
-                // the top edge moves; the bottom stays put
-                let a = CGPoint(x: b.midX, y: b.maxY)
-                let sy = max(0.1, Double((a.y - p.y) / max(1, a.y - selStart.y)))
-                for (id, o) in selOrig { changes.append((id, o.stretched(1, sy, about: a))) }
+                groupTurn = (1, deg)
+                for (id, o) in selOrig { changes.append((id, o.rotated(deg, about: c))) }
+            } else if let e = EditorViewController.edgesOf(kind) {
+                let dx = p.x - selStart.x, dy = p.y - selStart.y
+                var x0 = b.minX, y0 = b.minY, x1 = b.maxX, y1 = b.maxY
+                if e.l { x0 = min(b.minX + dx, x1 - 10) }
+                if e.r { x1 = max(b.maxX + dx, x0 + 10) }
+                if e.t { y0 = min(b.minY + dy, y1 - 10) }
+                if e.b { y1 = max(b.maxY + dy, y0 + 10) }
+                let sx = b.width > 0 ? Double((x1 - x0) / b.width) : 1, sy = b.height > 0 ? Double((y1 - y0) / b.height) : 1
+                let a = CGPoint(x: b.minX, y: b.minY)
+                for (id, o) in selOrig { changes.append((id, o.stretched(sx, sy, about: a).moved(Double(x0 - b.minX), Double(y0 - b.minY)))) }
             }
             model.live(changes)
             drawSelection()
@@ -1197,50 +1216,55 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             let c = CGPoint(x: selBox.midX, y: selBox.midY)
             let deg = Double(atan2(p.y - c.y, p.x - c.x) - atan2(selStart.y - c.y, selStart.x - c.x)) * 180 / .pi
             for (id, o) in selOrig { changes.append((id, o.rotated(deg, about: c))) }
-        case .stretchW, .stretchH, .corner:
+        case .turn:
+            // one item turns about its middle (snaps straight within 3°)
             guard let (id, o) = selOrig.first else { return }
             var n = o
-            let l = o.local(p)
-            let rad = o.rotation * .pi / 180
+            let c = CGPoint(x: o.width / 2, y: o.height / 2).applying(o.transform)
+            let deg = Double(atan2(p.y - c.y, p.x - c.x) - atan2(selStart.y - c.y, selStart.x - c.x)) * 180 / .pi
+            var rot = (o.rotation + deg).truncatingRemainder(dividingBy: 360)
+            for k in [-360.0, -270, -180, -90, 0, 90, 180, 270, 360] where abs(rot - k) < 3 { rot = k == 360 || k == -360 ? 0 : k }
+            n.rotation = rot
+            let r = rot * .pi / 180
+            let hw = n.width / 2, hh = n.height / 2
+            n.x = Double(c.x) - (hw * cos(r) - hh * sin(r))
+            n.y = Double(c.y) - (hw * sin(r) + hh * cos(r))
+            n.touch()
+            changes.append((id, n))
+        case .stretchW, .stretchH, .corner, .edgeL, .edgeB, .cornerTL, .cornerTR, .cornerBL:
+            // one item: the sides / corner dragged move, the opposite ones stay put (in the item's own turned frame)
+            guard let (id, o) = selOrig.first, let e = EditorViewController.edgesOf(kind) else { return }
+            var n = o
+            let a = o.local(selStart), q = o.local(p)
+            let dx = Double(q.x - a.x), dy = Double(q.y - a.y)
+            let isText = o.type == "text"
+            let minSide = 16.0
+            var x0 = 0.0, y0 = 0.0, x1 = o.width, y1 = o.height
+            if e.l { x0 = min(dx, x1 - minSide) }
+            if e.r { x1 = max(o.width + dx, minSide) }
+            if e.t { y0 = min(dy, y1 - minSide) }
+            if e.b { y1 = max(o.height + dy, minSide) }
+            // a picture's corner keeps its proportions (its sides still stretch it)
+            if o.type == "image", (e.l || e.r) && (e.t || e.b), o.width > 0, o.height > 0 {
+                let k = max((x1 - x0) / o.width, (y1 - y0) / o.height, minSide / min(o.width, o.height))
+                if e.l { x0 = x1 - o.width * k } else { x1 = x0 + o.width * k }
+                if e.t { y0 = y1 - o.height * k } else { y1 = y0 + o.height * k }
+            }
+            n.width = x1 - x0
+            n.height = y1 - y0
             // a shape made of points (line, arrow, polygon) stretches its points with the box
-            func scalePoints(_ sx: Double, _ sy: Double) {
-                guard o.type == "shape", let pts = o.data["points"] as? [Any] else { return }
+            if o.type == "shape", let pts = o.data["points"] as? [Any] {
+                let sx = n.width / max(1, o.width), sy = n.height / max(1, o.height)
                 n.setData("points", pts.enumerated().map { i, v in num(v) * (i % 2 == 0 ? sx : sy) })
             }
-            if kind == .stretchW {
-                n.width = max(20, Double(l.x))
-                scalePoints(n.width / max(1, o.width), 1)
-                // a text box rewraps: as tall as its lines need
-                if o.type == "text" { n.height = TextDraw.fitHeight(n) }
-            } else if kind == .stretchH {
-                // the top edge moves; the bottom stays put
-                let dy = min(Double(l.y), o.height - 20)
-                n.height = o.height - dy
-                n.x = o.x - dy * sin(rad)
-                n.y = o.y + dy * cos(rad)
-                scalePoints(1, n.height / max(1, o.height))
-            } else {
-                // corner: grow / shrink (same shape) and turn about the middle, together
-                let c = CGPoint(x: o.width / 2, y: o.height / 2).applying(o.transform)
-                let d0 = hypot(selStart.x - c.x, selStart.y - c.y)
-                guard d0 > 1 else { return }
-                let s = max(0.1, Double(hypot(p.x - c.x, p.y - c.y) / d0))
-                let deg = Double(atan2(p.y - c.y, p.x - c.x) - atan2(selStart.y - c.y, selStart.x - c.x)) * 180 / .pi
-                n.width = max(16, o.width * s)
-                n.height = max(16, o.height * s)
-                scalePoints(n.width / max(1, o.width), n.height / max(1, o.height))
-                // a text box grows like a picture: its letters too
-                if o.type == "text" { n.setData("fontSize", max(4, num(o.data["fontSize"], 16) * s)) }
-                if o.type == "text" { n.height = TextDraw.fitHeight(n) }
-                var rot = (o.rotation + deg).truncatingRemainder(dividingBy: 360)
-                // snaps to straight (0/90/180/270) within 3°
-                for k in [-360.0, -270, -180, -90, 0, 90, 180, 270, 360] where abs(rot - k) < 3 { rot = k == 360 || k == -360 ? 0 : k }
-                n.rotation = rot
-                let r = rot * .pi / 180
-                let hw = n.width / 2, hh = n.height / 2
-                n.x = Double(c.x) - (hw * cos(r) - hh * sin(r))
-                n.y = Double(c.y) - (hw * sin(r) + hh * cos(r))
+            // a text box rewraps when its width changes: as tall as its lines need
+            if isText && (e.l || e.r) {
+                n.height = TextDraw.fitHeight(n)
+                if e.t { y0 = y1 - n.height }
             }
+            let origin = CGPoint(x: x0, y: y0).applying(o.transform)
+            n.x = Double(origin.x)
+            n.y = Double(origin.y)
             n.touch()
             changes.append((id, n))
         case .remove: return
@@ -1447,11 +1471,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         drawFrame(f, page)
     }
 
-    /// GoodNotes-style frame: blue dashed outline turned with the picture, × top-left, edge tabs top and right,
-    /// one round resize-and-turn handle bottom-right
+    /// the frame: blue dashed outline turned with the item, a dot on every side and corner, a turn handle above
     func drawPictureSelection(_ o: EdObject, _ page: PageView) {
-        let h = pictureHandles(o)
-        drawFrame((h.remove, h.top, h.right, h.corner, h.outline, o.rotation), page)
+        drawFrame(pictureHandles(o), page)
     }
 
     func drawFrame(_ h: SelFrame, _ page: PageView) {
@@ -1465,6 +1487,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         page.overlay.strokeColor = blue.cgColor
         page.overlay.lineWidth = 1.5 / CGFloat(zoom)
         page.overlay.lineDashPattern = [NSNumber(value: 6 / zoom), NSNumber(value: 4 / zoom)]
+        page.overlay.sublayers?.filter { $0.name == "picture-x" }.forEach { $0.removeFromSuperlayer() }
         // the handles: a layer of their own, a constant size on screen
         let knobs: CAShapeLayer
         if let k = page.overlay.sublayers?.first(where: { $0.name == "picture-knobs" }) as? CAShapeLayer { knobs = k } else {
@@ -1473,56 +1496,47 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             page.overlay.addSublayer(knobs)
         }
         let z = CGFloat(zoom)
-        let kp = CGMutablePath()
-        let rot = CGFloat(h.rotation * .pi / 180)
-        func tab(_ c: CGPoint, _ w: CGFloat, _ hgt: CGFloat) {
-            let t = CGAffineTransform(translationX: c.x, y: c.y).rotated(by: rot)
-            kp.addRoundedRect(in: CGRect(x: -w / 2 / z, y: -hgt / 2 / z, width: w / z, height: hgt / z), cornerWidth: 3 / z, cornerHeight: 3 / z, transform: t)
-        }
-        tab(h.top, 30, 12)
-        tab(h.right, 12, 30)
-        kp.addEllipse(in: CGRect(x: h.corner.x - 13 / z, y: h.corner.y - 13 / z, width: 26 / z, height: 26 / z))
-        knobs.path = kp
-        knobs.fillColor = UIColor.white.cgColor
+        // the turn handle's stem, from the top middle
+        let stem = CGMutablePath()
+        stem.move(to: h.top)
+        stem.addLine(to: h.turn)
+        knobs.path = stem
+        knobs.fillColor = nil
         knobs.strokeColor = blue.cgColor
-        knobs.lineWidth = 2 / z
+        knobs.lineWidth = 1.5 / z
         knobs.lineDashPattern = nil
-        // red ×
-        let x: CAShapeLayer
-        if let k = page.overlay.sublayers?.first(where: { $0.name == "picture-x" }) as? CAShapeLayer { x = k } else {
-            x = CAShapeLayer()
-            x.name = "picture-x"
-            page.overlay.addSublayer(x)
-        }
-        let xp = CGMutablePath()
-        xp.addEllipse(in: CGRect(x: h.remove.x - 13 / z, y: h.remove.y - 13 / z, width: 26 / z, height: 26 / z))
-        x.path = xp
-        x.fillColor = UIColor.systemRed.cgColor
-        let cross = CAShapeLayer()
-        let cp = CGMutablePath()
-        let a = 5 / z
-        cp.move(to: CGPoint(x: h.remove.x - a, y: h.remove.y - a)); cp.addLine(to: CGPoint(x: h.remove.x + a, y: h.remove.y + a))
-        cp.move(to: CGPoint(x: h.remove.x + a, y: h.remove.y - a)); cp.addLine(to: CGPoint(x: h.remove.x - a, y: h.remove.y + a))
-        cross.path = cp
-        cross.strokeColor = UIColor.white.cgColor
-        cross.lineWidth = 2 / z
-        cross.lineCap = .round
-        x.sublayers = [cross]
-        // the corner's resize-and-turn arrows
-        let arr = CAShapeLayer()
+        // eight dots: blue with a white ring
+        let dots = CAShapeLayer()
+        let dp = CGMutablePath()
+        let rr: CGFloat = 7 / z
+        for c in [h.tl, h.top, h.tr, h.right, h.corner, h.bottom, h.bl, h.left] { dp.addEllipse(in: CGRect(x: c.x - rr, y: c.y - rr, width: rr * 2, height: rr * 2)) }
+        dots.path = dp
+        dots.fillColor = blue.cgColor
+        dots.strokeColor = UIColor.white.cgColor
+        dots.lineWidth = 2.5 / z
+        // the turn handle: a white circle with a turning arrow
+        let turn = CAShapeLayer()
+        let tp = CGMutablePath()
+        let tr: CGFloat = 11 / z
+        tp.addEllipse(in: CGRect(x: h.turn.x - tr, y: h.turn.y - tr, width: tr * 2, height: tr * 2))
+        turn.path = tp
+        turn.fillColor = UIColor.white.cgColor
+        turn.strokeColor = blue.cgColor
+        turn.lineWidth = 1.8 / z
+        let arrow = CAShapeLayer()
         let ap = CGMutablePath()
-        let c = h.corner, e = 5 / z
-        ap.move(to: CGPoint(x: c.x - e, y: c.y - e)); ap.addLine(to: CGPoint(x: c.x + e, y: c.y + e))
-        ap.move(to: CGPoint(x: c.x - e, y: c.y - e)); ap.addLine(to: CGPoint(x: c.x - e, y: c.y - e + 4 / z))
-        ap.move(to: CGPoint(x: c.x - e, y: c.y - e)); ap.addLine(to: CGPoint(x: c.x - e + 4 / z, y: c.y - e))
-        ap.move(to: CGPoint(x: c.x + e, y: c.y + e)); ap.addLine(to: CGPoint(x: c.x + e, y: c.y + e - 4 / z))
-        ap.move(to: CGPoint(x: c.x + e, y: c.y + e)); ap.addLine(to: CGPoint(x: c.x + e - 4 / z, y: c.y + e))
-        arr.path = ap
-        arr.strokeColor = blue.cgColor
-        arr.fillColor = nil
-        arr.lineWidth = 1.6 / z
-        arr.lineCap = .round
-        knobs.sublayers = [arr]
+        let ar: CGFloat = 5.5 / z
+        ap.addArc(center: h.turn, radius: ar, startAngle: -.pi * 0.9, endAngle: .pi * 0.55, clockwise: false)
+        let end = CGPoint(x: h.turn.x + ar * cos(.pi * 0.55), y: h.turn.y + ar * sin(.pi * 0.55))
+        ap.move(to: end); ap.addLine(to: CGPoint(x: end.x + 3 / z, y: end.y - 0.5 / z))
+        ap.move(to: end); ap.addLine(to: CGPoint(x: end.x + 0.5 / z, y: end.y - 3 / z))
+        arrow.path = ap
+        arrow.fillColor = nil
+        arrow.strokeColor = blue.cgColor
+        arrow.lineWidth = 1.6 / z
+        arrow.lineCap = .round
+        turn.sublayers = [arrow]
+        knobs.sublayers = [dots, turn]
         CATransaction.commit()
         showSelectionBar()
     }

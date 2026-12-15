@@ -1654,6 +1654,26 @@ extension EditorViewController {
             intoRow.layoutMargins = UIEdgeInsets(top: 6, left: 6, bottom: 0, right: 4)
             stack.addArrangedSubview(intoRow)
         }
+        // scratch to erase (on unless turned off here or in Settings)
+        let scratch = UISwitch()
+        scratch.isOn = EditorViewController.scratchErase
+        scratch.accessibilityLabel = "Scratch to erase"
+        scratch.addAction(UIAction { [weak scratch] _ in EditorViewController.scratchErase = scratch?.isOn ?? true }, for: .valueChanged)
+        let scratchTitle = UILabel()
+        scratchTitle.text = "Scratch to erase"
+        scratchTitle.font = .systemFont(ofSize: 15)
+        scratchTitle.textColor = .white
+        let scratchSub = UILabel()
+        scratchSub.text = "Scribble over ink to erase it"
+        scratchSub.font = .systemFont(ofSize: 12)
+        scratchSub.textColor = UIColor(white: 1, alpha: 0.6)
+        let scratchText = UIStackView(arrangedSubviews: [scratchTitle, scratchSub])
+        scratchText.axis = .vertical
+        let scratchRow = UIStackView(arrangedSubviews: [scratchText, UIView(), scratch])
+        scratchRow.alignment = .center
+        scratchRow.isLayoutMarginsRelativeArrangement = true
+        scratchRow.layoutMargins = UIEdgeInsets(top: 6, left: 6, bottom: 0, right: 4)
+        stack.addArrangedSubview(scratchRow)
         stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
         // Stabilization: steadies the line while you write — 0 follows the Pencil exactly
         let stabTitle = UILabel()
