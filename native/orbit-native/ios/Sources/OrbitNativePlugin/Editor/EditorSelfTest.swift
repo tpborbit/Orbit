@@ -1120,6 +1120,17 @@ extension EditorViewController {
         guard let page = pageViews.first else { SelfTest.log("text underline FAIL no page"); return }
         let owner = page.page.ownerId
         let before = Set(model.on(owner).map { $0.id })
+        // copy in Orbit, then something newer copied elsewhere (a Mac screenshot): the newer one is what pastes
+        var clipOK = false
+        if let any = model.on(owner).first {
+            selection = [any.id]
+            copySelection()
+            let ours = EditorViewController.hasOrbitClipboard
+            UIPasteboard.general.string = "copied on the Mac"
+            clipOK = ours && !EditorViewController.hasOrbitClipboard && systemPasteKind != nil
+            selection = []
+            SelfTest.log(clipOK ? "clipboard PASS (a newer copy elsewhere wins over Orbit's own)" : "clipboard FAIL (ours \(ours), after \(EditorViewController.hasOrbitClipboard))")
+        }
         // a tap with the underline tool on empty page: nothing
         setUnderlineTool()
         addUnderline(page: page, from: CGPoint(x: 300, y: 700), to: CGPoint(x: 303, y: 700))

@@ -1060,6 +1060,13 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     lazy var boxMode: Bool = config.tool == "select"
     /// copied items (kept while the app runs, for any document)
     static var clipboard: [EdObject] = []
+    /// the system clipboard's count when Orbit's items were copied: once something else is copied
+    /// (another app, a Mac screenshot over Universal Clipboard), that newer thing is what gets pasted
+    static var clipboardChangeCount = -1
+    /// Orbit's own copied items, only while nothing newer has been copied anywhere
+    static var hasOrbitClipboard: Bool {
+        !clipboard.isEmpty && UIPasteboard.general.changeCount == clipboardChangeCount
+    }
 
     var selPage: PageView? { pageViews.first { $0.page.ownerId == selectionOwner } }
 
@@ -1543,6 +1550,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     func copySelection() {
         EditorViewController.clipboard = selection.compactMap { model.objects[$0] }.sorted { $0.z < $1.z }
+        // copying in Orbit is the newest copy everywhere: a marker on the system clipboard (so an older picture there
+        // isn't pasted instead), and its count kept, so a later copy elsewhere wins
+        UIPasteboard.general.setItems([["app.orbit.items": Data("\(EditorViewController.clipboard.count)".utf8)]], options: [.localOnly: true])
+        EditorViewController.clipboardChangeCount = UIPasteboard.general.changeCount
         rebuildTools()
     }
 

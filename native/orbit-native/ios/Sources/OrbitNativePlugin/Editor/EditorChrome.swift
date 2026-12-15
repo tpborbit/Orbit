@@ -979,7 +979,7 @@ extension EditorViewController {
             clear.addAction(UIAction { [weak self, weak clear] _ in self?.askClearPage(from: clear) }, for: .touchUpInside)
             optionStack.addArrangedSubview(clear)
         case .lasso:
-            if !EditorViewController.clipboard.isEmpty {
+            if EditorViewController.hasOrbitClipboard {
                 var c = UIButton.Configuration.plain()
                 c.title = "Paste"
                 c.image = icon("clipboard-paste", size: 18)
