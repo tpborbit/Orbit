@@ -492,13 +492,13 @@ extension EditorViewController {
     /// on empty paper: Paste (items, or copied text as a text box), Add comment
     func showPageMenu(_ page: PageView, at p: CGPoint) {
         var acts: [(String, UIAlertAction.Style, () -> Void)] = []
-        if !EditorViewController.clipboard.isEmpty {
+        if EditorViewController.hasOrbitClipboard {
             acts.append(("Paste", .default, { [weak self] in self?.pasteClipboard(at: p, on: page) }))
         } else if let kind = systemPasteKind {
             acts.append((kind == "picture" ? "Paste picture" : "Paste", .default, { [weak self] in self?.pasteSystem(at: p, on: page) }))
         }
         acts.append(("Add comment", .default, { [weak self] in self?.addComment(page, at: p) }))
-        if !EditorViewController.clipboard.isEmpty || acts.count > 1 || true { menuSheet(nil, at: p, in: page, acts) }
+        if EditorViewController.hasOrbitClipboard || acts.count > 1 || true { menuSheet(nil, at: p, in: page, acts) }
     }
 
     func pasteClipboard(at p: CGPoint, on page: PageView) {
