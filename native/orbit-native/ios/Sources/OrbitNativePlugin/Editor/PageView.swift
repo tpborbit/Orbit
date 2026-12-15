@@ -369,7 +369,9 @@ final class PageView: UIView {
                 let pts = (d["points"] as? [Any])?.map { num($0) } ?? [0, 0, o.width, o.height]
                 guard pts.count >= 4 else { return nil }
                 let a = CGPoint(x: pts[0], y: pts[1]).applying(t), b = CGPoint(x: pts[pts.count - 2], y: pts[pts.count - 1]).applying(t)
-                return PageView.arrowLayer(from: a, to: b, color: Invert.show(strokeHex.isEmpty ? "#1d1d1f" : strokeHex, inv), width: sw, head: 8 + sw * 2, frame: bounds, dash: dash, opacity: opacity)
+                // heads: at the end (the usual), at both ends, or none
+                let heads = d["heads"] as? String ?? "end"
+                return PageView.arrowLayer(from: a, to: b, color: Invert.show(strokeHex.isEmpty ? "#1d1d1f" : strokeHex, inv), width: sw, head: heads == "none" ? 0 : 8 + sw * 2, frame: bounds, dash: dash, opacity: opacity, startHead: heads == "both")
             }
             if kind == "tape" { return PageView.tapeLayer(o, d, frame: bounds, invert: invert) }
             if kind == "washi" { return PageView.washiLayer(o, d, frame: bounds) }
@@ -453,7 +455,7 @@ final class PageView: UIView {
     }
 
     /// a line with an arrow head (head 0 = plain line)
-    static func arrowLayer(from a: CGPoint, to b: CGPoint, color: UIColor, width: Double, head: Double, frame: CGRect, dash: [NSNumber]?, opacity: Float) -> CALayer {
+    static func arrowLayer(from a: CGPoint, to b: CGPoint, color: UIColor, width: Double, head: Double, frame: CGRect, dash: [NSNumber]?, opacity: Float, startHead: Bool = false) -> CALayer {
         let host = CALayer()
         host.frame = frame
         host.opacity = opacity
@@ -461,11 +463,12 @@ final class PageView: UIView {
         line.frame = frame
         let ang = atan2(b.y - a.y, b.x - a.x)
         let len = hypot(b.x - a.x, b.y - a.y)
-        // the line stops where the head starts
-        let cut = head > 0 ? min(CGFloat(head) * 0.8, len) : 0
+        // the line stops where the head starts (at both ends for a two-headed arrow)
+        let cut = head > 0 ? min(CGFloat(head) * 0.8, startHead ? len / 2 : len) : 0
         let end = CGPoint(x: b.x - cos(ang) * cut, y: b.y - sin(ang) * cut)
+        let start = startHead ? CGPoint(x: a.x + cos(ang) * cut, y: a.y + sin(ang) * cut) : a
         let p = CGMutablePath()
-        p.move(to: a)
+        p.move(to: start)
         p.addLine(to: end)
         line.path = p
         line.strokeColor = color.cgColor
@@ -486,6 +489,18 @@ final class PageView: UIView {
             hl.path = tri
             hl.fillColor = color.cgColor
             host.addSublayer(hl)
+            if startHead {
+                let back = CGMutablePath()
+                back.move(to: a)
+                back.addLine(to: CGPoint(x: a.x + cos(ang) * h - sin(ang) * w, y: a.y + sin(ang) * h + cos(ang) * w))
+                back.addLine(to: CGPoint(x: a.x + cos(ang) * h + sin(ang) * w, y: a.y + sin(ang) * h - cos(ang) * w))
+                back.closeSubpath()
+                let bl = CAShapeLayer()
+                bl.frame = frame
+                bl.path = back
+                bl.fillColor = color.cgColor
+                host.addSublayer(bl)
+            }
         }
         return host
     }

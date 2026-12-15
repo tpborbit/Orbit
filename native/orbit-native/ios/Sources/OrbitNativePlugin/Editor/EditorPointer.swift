@@ -65,7 +65,8 @@ extension EditorViewController {
         l.removeAnimation(forKey: "fade")
         l.opacity = 1
         l.frame = view.bounds
-        let r: CGFloat = min(view.bounds.width, view.bounds.height) * 0.16
+        l.fillColor = UIColor.black.withAlphaComponent(CGFloat(spotlightDark)).cgColor
+        let r: CGFloat = min(view.bounds.width, view.bounds.height) * CGFloat(spotlightSize)
         let path = UIBezierPath(rect: view.bounds)
         path.append(UIBezierPath(ovalIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)))
         l.path = path.cgPath

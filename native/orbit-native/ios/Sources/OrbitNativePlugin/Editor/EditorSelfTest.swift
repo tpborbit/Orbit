@@ -227,6 +227,7 @@ extension EditorViewController {
             }),
             ("text & underline: sizes, tap, handwriting size, favourites, selected box", { [weak self] in self?.selfTestTextUnderline() }),
             ("colour panel: three tabs, palettes from a picture and from files", { [weak self] in self?.selfTestColourPanel() }),
+            ("tools redesign: short bars, tap-again panels, erase only text, arrow heads", { [weak self] in self?.selfTestToolsRedesign() }),
             ("tape: Customise panel and opacity", { [weak self] in
                 guard let s = self, let page = s.pageViews.first else { SelfTest.log("tape panel FAIL no page"); return }
                 s.config.shape["washi"] = WashiStyle().dict
@@ -1181,6 +1182,67 @@ extension EditorViewController {
         setTool(.ink(config.penType))
         SelfTest.log(tapNothing && sizesOK && endsOK && tapBox && sizeOK ? "underline PASS (tap draws nothing, 3 sizes, ends where lifted, tap on text underlines it; NOTE \(Int(size)) pt for 60 pt ink)" :
             "underline FAIL (tap \(tapNothing), sizes \(sizesOK), ends \(endsOK), tap box \(tapBox), NOTE height \(Int(h)) for 60)")
+    }
+
+    func selfTestToolsRedesign() {
+        guard let page = pageViews.first else { SelfTest.log("tools redesign FAIL no page"); return }
+        let owner = page.page.ownerId
+        // each bar fits without scrolling and ends with ⋯; tapping the tool again opens its panel
+        var fits: [String] = [], panels: [String] = []
+        let oldShape = config.shape, oldOnly = config.eraserOnly
+        let cases: [(String, () -> Void, (UIView?) -> Void)] = [
+            ("eraser", { self.setTool(.eraser) }, { self.openEraserPanel(from: $0) }),
+            ("laser", { self.setTool(.laser) }, { self.openLaserPanel(from: $0) }),
+            ("text", { self.setTool(.text) }, { self.openTextToolPanel(from: $0) }),
+            ("shapes", { self.config.shape["kind"] = "rect"; self.setTool(.shape) }, { self.openShapeToolPanel(from: $0) }),
+            ("arrow", { self.config.shape["kind"] = "arrow"; self.setTool(.shape) }, { self.openShapeToolPanel(from: $0) }),
+        ]
+        for (name, pick, open) in cases {
+            pick()
+            rebuildTools()
+            view.layoutIfNeeded()
+            let need = optionStack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width
+            let room = chrome.optionsScroll.bounds.width
+            let more = optionStack.arrangedSubviews.last?.accessibilityIdentifier == "tool-more"
+            if more && (room == 0 || need <= room + 1) { fits.append(name) } else { SelfTest.log("tools bar \(name): need \(Int(need)) room \(Int(room)) more \(more)") }
+            open(nil)
+            if presentedViewController is OptionPanel { panels.append(name) }
+            presentedViewController?.dismiss(animated: false)
+        }
+        SelfTest.log(fits.count == cases.count && panels.count == cases.count ? "tools bars PASS (no scrolling, ⋯ and panels for \(fits.joined(separator: ", ")))" : "tools bars FAIL (fit \(fits), panels \(panels))")
+        // Erase only › Text: the text box goes, the stroke stays
+        var d = textDefaults(); d["text"] = "Erase me"
+        let now = isoNow()
+        let boxD: [String: Any] = ["id": newId(), "ownerId": owner, "type": "text", "x": 420, "y": 860, "width": 160, "height": 40, "rotation": 0,
+                                   "z": model.nextZ(owner), "locked": false, "data": d, "createdAt": now, "updatedAt": now]
+        if let box = EdObject(boxD) {
+            model.commit([(box.id, box)])
+            let strokes = model.on(owner).filter { $0.isStroke }.count
+            setTool(.eraser)
+            config.eraserOnly = "text"
+            model.beginGesture()
+            eraseLast = nil
+            eraseAt(CGPoint(x: 500, y: 880), page)
+            model.endGesture()
+            page.overlay.path = nil
+            let gone = model.objects[box.id] == nil
+            config.eraserOnly = "all"
+            let kept = model.on(owner).filter { $0.isStroke }.count == strokes
+            SelfTest.log(gone && kept ? "erase only text PASS" : "erase only text FAIL (gone \(gone), strokes kept \(kept))")
+            if !gone { model.commit([(box.id, nil)]) }
+        }
+        // arrow heads at both ends: two heads drawn
+        let both = PageView.arrowLayer(from: .zero, to: CGPoint(x: 100, y: 0), color: .black, width: 2, head: 12, frame: CGRect(x: 0, y: 0, width: 120, height: 20), dash: nil, opacity: 1, startHead: true)
+        let one = PageView.arrowLayer(from: .zero, to: CGPoint(x: 100, y: 0), color: .black, width: 2, head: 12, frame: CGRect(x: 0, y: 0, width: 120, height: 20), dash: nil, opacity: 1)
+        // laser settings are kept
+        let oldC = laserColour
+        laserColour = "#30d158"
+        let laserOK = laserColour == "#30d158"
+        laserColour = oldC
+        SelfTest.log((both.sublayers?.count ?? 0) == 3 && (one.sublayers?.count ?? 0) == 2 && laserOK ? "arrow heads & laser colour PASS" : "arrow heads FAIL (both \(both.sublayers?.count ?? 0), one \(one.sublayers?.count ?? 0), laser \(laserOK))")
+        config.shape = oldShape
+        config.eraserOnly = oldOnly
+        setTool(.ink(config.penType))
     }
 
     func selfTestColourPanel() {

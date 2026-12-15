@@ -86,14 +86,10 @@ extension EditorViewController {
         }.withRenderingMode(.alwaysTemplate)
     }
 
-    func presentOptionPanel(_ vc: UIViewController, from: UIView) {
+    func presentOptionPanel(_ vc: UIViewController, from: UIView?) {
         if let p = presentedViewController { p.dismiss(animated: false) }
-        vc.modalPresentationStyle = .popover
-        vc.popoverPresentationController?.sourceView = from
-        vc.popoverPresentationController?.sourceRect = from.bounds
-        vc.popoverPresentationController?.permittedArrowDirections = [.up, .down]
-        vc.popoverPresentationController?.delegate = OptionPanelPopover.shared
-        present(vc, animated: true)
+        // pinned to the spot on screen (the bar is rebuilt while it's open), and the bar catches up when it closes
+        popover(vc, from: from) { [weak self] in self?.rebuildTools() }
     }
 
     // MARK: text
@@ -112,19 +108,7 @@ extension EditorViewController {
             tag.heightAnchor.constraint(equalToConstant: 24).isActive = true
             optionStack.addArrangedSubview(tag)
         }
-        // kinds, as icons
-        let variant = config.text["variant"] as? String ?? "text"
-        let kinds: [(String, UIImage?, String?, String)] = [
-            ("text", nil, "T", "Text"), ("heading", nil, "H", "Heading"), ("sticky", sym("note.text"), nil, "Sticky note"),
-            ("callout", sym("text.bubble"), nil, "Callout"), ("checklist", sym("checklist"), nil, "Checklist"),
-        ]
-        optionStack.addArrangedSubview(optionGroup(kinds.map { k, img, t, label in
-            optionIconButton(img, title: t, font: .systemFont(ofSize: k == "heading" ? 18 : 16, weight: .bold), label: label, on: k == variant) { [weak self] in
-                self?.config.text["variant"] = k
-                self?.rebuildTools()
-            }
-        }))
-        // font, written in its own font
+        // font, written in its own font (favourites at the top of its menu)
         let fontKey = config.text["font"] as? String
         var fc = UIButton.Configuration.plain()
         fc.attributedTitle = AttributedString(OrbitFonts.label(fontKey) + " ▾", attributes: AttributeContainer([.font: EditorViewController.uiFont(fontKey, size: 15, bold: false, italic: false)]))
@@ -132,9 +116,11 @@ extension EditorViewController {
         fc.background.backgroundColor = chromeInk.withAlphaComponent(0.08)
         fc.background.cornerRadius = 10
         fc.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+        fc.titleLineBreakMode = .byTruncatingTail
         let font = UIButton(configuration: fc)
         font.accessibilityLabel = "Font"
         font.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        font.widthAnchor.constraint(lessThanOrEqualToConstant: 150).isActive = true
         font.menu = UIMenu(children: [textFavouritesMenu()] + EditorViewController.fontNames.map { k, label in
             UIAction(title: label, state: k == (fontKey ?? "sans") ? .on : .off) { [weak self] _ in self?.setTextOpt("font", k) }
         } + [UIMenu(options: .displayInline, children: [UIAction(title: "More fonts…", image: UIImage(systemName: "textformat")) { [weak self] _ in
@@ -159,25 +145,18 @@ extension EditorViewController {
         num.heightAnchor.constraint(equalToConstant: 36).isActive = true
         num.addAction(UIAction { [weak self, weak num] _ in if let n = num { self?.openTextPanel(from: n) } }, for: .touchUpInside)
         optionStack.addArrangedSubview(optionGroup([minus, num, plus]))
-        // bold · italic · underline: show which are on
-        optionStack.addArrangedSubview(optionGroup([
-            optionIconButton(nil, title: "B", font: .systemFont(ofSize: 16, weight: .heavy), label: "Bold", on: shown.bold, width: 36) { [weak self] in self?.setTextOpt("bold", !shown.bold) },
-            optionIconButton(nil, title: "I", font: .italicSystemFont(ofSize: 16), label: "Italic", on: shown.italic, width: 36) { [weak self] in self?.setTextOpt("italic", !shown.italic) },
-            optionIconButton(sym("underline", 15), label: "Underline", on: shown.underline, width: 36) { [weak self] in self?.setTextOpt("underline", !shown.underline) },
-        ]))
-        // alignment: three buttons, the one in use lit
-        let align = (textView != nil ? editingText.flatMap { model.objects[$0] }?.data["align"] as? String : nil) ?? config.text["align"] as? String ?? "left"
-        optionStack.addArrangedSubview(optionGroup([("left", "text.alignleft", "Align left"), ("center", "text.aligncenter", "Centre"), ("right", "text.alignright", "Align right")].map { k, s, label in
-            optionIconButton(sym(s, 15), label: label, on: align == k, width: 36) { [weak self] in self?.setTextOpt("align", k) }
-        }))
-        // lists: bullets or numbers on the lines you're in (Return carries the list on; Return on an empty item ends it)
-        optionStack.addArrangedSubview(optionGroup([
-            optionIconButton(sym("list.bullet", 15), label: "Bulleted list", on: false, width: 36) { [weak self] in self?.toggleTextList(numbered: false) },
-            optionIconButton(sym("list.number", 15), label: "Numbered list", on: false, width: 36) { [weak self] in self?.toggleTextList(numbered: true) },
-        ]))
         // colour: one dot, opens the colours
-        optionStack.addArrangedSubview(divider())
         optionStack.addArrangedSubview(optionDot(shown.color, label: "Text colour") { [weak self] b in self?.openTextPanel(from: b) })
+        // bold · italic · underline: show which are on (in a narrow window they're in ⋯)
+        if !optionsTight {
+            optionStack.addArrangedSubview(optionGroup([
+                optionIconButton(nil, title: "B", font: .systemFont(ofSize: 16, weight: .heavy), label: "Bold", on: shown.bold, width: 36) { [weak self] in self?.setTextOpt("bold", !shown.bold) },
+                optionIconButton(nil, title: "I", font: .italicSystemFont(ofSize: 16), label: "Italic", on: shown.italic, width: 36) { [weak self] in self?.setTextOpt("italic", !shown.italic) },
+                optionIconButton(sym("underline", 15), label: "Underline", on: shown.underline, width: 36) { [weak self] in self?.setTextOpt("underline", !shown.underline) },
+            ]))
+        }
+        // everything else: the Text tool's panel (also: tap Text again)
+        optionStack.addArrangedSubview(moreButton("Text options") { [weak self] b in self?.openTextToolPanel(from: b) })
     }
 
     func openTextPanel(from: UIView) {
@@ -214,19 +193,26 @@ extension EditorViewController {
             optionStack.addArrangedSubview(hint("Drag under words"))
             return
         }
-        let kinds: [(String, String, String)] = [("rect", "rectangle", "Rectangle"), ("rounded", "app", "Rounded rectangle"), ("ellipse", "oval", "Oval"),
-                                                 ("triangle", "triangle", "Triangle"), ("star", "star", "Star"), ("bubble", "bubble.left", "Speech bubble"), ("line", "line.diagonal", "Line"), ("arrow", "arrow.up.right", "Arrow")]
-        optionStack.addArrangedSubview(optionGroup(kinds.map { k, s, label in
-            optionIconButton(sym(s), label: label, on: k == kind) { [weak self] in self?.setShapeOpt("kind", k) }
-        }))
+        let isLine = kind == "line" || kind == "arrow"
+        // the shape in use; tap it for all of them
+        let current = EditorViewController.shapeKinds.first { $0.0 == kind } ?? EditorViewController.shapeKinds[0]
+        let pick = optionPill(sym(current.1), "▾", label: "Shape: \(current.2)") { _ in }
+        pick.accessibilityIdentifier = "shape-kind"
+        let items = EditorViewController.shapeKinds.map { k, s, label in
+            UIAction(title: label, image: sym(s), state: k == kind ? .on : .off) { [weak self] _ in self?.setShapeOpt("kind", k) }
+        }
+        if #available(iOS 16.0, *) {
+            pick.menu = UIMenu(title: "Shape", options: .displayInline, preferredElementSize: .small, children: items)
+        } else {
+            pick.menu = UIMenu(title: "Shape", children: items)
+        }
+        pick.showsMenuAsPrimaryAction = true
+        optionStack.addArrangedSubview(pick)
         optionStack.addArrangedSubview(divider())
         let stroke = (config.shape["stroke"] as? String ?? "#1d1d1f").lowercased()
-        let isLine = kind == "line" || kind == "arrow"
-        optionStack.addArrangedSubview(optionCaption(kind == "tape" ? "Colour" : "Line"))
         optionStack.addArrangedSubview(optionDot(stroke, label: "Line colour") { [weak self] b in self?.openShapePanel(from: b) })
-        if !isLine && kind != "tape" {
+        if !isLine && !optionsTight {
             let fill = config.shape["fill"] as? String ?? ""
-            optionStack.addArrangedSubview(optionCaption("Fill"))
             let dot = optionDot(fill.isEmpty ? stroke : String(fill.prefix(7)), label: "Fill", light: fill.count > 7) { [weak self] b in self?.openShapePanel(from: b) }
             if fill.isEmpty {
                 dot.backgroundColor = .clear
@@ -236,20 +222,16 @@ extension EditorViewController {
             }
             optionStack.addArrangedSubview(dot)
         }
-        if kind == "tape" {
-            // every tape on this page at once: hide the answers again, or show them all
-            optionStack.addArrangedSubview(divider())
-            optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye.slash"), "Cover all", label: "Cover all tape on this page") { [weak self] _ in self?.setAllTape(revealed: false) })
-            optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye"), "Reveal all", label: "Reveal all tape on this page") { [weak self] _ in self?.setAllTape(revealed: true) })
-            return
-        }
         optionStack.addArrangedSubview(divider())
+        // three line sizes, like the pen; tap the one in use to change it
+        let sizes = shapeLineSizes
         let sw = num(config.shape["strokeWidth"], 2)
-        optionStack.addArrangedSubview(optionPill(widthImage(sw), "\(Int(sw))", label: "Line width \(Int(sw))") { [weak self] b in self?.openShapePanel(from: b) })
-        if kind == "rect" {
-            let r = num(config.shape["radius"], 6)
-            optionStack.addArrangedSubview(optionPill(sym("square.dashed", 15), r >= 999 ? "Round" : r == 0 ? "Square" : "\(Int(r))", label: "Corners") { [weak self] b in self?.openShapePanel(from: b) })
-        }
+        let on = sizes.firstIndex { abs($0 - sw) < 0.01 }
+        sizeDots(sizes.map { min(22, max(3, CGFloat($0) * 2.4)) }, selected: on, colour: Invert.show(stroke, config.invert), id: "shape-size") { [weak self] i, active, b in
+            guard let self = self else { return }
+            if active { self.openShapeSizeEditor(slot: i, from: b) } else { self.setShapeOpt("strokeWidth", sizes[i]) }
+        }.forEach { optionStack.addArrangedSubview($0) }
+        optionStack.addArrangedSubview(moreButton("Shape options") { [weak self] b in self?.openShapeToolPanel(from: b) })
     }
 
     func openShapePanel(from: UIView) {
@@ -306,10 +288,15 @@ final class OptionPanelPopover: NSObject, UIPopoverPresentationControllerDelegat
     func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle { .none }
 }
 
-/// the panel opened from a value on the text / shapes bar: sections of sizes, colours and line choices
+/// the panel opened from a value on a tool's bar, or by tapping the tool again: sections of sizes, colours and
+/// choices. It scrolls when it's taller than the screen and opens where you left it (per tool).
 final class OptionPanel: UIViewController, UIColorPickerViewControllerDelegate {
     private let stack = UIStackView()
+    private let scroller = UIScrollView()
     private var colourDone: ((String) -> Void)?
+    /// where its scroll is kept between openings ("eraser", "laser", "text", "shapes")
+    var memoryKey: String?
+    private var restored = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -317,20 +304,123 @@ final class OptionPanel: UIViewController, UIColorPickerViewControllerDelegate {
         stack.axis = .vertical
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
+        scroller.translatesAutoresizingMaskIntoConstraints = false
+        scroller.alwaysBounceVertical = false
+        view.addSubview(scroller)
+        scroller.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 14),
+            scroller.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroller.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroller.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), scroller.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: scroller.contentLayoutGuide.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: scroller.contentLayoutGuide.trailingAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: scroller.contentLayoutGuide.topAnchor, constant: 14),
+            stack.bottomAnchor.constraint(equalTo: scroller.contentLayoutGuide.bottomAnchor, constant: -16),
+            stack.widthAnchor.constraint(equalToConstant: 300),
         ])
-        stack.widthAnchor.constraint(equalToConstant: 300).isActive = true
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let h = stack.systemLayoutSizeFitting(CGSize(width: 300, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
-        let want = CGSize(width: 332, height: h + 30)
+        let want = CGSize(width: 332, height: min(640, h + 30))
         if preferredContentSize != want { preferredContentSize = want }
+        if !restored, let k = memoryKey, scroller.contentSize.height > scroller.bounds.height + 1 {
+            restored = true
+            let y = CGFloat(UserDefaults.standard.double(forKey: "orbit-panel-scroll-" + k))
+            scroller.contentOffset.y = min(max(0, y), scroller.contentSize.height - scroller.bounds.height)
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if let k = memoryKey { UserDefaults.standard.set(Double(scroller.contentOffset.y), forKey: "orbit-panel-scroll-" + k) }
+    }
+
+    /// any row
+    func add(_ v: UIView) { pending(v) }
+
+    /// a short grey line under a section
+    func addNote(_ t: String) {
+        let l = UILabel()
+        l.text = t
+        l.font = .systemFont(ofSize: 12)
+        l.textColor = .secondaryLabel
+        l.numberOfLines = 0
+        pending(l)
+    }
+
+    /// on / off with its words
+    func addToggle(_ title: String, on: Bool, _ changed: @escaping (Bool) -> Void) {
+        let row = UIStackView()
+        row.alignment = .center
+        let l = UILabel()
+        l.text = title
+        l.font = .systemFont(ofSize: 15)
+        l.numberOfLines = 0
+        let sw = UISwitch()
+        sw.isOn = on
+        sw.accessibilityLabel = title
+        sw.addAction(UIAction { _ in changed(sw.isOn) }, for: .valueChanged)
+        row.addArrangedSubview(l)
+        row.addArrangedSubview(sw)
+        pending(row)
+    }
+
+    /// choices as tiles (a picture and / or words), several to a row; the one in use is lit.
+    /// `multi`: each tile turns on and off by itself (B / I / U)
+    @discardableResult
+    func addTiles(_ items: [(UIImage?, String?)], selected: Set<Int>, perRow: Int, height: CGFloat = 44, multi: Bool = false, ids: [String]? = nil, _ changed: @escaping (Int, Bool) -> Void) -> [UIButton] {
+        let rows = UIStackView()
+        rows.axis = .vertical
+        rows.spacing = 6
+        var buttons: [UIButton] = []
+        var on = selected
+        func paint() {
+            for (i, b) in buttons.enumerated() {
+                let lit = on.contains(i)
+                b.configuration?.background.backgroundColor = lit ? UIColor.tintColor.withAlphaComponent(0.18) : UIColor.secondarySystemFill
+                b.configuration?.background.strokeColor = lit ? UIColor.tintColor : .clear
+                b.configuration?.background.strokeWidth = lit ? 1.5 : 0
+                b.accessibilityTraits = lit ? [.button, .selected] : .button
+            }
+        }
+        var row: UIStackView?
+        for (i, it) in items.enumerated() {
+            if i % perRow == 0 {
+                let r = UIStackView()
+                r.spacing = 6
+                r.distribution = .fillEqually
+                rows.addArrangedSubview(r)
+                row = r
+            }
+            var c = UIButton.Configuration.plain()
+            c.image = it.0
+            if let t = it.1 {
+                c.attributedTitle = AttributedString(t, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 13, weight: .medium)]))
+            }
+            c.imagePlacement = height > 50 ? .top : .leading
+            c.imagePadding = 5
+            c.baseForegroundColor = .label
+            c.background.cornerRadius = 10
+            c.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+            let b = UIButton(configuration: c)
+            b.accessibilityLabel = it.1
+            if let ids = ids, ids.indices.contains(i) { b.accessibilityIdentifier = ids[i] }
+            b.heightAnchor.constraint(equalToConstant: height).isActive = true
+            b.addAction(UIAction { _ in
+                if multi { if on.contains(i) { on.remove(i) } else { on.insert(i) } } else { on = [i] }
+                paint()
+                changed(i, on.contains(i))
+            }, for: .touchUpInside)
+            buttons.append(b)
+            row?.addArrangedSubview(b)
+        }
+        // a short last row keeps its tiles the same width as the rows above
+        if let r = row, items.count % perRow != 0 { for _ in 0..<(perRow - items.count % perRow) { r.addArrangedSubview(UIView()) } }
+        loadViewIfNeeded()
+        paint()
+        pending(rows)
+        return buttons
     }
 
     private func pending(_ v: UIView) {
@@ -356,7 +446,7 @@ final class OptionPanel: UIViewController, UIColorPickerViewControllerDelegate {
         pending(s)
     }
 
-    func addSlider(value: Double, range: ClosedRange<Double>, _ changed: @escaping (Double) -> Void) {
+    func addSlider(value: Double, range: ClosedRange<Double>, format: ((Double) -> String)? = nil, step: Double = 1, live: Bool = false, _ changed: @escaping (Double) -> Void) {
         let row = UIStackView()
         row.spacing = 10
         row.alignment = .center
@@ -366,11 +456,14 @@ final class OptionPanel: UIViewController, UIColorPickerViewControllerDelegate {
         s.value = Float(value)
         let l = UILabel()
         l.font = .monospacedDigitSystemFont(ofSize: 14, weight: .medium)
-        l.text = "\(Int(value))"
-        l.widthAnchor.constraint(equalToConstant: 34).isActive = true
-        s.addAction(UIAction { _ in l.text = "\(Int(s.value.rounded()))" }, for: .valueChanged)
+        let show = format ?? { "\(Int($0))" }
+        let snap = { (v: Float) -> Double in (Double(v) / step).rounded() * step }
+        l.text = show(value)
+        l.textAlignment = .right
+        l.widthAnchor.constraint(equalToConstant: format == nil ? 34 : 52).isActive = true
+        s.addAction(UIAction { _ in l.text = show(snap(s.value)); if live { changed(snap(s.value)) } }, for: .valueChanged)
         // the text changes once the finger lets go (no new layout on every step)
-        s.addAction(UIAction { _ in changed(Double(s.value.rounded())) }, for: [.touchUpInside, .touchUpOutside])
+        s.addAction(UIAction { _ in changed(snap(s.value)) }, for: [.touchUpInside, .touchUpOutside])
         row.addArrangedSubview(s)
         row.addArrangedSubview(l)
         pending(row)

@@ -833,6 +833,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             model.endGesture()
             erasePage?.overlay.path = nil
             erasePage = nil
+            // Eraser › After erasing: back to the pen
+            if eraserAfter == "pen" { setTool(.ink(config.penType)) }
         case .lasso:
             if selDrag != nil { endSelDrag(); return }
             finishLasso()
@@ -997,6 +999,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 if !t.own, let q = pageViews.first(where: { $0.page.ownerId == t.owner }), q.bounds.contains(o.pageBounds) { continue }
                 // the selective eraser: only one kind
                 let only = config.eraserOnly
+                // text boxes or pictures: only when picked, erased whole where the eraser touches them
+                if only == "text" || only == "pictures" {
+                    if o.type == (only == "text" ? "text" : "image"), o.pageBounds.insetBy(dx: -r, dy: -r).contains(s) { changes.append((o.id, nil)) }
+                    continue
+                }
                 if o.type == "shape" {
                     guard only == "all" || only == "shapes" else { continue }
                     if o.pageBounds.insetBy(dx: -r, dy: -r).contains(s), shapeNear(o, s, r) { changes.append((o.id, nil)) }
@@ -1005,8 +1012,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 guard o.isStroke, only != "shapes" else { continue }
                 // only when a kind is picked (reading the stroke's data on every move made the eraser lag)
                 if only != "all" {
-                    let marker = o.tool == .highlighter
-                    if only == "pen" && marker || only == "highlighter" && !marker { continue }
+                    let marker = o.tool == .highlighter, pencil = o.tool == .pencil
+                    if only == "pen" && (marker || pencil) || only == "highlighter" && !marker || only == "pencil" && !pencil { continue }
                 }
                 if config.eraserMode == "partial" {
                     guard let runs = o.split(s, r: r) else { continue }
@@ -2207,7 +2214,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let isLine = kind == "line" || kind == "arrow"
         var a = d.start, b = d.cur
         if hypot(b.x - a.x, b.y - a.y) * CGFloat(zoom) < 8 { b = CGPoint(x: a.x + 160, y: a.y + (isLine ? 0 : 110)) }
-        if isLine {
+        if isLine && (config.shape["snap"] as? Bool ?? true) {
             let s1 = Recognize.snap(Double(a.x), Double(a.y), anchors: anchors(d.page.page.ownerId), tol: 16 / zoom)
             let s2 = Recognize.snap(Double(b.x), Double(b.y), anchors: anchors(d.page.page.ownerId), tol: 16 / zoom)
             a = CGPoint(x: s1.0, y: s1.1); b = CGPoint(x: s2.0, y: s2.1)
@@ -2216,6 +2223,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let w = max(2, Double(abs(b.x - a.x))), h = max(2, Double(abs(b.y - a.y)))
         var data: [String: Any] = ["kind": kind, "stroke": config.shape["stroke"] as? String ?? "#1d1d1f", "fill": isLine ? "" : (config.shape["fill"] as? String ?? ""), "strokeWidth": num(config.shape["strokeWidth"], 2)]
         if isLine { data["points"] = [Double(a.x) - x, Double(a.y) - y, Double(b.x) - x, Double(b.y) - y] }
+        if kind == "arrow", let h = config.shape["heads"] as? String, h != "end" { data["heads"] = h }
         if kind == "rect" { data["radius"] = num(config.shape["radius"], 6) }
         // rounded: a rectangle with big corners · triangle: a closed three-point shape
         if kind == "rounded" { data["kind"] = "rect"; data["radius"] = (min(w, h) * 0.25).rounded() }
@@ -2225,6 +2233,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // study tape: covers in the chosen colour; tap it to peek, tap again to cover
         if kind == "tape" { data = ["kind": "tape", "stroke": "", "fill": config.shape["stroke"] as? String ?? "#ff9f0a", "strokeWidth": 0, "radius": 4, "revealed": false] }
         addShape(owner: d.page.page.ownerId, geom: (x, y, w, h), data: data)
+        // Shapes › After drawing: back to the pen
+        if kind != "tape", config.shape["after"] as? String == "pen" { setTool(.ink(config.penType)) }
     }
 
     /// study or washi tape under `p`: tap to peek (it turns to a dashed outline), tap again to cover — with any tool
@@ -2454,7 +2464,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     @objc func laserTick() {
         let now = CACurrentMediaTime()
         var fadeAll = 1.0
-        var ageOf: (CFTimeInterval) -> Double = { (now - $0) / EditorViewController.laserMs }
+        let trail = laserTrail
+        var ageOf: (CFTimeInterval) -> Double = { (now - $0) / trail }
         if laserStay {
             // "Stay": everything remains while you keep using the Pencil, then fades out together
             let idle = laserDown ? 0 : now - laserLastUse
@@ -2462,8 +2473,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             if fadeAll <= 0 { laserPts.removeAll() }
             ageOf = { _ in 0 }
         } else {
-            laserPts.removeAll { now - $0.1 >= EditorViewController.laserMs }
+            laserPts.removeAll { now - $0.1 >= trail }
         }
+        let colour = parseColor(laserColour), grow = CGFloat(laserSize)
         // 8 bands by strength: each band one path with its width / opacity / glow
         let bands = 8
         var paths = (0..<bands).map { _ in CGMutablePath() }
@@ -2497,7 +2509,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             let a = (Double(k) + 0.5) / Double(bands)
             l.frame = laserLayer.bounds
             l.path = paths[k]
-            l.lineWidth = CGFloat(2 + 4 * a)
+            l.strokeColor = colour.cgColor
+            l.shadowColor = colour.cgColor
+            l.lineWidth = CGFloat(2 + 4 * a) * grow
             l.opacity = Float(a)
             l.shadowRadius = CGFloat(6 * a)
         }
@@ -2515,12 +2529,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         head.frame = laserLayer.bounds
         if laserDown, let h = laserPts.last {
             let p = CGMutablePath()
-            p.addEllipse(in: CGRect(x: h.0.x - 4, y: h.0.y - 4, width: 8, height: 8))
+            p.addEllipse(in: CGRect(x: h.0.x - 4 * grow, y: h.0.y - 4 * grow, width: 8 * grow, height: 8 * grow))
             let halo = CGMutablePath()
-            halo.addEllipse(in: CGRect(x: h.0.x - 9, y: h.0.y - 9, width: 18, height: 18))
+            halo.addEllipse(in: CGRect(x: h.0.x - 9 * grow, y: h.0.y - 9 * grow, width: 18 * grow, height: 18 * grow))
             head.path = p
-            head.fillColor = EditorViewController.laserRed.cgColor
-            if head.sublayers?.first == nil { let hl = CAShapeLayer(); hl.fillColor = EditorViewController.laserRed.withAlphaComponent(0.35).cgColor; head.addSublayer(hl) }
+            head.fillColor = colour.cgColor
+            head.shadowColor = colour.cgColor
+            if head.sublayers?.first == nil { head.addSublayer(CAShapeLayer()) }
+            (head.sublayers?.first as? CAShapeLayer)?.fillColor = colour.withAlphaComponent(0.35).cgColor
             (head.sublayers?.first as? CAShapeLayer)?.path = halo
         } else {
             head.path = nil
