@@ -6,8 +6,16 @@ import UIKit
 
 extension EditorViewController {
 
-    /// a narrow window: bars drop their least-used item (it's in the panel)
-    var optionsTight: Bool { view.bounds.width < 760 }
+    /// when a bar is wider than its room, its least-used items go (first tag 7701, then 7702): they're all in the panel
+    func foldOptionsToFit() {
+        view.layoutIfNeeded()
+        let room = chrome.optionsScroll.bounds.width
+        guard room > 0 else { return }
+        for tag in [7701, 7702] {
+            if optionStack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width <= room + 1 { return }
+            for v in optionStack.arrangedSubviews where v.tag == tag { optionStack.removeArrangedSubview(v); v.removeFromSuperview() }
+        }
+    }
 
     // MARK: parts
 
@@ -74,9 +82,11 @@ extension EditorViewController {
             guard let self = self else { return }
             if active { self.openEraserSizeEditor(slot: i, from: b) } else { self.config.eraserSize = sizes[i]; self.rebuildTools() }
         }.forEach { optionStack.addArrangedSubview($0) }
-        // what it erases (lit when it's not everything); in a narrow window it's in ⋯
-        if !optionsTight {
-            optionStack.addArrangedSubview(divider())
+        // what it erases (lit when it's not everything); when there's no room it's in ⋯
+        do {
+            let d = divider()
+            d.tag = 7701
+            optionStack.addArrangedSubview(d)
             let only = EditorViewController.eraseOnly.first { $0.0 == config.eraserOnly } ?? EditorViewController.eraseOnly[0]
             var oc = UIButton.Configuration.plain()
             oc.title = only.1 + " ▾"
@@ -91,9 +101,11 @@ extension EditorViewController {
                 UIAction(title: n, image: UIImage(systemName: s), state: k == config.eraserOnly ? .on : .off) { [weak self] _ in self?.config.eraserOnly = k; self?.rebuildTools() }
             })
             ob.showsMenuAsPrimaryAction = true
+            ob.tag = 7701
             optionStack.addArrangedSubview(ob)
         }
         optionStack.addArrangedSubview(moreButton("Eraser options") { [weak self] b in self?.openEraserPanel(from: b) })
+        foldOptionsToFit()
     }
 
     func openEraserSizeEditor(slot: Int, from: UIView?) {
@@ -179,7 +191,13 @@ extension EditorViewController {
     }
 
     func buildLaserOptions() {
-        optionStack.addArrangedSubview(segment([("dot", "Dot"), ("pointer", "Pointer"), ("spotlight", "Spotlight")], selected: laserLook) { [weak self] v in self?.laserLook = v; self?.rebuildTools() })
+        // the three looks as pictures (their names are in the panel)
+        let looks: [(String, String, String)] = [("dot", "scribble", "Dot"), ("pointer", "cursorarrow", "Pointer"), ("spotlight", "circle.dashed.inset.filled", "Spotlight")]
+        optionStack.addArrangedSubview(optionGroup(looks.map { k, s, n in
+            let b = optionIconButton(sym(s, 16), label: n, on: laserLook == k, width: 38) { [weak self] in self?.laserLook = k; self?.rebuildTools() }
+            b.accessibilityIdentifier = "laser-bar-\(k)"
+            return b
+        }))
         optionStack.addArrangedSubview(divider())
         if laserLook == "spotlight" {
             // the spotlight has no colour: its darkness instead
@@ -189,10 +207,13 @@ extension EditorViewController {
             dot.accessibilityIdentifier = "laser-colour"
             optionStack.addArrangedSubview(dot)
         }
-        if laserLook == "dot" && !optionsTight {
-            optionStack.addArrangedSubview(segment([("fade", "Fade"), ("stay", "Stay")], selected: laserStay ? "stay" : "fade") { [weak self] v in self?.laserStay = v == "stay" })
+        if laserLook == "dot" {
+            let fs = segment([("fade", "Fade"), ("stay", "Stay")], selected: laserStay ? "stay" : "fade") { [weak self] v in self?.laserStay = v == "stay" }
+            fs.tag = 7701
+            optionStack.addArrangedSubview(fs)
         }
         optionStack.addArrangedSubview(moreButton("Laser options") { [weak self] b in self?.openLaserPanel(from: b) })
+        foldOptionsToFit()
     }
 
     /// the Laser tapped again (or ⋯)

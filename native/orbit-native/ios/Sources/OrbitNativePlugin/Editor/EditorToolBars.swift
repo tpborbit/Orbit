@@ -106,6 +106,7 @@ extension EditorViewController {
             tag.layer.cornerRadius = 8
             tag.layer.masksToBounds = true
             tag.heightAnchor.constraint(equalToConstant: 24).isActive = true
+            tag.tag = 7702
             optionStack.addArrangedSubview(tag)
         }
         // font, written in its own font (favourites at the top of its menu)
@@ -120,7 +121,7 @@ extension EditorViewController {
         let font = UIButton(configuration: fc)
         font.accessibilityLabel = "Font"
         font.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        font.widthAnchor.constraint(lessThanOrEqualToConstant: 150).isActive = true
+        font.widthAnchor.constraint(lessThanOrEqualToConstant: 120).isActive = true
         font.menu = UIMenu(children: [textFavouritesMenu()] + EditorViewController.fontNames.map { k, label in
             UIAction(title: label, state: k == (fontKey ?? "sans") ? .on : .off) { [weak self] _ in self?.setTextOpt("font", k) }
         } + [UIMenu(options: .displayInline, children: [UIAction(title: "More fonts…", image: UIImage(systemName: "textformat")) { [weak self] _ in
@@ -147,16 +148,19 @@ extension EditorViewController {
         optionStack.addArrangedSubview(optionGroup([minus, num, plus]))
         // colour: one dot, opens the colours
         optionStack.addArrangedSubview(optionDot(shown.color, label: "Text colour") { [weak self] b in self?.openTextPanel(from: b) })
-        // bold · italic · underline: show which are on (in a narrow window they're in ⋯)
-        if !optionsTight {
-            optionStack.addArrangedSubview(optionGroup([
+        // bold · italic · underline: show which are on (when there's no room they're in ⋯)
+        do {
+            let biu = optionGroup([
                 optionIconButton(nil, title: "B", font: .systemFont(ofSize: 16, weight: .heavy), label: "Bold", on: shown.bold, width: 36) { [weak self] in self?.setTextOpt("bold", !shown.bold) },
                 optionIconButton(nil, title: "I", font: .italicSystemFont(ofSize: 16), label: "Italic", on: shown.italic, width: 36) { [weak self] in self?.setTextOpt("italic", !shown.italic) },
                 optionIconButton(sym("underline", 15), label: "Underline", on: shown.underline, width: 36) { [weak self] in self?.setTextOpt("underline", !shown.underline) },
-            ]))
+            ])
+            biu.tag = 7701
+            optionStack.addArrangedSubview(biu)
         }
         // everything else: the Text tool's panel (also: tap Text again)
         optionStack.addArrangedSubview(moreButton("Text options") { [weak self] b in self?.openTextToolPanel(from: b) })
+        foldOptionsToFit()
     }
 
     func openTextPanel(from: UIView) {
@@ -211,7 +215,7 @@ extension EditorViewController {
         optionStack.addArrangedSubview(divider())
         let stroke = (config.shape["stroke"] as? String ?? "#1d1d1f").lowercased()
         optionStack.addArrangedSubview(optionDot(stroke, label: "Line colour") { [weak self] b in self?.openShapePanel(from: b) })
-        if !isLine && !optionsTight {
+        if !isLine {
             let fill = config.shape["fill"] as? String ?? ""
             let dot = optionDot(fill.isEmpty ? stroke : String(fill.prefix(7)), label: "Fill", light: fill.count > 7) { [weak self] b in self?.openShapePanel(from: b) }
             if fill.isEmpty {
@@ -220,6 +224,7 @@ extension EditorViewController {
                 dot.setImage(sym("slash.circle", 14), for: .normal)
                 dot.tintColor = chromeInk.withAlphaComponent(0.6)
             }
+            dot.tag = 7701
             optionStack.addArrangedSubview(dot)
         }
         optionStack.addArrangedSubview(divider())
@@ -232,6 +237,7 @@ extension EditorViewController {
             if active { self.openShapeSizeEditor(slot: i, from: b) } else { self.setShapeOpt("strokeWidth", sizes[i]) }
         }.forEach { optionStack.addArrangedSubview($0) }
         optionStack.addArrangedSubview(moreButton("Shape options") { [weak self] b in self?.openShapeToolPanel(from: b) })
+        foldOptionsToFit()
     }
 
     func openShapePanel(from: UIView) {
