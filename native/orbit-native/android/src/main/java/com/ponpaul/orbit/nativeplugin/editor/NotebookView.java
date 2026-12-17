@@ -40,6 +40,8 @@ final class NotebookView extends View {
     String tool = "pen";
     /** space the bars take at the top (px): pages scroll under them */
     float topInset = 0;
+    /** space the bars take at the bottom (phone) */
+    float bottomInset = 0;
 
     private final float density;
     private float fit = 1, zoom = 1, offX, offY;
@@ -168,7 +170,7 @@ final class NotebookView extends View {
         layoutPages();
         float oldFit = fit;
         // the page fits the width, with a margin like the iPad's (at most a comfortable reading width)
-        float margin = 16 * density;
+        float margin = (w / density < 600 ? 10 : 16) * density;
         fit = (float) ((Math.min(w, 1100 * density) - margin * 2) / contentW);
         if (!laidOut) {
             laidOut = true;
@@ -190,9 +192,12 @@ final class NotebookView extends View {
         float cw = (float) (contentW * s), ch = (float) (contentH * s);
         float minX, maxX;
         if (cw <= w) { minX = maxX = (w - cw) / 2; } else { minX = w - cw - 12 * density; maxX = 12 * density; }
-        float maxY = topInset + 12 * density, minY = Math.min(maxY, h - ch - 80 * density);
+        float maxY = topInset + 12 * density, minY = Math.min(maxY, h - ch - 80 * density - bottomInset);
         return new float[]{minX, maxX, minY, maxY};
     }
+
+    /** the bars moved: keep the pages inside the new limits */
+    void insetsChanged() { if (laidOut) { clamp(); invalidate(); } }
 
     private void clamp() {
         float[] r = range();

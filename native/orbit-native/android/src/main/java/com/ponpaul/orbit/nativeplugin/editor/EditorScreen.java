@@ -48,6 +48,12 @@ public final class EditorScreen extends FrameLayout {
     private final float dp;
     private final int accent, ink, panel, line, desk;
     private final LinearLayout bar = new LinearLayout(getContext());
+    /** colours, sizes and undo / redo: beside the tools on a tablet, a row of their own on a phone */
+    private final LinearLayout opts = new LinearLayout(getContext());
+    private LinearLayout target;
+    private final FrameLayout bottom = new FrameLayout(getContext());
+    private boolean phone;
+    private int barsFor = -1;
     private final FrameLayout top = new FrameLayout(getContext());
     private TextView counter;
     private View undoBtn, redoBtn;
@@ -103,8 +109,10 @@ public final class EditorScreen extends FrameLayout {
         addView(top, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP));
         setOnApplyWindowInsetsListener((v, ins) -> {
             topInsetPx = ins.getSystemWindowInsetTop();
+            bottomInsetPx = ins.getSystemWindowInsetBottom();
             top.setPadding(0, topInsetPx, 0, 0);
-            pages.topInset = topInsetPx + 112 * dp;
+            barsFor = -1;
+            if (getWidth() > 0) layoutBars(getWidth());
             return ins;
         });
         pages.topInset = 112 * dp;
@@ -194,22 +202,68 @@ public final class EditorScreen extends FrameLayout {
         LinearLayout col = new LinearLayout(getContext());
         col.setOrientation(LinearLayout.VERTICAL);
         col.addView(row);
-        // the tool bar: one long white strip under the row
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding((int) (8 * dp), 0, (int) (8 * dp), 0);
-        HorizontalScrollView hs = new HorizontalScrollView(getContext());
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.addView(bar, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (int) (52 * dp)));
-        FrameLayout strip = new FrameLayout(getContext());
-        strip.setBackground(round(panel, 14, false));
-        strip.setElevation(3 * dp);
-        strip.addView(hs, new LayoutParams(LayoutParams.MATCH_PARENT, (int) (52 * dp)));
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int) (52 * dp));
-        sp.setMargins((int) (16 * dp), (int) (10 * dp), (int) (16 * dp), 0);
-        col.addView(strip, sp);
+        topCol = col;
         top.addView(col);
         updateCounter();
+    }
+
+    private LinearLayout topCol;
+
+    private HorizontalScrollView strip(LinearLayout... rows) {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        for (LinearLayout r : rows) {
+            if (r.getParent() != null) ((ViewGroup) r.getParent()).removeView(r);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(r, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (int) (52 * dp)));
+        }
+        row.setPadding((int) (8 * dp), 0, (int) (8 * dp), 0);
+        HorizontalScrollView hs = new HorizontalScrollView(getContext());
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setFillViewport(phone);
+        hs.addView(row, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (int) (52 * dp)));
+        hs.setBackground(round(panel, 14, false));
+        hs.setElevation(3 * dp);
+        return hs;
+    }
+
+    /** tablet: one bar under the top row · phone (and a folded foldable): tools along the bottom, colours above */
+    private void layoutBars(int widthPx) {
+        boolean ph = widthPx / dp < 600;
+        if (ph == phone && barsFor >= 0) return;
+        phone = ph;
+        barsFor = widthPx;
+        // take the old strips away
+        while (topCol.getChildCount() > 1) topCol.removeViewAt(1);
+        bottom.removeAllViews();
+        if (bottom.getParent() == null) addView(bottom, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        if (!phone) {
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int) (52 * dp));
+            sp.setMargins((int) (16 * dp), (int) (10 * dp), (int) (16 * dp), 0);
+            topCol.addView(strip(bar, opts), sp);
+            pages.topInset = topInsetPx + 112 * dp;
+            pages.bottomInset = 0;
+        } else {
+            LinearLayout col = new LinearLayout(getContext());
+            col.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int) (52 * dp));
+            lp.setMargins((int) (10 * dp), 0, (int) (10 * dp), (int) (8 * dp));
+            col.addView(strip(opts), lp);
+            col.addView(strip(bar), lp);
+            col.setPadding(0, 0, 0, bottomInsetPx);
+            bottom.addView(col);
+            pages.topInset = topInsetPx + 56 * dp;
+            pages.bottomInset = bottomInsetPx + 128 * dp;
+        }
+        buildBar();
+        pages.insetsChanged();
+    }
+    private int bottomInsetPx;
+
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        post(() -> layoutBars(w));
     }
 
     private static String penIcon(String pen) {
@@ -224,6 +278,8 @@ public final class EditorScreen extends FrameLayout {
     /** the tool bar: tools · colours · sizes · undo / redo */
     void buildBar() {
         bar.removeAllViews();
+        opts.removeAllViews();
+        target = bar;
         String t = pages.tool;
         String[][] tools = {
             {"lasso", "lasso", "Lasso"},
@@ -240,13 +296,14 @@ public final class EditorScreen extends FrameLayout {
             View b = iconButton(k[1], k[2], null);
             if (on) b.setBackground(circle(accent, 0.28f));
             b.setOnClickListener(v -> tapTool(k[0], v, on));
-            addSquare(bar, b, 44);
+            addSquare(target, b, 44);
             gap(4);
         }
         // pictures, stickers, cards, tape… : the classic editor (the same notebook, same page)
         View more = iconButton("image-plus", "Pictures, stickers & more (classic editor)", () -> close("classic"));
-        addSquare(bar, more, 44);
-        divider();
+        addSquare(target, more, 44);
+        target = opts;
+        if (!phone) divider();
         // colours of the ink in use (highlighter: its own)
         String it = isInk(t) ? (isPen(t) ? cfg.penType : t) : cfg.penType;
         EdConfig.InkOpt cur = cfg.ink.get(it);
@@ -268,7 +325,7 @@ public final class EditorScreen extends FrameLayout {
                 dot.setBackground(g);
                 f.setContentDescription("Colour " + c);
                 f.setOnClickListener(v -> { try { o.put(key, c); } catch (Exception ignored) {} buildBar(); });
-                addSquare(bar, f, 36);
+                addSquare(target, f, 36);
                 gap(2);
             }
             cur = null;
@@ -290,7 +347,7 @@ public final class EditorScreen extends FrameLayout {
             f.setContentDescription("Colour " + c);
             final EdConfig.InkOpt cc = cur;
             f.setOnClickListener(v -> { if (cc != null) cc.color = c; if (!isInk(pages.tool)) pages.tool = it; buildBar(); });
-            addSquare(bar, f, 36);
+            addSquare(target, f, 36);
             gap(2);
         }
         divider();
@@ -314,14 +371,14 @@ public final class EditorScreen extends FrameLayout {
             f.setOnClickListener(v -> {
                 if (on) openSizeSlider(v, sizesOf, k); else { sizesOf.size = s; buildBar(); }
             });
-            addSquare(bar, f, 40);
+            addSquare(target, f, 40);
             gap(2);
         }
         divider();
         undoBtn = iconButton("undo-2", "Undo", () -> { model.undo(); updateUndo(); });
         redoBtn = iconButton("redo-2", "Redo", () -> { model.redo(); updateUndo(); });
-        addSquare(bar, undoBtn, 44);
-        addSquare(bar, redoBtn, 44);
+        addSquare(target, undoBtn, 44);
+        addSquare(target, redoBtn, 44);
         updateUndo();
     }
 
@@ -341,13 +398,13 @@ public final class EditorScreen extends FrameLayout {
         return g;
     }
 
-    private void gap(float d) { bar.addView(new View(getContext()), new LinearLayout.LayoutParams((int) (d * dp), 1)); }
+    private void gap(float d) { target.addView(new View(getContext()), new LinearLayout.LayoutParams((int) (d * dp), 1)); }
     private void divider() {
         View v = new View(getContext());
         v.setBackgroundColor(line);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams((int) Math.max(1, dp), (int) (28 * dp));
         p.setMargins((int) (10 * dp), 0, (int) (10 * dp), 0);
-        bar.addView(v, p);
+        target.addView(v, p);
     }
 
     private void tapTool(String k, View v, boolean wasOn) {

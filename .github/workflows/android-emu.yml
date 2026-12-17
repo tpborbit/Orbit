@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [pixel_tablet, pixel_7]
+        device: [pixel_tablet, pixel_7, pixel_fold]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
