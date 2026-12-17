@@ -48,6 +48,31 @@ final class EditorSelfTest {
         }
     }
 
+    /** a touch along a list of points (x, y pairs) */
+    private void path(float[] xy, int toolType) {
+        long t0 = SystemClock.uptimeMillis();
+        MotionEvent.PointerProperties[] pp = {new MotionEvent.PointerProperties()};
+        pp[0].id = 0;
+        pp[0].toolType = toolType;
+        int n = xy.length / 2;
+        for (int i = 0; i < n; i++) {
+            MotionEvent.PointerCoords[] pc = {new MotionEvent.PointerCoords()};
+            pc[0].x = xy[i * 2];
+            pc[0].y = xy[i * 2 + 1];
+            pc[0].pressure = 0.5f;
+            int action = i == 0 ? MotionEvent.ACTION_DOWN : i == n - 1 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+            MotionEvent e = MotionEvent.obtain(t0, t0 + i * 30L, action, 1, pp, pc, 0, 0, 1, 1, 0, 0, 0, 0);
+            s.pages.dispatchTouchEvent(e);
+            e.recycle();
+        }
+    }
+
+    private int count(String type) {
+        int n = 0;
+        for (EdObj o : s.model.objs.values()) if (type.equals(o.type)) n++;
+        return n;
+    }
+
     void run() {
         log("android editor open: " + s.cfg.pages.size() + " pages, " + s.model.objs.size() + " items");
         final int w = s.pages.getWidth(), hgt = s.pages.getHeight();
@@ -90,16 +115,50 @@ final class EditorSelfTest {
             s.pages.tool = s.cfg.penType;
         });
         steps.add(() -> {
+            // shapes: drag a box
+            s.pages.tool = "shape";
+            int b = count("shape");
+            path(new float[]{w * 0.3f, hgt * 0.72f, w * 0.4f, hgt * 0.76f, w * 0.5f, hgt * 0.8f}, MotionEvent.TOOL_TYPE_STYLUS);
+            log(count("shape") == b + 1 ? "shape PASS" : "shape FAIL");
+        });
+        steps.add(() -> {
+            // lasso around the written lines, then move them
+            s.pages.tool = "lasso";
+            float l = w * 0.2f, r = w * 0.75f, t = hgt * 0.4f, bo = hgt * 0.62f;
+            path(new float[]{l, t, r, t, r, bo, l, bo, l, t + 2}, MotionEvent.TOOL_TYPE_STYLUS);
+            int n = s.pages.sel.size();
+            log(n >= 2 ? "lasso PASS (" + n + " selected)" : "lasso FAIL (" + n + ")");
+            if (n > 0) {
+                String id = s.pages.sel.get(0);
+                double x0 = s.model.objs.get(id).x;
+                android.graphics.RectF box = s.pages.screenBox();
+                path(new float[]{box.centerX(), box.centerY(), box.centerX() + 40, box.centerY() + 10, box.centerX() + 80, box.centerY() + 20}, MotionEvent.TOOL_TYPE_STYLUS);
+                double x1 = s.model.objs.get(id).x;
+                log(x1 > x0 + 5 ? "lasso move PASS" : "lasso move FAIL (" + x0 + " → " + x1 + ")");
+            }
+        });
+        steps.add(() -> {
+            // text: tap, type, done
+            s.pages.clearSelection();
+            s.pages.tool = "text";
+            int b = count("text");
+            path(new float[]{w * 0.3f, hgt * 0.3f, w * 0.3f, hgt * 0.3f}, MotionEvent.TOOL_TYPE_FINGER);
+            s.typeForTest("Hello from Android");
+            log(count("text") == b + 1 ? "text PASS" : "text FAIL (" + (count("text") - b) + ")");
+            s.pages.tool = s.cfg.penType;
+        });
+        steps.add(() -> {
             // a finger scrolls (it doesn't write) with the default setting
             int b = strokes();
             swipe(w * 0.5f, hgt * 0.7f, w * 0.5f, hgt * 0.4f, 20, MotionEvent.TOOL_TYPE_FINGER);
             log(strokes() == b ? "finger scrolls PASS" : "finger scrolls FAIL (it wrote)");
             s.pages.goTo(0, false);
+            log(s.pages.currentPageTopVisible() ? "back to page 1 PASS" : "back to page 1 FAIL");
         });
         steps.add(() -> {
             s.model.flush();
             log("android self-test done");
         });
-        for (int i = 0; i < steps.size(); i++) h.postDelayed(steps.get(i), 3000L + i * 2500L);
+        for (int i = 0; i < steps.size(); i++) h.postDelayed(steps.get(i), 9000L + i * 3500L);
     }
 }
