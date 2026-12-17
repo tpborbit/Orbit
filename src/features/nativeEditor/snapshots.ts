@@ -1,5 +1,5 @@
 import { loadTextFonts } from '../../canvas/text'
-import { trail } from '../../native'
+import { isAndroidApp, trail } from '../../native'
 import type { FontKey } from '../../db/types'
 /* Items the native editor doesn't draw itself yet (text, pictures, stickers, cards, widgets,
  * comments) are drawn here with the classic editor's own components — so they look exactly the
@@ -16,7 +16,8 @@ import { paperStyle } from '../../canvas/paper'
 import { toDateKey } from '../../lib/util'
 
 /** types the native editor draws itself */
-export const NATIVE_TYPES = new Set(['stroke', 'shape', 'connector', 'focus', 'image', 'text'])
+// (Android's editor draws ink itself; everything else comes to it as these pictures)
+export const NATIVE_TYPES = new Set(isAndroidApp ? ['stroke'] : ['stroke', 'shape', 'connector', 'focus', 'image', 'text'])
 
 export interface Snapshot {
   /** PNG, base64 */

@@ -29,6 +29,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
 
+import androidx.activity.OnBackPressedCallback;
+import com.ponpaul.orbit.nativeplugin.editor.EditorScreen;
+import org.json.JSONObject;
+
 /**
  * Orbit's own Android features.
  *  - "Open with Orbit" (VIEW) and "Share → Orbit" (SEND) for PDFs and pictures: the file is copied
@@ -489,4 +493,79 @@ public class OrbitNativePlugin extends Plugin {
         String last = uri.getLastPathSegment();
         return last == null ? null : last.substring(last.lastIndexOf('/') + 1);
     }
+
+    // MARK: the native notebook editor (same messages as the iPad's: openEditor / editorSnapshots in,
+    // editorSave / editorCommand / editorClosed out)
+
+    private EditorScreen editor;
+    private OnBackPressedCallback editorBack;
+
+    @PluginMethod
+    public void openEditor(PluginCall call) {
+        String json = call.getString("config");
+        if (json == null) { call.reject("The notebook couldn't be opened"); return; }
+        getActivity().runOnUiThread(() -> {
+            try {
+                JSONObject cfg = new JSONObject(json);
+                // (only whole notebooks: this editor keeps none ready, so a "changes only" open asks for everything)
+                if (cfg.has("allIds")) { call.reject("cold", "cold"); return; }
+                if (editor != null && editor.isOpen()) editor.close("back");
+                editor = EditorScreen.open(getActivity(), cfg, new EditorScreen.Host() {
+                    @Override public void save(String s) {
+                        JSObject d = new JSObject();
+                        d.put("json", s);
+                        notifyListeners("editorSave", d);
+                    }
+                    @Override public void command(JSONObject c) {
+                        JSObject d = new JSObject();
+                        d.put("json", c.toString());
+                        notifyListeners("editorCommand", d);
+                    }
+                    @Override public void closed(String reason, String pageId, JSONObject tools) {
+                        JSObject d = new JSObject();
+                        d.put("reason", reason);
+                        if (pageId != null) d.put("pageId", pageId);
+                        try { d.put("tools", JSObject.fromJSONObject(tools)); } catch (Exception ignored) {}
+                        if (editorBack != null) { editorBack.remove(); editorBack = null; }
+                        notifyListeners("editorClosed", d);
+                    }
+                });
+                // Android's back gesture: the same as the ‹ button
+                if (editorBack != null) editorBack.remove();
+                editorBack = new OnBackPressedCallback(true) {
+                    @Override public void handleOnBackPressed() { if (editor != null) editor.close("back"); }
+                };
+                getActivity().getOnBackPressedDispatcher().addCallback(editorBack);
+                call.resolve();
+            } catch (Throwable t) {
+                call.reject("The notebook couldn't be opened: " + t.getMessage());
+            }
+        });
+    }
+
+    /** item pictures, new page lists, exported files… sent by the web app while the editor is open */
+    @PluginMethod
+    public void editorSnapshots(PluginCall call) {
+        String json = call.getString("json");
+        getActivity().runOnUiThread(() -> {
+            try {
+                if (editor != null && editor.isOpen() && json != null) editor.applyExtras(new JSONObject(json));
+            } catch (Throwable ignored) {}
+            call.resolve();
+        });
+    }
+
+    /** notebooks kept ready: none here (each opens fresh) */
+    @PluginMethod
+    public void editorWarm(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("ids", new JSArray());
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void editorPrewarm(PluginCall call) { call.resolve(); }
+
+    @PluginMethod
+    public void editorResume(PluginCall call) { call.resolve(); }
 }
