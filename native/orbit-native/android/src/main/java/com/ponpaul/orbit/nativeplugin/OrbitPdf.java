@@ -21,9 +21,9 @@ import java.util.concurrent.Executors;
  * Each PDF is copied once into the app's storage; each drawn page is kept as a JPEG in the cache,
  * so reopening a notebook shows its pages straight away. The web app falls back to pdf.js on failure.
  */
-final class OrbitPdf {
+public final class OrbitPdf {
     /** PdfRenderer is not thread-safe: one page at a time */
-    static final ExecutorService QUEUE = Executors.newSingleThreadExecutor();
+    public static final ExecutorService QUEUE = Executors.newSingleThreadExecutor();
     private static final long CACHE_LIMIT = 600L * 1024 * 1024;
     private static final double MAX_PIXELS = 16_000_000;
     private static int renders = 0;
@@ -80,7 +80,7 @@ final class OrbitPdf {
     }
 
     /** draws page `index` at `scale` pixels per PDF point; returns {file, width, height} */
-    static Object[] render(Context c, String id, int index, double scale) throws Exception {
+    public static Object[] render(Context c, String id, int index, double scale) throws Exception {
         File folder = new File(new File(c.getCacheDir(), "orbit-pdf-pages"), safe(id));
         folder.mkdirs();
         File out = new File(folder, index + "@" + Math.round(scale * 1000) + ".jpg");

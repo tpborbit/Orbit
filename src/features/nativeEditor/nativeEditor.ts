@@ -6,7 +6,7 @@
 import { setTranscribeLang, transcribe, transcribeLang } from '../recording/transcribe'
 import { db } from '../../db/db'
 import type { Board, CanvasObject, InkTool, OrbitDocument, DocLayer } from '../../db/types'
-import { OrbitNative, WEB_ORIGIN, isIosApp, trail } from '../../native'
+import { OrbitNative, WEB_ORIGIN, isAndroidApp, isIosApp, trail } from '../../native'
 import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
 import { pageFileId, pageLinks } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
@@ -59,12 +59,15 @@ export interface NativeEditorMock {
 }
 const mock = (): NativeEditorMock | null => (import.meta.env.DEV ? ((window as unknown as { __orbitNativeEditorMock?: NativeEditorMock }).__orbitNativeEditorMock ?? null) : null)
 
-export const nativeEditorAvailable = () => isIosApp || !!mock()
+export const nativeEditorAvailable = () => isIosApp || isAndroidApp || !!mock()
 
 export function nativeEditorEnabled(): boolean {
   // the iPad app is native all the way: always its own editor
   if (isIosApp) return true
   try {
+    // Android: its own native editor unless switched off (the classic editor stays a tap away)
+    if (isAndroidApp) return localStorage.getItem(KEY) !== 'off'
+
     return nativeEditorAvailable() && localStorage.getItem(KEY) === 'on'
   } catch {
     return false
