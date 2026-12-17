@@ -73,8 +73,26 @@ export function takeSharedPdf(): File | null {
  */
 export async function openSharedFile(f: File) {
   // the iPad's native layout: it asks where the file goes (the web dialog would sit hidden under it)
-  const { useNativeShell, takeIncoming } = await import('../nativeShell/nativeShell')
+  const { useNativeShell, takeIncoming, nativeShellAvailable, nativeShellEnabled } = await import('../nativeShell/nativeShell')
   if (useNativeShell.getState().active) return takeIncoming(f)
+  // a file from another app often starts Orbit: it arrives before the iPad's library is up, and the web
+  // dialog it fell back to sat hidden under it (nothing seemed to happen). Wait for the library (up to 20 s).
+  if (nativeShellAvailable() && nativeShellEnabled()) {
+    const up = await new Promise<boolean>((res) => {
+      const t = setTimeout(() => {
+        stop()
+        res(useNativeShell.getState().active)
+      }, 20_000)
+      const stop = useNativeShell.subscribe((st) => {
+        if (st.active) {
+          clearTimeout(t)
+          stop()
+          res(true)
+        }
+      })
+    })
+    if (up) return takeIncoming(f)
+  }
   // ask where it goes: into the open notebook (before / after this page, at the end) or a new document
   if (isPdf(f)) {
     // an Orbit file (….orbit.pdf): straight back in, fully editable

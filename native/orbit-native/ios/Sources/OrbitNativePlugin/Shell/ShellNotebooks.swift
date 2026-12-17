@@ -443,7 +443,12 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     /// a file the app was handed: ask where it goes, then bring it in
     func incoming(_ key: String, name: String) {
         var opts: [String: Any] = [:]
+        // the file is held by THIS window's web app: the answer must go back to it, even when iPadOS opened the
+        // file in a new Orbit window, or another window was the last one touched
+        let mine = sequence(first: self as UIView, next: { $0.superview }).first { $0 is ShellRootView } as? ShellRootView
+        if let r = mine { OrbitShell.touch(r) }
         askWhere(title: "Where should this go?", subtitle: name, button: "Import here", start: folder, importing: true, extra: { opts = $0 }) { id in
+            if let r = mine { OrbitShell.touch(r) }
             OrbitShell.command("importIncoming", ["key": key, "folderId": id].merging(opts) { a, _ in a })
             OrbitShell.root?.toast("Importing “\(name)”…")
         }
