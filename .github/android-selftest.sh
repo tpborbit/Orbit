@@ -6,7 +6,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb logcat -c
 adb logcat > emu-out/logcat.txt 2>&1 &
 adb shell am start -n com.ponpaul.orbit/.MainActivity --ez orbit_selftest true
-shot() { adb exec-out screencap -p > "emu-out/$1.png"; }
+shot() { d=$(adb shell dumpsys SurfaceFlinger --display-id 2>/dev/null | grep -o "Display [0-9]*" | head -1 | grep -o "[0-9]*"); if [ -n "$d" ]; then adb exec-out screencap -p -d "$d" > "emu-out/$1.png"; else adb exec-out screencap -p > "emu-out/$1.png"; fi; }
 sleep 25; shot 01-start
 sleep 10; shot 02-notebook
 sleep 8; shot 03-written
