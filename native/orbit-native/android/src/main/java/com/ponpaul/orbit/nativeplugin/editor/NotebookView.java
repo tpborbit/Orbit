@@ -431,6 +431,24 @@ final class NotebookView extends View {
     /** items changed here whose picture from the web is now out of date (shapes draw themselves meanwhile) */
     final Set<String> staleSnaps = new HashSet<>();
 
+    /** a small picture of a page (the page sidebar) */
+    Bitmap thumb(EdConfig.Page p, int widthPx) {
+        float k = (float) (widthPx / p.w);
+        int h = Math.max(1, (int) Math.round(p.h * k));
+        Bitmap b = Bitmap.createBitmap(widthPx, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(paperColor());
+        c.scale(k, k);
+        drawTemplate(c, p);
+        if ("pdf".equals(p.kind) && p.fileId != null) {
+            Bitmap pb = pdf.get(p.fileId + ":" + p.index);
+            if (pb != null && !pb.isRecycled()) c.drawBitmap(pb, null, new RectF(0, 0, (float) p.w, (float) p.h), bmpPaint);
+            else if (!pdfLoading.contains(p.fileId + ":" + p.index)) loadPdf(p.fileId + ":" + p.index, p.fileId, p.index, 0.5);
+        }
+        drawItems(c, p);
+        return b;
+    }
+
     void setSnaps(Map<String, Snap> add) {
         snaps.putAll(add);
         staleSnaps.removeAll(add.keySet());

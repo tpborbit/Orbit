@@ -99,6 +99,32 @@ export function setNativeShellEnabled(on: boolean) {
 /** the look of the app right now, read from the CSS the themes set (so every theme and colour carries over);
  * each colour is resolved by the browser (rgb() / color(srgb …)), never sent as var() or color-mix() */
 let probe: HTMLDivElement | null = null
+/** Android's web view kept the first colour read from the one probe for every later read (all of the theme came
+ * out as the background): a fresh element per colour, drawn into a pixel so oklab / color-mix come out as rgb() */
+let pixel: CanvasRenderingContext2D | null = null
+function androidColor(k: string): string {
+  const el = document.createElement('div')
+  el.style.cssText = `position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;color:var(${k})`
+  document.body.appendChild(el)
+  const v = getComputedStyle(el).color
+  el.remove()
+  try {
+    if (!pixel) {
+      const cv = document.createElement('canvas')
+      cv.width = cv.height = 1
+      pixel = cv.getContext('2d', { willReadFrequently: true })
+    }
+    if (!pixel) return v
+    pixel.clearRect(0, 0, 1, 1)
+    pixel.fillStyle = v
+    pixel.fillRect(0, 0, 1, 1)
+    const [r, g, b, a] = pixel.getImageData(0, 0, 1, 1).data
+    return a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})`
+  } catch {
+    return v
+  }
+}
+
 export function themeTokens() {
   if (!probe) {
     probe = document.createElement('div')
@@ -106,6 +132,7 @@ export function themeTokens() {
     document.body.appendChild(probe)
   }
   const c = (k: string) => {
+    if (isAndroidApp) return androidColor(k)
     probe!.style.color = `var(${k})`
     return getComputedStyle(probe!).color
   }
