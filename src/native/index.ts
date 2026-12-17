@@ -78,6 +78,8 @@ interface OrbitNativePlugin {
   pencilAction(): Promise<{ action: PencilAction }>
   /** iPad: ask for ~30 s to finish work after leaving the app (no-op on Android) */
   beginBackground(): Promise<{ id: number }>
+  /** iPad: Orbit's own copy of a file another app handed over (waits for it to download; shows why if it can't) */
+  stageOpened(o: { url: string }): Promise<{ path: string; name: string }>
   endBackground(o: { id: number }): Promise<void>
   /** Android: keep the app running (with an "Orbit is syncing" notification) while it's off screen */
   backgroundSync(o: { on: boolean }): Promise<void>
@@ -222,8 +224,10 @@ function guessImageType(name: string): string {
 type OpenHandler = (f: File) => void
 let onOpenFile: OpenHandler | null = null
 /** the app shell decides what an opened file becomes (set once, at start) */
+const waiting: File[] = []
 export function handleOpenedFiles(h: OpenHandler) {
   onOpenFile = h
+  for (const f of waiting.splice(0)) h(f)
 }
 
 let started = false
@@ -238,8 +242,22 @@ export async function initNative() {
     if (url.startsWith('content:')) return
     if (url.startsWith('file:')) {
       try {
-        const f = await openedFile(url)
-        onOpenFile?.(f)
+        // iPad: copy it in first (natively, waiting for the download); the copy is what Orbit reads
+        let f: File
+        if (isIosApp) {
+          let staged: { path: string; name: string } | null = null
+          try {
+            staged = await OrbitNative.stageOpened({ url })
+          } catch {
+            return // the iPad already said why
+          }
+          f = await openedFile(staged.path, decodeURIComponent(staged.name))
+        } else {
+          f = await openedFile(url)
+        }
+        // the app may still be starting: hand it over once it's ready
+        if (onOpenFile) onOpenFile(f)
+        else waiting.push(f)
       } catch {
         window.dispatchEvent(new CustomEvent('orbit:open-failed'))
       }

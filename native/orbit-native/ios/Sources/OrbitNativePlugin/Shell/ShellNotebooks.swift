@@ -639,16 +639,17 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
 
     private var picker: ShellImportPicker?
     private func pickFiles(_ folder: String) {
-        var types: [UTType] = [.pdf, .image, .jpeg, .png, .heic]
-        // only kinds iPadOS knows: one it has to make up (a dynamic type, e.g. .orbit, which isn't declared) left
-        // the newest Files sheet empty — no places, no files. Those files come in as plain data instead.
-        var unknown = false
+        var types: [UTType] = [.pdf, .image, .jpeg, .png, .heic, .plainText]
+        // only kinds iPadOS knows: a made-up (dynamic) type left the Files sheet empty — no places, no files.
+        // Orbit's own .orbit, Notability and GoodNotes kinds are declared in the app, so they're real types now.
         for ext in ["doc", "docx", "ppt", "pptx", "note", "goodnotes", "orbit"] {
-            if let t = UTType(filenameExtension: ext), !t.isDynamic { types.append(t) } else { unknown = true }
+            if let t = UTType(filenameExtension: ext), !t.isDynamic { types.append(t) }
         }
-        if unknown { types.append(.data) }
-        // open in place (not asCopy): Orbit reads each file itself, so a cloud file is downloaded first
-        let p = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
+        for id in ["com.ponpaul.orbit.file", "com.ponpaul.orbit.goodnotes", "com.ponpaul.orbit.notability-note"] {
+            if let t = UTType(id), !types.contains(t) { types.append(t) }
+        }
+        // a copy made by iPadOS (it downloads a cloud file first, with its own progress); Orbit then copies that in
+        let p = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         p.allowsMultipleSelection = true
         let d = ShellImportPicker { [weak self] urls in
             guard !urls.isEmpty else { return }
@@ -664,7 +665,13 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         }
         picker = d
         p.delegate = d
-        root?.present(p)
+        // iPadOS 27: opened while the Import menu was still closing, the Files sheet sometimes came up empty —
+        // wait for the menu to go, then open it from whatever is on top
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            var top: UIViewController? = self?.root
+            while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+            top?.present(p, animated: true)
+        }
     }
 
     func newFolder() {
@@ -1585,7 +1592,21 @@ final class ShellImportPicker: NSObject, UIDocumentPickerDelegate {
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        let r = ShellImportPicker.stage(urls)
+        // copied off the main thread: a big or still-downloading file used to freeze Orbit (and iPadOS could close it),
+        // and an empty copy is tried once more after a moment
+        OrbitShell.root?.toast("Getting \(urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) files")…")
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            var r = ShellImportPicker.stage(urls)
+            if !r.failed.isEmpty {
+                Thread.sleep(forTimeInterval: 1.5)
+                let again = ShellImportPicker.stage(urls.filter { r.failed.contains($0.lastPathComponent) })
+                r = (r.staged + again.staged, r.skipped, again.failed)
+            }
+            DispatchQueue.main.async { self.finish(r) }
+        }
+    }
+
+    private func finish(_ r: (staged: [URL], skipped: [String], failed: [String])) {
         var notes: [String] = []
         if !r.skipped.isEmpty { notes.append("\(r.skipped.joined(separator: ", ")): Google Docs, Sheets and Slides are links, not files. In Google Drive, use ⋯ › Share & export › Save as Word / PDF, then import that.") }
         if !r.failed.isEmpty { notes.append("\(r.failed.joined(separator: ", ")) couldn't be read. Check you're online, or open the file once in its app so it downloads, then try again.") }

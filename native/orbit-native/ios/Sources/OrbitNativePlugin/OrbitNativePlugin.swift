@@ -17,6 +17,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "photo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pencilAction", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "beginBackground", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stageOpened", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "endBackground", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "calendarAccess", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "calendars", returnType: CAPPluginReturnPromise),
@@ -208,6 +209,41 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
     // MARK: Finish syncing after leaving the app
     // iPadOS gives an app ~30 s after it leaves the screen when it asks for it; Orbit uses that to
     // upload the last changes. The JS side ends the task as soon as the upload is done.
+
+    // MARK: A file another app handed to Orbit (share sheet, Open in, Files)
+    // iPadOS 27 can hand over a file that isn't fully there yet (iCloud / Drive still downloading, or an
+    // original opened in place): reading it straight away failed some of the time. Orbit now takes its own copy
+    // first — a coordinated read, off the main thread, so the provider finishes downloading — and tries once
+    // more after a moment if that copy came out empty. A failure says why, on top of everything.
+
+    @objc func stageOpened(_ call: CAPPluginCall) {
+        guard let raw = call.getString("url"), let url = URL(string: raw) ?? URL(string: raw.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? raw) else {
+            call.reject("No file")
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var r = ShellImportPicker.stage([url])
+            if r.staged.isEmpty && r.skipped.isEmpty {
+                Thread.sleep(forTimeInterval: 1.5)
+                r = ShellImportPicker.stage([url])
+            }
+            DispatchQueue.main.async {
+                if let f = r.staged.first {
+                    call.resolve(["path": f.absoluteString, "name": f.lastPathComponent])
+                    return
+                }
+                let msg = r.skipped.isEmpty
+                    ? "\(url.lastPathComponent) couldn’t be read. Check you’re online, or open it once in its app so it downloads, then share it to Orbit again."
+                    : "\(url.lastPathComponent) is a Google Docs / Sheets / Slides link, not a file. In Google Drive, use ⋯ › Share & export › Save as Word / PDF, then share that."
+                let a = UIAlertController(title: "Couldn’t open that file", message: msg, preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "OK", style: .default))
+                var top = OrbitShell.root ?? self.bridge?.viewController
+                while let p = top?.presentedViewController { top = p }
+                top?.present(a, animated: true)
+                call.reject(msg)
+            }
+        }
+    }
 
     @objc func beginBackground(_ call: CAPPluginCall) {
         DispatchQueue.main.async {

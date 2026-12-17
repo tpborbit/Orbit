@@ -178,8 +178,14 @@ final class AddPagesController: OrbitSheet {
 
 // MARK: Export / share / print
 
-final class ExportController: OrbitSheet, UITextFieldDelegate {
-    private var range = 0 // all, this page, flagged, selected, custom
+final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewDataSource, UICollectionViewDelegate, UICollectionViewDelegateFlowLayout {
+    private var range = 0 // all, this page, flagged, choose (tiles)
+    /// the pages picked on the tiles (0-based, any order)
+    private var chosen = Set<Int>()
+    private var tiles: UICollectionView!
+    private let tileBar = UIStackView()
+    private let countLabel = UILabel()
+    private var share: UIButton?
     private var format = "pdf"
     private var mode = "vector"
     private var annotations = true
@@ -197,7 +203,10 @@ final class ExportController: OrbitSheet, UITextFieldDelegate {
     init(host: EditorViewController, selected: [String] = []) {
         selectedIds = selected
         super.init(host: host, title: "Export")
-        if !selected.isEmpty { range = 3 }
+        if !selected.isEmpty {
+            range = 3
+            chosen = Set(host.config.pages.indices.filter { selected.contains(host.config.pages[$0].id) })
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -205,17 +214,63 @@ final class ExportController: OrbitSheet, UITextFieldDelegate {
         super.viewDidLoad()
         guard let host = host else { return }
         let flagged = host.config.pages.filter { $0.flagged }.count
-        var items = ["All", "This page", "Flagged (\(flagged))", "Selected", "Custom"]
-        if selectedIds.isEmpty { items[3] = "Selected (0)" } else { items[3] = "Selected (\(selectedIds.count))" }
-        let seg = segmented(items, range) { [weak self] i in self?.range = i; self?.refresh() }
-        custom.placeholder = "e.g. 1-3, 5, 8-"
+        let seg = segmented(["All", "This page", "Flagged (\(flagged))", "Choose"], range) { [weak self] i in
+            guard let self = self else { return }
+            self.range = i
+            // Choose starts from this page when nothing is picked yet
+            if i == 3 && self.chosen.isEmpty, host.config.pages.indices.contains(host.currentPage) { self.chosen = [host.currentPage] }
+            self.syncTiles(text: true)
+            self.refresh()
+        }
+        seg.accessibilityIdentifier = "export-range"
+        // the tiles: tap to pick, drag across (or two fingers) to pick several
+        let layout = UICollectionViewFlowLayout()
+        layout.minimumInteritemSpacing = 10
+        layout.minimumLineSpacing = 14
+        tiles = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        tiles.backgroundColor = .clear
+        tiles.register(PageThumbCell.self, forCellWithReuseIdentifier: "p")
+        tiles.dataSource = self
+        tiles.delegate = self
+        tiles.allowsMultipleSelection = true
+        tiles.allowsMultipleSelectionDuringEditing = true
+        tiles.isEditing = true
+        tiles.accessibilityIdentifier = "export-tiles"
+        tiles.heightAnchor.constraint(equalToConstant: 300).isActive = true
+        countLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        countLabel.textColor = host.accent
+        let quick: [(String, () -> Void)] = [
+            ("Select all", { [weak self] in self?.chosen = Set(host.config.pages.indices) }),
+            ("None", { [weak self] in self?.chosen = [] }),
+            ("Flagged", { [weak self] in self?.chosen = Set(host.config.pages.indices.filter { host.config.pages[$0].flagged }) }),
+        ]
+        tileBar.addArrangedSubview(countLabel)
+        tileBar.addArrangedSubview(UIView())
+        for (t, act) in quick {
+            var c = UIButton.Configuration.plain()
+            c.title = t
+            c.baseForegroundColor = host.accent
+            c.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 6, bottom: 2, trailing: 6)
+            let b = UIButton(configuration: c)
+            b.addAction(UIAction { [weak self] _ in act(); self?.syncTiles(text: true); self?.refresh() }, for: .touchUpInside)
+            tileBar.addArrangedSubview(b)
+        }
+        custom.placeholder = "Or type pages: 1-3, 5, 8-"
         custom.borderStyle = .roundedRect
         custom.keyboardType = .numbersAndPunctuation
         custom.delegate = self
-        custom.addAction(UIAction { [weak self] _ in self?.range = 4; seg.selectedSegmentIndex = 4; self?.refresh() }, for: .editingChanged)
+        custom.accessibilityIdentifier = "export-range-text"
+        custom.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            // typing a range lights up its tiles
+            if let idx = ExportController.parseRange(self.custom.text ?? "", host.config.pages.count) { self.chosen = Set(idx) }
+            else if (self.custom.text ?? "").trimmingCharacters(in: .whitespaces).isEmpty { self.chosen = [] }
+            self.syncTiles(text: false)
+            self.refresh()
+        }, for: .editingChanged)
         rangeError = note("")
         rangeError.textColor = .systemRed
-        let pagesBox = UIStackView(arrangedSubviews: [seg, custom, rangeError])
+        let pagesBox = UIStackView(arrangedSubviews: [seg, tileBar, tiles, custom, rangeError])
         pagesBox.axis = .vertical
         pagesBox.spacing = 8
         group("Pages", pagesBox)
@@ -253,12 +308,92 @@ final class ExportController: OrbitSheet, UITextFieldDelegate {
         let present = button("Present", image: "presentation") { [weak self] in self?.present() }
         let print = button("Print", image: "printer") { [weak self] in self?.run { url, data, mime in self?.printFile(data, mime: mime, name: url.lastPathComponent) } }
         let share = button("Share / Save", primary: true, image: "share") { [weak self] in self?.run { url, _, _ in self?.share(url) } }
+        self.share = share
         buttons = [present, print, share]
         buttons.forEach { footer.addArrangedSubview($0) }
+        syncTiles(text: true)
         refresh()
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool { textField.resignFirstResponder(); return true }
+
+    // MARK: tiles
+
+    /// "1, 3-5, 9" for the picked pages
+    static func rangeText(_ idx: Set<Int>) -> String {
+        var parts: [String] = []
+        var run: (Int, Int)?
+        for i in idx.sorted() {
+            if let r = run, i == r.1 + 1 { run = (r.0, i); continue }
+            if let r = run { parts.append(r.0 == r.1 ? "\(r.0 + 1)" : "\(r.0 + 1)-\(r.1 + 1)") }
+            run = (i, i)
+        }
+        if let r = run { parts.append(r.0 == r.1 ? "\(r.0 + 1)" : "\(r.0 + 1)-\(r.1 + 1)") }
+        return parts.joined(separator: ", ")
+    }
+
+    /// the tiles (and the range box, unless it's being typed in) show what's picked
+    private func syncTiles(text: Bool) {
+        guard let tiles = tiles else { return }
+        if text { custom.text = ExportController.rangeText(chosen) }
+        for ip in tiles.indexPathsForSelectedItems ?? [] where !chosen.contains(ip.item) { tiles.deselectItem(at: ip, animated: false) }
+        for i in chosen where i < tiles.numberOfItems(inSection: 0) { tiles.selectItem(at: IndexPath(item: i, section: 0), animated: false, scrollPosition: []) }
+        for ip in tiles.indexPathsForVisibleItems { configureTile(ip) }
+    }
+
+    private func configureTile(_ ip: IndexPath) {
+        guard let host = host, let cell = tiles.cellForItem(at: ip) as? PageThumbCell, host.config.pages.indices.contains(ip.item) else { return }
+        cell.configure(host: host, page: host.config.pages[ip.item], number: ip.item + 1, current: false, selecting: true, picked: chosen.contains(ip.item))
+    }
+
+    func collectionView(_ cv: UICollectionView, numberOfItemsInSection section: Int) -> Int { host?.config.pages.count ?? 0 }
+
+    func collectionView(_ cv: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {
+        let cell = cv.dequeueReusableCell(withReuseIdentifier: "p", for: ip) as! PageThumbCell
+        if let host = host { cell.configure(host: host, page: host.config.pages[ip.item], number: ip.item + 1, current: false, selecting: true, picked: chosen.contains(ip.item)) }
+        cell.accessibilityLabel = "Page \(ip.item + 1)"
+        cell.accessibilityTraits = chosen.contains(ip.item) ? [.button, .selected] : .button
+        return cell
+    }
+
+    /// six to a row, three in a narrow window
+    func collectionView(_ cv: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt ip: IndexPath) -> CGSize {
+        let cols: CGFloat = cv.bounds.width >= 420 ? 6 : 3
+        let w = floor((cv.bounds.width - 10 * (cols - 1)) / cols)
+        let page = host?.config.pages[safe: ip.item]
+        let ratio = CGFloat((page?.height ?? 842) / max(1, page?.width ?? 595))
+        return CGSize(width: w, height: w * min(1.6, ratio) + 18)
+    }
+
+    func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) { pick(ip, true) }
+    func collectionView(_ cv: UICollectionView, didDeselectItemAt ip: IndexPath) { pick(ip, false) }
+    /// a one-finger drag across tiles picks several
+    func collectionView(_ cv: UICollectionView, shouldBeginMultipleSelectionInteractionAt ip: IndexPath) -> Bool { true }
+
+    private func pick(_ ip: IndexPath, _ on: Bool) {
+        if on { chosen.insert(ip.item) } else { chosen.remove(ip.item) }
+        custom.text = ExportController.rangeText(chosen)
+        configureTile(ip)
+        refresh()
+    }
+
+    private var narrowFooter = false
+    private var tileWidth: CGFloat = 0
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let t = tiles, t.bounds.width != tileWidth { tileWidth = t.bounds.width; t.collectionViewLayout.invalidateLayout() }
+        // a narrow window: the footer buttons show their pictures only (no cut-off words)
+        let narrow = footer.bounds.width > 0 && footer.bounds.width / CGFloat(max(1, buttons.count)) < 130
+        guard narrow != narrowFooter || buttons.first?.accessibilityLabel == nil else { return }
+        narrowFooter = narrow
+        let titles = ["Present", "Print", "Share / Save"]
+        for (i, b) in buttons.enumerated() where i < titles.count {
+            b.accessibilityLabel = titles[i]
+            b.configuration?.title = narrow ? nil : titles[i]
+        }
+        refresh()
+    }
 
     /// the chosen pages, in document order (nil = invalid custom range)
     private func pageIds() -> [String]? {
@@ -268,8 +403,7 @@ final class ExportController: OrbitSheet, UITextFieldDelegate {
         case 0: return pages.map { $0.id }
         case 1: return pages.indices.contains(host.currentPage) ? [pages[host.currentPage].id] : []
         case 2: return pages.filter { $0.flagged }.map { $0.id }
-        case 3: return pages.map { $0.id }.filter { selectedIds.contains($0) }
-        default: return ExportController.parseRange(custom.text ?? "", pages.count).map { $0.map { pages[$0].id } }
+        default: return chosen.sorted().filter { pages.indices.contains($0) }.map { pages[$0].id }
         }
     }
 
@@ -295,9 +429,14 @@ final class ExportController: OrbitSheet, UITextFieldDelegate {
     private func refresh() {
         let ids = pageIds()
         let ok = !(ids ?? []).isEmpty && (annotations || background)
-        rangeError.text = range == 4 && ids == nil && !(custom.text ?? "").isEmpty ? "Pages like 1-3, 5, 8-" : (!annotations && !background ? "Include at least one of the two." : "")
+        let typedBad = range == 3 && !(custom.text ?? "").trimmingCharacters(in: .whitespaces).isEmpty && ExportController.parseRange(custom.text ?? "", host?.config.pages.count ?? 0) == nil
+        rangeError.text = typedBad ? "Pages like 1-3, 5, 8-" : (!annotations && !background ? "Include at least one of the two." : "")
         rangeError.isHidden = rangeError.text?.isEmpty ?? true
-        custom.isHidden = range != 4
+        for v: UIView in [tileBar, tiles, custom] { v.isHidden = range != 3 }
+        let n = ids?.count ?? 0
+        countLabel.text = "\(chosen.count) of \(host?.config.pages.count ?? 0) pages"
+        let st = n > 0 && view.bounds.width >= 460 ? "Share / Save \(n) page\(n == 1 ? "" : "s")" : "Share / Save"
+        if !narrowFooter, share?.configuration?.title != st { share?.configuration?.title = st }
         modeRow.superview?.isHidden = format != "pdf"
         buttons.forEach { $0.isEnabled = ok && pending == nil }
     }

@@ -228,6 +228,7 @@ extension EditorViewController {
             ("text & underline: sizes, tap, handwriting size, favourites, selected box", { [weak self] in self?.selfTestTextUnderline() }),
             ("colour panel: three tabs, palettes from a picture and from files", { [weak self] in self?.selfTestColourPanel() }),
             ("tools redesign: short bars, tap-again panels, erase only text, arrow heads, scratch to erase", { [weak self] in self?.selfTestToolsRedesign() }),
+            ("export tiles + opened files copied in", { [weak self] in self?.selfTestExportTiles() }),
             ("tape: Customise panel and opacity", { [weak self] in
                 guard let s = self, let page = s.pageViews.first else { SelfTest.log("tape panel FAIL no page"); return }
                 s.config.shape["washi"] = WashiStyle().dict
@@ -1182,6 +1183,31 @@ extension EditorViewController {
         setTool(.ink(config.penType))
         SelfTest.log(tapNothing && sizesOK && endsOK && tapBox && sizeOK ? "underline PASS (tap draws nothing, 3 sizes, ends where lifted, tap on text underlines it; NOTE \(Int(size)) pt for 60 pt ink)" :
             "underline FAIL (tap \(tapNothing), sizes \(sizesOK), ends \(endsOK), tap box \(tapBox), NOTE height \(Int(h)) for 60)")
+    }
+
+    func selfTestExportTiles() {
+        // the range box and the tiles agree
+        let text = ExportController.rangeText([0, 2, 3, 4, 8])
+        let back = ExportController.parseRange(text, 12).map { Set($0) } == Set([0, 2, 3, 4, 8])
+        // Choose shows a tile for every page
+        let ex = ExportController(host: self)
+        ex.loadViewIfNeeded()
+        ex.view.frame = CGRect(x: 0, y: 0, width: 540, height: 640)
+        ex.view.layoutIfNeeded()
+        func find(_ v: UIView) -> UICollectionView? {
+            if let c = v as? UICollectionView, c.accessibilityIdentifier == "export-tiles" { return c }
+            for s in v.subviews { if let c = find(s) { return c } }
+            return nil
+        }
+        let tiles = find(ex.view)
+        let count = tiles?.numberOfItems(inSection: 0) ?? -1
+        SelfTest.log(text == "1, 3-5, 9" && back && count == config.pages.count ? "export tiles PASS (\(count) tiles, \(text))" : "export tiles FAIL (text \(text), back \(back), tiles \(count)/\(config.pages.count))")
+        // a file handed over by another app is copied in first (Orbit reads its own copy)
+        let src = FileManager.default.temporaryDirectory.appendingPathComponent("shared test.pdf")
+        try? Data("%PDF-1.4 test".utf8).write(to: src)
+        let r = ShellImportPicker.stage([src])
+        let ok = r.staged.count == 1 && r.staged[0].lastPathComponent == "shared test.pdf" && (try? Data(contentsOf: r.staged[0]).count) == 13
+        SelfTest.log(ok ? "opened file copied in PASS" : "opened file copied in FAIL (\(r.staged) \(r.failed))")
     }
 
     func selfTestToolsRedesign() {
