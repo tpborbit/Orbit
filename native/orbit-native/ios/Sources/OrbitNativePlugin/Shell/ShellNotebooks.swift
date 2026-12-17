@@ -672,11 +672,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         p.delegate = d
         // iPadOS 27: opened while the Import menu was still closing, the Files sheet sometimes came up empty —
         // wait for the menu to go, then open it from whatever is on top
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            var top: UIViewController? = self?.root
-            while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
-            top?.present(p, animated: true)
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.root?.present(p) }
     }
 
     func newFolder() {
