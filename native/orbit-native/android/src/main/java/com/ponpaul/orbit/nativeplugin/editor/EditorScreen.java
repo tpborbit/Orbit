@@ -19,6 +19,7 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -165,6 +166,7 @@ public final class EditorScreen extends FrameLayout {
         // back
         LinearLayout left = capsule();
         addSquare(left, iconButton("chevron-left", "Back", () -> close("back")), 40);
+        addSquare(left, iconButton("panel-left", "Pages", this::togglePages), 40);
         row.addView(left, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (int) (40 * dp)));
         // title
         TextView title = new TextView(getContext());
@@ -435,6 +437,52 @@ public final class EditorScreen extends FrameLayout {
 
     private void updateCounter() {
         if (counter != null) counter.setText((pages.currentPage() + 1) + " / " + cfg.pages.size());
+    }
+
+    // MARK: the page sidebar (thumbnails; tap to go there, hold for the page's menu)
+
+    private ScrollView pagesPanel;
+
+    private void togglePages() {
+        if (pagesPanel != null) { removeView(pagesPanel); pagesPanel = null; return; }
+        ScrollView sv = new ScrollView(getContext());
+        LinearLayout col = new LinearLayout(getContext());
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding((int) (14 * dp), (int) (12 * dp), (int) (14 * dp), (int) (24 * dp));
+        sv.addView(col);
+        sv.setBackground(round(panel, 0, false));
+        sv.setElevation(8 * dp);
+        int tw = (int) (120 * dp);
+        for (int i = 0; i < cfg.pages.size(); i++) {
+            final int k = i;
+            EdConfig.Page p = cfg.pages.get(i);
+            android.widget.ImageView iv = new android.widget.ImageView(getContext());
+            boolean cur = i == pages.currentPage();
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(Color.WHITE);
+            g.setStroke((int) ((cur ? 2.5f : 1) * dp), cur ? accent : line);
+            iv.setBackground(g);
+            iv.setPadding((int) dp, (int) dp, (int) dp, (int) dp);
+            iv.setContentDescription("Page " + (i + 1));
+            iv.setOnClickListener(v -> { pages.goTo(k, true); togglePages(); });
+            iv.setOnLongClickListener(v -> { pages.goTo(k, false); openMore(v); return true; });
+            int th = (int) (tw * p.h / p.w);
+            col.addView(iv, new LinearLayout.LayoutParams(tw, th));
+            TextView n = label((i + 1) + (p.flagged ? "  ⚑" : ""), false);
+            n.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            n.setGravity(Gravity.CENTER);
+            col.addView(n);
+            // drawn a few at a time, so a long notebook opens the panel at once
+            postDelayed(() -> { if (pagesPanel == sv) iv.setImageBitmap(pages.thumb(p, tw)); }, 30L * Math.abs(i - pages.currentPage()));
+        }
+        LayoutParams lp = new LayoutParams((int) (150 * dp), LayoutParams.MATCH_PARENT, Gravity.START);
+        lp.topMargin = (int) (pages.topInset - 8 * dp);
+        lp.bottomMargin = (int) pages.bottomInset;
+        addView(sv, lp);
+        pagesPanel = sv;
+        // the current page in view
+        sv.post(() -> sv.scrollTo(0, (int) (pages.currentPage() * (tw * 1.45 + 20 * dp))));
     }
 
     // MARK: panels (popovers under what you tapped, like the iPad's)
