@@ -237,7 +237,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
                     : "\(url.lastPathComponent) is a Google Docs / Sheets / Slides link, not a file. In Google Drive, use ⋯ › Share & export › Save as Word / PDF, then share that."
                 let a = UIAlertController(title: "Couldn’t open that file", message: msg, preferredStyle: .alert)
                 a.addAction(UIAlertAction(title: "OK", style: .default))
-                var top = OrbitShell.root ?? self.bridge?.viewController
+                var top: UIViewController? = self.bridge?.viewController ?? OrbitShell.root?.window?.rootViewController
                 while let p = top?.presentedViewController { top = p }
                 top?.present(a, animated: true)
                 call.reject(msg)
