@@ -31,7 +31,7 @@ import java.util.Set;
  *  writing and erasing with the stylus (or a finger), scrolling and zooming — the iPad editor's page area */
 @SuppressLint("ViewConstructor")
 final class NotebookView extends View {
-    interface Listener { void pageChanged(int index); void changed(); void stylusSeen(); }
+    interface Listener { void pageChanged(int index); void changed(); void stylusSeen(); void selection(RectF screen); void textTap(EdConfig.Page page, double x, double y, EdObj existing); }
 
     final EdConfig cfg;
     final EdModel model;
@@ -74,6 +74,23 @@ final class NotebookView extends View {
     private double eraseLastX = Double.NaN, eraseLastY;
     private float eraserX = -1, eraserY;
     private int drawPointer = -1;
+
+    // the lasso: the loop being drawn, what's selected, and dragging it (move, or one of the 8 dots)
+    private final Ink.DoubleList lasso = new Ink.DoubleList(256);
+    private boolean lassoing, selDragging;
+    final List<String> sel = new ArrayList<>();
+    EdConfig.Page selPage;
+    private RectF selBox;
+    private int selHandle = -1; // -1 move, 0..7 dots: tl, t, tr, r, br, b, bl, l
+    private double selSX, selSY;
+    private final Map<String, EdObj> selOrig = new HashMap<>();
+    // shapes being drawn (page coordinates) and the text box being typed in (hidden while typing)
+    private double shX0, shY0, shX1, shY1;
+    private boolean shaping;
+    String hideId;
+    private float tapX, tapY;
+    private boolean tapping;
+    private RectF selOrigBox;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG), shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
@@ -185,12 +202,17 @@ final class NotebookView extends View {
 
     void goTo(int i, boolean animate) {
         if (i < 0 || i >= cfg.pages.size()) return;
+        // (a fling still going would carry the page away again)
+        scroller.forceFinished(true);
         float target = (float) (topInset + 12 * density - cfg.pages.get(i).top * scale());
         if (animate) { scroller.startScroll((int) offX, (int) offY, 0, (int) (target - offY), 350); postInvalidateOnAnimation(); }
         else { offY = target; clamp(); invalidate(); }
     }
 
     int currentPage() { return Math.max(0, current); }
+
+    /** (self-test) the first page's top is on screen */
+    boolean currentPageTopVisible() { computeScroll(); return offY > 0 && offY < getHeight() / 2f; }
 
     /** the page under a point of the screen, and the point on it */
     private EdConfig.Page pageAt(float sx, float sy, double[] out) {
@@ -256,6 +278,7 @@ final class NotebookView extends View {
                 c.restore();
             }
         }
+        drawLassoAndSelection(c, s);
         if (erasing && eraserX >= 0) {
             line.setStyle(Paint.Style.STROKE);
             line.setStrokeWidth(1.2f * density);
@@ -391,14 +414,21 @@ final class NotebookView extends View {
                 c.drawPath(o.path(), paint);
                 c.restore();
             } else {
+                if (o.id.equals(hideId)) continue;
                 Snap sn = snaps.get(o.id);
-                if (sn != null && sn.bmp != null && !sn.bmp.isRecycled()) c.drawBitmap(sn.bmp, null, sn.r, bmpPaint);
+                if (sn != null && sn.bmp != null && !sn.bmp.isRecycled() && !staleSnaps.contains(o.id)) c.drawBitmap(sn.bmp, null, sn.r, bmpPaint);
+                else if ("shape".equals(o.type)) drawShape(c, o);
+                else if (sn != null && sn.bmp != null && !sn.bmp.isRecycled()) c.drawBitmap(sn.bmp, null, sn.r, bmpPaint);
             }
         }
     }
 
+    /** items changed here whose picture from the web is now out of date (shapes draw themselves meanwhile) */
+    final Set<String> staleSnaps = new HashSet<>();
+
     void setSnaps(Map<String, Snap> add) {
         snaps.putAll(add);
+        staleSnaps.removeAll(add.keySet());
         dirty.addAll(cache.keySet());
         for (EdConfig.Page p : cfg.pages) dirty.add(p.owner);
         invalidate();
@@ -409,6 +439,323 @@ final class NotebookView extends View {
         cache.clear();
         dirty.clear();
         clamp();
+        invalidate();
+    }
+
+    // MARK: shapes and text
+
+    static Path shapePath(String kind, double x, double y, double w, double h, double ax, double ay, double bx, double by, double radius) {
+        Path p = new Path();
+        RectF r = new RectF((float) x, (float) y, (float) (x + w), (float) (y + h));
+        switch (kind) {
+            case "ellipse": p.addOval(r, Path.Direction.CW); break;
+            case "line": p.moveTo((float) ax, (float) ay); p.lineTo((float) bx, (float) by); break;
+            case "arrow": {
+                p.moveTo((float) ax, (float) ay); p.lineTo((float) bx, (float) by);
+                double a = Math.atan2(by - ay, bx - ax), hl = 14;
+                p.moveTo((float) (bx - hl * Math.cos(a - 0.45)), (float) (by - hl * Math.sin(a - 0.45)));
+                p.lineTo((float) bx, (float) by);
+                p.lineTo((float) (bx - hl * Math.cos(a + 0.45)), (float) (by - hl * Math.sin(a + 0.45)));
+                break;
+            }
+            case "triangle": p.moveTo(r.centerX(), r.top); p.lineTo(r.right, r.bottom); p.lineTo(r.left, r.bottom); p.close(); break;
+            case "rounded": { float rad = Math.min(r.width(), r.height()) * 0.25f; p.addRoundRect(r, rad, rad, Path.Direction.CW); break; }
+            default: { float rad = (float) Math.min(radius, Math.min(w, h) / 2); p.addRoundRect(r, rad, rad, Path.Direction.CW); }
+        }
+        return p;
+    }
+
+    private void finishShape() {
+        if (selPage == null) return;
+        String kind = cfg.shape.optString("kind", "rect");
+        boolean isLine = kind.equals("line") || kind.equals("arrow");
+        double ax = shX0, ay = shY0, bx = shX1, by = shY1;
+        if (Math.hypot(bx - ax, by - ay) * scale() < 8 * density) { bx = ax + 160; by = ay + (isLine ? 0 : 110); }
+        double x = Math.min(ax, bx), y = Math.min(ay, by), w = Math.max(2, Math.abs(bx - ax)), h = Math.max(2, Math.abs(by - ay));
+        try {
+            org.json.JSONObject d = new org.json.JSONObject();
+            d.put("kind", kind);
+            d.put("stroke", cfg.shape.optString("stroke", "#1d1d1f"));
+            d.put("fill", isLine ? "" : cfg.shape.optString("fill", ""));
+            d.put("strokeWidth", cfg.shape.optDouble("strokeWidth", 2));
+            if (isLine) d.put("points", new org.json.JSONArray(new double[]{ax - x, ay - y, bx - x, by - y}));
+            if (kind.equals("rect")) d.put("radius", cfg.shape.optDouble("radius", 6));
+            if (kind.equals("rounded")) { d.put("kind", "rect"); d.put("radius", Math.round(Math.min(w, h) * 0.25)); }
+            if (kind.equals("triangle")) { d.put("kind", "polygon"); d.put("points", new org.json.JSONArray(new double[]{w / 2, 0, w, h, 0, h})); }
+            String ls = cfg.shape.optString("lineStyle", "solid");
+            if (!ls.equals("solid")) d.put("dash", ls);
+            org.json.JSONObject o = new org.json.JSONObject();
+            String now = EdObj.isoNow();
+            o.put("id", EdObj.newId()); o.put("ownerId", selPage.owner); o.put("type", "shape");
+            o.put("x", x); o.put("y", y); o.put("width", w); o.put("height", h); o.put("rotation", 0);
+            o.put("z", model.nextZ(selPage.owner)); o.put("locked", false); o.put("data", d);
+            o.put("createdAt", now); o.put("updatedAt", now);
+            EdObj e = EdObj.from(o);
+            Map<String, EdObj> ch = new HashMap<>();
+            ch.put(e.id, e);
+            model.commit(ch);
+        } catch (Exception ignored) {}
+        invalidate();
+    }
+
+    /** a shape drawn here until the web's picture of it arrives */
+    private void drawShape(Canvas c, EdObj o) {
+        org.json.JSONObject d = o.j.optJSONObject("data");
+        if (d == null) return;
+        String kind = d.optString("kind", "rect");
+        if (kind.equals("tape") || kind.equals("washi") || kind.equals("underline")) return;
+        c.save();
+        c.translate((float) o.x, (float) o.y);
+        if (o.rot != 0) c.rotate((float) o.rot, (float) (o.w / 2), (float) (o.h / 2));
+        Path p;
+        org.json.JSONArray pts = d.optJSONArray("points");
+        if (kind.equals("polygon") && pts != null && pts.length() >= 4) {
+            p = new Path();
+            p.moveTo((float) pts.optDouble(0), (float) pts.optDouble(1));
+            for (int i = 2; i + 1 < pts.length(); i += 2) p.lineTo((float) pts.optDouble(i), (float) pts.optDouble(i + 1));
+            p.close();
+        } else if ((kind.equals("line") || kind.equals("arrow")) && pts != null && pts.length() >= 4) {
+            p = shapePath(kind, 0, 0, o.w, o.h, pts.optDouble(0), pts.optDouble(1), pts.optDouble(2), pts.optDouble(3), 0);
+        } else p = shapePath(kind, 0, 0, o.w, o.h, 0, 0, o.w, o.h, d.optDouble("radius", 6));
+        String fill = d.optString("fill", "");
+        if (!fill.isEmpty()) { paint.setStyle(Paint.Style.FILL); paint.setColor(parseColor(fill, 1)); c.drawPath(p, paint); }
+        line.setStyle(Paint.Style.STROKE);
+        line.setStrokeWidth((float) d.optDouble("strokeWidth", 2));
+        line.setColor(parseColor(d.optString("stroke", "#1d1d1f"), 1));
+        line.setStrokeCap(Paint.Cap.ROUND);
+        line.setStrokeJoin(Paint.Join.ROUND);
+        if (d.optDouble("strokeWidth", 2) > 0 && !d.optString("stroke", "").isEmpty()) c.drawPath(p, line);
+        c.restore();
+    }
+
+    private void textTapAt(float sx, float sy) {
+        EdConfig.Page p = pageAt(sx, sy, pt);
+        if (p == null || listener == null) return;
+        EdObj hit = null;
+        List<EdObj> list = model.on(p.owner);
+        for (int i = list.size() - 1; i >= 0; i--) {
+            EdObj o = list.get(i);
+            if ("text".equals(o.type) && !o.locked && o.bounds().contains((float) pt[0], (float) pt[1])) { hit = o; break; }
+        }
+        listener.textTap(p, pt[0], pt[1], hit);
+    }
+
+    /** a point of a page on the screen */
+    float[] toScreen(EdConfig.Page p, double x, double y) {
+        float s = scale();
+        return new float[]{(float) (offX + (p.left + x) * s), (float) (offY + (p.top + y) * s)};
+    }
+
+    // MARK: the lasso and the selection frame
+
+    private final Paint dash = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    private void drawLassoAndSelection(Canvas c, float s) {
+        int blue = Color.rgb(41, 120, 255);
+        if (shaping && selPage != null) {
+            c.save();
+            c.translate((float) (offX + selPage.left * s), (float) (offY + selPage.top * s));
+            c.scale(s, s);
+            String kind = cfg.shape.optString("kind", "rect");
+            double x = Math.min(shX0, shX1), y = Math.min(shY0, shY1), w = Math.abs(shX1 - shX0), h = Math.abs(shY1 - shY0);
+            line.setStyle(Paint.Style.STROKE);
+            line.setStrokeWidth((float) cfg.shape.optDouble("strokeWidth", 2));
+            line.setColor(parseColor(cfg.shape.optString("stroke", "#1d1d1f"), 1));
+            c.drawPath(shapePath(kind, x, y, w, h, shX0, shY0, shX1, shY1, cfg.shape.optDouble("radius", 6)), line);
+            c.restore();
+        }
+        dash.setStyle(Paint.Style.STROKE);
+        dash.setStrokeWidth(1.5f * density);
+        dash.setColor(blue);
+        dash.setPathEffect(new android.graphics.DashPathEffect(new float[]{6 * density, 4 * density}, 0));
+        if (lassoing && lasso.size() >= 6 && selPage != null) {
+            Path p = new Path();
+            for (int i = 0; i < lasso.size(); i += 3) {
+                float x = (float) (offX + (selPage.left + lasso.get(i)) * s), y = (float) (offY + (selPage.top + lasso.get(i + 1)) * s);
+                if (i == 0) p.moveTo(x, y); else p.lineTo(x, y);
+            }
+            c.drawPath(p, dash);
+        }
+        if (selBox == null || selPage == null || sel.isEmpty()) return;
+        RectF r = screenBox();
+        c.drawRect(r, dash);
+        paint.setStyle(Paint.Style.FILL);
+        for (float[] h : handles(r)) {
+            paint.setColor(Color.WHITE);
+            c.drawCircle(h[0], h[1], 8.5f * density, paint);
+            paint.setColor(blue);
+            c.drawCircle(h[0], h[1], 6.5f * density, paint);
+        }
+    }
+
+    RectF screenBox() {
+        float s = scale();
+        return new RectF((float) (offX + (selPage.left + selBox.left) * s), (float) (offY + (selPage.top + selBox.top) * s),
+                (float) (offX + (selPage.left + selBox.right) * s), (float) (offY + (selPage.top + selBox.bottom) * s));
+    }
+
+    private static float[][] handles(RectF r) {
+        float mx = r.centerX(), my = r.centerY();
+        return new float[][]{{r.left, r.top}, {mx, r.top}, {r.right, r.top}, {r.right, my}, {r.right, r.bottom}, {mx, r.bottom}, {r.left, r.bottom}, {r.left, my}};
+    }
+
+    void clearSelection() {
+        sel.clear();
+        selBox = null;
+        if (listener != null) listener.selection(null);
+        invalidate();
+    }
+
+    private void lassoDown(float x, float y) {
+        if (selBox != null && selPage != null && !sel.isEmpty()) {
+            RectF r = screenBox();
+            float[][] hs = handles(r);
+            selHandle = -2;
+            for (int k = 0; k < 8; k++) if (Math.hypot(x - hs[k][0], y - hs[k][1]) < 22 * density) { selHandle = k; break; }
+            RectF in = new RectF(r);
+            in.inset(-12 * density, -12 * density);
+            if (selHandle == -2 && in.contains(x, y)) selHandle = -1;
+            if (selHandle != -2) {
+                selDragging = true;
+                selSX = x; selSY = y;
+                selOrig.clear();
+                for (String id : sel) { EdObj o = model.objs.get(id); if (o != null) selOrig.put(id, copy(o)); }
+                selOrigBox = new RectF(selBox);
+                model.beginGesture();
+                if (listener != null) listener.selection(null);
+                return;
+            }
+        }
+        clearSelection();
+        selPage = pageAt(x, y, pt);
+        if (selPage == null) return;
+        lassoing = true;
+        lasso.clear();
+        lasso.add(pt[0], pt[1], 0);
+    }
+
+    static EdObj copy(EdObj o) {
+        try { return EdObj.from(new org.json.JSONObject(o.json().toString())); } catch (Exception e) { return o; }
+    }
+
+    private void lassoMove(float x, float y) {
+        float s = scale();
+        if (lassoing && selPage != null) {
+            lasso.add((x - offX) / s - selPage.left, (y - offY) / s - selPage.top, 0);
+            invalidate();
+            return;
+        }
+        if (!selDragging) return;
+        double dx = (x - selSX) / s, dy = (y - selSY) / s;
+        RectF b = new RectF(selOrigBox);
+        if (selHandle == -1) b.offset((float) dx, (float) dy);
+        else {
+            boolean l = selHandle == 0 || selHandle == 6 || selHandle == 7, r = selHandle == 2 || selHandle == 3 || selHandle == 4;
+            boolean t = selHandle == 0 || selHandle == 1 || selHandle == 2, bo = selHandle == 4 || selHandle == 5 || selHandle == 6;
+            if (l) b.left = Math.min(b.right - 8, b.left + (float) dx);
+            if (r) b.right = Math.max(b.left + 8, b.right + (float) dx);
+            if (t) b.top = Math.min(b.bottom - 8, b.top + (float) dy);
+            if (bo) b.bottom = Math.max(b.top + 8, b.bottom + (float) dy);
+        }
+        Map<String, EdObj> ch = new LinkedHashMap<>();
+        double sx = selOrigBox.width() > 0 ? b.width() / selOrigBox.width() : 1, sy = selOrigBox.height() > 0 ? b.height() / selOrigBox.height() : 1;
+        for (Map.Entry<String, EdObj> en : selOrig.entrySet()) {
+            EdObj o = copy(en.getValue());
+            o.x = b.left + (en.getValue().x - selOrigBox.left) * sx;
+            o.y = b.top + (en.getValue().y - selOrigBox.top) * sy;
+            o.w = en.getValue().w * sx;
+            o.h = en.getValue().h * sy;
+            if (o.isStroke() && (sx != 1 || sy != 1)) {
+                double[] p = en.getValue().pts.clone();
+                for (int i = 0; i + 1 < p.length; i += 3) { p[i] *= sx; p[i + 1] *= sy; }
+                o.pts = p;
+            }
+            o.touch();
+            ch.put(o.id, o);
+            // the web's picture of the item moves with it until it draws it again
+            Snap sn = snaps.get(o.id);
+            Snap so = snapOrig.get(o.id);
+            if (sn != null) {
+                if (so == null) { so = new Snap(); so.r = new RectF(sn.r); so.bmp = sn.bmp; snapOrig.put(o.id, so); }
+                sn.r = new RectF((float) (b.left + (so.r.left - selOrigBox.left) * sx), (float) (b.top + (so.r.top - selOrigBox.top) * sy),
+                        (float) (b.left + (so.r.right - selOrigBox.left) * sx), (float) (b.top + (so.r.bottom - selOrigBox.top) * sy));
+            }
+        }
+        model.commit(ch);
+        selBox = b;
+        invalidate();
+    }
+    private final Map<String, Snap> snapOrig = new HashMap<>();
+
+    private void lassoUp() {
+        if (selDragging) {
+            selDragging = false;
+            snapOrig.clear();
+            model.endGesture();
+            if (listener != null && selBox != null) listener.selection(screenBox());
+            return;
+        }
+        if (!lassoing || selPage == null) return;
+        lassoing = false;
+        double[] poly = lasso.toArray();
+        lasso.clear();
+        sel.clear();
+        RectF box = null;
+        for (EdObj o : model.on(selPage.owner)) {
+            if (o.locked) continue;
+            boolean in;
+            if (o.isStroke()) {
+                int inside = 0, n = 0;
+                for (int i = 0; i + 1 < o.pts.length; i += 3) { n++; if (inPoly(poly, o.pts[i] + o.x, o.pts[i + 1] + o.y)) inside++; }
+                in = n > 0 && inside * 2 >= n;
+            } else in = inPoly(poly, o.x + o.w / 2, o.y + o.h / 2);
+            if (!in) continue;
+            sel.add(o.id);
+            RectF b = o.bounds();
+            if (box == null) box = b; else box.union(b);
+        }
+        selBox = box;
+        if (listener != null) listener.selection(box == null ? null : screenBox());
+        invalidate();
+    }
+
+    static boolean inPoly(double[] p, double x, double y) {
+        boolean c = false;
+        int n = p.length / 3;
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            double xi = p[i * 3], yi = p[i * 3 + 1], xj = p[j * 3], yj = p[j * 3 + 1];
+            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi + 1e-9) + xi) c = !c;
+        }
+        return c;
+    }
+
+    void deleteSelection() {
+        Map<String, EdObj> ch = new LinkedHashMap<>();
+        for (String id : sel) ch.put(id, null);
+        model.commit(ch);
+        clearSelection();
+    }
+
+    void duplicateSelection() {
+        Map<String, EdObj> ch = new LinkedHashMap<>();
+        List<String> next = new ArrayList<>();
+        double z = selPage != null ? model.nextZ(selPage.owner) : 1;
+        for (String id : sel) {
+            EdObj o = model.objs.get(id);
+            if (o == null) continue;
+            EdObj n = copy(o);
+            n.id = EdObj.newId();
+            try { n.j.put("id", n.id); n.j.put("createdAt", EdObj.isoNow()); } catch (Exception ignored) {}
+            n.x += 20; n.y += 20; n.z = z++;
+            n.touch();
+            ch.put(n.id, n);
+            next.add(n.id);
+        }
+        model.commit(ch);
+        sel.clear();
+        sel.addAll(next);
+        if (selBox != null) selBox.offset(20, 20);
+        if (listener != null && selBox != null) listener.selection(screenBox());
         invalidate();
     }
 
@@ -428,12 +775,55 @@ final class NotebookView extends View {
             navigating = false;
             int tt = e.getToolType(0);
             if (tt == MotionEvent.TOOL_TYPE_STYLUS || tt == MotionEvent.TOOL_TYPE_ERASER) { if (listener != null) listener.stylusSeen(); }
+            if ("lasso".equals(tool) && (drawsWith(e, 0) || e.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) && e.getPointerCount() == 1) {
+                drawPointer = e.getPointerId(0);
+                lassoDown(e.getX(0), e.getY(0));
+                return true;
+            }
+            if ("text".equals(tool) && e.getPointerCount() == 1) {
+                tapping = true;
+                tapX = e.getX(); tapY = e.getY();
+                drawPointer = e.getPointerId(0);
+                return true;
+            }
+            if ("shape".equals(tool) && drawsWith(e, 0)) {
+                drawPointer = e.getPointerId(0);
+                selPage = pageAt(e.getX(0), e.getY(0), pt);
+                if (selPage != null) { shaping = true; shX0 = shX1 = pt[0]; shY0 = shY1 = pt[1]; }
+                return true;
+            }
             if (!"hand".equals(tool) && drawsWith(e, 0)) {
                 boolean eraser = "eraser".equals(tool) || tt == MotionEvent.TOOL_TYPE_ERASER || (e.getButtonState() & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0;
                 drawPointer = e.getPointerId(0);
                 if (eraser) startErase(e); else startStroke(e);
                 return true;
             }
+        }
+        if (tapping) {
+            if (act == MotionEvent.ACTION_MOVE && Math.hypot(e.getX() - tapX, e.getY() - tapY) > 12 * density) { tapping = false; navigating = true; }
+            else if (act == MotionEvent.ACTION_UP) { tapping = false; textTapAt(tapX, tapY); return true; }
+            else if (act == MotionEvent.ACTION_POINTER_DOWN || act == MotionEvent.ACTION_CANCEL) tapping = false;
+            else return true;
+        }
+        if (shaping) {
+            int i = e.findPointerIndex(drawPointer);
+            if (act == MotionEvent.ACTION_MOVE && i >= 0 && selPage != null) {
+                float s = scale();
+                shX1 = (e.getX(i) - offX) / s - selPage.left;
+                shY1 = (e.getY(i) - offY) / s - selPage.top;
+                invalidate();
+                return true;
+            }
+            if (act == MotionEvent.ACTION_UP) { shaping = false; finishShape(); return true; }
+            if (act == MotionEvent.ACTION_CANCEL || act == MotionEvent.ACTION_POINTER_DOWN) { shaping = false; invalidate(); }
+            else return true;
+        }
+        if (lassoing || selDragging) {
+            int i = e.findPointerIndex(drawPointer);
+            if (act == MotionEvent.ACTION_MOVE && i >= 0) { lassoMove(e.getX(i), e.getY(i)); return true; }
+            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) { lassoUp(); return true; }
+            if (act == MotionEvent.ACTION_POINTER_DOWN) { lassoing = false; selDragging = false; lasso.clear(); invalidate(); }
+            else return true;
         }
         if (drawing || erasing) {
             if (act == MotionEvent.ACTION_POINTER_DOWN && e.getToolType(e.getActionIndex()) == MotionEvent.TOOL_TYPE_FINGER && drawing && live.size() < 30) {

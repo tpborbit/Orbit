@@ -76,7 +76,7 @@ public final class EditorScreen extends FrameLayout {
         ink = cfg.dark ? Color.rgb(242, 242, 247) : Color.rgb(29, 29, 31);
         panel = cfg.dark ? Color.rgb(44, 44, 46) : Color.WHITE;
         line = cfg.dark ? Color.argb(60, 255, 255, 255) : Color.argb(30, 0, 0, 0);
-        desk = cfg.dark ? Color.rgb(28, 28, 30) : Color.rgb(242, 242, 244);
+        desk = cfg.dark ? Color.rgb(18, 18, 23) : Color.rgb(246, 246, 246);
         setBackgroundColor(desk);
         setClickable(true);
         pages = new NotebookView(a, cfg, model);
@@ -95,6 +95,8 @@ public final class EditorScreen extends FrameLayout {
             @Override public void pageChanged(int i) { updateCounter(); }
             @Override public void changed() { updateUndo(); }
             @Override public void stylusSeen() {}
+            @Override public void selection(RectF r) { showSelectionBar(r); }
+            @Override public void textTap(EdConfig.Page p, double x, double y, EdObj existing) { startTyping(p, x, y, existing); }
         };
         buildTop();
         buildBar();
@@ -224,11 +226,14 @@ public final class EditorScreen extends FrameLayout {
         bar.removeAllViews();
         String t = pages.tool;
         String[][] tools = {
+            {"lasso", "lasso", "Lasso"},
             {"hand", "hand", "Hand"},
             {"pen", penIcon(cfg.penType), "Pen (tap again for pens)"},
             {"pencil", "pencil", "Pencil"},
             {"highlighter", "highlighter", "Highlighter"},
             {"eraser", "eraser", "Eraser (tap again for options)"},
+            {"text", "type", "Text (tap again for options)"},
+            {"shape", "shapes", "Shapes (tap again for shapes)"},
         };
         for (String[] k : tools) {
             boolean on = k[0].equals("pen") ? isPen(t) : k[0].equals(t);
@@ -238,13 +243,37 @@ public final class EditorScreen extends FrameLayout {
             addSquare(bar, b, 44);
             gap(4);
         }
-        // the rest of the tools (text, shapes, lasso, pictures…) are in the classic editor for now
-        View more = iconButton("shapes", "Text, shapes, lasso and more (classic editor)", () -> close("classic"));
+        // pictures, stickers, cards, tape… : the classic editor (the same notebook, same page)
+        View more = iconButton("image-plus", "Pictures, stickers & more (classic editor)", () -> close("classic"));
         addSquare(bar, more, 44);
         divider();
         // colours of the ink in use (highlighter: its own)
         String it = isInk(t) ? (isPen(t) ? cfg.penType : t) : cfg.penType;
         EdConfig.InkOpt cur = cfg.ink.get(it);
+        if ("text".equals(t) || "shape".equals(t)) {
+            // text and shapes: their own colour (and no ink sizes)
+            org.json.JSONObject o = "text".equals(t) ? cfg.text : cfg.shape;
+            String key = "text".equals(t) ? "color" : "stroke";
+            for (int i = 0; i < Math.min(6, cfg.inkPalette.size()); i++) {
+                String c = cfg.inkPalette.get(i);
+                boolean on = c.equalsIgnoreCase(o.optString(key, "#1d1d1f"));
+                View dot = new View(getContext());
+                GradientDrawable g = new GradientDrawable();
+                g.setShape(GradientDrawable.OVAL);
+                g.setColor(NotebookView.parseColor(c, 1));
+                if (on) g.setStroke((int) (3 * dp), cfg.dark ? Color.rgb(44, 44, 46) : Color.WHITE);
+                FrameLayout f = new FrameLayout(getContext());
+                if (on) f.setBackground(circle(accent, 0.9f));
+                f.addView(dot, new LayoutParams((int) (on ? 26 * dp : 24 * dp), (int) (on ? 26 * dp : 24 * dp), Gravity.CENTER));
+                dot.setBackground(g);
+                f.setContentDescription("Colour " + c);
+                f.setOnClickListener(v -> { try { o.put(key, c); } catch (Exception ignored) {} buildBar(); });
+                addSquare(bar, f, 36);
+                gap(2);
+            }
+            cur = null;
+            divider();
+        } else {
         java.util.List<String> pal = "highlighter".equals(it) ? cfg.highlighterPalette : cfg.inkPalette;
         for (int i = 0; i < Math.min(6, pal.size()); i++) {
             String c = pal.get(i);
@@ -259,15 +288,18 @@ public final class EditorScreen extends FrameLayout {
             f.addView(dot, new LayoutParams((int) (on ? 26 * dp : 24 * dp), (int) (on ? 26 * dp : 24 * dp), Gravity.CENTER));
             dot.setBackground(g);
             f.setContentDescription("Colour " + c);
-            f.setOnClickListener(v -> { if (cur != null) cur.color = c; if (!isInk(pages.tool)) pages.tool = it; buildBar(); });
+            final EdConfig.InkOpt cc = cur;
+            f.setOnClickListener(v -> { if (cc != null) cc.color = c; if (!isInk(pages.tool)) pages.tool = it; buildBar(); });
             addSquare(bar, f, 36);
             gap(2);
         }
         divider();
+        }
         // three sizes
+        final EdConfig.InkOpt sizesOf = cur;
         if (cur != null) for (int i = 0; i < 3; i++) {
-            double s = cur.sizes[i];
-            boolean on = Math.abs(cur.size - s) < 0.01;
+            double s = sizesOf.sizes[i];
+            boolean on = Math.abs(sizesOf.size - s) < 0.01;
             FrameLayout f = new FrameLayout(getContext());
             if (on) f.setBackground(roundSel());
             View d = new View(getContext());
@@ -280,7 +312,7 @@ public final class EditorScreen extends FrameLayout {
             f.setContentDescription("Size " + (i + 1));
             final int k = i;
             f.setOnClickListener(v -> {
-                if (on) openSizeSlider(v, cur, k); else { cur.size = s; buildBar(); }
+                if (on) openSizeSlider(v, sizesOf, k); else { sizesOf.size = s; buildBar(); }
             });
             addSquare(bar, f, 40);
             gap(2);
@@ -325,7 +357,15 @@ public final class EditorScreen extends FrameLayout {
         } else if (k.equals("eraser") && wasOn) {
             openEraserPanel(v);
             return;
+        } else if (k.equals("shape") && wasOn) {
+            openShapePanel(v);
+            return;
+        } else if (k.equals("text") && wasOn) {
+            openTextPanel(v);
+            return;
         } else pages.tool = k;
+        finishTyping();
+        if (!"lasso".equals(pages.tool)) pages.clearSelection();
         cfg.tool = pages.tool;
         buildBar();
     }
@@ -432,6 +472,138 @@ public final class EditorScreen extends FrameLayout {
         popup(c, anchor, 320);
     }
 
+    private void openShapePanel(View anchor) {
+        LinearLayout c = new LinearLayout(getContext());
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.addView(label("Shape", true));
+        String[] kinds = {"rect", "rounded", "ellipse", "triangle", "line", "arrow"};
+        String[] names = {"Box", "Round", "Oval", "Triangle", "Line", "Arrow"};
+        int sel = 0;
+        for (int i = 0; i < kinds.length; i++) if (kinds[i].equals(cfg.shape.optString("kind", "rect"))) sel = i;
+        c.addView(segments(names, sel, k -> { try { cfg.shape.put("kind", kinds[k]); } catch (Exception ignored) {} }));
+        c.addView(label("Line", true));
+        c.addView(slider(cfg.shape.optDouble("strokeWidth", 2), 0.5, 16, v -> { try { cfg.shape.put("strokeWidth", Math.round(v * 2) / 2.0); } catch (Exception ignored) {} }));
+        String[] styles = {"solid", "dashed", "dotted"};
+        int ls = 0;
+        for (int i = 0; i < 3; i++) if (styles[i].equals(cfg.shape.optString("lineStyle", "solid"))) ls = i;
+        c.addView(segments(new String[]{"Solid", "Dashed", "Dotted"}, ls, k -> { try { cfg.shape.put("lineStyle", styles[k]); } catch (Exception ignored) {} }));
+        c.addView(label("Fill", true));
+        String f0 = cfg.shape.optString("fill", "");
+        c.addView(segments(new String[]{"None", "Light", "Solid"}, f0.isEmpty() ? 0 : f0.length() > 7 ? 1 : 2, k -> {
+            String st = cfg.shape.optString("stroke", "#1d1d1f");
+            try { cfg.shape.put("fill", k == 0 ? "" : k == 1 ? st + "33" : st); } catch (Exception ignored) {}
+        }));
+        popup(c, anchor, 340);
+    }
+
+    private void openTextPanel(View anchor) {
+        LinearLayout c = new LinearLayout(getContext());
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.addView(label("Kind", true));
+        String[] kinds = {"text", "heading", "sticky", "callout"};
+        int sel = 0;
+        for (int i = 0; i < kinds.length; i++) if (kinds[i].equals(cfg.text.optString("variant", "text"))) sel = i;
+        c.addView(segments(new String[]{"Text", "Heading", "Note", "Callout"}, sel, k -> { try { cfg.text.put("variant", kinds[k]); } catch (Exception ignored) {} }));
+        c.addView(label("Size", true));
+        double[] sizes = {14, 20, 28, 40};
+        int ss = 1;
+        for (int i = 0; i < 4; i++) if (Math.abs(sizes[i] - cfg.text.optDouble("fontSize", 20)) < 0.5) ss = i;
+        c.addView(segments(new String[]{"S", "M", "L", "XL"}, ss, k -> { try { cfg.text.put("fontSize", sizes[k]); } catch (Exception ignored) {} }));
+        popup(c, anchor, 320);
+    }
+
+    // MARK: typing (a text box on the page, typed in place)
+
+    private android.widget.EditText typing;
+    private EdObj typingObj;
+    private EdConfig.Page typingPage;
+
+    private void startTyping(EdConfig.Page p, double x, double y, EdObj existing) {
+        finishTyping();
+        try {
+            if (existing == null) {
+                String variant = cfg.text.optString("variant", "text");
+                double fs = cfg.text.optDouble("fontSize", 20);
+                org.json.JSONObject d = new org.json.JSONObject();
+                d.put("variant", variant); d.put("text", ""); d.put("fontSize", fs); d.put("color", cfg.text.optString("color", "#1d1d1f"));
+                d.put("fill", ""); d.put("align", "left"); d.put("bold", false);
+                if (variant.equals("heading")) { d.put("fontSize", Math.max(fs, 32)); d.put("bold", true); }
+                if (variant.equals("sticky")) { d.put("color", "#1d1d1f"); d.put("fill", "#ffe680"); }
+                if (variant.equals("callout")) { d.put("color", "#1d1d1f"); d.put("fill", "#e6f0ff"); }
+                if (cfg.text.has("font")) d.put("font", cfg.text.optString("font"));
+                double w = variant.equals("heading") ? 420 : variant.equals("sticky") ? 220 : variant.equals("callout") ? 340 : 320;
+                double pad = variant.equals("sticky") ? 16 : variant.equals("callout") ? 14 : 4;
+                org.json.JSONObject o = new org.json.JSONObject();
+                String now = EdObj.isoNow();
+                o.put("id", EdObj.newId()); o.put("ownerId", p.owner); o.put("type", "text");
+                o.put("x", x); o.put("y", y - d.optDouble("fontSize") * 0.7);
+                o.put("width", Math.min(w, p.w - x)); o.put("height", variant.equals("sticky") ? w * 0.75 : d.optDouble("fontSize") * 1.3 + pad * 2);
+                o.put("rotation", 0); o.put("z", model.nextZ(p.owner)); o.put("locked", false); o.put("data", d);
+                o.put("createdAt", now); o.put("updatedAt", now);
+                typingObj = EdObj.from(o);
+            } else typingObj = NotebookView.copy(existing);
+        } catch (Exception e) { return; }
+        typingPage = p;
+        pages.hideId = typingObj.id;
+        org.json.JSONObject d = typingObj.j.optJSONObject("data");
+        android.widget.EditText et = new android.widget.EditText(getContext());
+        et.setText(d != null ? d.optString("text", "") : "");
+        float sc = pages.scale();
+        et.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, (float) ((d != null ? d.optDouble("fontSize", 20) : 20) * sc));
+        et.setTextColor(NotebookView.parseColor(d != null ? d.optString("color", "#1d1d1f") : "#1d1d1f", 1));
+        String fill = d != null ? d.optString("fill", "") : "";
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(fill.isEmpty() ? Color.TRANSPARENT : NotebookView.parseColor(fill, 1));
+        bg.setStroke((int) Math.max(1, dp), Color.argb(200, Color.red(accent), Color.green(accent), Color.blue(accent)), 4 * dp, 3 * dp);
+        bg.setCornerRadius(4 * dp);
+        et.setBackground(bg);
+        et.setPadding((int) (4 * sc), (int) (4 * sc), (int) (4 * sc), (int) (4 * sc));
+        et.setGravity(Gravity.TOP | Gravity.START);
+        if (d != null && d.optBoolean("bold")) et.setTypeface(Typeface.DEFAULT_BOLD);
+        float[] at = pages.toScreen(p, typingObj.x, typingObj.y);
+        LayoutParams lp = new LayoutParams((int) (typingObj.w * sc), LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = (int) at[0];
+        lp.topMargin = (int) at[1];
+        addView(et, lp);
+        typing = et;
+        et.requestFocus();
+        android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+        et.postDelayed(() -> { if (im != null) im.showSoftInput(et, 0); }, 120);
+        pages.invalidate();
+    }
+
+    /** self-test: type into the box being edited and finish */
+    void typeForTest(String t) {
+        if (typing != null) typing.setText(t);
+        finishTyping();
+    }
+
+    /** the typed text goes into the box (an empty new box is let go) */
+    void finishTyping() {
+        if (typing == null || typingObj == null) return;
+        String text = typing.getText().toString();
+        android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+        if (im != null) im.hideSoftInputFromWindow(typing.getWindowToken(), 0);
+        removeView(typing);
+        typing = null;
+        EdObj o = typingObj;
+        typingObj = null;
+        pages.hideId = null;
+        boolean existed = model.objs.containsKey(o.id);
+        Map<String, EdObj> ch = new HashMap<>();
+        if (text.trim().isEmpty()) {
+            if (existed) ch.put(o.id, null);
+        } else {
+            try { o.j.getJSONObject("data").put("text", text); } catch (Exception ignored) {}
+            o.touch();
+            ch.put(o.id, o);
+            // its picture is drawn again by the web app (it arrives in a moment)
+            pages.staleSnaps.add(o.id);
+        }
+        if (!ch.isEmpty()) model.commit(ch);
+        pages.invalidate();
+    }
+
     private void openSizeSlider(View anchor, EdConfig.InkOpt o, int slot) {
         LinearLayout c = new LinearLayout(getContext());
         c.setOrientation(LinearLayout.VERTICAL);
@@ -498,6 +670,35 @@ public final class EditorScreen extends FrameLayout {
     }
 
     void toast(String s) { Toast.makeText(getContext(), s, Toast.LENGTH_SHORT).show(); }
+
+    // the selection's menu: a small bar over what's selected (like the iPad's)
+    private PopupWindow selBar;
+
+    private void showSelectionBar(RectF r) {
+        if (selBar != null) { selBar.dismiss(); selBar = null; }
+        if (r == null || pages.sel.isEmpty()) return;
+        LinearLayout l = new LinearLayout(getContext());
+        l.setBackground(round(cfg.dark ? Color.rgb(58, 58, 60) : Color.rgb(29, 29, 31), 12, false));
+        l.setPadding((int) (6 * dp), 0, (int) (6 * dp), 0);
+        String[][] items = {{"Duplicate", "copy"}, {"Delete", "trash-2"}};
+        for (String[] it : items) {
+            TextView t = new TextView(getContext());
+            t.setText(it[0]);
+            t.setTextColor(Color.WHITE);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding((int) (12 * dp), 0, (int) (12 * dp), 0);
+            t.setOnClickListener(v -> {
+                if (selBar != null) selBar.dismiss();
+                if (it[0].equals("Delete")) pages.deleteSelection(); else pages.duplicateSelection();
+            });
+            l.addView(t, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (int) (40 * dp)));
+        }
+        selBar = new PopupWindow(l, ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * dp), false);
+        selBar.setElevation(8 * dp);
+        int x = (int) Math.max(8 * dp, r.centerX() - 90 * dp), y = (int) Math.max(topInsetPx + 120 * dp, r.top - 56 * dp);
+        selBar.showAtLocation(this, Gravity.TOP | Gravity.START, x, y);
+    }
 
     // MARK: from the web app
 
@@ -575,6 +776,8 @@ public final class EditorScreen extends FrameLayout {
     /** back: save, tell the web app, and go */
     public void close(String reason) {
         if (closedOnce) return;
+        finishTyping();
+        if (selBar != null) selBar.dismiss();
         closedOnce = true;
         model.flush();
         try {
