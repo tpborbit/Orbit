@@ -31,6 +31,7 @@ import java.util.concurrent.Executors;
 
 import androidx.activity.OnBackPressedCallback;
 import com.ponpaul.orbit.nativeplugin.editor.EditorScreen;
+import com.ponpaul.orbit.nativeplugin.editor.OrbitShell;
 import org.json.JSONObject;
 
 /**
@@ -578,4 +579,46 @@ public class OrbitNativePlugin extends Plugin {
 
     @PluginMethod
     public void editorResume(PluginCall call) { call.resolve(); }
+
+    // MARK: the library (sidebar + Notebooks), like the iPad's native shell
+
+    private OrbitShell shell;
+
+    @PluginMethod
+    public void shellStart(PluginCall call) {
+        String json = call.getString("json", "{}");
+        getActivity().runOnUiThread(() -> {
+            try {
+                if (shell == null) shell = OrbitShell.start(getActivity(), c -> {
+                    JSObject d = new JSObject();
+                    d.put("json", c.toString());
+                    notifyListeners("shellCommand", d);
+                });
+                // the editor stays on top of the library
+                if (editor != null && editor.isOpen()) editor.bringToFront();
+                shell.apply(new JSONObject(json));
+            } catch (Throwable ignored) {}
+            JSObject r = new JSObject();
+            r.put("owner", true);
+            call.resolve(r);
+        });
+    }
+
+    @PluginMethod
+    public void shellState(PluginCall call) {
+        String json = call.getString("json", "{}");
+        getActivity().runOnUiThread(() -> {
+            try { if (shell != null) shell.apply(new JSONObject(json)); } catch (Throwable ignored) {}
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void shellReply(PluginCall call) {
+        String json = call.getString("json", "{}");
+        getActivity().runOnUiThread(() -> {
+            try { if (shell != null) shell.reply(new JSONObject(json)); } catch (Throwable ignored) {}
+            call.resolve();
+        });
+    }
 }
