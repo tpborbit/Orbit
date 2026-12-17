@@ -563,6 +563,16 @@ public class OrbitNativePlugin extends Plugin {
         call.resolve(r);
     }
 
+    /** the emulator self-test (CI): launched with --ez orbit_selftest true */
+    @PluginMethod
+    public void selfTest(PluginCall call) {
+        boolean on = getActivity().getIntent() != null && getActivity().getIntent().getBooleanExtra("orbit_selftest", false);
+        EditorScreen.setSelfTest(on);
+        JSObject r = new JSObject();
+        r.put("on", on);
+        call.resolve(r);
+    }
+
     @PluginMethod
     public void editorPrewarm(PluginCall call) { call.resolve(); }
 

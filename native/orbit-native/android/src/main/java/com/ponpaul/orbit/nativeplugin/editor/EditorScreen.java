@@ -53,6 +53,8 @@ public final class EditorScreen extends FrameLayout {
     private View undoBtn, redoBtn;
     private int topInsetPx;
     private boolean closedOnce;
+    EditorSelfTest test;
+    public static void setSelfTest(boolean on) { EditorSelfTest.on = on; }
 
     public static EditorScreen open(Activity a, JSONObject config, Host host) {
         EdConfig cfg = EdConfig.parse(config);
@@ -61,6 +63,7 @@ public final class EditorScreen extends FrameLayout {
         if (objs != null) s.model.load(objs);
         ViewGroup root = a.findViewById(android.R.id.content);
         root.addView(s, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        if (EditorSelfTest.on) { s.test = new EditorSelfTest(s); s.post(s.test::run); }
         return s;
     }
 
@@ -84,6 +87,7 @@ public final class EditorScreen extends FrameLayout {
                 o.put("put", put);
                 o.put("del", del);
                 host.save(o.toString());
+                if (test != null) test.saved();
             } catch (Exception ignored) {}
         };
         if (cfg.isInk(cfg.tool)) pages.tool = cfg.tool; else pages.tool = cfg.penType;

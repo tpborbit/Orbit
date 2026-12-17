@@ -1,5 +1,5 @@
 import './lib/polyfills'
-import { isIosApp, isNativeApp, OrbitNative } from './native'
+import { isAndroidApp, isIosApp, isNativeApp, OrbitNative } from './native'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
@@ -19,8 +19,8 @@ if (isIosApp) setTimeout(() => void import('./features/sync/folderSync').then((m
 // iPad: Orbit windows side by side stay in step
 if (isIosApp) void import('./features/nativeShell/windowSync').then((m) => m.startWindowSync())
 
-// iPad simulator self-test (CI only, launched with ORBIT_SELFTEST=1): skip sign-in, open a test notebook
-if (isIosApp) {
+// iPad simulator / Android emulator self-test (CI only): skip sign-in, open a test notebook
+if (isIosApp || isAndroidApp) {
   const timeout = new Promise<{ on: boolean }>((r) => setTimeout(() => r({ on: false }), 2500))
   void Promise.race([OrbitNative.selfTest().catch(() => ({ on: false })), timeout]).then(async ({ on }) => {
     if (on) {
