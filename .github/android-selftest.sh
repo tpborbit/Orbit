@@ -16,6 +16,8 @@ sleep 14; shot 05-after-test
 size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${size%x*}; H=${size#*x}
 adb shell input stylus swipe $((W/4)) $((H*3/4)) $((W*3/4)) $((H*3/4)) 600
 sleep 3; shot 06-input-stylus
+sleep 8; shot 07-library
+sleep 10; shot 08-notebooks
 sleep 2
 grep -h "ORBITTEST" emu-out/logcat.txt | sed 's/.*ORBITTEST/ORBITTEST/' | tee emu-out/orbittest.txt
 grep -c "android editor open" emu-out/orbittest.txt || true

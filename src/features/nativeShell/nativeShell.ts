@@ -37,7 +37,7 @@ import { importAnyFile, importIntoDoc } from '../../pdf/ImportDialog'
 import { searchEverything } from '../../pdf/searchAll'
 import { Capacitor } from '@capacitor/core'
 import type { ToolbarItem } from '../../db/types'
-import { OrbitNative, isIosApp } from '../../native'
+import { OrbitNative, isAndroidApp, isIosApp } from '../../native'
 import { ensureCopied } from '../../pdf/nativePdf'
 import { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled } from '../nativeEditor/nativeEditor'
 import { deleteAllData, exportBackup, importBackup } from '../../lib/backup'
@@ -75,7 +75,8 @@ import { restoreVersion, snapshotDoc } from '../versions/versions'
 let stopCafeWatch: (() => void) | undefined
 const SHELL_OFF_KEY = 'orbit-native-shell-off'
 export function nativeShellAvailable() {
-  return isIosApp && nativeEditorAvailable()
+  // iPad, and Android (its own native sidebar and Notebooks, beside the web pages)
+  return (isIosApp || isAndroidApp) && nativeEditorAvailable()
 }
 export function nativeShellEnabled() {
   try {
