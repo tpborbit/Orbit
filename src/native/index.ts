@@ -237,7 +237,12 @@ export async function initNative() {
   started = true
   document.documentElement.classList.add('native-app')
   const { App } = await import('@capacitor/app')
+  // a file opened at start arrives twice (the launch address and the held "opened" event): take it once
+  const seen = new Map<string, number>()
   const route = async (url: string) => {
+    const now = Date.now()
+    if (now - (seen.get(url) ?? 0) < 8000) return
+    seen.set(url, now)
     // Android "Open with": the OrbitNative plugin copies the file and sends 'openFile' instead
     if (url.startsWith('content:')) return
     if (url.startsWith('file:')) {
