@@ -25,6 +25,8 @@ export async function prepareSelfTest() {
     }
     await db.documents.add(doc)
   }
+  // the sync folder checks, before the notebook opens
+  setTimeout(() => void import('../sync/folderSync').then((m) => m.selfTestSync()), 1500)
   // first a few seconds on the home screen (pets), then the notebook
   setTimeout(() => {
     console.log('ORBITTEST js open doc')
