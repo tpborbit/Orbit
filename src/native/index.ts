@@ -113,7 +113,7 @@ interface OrbitNativePlugin {
   /** fast PDF pages (see pdf/nativePdf.ts) */
   pdfStatus(o: { fileId: string }): Promise<{ size: number }>
   trail(o: { step: string }): Promise<void>
-  syncCopy(o: { slot: string; path: string; fileId: string; pdf: boolean; toFolder: boolean }): Promise<{ ok: boolean; path?: string }>
+  syncCopy(o: { slot: string; path: string; fileId: string; pdf: boolean; toFolder: boolean }): Promise<{ ok: boolean; path?: string; pending?: boolean }>
   pdfWrite(o: { fileId: string; data: string; first: boolean; last: boolean; kind?: 'picture' }): Promise<void>
   pdfRender(o: { fileId: string; index: number; scale: number }): Promise<{ path: string; width: number; height: number }>
   /** iPad: the native document editor (see features/nativeEditor) */
@@ -131,7 +131,7 @@ interface OrbitNativePlugin {
   shellState(o: { json: string }): Promise<void>
   /** sync folders (iCloud Drive, Google Drive, OneDrive, any folder): see features/sync/folderSync.ts */
   syncSlots(): Promise<{ slots: Array<{ id: string; name: string; folder: string; on: boolean }>; on: string[] }>
-  syncRead(o: { slot: string; path: string; binary?: boolean }): Promise<{ exists: boolean; text?: string; b64?: string; modified?: number; error?: string }>
+  syncRead(o: { slot: string; path: string; binary?: boolean }): Promise<{ exists: boolean; pending?: boolean; text?: string; b64?: string; modified?: number; error?: string }>
   syncWrite(o: { slot: string; path: string; text?: string; b64?: string }): Promise<{ ok: boolean }>
   syncList(o: { slot: string; dir?: string }): Promise<{ names: string[] }>
   syncSet(o: { slot: string; on: boolean }): Promise<{ on: boolean }>

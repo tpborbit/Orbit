@@ -139,7 +139,39 @@ extension OrbitNativePlugin {
 /// OneDrive or anywhere in Files, read when Orbit or a notebook opens and written when a notebook closes. The web
 /// app does the merging (features/sync/folderSync.ts); this reads and writes the files in "Orbit Sync" there.
 enum OrbitSyncFolder {
-    static func isOn(_ id: String) -> Bool { UserDefaults.standard.bool(forKey: "orbit-sync-\(id)-on") }
+    static func isOn(_ id: String) -> Bool { _ = offOnce; return UserDefaults.standard.bool(forKey: "orbit-sync-\(id)-on") }
+    /// sync folders start off: once, every folder that was switched on before is switched off (the owner's choice)
+    private static let offOnce: Void = {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "orbit-sync-default-off-1") else { return }
+        for s in OrbitBackup.slots { d.set(false, forKey: "orbit-sync-\(s.id)-on") }
+        d.set(true, forKey: "orbit-sync-default-off-1")
+    }()
+
+    /// A file in the folder, before it's read: iCloud's copy here can be missing or not up to date yet. Starts the
+    /// download and waits (outside any file coordination, so iCloud can write it) up to `wait` seconds.
+    /// true: here and current · false: not in the folder · nil: not ready (read again later, and never write over it)
+    static func ready(_ slot: String, _ path: String, wait: TimeInterval = 8) -> Bool? {
+        guard let root = OrbitBackup.folder(slot) else { return nil }
+        let ok = root.startAccessingSecurityScopedResource()
+        defer { if ok { root.stopAccessingSecurityScopedResource() } }
+        let fm = FileManager.default
+        let u = root.appendingPathComponent("Orbit Sync", isDirectory: true).appendingPathComponent(path)
+        let placeholder = u.deletingLastPathComponent().appendingPathComponent("." + u.lastPathComponent + ".icloud")
+        let cloud = fm.isUbiquitousItem(at: u) || fm.fileExists(atPath: placeholder.path)
+        if !cloud { return fm.fileExists(atPath: u.path) }
+        try? fm.startDownloadingUbiquitousItem(at: u)
+        let end = Date().addingTimeInterval(wait)
+        repeat {
+            var v = u
+            v.removeAllCachedResourceValues()
+            if let st = try? v.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus, st == .current,
+               fm.fileExists(atPath: u.path) { return true }
+            Thread.sleep(forTimeInterval: 0.3)
+        } while Date() < end
+        OrbitTrail.note("sync folder: \(path) not downloaded yet")
+        return nil
+    }
     static func setOn(_ id: String, _ on: Bool) { UserDefaults.standard.set(on, forKey: "orbit-sync-\(id)-on") }
     /// the slots that sync (a folder picked for it, sync switched on); "local" never syncs (it's this iPad)
     static var on: [String] { OrbitBackup.slots.map { $0.id }.filter { $0 != "local" && isOn($0) && OrbitBackup.folder($0) != nil } }
@@ -180,10 +212,15 @@ extension OrbitNativePlugin {
         guard let slot = call.getString("slot"), let path = call.getString("path").flatMap(OrbitSyncFolder.safePath) else { return call.reject("Bad path") }
         let binary = call.getBool("binary") ?? false
         DispatchQueue.global(qos: .utility).async {
+            guard OrbitBackup.folder(slot) != nil else { return call.resolve(["exists": false, "error": "The folder can't be reached"]) }
+            // iCloud: not downloaded (or not current) yet → "pending": the web app skips this folder for now
+            switch OrbitSyncFolder.ready(slot, path) {
+            case .none: return call.resolve(["exists": true, "pending": true])
+            case .some(false): return call.resolve(["exists": false])
+            default: break
+            }
             let r: [String: Any] = OrbitSyncFolder.with(slot, writing: false) { dir in
                 let u = dir.appendingPathComponent(path)
-                // iCloud: a file that isn't downloaded yet is fetched first
-                try? FileManager.default.startDownloadingUbiquitousItem(at: u)
                 guard let d = try? Data(contentsOf: u) else { return ["exists": false] }
                 let m = ((try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
                 return binary ? ["exists": true, "b64": d.base64EncodedString(), "modified": m * 1000]
@@ -204,6 +241,7 @@ extension OrbitNativePlugin {
         OrbitTrail.note("sync folder: file \(id.prefix(8)) \(toFolder ? "out" : "in")")
         DispatchQueue.global(qos: .utility).async {
             let fm = FileManager.default
+            if !toFolder, OrbitSyncFolder.ready(slot, path, wait: 30) != true { return call.resolve(["ok": false, "pending": true]) }
             let ok: Bool = OrbitSyncFolder.with(slot, writing: toFolder) { dir in
                 let u = dir.appendingPathComponent(path)
                 if toFolder {
@@ -212,7 +250,6 @@ extension OrbitNativePlugin {
                     try? fm.removeItem(at: u)
                     return (try? fm.copyItem(at: local, to: u)) != nil
                 }
-                try? fm.startDownloadingUbiquitousItem(at: u)
                 guard fm.fileExists(atPath: u.path) else { return false }
                 let part = local.appendingPathExtension("in")
                 try? fm.removeItem(at: part)

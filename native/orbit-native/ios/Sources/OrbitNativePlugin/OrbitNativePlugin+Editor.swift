@@ -66,6 +66,17 @@ extension OrbitNativePlugin {
 
     /// the iPad simulator self-test (CI): launched with ORBIT_SELFTEST=1
     @objc func selfTest(_ call: CAPPluginCall) {
+        if SelfTest.on {
+            // sync folders start off; then "Another folder" points at a test folder for the sync checks
+            SelfTest.log("sync default off \(OrbitSyncFolder.on.isEmpty ? "PASS" : "FAIL \(OrbitSyncFolder.on)")")
+            let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest-sync", isDirectory: true)
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if let b = try? dir.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
+                UserDefaults.standard.set(b, forKey: OrbitBackup.bookmarkKey("other"))
+                OrbitSyncFolder.setOn("other", true)
+            }
+        }
         call.resolve(["on": SelfTest.on])
     }
 
