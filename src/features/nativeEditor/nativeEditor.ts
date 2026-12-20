@@ -382,9 +382,30 @@ export async function openNativeEditor(
     // items the native editor changed but doesn't draw itself (moved, resized, recoloured text, cards…) are redrawn
     let redraw = new Map<string, CanvasObject>()
     let redrawTimer: ReturnType<typeof setTimeout> | undefined
+    // a save that fails (storage full, the database busy) is tried again — never dropped — and you're told
+    let warned = false
+    const store = async (json: string): Promise<CanvasObject[]> => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const stored = await applyNativeSave(json)
+          if (warned) {
+            warned = false
+            send({ toast: 'Your writing is saved' })
+          }
+          return stored
+        } catch (e) {
+          console.error('[orbit] native editor save failed', e)
+          if (!warned) {
+            warned = true
+            send({ toast: /quota/i.test(String((e as Error)?.name ?? e)) ? 'Your iPad is out of space — Orbit keeps trying to save your writing' : 'Orbit couldn’t save your writing yet — trying again' })
+          }
+          await new Promise((r) => setTimeout(r, Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5))))
+        }
+      }
+    }
     const save = (json: string) => {
       chain = chain
-        .then(() => applyNativeSave(json))
+        .then(() => store(json))
         .then((stored) => {
           // our own saves aren't sent back as "remote" changes
           for (const o of stored) known.set(o.id, o.updatedAt)

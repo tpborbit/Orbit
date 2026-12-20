@@ -588,6 +588,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // leaving Orbit: the page you're on is remembered (Orbit reopens there)
         if pageToken == nil {
             pageToken = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                // leaving Orbit: the last strokes are saved now, not 0.4 s later (a timer doesn't run while Orbit is
+                // in the background, and iPadOS may close it there) — with a few seconds for the web app to store them
+                if let self = self {
+                    var task: UIBackgroundTaskIdentifier = .invalid
+                    task = UIApplication.shared.beginBackgroundTask(withName: "Orbit save") { UIApplication.shared.endBackgroundTask(task) }
+                    self.model.flush()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+                }
                 guard let self = self, self.view.window != nil, self.config.pages.indices.contains(self.currentPage) else { return }
                 self.onCommand?(["cmd": "remember-page", "pageId": self.config.pages[self.currentPage].id])
             }
