@@ -89,6 +89,7 @@ public class OrbitNativePlugin extends Plugin {
     @Override
     protected void handleOnPause() {
         super.handleOnPause();
+        if (editor != null) editor.saveNow();
         if (!keepSyncing) return;
         try {
             // started while Orbit is still on screen (Android doesn't allow it once it's gone)

@@ -36,6 +36,9 @@ import org.json.JSONObject;
  *  (tools, colours, sizes, undo / redo) and the pages underneath */
 @SuppressLint("ViewConstructor")
 public final class EditorScreen extends FrameLayout {
+    /** leaving Orbit: the last strokes are saved now, not 350 ms later (Android may stop the app meanwhile) */
+    public void saveNow() { model.flush(); }
+
     public interface Host {
         void save(String json);
         void command(JSONObject cmd);
