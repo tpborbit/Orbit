@@ -39,7 +39,7 @@ import { Capacitor } from '@capacitor/core'
 import type { ToolbarItem } from '../../db/types'
 import { OrbitNative, isAndroidApp, isIosApp } from '../../native'
 import { ensureCopied } from '../../pdf/nativePdf'
-import { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled } from '../nativeEditor/nativeEditor'
+import { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled } from '../nativeEditor/flags'
 import { deleteAllData, exportBackup, importBackup } from '../../lib/backup'
 import { fromDateKey, newId, nowIso, toDateKey } from '../../lib/util'
 

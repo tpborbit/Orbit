@@ -1,5 +1,4 @@
-import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
-import { getPdf } from './pdf'
+import { getPdf, pdfLib } from './pdf'
 
 /** A text run on a page, in display coordinates (points, rotation applied). */
 interface Run {
@@ -26,6 +25,7 @@ export async function pageText(fileId: string, index: number): Promise<PageText>
       const page = await pdf.getPage(index + 1)
       const vp = page.getViewport({ scale: 1 })
       const tc = await page.getTextContent()
+      const pdfjs = await pdfLib()
       const runs: PageText['runs'] = []
       let text = ''
       for (const it of tc.items as Array<{ str?: string; transform?: number[]; width?: number; height?: number }>) {

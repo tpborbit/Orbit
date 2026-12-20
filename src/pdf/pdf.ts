@@ -1,5 +1,4 @@
 import '../lib/polyfills'
-import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import { db } from '../db/db'
@@ -7,7 +6,17 @@ import { disableNativePdf, nativePdfAvailable, renderNativePage } from './native
 import { minOf, maxOf } from '../lib/arr'
 
 // The legacy build includes polyfills needed by older iPad Safari versions.
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+type PdfLib = typeof import('pdfjs-dist/legacy/build/pdf.mjs')
+let libP: Promise<PdfLib> | null = null
+/** pdf.js itself (~500 kB): loaded the first time a PDF is needed, not while Orbit starts */
+export function pdfLib(): Promise<PdfLib> {
+  libP ??= import('pdfjs-dist/legacy/build/pdf.mjs').then((m) => {
+    m.GlobalWorkerOptions.workerSrc = workerUrl
+    return m
+  })
+  libP.catch(() => (libP = null))
+  return libP
+}
 
 export type { PDFDocumentProxy, PDFPageProxy }
 
@@ -18,19 +27,17 @@ export const MAX_PDF_BYTES = 500 * 1024 * 1024
  * Only the parts pdf.js actually needs are read, so big planners are never fully
  * loaded into memory just to view a page.
  */
-class BlobRangeTransport extends pdfjs.PDFDataRangeTransport {
-  private blob: Blob
-  constructor(blob: Blob, initial: Uint8Array) {
-    super(blob.size, initial)
-    this.blob = blob
+function blobRangeTransport(pdfjs: PdfLib, blob: Blob, initial: Uint8Array) {
+  class BlobRangeTransport extends pdfjs.PDFDataRangeTransport {
+    override requestDataRange(begin: number, end: number) {
+      blob
+        .slice(begin, end)
+        .arrayBuffer()
+        .then((buf) => this.onDataRange(begin, new Uint8Array(buf)))
+        .catch(() => this.abort())
+    }
   }
-  override requestDataRange(begin: number, end: number) {
-    this.blob
-      .slice(begin, end)
-      .arrayBuffer()
-      .then((buf) => this.onDataRange(begin, new Uint8Array(buf)))
-      .catch(() => this.abort())
-  }
+  return new BlobRangeTransport(blob.size, initial)
 }
 
 export class PdfError extends Error {
@@ -48,7 +55,8 @@ export async function openPdfBlob(blob: Blob): Promise<PDFDocumentProxy> {
   const headStr = String.fromCharCode(...head)
   if (!headStr.includes('%PDF-')) throw new PdfError('not-pdf', 'This file is not a PDF.')
   const initial = new Uint8Array(await blob.slice(0, Math.min(blob.size, 256 * 1024)).arrayBuffer())
-  const range = new BlobRangeTransport(blob, initial)
+  const pdfjs = await pdfLib()
+  const range = blobRangeTransport(pdfjs, blob, initial)
   const task = pdfjs.getDocument({
     range,
     disableAutoFetch: true,
@@ -194,7 +202,7 @@ export async function renderPage(fileId: string, index: number, scale: number, i
     const ctx = canvas.getContext('2d')!
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
-    await page.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: pdfjs.AnnotationMode.ENABLE }).promise
+    await page.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: (await pdfLib()).AnnotationMode.ENABLE }).promise
     cachePut({ key, fileId, canvas, bytes: canvas.width * canvas.height * 4 })
     return canvas
   })
@@ -218,7 +226,7 @@ export async function renderRegion(fileId: string, index: number, scale: number,
     const ctx = canvas.getContext('2d')!
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
-    await page.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: pdfjs.AnnotationMode.ENABLE }).promise
+    await page.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: (await pdfLib()).AnnotationMode.ENABLE }).promise
     return canvas
   })
 }
@@ -360,7 +368,7 @@ function pageImageQuads(fileId: string, index: number): Promise<number[][]> {
       const pdf = await getPdf(fileId)
       const page = await pdf.getPage(index + 1)
       const ops = await page.getOperatorList()
-      const O = pdfjs.OPS
+      const O = (await pdfLib()).OPS
       const mul = (m: number[], n: number[]) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]
       let ctm = [1, 0, 0, 1, 0, 0]
       const stack: number[][] = []

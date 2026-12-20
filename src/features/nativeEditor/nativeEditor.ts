@@ -6,7 +6,7 @@
 import { setTranscribeLang, transcribe, transcribeLang } from '../recording/transcribe'
 import { db } from '../../db/db'
 import type { Board, CanvasObject, InkTool, OrbitDocument, DocLayer } from '../../db/types'
-import { OrbitNative, WEB_ORIGIN, isAndroidApp, isIosApp, trail } from '../../native'
+import { OrbitNative, WEB_ORIGIN, isIosApp, trail } from '../../native'
 import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
 import { pageFileId, pageLinks } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
@@ -41,8 +41,6 @@ import { newId, nowIso } from '../../lib/util'
 import type { DocPage } from '../../db/types'
 import { measureTextHeight } from '../../canvas/text'
 
-const KEY = 'orbit-native-editor'
-
 /** test hook (development builds): pretend to be the iPad's native editor */
 export interface NativeEditorMock {
   open: (
@@ -57,35 +55,8 @@ export interface NativeEditorMock {
   /** the native editor comes back after a picker, with the new items */
   resume?: (json: string) => void
 }
-const mock = (): NativeEditorMock | null => (import.meta.env.DEV ? ((window as unknown as { __orbitNativeEditorMock?: NativeEditorMock }).__orbitNativeEditorMock ?? null) : null)
-
-export const nativeEditorAvailable = () => isIosApp || isAndroidApp || !!mock()
-
-export function nativeEditorEnabled(): boolean {
-  // the iPad app is native all the way: always its own editor
-  if (isIosApp) return true
-  try {
-    // Android: its own native editor unless switched off (the classic editor stays a tap away)
-    if (isAndroidApp) return localStorage.getItem(KEY) !== 'off'
-
-    return nativeEditorAvailable() && localStorage.getItem(KEY) === 'on'
-  } catch {
-    return false
-  }
-}
-
-export function setNativeEditorEnabled(on: boolean) {
-  try {
-    localStorage.setItem(KEY, on ? 'on' : 'off')
-  } catch {
-    /* ignore */
-  }
-}
-
-/** documents the native editor can't show yet open in the classic editor */
-export function nativeEditorCanOpen(_doc: OrbitDocument): boolean {
-  return true
-}
+export { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled, nativeEditorCanOpen } from './flags'
+import { mock } from './flags'
 
 export interface NativeEditorConfig {
   /** the notebook's layers above the first (Layers panel) */

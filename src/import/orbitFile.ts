@@ -7,7 +7,7 @@
 import { db } from '../db/db'
 import type { CanvasObject, DocPage, OrbitDocument, Recording } from '../db/types'
 import { newId, nowIso } from '../lib/util'
-import { exportDocumentPdf } from '../pdf/export'
+import type { exportDocumentPdf } from '../pdf/export'
 import { pushAll } from '../lib/arr'
 import { uniqueDocTitle } from '../db/uniqueTitle'
 import { copyItems } from '../db/copyItems'
@@ -46,7 +46,9 @@ export async function exportOrbitPdf(
   data: Parameters<typeof exportDocumentPdf>[1],
   onProgress?: (f: number) => void,
 ): Promise<File> {
-  const visible = await exportDocumentPdf(doc, data, { mode: 'vector', annotations: true, background: true, onProgress: (a, t) => onProgress?.((a / t) * 0.7) })
+  // PDF export (canvas library + pdf-lib) loads only when a file is written, not while Orbit starts
+  const { exportDocumentPdf: exportPdf } = await import('../pdf/export')
+  const visible = await exportPdf(doc, data, { mode: 'vector', annotations: true, background: true, onProgress: (a, t) => onProgress?.((a / t) * 0.7) })
   const objects: CanvasObject[] = []
   for (const p of doc.pages) pushAll(objects, await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray())
   const recordings = await db.recordings.where('ownerKey').equals(doc.id).toArray()

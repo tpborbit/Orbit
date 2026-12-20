@@ -28,7 +28,15 @@ if (isIosApp || isAndroidApp) {
       await import('./features/nativeEditor/selfTest').then((m) => m.prepareSelfTest()).catch((e) => console.error('ORBITTEST prepare failed', e))
     }
     render()
+    // start time: from the page starting to load to the first frame drawn (scripts read, the app rendered)
+    if (on) requestAnimationFrame(() => setTimeout(() => console.log(`ORBITTEST timing boot ${Math.round(performance.now())}ms`), 0))
   })
+  // the editor (and the canvas library, PDF export) load a few seconds after start, while nothing else
+  // happens, so the first notebook still opens at once without slowing the start itself
+  setTimeout(() => {
+    void import('./pages/DocumentPage').catch(() => {})
+    void import('./features/nativeEditor/nativeEditor').catch(() => {})
+  }, 3000)
 } else render()
 
 // Offline app shell (production builds only)

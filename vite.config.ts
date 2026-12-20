@@ -11,6 +11,15 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1500,
+    // date-fns in one chunk of its own: left to itself the bundler put pieces of it (used everywhere) inside the
+    // canvas library's chunk, so every start loaded Konva too
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'date-fns', test: /node_modules[\\/]date-fns[\\/]/, includeDependenciesRecursively: false }],
+        },
+      },
+    },
   },
   test: {
     environment: 'node',
