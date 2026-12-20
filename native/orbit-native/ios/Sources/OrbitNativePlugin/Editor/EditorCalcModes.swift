@@ -12,9 +12,11 @@ final class CalcFormState {
     var ineqDegree = 0
     var ineqKind = 1
     var ratioType = 0
+    var pharmType = 0
+    var pharmFemale = false
     func reset() {
         cells = [:]; selected = nil; error = nil
-        statType = 0; distType = 1; eqType = 0; ineqDegree = 0; ineqKind = 1; ratioType = 0
+        statType = 0; distType = 1; eqType = 0; ineqDegree = 0; ineqKind = 1; ratioType = 0; pharmType = 0; pharmFemale = false
     }
     func ensureSelection(_ m: CalcMode) {
         error = nil
@@ -26,6 +28,7 @@ final class CalcFormState {
         case .equation: selected = "e:0:0"
         case .inequality: selected = "i:0"
         case .ratio: selected = "r:0"
+        case .pharmacy: selected = "p:0"
         default: selected = nil
         }
     }
@@ -388,6 +391,7 @@ extension CalculatorView {
         case .equation: items += equationItems()
         case .inequality: items += inequalityItems()
         case .ratio: items += ratioItems()
+        case .pharmacy: items += pharmacyItems()
         default: break
         }
         return items
@@ -403,6 +407,7 @@ extension CalculatorView {
         case "e": return "row \(Int(p[1])! + 1), \(coefName(Int(p[2]) ?? 0, last: form.eqType < 3 ? form.eqType + 2 : -1))"
         case "i": return coefName(Int(p[1]) ?? 0, last: -1)
         case "r": return ["A", "B", form.ratioType == 0 ? "D" : "C"][min(2, Int(p[1]) ?? 0)]
+        case "p": let cs = CalculatorView.pharmCols[form.pharmType]; let i = Int(p[1]) ?? 0; return i < cs.count ? cs[i] : ""
         case "est": return "x"
         case "st": return "(\(Int(p[1])! + 1), \(Int(p[2])! + 1))"
         default: return ""
@@ -748,6 +753,8 @@ extension CalculatorView {
         case .ratio:
             guard let a = cellValue("r:0"), let b = cellValue("r:1"), let c = cellValue("r:2") else { return "" }
             return (form.ratioType == 0 ? "\(f(a)) : \(f(b)) = X : \(f(c))" : "\(f(a)) : \(f(b)) = \(f(c)) : X") + "\n" + ratioText()
+        case .pharmacy:
+            return pharmacySummary()
         default: return ""
         }
     }

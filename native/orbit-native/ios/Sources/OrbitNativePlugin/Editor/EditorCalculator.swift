@@ -2,16 +2,16 @@ import UIKit
 
 /// The 12 calculator modes (MENU)
 enum CalcMode: Int, CaseIterable {
-    case calculate, complex, baseN, matrix, vector, statistics, distribution, spreadsheet, table, equation, inequality, ratio
+    case calculate, complex, baseN, matrix, vector, statistics, distribution, spreadsheet, table, equation, inequality, ratio, pharmacy
     var title: String {
-        ["Calculate", "Complex", "Base-N", "Matrix", "Vector", "Statistics", "Distribution", "Spreadsheet", "Table", "Equation/Func", "Inequality", "Ratio"][rawValue]
+        ["Calculate", "Complex", "Base-N", "Matrix", "Vector", "Statistics", "Distribution", "Spreadsheet", "Table", "Equation/Func", "Inequality", "Ratio", "Pharmacy"][rawValue]
     }
     var icon: String {
-        ["function", "i.circle", "number", "square.grid.3x3", "arrow.up.right", "chart.bar", "chart.xyaxis.line", "tablecells", "list.number", "equal.square", "lessthan.square", "divide.square"][rawValue]
+        ["function", "i.circle", "number", "square.grid.3x3", "arrow.up.right", "chart.bar", "chart.xyaxis.line", "tablecells", "list.number", "equal.square", "lessthan.square", "divide.square", "pills"][rawValue]
     }
-    var key: String { ["1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C"][rawValue] }
+    var key: String { ["1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D"][rawValue] }
     /// modes that work in a grid (data, coefficients, cells) rather than one sum
-    var isForm: Bool { [.statistics, .distribution, .spreadsheet, .table, .equation, .inequality, .ratio].contains(self) }
+    var isForm: Bool { [.statistics, .distribution, .spreadsheet, .table, .equation, .inequality, .ratio, .pharmacy].contains(self) }
 }
 
 /// A scientific calculator that floats over the notebook (⋯ → Calculator): drag it by its top, resize it from the
@@ -963,7 +963,7 @@ final class CalculatorView: UIView, UIScrollViewDelegate {
         let w = menuView.bounds.width, h = menuView.bounds.height
         menuView.viewWithTag(90)?.frame = CGRect(x: 14, y: 8, width: 100, height: 20)
         menuView.viewWithTag(91)?.frame = CGRect(x: w - 40, y: 4, width: 32, height: 28)
-        let cols = 3, rows = 4
+        let cols = 3, rows = (CalcMode.allCases.count + cols - 1) / cols
         let gap: CGFloat = 8
         let tw = (w - 20 - gap * CGFloat(cols - 1)) / CGFloat(cols)
         let th = min(86, (h - 44 - gap * CGFloat(rows - 1)) / CGFloat(rows))

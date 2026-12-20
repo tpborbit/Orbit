@@ -141,6 +141,19 @@ extension EditorViewController {
                 if !near(try? e.run("VctA•VctB").real, 11) || !near(try? e.run("Abs(VctB)").real, 5) { fails.append("vector") }
                 SelfTest.log(fails.isEmpty ? "calculator modes PASS" : "calculator modes FAIL \(fails)")
             }),
+            ("calculator pharmacy: dose, drip, dilution, CrCl, BSA", {
+                func val(_ t: Int, _ v: [Double?], female: Bool = false, _ i: Int = 0) -> Double? { CalcPharmacy.solve(t, v, female: female).flatMap { $0.indices.contains(i) ? $0[i].1 : nil } }
+                func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 1e-3 * max(1, abs(b)) } ?? false }
+                var fails: [String] = []
+                if !(near(val(0, [20, 15, 3, 50]), 300) && near(val(0, [20, 15, 3, 50], 1), 900) && near(val(0, [20, 15, 3, 50], 2), 6)) { fails.append("dose") }
+                if !(near(val(1, [1000, 8, 20]), 125) && near(val(1, [1000, 8, 20], 1), 41.6667)) { fails.append("drip") }
+                if !(near(val(2, [10, 5, 2, nil]), 25) && near(val(2, [10, 5, 2, nil], 1), 20) && near(val(2, [nil, 5, 2, 25]), 10)) { fails.append("dilute") }
+                if !(near(val(3, [60, 70, 1]), 77.7778) && near(val(3, [60, 70, 1], female: true), 66.1111)) { fails.append("crcl") }
+                if !(near(val(4, [170, 65]), 1.7520) && near(val(4, [170, 65], 1), 22.4913)) { fails.append("bsa") }
+                if CalcPharmacy.solve(2, [10, nil, 2, nil], female: false) != nil { fails.append("dilute two empty") }
+                if CalcMode.pharmacy.key != "D" || !CalcMode.pharmacy.isForm { fails.append("mode") }
+                SelfTest.log(fails.isEmpty ? "calculator pharmacy PASS" : "calculator pharmacy FAIL \(fails)")
+            }),
             ("since 1048: calculator floats, folds and swipes", { [weak self] in
                 guard let s = self else { return }
                 s.toggleCalculator()
