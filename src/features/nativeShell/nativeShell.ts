@@ -12,9 +12,9 @@ import { db } from '../../db/db'
 import type { DocFolder, OrbitDocument, Settings } from '../../db/types'
 import { toast } from '../../components/glass/toast'
 import { storeImage } from '../../lib/files'
-import { createBoard, createProject, createTask, deleteProject, deleteTask, getDayBoard, getSettings, setTaskDone, updateSettings, updateTask, deleteDocument, duplicateDocument } from '../../db/repo'
+import { createBoard, createProject, createTask, deleteProject, deleteTask, getDayBoard, getSettings, setTaskDone, updateSettings, updateTask, duplicateDocument } from '../../db/repo'
 import type { Board, CalendarEvent, DocVersion, RepeatRule, FocusSession, Playlist, Project, StudyVideo, Task, TrashItem, VideoCategory } from '../../db/types'
-import { emptyTrash, purgeTrash, restoreTrash } from '../../db/trash'
+import { emptyTrash, purgeTrash, restoreTrash, trashDocument } from '../../db/trash'
 import { ORBIT, savePlannerEvent, shownCalendars, expandOwn, saveToDevice, refreshCalendars } from '../calendar/events'
 import { deleteDeviceEvent } from '../calendar/device'
 import { listEvents } from '../calendar/device'
@@ -502,7 +502,8 @@ export function useNativeShellBridge() {
         }
         case 'deleteDoc': {
           const d = await db.documents.get(s('id'))
-          if (d) await deleteDocument(d)
+          // to the Recycle Bin (as the iPad's menu says), never erased straight away
+          if (d) await trashDocument(d)
           useOpenDocs.getState().close(s('id'))
           break
         }

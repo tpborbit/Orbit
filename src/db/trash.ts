@@ -101,9 +101,10 @@ export async function restoreTrash(t: TrashItem) {
 
 /* ---------------------------- remove for good ----------------------------- */
 
-/** a PDF file is still needed by a document, or by a document waiting in the bin */
-async function fileInUse(fid: string, ignoreTrashId: string) {
-  const uses = (d: OrbitDocument) => d.fileId === fid || d.pages.some((p) => p.source.kind === 'pdf' && p.source.fileId === fid)
+/** a PDF file is still needed by a document, or by a document waiting in the bin (leaving out one document,
+ *  the one being removed) */
+export async function fileInUse(fid: string, ignoreTrashId: string, ignoreDocId = '') {
+  const uses = (d: OrbitDocument) => d.id !== ignoreDocId && (d.fileId === fid || d.pages.some((p) => p.source.kind === 'pdf' && p.source.fileId === fid))
   if ((await db.documents.filter(uses).count()) > 0) return true
   const binned = await db.trash.filter((t) => t.id !== ignoreTrashId && [t.payload.document, ...(t.payload.documents ?? [])].some((d) => !!d && uses(d))).count()
   return binned > 0
@@ -122,10 +123,15 @@ async function eraseDocumentData(doc: OrbitDocument, trashId: string) {
 
 /** remove one item from the bin for good (its ink, pages and unused PDF files too) */
 export async function purgeTrash(t: TrashItem) {
-  await db.transaction('rw', [db.trash, db.documents, db.files, db.canvasObjects, db.thumbs, db.dayPlans], async () => {
+  await db.transaction('rw', [db.trash, db.documents, db.files, db.canvasObjects, db.thumbs, db.dayPlans, db.recordings], async () => {
     const p = t.payload
     for (const d of [p.document, ...(p.documents ?? [])]) if (d) await eraseDocumentData(d, t.id)
-    if (p.recording) await db.files.delete(p.recording.fileId)
+    // the audio goes only when no other recording (a duplicated notebook's, or one in the bin) still plays it
+    if (p.recording) {
+      const fid = p.recording.fileId
+      const others = (await db.recordings.filter((r) => r.fileId === fid).count()) + (await db.trash.filter((x) => x.id !== t.id && x.payload.recording?.fileId === fid).count())
+      if (!others) await db.files.delete(fid)
+    }
     if (p.board) {
       const id = p.board.id
       await db.canvasObjects.where('ownerId').equals(id).delete()

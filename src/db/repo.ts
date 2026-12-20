@@ -1,6 +1,7 @@
 import { addDays, addMonths, addWeeks, format } from 'date-fns'
 import { db } from './db'
 import type {
+  CanvasObject,
   Board,
   OrbitDocument,
   Project,
@@ -11,6 +12,8 @@ import type {
 } from './types'
 import { fromDateKey, newId, nowIso, toDateKey } from '../lib/util'
 import { uniqueDocTitle } from './uniqueTitle'
+import { copyItems } from './copyItems'
+import { fileInUse } from './trash'
 
 /* ------------------------------ Settings ------------------------------ */
 
@@ -174,7 +177,7 @@ export async function getDayBoard(date: string) {
 /* ------------------------------ Documents ----------------------------- */
 
 export async function deleteDocument(doc: OrbitDocument) {
-  await db.transaction('rw', [db.documents, db.files, db.canvasObjects, db.thumbs], async () => {
+  await db.transaction('rw', [db.documents, db.files, db.canvasObjects, db.thumbs, db.trash], async () => {
     for (const p of doc.pages) {
       await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).delete()
       await db.thumbs.delete(`${doc.id}:${p.id}`)
@@ -184,10 +187,8 @@ export async function deleteDocument(doc: OrbitDocument) {
     const fids = new Set<string>()
     if (doc.fileId) fids.add(doc.fileId)
     for (const p of doc.pages) if (p.source.kind === 'pdf' && p.source.fileId) fids.add(p.source.fileId)
-    for (const fid of fids) {
-      const others = await db.documents.filter((d) => d.id !== doc.id && (d.fileId === fid || d.pages.some((p) => p.source.kind === 'pdf' && p.source.fileId === fid))).count()
-      if (others === 0) await db.files.delete(fid)
-    }
+    // (a document waiting in the Recycle Bin counts too: restoring it must find its PDF)
+    for (const fid of fids) if (!(await fileInUse(fid, '', doc.id))) await db.files.delete(fid)
     // board objects referencing this document's pages are left in place but render a "missing" state
     await db.documents.delete(doc.id)
   })
@@ -211,15 +212,16 @@ export async function duplicateDocument(doc: OrbitDocument) {
     createdAt: now,
     updatedAt: now,
   }
-  await db.transaction('rw', db.documents, db.canvasObjects, async () => {
+  await db.transaction('rw', db.documents, db.canvasObjects, db.recordings, async () => {
     copy.title = await uniqueDocTitle(copy.title, copy.folderId)
     await db.documents.add(copy)
-    for (const p of doc.pages) {
-      const objs = await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()
-      await db.canvasObjects.bulkAdd(
-        objs.map((o) => ({ ...o, id: newId(), ownerId: `${copy.id}:${pageMap.get(p.id)}` })),
-      )
-    }
+    const objs: CanvasObject[] = []
+    for (const p of doc.pages) objs.push(...(await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()))
+    // new ids, with connectors, page links and groups following them
+    if (objs.length) await db.canvasObjects.bulkAdd(copyItems(objs, { docId: doc.id }, { docId: copy.id, pageMap }))
+    // the notebook's voice recordings come along (the audio itself is shared, never copied)
+    const recs = await db.recordings.where('ownerKey').equals(doc.id).toArray()
+    if (recs.length) await db.recordings.bulkAdd(recs.map((r) => ({ ...r, id: newId(), ownerKey: copy.id, createdAt: now, updatedAt: now })))
   })
   return copy
 }

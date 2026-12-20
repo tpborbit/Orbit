@@ -10,6 +10,7 @@ import { newId, nowIso } from '../lib/util'
 import { exportDocumentPdf } from '../pdf/export'
 import { pushAll } from '../lib/arr'
 import { uniqueDocTitle } from '../db/uniqueTitle'
+import { copyItems } from '../db/copyItems'
 
 const MARK = '%ORBIT-NOTEBOOK-1 '
 
@@ -163,12 +164,7 @@ export async function importOrbitBundle(b: Bundle, folderId?: string): Promise<O
     createdAt: now,
     updatedAt: now,
   }
-  const objects: CanvasObject[] = b.objects.map((o) => {
-    const [, pageId] = o.ownerId.split(':')
-    const d = o.data as unknown as Record<string, unknown> | undefined
-    const data = d && typeof d.fileId === 'string' && fileMap.has(d.fileId) ? { ...d, fileId: fileMap.get(d.fileId) } : o.data
-    return { ...o, id: newId(), ownerId: `${docId}:${pageMap.get(pageId) ?? pageId}`, data } as CanvasObject
-  })
+  const objects = copyItems(b.objects, { docId: b.doc.id }, { docId, pageMap, fileMap })
   const recordings: Recording[] = b.recordings.map((r) => ({ ...r, id: newId(), ownerKey: docId, fileId: fileMap.get(r.fileId) ?? r.fileId }))
   await db.transaction('rw', [db.files, db.documents, db.canvasObjects, db.recordings], async () => {
     for (const f of b.files) {
