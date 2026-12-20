@@ -193,11 +193,13 @@ public final class OrbitShell extends FrameLayout {
         setVisibility(imm ? GONE : VISIBLE);
         int sideW = phone ? 0 : 260;
         int topH = phone ? 56 : 0;
+        int tabsH = phone ? TABS_H : 0;
+        int bottomPad = phone ? tabsH + Math.round(insetBottom / dp) : 0;
         // where the web app's pages go
-        String k = (!imm) + "|" + nativePage() + "|" + sideW + "|" + topH;
+        String k = (!imm) + "|" + nativePage() + "|" + sideW + "|" + topH + "|" + bottomPad;
         if (!k.equals(lastLayout)) {
             lastLayout = k;
-            cmd("layout", "active", !imm, "width", imm ? 0 : sideW, "top", imm ? 0 : topH + Math.round(insetTop / dp), "native", nativePage());
+            cmd("layout", "active", !imm, "width", imm ? 0 : sideW, "top", imm ? 0 : topH + Math.round(insetTop / dp), "bottom", imm ? 0 : bottomPad, "native", nativePage());
         }
         if (imm) return;
         // the Notebooks page (native); other pages: the web app shows through
@@ -208,6 +210,7 @@ public final class OrbitShell extends FrameLayout {
             LayoutParams cp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
             cp.leftMargin = (int) (sideW * dp);
             cp.topMargin = (int) (topH * dp) + insetTop;
+            cp.bottomMargin = (int) (bottomPad * dp);
             addView(content, cp);
         }
         buildSidebar();
@@ -218,6 +221,7 @@ public final class OrbitShell extends FrameLayout {
             buildTopBar();
             LayoutParams tp = new LayoutParams(LayoutParams.MATCH_PARENT, (int) (topH * dp) + insetTop);
             addView(topBar, tp);
+            addView(buildTabs(), new LayoutParams(LayoutParams.MATCH_PARENT, (int) (tabsH * dp) + insetBottom, Gravity.BOTTOM));
             if (drawerOpen) {
                 scrim.setBackgroundColor(Color.argb(90, 0, 0, 0));
                 scrim.setOnClickListener(v -> { drawerOpen = false; render(); });
@@ -272,6 +276,47 @@ public final class OrbitShell extends FrameLayout {
         t.setPadding((int) (6 * dp), 0, 0, 0);
         row.addView(t);
         topBar.addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, (int) (56 * dp), Gravity.BOTTOM));
+    }
+
+    static final int TABS_H = 62;
+    /** a phone's tabs along the bottom: Today, Notebooks, Planner, Tasks, and More (the whole menu) */
+    static final String[][] TABS = {
+        {"/", "Today", "sun"},
+        {"/documents", "Notebooks", "book-open"},
+        {"/planner", "Planner", "calendar"},
+        {"/tasks", "Tasks", "list-checks"},
+        {"more", "More", "ellipsis"},
+    };
+
+    private View buildTabs() {
+        LinearLayout bar = new LinearLayout(getContext());
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(sideBg);
+        bar.setElevation(8 * dp);
+        bar.setPadding((int) (4 * dp), (int) (4 * dp), (int) (4 * dp), insetBottom);
+        boolean inTabs = false;
+        for (String[] t : TABS) if (t[0].equals(route)) inTabs = true;
+        for (String[] t : TABS) {
+            boolean on = t[0].equals(route) || (t[0].equals("more") && (drawerOpen || !inTabs));
+            LinearLayout b = new LinearLayout(getContext());
+            b.setOrientation(LinearLayout.VERTICAL);
+            b.setGravity(Gravity.CENTER);
+            FrameLayout pill = new FrameLayout(getContext());
+            if (on) pill.setBackground(round(accentSoft, 14));
+            pill.addView(icon(t[2], on ? accentText : text2, 20), new LayoutParams((int) (20 * dp), (int) (20 * dp), Gravity.CENTER));
+            b.addView(pill, new LinearLayout.LayoutParams((int) (56 * dp), (int) (30 * dp)));
+            TextView l = tv(t[1], 11, on ? accentText : text2, on);
+            l.setGravity(Gravity.CENTER);
+            l.setPadding(0, (int) (3 * dp), 0, 0);
+            b.addView(l);
+            b.setContentDescription(t[1]);
+            b.setOnClickListener(v -> {
+                if (t[0].equals("more")) { drawerOpen = true; render(); }
+                else { folder = ""; nav(t[0]); }
+            });
+            bar.addView(b, new LinearLayout.LayoutParams(0, (int) (TABS_H * dp - 8 * dp), 1));
+        }
+        return bar;
     }
 
     static final String[][] ITEMS = {

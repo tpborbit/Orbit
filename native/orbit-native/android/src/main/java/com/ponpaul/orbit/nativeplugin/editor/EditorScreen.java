@@ -184,14 +184,17 @@ public final class EditorScreen extends FrameLayout {
         row.addView(title, tp);
         // page counter
         LinearLayout pagesCap = capsule();
-        addSquare(pagesCap, iconButton("chevron-left", "Previous page", () -> pages.goTo(pages.currentPage() - 1, true)), 36);
+        prevBtn = iconButton("chevron-left", "Previous page", () -> pages.goTo(pages.currentPage() - 1, true));
+        addSquare(pagesCap, prevBtn, 36);
         counter = new TextView(getContext());
         counter.setTextColor(ink);
         counter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         counter.setGravity(Gravity.CENTER);
         counter.setPadding((int) (4 * dp), 0, (int) (4 * dp), 0);
         pagesCap.addView(counter, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
-        addSquare(pagesCap, iconButton("chevron-right", "Next page", () -> pages.goTo(pages.currentPage() + 1, true)), 36);
+        nextBtn = iconButton("chevron-right", "Next page", () -> pages.goTo(pages.currentPage() + 1, true));
+        addSquare(pagesCap, nextBtn, 36);
+        counter.setOnClickListener(v -> togglePages());
         row.addView(pagesCap, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (int) (40 * dp)));
         // ⋯
         LinearLayout more = capsule();
@@ -210,8 +213,13 @@ public final class EditorScreen extends FrameLayout {
     }
 
     private LinearLayout topCol;
+    private View prevBtn, nextBtn;
 
-    private HorizontalScrollView strip(LinearLayout... rows) {
+    /** undo / redo: pinned at the end of the bar, never scrolled away */
+    private final LinearLayout undoBox = new LinearLayout(getContext());
+
+    /** a bar: the rows scroll sideways when they don't fit; undo / redo (withUndo) stay at its end */
+    private View strip(boolean withUndo, LinearLayout... rows) {
         LinearLayout row = new LinearLayout(getContext());
         row.setGravity(Gravity.CENTER_VERTICAL);
         for (LinearLayout r : rows) {
@@ -225,9 +233,20 @@ public final class EditorScreen extends FrameLayout {
         hs.setHorizontalScrollBarEnabled(false);
         hs.setFillViewport(phone);
         hs.addView(row, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (int) (52 * dp)));
-        hs.setBackground(round(panel, 14, false));
-        hs.setElevation(3 * dp);
-        return hs;
+        LinearLayout outer = new LinearLayout(getContext());
+        outer.setGravity(Gravity.CENTER_VERTICAL);
+        outer.addView(hs, new LinearLayout.LayoutParams(0, (int) (52 * dp), 1));
+        if (withUndo) {
+            if (undoBox.getParent() != null) ((ViewGroup) undoBox.getParent()).removeView(undoBox);
+            undoBox.setOrientation(LinearLayout.HORIZONTAL);
+            undoBox.setGravity(Gravity.CENTER_VERTICAL);
+            undoBox.setPadding((int) (4 * dp), 0, (int) (8 * dp), 0);
+            outer.addView(undoBox, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (int) (52 * dp)));
+        }
+        outer.setBackground(round(panel, 14, false));
+        outer.setElevation(3 * dp);
+        outer.setClipToOutline(true);
+        return outer;
     }
 
     /** tablet: one bar under the top row · phone (and a folded foldable): tools along the bottom, colours above */
@@ -236,6 +255,10 @@ public final class EditorScreen extends FrameLayout {
         if (ph == phone && barsFor >= 0) return;
         phone = ph;
         barsFor = widthPx;
+        // a phone: the page counter alone (tap: the pages), so the title has room
+        prevBtn.setVisibility(phone ? GONE : VISIBLE);
+        nextBtn.setVisibility(phone ? GONE : VISIBLE);
+        counter.setPadding((int) ((phone ? 12 : 4) * dp), 0, (int) ((phone ? 12 : 4) * dp), 0);
         // take the old strips away
         while (topCol.getChildCount() > 1) topCol.removeViewAt(1);
         bottom.removeAllViews();
@@ -243,7 +266,7 @@ public final class EditorScreen extends FrameLayout {
         if (!phone) {
             LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int) (52 * dp));
             sp.setMargins((int) (16 * dp), (int) (10 * dp), (int) (16 * dp), 0);
-            topCol.addView(strip(bar, opts), sp);
+            topCol.addView(strip(true, bar, opts), sp);
             pages.topInset = topInsetPx + 112 * dp;
             pages.bottomInset = 0;
         } else {
@@ -251,8 +274,8 @@ public final class EditorScreen extends FrameLayout {
             col.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int) (52 * dp));
             lp.setMargins((int) (10 * dp), 0, (int) (10 * dp), (int) (8 * dp));
-            col.addView(strip(opts), lp);
-            col.addView(strip(bar), lp);
+            col.addView(strip(true, opts), lp);
+            col.addView(strip(false, bar), lp);
             col.setPadding(0, 0, 0, bottomInsetPx);
             bottom.addView(col);
             pages.topInset = topInsetPx + 56 * dp;
@@ -376,11 +399,16 @@ public final class EditorScreen extends FrameLayout {
             addSquare(target, f, 40);
             gap(2);
         }
-        divider();
+        undoBox.removeAllViews();
+        View sep = new View(getContext());
+        sep.setBackgroundColor(line);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) Math.max(1, dp), (int) (28 * dp));
+        lp.setMargins(0, 0, (int) (6 * dp), 0);
+        undoBox.addView(sep, lp);
         undoBtn = iconButton("undo-2", "Undo", () -> { model.undo(); updateUndo(); });
         redoBtn = iconButton("redo-2", "Redo", () -> { model.redo(); updateUndo(); });
-        addSquare(target, undoBtn, 44);
-        addSquare(target, redoBtn, 44);
+        addSquare(undoBox, undoBtn, 44);
+        addSquare(undoBox, redoBtn, 44);
         updateUndo();
     }
 

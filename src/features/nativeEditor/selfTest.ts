@@ -5,6 +5,7 @@ import { db } from '../../db/db'
 import type { OrbitDocument } from '../../db/types'
 import { newId, nowIso } from '../../lib/util'
 import { setNativeEditorEnabled } from './nativeEditor'
+import { isIosApp } from '../../native'
 
 export async function prepareSelfTest() {
   console.log('ORBITTEST js prepare')
@@ -26,7 +27,8 @@ export async function prepareSelfTest() {
     await db.documents.add(doc)
   }
   // the sync folder checks, before the notebook opens
-  setTimeout(() => void import('../sync/folderSync').then((m) => m.selfTestSync()), 1500)
+  // (sync folders are iPad only)
+  if (isIosApp) setTimeout(() => void import('../sync/folderSync').then((m) => m.selfTestSync()), 1500)
   // first a few seconds on the home screen (pets), then the notebook
   setTimeout(() => {
     console.log('ORBITTEST js open doc')

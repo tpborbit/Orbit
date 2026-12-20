@@ -244,7 +244,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     localStorage.setItem('orbit-sidebar', next ? 'expanded' : 'collapsed')
   }
   return (
-    <div className="flex h-dvh overflow-hidden" style={shell.active && !immersive ? { paddingLeft: shell.width, paddingTop: shell.top } : undefined}>
+    <div className="flex h-dvh overflow-hidden" style={shell.active && !immersive ? { paddingLeft: shell.width, paddingTop: shell.top, paddingBottom: shell.bottom } : undefined}>
       {size !== 'phone' && !immersive && !shell.active && <Sidebar expanded={expanded} onToggle={toggle} />}
       <main className={cx('relative min-w-0 flex-1 overflow-hidden', size === 'phone' && !immersive && 'pb-[76px]')}>
         <div key={loc.pathname.split('/')[1]} className="page-enter h-full">

@@ -45,7 +45,7 @@ import { fromDateKey, newId, nowIso, toDateKey } from '../../lib/util'
 
 /** the shell is on (the web app hides its own sidebar and leaves room for the native one) */
 /** the native layout around the web page: the sidebar's width, or (Paper) the tab bar's height at the top */
-export const useNativeShell = create<{ active: boolean; width: number; top: number; native: boolean }>(() => ({ active: false, width: 0, top: 0, native: false }))
+export const useNativeShell = create<{ active: boolean; width: number; top: number; bottom: number; native: boolean }>(() => ({ active: false, width: 0, top: 0, bottom: 0, native: false }))
 
 /** files from other apps (share, Open in, drop) waiting for the iPad to say where they go */
 const incomingFiles = new Map<string, File>()
@@ -445,7 +445,7 @@ export function useNativeShellBridge() {
       const s = (k: string) => String(c[k] ?? '')
       switch (c.cmd) {
         case 'layout':
-          useNativeShell.setState({ active: !!c.active, width: Number(c.width) || 0, top: Number(c.top) || 0, native: !!c.native })
+          useNativeShell.setState({ active: !!c.active, width: Number(c.width) || 0, top: Number(c.top) || 0, bottom: Number(c.bottom) || 0, native: !!c.native })
           break
         case 'nav':
           nav(s('to') || '/')
