@@ -360,6 +360,16 @@ class ShellPage: UIView {
             f.tintColor = pr == "high" ? .systemRed : .systemOrange
             right.append(f)
         }
+        // linked to a notebook (page reviews, exam study): open it right from the row
+        if !task.str("doc").isEmpty {
+            let open = UIButton(type: .system)
+            open.setImage(UIImage(systemName: "book.pages", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17)), for: .normal)
+            open.tintColor = t.accentText
+            open.accessibilityLabel = "Open the notebook"
+            open.addAction(UIAction { _ in OrbitShell.command("openDoc", ["id": task.str("doc"), "pageId": task.str("page")]) }, for: .touchUpInside)
+            open.widthAnchor.constraint(equalToConstant: 34).isActive = true
+            right.append(open)
+        }
         let texts = column([title] + (meta.isEmpty ? [] : [label(meta.joined(separator: " · "), t.font(12), due < ShellDates.key() && !done && !due.isEmpty ? .systemRed : t.text2)]), spacing: 2)
         let r = row([box, texts, spacer()] + right, spacing: 10)
         r.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true

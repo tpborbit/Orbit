@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Check, Flag, Repeat, ListTree, CalendarClock } from 'lucide-react'
+import { BookOpen, Check, Flag, Repeat, ListTree, CalendarClock } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { format, isToday, isTomorrow } from 'date-fns'
 import type { Project, Task } from '../../db/types'
 import { setTaskDone } from '../../db/repo'
@@ -43,6 +44,7 @@ export function TaskCheck({ task, size = 22 }: { task: Task; size?: number }) {
 
 export function TaskRow({ task, project, compact }: { task: Task; project?: Project; compact?: boolean }) {
   const open = useTaskDialog((s) => s.open)
+  const nav = useNavigate()
   const done = task.status === 'done'
   const overdue = !done && task.dueDate && task.dueDate < toDateKey()
   const due = dueLabel(task)
@@ -83,12 +85,25 @@ export function TaskRow({ task, project, compact }: { task: Task; project?: Proj
               </span>
             )}
             {task.recurrence && <Repeat size={12} aria-label="Repeats" />}
+            {task.reviewStep !== undefined && <span>📖 review {task.reviewStep + 1} of 5</span>}
             {task.tags.map((t) => (
               <span key={t}>#{t}</span>
             ))}
           </div>
         )}
       </div>
+      {task.documentId && (
+        <button
+          className="-my-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--accent-text)] hover:bg-[var(--hover)]"
+          aria-label="Open the notebook"
+          onClick={(e) => {
+            e.stopPropagation()
+            nav(`/doc/${task.documentId}${task.pageId ? `?pageId=${task.pageId}` : ''}`)
+          }}
+        >
+          <BookOpen size={16} />
+        </button>
+      )}
       {task.priority !== 'none' && <Flag size={14} className="mt-1 shrink-0" color={PRIORITY[task.priority]} fill={PRIORITY[task.priority]} aria-label={`${task.priority} priority`} />}
     </div>
   )
