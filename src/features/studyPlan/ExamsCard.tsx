@@ -1,14 +1,18 @@
 import { useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from '../../db/db'
+import { toast } from '../../components/glass/toast'
 import { format } from 'date-fns'
-import { GraduationCap, Plus } from 'lucide-react'
+import { Check, ClipboardList, GraduationCap, Plus } from 'lucide-react'
 import type { Task } from '../../db/types'
-import { GlassButton, GlassPanel } from '../../components/glass'
+import { GlassButton, GlassDialog, GlassPanel } from '../../components/glass'
 import { fromDateKey, toDateKey, cx } from '../../lib/util'
-import { addExam, daysUntil, isExam } from './studyPlan'
+import { addExam, daysUntil, isExam, planExam } from './studyPlan'
 
 /** Today's exam countdown: one tile per exam coming up, the closest in the accent colour; add "Pharmacology 15 jan" */
 export function ExamsCard({ tasks }: { tasks: Task[] }) {
   const [text, setText] = useState('')
+  const [planning, setPlanning] = useState<Task | null>(null)
   const today = toDateKey()
   const exams = tasks.filter((t) => isExam(t) && t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate >= today).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))
   return (
@@ -28,6 +32,9 @@ export function ExamsCard({ tasks }: { tasks: Task[] }) {
                   {format(fromDateKey(e.dueDate!), 'EEE d MMM')}
                   {e.dueTime ? ` · ${e.dueTime}` : ''}
                 </div>
+                <button className={cx('mt-2 flex items-center gap-1 text-[12px] font-semibold', i === 0 ? 'text-white' : 'text-[var(--accent-text)]')} onClick={() => setPlanning(e)}>
+                  <ClipboardList size={13} /> Plan study
+                </button>
               </div>
             )
           })}
@@ -50,6 +57,56 @@ export function ExamsCard({ tasks }: { tasks: Task[] }) {
         <input className="field h-10 flex-1" placeholder="Add an exam and its date…" value={text} onChange={(e) => setText(e.target.value)} aria-label="Add an exam" />
         <GlassButton type="submit" variant="glass" iconOnly aria-label="Add exam" icon={<Plus size={18} />} />
       </form>
+      {planning && <PlanExamDialog exam={planning} onClose={() => setPlanning(null)} />}
     </GlassPanel>
+  )
+}
+
+/** tick the notebooks an exam covers: one "Study …" task each, spread before it (planExam) */
+function PlanExamDialog({ exam, onClose }: { exam: Task; onClose: () => void }) {
+  const docs = useLiveQuery(() => db.documents.orderBy('updatedAt').reverse().filter((d) => !d.isPlanner).toArray(), []) ?? []
+  const [picked, setPicked] = useState<string[]>([])
+  const n = daysUntil(exam.dueDate ?? '')
+  return (
+    <GlassDialog
+      open
+      onClose={onClose}
+      title={`Plan study · ${exam.title}`}
+      footer={
+        <>
+          <GlassButton variant="ghost" onClick={onClose}>
+            Cancel
+          </GlassButton>
+          <GlassButton
+            variant="primary"
+            disabled={!picked.length}
+            onClick={async () => {
+              const added = await planExam(exam.id, picked)
+              toast(added ? `Added ${added} study task${added === 1 ? '' : 's'} before the exam` : 'Those notebooks are already in the plan', 'success')
+              onClose()
+            }}
+          >
+            Plan {picked.length || ''}
+          </GlassButton>
+        </>
+      }
+    >
+      <p className="mb-2 text-[13px] text-[var(--text-2)]">
+        The exam is in {n} day{n === 1 ? '' : 's'}. Tick what it covers: each becomes a “Study …” task, spread from tomorrow, and the day before is for revising everything.
+      </p>
+      <div className="max-h-[50vh] overflow-y-auto">
+        {docs.map((d) => {
+          const on = picked.includes(d.id)
+          return (
+            <button key={d.id} className="glass-control flex w-full items-center gap-3 rounded-[10px] px-3 py-2 text-left text-[14px]" onClick={() => setPicked(on ? picked.filter((x) => x !== d.id) : [...picked, d.id])}>
+              <span className={cx('flex h-5 w-5 items-center justify-center rounded-full border', on ? 'border-[var(--accent)] bg-[var(--accent)] text-white' : 'border-[var(--text-3)]')}>{on && <Check size={13} />}</span>
+              <span className="min-w-0 flex-1 truncate">{d.title}</span>
+              <span className="text-[12px] text-[var(--text-2)]">{d.pages.length} p.</span>
+            </button>
+          )
+        })}
+        {!docs.length && <p className="text-[13px] text-[var(--text-2)]">Import your lecture PDFs or make notebooks first.</p>}
+      </div>
+    </GlassDialog>
   )
 }

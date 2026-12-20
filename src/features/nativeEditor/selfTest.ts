@@ -109,6 +109,12 @@ async function selfTestStudyPlan() {
   // one due today, for the Today screenshots
   const r3 = await m.scheduleReview(id, doc!.pages[0].id)
   if (r3) await db.tasks.update(r3.task.id, { dueDate: toDateKey() })
+  // plan the exam: one "Study …" task for the notebook, then "Revise everything"
+  if (exam) {
+    const n1 = await m.planExam(exam.id, [id])
+    const n2 = await m.planExam(exam.id, [id])
+    log('exam plan', n1 === 2 && n2 === 0, `${n1} ${n2}`)
+  }
   const c = cornellLines(595, 842)
   log('cornell lines', c.frame.length === 3 && c.rules.length > 30)
 }

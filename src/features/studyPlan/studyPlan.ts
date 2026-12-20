@@ -42,3 +42,37 @@ export function daysUntil(dateKey: string, now = new Date()): number {
   const a = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
   return Math.round((Date.UTC(y, m - 1, d) - a) / 864e5)
 }
+
+/**
+ * Days to study n things before an exam: spread evenly from tomorrow to two days before the exam (the day
+ * before is for revising everything). Keys yyyy-MM-dd, in order; several a day when days are short.
+ */
+export function spreadStudyDays(n: number, examKey: string, now = new Date()): { days: string[]; revise?: string } {
+  const day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const left = daysUntil(examKey, now) // 1 = tomorrow
+  const revise = left >= 2 ? toDateKey(addDays(day0, left - 1)) : undefined
+  const avail = Math.max(1, left - 2) // tomorrow … exam − 2
+  const days = Array.from({ length: n }, (_, i) => toDateKey(addDays(day0, 1 + Math.floor((i * avail) / Math.max(1, n)))))
+  return { days, revise }
+}
+
+/** "Plan study for this exam": one task per notebook, spread before the exam, then "Revise everything" */
+export async function planExam(examId: string, documentIds: string[], now = new Date()): Promise<number> {
+  const exam = await db.tasks.get(examId)
+  if (!exam?.dueDate || !documentIds.length) return 0
+  const docs = (await db.documents.bulkGet(documentIds)).filter((d): d is NonNullable<typeof d> => !!d)
+  const mark = `exam:${examId}`
+  const have = new Set((await db.tasks.filter((t) => t.description === mark && t.status !== 'cancelled').toArray()).map((t) => t.documentId ?? 'all'))
+  const todo = docs.filter((d) => !have.has(d.id))
+  const { days, revise } = spreadStudyDays(todo.length, exam.dueDate, now)
+  let added = 0
+  for (const [i, d] of todo.entries()) {
+    await createTask({ title: `Study ${d.title}`, description: mark, dueDate: days[i], documentId: d.id, tags: ['exam-prep'], priority: 'medium', subject: exam.title })
+    added++
+  }
+  if (revise && !have.has('all')) {
+    await createTask({ title: `Revise everything for ${exam.title}`, description: mark, dueDate: revise, tags: ['exam-prep'], priority: 'high', subject: exam.title })
+    added++
+  }
+  return added
+}

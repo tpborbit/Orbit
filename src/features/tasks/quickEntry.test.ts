@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseTaskEntry } from './quickEntry'
-import { daysUntil } from '../studyPlan/studyPlan'
+import { daysUntil, spreadStudyDays } from '../studyPlan/studyPlan'
 
 // Monday 21 Dec 2026, 10:00
 const now = new Date(2026, 11, 21, 10, 0)
@@ -32,5 +32,16 @@ describe('exam countdown', () => {
     expect(daysUntil('2026-12-21', now)).toBe(0)
     expect(daysUntil('2027-01-15', now)).toBe(25)
     expect(daysUntil('2026-12-20', now)).toBe(-1)
+  })
+})
+
+describe('exam study plan', () => {
+  it('spreads notebooks from tomorrow to two days before, revising the day before', () => {
+    // exam 31 Dec: tomorrow 22 … 29 is 8 days; 4 notebooks → every 2 days; revise 30
+    expect(spreadStudyDays(4, '2026-12-31', now)).toEqual({ days: ['2026-12-22', '2026-12-24', '2026-12-26', '2026-12-28'], revise: '2026-12-30' })
+    // short on days: several a day
+    expect(spreadStudyDays(3, '2026-12-24', now).days).toEqual(['2026-12-22', '2026-12-22', '2026-12-22'])
+    // the exam tomorrow: study today… tomorrow, no revise day
+    expect(spreadStudyDays(2, '2026-12-22', now)).toEqual({ days: ['2026-12-22', '2026-12-22'], revise: undefined })
   })
 })

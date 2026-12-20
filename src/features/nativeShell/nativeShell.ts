@@ -626,6 +626,11 @@ export function useNativeShellBridge() {
         case 'addExam':
           await import('../studyPlan/studyPlan').then((m) => m.addExam(s('title')))
           break
+        case 'planExam': {
+          const n = await import('../studyPlan/studyPlan').then((m) => m.planExam(s('id'), (c.docs as string[]) ?? []))
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: n ? `Added ${n} study task${n === 1 ? '' : 's'} before the exam` : 'Those notebooks are already in the plan' }) })
+          break
+        }
         case 'reviewPage': {
           const r = await import('../studyPlan/studyPlan').then((m) => m.scheduleReview(s('id'), s('pageId')))
           if (r) void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: r.added ? 'Review tomorrow, then after 3, 7, 14 and 30 days' : 'This page is already waiting for a review' }) })

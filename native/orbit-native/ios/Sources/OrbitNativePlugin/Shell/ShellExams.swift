@@ -47,7 +47,14 @@ extension ShellPage {
         if t.paper && !first { b.backgroundColor = .clear; b.layer.borderWidth = 1; b.layer.borderColor = t.pInk.cgColor }
         b.accessibilityLabel = "\(e.str("title")), \(n == 0 ? "today" : "\(n) days left")"
         b.accessibilityIdentifier = "shell-exam-tile"
-        b.menu = taskMenu(e)
+        // plan study for it (pick the lecture notebooks), then everything a task can do
+        let plan = UIAction(title: "Plan study for this exam…", image: UIImage(systemName: "list.bullet.clipboard")) { [weak self] _ in
+            let pick = ShellExamPlan(exam: e, docs: self?.st.docs.filter { !$0.planner } ?? [])
+            let nav = UINavigationController(rootViewController: pick)
+            nav.modalPresentationStyle = .formSheet
+            self?.root?.present(nav)
+        }
+        b.menu = UIMenu(children: [UIMenu(options: .displayInline, children: [plan])] + taskMenu(e).children)
         b.showsMenuAsPrimaryAction = true
         b.addSubview(c)
         c.translatesAutoresizingMaskIntoConstraints = false
@@ -59,5 +66,68 @@ extension ShellPage {
         ])
         b.heightAnchor.constraint(greaterThanOrEqualToConstant: 104).isActive = true
         return b
+    }
+}
+
+/// "Plan study for this exam": tick the notebooks (lectures) it covers; Orbit spreads one "Study …" task per
+/// notebook from tomorrow to two days before, and "Revise everything" the day before (studyPlan.ts planExam)
+final class ShellExamPlan: UITableViewController {
+    private let exam: [String: Any]
+    private let docs: [ShellDoc]
+    private var picked: [String] = []
+
+    init(exam: [String: Any], docs: [ShellDoc]) {
+        self.exam = exam
+        self.docs = docs.sorted { $0.updatedAt > $1.updatedAt }
+        super.init(style: .insetGrouped)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = exam.str("title")
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "c")
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        let done = UIBarButtonItem(title: "Plan", primaryAction: UIAction { [weak self] _ in
+            guard let self = self else { return }
+            OrbitShell.command("planExam", ["id": self.exam.str("id"), "docs": self.picked])
+            self.dismiss(animated: true)
+        })
+        done.style = .done
+        done.isEnabled = false
+        navigationItem.rightBarButtonItem = done
+        preferredContentSize = CGSize(width: 460, height: 620)
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { docs.count }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        let n = ShellPage.examDays(exam.str("dueDate"))
+        return "The exam is in \(n) day\(n == 1 ? "" : "s"). Tick what it covers."
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        docs.isEmpty ? "Import your lecture PDFs or make notebooks first." : "Each one becomes a “Study …” task, spread evenly from tomorrow; the day before the exam is for revising everything. They show in Today and Tasks."
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
+        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: ip)
+        let d = docs[ip.row]
+        var conf = c.defaultContentConfiguration()
+        conf.text = d.title
+        conf.secondaryText = "\(d.pages) page\(d.pages == 1 ? "" : "s")"
+        conf.image = UIImage(systemName: d.kind == "pdf" ? "doc.richtext" : "book.closed")
+        c.contentConfiguration = conf
+        c.accessoryType = picked.contains(d.id) ? .checkmark : .none
+        return c
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt ip: IndexPath) {
+        tableView.deselectRow(at: ip, animated: true)
+        let id = docs[ip.row].id
+        if let i = picked.firstIndex(of: id) { picked.remove(at: i) } else { picked.append(id) }
+        tableView.reloadRows(at: [ip], with: .none)
+        navigationItem.rightBarButtonItem?.isEnabled = !picked.isEmpty
+        navigationItem.rightBarButtonItem?.title = picked.isEmpty ? "Plan" : "Plan \(picked.count)"
     }
 }
