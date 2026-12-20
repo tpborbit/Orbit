@@ -48,6 +48,10 @@ const textObject = (owner: string, z: number, x: number, y: number, w: number, h
 const hex2 = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0')
 const rgbHex = (r: number, g: number, b: number) => `#${hex2(r)}${hex2(g)}${hex2(b)}`
 
+/** Notability's page sits 15.5 document units left of its ink and media origin: measured on real notes against
+ *  Notability's own PDF exports (A4 forms and landscape slides alike, whatever the page width) */
+const NB_X = 15.5
+
 const PAPER: Record<string, [number, number]> = { a4: [595, 842], letter: [612, 792], a5: [420, 595], legal: [612, 1008], b5: [499, 709] }
 
 async function storePdf(bytes: Uint8Array, name: string) {
@@ -181,7 +185,7 @@ async function fromNotability(zip: Zip, fileName: string, docId: string): Promis
         while (pi + 1 < tops.length && xs[1] >= tops[pi + 1]) pi++
         const s = scale[pi]
         const local: number[] = []
-        for (let j = 0; j < xs.length; j += 2) local.push(xs[j] * s, (xs[j + 1] - tops[pi]) * s)
+        for (let j = 0; j < xs.length; j += 2) local.push((xs[j] + NB_X) * s, (xs[j + 1] - tops[pi]) * s)
         const col = colors ? colors.subarray(c * 4, c * 4 + 4) : new Uint8Array([0, 0, 0, 255])
         ink[pi].push({ pts: local, color: rgbHex(col[0], col[1], col[2]), alpha: col[3] / 255, width: (wv ? wv.getFloat32(c * 4, true) : 1) * s })
       }
@@ -205,9 +209,22 @@ async function fromNotability(zip: Zip, fileName: string, docId: string): Promis
     let pi = 0
     while (pi + 1 < tops.length && yy >= tops[pi + 1]) pi++
     const s = scale[pi]
+    // the visible part of the picture, in its own pixels ({{x, y}, {w, h}}); the box shows only that part
+    const [cx, cy, cw, ch] = nums(a.str(fig?.FigureCropRectKey))
     try {
       const img = await storePicture(bytes, rel!.split('/').pop() || 'Picture.jpg')
-      objects.push(makeObject('image', `${docId}:${pages[pi].id}`, z.n++, { x: x * s, y: (yy - tops[pi]) * s, width: w * s, height: h * s, rotation: Number(a.get(m.rotationDegrees)) || 0 }, { fileId: img.id, naturalWidth: img.width, naturalHeight: img.height }) as CanvasObject)
+      const nw = img.width || 0
+      const nh = img.height || 0
+      const whole = nw > 0 && nh > 0 && Math.abs(cx) < 1 && Math.abs(cy) < 1 && Math.abs(cw - nw) < 2 && Math.abs(ch - nh) < 2
+      const crop = cw > 0 && ch > 0 && !whole ? { x: cx, y: cy, width: cw, height: ch } : undefined
+      objects.push(
+        makeObject('image', `${docId}:${pages[pi].id}`, z.n++, { x: (x + NB_X) * s, y: (yy - tops[pi]) * s, width: w * s, height: h * s, rotation: Number(a.get(m.rotationDegrees)) || 0 }, {
+          fileId: img.id,
+          naturalWidth: nw || (crop ? Math.round(cx + cw) : 0),
+          naturalHeight: nh || (crop ? Math.round(cy + ch) : 0),
+          ...(crop ? { crop } : {}),
+        }) as CanvasObject,
+      )
     } catch {
       /* a picture that won't open is skipped */
     }
@@ -239,7 +256,7 @@ async function fromNotability(zip: Zip, fileName: string, docId: string): Promis
     let pi = 0
     while (pi + 1 < tops.length && yy >= tops[pi + 1]) pi++
     const s = scale[pi]
-    objects.push(textObject(`${docId}:${pages[pi].id}`, z.n++, x * s, (yy - tops[pi]) * s, w * s, h * s, t.text, t.size * s, t.color))
+    objects.push(textObject(`${docId}:${pages[pi].id}`, z.n++, (x + NB_X) * s, (yy - tops[pi]) * s, w * s, h * s, t.text, t.size * s, t.color))
   }
   pages.forEach((p, i) => pushAll(objects, inkObjects(`${docId}:${p.id}`, ink[i], z)))
   if (!pages.length) pages.push({ id: newId(), source: { kind: 'template', template: 'blank' }, width: paperW, height: paperH, rotation: 0 })
@@ -381,6 +398,19 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
       const s = pbFields(r.get(2)?.[0])
       return { x: pbF32(o.get(1)?.[0]), y: pbF32(o.get(2)?.[0]), w: pbF32(s.get(1)?.[0]), h: pbF32(s.get(2)?.[0]) }
     }
+    // newer GoodNotes: a picture names an image id (field 4); a record of its own ties that id (field 4) to
+    // the attachment file (field 7)
+    const imageFiles = new Map<string, string>()
+    for (const r of pbRecords(notes)) {
+      const d = pbFields(r)
+      const ref = d.get(4)?.[0]
+      const file = d.get(7)?.[0]
+      if (d.has(1) && ref instanceof Uint8Array && file instanceof Uint8Array && !d.has(3)) {
+        const id = pbStr(ref)
+        const f = pbStr(file)
+        if (/^[0-9A-F-]{36}$/i.test(id) && /^[0-9A-F-]{36}$/i.test(f)) imageFiles.set(id, f)
+      }
+    }
     for (const r of pbRecords(notes)) {
       const d = pbFields(r)
       if (d.has(1) && d.has(2)) {
@@ -439,7 +469,7 @@ async function fromGoodNotes(zip: Zip, fileName: string, docId: string): Promise
       }
     }
     for (const [id, p] of pictures) {
-      const bytes = attachment(p.att)
+      const bytes = attachment(imageFiles.get(p.att) ?? p.att) ?? attachment(p.att)
       if (p.gone || removed.has(id) || !bytes || !(p.w > 0 && p.h > 0)) continue
       try {
         const img = await storePicture(bytes, 'Picture')
