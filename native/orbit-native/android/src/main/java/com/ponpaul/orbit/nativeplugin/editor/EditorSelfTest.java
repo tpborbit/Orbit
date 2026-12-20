@@ -137,6 +137,21 @@ final class EditorSelfTest {
             log(count("shape") == b + 1 ? "shape PASS" : "shape FAIL");
         });
         steps.add(() -> {
+            // washi tape: drag a tape (stars on pink, scalloped), drawn here and kept with a picture for exports
+            s.pages.tool = "tape";
+            Washi st = new Washi();
+            st.top.pattern = "stars"; st.top.base = "#f9c6d6"; st.top.ink = "#d9425f"; st.edgeTop = "scallop"; st.edgeBottom = "scallop"; st.stickers = "few";
+            s.pages.setWashiStyle(st);
+            int b = 0;
+            for (EdObj o : s.model.objs.values()) if (NotebookView.isWashi(o)) b++;
+            path(new float[]{w * 0.55f, hgt * 0.74f, w * 0.65f, hgt * 0.75f, w * 0.8f, hgt * 0.77f}, MotionEvent.TOOL_TYPE_STYLUS);
+            int n = 0;
+            boolean pic = false;
+            for (EdObj o : s.model.objs.values()) if (NotebookView.isWashi(o)) { n++; org.json.JSONObject d = o.j.optJSONObject("data"); if (d != null && d.optString("preview").length() > 100) pic = true; }
+            log(n == b + 1 && pic ? "washi tape PASS" : "washi tape FAIL (" + (n - b) + " tapes, picture " + pic + ")");
+            s.pages.tool = s.cfg.penType;
+        });
+        steps.add(() -> {
             // lasso around the written lines, then move them
             s.pages.tool = "lasso";
             float l = w * 0.2f, r = w * 0.75f, t = hgt * 0.4f, bo = hgt * 0.62f;
@@ -179,7 +194,7 @@ final class EditorSelfTest {
                 s.model.flush();
                 s.close("back");
                 h.postDelayed(() -> { if (OrbitShell.current != null) OrbitShell.current.selfTestNotebooks(); }, 4000);
-            }, 20500);
+            }, 17000);
         });
         for (int i = 0; i < steps.size(); i++) h.postDelayed(steps.get(i), 9000L + i * 3500L);
     }

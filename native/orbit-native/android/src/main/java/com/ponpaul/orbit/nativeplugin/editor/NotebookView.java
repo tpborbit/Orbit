@@ -485,12 +485,56 @@ final class NotebookView extends View {
                 c.restore();
             } else {
                 if (o.id.equals(hideId)) continue;
+                if (isWashi(o)) { Washi.drawItem(c, o); continue; }
                 Snap sn = snaps.get(o.id);
                 if (sn != null && sn.bmp != null && !sn.bmp.isRecycled() && !staleSnaps.contains(o.id)) c.drawBitmap(sn.bmp, null, sn.r, bmpPaint);
                 else if ("shape".equals(o.type)) drawShape(c, o);
                 else if (sn != null && sn.bmp != null && !sn.bmp.isRecycled()) c.drawBitmap(sn.bmp, null, sn.r, bmpPaint);
             }
         }
+    }
+
+    static boolean isWashi(EdObj o) {
+        if (!"shape".equals(o.type)) return false;
+        org.json.JSONObject d = o.j.optJSONObject("data");
+        return d != null && "washi".equals(d.optString("kind"));
+    }
+
+    /** the washi style chosen in the Tape panel */
+    Washi washiStyle() { return new Washi(cfg.shape.optJSONObject("washi")); }
+    void setWashiStyle(Washi w) { try { cfg.shape.put("washi", w.json()); } catch (Exception ignored) {} }
+
+    /** a laid washi tape: along the drag at any angle, as wide as chosen (the iPad's addWashi) */
+    private void addWashi(EdConfig.Page page, double ax, double ay, double bx, double by) {
+        Washi st = washiStyle();
+        double dx = bx - ax, dy = by - ay;
+        if (Math.hypot(dx, dy) < 12) { dx = 160; dy = 0; }
+        double len = Math.hypot(dx, dy);
+        double ang = Math.toDegrees(Math.atan2(dy, dx));
+        double w = st.width;
+        // items turn about their top-left corner: put that corner so the tape's middle line runs from a to b
+        double rot = Math.abs(ang) < 2 ? 0 : ang;
+        double th = Math.toRadians(rot);
+        double ox = ax + Math.sin(th) * w / 2, oy = ay - Math.cos(th) * w / 2;
+        try {
+            String id = EdObj.newId();
+            org.json.JSONObject d = new org.json.JSONObject();
+            d.put("kind", "washi"); d.put("stroke", ""); d.put("fill", ""); d.put("strokeWidth", 0); d.put("revealed", false);
+            d.put("washi", st.json()); d.put("base", st.top.base); d.put("opacity", st.opacity);
+            String png = st.previewPng((float) len, (float) w, id);
+            if (png.length() < 400_000) d.put("preview", png);
+            org.json.JSONObject o = new org.json.JSONObject();
+            String now = EdObj.isoNow();
+            o.put("id", id); o.put("ownerId", page.owner); o.put("type", "shape");
+            o.put("x", ox); o.put("y", oy); o.put("width", len); o.put("height", w); o.put("rotation", rot);
+            o.put("z", model.nextZ(page.owner)); o.put("locked", false); o.put("data", d);
+            o.put("createdAt", now); o.put("updatedAt", now);
+            EdObj e = EdObj.from(o);
+            Map<String, EdObj> ch = new HashMap<>();
+            ch.put(e.id, e);
+            model.commit(ch);
+        } catch (Exception ignored) {}
+        invalidate();
     }
 
     /** items changed here whose picture from the web is now out of date (shapes draw themselves meanwhile) */
@@ -555,6 +599,7 @@ final class NotebookView extends View {
 
     private void finishShape() {
         if (selPage == null) return;
+        if ("tape".equals(tool)) { addWashi(selPage, shX0, shY0, shX1, shY1); return; }
         String kind = cfg.shape.optString("kind", "rect");
         boolean isLine = kind.equals("line") || kind.equals("arrow");
         double ax = shX0, ay = shY0, bx = shX1, by = shY1;
@@ -644,6 +689,18 @@ final class NotebookView extends View {
             c.save();
             c.translate((float) (offX + selPage.left * s), (float) (offY + selPage.top * s));
             c.scale(s, s);
+            if ("tape".equals(tool)) {
+                // the tape itself along the drag
+                Washi st = washiStyle();
+                double len = Math.max(1, Math.hypot(shX1 - shX0, shY1 - shY0));
+                c.translate((float) shX0, (float) shY0);
+                c.rotate((float) Math.toDegrees(Math.atan2(shY1 - shY0, shX1 - shX0)));
+                c.translate(0, (float) (-st.width / 2));
+                int a = c.saveLayerAlpha(0, 0, (float) len, (float) st.width, (int) (255 * st.opacity));
+                st.draw(c, (float) len, (float) st.width, "preview");
+                c.restoreToCount(a);
+                c.restore();
+            } else {
             String kind = cfg.shape.optString("kind", "rect");
             double x = Math.min(shX0, shX1), y = Math.min(shY0, shY1), w = Math.abs(shX1 - shX0), h = Math.abs(shY1 - shY0);
             line.setStyle(Paint.Style.STROKE);
@@ -651,6 +708,7 @@ final class NotebookView extends View {
             line.setColor(parseColor(cfg.shape.optString("stroke", "#1d1d1f"), 1));
             c.drawPath(shapePath(kind, x, y, w, h, shX0, shY0, shX1, shY1, cfg.shape.optDouble("radius", 6)), line);
             c.restore();
+            }
         }
         dash.setStyle(Paint.Style.STROKE);
         dash.setStrokeWidth(1.5f * density);
@@ -882,7 +940,7 @@ final class NotebookView extends View {
                 drawPointer = e.getPointerId(0);
                 return true;
             }
-            if ("shape".equals(tool) && drawsWith(e, 0)) {
+            if (("shape".equals(tool) || "tape".equals(tool)) && drawsWith(e, 0)) {
                 drawPointer = e.getPointerId(0);
                 selPage = pageAt(e.getX(0), e.getY(0), pt);
                 if (selPage != null) { shaping = true; shX0 = shX1 = pt[0]; shY0 = shY1 = pt[1]; }

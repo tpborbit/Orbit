@@ -316,6 +316,7 @@ public final class EditorScreen extends FrameLayout {
             {"eraser", "eraser", "Eraser (tap again for options)"},
             {"text", "type", "Text (tap again for options)"},
             {"shape", "shapes", "Shapes (tap again for shapes)"},
+            {"tape", "bandage", "Washi tape (tap again to customise)"},
         };
         for (String[] k : tools) {
             boolean on = k[0].equals("pen") ? isPen(t) : k[0].equals(t);
@@ -333,7 +334,32 @@ public final class EditorScreen extends FrameLayout {
         // colours of the ink in use (highlighter: its own)
         String it = isInk(t) ? (isPen(t) ? cfg.penType : t) : cfg.penType;
         EdConfig.InkOpt cur = cfg.ink.get(it);
-        if ("laser".equals(t)) {
+        if ("tape".equals(t)) {
+            // washi: how it looks, and Customise
+            View look = drawn(cv -> {
+                Washi now = pages.washiStyle();
+                float k = cv.getHeight() / (float) Math.max(10, now.width);
+                cv.save();
+                cv.scale(k, k);
+                now.draw(cv, cv.getWidth() / k, (float) now.width, "preview");
+                cv.restore();
+            });
+            look.setContentDescription("Washi tape look");
+            look.setOnClickListener(this::openTapePanel);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (70 * dp), (int) (18 * dp));
+            lp.setMargins((int) (4 * dp), 0, (int) (8 * dp), 0);
+            target.addView(look, lp);
+            TextView cust = new TextView(getContext());
+            cust.setText("Customise");
+            cust.setTextColor(ink);
+            cust.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            cust.setGravity(Gravity.CENTER);
+            cust.setPadding((int) (12 * dp), 0, (int) (12 * dp), 0);
+            cust.setBackground(round(cfg.dark ? Color.rgb(58, 58, 60) : Color.rgb(238, 238, 239), 10, false));
+            cust.setOnClickListener(this::openTapePanel);
+            target.addView(cust, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (int) (34 * dp)));
+            cur = null;
+        } else if ("laser".equals(t)) {
             // the laser: its own colours (and no sizes)
             String now = pages.laserColour();
             for (String c : LASER_COLOURS) {
@@ -470,6 +496,9 @@ public final class EditorScreen extends FrameLayout {
             return;
         } else if (k.equals("text") && wasOn) {
             openTextPanel(v);
+            return;
+        } else if (k.equals("tape") && wasOn) {
+            openTapePanel(v);
             return;
         } else if (k.equals("laser") && wasOn) {
             openLaserPanel(v);
@@ -612,6 +641,136 @@ public final class EditorScreen extends FrameLayout {
         EdConfig.InkOpt o = cfg.ink.get(cfg.penType);
         if (o != null) c.addView(slider(o.size, 0.5, 12, v -> { EdConfig.InkOpt cur = cfg.ink.get(cfg.penType); if (cur != null) cur.size = Math.round(v * 10) / 10.0; }));
         popup(c, anchor, 320);
+    }
+
+    /** a small view that draws something (the tape panel's tiles) */
+    private View drawn(java.util.function.Consumer<android.graphics.Canvas> f) {
+        return new View(getContext()) {
+            @Override protected void onDraw(android.graphics.Canvas c) { f.accept(c); }
+        };
+    }
+
+    /** washi tape: pattern, colours, edges, ends, width, stickers (the iPad's Customise panel, in short) */
+    private void openTapePanel(View anchor) {
+        Washi st = pages.washiStyle();
+        LinearLayout c = new LinearLayout(getContext());
+        c.setOrientation(LinearLayout.VERTICAL);
+        // the tape as it is now
+        View preview = drawn(cv -> {
+            float w = cv.getWidth(), h = cv.getHeight();
+            Washi now = pages.washiStyle();
+            float th = (float) Math.min(h, now.width * dp);
+            cv.save();
+            cv.translate(0, (h - th) / 2);
+            cv.scale(th / (float) now.width, th / (float) now.width);
+            now.draw(cv, (float) (w / (th / now.width)), (float) now.width, "preview");
+            cv.restore();
+        });
+        c.addView(preview, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int) (52 * dp)));
+        Runnable changed = preview::invalidate;
+        // patterns
+        c.addView(label("Pattern", true));
+        LinearLayout pats = new LinearLayout(getContext());
+        View[] patViews = new View[Washi.PATTERNS.length];
+        for (int i = 0; i < Washi.PATTERNS.length; i++) {
+            String key = Washi.PATTERNS[i][0];
+            View tile = drawn(cv -> {
+                Washi now = pages.washiStyle();
+                Washi.Part part = new Washi.Part();
+                part.pattern = key; part.base = now.top.base; part.ink = now.top.ink;
+                float k = cv.getWidth() / 44f;
+                cv.save();
+                cv.scale(k, k);
+                Washi.drawPattern(cv, part, new android.graphics.RectF(0, 0, 44, 30));
+                cv.restore();
+            });
+            tile.setContentDescription("Pattern " + Washi.PATTERNS[i][1]);
+            tile.setClipToOutline(true);
+            tile.setBackground(round(Color.WHITE, 6, true));
+            patViews[i] = tile;
+            tile.setAlpha(key.equals(st.top.pattern) ? 1f : 0.55f);
+            tile.setOnClickListener(v -> {
+                Washi now = pages.washiStyle();
+                now.top.pattern = key;
+                pages.setWashiStyle(now);
+                for (View pv : patViews) pv.setAlpha(pv == v ? 1f : 0.55f);
+                changed.run();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (44 * dp), (int) (30 * dp));
+            lp.setMargins(0, 0, (int) (6 * dp), 0);
+            pats.addView(tile, lp);
+        }
+        HorizontalScrollView ps = new HorizontalScrollView(getContext());
+        ps.setHorizontalScrollBarEnabled(false);
+        ps.addView(pats);
+        c.addView(ps);
+        // colours: the tape's and the pattern's
+        for (int part = 0; part < 2; part++) {
+            final boolean baseColour = part == 0;
+            c.addView(label(baseColour ? "Tape colour" : "Pattern colour", true));
+            LinearLayout row = new LinearLayout(getContext());
+            View[] dots = new View[Washi.COLOURS.length];
+            for (int i = 0; i < Washi.COLOURS.length; i++) {
+                String col = Washi.COLOURS[i];
+                FrameLayout f = new FrameLayout(getContext());
+                View dot = new View(getContext());
+                GradientDrawable g = new GradientDrawable();
+                g.setShape(GradientDrawable.OVAL);
+                g.setColor(NotebookView.parseColor(col, 1));
+                g.setStroke((int) Math.max(1, dp), Color.argb(40, 0, 0, 0));
+                dot.setBackground(g);
+                f.addView(dot, new LayoutParams((int) (24 * dp), (int) (24 * dp), Gravity.CENTER));
+                String cur = baseColour ? st.top.base : st.top.ink;
+                if (col.equalsIgnoreCase(cur)) f.setBackground(circle(accent, 0.35f));
+                dots[i] = f;
+                f.setContentDescription((baseColour ? "Tape colour " : "Pattern colour ") + col);
+                f.setOnClickListener(v -> {
+                    Washi now = pages.washiStyle();
+                    if (baseColour) now.top.base = col; else now.top.ink = col;
+                    pages.setWashiStyle(now);
+                    for (View d : dots) d.setBackground(null);
+                    v.setBackground(circle(accent, 0.35f));
+                    changed.run();
+                    for (View pv : patViews) pv.invalidate();
+                });
+                addSquare(row, f, 34);
+            }
+            HorizontalScrollView hs = new HorizontalScrollView(getContext());
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(row);
+            c.addView(hs);
+        }
+        // width
+        c.addView(label("Width", true));
+        int wi = 1;
+        for (int i = 0; i < Washi.WIDTHS.length; i++) if (Math.abs(Washi.WIDTHS[i] - st.width) < 1) wi = i;
+        c.addView(segments(new String[]{"Thin", "Medium", "Wide", "Extra"}, wi, k -> { Washi now = pages.washiStyle(); now.width = Washi.WIDTHS[k]; pages.setWashiStyle(now); changed.run(); }));
+        // edges (top and bottom together) and ends
+        c.addView(label("Edges", true));
+        String[] edgeTitles = new String[Washi.EDGES.length];
+        int ei = 0;
+        for (int i = 0; i < Washi.EDGES.length; i++) { edgeTitles[i] = Washi.EDGES[i][1]; if (Washi.EDGES[i][0].equals(st.edgeTop)) ei = i; }
+        c.addView(segments(edgeTitles, ei, k -> { Washi now = pages.washiStyle(); now.edgeTop = Washi.EDGES[k][0]; now.edgeBottom = Washi.EDGES[k][0]; pages.setWashiStyle(now); changed.run(); }));
+        c.addView(label("Ends", true));
+        int ni = 1;
+        for (int i = 0; i < Washi.ENDS.length; i++) if (Washi.ENDS[i][0].equals(st.ends)) ni = i;
+        c.addView(segments(new String[]{"Straight", "Zigzag", "Torn"}, ni, k -> { Washi now = pages.washiStyle(); now.ends = Washi.ENDS[k][0]; pages.setWashiStyle(now); changed.run(); }));
+        c.addView(label("Stickers", true));
+        String[] stk = {"none", "few", "many"};
+        int si = 0;
+        for (int i = 0; i < 3; i++) if (stk[i].equals(st.stickers)) si = i;
+        c.addView(segments(new String[]{"None", "A few", "Many"}, si, k -> { Washi now = pages.washiStyle(); now.stickers = stk[k]; pages.setWashiStyle(now); changed.run(); }));
+        ScrollView sv = new ScrollView(getContext());
+        sv.addView(c);
+        int maxH = (int) (getHeight() * 0.7f);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        FrameLayout cap = new FrameLayout(getContext()) {
+            @Override protected void onMeasure(int w, int h) {
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST));
+            }
+        };
+        cap.addView(sv);
+        popup(cap, anchor, (int) Math.min(380, getWidth() / dp - 24));
     }
 
     static final String[] LASER_COLOURS = {"#ff2d55", "#ff9500", "#34c759", "#0a84ff", "#af52de"};
