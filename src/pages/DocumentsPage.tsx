@@ -199,7 +199,7 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
           />
         </GlassPanel>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-5">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(170px,1fr))] sm:gap-5" data-testid="doc-grid">
           {shownFolders.map((f) => (
             <FolderCard
               key={f.id}

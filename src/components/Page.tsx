@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { cx } from '../lib/util'
+import { useFocus } from '../stores/focus'
 
 export function Page({ children, className, wide }: { children: ReactNode; className?: string; wide?: boolean }) {
   return (
@@ -10,8 +11,10 @@ export function Page({ children, className, wide }: { children: ReactNode; class
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
+  // room on the right only while the focus timer's pill floats there (top right)
+  const pill = useFocus((s) => s.timer.status !== 'idle')
   return (
-    <header className="mb-5 flex flex-wrap items-end justify-between gap-3 pr-0 sm:pr-40">
+    <header data-testid="page-header" className={cx('mb-5 flex flex-wrap items-end justify-between gap-3 pr-0', pill && 'sm:pr-40')}>
       <div className="min-w-0">
         <h1 className="page-title text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">{title}</h1>
         {subtitle && <div className="mt-1 text-[15px] text-[var(--text-2)]">{subtitle}</div>}

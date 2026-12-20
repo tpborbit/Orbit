@@ -1,0 +1,40 @@
+import { test, expect } from '@playwright/test'
+import { freshApp } from './helpers'
+
+test('page header actions sit at the right edge when no focus timer runs', async ({ page }) => {
+  await freshApp(page, '/tasks')
+  const header = page.getByTestId('page-header')
+  await expect(header).toBeVisible()
+  const pad = await header.evaluate((el) => parseFloat(getComputedStyle(el).paddingRight))
+  expect(pad).toBe(0)
+})
+
+test('phone: the library shows two items per row', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await freshApp(page, '/documents')
+  await page.waitForTimeout(800)
+  await page.evaluate(async () => {
+    const { db } = await import('/src/db/db.ts')
+    const now = new Date().toISOString()
+    for (const id of ['n1', 'n2'])
+      await db.table('documents').put({ id, title: 'Notebook ' + id, kind: 'notebook', pages: [{ id: id + 'p', source: { kind: 'template', template: 'lined' }, width: 595, height: 842, rotation: 0 }], favorite: false, paper: 'white', isPlanner: false, createdAt: now, updatedAt: now })
+  })
+  const grid = page.getByTestId('doc-grid')
+  await expect(grid).toBeVisible()
+  const cols = await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+  expect(cols).toBe(2)
+})
+
+test('phone: a project name has room next to its icon', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await freshApp(page, '/projects')
+  await page.waitForTimeout(800)
+  const id = await page.evaluate(async () => {
+    const repo = await import('/src/db/repo.ts')
+    return (await repo.createProject({ name: 'Pharmacology exam' })).id
+  })
+  await page.goto('/#/projects/' + id)
+  const title = page.getByTestId('project-title')
+  await expect(title).toBeVisible()
+  expect((await title.boundingBox())!.width).toBeGreaterThan(190)
+})

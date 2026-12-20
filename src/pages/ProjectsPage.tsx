@@ -331,7 +331,7 @@ function ProjectDetail({ project }: { project: Project }) {
             <option key={i}>{i}</option>
           ))}
         </select>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[200px] flex-1" data-testid="project-title">
           <input
             className="w-full bg-transparent text-[28px] font-bold tracking-tight outline-none"
             defaultValue={project.name}
