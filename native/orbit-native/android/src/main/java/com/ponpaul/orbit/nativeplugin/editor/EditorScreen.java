@@ -312,6 +312,7 @@ public final class EditorScreen extends FrameLayout {
             {"pen", penIcon(cfg.penType), "Pen (tap again for pens)"},
             {"pencil", "pencil", "Pencil"},
             {"highlighter", "highlighter", "Highlighter"},
+            {"laser", "wand-sparkles", "Laser pointer (tap again for options)"},
             {"eraser", "eraser", "Eraser (tap again for options)"},
             {"text", "type", "Text (tap again for options)"},
             {"shape", "shapes", "Shapes (tap again for shapes)"},
@@ -332,7 +333,27 @@ public final class EditorScreen extends FrameLayout {
         // colours of the ink in use (highlighter: its own)
         String it = isInk(t) ? (isPen(t) ? cfg.penType : t) : cfg.penType;
         EdConfig.InkOpt cur = cfg.ink.get(it);
-        if ("text".equals(t) || "shape".equals(t)) {
+        if ("laser".equals(t)) {
+            // the laser: its own colours (and no sizes)
+            String now = pages.laserColour();
+            for (String c : LASER_COLOURS) {
+                boolean on = c.equalsIgnoreCase(now);
+                View dot = new View(getContext());
+                GradientDrawable g = new GradientDrawable();
+                g.setShape(GradientDrawable.OVAL);
+                g.setColor(NotebookView.parseColor(c, 1));
+                if (on) g.setStroke((int) (3 * dp), cfg.dark ? Color.rgb(44, 44, 46) : Color.WHITE);
+                FrameLayout f = new FrameLayout(getContext());
+                if (on) f.setBackground(circle(accent, 0.9f));
+                f.addView(dot, new LayoutParams((int) (on ? 26 * dp : 24 * dp), (int) (on ? 26 * dp : 24 * dp), Gravity.CENTER));
+                dot.setBackground(g);
+                f.setContentDescription("Laser colour " + c);
+                f.setOnClickListener(v -> { pages.setLaser(c, null); buildBar(); });
+                addSquare(target, f, 36);
+                gap(2);
+            }
+            cur = null;
+        } else if ("text".equals(t) || "shape".equals(t)) {
             // text and shapes: their own colour (and no ink sizes)
             org.json.JSONObject o = "text".equals(t) ? cfg.text : cfg.shape;
             String key = "text".equals(t) ? "color" : "stroke";
@@ -449,6 +470,9 @@ public final class EditorScreen extends FrameLayout {
             return;
         } else if (k.equals("text") && wasOn) {
             openTextPanel(v);
+            return;
+        } else if (k.equals("laser") && wasOn) {
+            openLaserPanel(v);
             return;
         } else pages.tool = k;
         finishTyping();
@@ -588,6 +612,40 @@ public final class EditorScreen extends FrameLayout {
         EdConfig.InkOpt o = cfg.ink.get(cfg.penType);
         if (o != null) c.addView(slider(o.size, 0.5, 12, v -> { EdConfig.InkOpt cur = cfg.ink.get(cfg.penType); if (cur != null) cur.size = Math.round(v * 10) / 10.0; }));
         popup(c, anchor, 320);
+    }
+
+    static final String[] LASER_COLOURS = {"#ff2d55", "#ff9500", "#34c759", "#0a84ff", "#af52de"};
+    private void openLaserPanel(View anchor) {
+        LinearLayout c = new LinearLayout(getContext());
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.addView(label("Look", true));
+        c.addView(segments(new String[]{"Line", "Dot"}, "dot".equals(pages.laserLook()) ? 1 : 0, k -> pages.setLaser(null, k == 1 ? "dot" : "line")));
+        c.addView(label("Colour", true));
+        LinearLayout row = new LinearLayout(getContext());
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        String now = pages.laserColour();
+        View[] rings = new View[LASER_COLOURS.length];
+        for (int i = 0; i < LASER_COLOURS.length; i++) {
+            String col = LASER_COLOURS[i];
+            FrameLayout f = new FrameLayout(getContext());
+            View dot = new View(getContext());
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(NotebookView.parseColor(col, 1));
+            dot.setBackground(g);
+            f.addView(dot, new LayoutParams((int) (26 * dp), (int) (26 * dp), Gravity.CENTER));
+            if (col.equalsIgnoreCase(now)) f.setBackground(circle(accent, 0.35f));
+            rings[i] = f;
+            f.setContentDescription("Laser colour " + col);
+            f.setOnClickListener(v -> {
+                pages.setLaser(col, null);
+                for (View r : rings) r.setBackground(null);
+                v.setBackground(circle(accent, 0.35f));
+            });
+            addSquare(row, f, 40);
+        }
+        c.addView(row);
+        popup(c, anchor, 260);
     }
 
     private void openEraserPanel(View anchor) {

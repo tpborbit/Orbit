@@ -43,6 +43,70 @@ final class NotebookView extends View {
     /** space the bars take at the bottom (phone) */
     float bottomInset = 0;
 
+    // the laser pointer: a glowing line (or dot) that's never saved and fades after the pen lifts
+    private final ArrayList<float[]> laserPts = new ArrayList<>();
+    private boolean lasering;
+    private long laserUp;
+    private final Paint laserPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    static final long LASER_FADE = 700;
+    String laserColour() { return getContext().getSharedPreferences("orbit", 0).getString("orbit-laser-colour", "#ff2d55"); }
+    String laserLook() { return getContext().getSharedPreferences("orbit", 0).getString("orbit-laser-look", "line"); }
+    void setLaser(String colour, String look) {
+        android.content.SharedPreferences.Editor ed = getContext().getSharedPreferences("orbit", 0).edit();
+        if (colour != null) ed.putString("orbit-laser-colour", colour);
+        if (look != null) ed.putString("orbit-laser-look", look);
+        ed.apply();
+    }
+    /** the self-test: how many points the laser shows now */
+    int laserShown() { return laserPts.size(); }
+
+    private void drawLaser(Canvas c) {
+        if (laserPts.isEmpty()) return;
+        float a = 1;
+        if (!lasering) {
+            a = 1 - (android.os.SystemClock.uptimeMillis() - laserUp) / (float) LASER_FADE;
+            if (a <= 0) { laserPts.clear(); return; }
+        }
+        int col = parseColor(laserColour(), 1);
+        laserPaint.setStrokeCap(Paint.Cap.ROUND);
+        laserPaint.setStrokeJoin(Paint.Join.ROUND);
+        if ("dot".equals(laserLook())) {
+            float[] q = laserPts.get(laserPts.size() - 1);
+            laserPaint.setStyle(Paint.Style.FILL);
+            laserPaint.setColor(col);
+            laserPaint.setAlpha((int) (70 * a));
+            c.drawCircle(q[0], q[1], 14 * density, laserPaint);
+            laserPaint.setAlpha((int) (255 * a));
+            c.drawCircle(q[0], q[1], 6 * density, laserPaint);
+            laserPaint.setColor(Color.WHITE);
+            laserPaint.setAlpha((int) (230 * a));
+            c.drawCircle(q[0], q[1], 2.5f * density, laserPaint);
+        } else {
+            Path path = new Path();
+            float[] f = laserPts.get(0);
+            path.moveTo(f[0], f[1]);
+            for (int i = 1; i < laserPts.size(); i++) {
+                float[] p0 = laserPts.get(i - 1), p1 = laserPts.get(i);
+                path.quadTo(p0[0], p0[1], (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2);
+            }
+            float[] l = laserPts.get(laserPts.size() - 1);
+            path.lineTo(l[0], l[1]);
+            laserPaint.setStyle(Paint.Style.STROKE);
+            laserPaint.setColor(col);
+            laserPaint.setAlpha((int) (60 * a));
+            laserPaint.setStrokeWidth(14 * density);
+            c.drawPath(path, laserPaint);
+            laserPaint.setAlpha((int) (255 * a));
+            laserPaint.setStrokeWidth(4 * density);
+            c.drawPath(path, laserPaint);
+            laserPaint.setColor(Color.WHITE);
+            laserPaint.setAlpha((int) (200 * a));
+            laserPaint.setStrokeWidth(1.4f * density);
+            c.drawPath(path, laserPaint);
+        }
+        if (!lasering) postInvalidateOnAnimation();
+    }
+
     private final float density;
     private float fit = 1, zoom = 1, offX, offY;
     private double contentW = 595, contentH = 842;
@@ -284,6 +348,7 @@ final class NotebookView extends View {
             }
         }
         drawLassoAndSelection(c, s);
+        drawLaser(c);
         if (erasing && eraserX >= 0) {
             line.setStyle(Paint.Style.STROKE);
             line.setStrokeWidth(1.2f * density);
@@ -803,6 +868,14 @@ final class NotebookView extends View {
                 lassoDown(e.getX(0), e.getY(0));
                 return true;
             }
+            if ("laser".equals(tool) && drawsWith(e, 0)) {
+                drawPointer = e.getPointerId(0);
+                lasering = true;
+                laserPts.clear();
+                laserPts.add(new float[] { e.getX(0), e.getY(0) });
+                invalidate();
+                return true;
+            }
             if ("text".equals(tool) && e.getPointerCount() == 1) {
                 tapping = true;
                 tapX = e.getX(); tapY = e.getY();
@@ -821,6 +894,24 @@ final class NotebookView extends View {
                 if (eraser) startErase(e); else startStroke(e);
                 return true;
             }
+        }
+        if (lasering) {
+            int i = e.findPointerIndex(drawPointer);
+            if (act == MotionEvent.ACTION_MOVE && i >= 0) {
+                for (int h = 0; h < e.getHistorySize(); h++) laserPts.add(new float[] { e.getHistoricalX(i, h), e.getHistoricalY(i, h) });
+                laserPts.add(new float[] { e.getX(i), e.getY(i) });
+                // a long line keeps only its last part
+                while (laserPts.size() > 600) laserPts.remove(0);
+                invalidate();
+                return true;
+            }
+            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL || (act == MotionEvent.ACTION_POINTER_UP && e.getPointerId(e.getActionIndex()) == drawPointer)) {
+                lasering = false;
+                laserUp = android.os.SystemClock.uptimeMillis();
+                invalidate();
+                return true;
+            }
+            return true;
         }
         if (tapping) {
             if (act == MotionEvent.ACTION_MOVE && Math.hypot(e.getX() - tapX, e.getY() - tapY) > 12 * density) { tapping = false; navigating = true; }

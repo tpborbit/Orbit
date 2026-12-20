@@ -18,6 +18,14 @@ adb shell input stylus swipe $((W/4)) $((H*3/4)) $((W*3/4)) $((H*3/4)) 600
 sleep 3; shot 06-input-stylus
 sleep 8; shot 07-library
 sleep 10; shot 08-notebooks
+# the page tour: a named screenshot whenever the app logs "ORBITTEST snap <name>"
+mkdir -p emu-out/tour; n=0
+for i in $(seq 1 150); do
+  grep -o "ORBITTEST snap [A-Za-z0-9_-]*" emu-out/logcat.txt | awk '{print $3}' > /tmp/snaps.txt || true
+  while [ "$n" -lt "$(wc -l < /tmp/snaps.txt)" ]; do n=$((n+1)); nm=$(sed -n "${n}p" /tmp/snaps.txt); shot "tour/$(printf %02d $n)-$nm"; done
+  grep -q "ORBITTEST tour done" emu-out/logcat.txt && break
+  sleep 1
+done
 sleep 2
 grep -h "ORBITTEST" emu-out/logcat.txt | sed 's/.*ORBITTEST/ORBITTEST/' | tee emu-out/orbittest.txt
 grep -c "android editor open" emu-out/orbittest.txt || true

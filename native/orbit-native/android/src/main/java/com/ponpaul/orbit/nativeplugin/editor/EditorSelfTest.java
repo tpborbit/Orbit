@@ -95,6 +95,21 @@ final class EditorSelfTest {
             log(saves > 0 ? "saved to the web app PASS (" + saves + " batches)" : "saved to the web app FAIL");
         });
         steps.add(() -> {
+            // the laser: shows while drawing, saves nothing, fades away
+            s.pages.tool = "laser";
+            int b = s.model.objs.size();
+            int sv = saves;
+            swipe(w * 0.25f, hgt * 0.35f, w * 0.7f, hgt * 0.38f, 30, MotionEvent.TOOL_TYPE_STYLUS);
+            int shown = s.pages.laserShown();
+            boolean nothingSaved = s.model.objs.size() == b;
+            h.postDelayed(() -> {
+                int left = s.pages.laserShown();
+                boolean ok = shown > 10 && nothingSaved && left == 0;
+                log(ok ? "laser PASS (" + shown + " points, faded)" : "laser FAIL (shown " + shown + ", saved " + !nothingSaved + ", left " + left + ", saves " + (saves - sv) + ")");
+                s.pages.tool = s.cfg.penType;
+            }, 1300);
+        });
+        steps.add(() -> {
             log("step erase");
             s.cfg.eraserMode = "stroke";
             s.pages.tool = "eraser";
@@ -164,7 +179,7 @@ final class EditorSelfTest {
                 s.model.flush();
                 s.close("back");
                 h.postDelayed(() -> { if (OrbitShell.current != null) OrbitShell.current.selfTestNotebooks(); }, 4000);
-            }, 24000);
+            }, 20500);
         });
         for (int i = 0; i < steps.size(); i++) h.postDelayed(steps.get(i), 9000L + i * 3500L);
     }
