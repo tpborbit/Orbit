@@ -38,3 +38,17 @@ test('phone: a project name has room next to its icon', async ({ page }) => {
   await expect(title).toBeVisible()
   expect((await title.boundingBox())!.width).toBeGreaterThan(190)
 })
+
+test('dark theme: board bars are nearly solid over the light canvas', async ({ page }) => {
+  await freshApp(page, '/')
+  await page.waitForTimeout(800)
+  const id = await page.evaluate(async () => {
+    const repo = await import('/src/db/repo.ts')
+    await repo.updateSettings({ theme: 'dark', uiStyle: 'original' })
+    return (await repo.createBoard({} as never)).id
+  })
+  await page.goto('/#/board/' + id)
+  await expect(page.getByTestId('canvas')).toBeVisible()
+  const fill = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--glass-fill').trim())
+  expect(fill).toContain('0.93')
+})
