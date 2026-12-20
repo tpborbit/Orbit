@@ -32,6 +32,7 @@ export function ExamsCard({ tasks }: { tasks: Task[] }) {
                   {format(fromDateKey(e.dueDate!), 'EEE d MMM')}
                   {e.dueTime ? ` · ${e.dueTime}` : ''}
                 </div>
+                <ExamProgress exam={e} tasks={tasks} light={i === 0} />
                 <button className={cx('mt-2 flex items-center gap-1 text-[12px] font-semibold', i === 0 ? 'text-white' : 'text-[var(--accent-text)]')} onClick={() => setPlanning(e)}>
                   <ClipboardList size={13} /> Plan study
                 </button>
@@ -108,5 +109,22 @@ function PlanExamDialog({ exam, onClose }: { exam: Task; onClose: () => void }) 
         {!docs.length && <p className="text-[13px] text-[var(--text-2)]">Import your lecture PDFs or make notebooks first.</p>}
       </div>
     </GlassDialog>
+  )
+}
+
+/** "3 of 7 studied": the exam's study plan (tasks marked exam:<id>) */
+function ExamProgress({ exam, tasks, light }: { exam: Task; tasks: Task[]; light: boolean }) {
+  const plan = tasks.filter((t) => t.description === `exam:${exam.id}` && t.status !== 'cancelled')
+  if (!plan.length) return null
+  const done = plan.filter((t) => t.status === 'done').length
+  return (
+    <div className="mt-1.5">
+      <div className={cx('h-[5px] overflow-hidden rounded-full', light ? 'bg-white/30' : 'bg-[var(--separator)]')}>
+        <div className={cx('h-full rounded-full', light ? 'bg-white' : 'bg-[var(--accent)]')} style={{ width: `${(done / plan.length) * 100}%` }} />
+      </div>
+      <div className={cx('mt-0.5 text-[11px] font-medium', light ? 'text-white/90' : 'text-[var(--text-2)]')}>
+        {done} of {plan.length} studied
+      </div>
+    </div>
   )
 }

@@ -38,7 +38,15 @@ extension ShellPage {
         var when = ShellDates.parse(e.str("dueDate")).map { ShellDates.fmt($0, "EEE d MMM") } ?? e.str("dueDate")
         if !e.str("dueTime").isEmpty { when += " · " + e.str("dueTime") }
         let date = label(when, t.font(12), first ? UIColor.white.withAlphaComponent(0.85) : t.text2)
-        let c = column([row([big, unit], spacing: 6, align: .lastBaseline), name, date], spacing: 4)
+        var lines: [UIView] = [row([big, unit], spacing: 6, align: .lastBaseline), name, date]
+        // its study plan: how much is done
+        let plan = st.tasks.filter { $0.str("forExam") == e.str("id") }
+        if !plan.isEmpty {
+            let done = plan.filter { $0.str("status") == "done" }.count
+            let bar = ShellProgress(Double(done) / Double(plan.count), color: first ? .white : t.accent, track: first ? UIColor.white.withAlphaComponent(0.3) : t.separator)
+            lines.append(column([bar, label("\(done) of \(plan.count) studied", t.font(11, .medium), first ? UIColor.white.withAlphaComponent(0.9) : t.text2)], spacing: 3))
+        }
+        let c = column(lines, spacing: 4)
         c.isUserInteractionEnabled = false
         let b = UIButton(type: .custom)
         b.backgroundColor = first ? t.accent : t.hover
@@ -60,7 +68,7 @@ extension ShellPage {
         c.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             c.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 14),
-            c.trailingAnchor.constraint(lessThanOrEqualTo: b.trailingAnchor, constant: -12),
+            c.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -12),
             c.topAnchor.constraint(equalTo: b.topAnchor, constant: 12),
             c.bottomAnchor.constraint(equalTo: b.bottomAnchor, constant: -12),
         ])
@@ -129,5 +137,26 @@ final class ShellExamPlan: UITableViewController {
         tableView.reloadRows(at: [ip], with: .none)
         navigationItem.rightBarButtonItem?.isEnabled = !picked.isEmpty
         navigationItem.rightBarButtonItem?.title = picked.isEmpty ? "Plan" : "Plan \(picked.count)"
+    }
+}
+
+/// a thin progress bar
+final class ShellProgress: UIView {
+    private let fill = UIView()
+    private let value: Double
+    init(_ value: Double, color: UIColor, track: UIColor) {
+        self.value = max(0, min(1, value))
+        super.init(frame: .zero)
+        backgroundColor = track
+        layer.cornerRadius = 2.5
+        fill.backgroundColor = color
+        fill.layer.cornerRadius = 2.5
+        addSubview(fill)
+        heightAnchor.constraint(equalToConstant: 5).isActive = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        fill.frame = CGRect(x: 0, y: 0, width: bounds.width * value, height: bounds.height)
     }
 }
