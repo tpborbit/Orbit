@@ -1,3 +1,4 @@
+import { cornellLines } from '../canvas/cornell'
 import {
   PDFDocument,
   PDFPage,
@@ -484,6 +485,12 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
         for (let x = 24; x < p.width; x += 24) ops.push(moveTo(x, 0), lineTo(x, p.height), stroke())
       }
       if (p.source.template === 'dotted') for (let x = 24; x < p.width; x += 24) for (let y = 24; y < p.height; y += 24) ops.push(...ellipseOps(x, y, 0.9, 0.9), fill())
+      if (p.source.template === 'cornell') {
+        const c = cornellLines(p.width, p.height)
+        for (const [x1, y1, x2, y2] of c.rules) ops.push(moveTo(x1, y1), lineTo(x2, y2), stroke())
+        ops.push(setLineWidth(1.1))
+        for (const [x1, y1, x2, y2] of c.frame) ops.push(moveTo(x1, y1), lineTo(x2, y2), stroke())
+      }
       ops.push(popGraphicsState())
       for (let k = 0; k < ops.length; k += 4000) np.pushOperators(...ops.slice(k, k + 4000))
       finalPages.push(np)

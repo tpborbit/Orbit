@@ -538,6 +538,14 @@ export async function openNativeEditor(
               if (!boards.has(doc.id) && pid) await db.documents.update(doc.id, { lastPageId: pid })
             }
             break
+          case 'review-page': {
+            // "Review this page later": spaced reviews of this page as tasks (1, 3, 7, 14, 30 days)
+            const pid = (c as unknown as { pageId?: string }).pageId
+            if (!pid || boards.has(doc.id)) break
+            const r = await import('../studyPlan/studyPlan').then((m) => m.scheduleReview(doc.id, pid))
+            if (r) send({ toast: r.added ? 'Review tomorrow, then after 3, 7, 14 and 30 days' : 'This page is already waiting for a review' })
+            break
+          }
           case 'store-image': {
             // a photo or file picked in the native editor: stored here like the classic editor's
             const a = c as unknown as { data: string; name: string; type: string; ownerId: string; x: number; y: number; pageWidth: number; width?: number; originalFileId?: string }

@@ -101,7 +101,7 @@ class OrbitSheet: UIViewController {
 // MARK: Add pages
 
 final class AddPagesController: OrbitSheet {
-    static let templates = ["same", "blank", "lined", "dotted", "grid"]
+    static let templates = ["same", "blank", "lined", "dotted", "grid", "cornell"]
     static let sizes: [(id: String, label: String)] = [("same", "Same as this page"), ("a4", "A4"), ("a5", "A5"), ("b5", "B5"), ("letter", "US Letter"), ("legal", "US Legal"), ("tablet", "Tablet 4:3"), ("slide", "Slide 16:9"), ("square", "Square")]
     private var bg = "lined"
     private var size = "same"
@@ -121,7 +121,7 @@ final class AddPagesController: OrbitSheet {
         guard let host = host else { return }
         let cur = host.config.pages.indices.contains(host.currentPage) ? host.config.pages[host.currentPage] : nil
         let isPdf = cur?.fileId != nil
-        group("Background", segmented(["Same as this", "Blank", "Lined", "Dotted", "Grid"], 2) { [weak self] i in
+        group("Background", segmented(["Same as this", "Blank", "Lined", "Dotted", "Grid", "Cornell"], 2) { [weak self] i in
             self?.bg = AddPagesController.templates[i]
             self?.refresh()
         }, note: isPdf ? note("“Same as this” adds a clean copy of this page’s PDF background — without your writing.") : nil)

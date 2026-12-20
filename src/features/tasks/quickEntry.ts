@@ -1,8 +1,15 @@
 /**
  * Typed dates in a new task: "lab report fri 3pm", "call mum tomorrow 18:30", "essay 20 dec", "quiz next week".
  * Returns the title without the date words, plus the date (yyyy-MM-dd) and time (HH:mm) found, if any.
- * English day/month names only; anything not understood stays in the title.
+ * English and Thai: "สอบเภสัช 15 ม.ค.", "ส่งรายงานพรุ่งนี้ 15.30 น.", "ติวสัปดาห์หน้า", "นัดวันศุกร์".
+ * Anything not understood stays in the title.
  */
+const TH_MONTHS: Array<[RegExp, number]> = [
+  [/มกราคม|ม\.ค\.?/, 0], [/กุมภาพันธ์|ก\.พ\.?/, 1], [/มีนาคม|มี\.ค\.?/, 2], [/เมษายน|เม\.ย\.?/, 3],
+  [/พฤษภาคม|พ\.ค\.?/, 4], [/มิถุนายน|มิ\.ย\.?/, 5], [/กรกฎาคม|ก\.ค\.?/, 6], [/สิงหาคม|ส\.ค\.?/, 7],
+  [/กันยายน|ก\.ย\.?/, 8], [/ตุลาคม|ต\.ค\.?/, 9], [/พฤศจิกายน|พ\.ย\.?/, 10], [/ธันวาคม|ธ\.ค\.?/, 11],
+]
+const TH_DAYS: Array<[string, number]> = [['อาทิตย์', 0], ['จันทร์', 1], ['อังคาร', 2], ['พุธ', 3], ['พฤหัสบดี', 4], ['พฤหัส', 4], ['ศุกร์', 5], ['เสาร์', 6]]
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -25,8 +32,38 @@ export function parseTaskEntry(input: string, now = new Date()): { title: string
     return Number(m[1]) <= 12
   })
   if (!dueTime) take(/\s(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\s/, (m) => ((dueTime = `${pad(Number(m[1]))}:${m[2]}`), true))
+  // Thai time: 15.30 น. / 15:30 น. / 9 โมง
+  if (!dueTime) take(/\s?(?:เวลา\s*)?([01]?\d|2[0-3])[.:]([0-5]\d)\s*น\.?/, (m) => ((dueTime = `${pad(Number(m[1]))}:${m[2]}`), true))
+  // Thai dates (words run together in Thai, so no spaces are needed around them)
+  const inDays = (n: number) => key(new Date(day0.getTime() + n * 864e5))
+  take(/(?:อาทิตย์|สัปดาห์)หน้า/, () => ((dueDate = inDays(7)), true))
+  if (!dueDate) take(/มะรืน(?:นี้)?/, () => ((dueDate = inDays(2)), true))
+  if (!dueDate) take(/พรุ่งนี้/, () => ((dueDate = inDays(1)), true))
+  if (!dueDate) take(/(?:วันนี้|คืนนี้)/, () => ((dueDate = inDays(0)), true))
+  if (!dueDate)
+    for (const [re, mi] of TH_MONTHS) {
+      take(new RegExp(`(\\d{1,2})\\s*(?:${re.source})(?:\\s*(25\\d\\d|20\\d\\d))?`), (m) => {
+        // a year can be Buddhist (2570) or Common Era (2027)
+        const y = m[2] ? (Number(m[2]) > 2400 ? Number(m[2]) - 543 : Number(m[2])) : day0.getFullYear()
+        const d = new Date(y, mi, Number(m[1]))
+        if (!m[2] && d < day0) d.setFullYear(d.getFullYear() + 1)
+        dueDate = key(d)
+        return true
+      })
+      if (dueDate) break
+    }
+  if (!dueDate)
+    for (const [name, want] of TH_DAYS) {
+      take(new RegExp(`(?:วัน)?${name}(?:หน้า)?`), () => {
+        let diff = (want - day0.getDay() + 7) % 7
+        if (diff === 0) diff = 7
+        dueDate = inDays(diff)
+        return true
+      })
+      if (dueDate) break
+    }
   // dates
-  take(/\s(today|tonight)\s/i, () => ((dueDate = key(day0)), true))
+  if (!dueDate) take(/\s(today|tonight)\s/i, () => ((dueDate = key(day0)), true))
   if (!dueDate) take(/\s(tomorrow|tmr|tmrw)\s/i, () => ((dueDate = key(new Date(day0.getTime() + 864e5))), true))
   if (!dueDate) take(/\snext\s+week\s/i, () => ((dueDate = key(new Date(day0.getTime() + 7 * 864e5))), true))
   if (!dueDate)

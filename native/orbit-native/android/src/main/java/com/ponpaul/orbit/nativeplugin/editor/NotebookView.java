@@ -380,6 +380,20 @@ final class NotebookView extends View {
                 paint.setColor(dark ? Color.argb(64, 255, 255, 255) : Color.argb(71, 30, 40, 80));
                 for (double x = step; x < w; x += step) for (double y = step; y < h; y += step) c.drawCircle((float) x, (float) y, 0.9f, paint);
                 break;
+            case "cornell": {
+                // Cornell notes, the same numbers as src/canvas/cornell.ts: title line y 72, cue column at 30 % of
+                // the width, summary line at 80 % of the height (on the 24 pt rule), ruled lines every 24 pt
+                double top = 72, cue = Math.round(w * 0.3), sum = 24 * Math.round(h * 0.8 / 24);
+                for (double y = top + 24; y < sum; y += step) c.drawLine((float) (cue + 8), (float) y, (float) (w - 24), (float) y, line);
+                for (double y = sum + 24; y < h - 24; y += step) c.drawLine(24, (float) y, (float) (w - 24), (float) y, line);
+                line.setStrokeWidth(1.25f);
+                line.setColor(dark ? Color.argb(71, 255, 255, 255) : Color.argb(97, 30, 60, 120));
+                c.drawLine(24, (float) top, (float) (w - 24), (float) top, line);
+                c.drawLine((float) cue, (float) top, (float) cue, (float) sum, line);
+                c.drawLine(24, (float) sum, (float) (w - 24), (float) sum, line);
+                line.setStrokeWidth(0.75f);
+                break;
+            }
             default:
                 break;
         }

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Flag, CheckSquare, LayoutGrid, ClipboardPaste, Download, Ellipsis, FilePlus2, Files, ListTodo, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Brain, Flag, CheckSquare, LayoutGrid, ClipboardPaste, Download, Ellipsis, FilePlus2, Files, ListTodo, Trash2 } from 'lucide-react'
 import { LinkToTaskDialog } from '../features/tasks/LinkToTask'
 import { OpenDocsList } from '../features/docs/OpenDocsList'
 import { useOpenDocs } from '../features/docs/openDocs'
 import type { OrbitDocument } from '../db/types'
 import { GlassButton, GlassPanel, GlassPopover } from '../components/glass'
 import { cx } from '../lib/util'
+import { toast } from '../components/glass/toast'
 import { PageThumb } from './PageThumb'
 import { PageGrid } from './PageGrid'
 
@@ -355,6 +356,17 @@ export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste
               { label: 'Move up', icon: <ArrowUp size={16} />, on: () => onMove(menuFor, menuFor - 1), off: menuFor === 0 },
               { label: 'Move down', icon: <ArrowDown size={16} />, on: () => onMove(menuFor, menuFor + 1), off: menuFor === n - 1 },
               { label: doc.pages[menuFor]?.flagged ? 'Unflag page' : 'Flag page', icon: <Flag size={16} />, on: () => onFlag([doc.pages[menuFor].id], !doc.pages[menuFor]?.flagged) },
+              {
+                label: 'Review this page later',
+                icon: <Brain size={16} />,
+                on: () => {
+                  const pid = doc.pages[menuFor].id
+                  void import('../features/studyPlan/studyPlan').then(async (m) => {
+                    const r = await m.scheduleReview(doc.id, pid)
+                    if (r) toast(r.added ? 'Review tomorrow, then after 3, 7, 14 and 30 days' : 'This page is already waiting for a review', 'success')
+                  })
+                },
+              },
               { label: 'Copy page', icon: <Files size={16} />, on: () => onCopy(menuFor) },
               ...(onPaste ? [{ label: 'Paste page after', icon: <ClipboardPaste size={16} />, on: () => onPaste(menuFor) }] : []),
               { label: 'Remove page', icon: <Trash2 size={16} />, on: () => onRemove(menuFor), danger: true },

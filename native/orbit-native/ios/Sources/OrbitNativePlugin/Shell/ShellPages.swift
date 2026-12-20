@@ -344,6 +344,9 @@ class ShellPage: UIView {
         }
         if !task.str("dueTime").isEmpty { meta.append(task.str("dueTime")) }
         if task.num("subtasks") > 0 { meta.append("☑︎ \(Int(task.num("subtasksDone")))/\(Int(task.num("subtasks")))") }
+        let tags = task["tags"] as? [String] ?? []
+        if task.num("review") >= 0, task["review"] != nil { meta.append("📖 review \(Int(task.num("review")) + 1) of 5") }
+        if tags.contains("exam"), !due.isEmpty { let n = ShellPage.examDays(due); meta.append(n > 1 ? "🎓 exam in \(n) days" : n == 1 ? "🎓 exam tomorrow" : n == 0 ? "🎓 exam today" : "🎓 exam") }
         if !task.str("repeat").isEmpty { meta.append("↻ " + (["daily:1": "daily", "weekly:1": "weekly", "weekly:2": "every 2 weeks", "monthly:1": "monthly"][task.str("repeat")] ?? "repeats")) }
         var right: [UIView] = []
         if let p = st.projects.first(where: { $0.str("id") == task.str("projectId") }) {
@@ -450,7 +453,11 @@ class ShellPage: UIView {
             nav.modalPresentationStyle = .formSheet
             self?.root?.present(nav)
         }
-        return UIMenu(children: [
+        // a task linked to a notebook page (page reviews): open it there
+        let openPage: [UIMenuElement] = task.str("doc").isEmpty ? [] : [UIAction(title: "Open the page", image: UIImage(systemName: "book")) { _ in
+            OrbitShell.command("openDoc", ["id": task.str("doc"), "pageId": task.str("page")])
+        }]
+        return UIMenu(children: openPage + [
             UIAction(title: "Focus on this", image: UIImage(systemName: "timer")) { [weak self] _ in
                 OrbitShell.command("focusStart", ["taskId": id])
                 self?.root?.go("/focus")

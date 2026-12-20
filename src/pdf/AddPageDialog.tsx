@@ -88,9 +88,9 @@ export function AddPageDialog({ open, onClose, doc, index, onAdd }: { open: bool
     >
       <div className="flex flex-col gap-4" data-testid="add-pages">
         <Group label="Background">
-          <div className="grid grid-cols-5 gap-2">
+          <div className="grid grid-cols-6 gap-2">
             {cur && bgOption('same', 'Same as this', <PageThumb doc={doc} page={cur} className="h-full w-full object-cover" />)}
-            {(['blank', 'lined', 'dotted', 'grid'] as PageTemplate[]).map((t) => bgOption(t, t[0].toUpperCase() + t.slice(1), <TemplatePreview t={t} />))}
+            {(['blank', 'lined', 'dotted', 'grid', 'cornell'] as PageTemplate[]).map((t) => bgOption(t, t[0].toUpperCase() + t.slice(1), <TemplatePreview t={t} />))}
           </div>
           {sameBg && cur?.source.kind === 'pdf' && <p className="mt-1.5 text-[12px] text-[var(--text-2)]">A clean copy of this page’s PDF background — without your writing.</p>}
         </Group>
@@ -173,6 +173,14 @@ function TemplatePreview({ t }: { t: PageTemplate }) {
           </g>
         ))}
       {t === 'dotted' && [8, 16, 24, 32, 40].flatMap((x) => [8, 16, 24, 32, 40, 48, 56].map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r={0.9} fill={c} />))}
+      {t === 'cornell' && (
+        <g stroke={c}>
+          {[16, 21, 26, 31, 36, 41, 46].map((y) => <line key={y} x1={17} x2={44} y1={y} y2={y} strokeWidth={0.6} />)}
+          <line x1={3} x2={45} y1={8} y2={8} strokeWidth={1.2} />
+          <line x1={14} x2={14} y1={8} y2={51} strokeWidth={1.2} />
+          <line x1={3} x2={45} y1={51} y2={51} strokeWidth={1.2} />
+        </g>
+      )}
     </svg>
   )
 }

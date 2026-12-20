@@ -228,6 +228,19 @@ final class PageView: UIView {
                 x += step
             }
             l.fillColor = (dark ? UIColor(white: 1, alpha: 0.25) : UIColor(red: 30 / 255, green: 40 / 255, blue: 80 / 255, alpha: 0.28)).cgColor
+        case "cornell":
+            // the ruled lines here; the title line, cue column and summary box a little stronger, on their own layer
+            let c = Cornell.lines(w: w, h: h)
+            Cornell.add(c.rules, to: path)
+            let fp = CGMutablePath()
+            Cornell.add(c.frame, to: fp)
+            let f = CAShapeLayer()
+            f.frame = bounds
+            f.path = fp
+            f.fillColor = nil
+            f.strokeColor = (dark ? UIColor(white: 1, alpha: 0.28) : UIColor(red: 30 / 255, green: 60 / 255, blue: 120 / 255, alpha: 0.38)).cgColor
+            f.lineWidth = 1.25
+            layer.addSublayer(f)
         default: break
         }
         l.path = path

@@ -2819,6 +2819,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             UIAction(title: "Duplicate page", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.pageCommand("page-duplicate") },
             UIAction(title: "Rotate page", image: UIImage(systemName: "rotate.right")) { [weak self] _ in self?.pageCommand("page-rotate") },
             UIAction(title: flagged ? "Unflag page" : "Flag page", image: UIImage(systemName: flagged ? "flag.slash" : "flag")) { [weak self] _ in self?.pageCommand("page-flag") },
+            UIAction(title: "Review this page later", image: UIImage(systemName: "brain.head.profile")) { [weak self] _ in self?.pageCommandRaw("review-page") },
             UIAction(title: "Move page up", image: UIImage(systemName: "arrow.up"), attributes: i == 0 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i - 1]) },
             UIAction(title: "Move page down", image: UIImage(systemName: "arrow.down"), attributes: i >= config.pages.count - 1 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i + 1]) },
             UIAction(title: "Delete page", image: UIImage(systemName: "trash"), attributes: config.pages.count <= 1 ? [.disabled, .destructive] : .destructive) { [weak self] _ in self?.confirmDeletePage() },
@@ -2837,7 +2838,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         guard let i = config.pages.firstIndex(where: { $0.id == pageId }) else { return UIMenu(children: []) }
         let p = config.pages[i]
-        let templates: [(String, String, String)] = [("blank", "Blank", "doc"), ("lined", "Lined", "line.3.horizontal"), ("dotted", "Dotted", "circle.grid.3x3"), ("grid", "Grid", "squareshape.split.3x3")]
+        let templates: [(String, String, String)] = [("blank", "Blank", "doc"), ("lined", "Lined", "line.3.horizontal"), ("dotted", "Dotted", "circle.grid.3x3"), ("grid", "Grid", "squareshape.split.3x3"), ("cornell", "Cornell", "rectangle.split.2x1")]
         let background = UIMenu(title: "Change template", image: UIImage(systemName: "doc.richtext"), children: templates.map { t in
             UIAction(title: t.1, image: UIImage(systemName: t.2), state: p.template == t.0 ? .on : .off) { _ in cmd("page-template", ["template": t.0]) }
         })
@@ -2852,6 +2853,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             ] + (p.kind == "pdf" ? [] : [background])),
             UIMenu(options: .displayInline, children: [
                 UIAction(title: p.flagged ? "Unflag" : "Flag", image: UIImage(systemName: p.flagged ? "flag.slash" : "flag")) { _ in cmd("page-flag", [:]) },
+                UIAction(title: "Review later", image: UIImage(systemName: "brain.head.profile")) { _ in cmd("review-page", [:]) },
                 UIAction(title: "Export page…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport(selected: [pageId]) },
             ]),
             UIAction(title: "Delete page", image: UIImage(systemName: "trash"), attributes: config.pages.count <= 1 ? [.disabled, .destructive] : .destructive) { [weak self] _ in

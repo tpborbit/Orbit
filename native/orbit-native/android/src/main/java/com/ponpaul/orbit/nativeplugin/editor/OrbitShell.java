@@ -677,8 +677,8 @@ public final class OrbitShell extends FrameLayout {
         name.setHint("Untitled notebook");
         name.setSingleLine(true);
         c.addView(name);
-        String[] tpl = {"lined", "dotted", "grid", "blank"};
-        String[] labels = {"Lined", "Dotted", "Grid", "Blank"};
+        String[] tpl = {"lined", "dotted", "grid", "blank", "cornell"};
+        String[] labels = {"Lined", "Dotted", "Grid", "Blank", "Cornell"};
         final int[] pick = {0};
         android.widget.RadioGroup g = new android.widget.RadioGroup(getContext());
         g.setOrientation(LinearLayout.HORIZONTAL);

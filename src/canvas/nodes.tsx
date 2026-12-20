@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { cornellLines } from './cornell'
 import { Arrow, Circle, Ellipse, Group, Image as KImage, Line, Rect, Shape, Text } from 'react-konva'
 import type Konva from 'konva'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -635,8 +636,10 @@ export function TemplateLines({ w, h, template, k = 1, dark }: { w: number; h: n
       for (let y = step; y < h; y += step) out.push([0, y, w, y])
       for (let x = step; x < w; x += step) out.push([x, 0, x, h])
     }
+    if (template === 'cornell') out.push(...cornellLines(w, h).rules)
     return out
   }, [w, h, template])
+  const frame = useMemo(() => (template === 'cornell' ? cornellLines(w, h).frame : []), [w, h, template])
   const color = dark ? 'rgba(255,255,255,0.12)' : 'rgba(30,60,120,0.16)'
   if (template === 'dotted') {
     return (
@@ -662,6 +665,17 @@ export function TemplateLines({ w, h, template, k = 1, dark }: { w: number; h: n
           ctx.strokeStyle = color
           ctx.lineWidth = 0.75
           ctx.stroke()
+          // Cornell: the title line, cue column and summary box, a little stronger
+          if (frame.length) {
+            ctx.beginPath()
+            for (const [x1, y1, x2, y2] of frame) {
+              ctx.moveTo(x1, y1)
+              ctx.lineTo(x2, y2)
+            }
+            ctx.strokeStyle = dark ? 'rgba(255,255,255,0.28)' : 'rgba(30,60,120,0.38)'
+            ctx.lineWidth = 1.25
+            ctx.stroke()
+          }
         }}
       />
     </Group>

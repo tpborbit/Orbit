@@ -257,7 +257,7 @@ export type CanvasObject = {
 
 /* ------------------------- Documents & PDFs --------------------------- */
 
-export type PageTemplate = 'blank' | 'lined' | 'dotted' | 'grid'
+export type PageTemplate = 'blank' | 'lined' | 'dotted' | 'grid' | 'cornell'
 
 export type PageSource =
   // 0-based index in the original PDF. `fileId` is set when the page was pasted from another
@@ -400,6 +400,8 @@ export interface Task extends BaseRecord {
   links?: Array<{ documentId: string; pageId?: string }>
   /** id of the recurring task this one was generated from */
   recurringFromId?: string
+  /** a spaced review of a page (documentId/pageId): which review this is, 0 = the first (see REVIEW_DAYS) */
+  reviewStep?: number
 }
 
 /* ------------------------- Projects & goals --------------------------- */

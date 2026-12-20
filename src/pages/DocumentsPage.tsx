@@ -655,7 +655,7 @@ function NewNotebookDialog({ open, onClose }: { open: boolean; onClose: () => vo
           <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Physics notes" data-autofocus />
         </Field>
         <Field label="Page style">
-          <GlassSegmentedControl value={template} onChange={setTemplate} options={(['blank', 'lined', 'dotted', 'grid'] as const).map((t) => ({ value: t, label: t[0].toUpperCase() + t.slice(1) }))} />
+          <GlassSegmentedControl value={template} onChange={setTemplate} options={(['blank', 'lined', 'dotted', 'grid', 'cornell'] as const).map((t) => ({ value: t, label: t[0].toUpperCase() + t.slice(1) }))} />
         </Field>
         <Field label="Paper">
           <GlassSegmentedControl value={paper} onChange={setPaper} options={[{ value: 'white', label: 'White' }, { value: 'cream', label: 'Cream' }, { value: 'dark', label: 'Dark' }]} />

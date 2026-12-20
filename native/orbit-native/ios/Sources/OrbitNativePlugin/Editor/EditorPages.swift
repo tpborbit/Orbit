@@ -605,6 +605,13 @@ final class PageThumbCell: UICollectionViewCell {
                             while y < ph { c.fillEllipse(in: CGRect(x: x - 1.5, y: y - 1.5, width: 3, height: 3)); y += step }
                             x += step
                         }
+                    case "cornell":
+                        let cl = Cornell.lines(w: pw, h: ph)
+                        for s in cl.rules { c.move(to: s.0); c.addLine(to: s.1) }
+                        c.strokePath()
+                        c.setLineWidth(3)
+                        for s in cl.frame { c.move(to: s.0); c.addLine(to: s.1) }
+                        c.strokePath()
                     default: break
                     }
                 }

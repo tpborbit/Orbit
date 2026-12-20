@@ -40,7 +40,10 @@ export function PageThumb({ doc, page, className }: { doc: OrbitDocument; page: 
           ? `repeating-linear-gradient(to bottom, transparent 0 9px, ${line} 9px 10px), repeating-linear-gradient(to right, transparent 0 9px, ${line} 9px 10px)`
           : page.source.template === 'dotted'
             ? `radial-gradient(${line} 1px, transparent 1.2px) 0 0 / 10px 10px`
-            : 'none'
+            : page.source.template === 'cornell'
+              ? // the cue column (30 %), the title line and the summary box (80 %), over ruled lines
+                `linear-gradient(to right, transparent calc(30% - 1px), ${line} calc(30% - 1px) 30%, transparent 30%) 0 9% / 100% 71% no-repeat, linear-gradient(to bottom, transparent calc(9% - 1px), ${line} calc(9% - 1px) 9%, transparent 9% calc(80% - 1px), ${line} calc(80% - 1px) 80%, transparent 80%), repeating-linear-gradient(to bottom, transparent 0 9px, ${line} 9px 10px)`
+              : 'none'
       : 'none'
   return (
     <div

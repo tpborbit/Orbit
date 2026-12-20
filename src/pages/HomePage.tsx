@@ -14,6 +14,7 @@ import { filterTasks } from '../lib/metrics'
 import { formatClock, formatMinutes, toDateKey, cx } from '../lib/util'
 import { MODE_LABEL, useFocus } from '../stores/focus'
 import { remaining } from '../lib/timer'
+import { ExamsCard } from '../features/studyPlan/ExamsCard'
 
 function greeting(h: number) {
   return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
@@ -102,6 +103,10 @@ export function HomePage() {
                 </div>
               )}
             </GlassPanel>
+          </Section>
+
+          <Section title="Exams">
+            <ExamsCard tasks={tasks} />
           </Section>
 
           {recent.length > 0 && (

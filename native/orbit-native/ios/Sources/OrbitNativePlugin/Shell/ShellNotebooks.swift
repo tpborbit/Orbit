@@ -797,6 +797,15 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
                     while y < h { g.fillEllipse(in: CGRect(x: x - 1.2, y: y - 1.2, width: 2.4, height: 2.4)); y += step }
                     x += step
                 }
+            case "cornell":
+                // the cover is the page at 300 × 400: the A4 numbers scaled down
+                let k = w / 595
+                let cl = Cornell.lines(w: 595, h: h / k)
+                for s in cl.rules where s.0.y.truncatingRemainder(dividingBy: 48) == 0 { g.move(to: CGPoint(x: s.0.x * k, y: s.0.y * k)); g.addLine(to: CGPoint(x: s.1.x * k, y: s.1.y * k)) }
+                g.strokePath()
+                g.setLineWidth(1.6)
+                for s in cl.frame { g.move(to: CGPoint(x: s.0.x * k, y: s.0.y * k)); g.addLine(to: CGPoint(x: s.1.x * k, y: s.1.y * k)) }
+                g.strokePath()
             default: break
             }
         }
@@ -1866,7 +1875,7 @@ final class ShellNewNotebook: UITableViewController {
         case (0, _):
             embed(titleField, in: c)
         case (1, 0):
-            embed(segmented([("blank", "Blank"), ("lined", "Lined"), ("dotted", "Dotted"), ("grid", "Grid")], template, id: "Page style") { [weak self] v in self?.template = v }, in: c)
+            embed(segmented([("blank", "Blank"), ("lined", "Lined"), ("dotted", "Dotted"), ("grid", "Grid"), ("cornell", "Cornell")], template, id: "Page style") { [weak self] v in self?.template = v }, in: c)
         case (1, _):
             embed(segmented([("white", "White"), ("cream", "Cream"), ("dark", "Dark")], paper, id: "Paper") { [weak self] v in self?.paper = v }, in: c)
         case (2, 0):

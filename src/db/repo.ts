@@ -262,6 +262,9 @@ function nextDue(dateKey: string, r: NonNullable<Task['recurrence']>) {
   return toDateKey(next)
 }
 
+/** spaced review of a page: the days after which each review comes (counted from the review before) */
+export const REVIEW_DAYS = [1, 3, 7, 14, 30]
+
 /**
  * Toggle completion. Completing a recurring task creates the next occurrence once
  * (guarded so re-completing never creates duplicates).
@@ -290,6 +293,28 @@ export async function setTaskDone(id: string, done: boolean) {
               tags: [...t.tags],
               subtasks: t.subtasks.map((s) => ({ ...s, id: newId(), done: false })),
               recurrence: t.recurrence,
+              recurringFromId: t.id,
+            }),
+          )
+        }
+      }
+      // a page review done: the next one, a little further away (1 → 3 → 7 → 14 → 30 days)
+      if (t.reviewStep !== undefined && t.reviewStep < REVIEW_DAYS.length - 1) {
+        const exists = await db.tasks.filter((x) => x.recurringFromId === t.id).count()
+        if (!exists) {
+          const step = t.reviewStep + 1
+          await db.tasks.add(
+            blankTask({
+              title: t.title,
+              description: t.description,
+              priority: t.priority,
+              dueDate: toDateKey(addDays(new Date(), REVIEW_DAYS[step])),
+              projectId: t.projectId,
+              subject: t.subject,
+              tags: [...t.tags],
+              documentId: t.documentId,
+              pageId: t.pageId,
+              reviewStep: step,
               recurringFromId: t.id,
             }),
           )
