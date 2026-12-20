@@ -52,3 +52,17 @@ test('dark theme: board bars are nearly solid over the light canvas', async ({ p
   const fill = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--glass-fill').trim())
   expect(fill).toContain('0.93')
 })
+
+test('phone: the focus pill never covers a page header button', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await freshApp(page, '/focus')
+  await page.getByRole('button', { name: /^start$/i }).first().click()
+  await page.goto('/#/tasks')
+  const pill = page.getByRole('button', { name: 'Open focus timer' })
+  await expect(pill).toBeVisible()
+  const btn = page.getByRole('button', { name: /new task/i }).first()
+  const a = (await pill.boundingBox())!
+  const b = (await btn.boundingBox())!
+  const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  expect(overlap).toBe(false)
+})

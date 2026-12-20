@@ -14,7 +14,7 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
   // room on the right only while the focus timer's pill floats there (top right)
   const pill = useFocus((s) => s.timer.status !== 'idle')
   return (
-    <header data-testid="page-header" className={cx('mb-5 flex flex-wrap items-end justify-between gap-3 pr-0', pill && 'sm:pr-40')}>
+    <header data-testid="page-header" className={cx('mb-5 flex flex-wrap items-end justify-between gap-3 pr-0', pill && 'pr-36 sm:pr-40')}>
       <div className="min-w-0">
         <h1 className="page-title text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">{title}</h1>
         {subtitle && <div className="mt-1 text-[15px] text-[var(--text-2)]">{subtitle}</div>}
