@@ -644,7 +644,7 @@ export interface SyncOutboxEntry {
  * Only the item's own record is moved here; its ink and pages stay where they are, unreachable,
  * until the item is restored or removed for good. */
 export interface TrashItem extends BaseRecord {
-  kind: 'document' | 'folder' | 'note' | 'board' | 'recording'
+  kind: 'document' | 'folder' | 'note' | 'board' | 'recording' | 'handwriting'
   /** id of the deleted item */
   itemId: string
   /** shown in the bin */
@@ -657,6 +657,8 @@ export interface TrashItem extends BaseRecord {
     board?: Board
     /** a voice recording (its audio stays in the files table until removed for good) */
     recording?: Recording
+    /** a handwriting from Settings › My handwriting (its letters) */
+    handwriting?: import('../features/handwriting/types').Handwriting
     /** a folder with everything inside it (sub-folders and their documents) */
     folders?: DocFolder[]
     documents?: OrbitDocument[]

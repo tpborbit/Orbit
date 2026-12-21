@@ -90,7 +90,7 @@ final class ShellTrash: ShellPage {
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         for it in items {
-            let sym = ["document": "doc.richtext", "folder": "folder", "note": "note.text", "board": "square.grid.2x2", "recording": "waveform"][it.str("kind")] ?? "doc"
+            let sym = ["document": "doc.richtext", "folder": "folder", "note": "note.text", "board": "square.grid.2x2", "recording": "waveform", "handwriting": "signature"][it.str("kind")] ?? "doc"
             let i = UIImageView(image: UIImage(systemName: sym))
             i.tintColor = t.text2
             let when = iso.date(from: it.str("deletedAt")) ?? Date()

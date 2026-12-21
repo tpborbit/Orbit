@@ -33,7 +33,9 @@ export async function saveHandwriting(h: Partial<Handwriting> & { glyphs: Record
 }
 
 export async function deleteHandwriting(id: string) {
-  await db.handwritings.delete(id)
+  // to the Recycle Bin (30 days, on every device), not gone for good
+  const { trashHandwriting } = await import('../../db/trash')
+  await trashHandwriting(id)
   if (defaultHandwritingId() === id) {
     const next = (await db.handwritings.orderBy('updatedAt').reverse().first())?.id ?? ''
     setDefaultHandwriting(next)

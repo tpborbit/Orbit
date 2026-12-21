@@ -52,6 +52,16 @@ export async function trashRecording(r: Recording) {
   })
 }
 
+/** a handwriting (Settings › My handwriting) goes to the bin; ink already written with it stays on the pages */
+export async function trashHandwriting(id: string) {
+  await db.transaction('rw', db.handwritings, db.trash, async () => {
+    const h = await db.handwritings.get(id)
+    if (!h) return
+    await db.trash.add(entry('handwriting', id, h.name || 'My handwriting', { handwriting: h }))
+    await db.handwritings.delete(id)
+  })
+}
+
 /** a folder goes to the bin with everything inside it (sub-folders and their documents) */
 export async function trashFolder(folder: DocFolder) {
   await db.transaction('rw', db.folders, db.documents, db.trash, async () => {
@@ -77,7 +87,7 @@ export async function trashFolder(folder: DocFolder) {
 
 /** put an item back where it was (to the top level if its folder is gone) */
 export async function restoreTrash(t: TrashItem) {
-  await db.transaction('rw', [db.documents, db.folders, db.notes, db.boards, db.recordings, db.trash], async () => {
+  await db.transaction('rw', [db.documents, db.folders, db.notes, db.boards, db.recordings, db.handwritings, db.trash], async () => {
     const folderExists = async (id?: string) => !id || !!(await db.folders.get(id))
     const p = t.payload
     if (p.document) {
@@ -87,6 +97,7 @@ export async function restoreTrash(t: TrashItem) {
     if (p.note) await db.notes.put({ ...p.note, updatedAt: nowIso() })
     if (p.board) await db.boards.put({ ...p.board, updatedAt: nowIso() })
     if (p.recording) await db.recordings.put({ ...p.recording, updatedAt: nowIso() })
+    if (p.handwriting) await db.handwritings.put({ ...p.handwriting, updatedAt: nowIso() })
     if (p.folders?.length) {
       const top = p.folders.find((f) => f.id === t.itemId)
       for (const f of p.folders) {
