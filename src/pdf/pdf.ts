@@ -315,15 +315,22 @@ export function pageLinks(fileId: string, index: number): Promise<PdfLink[]> {
 
 /** Page sizes (display points, rotation applied) for import. */
 export async function readPageInfo(pdf: PDFDocumentProxy, onProgress?: (done: number) => void) {
-  const out: Array<{ width: number; height: number; rotation: number }> = []
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const page = await pdf.getPage(i)
-    const vp = page.getViewport({ scale: 1 })
-    out.push({ width: vp.width, height: vp.height, rotation: page.rotate })
-    page.cleanup()
-    if (i % 10 === 0) onProgress?.(i)
+  const out: Array<{ width: number; height: number; rotation: number }> = new Array(pdf.numPages)
+  // pages asked for in batches: each getPage is a round trip to the PDF worker, so one at a time was slow
+  // on long lecture PDFs (200 pages: most of the 4 s import)
+  const BATCH = 24
+  for (let start = 1; start <= pdf.numPages; start += BATCH) {
+    const end = Math.min(pdf.numPages, start + BATCH - 1)
+    await Promise.all(
+      Array.from({ length: end - start + 1 }, async (_, k) => {
+        const page = await pdf.getPage(start + k)
+        const vp = page.getViewport({ scale: 1 })
+        out[start + k - 1] = { width: vp.width, height: vp.height, rotation: page.rotate }
+        page.cleanup()
+      }),
+    )
+    onProgress?.(end)
   }
-  onProgress?.(pdf.numPages)
   return out
 }
 
