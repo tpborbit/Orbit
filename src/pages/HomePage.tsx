@@ -10,7 +10,7 @@ import { createBoard, createTask, getDayBoard } from '../db/repo'
 import { Page, Section } from '../components/Page'
 import { GlassButton, GlassPanel, ProgressBar } from '../components/glass'
 import { TaskRow } from '../features/tasks/TaskRow'
-import { filterTasks } from '../lib/metrics'
+import { filterTasks, sortTasks } from '../lib/metrics'
 import { formatClock, formatMinutes, toDateKey, cx } from '../lib/util'
 import { MODE_LABEL, useFocus } from '../stores/focus'
 import { remaining } from '../lib/timer'
@@ -39,7 +39,8 @@ export function HomePage() {
   const [quick, setQuick] = useState('')
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
 
-  const todayTasks = filterTasks(tasks, 'today', today).sort((a, b) => (a.dueTime ?? '99').localeCompare(b.dueTime ?? '99'))
+  // the same order as Tasks → Today: overdue first, then by time, then priority
+  const todayTasks = sortTasks(filterTasks(tasks, 'today', today), 'due')
   const doneToday = tasks.filter((t) => t.status === 'done' && t.completedAt && toDateKey(new Date(t.completedAt)) === today).length
   const priorities = (plan?.priorityTaskIds ?? []).map((id) => tasks.find((t) => t.id === id)).filter((t) => t && t.status !== 'done') as typeof tasks
   const focusMin = sessions.filter((s) => s.mode === 'focus').reduce((a, s) => a + s.elapsedMs, 0) / 60000

@@ -16,7 +16,7 @@ import { CafeMode } from '../features/cafe/CafeMode'
 
 const TAB_KEY = 'orbit-focus-tab'
 
-const MODE_COLOR: Record<FocusMode, string> = { focus: '#0a84ff', short_break: '#34c759', long_break: '#30b0c7' }
+const MODE_COLOR: Record<FocusMode, string> = { focus: 'var(--accent)', short_break: '#34c759', long_break: '#30b0c7' }
 
 function Ring({ progress, color, children }: { progress: number; color: string; children: React.ReactNode }) {
   const r = 120
@@ -35,7 +35,7 @@ function Ring({ progress, color, children }: { progress: number; color: string; 
           strokeLinecap="round"
           strokeDasharray={c}
           strokeDashoffset={c * (1 - progress)}
-          style={{ transition: 'stroke-dashoffset 260ms linear, stroke 300ms ease', filter: `drop-shadow(0 0 10px ${color}55)` }}
+          style={{ transition: 'stroke-dashoffset 260ms linear, stroke 300ms ease', filter: `drop-shadow(0 0 10px color-mix(in srgb, ${color} 33%, transparent))` }}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">{children}</div>
@@ -117,15 +117,17 @@ export function FocusPage() {
         />
       </div>
       {tab === 'cafe' && <CafeMode />}
-      <div className={cx('grid gap-5', tab === 'timer' ? 'lg:grid-cols-[1fr_360px]' : 'mt-5 max-w-[720px]')}>
+      <div className={cx('grid grid-cols-[minmax(0,1fr)] gap-5', tab === 'timer' ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : 'mt-5 max-w-[720px]')}>
         {tab === 'timer' && (
-        <GlassPanel large className="flex flex-col items-center gap-5 p-6 sm:p-8">
+        <GlassPanel large className="flex min-w-0 flex-col items-center gap-5 p-4 sm:p-8" data-testid="focus-timer-panel">
+          <div className="max-w-full overflow-x-auto">
           <GlassSegmentedControl
             label="Mode"
             value={t.mode}
             onChange={(m) => void s.setMode(m)}
             options={(['focus', 'short_break', 'long_break'] as FocusMode[]).map((m) => ({ value: m, label: MODE_LABEL[m] }))}
           />
+          </div>
           <Ring progress={progress} color={color}>
             <div className="text-[13px] font-semibold tracking-wider uppercase" style={{ color }}>
               {t.status === 'paused' ? 'Paused' : MODE_LABEL[t.mode]}

@@ -85,3 +85,14 @@ test('planner day view: the first hour label is not clipped at the top', async (
   })
   expect(lb.y).toBeGreaterThanOrEqual(scroller.top - 0.5)
 })
+
+test('phone: the focus timer fits the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await freshApp(page, '/focus')
+  const panel = page.getByTestId('focus-timer-panel')
+  await expect(panel).toBeVisible()
+  const b = (await panel.boundingBox())!
+  expect(b.x + b.width).toBeLessThanOrEqual(390)
+  const start = (await page.getByTestId('start').boundingBox())!
+  expect(start.x + start.width).toBeLessThanOrEqual(390)
+})

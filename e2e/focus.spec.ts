@@ -14,6 +14,8 @@ test('focus timer: start, pause, resume, navigate, reload, complete, history', a
   const display = page.getByTestId('timer-display')
   await expect(display).toHaveText('25:00')
 
+  // the installed clock runs in real time; stop it so slow page loads don't count
+  await page.clock.pauseAt(new Date('2026-10-20T09:05:00'))
   await page.getByTestId('start').click()
   await page.clock.runFor(60_000)
   await expect(display).toHaveText('24:00')
@@ -34,6 +36,8 @@ test('focus timer: start, pause, resume, navigate, reload, complete, history', a
 
   // Reload: remaining time is recalculated from timestamps (no double start, no false completion)
   await page.reload()
+  await page.clock.resume() // the app starts up on timers: let it, then check
+  await expect(display).toBeVisible()
   await page.clock.runFor(1000)
   await expect(display).toHaveText(/^2[01]:\d\d$|^22:00$/)
   expect(await table(page, 'focusSessions')).toHaveLength(0)
