@@ -1209,6 +1209,7 @@ extension EditorViewController {
         let text = ExportController.rangeText([0, 2, 3, 4, 8])
         let back = ExportController.parseRange(text, 12).map { Set($0) } == Set([0, 2, 3, 4, 8])
         // Choose shows a tile for every page
+        for k in ["format", "mode", "annotations", "background", "range"] { UserDefaults.standard.removeObject(forKey: "orbit-export-\(k)") }
         let ex = ExportController(host: self)
         ex.loadViewIfNeeded()
         ex.view.frame = CGRect(x: 0, y: 0, width: 540, height: 640)
@@ -1220,7 +1221,11 @@ extension EditorViewController {
         }
         let tiles = find(ex.view)
         let count = tiles?.numberOfItems(inSection: 0) ?? -1
-        SelfTest.log(ex.format == "orbit" ? "export orbit file by default PASS" : "export orbit file by default FAIL (\(ex.format))")
+        SelfTest.log(ex.format == "pdf" ? "export pdf by default PASS" : "export pdf by default FAIL (\(ex.format))")
+        UserDefaults.standard.set("png", forKey: "orbit-export-format")
+        let again = ExportController(host: self)
+        SelfTest.log(again.format == "png" ? "export remembers format PASS" : "export remembers format FAIL (\(again.format))")
+        UserDefaults.standard.removeObject(forKey: "orbit-export-format")
         SelfTest.log(text == "1, 3-5, 9" && back && count == config.pages.count ? "export tiles PASS (\(count) tiles, \(text))" : "export tiles FAIL (text \(text), back \(back), tiles \(count)/\(config.pages.count))")
         // a file handed over by another app is copied in first (Orbit reads its own copy)
         let src = FileManager.default.temporaryDirectory.appendingPathComponent("shared test.pdf")

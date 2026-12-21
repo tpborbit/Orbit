@@ -23,7 +23,7 @@ type Mode = 'planner' | 'document' | 'board'
 type Step = 'pick' | 'reading' | 'review' | 'importing' | 'error' | 'batch' | 'batchDone'
 
 export const isPdfFile = (f: File) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'
-const isOrbitName = (f: File) => /\.orbit$/i.test(f.name)
+const isOrbitName = (f: File) => /\.orbit(\.zip)?$/i.test(f.name)
 const supported = (f: File) => isOrbitName(f) || isPdfFile(f) || isForeignNotebook(f) || isImageFile(f) || isOfficeFile(f)
 
 /** one file of any kind into the library (the iPad's native Import): PDF, Word / PowerPoint, picture, .note, .goodnotes, .orbit PDF */
@@ -325,7 +325,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
   }
 
   const choose = async () => {
-    const files = await pickFile('.orbit,application/pdf,.pdf,.note,.goodnotes,image/*,.doc,.docx,.ppt,.pptx,.txt,text/plain', true)
+    const files = await pickFile('.orbit,.zip,application/pdf,.pdf,.note,.goodnotes,image/*,.doc,.docx,.ppt,.pptx,.txt,text/plain', true)
     if (files.length) await take(files)
   }
 

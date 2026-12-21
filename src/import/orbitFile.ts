@@ -1,5 +1,5 @@
 /**
- * Orbit files. "Notes.orbit" (shared from a notebook) holds only Orbit's data. "Notes.orbit.pdf" (backups, folder zips) is a normal PDF — every app (GoodNotes, Notability, Files, Preview…)
+ * Orbit files. "Notes.orbit.zip" (shared from a notebook) holds only Orbit's data, zipped so LINE takes it. "Notes.orbit.pdf" (backups, folder zips) is a normal PDF — every app (GoodNotes, Notability, Files, Preview…)
  * opens it and shows the pages with all annotations — and it carries Orbit's own data inside as a PDF
  * comment line after the end of the PDF ("%ORBIT-NOTEBOOK-1 …"): the notebook, every page's items (strokes, text, shapes, pictures),
  * recordings and the original files. Orbit opens it fully editable.
@@ -76,17 +76,36 @@ export async function exportOrbitFile(doc: OrbitDocument, onProgress?: (f: numbe
   out.set(head, 0)
   out.set(packed, head.length)
   out.set(tail, head.length + packed.length)
+  // in a zip: LINE only sends files of types it knows (zip yes, .orbit no) and passes zips on untouched
+  const { zipSync } = await import('fflate')
+  const zipped = zipSync({ 'notebook.orbit': out }, { level: 0 })
   onProgress?.(1)
   const base = doc.title.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Notebook'
-  return new File([out as BlobPart], `${base}.orbit`, { type: 'application/x-orbit' })
+  return new File([zipped as BlobPart], `${base}.orbit.zip`, { type: 'application/zip' })
+}
+
+/** the Orbit data inside a zip ("….orbit.zip"), or null */
+async function fromZip(bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return null
+  try {
+    const { unzipSync } = await import('fflate')
+    const files = unzipSync(bytes, { filter: (f) => /\.orbit$/i.test(f.name) })
+    const first = Object.values(files)[0]
+    return first ?? null
+  } catch {
+    return null
+  }
 }
 
 /** a file that may be an Orbit file: a .orbit, a PDF (….orbit.pdf), or anything whose first bytes are Orbit's mark */
 export async function mayBeOrbitFile(f: File): Promise<boolean> {
-  if (/\.orbit$/i.test(f.name) || /\.pdf$/i.test(f.name) || f.type === 'application/pdf' || f.type === 'application/x-orbit') return true
+  if (/\.orbit(\.zip)?$/i.test(f.name) || /\.pdf$/i.test(f.name) || f.type === 'application/pdf' || f.type === 'application/x-orbit') return true
   try {
     const head = new TextDecoder('latin1').decode(new Uint8Array(await f.slice(0, MARK.length).arrayBuffer()))
-    return head === MARK
+    if (head === MARK) return true
+    // a zip (chat apps may rename "….orbit.zip"): Orbit's if it holds a .orbit
+    if (head.startsWith('PK') && f.size < 2_000_000_000) return !!(await fromZip(new Uint8Array(await f.arrayBuffer())))
+    return false
   } catch {
     return false
   }
@@ -144,7 +163,8 @@ function appendObject(pdf: Uint8Array, packed: Uint8Array): Uint8Array {
 /** Orbit's data inside a PDF (null when it's an ordinary PDF) */
 export async function readOrbitBundle(file: File): Promise<Bundle | null> {
   try {
-    const bytes = new Uint8Array(await file.arrayBuffer())
+    const raw = new Uint8Array(await file.arrayBuffer())
+    const bytes = (await fromZip(raw)) ?? raw
     const at = lastIndexOf(bytes, MARK)
     if (at < 0) return null
     let i = at + MARK.length

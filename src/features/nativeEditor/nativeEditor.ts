@@ -16,7 +16,6 @@ import { pushAll } from '../../lib/arr'
 import { NATIVE_TYPES, canvasData, renderSnapshots } from './snapshots'
 import { canvasToBytes, exportDocumentPdf, renderPageImage } from '../../pdf/export'
 import { paperSize } from '../../pdf/pageSizes'
-import { zipSync } from 'fflate'
 import { useToolbarSide } from '../../canvas/toolbarPosition'
 import { copyPages, pageClipboard, preparePaste } from '../../pdf/pageClipboard'
 import { addToMyStickers, builtinFile } from '../stickers/StickerPanel'
@@ -1355,7 +1354,11 @@ export async function openNativeEditor(
                   send({ exportProgress: (k + 1) / sub.pages.length })
                 }
                 if (images.length === 1) ({ name, bytes } = images[0]), (mime = 'image/png')
-                else (name = `${base} (images).zip`), (bytes = zipSync(Object.fromEntries(images.map((im) => [im.name, im.bytes])), { level: 0 })), (mime = 'application/zip')
+                else {
+                  // one picture per page, each its own file (not a zip): Photos, LINE and AirDrop take them as pictures
+                  send({ exported: { files: images.map((im) => ({ name: im.name, mime: 'image/png', b64: bytesToBase64(im.bytes) })) } })
+                  break
+                }
               }
               send({ exported: { name, mime, b64: bytesToBase64(bytes) } })
             } catch (e) {

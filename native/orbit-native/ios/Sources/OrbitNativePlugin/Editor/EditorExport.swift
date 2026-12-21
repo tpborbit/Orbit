@@ -179,18 +179,21 @@ final class AddPagesController: OrbitSheet {
 // MARK: Export / share / print
 
 final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewDataSource, UICollectionViewDelegate, UICollectionViewDelegateFlowLayout {
-    private var range = 0 // all, this page, flagged, choose (tiles)
+    private var range = min(2, max(0, UserDefaults.standard.integer(forKey: "orbit-export-range"))) // all, this page, flagged, choose (tiles)
     /// the pages picked on the tiles (0-based, any order)
     private var chosen = Set<Int>()
     private var tiles: UICollectionView!
     private let tileBar = UIStackView()
     private let countLabel = UILabel()
     private var share: UIButton?
-    /// an Orbit file by default: other apps (LINE, Files, AirDrop) pass it on as it is, and Orbit opens it whole
-    private(set) var format = "orbit"
-    private var mode = "vector"
-    private var annotations = true
-    private var background = true
+    // the last choices come back next time (PDF the very first time)
+    static let saved = UserDefaults.standard
+    private(set) var format = ExportController.saved.string(forKey: "orbit-export-format") ?? "pdf"
+    private var mode = ExportController.saved.string(forKey: "orbit-export-mode") ?? "vector"
+    private var annotations = ExportController.saved.object(forKey: "orbit-export-annotations") as? Bool ?? true
+    private var background = ExportController.saved.object(forKey: "orbit-export-background") as? Bool ?? true
+    /// several pictures (Images with more than one page): each its own file, shared together
+    private var lastURLs: [URL] = []
     /// Invert colours is on: export it the way it looks (on by default then)
     private var invert = false
     private let custom = UITextField()
@@ -218,6 +221,7 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         let seg = segmented(["All", "This page", "Flagged (\(flagged))", "Choose"], range) { [weak self] i in
             guard let self = self else { return }
             self.range = i
+            if i < 3 { ExportController.saved.set(i, forKey: "orbit-export-range") }
             // Choose starts from this page when nothing is picked yet
             if i == 3 && self.chosen.isEmpty, host.config.pages.indices.contains(host.currentPage) { self.chosen = [host.currentPage] }
             self.syncTiles(text: true)
@@ -276,10 +280,10 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         pagesBox.spacing = 8
         group("Pages", pagesBox)
         let w = UISwitch(), b = UISwitch()
-        w.isOn = true
-        b.isOn = true
-        w.addAction(UIAction { [weak self] _ in self?.annotations = w.isOn; self?.refresh() }, for: .valueChanged)
-        b.addAction(UIAction { [weak self] _ in self?.background = b.isOn; self?.refresh() }, for: .valueChanged)
+        w.isOn = annotations
+        b.isOn = background
+        w.addAction(UIAction { [weak self] _ in self?.annotations = w.isOn; ExportController.saved.set(w.isOn, forKey: "orbit-export-annotations"); self?.refresh() }, for: .valueChanged)
+        b.addAction(UIAction { [weak self] _ in self?.background = b.isOn; ExportController.saved.set(b.isOn, forKey: "orbit-export-background"); self?.refresh() }, for: .valueChanged)
         func row(_ t: String, _ s: UISwitch) -> UIStackView {
             let l = UILabel()
             l.text = t
@@ -299,8 +303,16 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         inc.axis = .vertical
         inc.spacing = 10
         group("Include", inc)
-        group("Format", segmented(["Orbit file", "PDF", "Images (PNG)"], 0) { [weak self] i in self?.format = ["orbit", "pdf", "png"][i]; self?.refresh() }, note: note("Orbit files keep everything (pages, writing, recordings) and open in Orbit. Choose PDF for apps that aren’t Orbit."))
-        let m = segmented(["Editable (vector)", "Flattened"], 0) { [weak self] i in self?.mode = i == 0 ? "vector" : "flatten" }
+        let formats = ["pdf", "png", "orbit"]
+        group("Format", segmented(["PDF", "Images (PNG)", "Orbit file"], formats.firstIndex(of: format) ?? 0) { [weak self] i in
+            self?.format = formats[i]
+            ExportController.saved.set(formats[i], forKey: "orbit-export-format")
+            self?.refresh()
+        }, note: note("Images: one picture per page. Orbit file: the whole notebook (writing, recordings), opens fully editable in Orbit, best for sending in LINE."))
+        let m = segmented(["Editable (vector)", "Flattened"], mode == "flatten" ? 1 : 0) { [weak self] i in
+            self?.mode = i == 0 ? "vector" : "flatten"
+            ExportController.saved.set(self?.mode, forKey: "orbit-export-mode")
+        }
         modeRow = m
         group("PDF", m, note: note("Editable keeps the PDF’s text selectable and your ink sharp. Flattened turns each page into one picture."))
         progress.isHidden = true
@@ -446,6 +458,7 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
     private func run(as other: String? = nil, _ then: @escaping (URL, Data, String) -> Void) {
         guard let host = host, let ids = pageIds(), !ids.isEmpty else { return }
         let format = other ?? self.format
+        lastURLs = []
         pending = then
         progress.isHidden = false
         progress.progress = 0
@@ -468,9 +481,24 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
             present(a, animated: true)
             return
         }
-        guard let name = e["name"] as? String, let b64 = e["b64"] as? String, let data = Data(base64Encoded: b64) else { return }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("orbit-export", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let files = e["files"] as? [[String: Any]], !files.isEmpty {
+            // pictures, one file per page (not a zip): shared, saved to Photos or printed together
+            var urls: [URL] = []
+            var first = Data()
+            for f in files {
+                guard let n = f["name"] as? String, let b = f["b64"] as? String, let d = Data(base64Encoded: b) else { continue }
+                let u = dir.appendingPathComponent(n)
+                try? FileManager.default.removeItem(at: u)
+                if (try? d.write(to: u)) != nil { urls.append(u); if first.isEmpty { first = d } }
+            }
+            guard let u0 = urls.first else { return }
+            lastURLs = urls
+            then?(u0, first, "image/png")
+            return
+        }
+        guard let name = e["name"] as? String, let b64 = e["b64"] as? String, let data = Data(base64Encoded: b64) else { return }
         let url = dir.appendingPathComponent(name)
         try? FileManager.default.removeItem(at: url)
         if let merge = e["merge"] as? [Any] {
@@ -500,7 +528,8 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
     }
 
     private func share(_ url: URL) {
-        let a = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        let items: [URL] = lastURLs.count > 1 && lastURLs.contains(url) ? lastURLs : [url]
+        let a = UIActivityViewController(activityItems: items, applicationActivities: nil)
         a.popoverPresentationController?.sourceView = buttons.last
         a.popoverPresentationController?.sourceRect = buttons.last?.bounds ?? .zero
         present(a, animated: true)
@@ -512,12 +541,12 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         info.jobName = name
         info.outputType = mime == "application/pdf" ? .general : .photo
         p.printInfo = info
-        if mime == "application/zip" {
-            // several pictures: print them as one job
-            share(FileManager.default.temporaryDirectory.appendingPathComponent("orbit-export").appendingPathComponent(name))
-            return
+        if lastURLs.count > 1 {
+            // several pictures: one print job
+            p.printingItems = lastURLs
+        } else {
+            p.printingItem = data
         }
-        p.printingItem = data
         if let b = buttons.dropLast().last { p.present(from: b.bounds, in: b, animated: true) }
     }
 

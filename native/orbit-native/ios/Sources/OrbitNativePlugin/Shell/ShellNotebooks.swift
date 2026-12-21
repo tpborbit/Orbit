@@ -644,7 +644,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
 
     private var picker: ShellImportPicker?
     private func pickFiles(_ folder: String) {
-        var types: [UTType] = [.pdf, .image, .jpeg, .png, .heic, .plainText]
+        var types: [UTType] = [.pdf, .image, .jpeg, .png, .heic, .plainText, .zip]
         // only kinds iPadOS knows: a made-up (dynamic) type left the Files sheet empty — no places, no files.
         // Orbit's own .orbit, Notability and GoodNotes kinds are declared in the app, so they're real types now.
         for ext in ["doc", "docx", "ppt", "pptx", "note", "goodnotes", "orbit"] {

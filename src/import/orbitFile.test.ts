@@ -51,16 +51,19 @@ describe('Orbit file (.orbit, for sharing)', () => {
     await db.documents.put(d)
     await db.canvasObjects.put({ id: 'ss1', ownerId: 'share-d:sp1', type: 'stroke', x: 0, y: 0, width: 1, height: 1, rotation: 0, z: 1, locked: false, data: { tool: 'ballpoint', color: '#000', size: 2, opacity: 1, pressure: false, points: [0, 0, 0.5, 5, 5, 0.5] }, createdAt: now, updatedAt: now } as unknown as CanvasObject)
     const f = await exportOrbitFile(d)
-    expect(f.name).toBe('Seagrass quiz.orbit')
+    expect(f.name).toBe('Seagrass quiz.orbit.zip')
     // not a PDF: chat apps can't redraw it
     expect(new TextDecoder().decode(new Uint8Array(await f.slice(0, 5).arrayBuffer()))).not.toBe('%PDF-')
     const b = await readOrbitBundle(f)
     expect(b?.doc.title).toBe('Seagrass / quiz')
     expect(b?.objects).toHaveLength(1)
-    // LINE may save it as "file_1.bin": still recognised by its first bytes
-    const renamed = new File([await f.arrayBuffer()], 'file_1.bin', { type: 'application/octet-stream' })
+    // LINE may save it as "file_1.zip": still recognised by its first bytes
+    const renamed = new File([await f.arrayBuffer()], 'file_1.zip', { type: 'application/zip' })
     expect(await mayBeOrbitFile(renamed)).toBe(true)
     expect((await readOrbitBundle(renamed))?.doc.id).toBe('share-d')
     expect(await mayBeOrbitFile(new File([new Uint8Array([1, 2, 3])], 'other.bin'))).toBe(false)
+    // an ordinary zip (a backup, photos) isn't taken for an Orbit file
+    const { zipSync } = await import('fflate')
+    expect(await mayBeOrbitFile(new File([zipSync({ 'a.txt': new Uint8Array([1]) })], 'photos.zip'))).toBe(false)
   })
 })

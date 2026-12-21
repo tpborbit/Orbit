@@ -1241,7 +1241,7 @@ public final class EditorScreen extends FrameLayout {
             {"Review this page later", (Runnable) () -> cmd("review-page")},
             {"Flashcards from highlights", (Runnable) () -> cmd("cards-from-highlights")},
             {"Delete page", (Runnable) () -> cmd("page-delete")},
-            {"Share notebook (Orbit file)", (Runnable) () -> export("orbit")},
+            {"Share notebook (Orbit file, for LINE)", (Runnable) () -> export("orbit")},
             {"Export notebook as PDF", (Runnable) () -> export("pdf")},
             {"Open in the classic editor", (Runnable) () -> close("classic")},
         };

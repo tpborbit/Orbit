@@ -52,6 +52,18 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>Orbit notebook (zip)</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.zip-archive</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>Notability note</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
