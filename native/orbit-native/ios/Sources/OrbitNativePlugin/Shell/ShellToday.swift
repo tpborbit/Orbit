@@ -3,10 +3,17 @@ import UIKit
 /// Today: numbers at the top, the day as a timeline, today's plan (add from here), focus, schedule
 /// (opens the Planner), Today canvas & notebooks, and the week.
 final class ShellToday: ShellPage {
-    static let cardNames: [(String, String)] = [("day", "Your day"), ("exams", "Exams"), ("cards", "Flashcards"), ("log", "Study log"), ("planfocus", "Today’s plan & Focus"), ("schednb", "Schedule & notebooks"), ("week", "This week")]
+    // exams live in Tasks now (a pill by the title points to the next one); flashcards come last
+    static let cardNames: [(String, String)] = [("day", "Your day"), ("log", "Study log"), ("planfocus", "Today’s plan & Focus"), ("schednb", "Schedule & notebooks"), ("week", "This week"), ("cards", "Flashcards")]
     static var order: [String] {
         get {
-            let saved = UserDefaults.standard.stringArray(forKey: "orbit-today-order") ?? []
+            var saved = UserDefaults.standard.stringArray(forKey: "orbit-today-order") ?? []
+            // once: an order saved before the redesign puts Flashcards back at the bottom
+            if !UserDefaults.standard.bool(forKey: "orbit-today-cards-last") {
+                saved.removeAll { $0 == "cards" || $0 == "exams" }
+                UserDefaults.standard.set(saved, forKey: "orbit-today-order")
+                UserDefaults.standard.set(true, forKey: "orbit-today-cards-last")
+            }
             return saved.filter { k in cardNames.contains { $0.0 == k } } + cardNames.map { $0.0 }.filter { !saved.contains($0) }
         }
         set { UserDefaults.standard.set(newValue, forKey: "orbit-today-order") }
@@ -61,7 +68,9 @@ final class ShellToday: ShellPage {
         let custom = button("Customise", symbol: "slider.horizontal.3") {}
         custom.menu = customiseMenu()
         custom.showsMenuAsPrimaryAction = true
-        out.append(header("Today", ShellDates.fmt(Date(), "EEEE d MMMM yyyy"), buttons: [custom, button("Plan", symbol: "calendar") { [weak self] in self?.root?.go("/planner") }]))
+        // the next exam as a small pill by the title (the exams themselves are in Tasks)
+        let pill: [UIView] = nextExamPill().map { [$0] } ?? []
+        out.append(header("Today", ShellDates.fmt(Date(), "EEEE d MMMM yyyy"), buttons: pill + [custom, button("Plan", symbol: "calendar") { [weak self] in self?.root?.go("/planner") }]))
         var cards: [String: UIView] = [:]
         // A: the numbers
         out.append(row([
@@ -174,10 +183,8 @@ final class ShellToday: ShellPage {
         let weekMs = (0..<7).reduce(0.0) { $0 + (by[ShellDates.key(weekStart.addingTimeInterval(Double($1) * 86400))] ?? 0) }
         let doneWeek = tasks.filter { $0.str("status") == "done" && $0.str("completedAt") >= ShellDates.key(weekStart) }.count
         cards["week"] = (card("This week", action: ("Insights", { [weak self] in self?.root?.go("/analytics") }), [row([label("\(ShellDates.minutes(weekMs)) focused", t.font(14, .medium), t.text), label("\(doneWeek) tasks done", t.font(14, .medium), t.text), label("\(streak())-day streak", t.font(14, .medium), t.text), spacer()], spacing: 18), sized(bars, h: 90)]))
-        // exams coming up, counting down (ShellExams.swift)
-        cards["exams"] = examsCard()
-        // flashcards to review today (ShellCards.swift)
-        cards["cards"] = flashcardsCard()
+        // flashcards: Study now, the decks as card stacks (ShellTodayDecks.swift)
+        cards["cards"] = flashcardsSection()
         // what today's studying added up to, and what you learned (ShellStudyLog.swift)
         cards["log"] = studyLogCard()
         // the cards in your order, without the ones you hid (Customise)

@@ -650,7 +650,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         for ext in ["doc", "docx", "ppt", "pptx", "note", "goodnotes", "orbit"] {
             if let t = UTType(filenameExtension: ext), !t.isDynamic { types.append(t) }
         }
-        for id in ["com.ponpaul.orbit.file", "com.ponpaul.orbit.goodnotes", "com.ponpaul.orbit.notability-note"] {
+        for id in ["com.ponpaul.orbit.file", "com.ponpaul.orbit.goodnotes", "com.ponpaul.orbit.notability-note", "com.ponpaul.orbit.anki-apkg", "com.ponpaul.orbit.anki-colpkg"] {
             if let t = UTType(id), !types.contains(t) { types.append(t) }
         }
         // a copy made by iPadOS (it downloads a cloud file first, with its own progress); Orbit then copies that in

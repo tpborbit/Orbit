@@ -140,7 +140,7 @@ extension ShellPage {
     }
 
     /// the deck as text, one "front :: back" per line: a classmate pastes it into New deck
-    private func shareDeck(_ name: String, from: UIView) {
+    func shareDeck(_ name: String, from: UIView) {
         let lines = st.cards.filter { $0.str("deck") == name }.sorted { $0.str("created") < $1.str("created") }
             .map { $0.str("front").replacingOccurrences(of: "\n", with: " ") + " :: " + $0.str("back").replacingOccurrences(of: "\n", with: " ") }
         guard !lines.isEmpty else { return }
@@ -151,7 +151,7 @@ extension ShellPage {
         root?.present(vc)
     }
 
-    private func renameDeck(_ name: String) {
+    func renameDeck(_ name: String) {
         let a = UIAlertController(title: "Rename deck", message: nil, preferredStyle: .alert)
         a.addTextField { $0.text = name; $0.clearButtonMode = .whileEditing; $0.autocapitalizationType = .sentences }
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
@@ -162,7 +162,7 @@ extension ShellPage {
         root?.present(a)
     }
 
-    private func confirmDeleteDeck(_ name: String, count: Int) {
+    func confirmDeleteDeck(_ name: String, count: Int) {
         let a = UIAlertController(title: "Delete “\(name)”?", message: "Its \(count) card\(count == 1 ? "" : "s") will be deleted.", preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.addAction(UIAlertAction(title: "Delete", style: .destructive) { _ in OrbitShell.command("deckDelete", ["deck": name]) })
@@ -294,6 +294,9 @@ final class ShellCardStudy: UIViewController {
     private let front = UILabel()
     private let line = UIView()
     private let back = UILabel()
+    /// pictures on the card (Anki decks often have them), under each side's text
+    private let frontPics = UIStackView()
+    private let backPics = UIStackView()
     private let show = UIButton(type: .system)
     private let grades = UIStackView()
     private let doneBox = UIStackView()
@@ -358,7 +361,13 @@ final class ShellCardStudy: UIViewController {
         front.accessibilityIdentifier = "shell-card-front"
         back.accessibilityIdentifier = "shell-card-back"
         line.backgroundColor = theme.separator
-        let inner = UIStackView(arrangedSubviews: [front, line, back])
+        for p in [frontPics, backPics] {
+            p.axis = .horizontal
+            p.spacing = 10
+            p.alignment = .center
+            p.distribution = .fillProportionally
+        }
+        let inner = UIStackView(arrangedSubviews: [front, frontPics, line, back, backPics])
         inner.axis = .vertical
         inner.spacing = 22
         inner.alignment = .fill
@@ -439,10 +448,13 @@ final class ShellCardStudy: UIViewController {
     private func showCard() {
         guard let c = queue.first else { return finish() }
         revealed = false
-        front.text = c.str("front")
+        front.attributedText = ShellCardPictures.clozed(c.str("front"), font: front.font, color: theme.text, blank: theme.accentText)
         back.text = c.str("back")
+        ShellCardPictures.fill(frontPics, ids: c["fi"] as? [String] ?? [])
+        ShellCardPictures.fill(backPics, ids: c["bi"] as? [String] ?? [])
         line.isHidden = true
         back.isHidden = true
+        backPics.isHidden = true
         show.isHidden = false
         grades.isHidden = true
         counter.text = "\(min(reviewed + 1, total)) of \(total)"
@@ -455,6 +467,7 @@ final class ShellCardStudy: UIViewController {
         revealed = true
         line.isHidden = false
         back.isHidden = false
+        backPics.isHidden = backPics.arrangedSubviews.isEmpty
         show.isHidden = true
         grades.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let next = (c["next"] as? [NSNumber])?.map { $0.intValue } ?? [0, 1, 1, 3]
@@ -647,5 +660,60 @@ enum ShellStudyReminder {
                 c.add(UNNotificationRequest(identifier: "orbit-study-\(i)", content: n, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
             }
         }
+    }
+}
+
+
+/// card pictures: the web app copies each one (a db file) to a path the app can read; kept here once loaded
+enum ShellCardPictures {
+    private static var cache: [String: UIImage] = [:]
+    private static var waiting: [String: [(UIImage) -> Void]] = [:]
+
+    static func image(_ id: String, _ done: @escaping (UIImage) -> Void) {
+        if let i = cache[id] { return done(i) }
+        let first = waiting[id] == nil
+        waiting[id, default: []].append(done)
+        if first { OrbitShell.command("cardFile", ["id": id]) }
+    }
+
+    /// the web app's answer: { kind: 'cardFile', id, path }
+    static func loaded(_ id: String, path: String) { loaded(id, image: UIImage(contentsOfFile: path)) }
+    static func loaded(_ id: String, data: Data) { loaded(id, image: UIImage(data: data)) }
+    private static func loaded(_ id: String, image img: UIImage?) {
+        let calls = waiting.removeValue(forKey: id) ?? []
+        guard let i = img else { return }
+        cache[id] = i
+        calls.forEach { $0(i) }
+    }
+
+    static func fill(_ box: UIStackView, ids: [String]) {
+        box.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        box.isHidden = ids.isEmpty
+        for id in ids.prefix(3) {
+            let v = UIImageView()
+            v.contentMode = .scaleAspectFit
+            v.layer.cornerRadius = 8
+            v.clipsToBounds = true
+            v.heightAnchor.constraint(equalToConstant: 150).isActive = true
+            v.accessibilityIdentifier = "shell-card-picture"
+            box.addArrangedSubview(v)
+            image(id) { [weak v] i in v?.image = i }
+        }
+    }
+
+    /// cloze cards: the blank ("[…]" or "_____") stands out in the theme colour
+    static func clozed(_ text: String, font: UIFont, color: UIColor, blank: UIColor) -> NSAttributedString {
+        let out = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+        let ns = text as NSString
+        for pattern in ["\\[(…|\\.\\.\\.|[^\\]]{0,40}\\?)\\]", "_{3,}"] {
+            guard let re = try? NSRegularExpression(pattern: pattern) else { continue }
+            for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                out.addAttributes([.foregroundColor: blank, .font: UIFont.systemFont(ofSize: font.pointSize, weight: .bold)], range: m.range)
+            }
+        }
+        let p = NSMutableParagraphStyle()
+        p.alignment = .center
+        out.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: out.length))
+        return out
     }
 }

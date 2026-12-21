@@ -314,6 +314,17 @@ enum OrbitShell {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             try? data.write(to: url)
             root?.share(url)
+        case "cardsPreview", "cardsImportProgress", "cardsImported":
+            // Flashcards › Import: a file's preview, then the import's progress
+            ShellCardsImport.reply(d)
+        case "cardFile":
+            // a card's picture: its bytes (base64), or a path the app can read
+            if let id = d["id"] as? String {
+                if let b = d["data"] as? String, let data = Data(base64Encoded: b) { ShellCardPictures.loaded(id, data: data) }
+                else if let path = d["path"] as? String { ShellCardPictures.loaded(id, path: path) }
+            }
+        case "deckMade":
+            root?.refreshPage()
         case "handwriting":
             // My handwriting: the record the grid asked for (handwritingGet)
             ShellHandwritingGrid.shown?.load(d["json"])

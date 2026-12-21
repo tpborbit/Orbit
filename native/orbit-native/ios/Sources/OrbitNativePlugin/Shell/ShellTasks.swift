@@ -21,7 +21,11 @@ final class ShellTasks: ShellPage {
         if filter != "done" { list.sort { ($0.str("dueDate").isEmpty ? "9999" : $0.str("dueDate"), $0.str("dueTime")) < ($1.str("dueDate").isEmpty ? "9999" : $1.str("dueDate"), $1.str("dueTime")) } }
 
         let projName = st.projects.first { $0.str("id") == project }?.str("name")
-        var out: [UIView] = [header("Tasks", projName.map { "Project · \($0)" }, buttons: [button("Projects", symbol: "folder") { [weak self] in self?.root?.go("/projects") }])]
+        let addExam = button("Exam", symbol: "plus") { [weak self] in self?.addExamAsk() }
+        addExam.accessibilityIdentifier = "shell-exam-new"
+        var out: [UIView] = [header("Tasks", projName.map { "Project · \($0)" }, buttons: [addExam, button("Projects", symbol: "folder") { [weak self] in self?.root?.go("/projects") }])]
+        // exams first: countdown tiles (ShellExams.swift)
+        if project.isEmpty { out.append(examsSection()) }
         let counts: [(String, String, Int)] = [
             ("today", "Today", open.filter { let d = $0.str("dueDate"); return !d.isEmpty && d <= today }.count),
             ("upcoming", "Upcoming", open.filter { $0.str("dueDate") > today }.count),

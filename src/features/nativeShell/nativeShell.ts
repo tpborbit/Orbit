@@ -770,6 +770,13 @@ export function useNativeShellBridge() {
           await updateTask(t.id, { tags: c.unlink ? tags : [...tags, `deck:${s('deck')}`] })
           break
         }
+        case 'cardsFromHighlights': {
+          // Flashcards › Import › From a notebook's highlights (the iPad's import sheet)
+          const r = await import('../cards/fromHighlights').then((m) => m.cardsFromHighlights(s('doc'))).catch(() => null)
+          const text = !r ? 'Couldn’t read that notebook' : r.added ? `Added ${r.added} card${r.added === 1 ? '' : 's'} to “${r.deck}”` : r.found ? 'Those highlights are cards already' : 'No highlighted words in that notebook yet'
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text }) })
+          break
+        }
         // ---- study log
         case 'learnAdd':
           await import('../studyLog/studyLog').then((m) => m.addLearned(s('text')))

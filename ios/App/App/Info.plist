@@ -12,6 +12,19 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>Anki deck</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.ponpaul.orbit.anki-apkg</string>
+				<string>com.ponpaul.orbit.anki-colpkg</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>Word and PowerPoint</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
@@ -122,6 +135,42 @@
 	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.ponpaul.orbit.anki-apkg</string>
+			<key>UTTypeDescription</key>
+			<string>Anki deck</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.zip-archive</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>apkg</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.ponpaul.orbit.anki-colpkg</string>
+			<key>UTTypeDescription</key>
+			<string>Anki collection</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.zip-archive</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>colpkg</string>
+				</array>
+			</dict>
+		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
 			<string>com.ponpaul.orbit.notability-note</string>

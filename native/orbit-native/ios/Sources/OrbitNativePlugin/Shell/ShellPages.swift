@@ -349,6 +349,19 @@ class ShellPage: UIView {
         if tags.contains("exam"), !due.isEmpty { let n = ShellPage.examDays(due); meta.append(n > 1 ? "🎓 exam in \(n) days" : n == 1 ? "🎓 exam tomorrow" : n == 0 ? "🎓 exam today" : "🎓 exam") }
         if !task.str("repeat").isEmpty { meta.append("↻ " + (["daily:1": "daily", "weekly:1": "weekly", "weekly:2": "every 2 weeks", "monthly:1": "monthly"][task.str("repeat")] ?? "repeats")) }
         var right: [UIView] = []
+        // a study task: "for Pharmacology" (its exam)
+        if !task.str("forExam").isEmpty, let ex = st.tasks.first(where: { $0.str("id") == task.str("forExam") }) {
+            let pill = PaddedLabel()
+            pill.text = "for " + ex.str("title")
+            pill.font = t.font(11, .semibold)
+            pill.textColor = t.dark ? UIColor(red: 1, green: 0.62, blue: 0.55, alpha: 1) : UIColor(red: 0.64, green: 0.27, blue: 0.18, alpha: 1)
+            pill.backgroundColor = UIColor.systemRed.withAlphaComponent(t.dark ? 0.2 : 0.1)
+            pill.layer.cornerRadius = 9
+            pill.clipsToBounds = true
+            pill.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            pill.accessibilityIdentifier = "shell-task-for-exam"
+            right.append(pill)
+        }
         if let p = st.projects.first(where: { $0.str("id") == task.str("projectId") }) {
             let pl = label("● \(p.str("name"))", t.font(12, .medium), shellColor(p.str("color"), t.text2))
             pl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -936,5 +949,16 @@ final class ShellSubtasks: UITableViewController {
         return UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: "Delete") { [weak self] _, _, done in
             self?.items.remove(at: ip.row); self?.save(); self?.tableView.reloadData(); done(true)
         }])
+    }
+}
+
+
+/// a label with room around its text (small pills)
+final class PaddedLabel: UILabel {
+    var insets = UIEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
+    override func drawText(in rect: CGRect) { super.drawText(in: rect.inset(by: insets)) }
+    override var intrinsicContentSize: CGSize {
+        let s = super.intrinsicContentSize
+        return CGSize(width: s.width + insets.left + insets.right, height: s.height + insets.top + insets.bottom)
     }
 }
