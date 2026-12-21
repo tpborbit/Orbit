@@ -793,6 +793,7 @@ enum ShellHandwriting {
             let opts = [("", "None")] + list.map { ($0.str("id"), $0.str("name")) }
             rows.append(.menu("Default in the Text tool", "Used when the Text tool is set to My handwriting", opts, defaultId, { v in setDefault(v) }))
         }
+        rows.append(.info("Export as a font file (.ttf)", "Coming later"))
         return rows
     }
 }
