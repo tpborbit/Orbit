@@ -267,7 +267,7 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
               pts[i + 1] = baseY + dy + gy * scale
               pts[i + 2] = s[i + 2]
             }
-            strokes.push({ points: pts, size: pen, color: opts.color })
+            strokes.push({ points: pts, size: pen, color: opts.color, line: n })
           }
         }
       }

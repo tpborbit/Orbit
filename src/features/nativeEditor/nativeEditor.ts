@@ -542,6 +542,32 @@ export async function openNativeEditor(
             send({ toast: n ? `Flashcard added to “${deck}” · study it on Today` : 'That card is already in the deck (answer updated)' })
             break
           }
+          case 'handwrite': {
+            // My handwriting (docs/handwriting.md): typed text → ink in the person's handwriting, on this page
+            // (and new pages after it when it's long)
+            const a = c as unknown as import('../handwriting/place').HandwriteRequest & { requestId?: string }
+            if (!a.text?.trim() || !a.pageId) break
+            const { placeHandwriting } = await import('../handwriting/place')
+            const r = await placeHandwriting(doc, a)
+            if (r.noHandwriting) {
+              send({ toast: 'Make your handwriting first: Settings › My handwriting', handwritten: { requestId: a.requestId ?? '', ok: false, reason: 'none' } })
+              break
+            }
+            const here = r.byPage.get(a.pageId) ?? []
+            for (const list of r.byPage.values()) for (const o of list) known.set(o.id, o.updatedAt)
+            if (r.newPages.length) {
+              const next = (await db.documents.get(doc.id)) ?? doc
+              const others = [...r.byPage.entries()].filter(([pid]) => pid !== a.pageId).flatMap(([, l]) => l)
+              send({ pages: configPages(next), focus: a.pageId, objects: others })
+            }
+            if (here.length) send({ added: here })
+            const n = [...r.byPage.values()].reduce((s, l) => s + l.length, 0)
+            send({
+              handwritten: { requestId: a.requestId ?? '', ok: true, strokes: n, pages: 1 + r.newPages.length, missing: r.missing, groupId: r.groupId },
+              ...(r.missing.length ? { toast: `Not in your handwriting yet: ${r.missing.slice(0, 12).join(' ')} (left as gaps)` } : r.newPages.length ? { toast: `Continued on ${r.newPages.length} new page${r.newPages.length === 1 ? '' : 's'}` } : {}),
+            })
+            break
+          }
           case 'store-image': {
             // a photo or file picked in the native editor: stored here like the classic editor's
             const a = c as unknown as { data: string; name: string; type: string; ownerId: string; x: number; y: number; pageWidth: number; width?: number; originalFileId?: string }

@@ -1,0 +1,158 @@
+/**
+ * Handwriting onto a notebook page: the engine's strokes become ordinary ink (stroke items, one group per call).
+ * On ruled pages (lined, grid, Cornell) each line sits on the paper's lines; text that doesn't fit flows onto new
+ * pages after this one (same paper). Used by the editor's `handwrite` command (iPad, Android) and the web.
+ */
+import { db } from '../../db/db'
+import type { CanvasObject, DocPage, OrbitDocument } from '../../db/types'
+import { newId, nowIso } from '../../lib/util'
+import { handwrite } from './engine'
+import { handwritingFor } from './store'
+import type { Handwriting } from './types'
+
+export interface HandwriteRequest {
+  pageId: string
+  /** top-left of the text on the page (page points) */
+  x: number
+  y: number
+  /** wrap width; default: to the page's right margin */
+  width?: number
+  text: string
+  size: number
+  color: string
+  handwritingId?: string
+  /** 0…1 */
+  messiness?: number
+  /** sit on the page's ruled lines (default: yes when the page has them) */
+  fitLines?: boolean
+  seed?: number
+  tool?: 'ballpoint' | 'fountain' | 'pencil'
+}
+
+export interface HandwriteResult {
+  /** new stroke items, by page */
+  byPage: Map<string, CanvasObject[]>
+  /** pages added after `pageId` for text that didn't fit (already saved in the document) */
+  newPages: DocPage[]
+  missing: string[]
+  groupId: string
+  /** no handwriting made yet */
+  noHandwriting?: boolean
+}
+
+const MARGIN = 36
+
+/** the paper's ruled lines: first line, spacing and the writing area's sides at height y */
+export function ruling(page: DocPage): { first: number; step: number; left: (y: number) => number; right: number } | null {
+  if (page.source.kind !== 'template') return null
+  const w = page.width
+  switch (page.source.template) {
+    case 'lined':
+      return { first: 72, step: 24, left: () => MARGIN, right: w - MARGIN }
+    case 'grid':
+      return { first: 24, step: 24, left: () => 24, right: w - 24 }
+    case 'cornell': {
+      const cue = Math.round(w * 0.3)
+      const sum = 24 * Math.round((page.height * 0.8) / 24)
+      // notes column above the summary, full width below it
+      return { first: 96, step: 24, left: (y) => (y < sum ? cue + 8 : 24), right: w - 24 }
+    }
+    default:
+      return null
+  }
+}
+
+/** write `req.text` onto the page; saves the items (and any new pages) and returns them */
+export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest, hw?: Handwriting): Promise<HandwriteResult> {
+  const groupId = newId()
+  const byPage = new Map<string, CanvasObject[]>()
+  const hand = hw ?? (await handwritingFor(req.handwritingId))
+  if (!hand) return { byPage, newPages: [], missing: [], groupId, noHandwriting: true }
+  const fresh = (await db.documents.get(doc.id)) ?? doc
+  const at = fresh.pages.findIndex((p) => p.id === req.pageId)
+  if (at < 0) return { byPage, newPages: [], missing: [], groupId }
+  const page = fresh.pages[at]
+  const rule = req.fitLines === false ? null : ruling(page)
+  const size = Math.max(4, req.size)
+  // line spacing: the paper's (a multiple of it for big writing), else 1.35 × size
+  const lineHeight = rule ? rule.step * Math.max(1, Math.round((size * 1.3) / rule.step)) : size * 1.35
+  const x = rule ? Math.max(req.x, rule.left(req.y + size)) : req.x
+  const right = rule ? rule.right : page.width - MARGIN
+  const width = Math.max(size * 2, req.width ?? right - x)
+  // the first baseline: on the first ruled line at or below where 0.8 × size from the top falls
+  const firstBaselineAt = (top: number) => (rule ? rule.first + rule.step * Math.max(0, Math.ceil((top + size * 0.8 - rule.first) / rule.step - 1e-6)) : top + size * 0.8)
+  const seed = req.seed ?? (Math.random() * 2 ** 31) | 0
+  const r = handwrite(req.text, hand, { size, color: req.color, width, lineHeight, messiness: req.messiness ?? 0.35, seed, tool: req.tool, firstBaseline: 0 })
+  // place line by line: this page first, then new pages after it as needed
+  const bottom = (p: DocPage) => p.height - MARGIN
+  const newPages: DocPage[] = []
+  let target = page
+  let baseline = firstBaselineAt(req.y)
+  let lineX = x
+  const lineSpot: Array<{ page: DocPage; baseline: number; x: number }> = []
+  for (let n = 0; n < r.lines; n++) {
+    if (baseline + size * 0.3 > bottom(target) && (n > 0 || baseline > target.height)) {
+      const np: DocPage = target.source.kind === 'template' ? { id: newId(), source: { ...target.source }, width: target.width, height: target.height, rotation: 0 } : { id: newId(), source: { kind: 'template', template: 'lined' }, width: target.width, height: target.height, rotation: 0 }
+      newPages.push(np)
+      target = np
+      const nr = req.fitLines === false ? null : ruling(np)
+      baseline = nr ? nr.first + nr.step * Math.max(1, Math.ceil((MARGIN + size * 0.8 - nr.first) / nr.step)) : MARGIN + size * 0.8
+      lineX = nr ? Math.max(x, nr.left(baseline)) : x
+    }
+    lineSpot.push({ page: target, baseline, x: lineX })
+    baseline += lineHeight
+  }
+  const now = nowIso()
+  let z = Date.now() / 1e12
+  for (const s of r.strokes) {
+    const spot = lineSpot[s.line ?? 0] ?? lineSpot[lineSpot.length - 1]
+    if (!spot) continue
+    // the engine's y is from the line's own baseline (firstBaseline 0, line n at n × lineHeight)
+    const dy = spot.baseline - (s.line ?? 0) * lineHeight
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (let i = 0; i + 2 < s.points.length; i += 3) {
+      const px = s.points[i] + spot.x
+      const py = s.points[i + 1] + dy
+      if (px < minX) minX = px
+      if (px > maxX) maxX = px
+      if (py < minY) minY = py
+      if (py > maxY) maxY = py
+    }
+    if (!Number.isFinite(minX)) continue
+    const pts: number[] = []
+    for (let i = 0; i + 2 < s.points.length; i += 3) pts.push(+(s.points[i] + spot.x - minX).toFixed(2), +(s.points[i + 1] + dy - minY).toFixed(2), s.points[i + 2])
+    const o = {
+      id: newId(),
+      ownerId: `${doc.id}:${spot.page.id}`,
+      type: 'stroke',
+      x: minX,
+      y: minY,
+      width: Math.max(0.5, maxX - minX),
+      height: Math.max(0.5, maxY - minY),
+      rotation: 0,
+      z: (z += 1e-9),
+      locked: false,
+      groupId,
+      data: { tool: req.tool ?? 'ballpoint', color: s.color, size: s.size, opacity: 1, points: pts, pressure: false },
+      createdAt: now,
+      updatedAt: now,
+    } as unknown as CanvasObject
+    const list = byPage.get(spot.page.id) ?? []
+    list.push(o)
+    byPage.set(spot.page.id, list)
+  }
+  await db.transaction('rw', db.documents, db.canvasObjects, async () => {
+    if (newPages.length) {
+      const cur = (await db.documents.get(doc.id)) ?? fresh
+      const pages = [...cur.pages]
+      const i = pages.findIndex((p) => p.id === req.pageId)
+      pages.splice(i + 1, 0, ...newPages)
+      await db.documents.update(doc.id, { pages, updatedAt: now })
+    }
+    for (const list of byPage.values()) await db.canvasObjects.bulkPut(list)
+  })
+  return { byPage, newPages, missing: r.missing, groupId }
+}

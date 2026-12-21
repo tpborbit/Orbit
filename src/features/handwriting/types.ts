@@ -45,7 +45,8 @@ export interface HandwriteOptions {
 
 /** the result: strokes in page points relative to the text's top-left, and what couldn't be drawn */
 export interface Handwritten {
-  strokes: Array<{ points: number[]; size: number; color: string }>
+  /** `line`: which line (from 0) the stroke belongs to */
+  strokes: Array<{ points: number[]; size: number; color: string; line: number }>
   width: number
   height: number
   /** characters drawn with the fallback font because the handwriting doesn't have them yet */

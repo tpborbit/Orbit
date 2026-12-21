@@ -9,8 +9,8 @@
 ## Engine (web, src/features/handwriting/engine.ts)
 `handwrite(text, hw, opts) → { strokes, width, height, missing }` in page points, top-left origin.
 Wrapping by words (Thai: by grapheme clusters / Intl.Segmenter words when available), newlines kept.
-Missing characters: listed in `missing`; the engine leaves a gap of the right width and the caller puts those
-characters there as a small text item in the Text tool's font. Never silently dropped.
+Missing characters: listed in `missing`; the engine leaves a gap (0.55 em) and the editor shows a toast naming them
+("Not in your handwriting yet: …"). Never silently dropped.
 
 ### Built (engine)
 - `handwrite(text, hw, { size, color, width, lineHeight, messiness, seed, tool?, firstBaseline? })` →
@@ -26,6 +26,26 @@ characters there as a small text item in the Text tool's font. Never silently dr
 - Shell command `handwritingSave` {json: Handwriting} / `handwritingDelete` {id}; shell state carries `handwritings` (id, name, counts per tab, glyph keys) for the native Settings and Text tool.
 - Editor command `handwrite` {pageId, x, y, width, text, size, color, handwritingId, messiness, fitLines} → the web makes stroke canvasObjects (type 'stroke', one per glyph stroke, grouped) and sends them back as added items, like pictures from the picker.
 - Convert view: same command with a long text; pages added after the current one if it doesn't fit.
+
+### Built (web glue) — the exact messages
+Shell (src/features/nativeShell/nativeShell.ts):
+- state `handwritings`: `[{ id, name, english, englishOf, thai, thaiOf, numbers, numbersOf, keys: string[], isDefault, updatedAt }]` (newest first; no strokes).
+- cmd `handwritingSave` `{ handwriting: Handwriting }` (object) or `{ json: "<Handwriting JSON>" }`, optional `requestId`.
+  Empty/missing `id` makes a new one. Glyphs are checked (max 3 versions per key, numbers rounded). The first one saved becomes the default.
+  → reply `{ kind: 'handwritingSaved', id, requestId }`.
+- cmd `handwritingGet` `{ id }` → reply `{ kind: 'handwriting', id, json: "<Handwriting JSON>" | "" }` (for Edit: the grid shows what's written).
+- cmd `handwritingDefault` `{ id }` · cmd `handwritingDelete` `{ id }`.
+
+Editor (src/features/nativeEditor/nativeEditor.ts), cmd `handwrite`:
+`{ pageId, x, y, width?, text, size, color, handwritingId?, messiness? (0…1, default 0.35), fitLines? (default: on when the page is lined/grid/Cornell), seed?, tool? ('ballpoint'|'fountain'|'pencil'), requestId? }`
+(x, y = top-left of the text box on the page, page points; width default = to the right margin).
+→ the strokes arrive as normal snapshot messages: `added: [stroke items]` for this page; when the text continues on
+new pages, first `pages: [...], focus: pageId, objects: [items on the new pages]`. Then
+`handwritten: { requestId, ok: true, strokes, pages, missing, groupId }` (+ a toast for missing letters or new pages).
+No handwriting yet → `handwritten: { requestId, ok: false, reason: 'none' }` + toast "Make your handwriting first".
+All strokes of one call share `groupId`. Ruled lines: lined first 72 step 24 (36 margins), grid 24/24, Cornell notes
+column from 96 (cue + 8 … w − 24) then full width under the summary line; big text uses every 2nd/3rd line.
+Web code can call `placeHandwriting(doc, request, hw?)` from src/features/handwriting/place.ts directly.
 
 ## Apps
 - iPad: Settings › My handwriting (list, New, Edit), the letter grid sheet (English / ไทย / Numbers & symbols tabs, faint guide letters, big writing box with three guide lines, ×2/×3 versions, recognition check), Text tool panel: Font › My handwriting, Handwriting picker, Fit to lines, Messiness slider, "Convert a block of text…" (Text / Handwriting / Compare).

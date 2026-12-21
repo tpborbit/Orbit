@@ -7,6 +7,8 @@
 import { useEffect, useRef } from 'react'
 import { create } from 'zustand'
 import { liveQuery } from 'dexie'
+import type { Handwriting } from '../handwriting/types'
+import { summary as hwSummary } from '../handwriting/store'
 import { useNavigate } from 'react-router-dom'
 import { db } from '../../db/db'
 import type { DocFolder, OrbitDocument, Settings } from '../../db/types'
@@ -320,6 +322,7 @@ export function useNativeShellBridge() {
     let versions: DocVersion[] = []
     let boards: Board[] = []
     let cards: Flashcard[] = []
+    let handwritings: Handwriting[] = []
     let learned: { date: string; items: string[] }[] = []
     let storage = 0
     let pending = 0
@@ -362,6 +365,8 @@ export function useNativeShellBridge() {
           // flashcards (ShellCards.swift): each with its answers' gaps in days, for the study buttons
           // Study log (ShellStudyLog.swift): what was learned, the last two weeks
           learned,
+          // My handwriting (docs/handwriting.md): the list, without strokes (handwritingGet sends one whole)
+          handwritings: handwritings.map(hwSummary),
           cards: cards.slice(0, 3000).map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, created: c.createdAt, reviewedOn: c.reviewedOn ?? '', next: previewDays(c) })),
           categories: cats.map((c) => ({ id: c.id, name: c.name })),
           playlists: playlists.map((p) => ({ id: p.id, name: p.name, videoIds: p.videoIds, favorite: p.favorite })),
@@ -417,6 +422,7 @@ export function useNativeShellBridge() {
       liveQuery(() => db.videoCategories.toArray()).subscribe((x) => ((cats = x), push())),
       liveQuery(() => db.playlists.toArray()).subscribe((x) => ((playlists = x), push())),
       liveQuery(() => db.cards.toArray()).subscribe((x) => ((cards = x), push())),
+      liveQuery(() => db.handwritings.orderBy('updatedAt').reverse().toArray()).subscribe((x) => ((handwritings = x), push())),
       liveQuery(() => recentLearned(14)).subscribe((x) => ((learned = x), push())),
       liveQuery(() => db.trash.toArray()).subscribe((x) => ((trash = x), push())),
       liveQuery(() => db.versions.toArray()).subscribe((x) => ((versions = x), push())),
@@ -631,6 +637,26 @@ export function useNativeShellBridge() {
               projectId: s('projectId') || undefined,
               ...(Number(c.scheduledStart) > 0 ? { scheduledStart: Number(c.scheduledStart), estimateMinutes: Number(c.estimateMinutes) || 30 } : {}),
             })
+          break
+        }
+        // ---- My handwriting (docs/handwriting.md)
+        case 'handwritingSave': {
+          const st = await import('../handwriting/store')
+          const h = c.handwriting && typeof c.handwriting === 'object' ? c.handwriting : JSON.parse(s('json') || '{}')
+          const id = await st.saveHandwriting(h)
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'handwritingSaved', id, requestId: s('requestId') }) })
+          break
+        }
+        case 'handwritingDelete':
+          await import('../handwriting/store').then((m) => m.deleteHandwriting(s('id')))
+          break
+        case 'handwritingDefault':
+          await import('../handwriting/store').then((m) => m.setDefaultHandwriting(s('id')))
+          push()
+          break
+        case 'handwritingGet': {
+          const h = await db.handwritings.get(s('id'))
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'handwriting', id: s('id'), json: h ? JSON.stringify(h) : '' }) })
           break
         }
         // ---- flashcards
