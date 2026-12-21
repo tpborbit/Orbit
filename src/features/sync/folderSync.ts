@@ -46,6 +46,7 @@ async function localTombs(): Promise<Tomb> {
 }
 let tombTimer: ReturnType<typeof setTimeout> | undefined
 function noteDeleted(table: string, id: string) {
+  if (!slotsOn.length) return // no sync folder: nothing to tell one
   void localTombs().then((t) => {
     ;(t[table] ??= {})[id] = nowIso()
     clearTimeout(tombTimer)
@@ -65,6 +66,7 @@ async function localNew(): Promise<Tomb> {
 }
 let newTimer: ReturnType<typeof setTimeout> | undefined
 function noteNew(table: string, id: string) {
+  if (!slotsOn.length) return // no sync folder (the default): every stroke would grow this list for nothing
   void localNew().then((t) => {
     ;(t[table] ??= {})[id] = nowIso()
     clearTimeout(newTimer)
@@ -111,7 +113,11 @@ export async function startFolderSync() {
     db.table(t).hook('creating', (pk, obj) => made(pk ?? (obj as Rec).id, obj))
     db.table(t).hook('updating', (_m, pk, obj) => made(pk, obj))
   }
-  if (!(await syncSlotsOn()).length) return
+  if (!(await syncSlotsOn()).length) {
+    // nothing syncs: drop what an earlier build noted while sync was off
+    await db.syncMeta.delete(NEW_KEY).catch(() => {})
+    return
+  }
   await syncLibrary(false).catch((e) => console.warn('[orbit] sync folder: library', e))
 }
 
