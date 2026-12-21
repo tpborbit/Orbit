@@ -216,7 +216,7 @@ export function GlassDialog({
         role="dialog"
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : undefined}
-        className="glass glass-strong glass-lg anim-dialog flex max-h-[90dvh] w-full flex-col rounded-[28px]"
+        className="glass glass-strong glass-dialog glass-lg anim-dialog flex max-h-[90dvh] w-full flex-col rounded-[28px]"
         style={{ maxWidth: width }}
       >
         <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
