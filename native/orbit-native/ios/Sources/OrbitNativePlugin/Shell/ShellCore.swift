@@ -338,7 +338,12 @@ enum OrbitShell {
             guard SelfTest.on, let deck = d["deck"] as? String else { return }
             root?.pages["/"]?.openCardQuiz(deck: deck)
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
-                if let w = OrbitShell.root?.window, let q = w.rootViewController?.presentedViewController as? ShellCardQuiz { q.dismiss(animated: false) }
+                // whatever it showed (the quiz, or "not enough cards"), wherever it sits in the chain: closed before the notebook opens
+                var vc = OrbitShell.root?.window?.rootViewController
+                while let next = vc?.presentedViewController {
+                    if next is ShellCardQuiz || next is UIAlertController { next.dismiss(animated: false); break }
+                    vc = next
+                }
             }
         case "toast":
             // every message of the web app shows natively (over a notebook too), with its button (Undo…) if it has one
