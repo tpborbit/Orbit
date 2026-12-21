@@ -185,9 +185,28 @@ public final class OrbitShell extends FrameLayout {
     private boolean immersive() { return route.startsWith("/doc/") || route.startsWith("/board/"); }
     private boolean nativePage() { return route.equals("/documents"); }
 
+    /** the phone's status bar and navigation bar in the theme's colours (they stayed white in dark themes) */
+    static void systemBars(android.app.Activity a, int top, int bottom, boolean dark) {
+        if (a == null) return;
+        android.view.Window w = a.getWindow();
+        w.setStatusBarColor(top);
+        w.setNavigationBarColor(bottom);
+        androidx.core.view.WindowInsetsControllerCompat c = androidx.core.view.WindowCompat.getInsetsController(w, w.getDecorView());
+        c.setAppearanceLightStatusBars(!dark);
+        c.setAppearanceLightNavigationBars(!dark);
+    }
+
+    /** the library's bars (again after a notebook closes) */
+    public void systemBars() {
+        if (st.length() == 0 || !(getContext() instanceof android.app.Activity)) return;
+        boolean p = getWidth() > 0 && getWidth() / dp < 600;
+        systemBars((android.app.Activity) getContext(), p ? sideBg : bg, p || immersive() ? (immersive() ? bg : sideBg) : sideBg, dark);
+    }
+
     private void render() {
         if (st.length() == 0) return;
         phone = getWidth() > 0 && getWidth() / dp < 600;
+        if (!immersive()) systemBars();
         removeAllViews();
         boolean imm = immersive();
         setVisibility(imm ? GONE : VISIBLE);

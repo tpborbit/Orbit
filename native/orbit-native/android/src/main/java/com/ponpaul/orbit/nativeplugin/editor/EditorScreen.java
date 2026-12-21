@@ -89,6 +89,7 @@ public final class EditorScreen extends FrameLayout {
         desk = cfg.dark ? Color.rgb(18, 18, 23) : Color.rgb(246, 246, 246);
         setBackgroundColor(desk);
         setClickable(true);
+        OrbitShell.systemBars(a, desk, desk, cfg.dark);
         pages = new NotebookView(a, cfg, model);
         addView(pages, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         model.saver = (put, del) -> {
@@ -1236,6 +1237,7 @@ public final class EditorScreen extends FrameLayout {
             host.command(rp);
         } catch (Exception ignored) {}
         host.closed(reason, pageId(), cfg.toolsJSON());
+        if (OrbitShell.current != null) OrbitShell.current.post(OrbitShell.current::systemBars);
         ViewGroup p = (ViewGroup) getParent();
         if (p != null) p.removeView(this);
     }

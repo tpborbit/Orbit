@@ -16,7 +16,7 @@ import { isImageFile, notebookFromPictures } from '../features/share/incoming'
 import { isOfficeFile, officeToPdf } from '../import/office'
 import { importOrbitBundle, readOrbitBundle } from '../import/orbitFile'
 import { isLockedError, unlockPdf } from '../import/locked'
-import { OrbitNative, isIosApp } from '../native'
+import { OrbitNative, isAndroidApp, isIosApp } from '../native'
 import { uniqueDocTitle } from '../db/uniqueTitle'
 
 type Mode = 'planner' | 'document' | 'board'
@@ -522,7 +522,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
           </div>
           <div>
             <div className="text-[17px] font-semibold">Choose PDFs, Word, PowerPoint, pictures, Notability (.note) or GoodNotes (.goodnotes) files</div>
-            <div className="mt-1 text-[14px] text-[var(--text-2)]">Pick one or several at once. On iPad this opens the Files app (tap Select to choose several). On a computer you can also drop files here.</div>
+            <div className="mt-1 text-[14px] text-[var(--text-2)]">{isAndroidApp ? 'Pick one or several at once (touch and hold to choose several).' : 'Pick one or several at once. On iPad this opens the Files app (tap Select to choose several). On a computer you can also drop files here.'}</div>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">
             <GlassButton variant="primary" onClick={choose} data-testid="choose-pdf">

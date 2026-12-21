@@ -64,9 +64,14 @@ async function androidTour() {
     await db.settings.update('settings', { theme })
     for (const [route, name] of pages) {
       location.hash = `#${route}`
-      await wait(2600)
-      console.log(`ORBITTEST snap ${theme}-${name}`)
-      await wait(900)
+      // until the page has loaded (pages load on first use), then a moment to settle
+      const t0 = Date.now()
+      await wait(1200)
+      while (Date.now() - t0 < 9000 && document.body.innerText.includes('Loading…')) await wait(250)
+      await wait(1000)
+      console.log(`ORBITTEST snap ${theme}-${name}${Date.now() - t0 > 8000 ? '-slow' : ''}`)
+      // the workflow looks for this line about once a second, then takes the picture
+      await wait(2200)
     }
   }
   await db.settings.update('settings', { theme: prev ?? 'system' })

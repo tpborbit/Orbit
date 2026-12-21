@@ -11,6 +11,7 @@ import { NAV } from '../app/nav'
 import { NavCustomizer } from '../app/NavCustomizer'
 import { AccountSection } from '../sync/AccountSection'
 import { CalendarSettings } from '../features/calendar/CalendarSettings'
+import { isAndroidApp, isNativeApp } from '../native'
 import { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled } from '../features/nativeEditor/flags'
 import { AccessRequestsSection } from '../sync/Access'
 import { nativeShellAvailable, nativeShellEnabled, setNativeShellEnabled } from '../features/nativeShell/nativeShell'
@@ -44,7 +45,14 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
 function NativeEditorRow() {
   const [on, setOn] = useState(nativeEditorEnabled)
   return (
-    <Row title="Native editor (beta)" hint="Documents open in the iPad's own editor: 120 fps writing, scrolling and zoom. Text, shapes and pictures still use the classic editor (one tap away).">
+    <Row
+      title="Native editor (beta)"
+      hint={
+        isAndroidApp
+          ? "Documents open in Orbit's own Android editor: smooth S Pen writing, scrolling and zoom. Stickers, cards and more use the classic editor (one tap away)."
+          : "Documents open in the iPad's own editor: 120 fps writing, scrolling and zoom. Text, shapes and pictures still use the classic editor (one tap away)."
+      }
+    >
       <Toggle
         checked={on}
         label="Native editor (beta)"
@@ -82,14 +90,14 @@ export function SettingsPage() {
       {nativeShellAvailable() && (
         <GlassPanel className="mb-5 flex flex-wrap items-center gap-3 p-4" data-testid="layout-switch">
           <div className="min-w-0 flex-1">
-            <div className="font-semibold">iPad layout</div>
-            <div className="text-sm text-[var(--text-2)]">Native is Orbit's iPad design; Classic is the web layout. Your notebooks and settings stay the same.</div>
+            <div className="font-semibold">{isAndroidApp ? 'Layout' : 'iPad layout'}</div>
+            <div className="text-sm text-[var(--text-2)]">Native is Orbit's {isAndroidApp ? 'tablet' : 'iPad'} design; Classic is the web layout. Your notebooks and settings stay the same.</div>
           </div>
           <GlassSegmentedControl
             value={nativeShellEnabled() ? 'native' : 'classic'}
             onChange={(v) => setNativeShellEnabled(v === 'native')}
             options={[{ value: 'native', label: 'Native' }, { value: 'classic', label: 'Classic' }]}
-            label="iPad layout"
+            label={isAndroidApp ? 'Layout' : 'iPad layout'}
           />
         </GlassPanel>
       )}
@@ -366,7 +374,11 @@ export function SettingsPage() {
 
       <Section title="About Orbit" id="about">
         <GlassPanel className="p-4 text-[13px] leading-relaxed text-[var(--text-2)]">
-          <p>Orbit runs in your browser. On iPad, add it to your Home Screen (Share → Add to Home Screen) for a full-screen experience.</p>
+          <p>
+            {isNativeApp
+              ? 'Everything you make in Orbit is kept on this device and works offline; sign in to keep it on your other devices too.'
+              : 'Orbit runs in your browser. On iPad, add it to your Home Screen (Share → Add to Home Screen) for a full-screen experience.'}
+          </p>
           <p className="mt-2">
             Known browser limits: Pencil latency and palm rejection are best-effort and not equal to native apps; sounds and notifications may not fire while Orbit is in the background on iPad;
             some YouTube videos cannot be embedded and open on YouTube instead; handwriting recognition/OCR is not included.

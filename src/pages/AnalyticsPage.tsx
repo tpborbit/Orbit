@@ -60,7 +60,7 @@ export function AnalyticsPage() {
 
   return (
     <Page>
-      <PageHeader title="Analytics" subtitle="Calculated only from data you’ve recorded in Orbit." />
+      <PageHeader title="Insights" subtitle="Calculated only from data you’ve recorded in Orbit." />
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <GlassSegmentedControl
           value={preset}

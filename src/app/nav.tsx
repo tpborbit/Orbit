@@ -30,7 +30,7 @@ export const NAV: NavItem[] = [
   { to: '/projects', label: 'Projects', icon: (s) => <FolderKanban size={s} /> },
   { to: '/focus', label: 'Focus', icon: (s) => <Timer size={s} />, dock: true },
   { to: '/study', label: 'Study With Me', icon: (s) => <Clapperboard size={s} /> },
-  { to: '/analytics', label: 'Analytics', icon: (s) => <ChartColumn size={s} /> },
+  { to: '/analytics', label: 'Insights', icon: (s) => <ChartColumn size={s} /> },
   { to: '/trash', label: 'Recycle Bin', icon: (s) => <Trash2 size={s} /> },
   { to: '/settings', label: 'Settings', icon: (s) => <Settings size={s} /> },
 ]

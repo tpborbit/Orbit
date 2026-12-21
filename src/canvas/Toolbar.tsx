@@ -1,3 +1,4 @@
+import { isAndroidApp } from '../native'
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { nearestSide, SIDE_LABEL, useToolbarSide, type ToolbarSide } from './toolbarPosition'
@@ -534,9 +535,9 @@ export function MainToolbar({
           <>
             {(
               [
-                ['pencil-write-finger-nav', 'Pencil writes, finger scrolls', 'Recommended on iPad'],
-                ['pencil-only', 'Pencil only', 'Single fingers are ignored; pinch to zoom'],
-                ['finger-draw', 'Finger draws too', 'For iPads without a Pencil'],
+                ['pencil-write-finger-nav', isAndroidApp ? 'Pen writes, finger scrolls' : 'Pencil writes, finger scrolls', isAndroidApp ? 'Recommended with an S Pen' : 'Recommended on iPad'],
+                ['pencil-only', isAndroidApp ? 'Pen only' : 'Pencil only', 'Single fingers are ignored; pinch to zoom'],
+                ['finger-draw', 'Finger draws too', isAndroidApp ? 'For tablets without a pen' : 'For iPads without a Pencil'],
               ] as Array<[InputMode, string, string]>
             ).map(([m, label, hint]) => (
               <button
