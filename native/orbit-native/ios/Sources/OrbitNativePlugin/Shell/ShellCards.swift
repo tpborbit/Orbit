@@ -24,7 +24,7 @@ extension ShellPage {
         let today = ShellDates.key()
         // cards to review first (oldest due first), new ones after
         let due = cards.filter { $0.str("deck") == deck && $0.str("due") <= today }
-        return due.filter { $0.num("reps") > 0 || $0.num("interval") > 0 }.sorted { $0.str("due") < $1.str("due") } + due.filter { $0.num("reps") == 0 && $0.num("interval") == 0 }
+        return due.filter { $0.num("reps") > 0 || $0.num("interval") > 0 }.sorted { $0.str("due") < $1.str("due") } + due.filter { $0.num("reps") == 0 && $0.num("interval") == 0 }.sorted { $0.str("created") < $1.str("created") }
     }
 
     func flashcardsCard() -> UIView {

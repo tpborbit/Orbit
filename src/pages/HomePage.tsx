@@ -15,6 +15,7 @@ import { formatClock, formatMinutes, toDateKey, cx } from '../lib/util'
 import { MODE_LABEL, useFocus } from '../stores/focus'
 import { remaining } from '../lib/timer'
 import { ExamsCard } from '../features/studyPlan/ExamsCard'
+import { FlashcardsCard } from '../features/cards/FlashcardsCard'
 
 function greeting(h: number) {
   return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
@@ -107,6 +108,10 @@ export function HomePage() {
 
           <Section title="Exams">
             <ExamsCard tasks={tasks} />
+          </Section>
+
+          <Section title="Flashcards">
+            <FlashcardsCard />
           </Section>
 
           {recent.length > 0 && (

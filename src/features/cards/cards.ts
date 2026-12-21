@@ -82,7 +82,9 @@ export async function addCards(deck: string, cards: { front: string; back: strin
       if (old.back !== c.back) await db.cards.update(old.id, { back: c.back, updatedAt: now })
       continue
     }
-    const card: Flashcard = { id: newId(), deck: name, front: c.front, back: c.back, due: toDateKey(), interval: 0, ease: 2.5, reps: 0, lapses: 0, createdAt: now, updatedAt: now, ...(documentId ? { documentId } : {}) }
+    // a millisecond apart: new cards are studied in the order they were typed
+    const at = new Date(Date.parse(now) + n).toISOString()
+    const card: Flashcard = { id: newId(), deck: name, front: c.front, back: c.back, due: toDateKey(), interval: 0, ease: 2.5, reps: 0, lapses: 0, createdAt: at, updatedAt: at, ...(documentId ? { documentId } : {}) }
     await db.cards.add(card)
     have.set(c.front.toLowerCase(), card)
     n++
@@ -123,6 +125,13 @@ export async function deleteDeck(deck: string) {
 export async function resetDeck(deck: string) {
   const now = nowIso()
   await db.cards.where('deck').equals(deck).modify({ due: toDateKey(), interval: 0, ease: 2.5, reps: 0, lapses: 0, updatedAt: now })
+}
+
+/** a deck's cards to study now: reviews first (the longest waiting first), then new ones in the order they were added */
+export function studyOrder(cards: Flashcard[], deck: string, today = toDateKey()) {
+  const due = cards.filter((c) => c.deck === deck && isDue(c, today))
+  const isNew = (c: Flashcard) => c.reps === 0 && c.interval === 0
+  return [...due.filter((c) => !isNew(c)).sort((a, b) => a.due.localeCompare(b.due)), ...due.filter(isNew).sort((a, b) => a.createdAt.localeCompare(b.createdAt))]
 }
 
 /** decks with their counts, most due first */

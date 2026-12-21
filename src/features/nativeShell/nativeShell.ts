@@ -358,7 +358,7 @@ export function useNativeShellBridge() {
           sessions: sessions.map((x) => ({ date: x.date, mode: x.mode, elapsedMs: x.elapsedMs, startedAt: x.startedAt, endedAt: x.endedAt, subject: x.subject ?? '', taskId: x.taskId ?? '', projectId: x.projectId ?? '', status: x.status })),
           videos: videos.map((v) => ({ id: v.id, videoId: v.videoId, title: v.title, channel: v.channel, categoryId: v.categoryId ?? '', favorite: v.favorite, sample: v.sample, durationSec: v.durationSec ?? 0, createdAt: v.createdAt })),
           // flashcards (ShellCards.swift): each with its answers' gaps in days, for the study buttons
-          cards: cards.slice(0, 3000).map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, next: previewDays(c) })),
+          cards: cards.slice(0, 3000).map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, created: c.createdAt, next: previewDays(c) })),
           categories: cats.map((c) => ({ id: c.id, name: c.name })),
           playlists: playlists.map((p) => ({ id: p.id, name: p.name, videoIds: p.videoIds, favorite: p.favorite })),
           trash: trash.map((t) => ({ id: t.id, kind: t.kind, name: t.name, deletedAt: t.deletedAt })),
