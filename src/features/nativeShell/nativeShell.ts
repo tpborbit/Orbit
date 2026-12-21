@@ -697,6 +697,79 @@ export function useNativeShellBridge() {
         case 'deckReset':
           await import('../cards/cards').then((m) => m.resetDeck(s('deck')))
           break
+        // ---- flashcards: the redesign (docs/flashcards.md)
+        case 'cardsMakeDeck': {
+          const r = await import('../cards/importFile').then((m) => m.makeDeckFromLines(s('text'), s('deck') || undefined))
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: r.added ? `“${r.deck}”: ${r.added} card${r.added === 1 ? '' : 's'}` : 'Write each card as “front :: back”' }) })
+          if (r.added) void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'deckMade', deck: r.deck }) })
+          break
+        }
+        case 'cardsImportFile': {
+          // a file the app copied (Import › Anki deck / Text, or opened from another app)
+          const m = await import('../cards/importFile')
+          let preview
+          try {
+            const blob = await (await fetch(Capacitor.convertFileSrc(s('path')))).blob()
+            preview = await m.previewCardsFile(new File([blob], s('name') || 'cards', { type: blob.type }))
+          } catch (e) {
+            preview = { importId: '', name: s('name'), kind: 'text', total: 0, decks: [], pictures: 0, sounds: 0, rows: [], error: e instanceof Error ? e.message : String(e) }
+          }
+          void OrbitNative.shellReply({ json: JSON.stringify({ ...preview, kind: 'cardsPreview', fileKind: preview.kind }) })
+          break
+        }
+        case 'cardsImportConfirm': {
+          const m = await import('../cards/importFile')
+          const id = s('importId')
+          try {
+            const r = await m.confirmCardsImport(id, { keepProgress: c.keepProgress !== false, into: s('into') }, (done, total) =>
+              void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'cardsImportProgress', importId: id, done, total }) }),
+            )
+            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'cardsImported', importId: id, ...r }) })
+            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `Imported ${r.added} card${r.added === 1 ? '' : 's'}${r.decks.length > 1 ? ` into ${r.decks.length} decks` : ` into “${r.decks[0]}”`}` }) })
+          } catch (e) {
+            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'cardsImported', importId: id, added: 0, decks: [], error: e instanceof Error ? e.message : String(e) }) })
+          }
+          push()
+          break
+        }
+        case 'cardsImportCancel':
+          await import('../cards/importFile').then((m) => m.cancelCardsImport(s('importId')))
+          break
+        case 'deckExport':
+        case 'deckShare': {
+          const apkg = c.cmd === 'deckExport' && s('format') === 'apkg'
+          try {
+            const f = apkg ? await import('../cards/anki').then((m) => m.exportAnkiDeck(s('deck'))) : await import('../cards/importFile').then((m) => m.deckAsText(s('deck')))
+            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'file', name: f.name, data: await b64(f) }) })
+          } catch (e) {
+            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `Couldn’t export: ${e instanceof Error ? e.message : String(e)}`, error: true }) })
+          }
+          break
+        }
+        case 'cardFile': {
+          // a card's picture or sound (Anki), for the native study screen
+          const f = await db.files.get(s('id'))
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'cardFile', id: s('id'), type: f?.type ?? '', data: f ? await b64(f.blob) : '' }) })
+          break
+        }
+        case 'examUpdate': {
+          const patch: Partial<Task> = {}
+          if (typeof c.title === 'string' && c.title.trim()) patch.title = c.title.trim()
+          if (typeof c.dueDate === 'string') patch.dueDate = c.dueDate || undefined
+          if (typeof c.dueTime === 'string') patch.dueTime = c.dueTime || undefined
+          await updateTask(s('id'), patch)
+          break
+        }
+        case 'examDone':
+          await setTaskDone(s('id'), c.done !== false)
+          break
+        case 'examLinkDeck': {
+          const t = await db.tasks.get(s('id'))
+          if (!t) break
+          const tags = (t.tags ?? []).filter((x) => !x.startsWith('deck:') || x !== `deck:${s('deck')}`)
+          await updateTask(t.id, { tags: c.unlink ? tags : [...tags, `deck:${s('deck')}`] })
+          break
+        }
         // ---- study log
         case 'learnAdd':
           await import('../studyLog/studyLog').then((m) => m.addLearned(s('text')))
