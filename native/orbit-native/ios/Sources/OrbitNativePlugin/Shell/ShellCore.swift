@@ -314,6 +314,9 @@ enum OrbitShell {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             try? data.write(to: url)
             root?.share(url)
+        case "handwriting":
+            // My handwriting: the record the grid asked for (handwritingGet)
+            ShellHandwritingGrid.shown?.load(d["json"])
         case "fileReady":
             if let id = d["fileId"] as? String { root?.notebooks.fileReady(id) }
         case "events":

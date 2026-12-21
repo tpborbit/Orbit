@@ -401,6 +401,7 @@ extension EditorViewController {
             }),
             ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
             ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
+        ] + handwritingSelfTestSteps() + [
             ("close editor → home (pets)", { [weak self] in self?.close("back") }),
             ("native shell: sidebar beside the web page", {
                 guard let r = OrbitShell.root else { SelfTest.log("shell FAIL (not started)"); return }
@@ -821,6 +822,7 @@ extension EditorViewController {
                     SelfTest.log(ok ? "rp30 import PASS (still running after opening)" : "rp30 import FAIL (not in the library)")
                 }
             }),
+        ] + EditorViewController.handwritingShellSteps() + [
             ("native shell: Notebooks (stays for the last picture)", {
                 guard let r = OrbitShell.root else { return }
                 r.go("/documents")

@@ -349,6 +349,8 @@ extension EditorViewController {
         p.addSlider(value: s.size, range: 8...120) { [weak self] v in self?.setTextOpt("fontSize", v.rounded()) }
         p.addSection("Colour")
         p.addColours(config.inkPalette, selected: s.color, invert: config.invert) { [weak self] c in self?.setTextOpt("color", c) }
+        // My handwriting: what you type becomes your ink
+        addHandwritingSection(p)
         // fonts, each in its own look
         p.addSection("Font")
         let fontKey = config.text["font"] as? String ?? "sans"

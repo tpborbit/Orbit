@@ -1922,6 +1922,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // exactly as tall as the text drawn here needs
         n.height = TextDraw.fitHeight(n)
         model.commit([(id, n)])
+        // My handwriting on: the box becomes ink in the person's own hand
+        if handwritingId != nil { handwriteTextBox(n) }
     }
 
     /// text tool options: kind, font, size, colour, bold / italic, alignment (also change the text being edited)
@@ -2962,6 +2964,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// { snaps: { id: { png, x, y, w, h } }, links: { pageId: [{ x, y, w, h, url?, pageId? }] } }
     func applyExtras(_ d: [String: Any]) {
         applyRecording(d)
+        applyHandwriting(d)
         if d["exported"] != nil || d["exportProgress"] != nil { exportSheet?.handle(d) }
         applyPictureExtras(d)
         if d["rendered"] != nil { presenter?.handle(d) }

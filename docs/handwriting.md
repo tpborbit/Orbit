@@ -57,12 +57,11 @@ Web code can call `placeHandwriting(doc, request, hw?)` from src/features/handwr
   and setting `handwritingDefault` (id or ""). Native reads them from the raw state (no ShellState field needed).
 - Shell command `handwritingGet` `{ id }` → `shellReply({ kind: "handwriting", json: <Handwriting JSON> | null })`. The grid sheet edits the full record
   natively and saves the whole thing back with `handwritingSave { json }` (debounced while writing). `handwritingDelete { id }`.
-- Shell command `handwritingTestHand` (self-test only): put the synthetic handwriting from `src/features/handwriting/testHand.ts` into the db under
-  id `selftest-hand`, name "Test hand", then push state.
-- Editor command `handwrite` also carries `reqId`, `replaceId` (the text box it turns into ink, or none) and `preview` (bool). With a `reqId` the web
-  does NOT store anything: it answers in editorSnapshots with
-  `handwritten: { reqId, items: [<editor item JSON, type "stroke", ownerId of the page, x/y in page points>], missing: string[], width, height, error? }`.
-  The native editor commits the items (one undo step, the text box removed in the same step) or, for `preview`, only draws them in the convert sheet.
+- Shell command `handwritingTestHand` (self-test only): ensureTestHandwriting() (id `test-hand`), then push state.
+- Editor command `handwrite` (as built by the engine: stores the strokes, sends `added`, then `handwritten {requestId, ok, strokes, missing, groupId}`).
+  The iPad also sends `replaceId` (the text box it turns into ink); on the answer it makes the group + the box's removal one undo step.
+  `preview: true` (the convert sheet): nothing stored; answers `handwritten {requestId, ok, preview: true, strokes: [{points, size, color, line}], missing}`
+  with points from the text's top-left (first baseline at 0.9 × size).
   Options: `pageId, x, y, width, text, size, color, tool?, handwritingId, messiness (0…1), fitLines (bool), lineHeight?, seed`.
 - Grid tabs (keys the native grid writes): English `a–z A–Z`; ไทย `ก–ฮ` (44), `ะ า เ แ โ ใ ไ ๅ ฤ ฦ`, marks `ั ิ ี ึ ื ุ ู ็ ่ ้ ๊ ๋ ์ ํ`, `ญ.nofoot ฐ.nofoot`, `๐–๙`;
   Numbers & symbols `0–9 . , ! ? ( ) : ; - – / % + = " ' & @ # * _`.

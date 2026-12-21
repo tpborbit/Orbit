@@ -1,0 +1,405 @@
+import UIKit
+import OrbitInk
+
+/// "My handwriting" in the notebook: the Text tool's option (what you type becomes your ink when the box closes),
+/// and "Convert a block of text…" (Text / Handwriting / Compare). The web app writes the strokes (docs/handwriting.md,
+/// editor command `handwrite`); this side commits them as one undo step, the text box replaced in the same step.
+enum HandwritingRequests {
+    /// reqId → what to do with the answer
+    static var waiting: [String: ([String: Any]) -> Void] = [:]
+}
+
+extension EditorViewController {
+    /// the handwriting the Text tool writes in (nil: ordinary text)
+    var handwritingId: String? {
+        get { (config.text["handwriting"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+        set { config.text["handwriting"] = newValue ?? "" }
+    }
+    var handwritingMess: Double { num(config.text["hwMess"], 0.35) }
+    var handwritingLines: Bool { config.text["hwLines"] as? Bool ?? true }
+
+    static var handwritings: [[String: Any]] { OrbitShell.state.raw["handwritings"] as? [[String: Any]] ?? [] }
+
+    // MARK: the Text tool panel
+
+    func addHandwritingSection(_ p: OptionPanel) {
+        p.addSection("My handwriting")
+        let list = EditorViewController.handwritings
+        if list.isEmpty {
+            var c = UIButton.Configuration.gray()
+            c.title = "Make my handwriting…"
+            c.subtitle = "Write each letter once; then what you type becomes your ink"
+            c.image = UIImage(systemName: "signature")
+            c.imagePadding = 8
+            c.cornerStyle = .large
+            let b = UIButton(configuration: c)
+            b.contentHorizontalAlignment = .leading
+            b.accessibilityIdentifier = "hw-make"
+            b.addAction(UIAction { [weak self, weak p] _ in
+                p?.dismiss(animated: true) { if let self = self { ShellHandwriting.open(id: nil, from: self) } }
+            }, for: .touchUpInside)
+            p.add(b)
+            return
+        }
+        let cur = handwritingId
+        let items: [(String?, String)] = [(nil, "Off")] + list.map { ($0.str("id"), $0.str("name")) }
+        p.addTiles(items.map { (nil, $0.1) }, selected: Set(items.firstIndex { $0.0 == cur }.map { [$0] } ?? [0]), perRow: min(3, items.count), height: 38,
+                   ids: items.map { "hw-pick-\($0.0 ?? "off")" }) { [weak self] i, _ in
+            self?.handwritingId = items[i].0
+            self?.rebuildTools()
+        }
+        guard cur != nil else { return }
+        p.addToggle("Fit to the page's lines", on: handwritingLines) { [weak self] v in self?.config.text["hwLines"] = v }
+        p.addNote("Messiness: tidy … like I really wrote it")
+        p.addSlider(value: handwritingMess * 100, range: 0...100, format: { "\(Int($0))%" }) { [weak self] v in self?.config.text["hwMess"] = v / 100 }
+        var c = UIButton.Configuration.plain()
+        c.title = "Convert a block of text…"
+        c.image = UIImage(systemName: "text.badge.checkmark")
+        c.imagePadding = 8
+        let b = UIButton(configuration: c)
+        b.contentHorizontalAlignment = .leading
+        b.accessibilityIdentifier = "hw-convert"
+        b.addAction(UIAction { [weak self, weak p] _ in p?.dismiss(animated: true) { self?.openHandwritingConvert() } }, for: .touchUpInside)
+        p.add(b)
+        var e = UIButton.Configuration.plain()
+        e.title = "Edit my handwriting…"
+        e.image = UIImage(systemName: "square.grid.3x3")
+        e.imagePadding = 8
+        let eb = UIButton(configuration: e)
+        eb.contentHorizontalAlignment = .leading
+        eb.addAction(UIAction { [weak self, weak p] _ in
+            p?.dismiss(animated: true) {
+                guard let self = self, let id = self.handwritingId else { return }
+                ShellHandwriting.open(id: id, name: list.first { $0.str("id") == id }?.str("name"), from: self)
+            }
+        }, for: .touchUpInside)
+        p.add(eb)
+    }
+
+    // MARK: text → ink
+
+    /// a text box just closed with My handwriting on: it becomes ink (the box stays if anything goes wrong)
+    func handwriteTextBox(_ o: EdObject) {
+        guard let hid = handwritingId, o.type == "text", (o.data["variant"] as? String ?? "text") == "text" else { return }
+        let text = o.data["text"] as? String ?? ""
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let size = num(o.data["fontSize"], 20)
+        handwrite(text: text, ownerId: o.ownerId, x: o.x, y: o.y, width: max(40, o.width), size: size,
+                  color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id)
+    }
+
+    /// the page id of an owner ("doc:page")
+    func pageIdOf(_ ownerId: String) -> String { config.pages.first { $0.ownerId == ownerId }?.id ?? String(ownerId.split(separator: ":").last ?? "") }
+
+    /// asks the web app for the strokes and commits them (or hands them to `preview`)
+    func handwrite(text: String, ownerId: String, x: Double, y: Double, width: Double, size: Double, color: String, handwritingId hid: String,
+                   replaceId: String?, seed: String, preview: ((_ items: [EdObject], _ missing: [String]) -> Void)? = nil, done: ((Bool) -> Void)? = nil) {
+        let req = newId()
+        // the web app puts it on a ruled page's lines itself (fitLines)
+        let lineH = size * 1.35
+        let top = y
+        var seedN = 0
+        for u in seed.unicodeScalars { seedN = (seedN &* 31 &+ Int(u.value)) & 0x7fffffff }
+        HandwritingRequests.waiting[req] = { [weak self] d in
+            guard let self = self else { return }
+            // not written (no handwriting yet…): the web app says why in a toast; the text box stays
+            if d["ok"] as? Bool == false { done?(false); return }
+            let missing = d["missing"] as? [String] ?? []
+            if let pv = preview {
+                pv(self.handwrittenItems(d, ownerId: ownerId, x: x, y: top, color: color, size: size), missing)
+                done?(true)
+                return
+            }
+            // the web app stored the strokes and sent them ("added") just before this answer: made one undo step
+            // here with the text box going away, so Undo brings the typed text back
+            if let g = d["groupId"] as? String {
+                let mine = self.model.objects.values.filter { $0.groupId == g }
+                if !mine.isEmpty {
+                    self.model.applyRemote(put: [], del: mine.map { $0.id })
+                    var changes: [(String, EdObject?)] = mine.map { ($0.id, $0) }
+                    if let r = replaceId { changes.append((r, nil)) }
+                    self.model.commit(changes)
+                    done?(true)
+                    return
+                }
+            }
+            if let r = replaceId, num(d["strokes"], 0) > 0 { self.model.commit([(r, nil)]) }
+            done?(num(d["strokes"], 0) > 0)
+        }
+        onCommand?(["cmd": "handwrite", "reqId": req, "requestId": req, "replaceId": replaceId ?? "", "preview": preview != nil,
+                    "pageId": pageIdOf(ownerId), "ownerId": ownerId, "x": x, "y": top, "width": width, "text": text, "size": size, "color": color,
+                    "tool": "ballpoint", "handwritingId": hid, "messiness": handwritingMess, "fitLines": handwritingLines, "lineHeight": lineH, "seed": seedN])
+        // no answer (an older web app): the text box simply stays
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { if HandwritingRequests.waiting.removeValue(forKey: req) != nil { done?(false) } }
+    }
+
+    /// the answer's strokes as editor items, grouped (the lasso moves the words as one) and on top of the page
+    func handwrittenItems(_ d: [String: Any], ownerId: String, x: Double, y: Double, color: String, size: Double) -> [EdObject] {
+        var z = model.nextZ(ownerId)
+        let group = newId()
+        var out: [EdObject] = []
+        if let items = d["items"] as? [[String: Any]] {
+            for var it in items {
+                if it["id"] == nil { it["id"] = newId() }
+                if it["ownerId"] == nil { it["ownerId"] = ownerId }
+                if it["type"] == nil { it["type"] = "stroke" }
+                it["groupId"] = it["groupId"] ?? group
+                guard var o = EdObject(it) else { continue }
+                o.z = z
+                z += 1
+                out.append(o)
+            }
+        } else if let strokes = d["strokes"] as? [[String: Any]] {
+            // the engine's own format: points in page points from the text's top-left
+            for s in strokes {
+                let pts = (s["points"] as? [Any] ?? []).map { num($0) }
+                guard pts.count >= 3 else { continue }
+                var abs: [Double] = []
+                var i = 0
+                while i + 2 < pts.count { abs += [x + pts[i], y + pts[i + 1], pts[i + 2]]; i += 3 }
+                var o = EdObject.newStroke(ownerId: ownerId, z: z, abs: abs, tool: .ballpoint, color: s["color"] as? String ?? color,
+                                           size: num(s["size"], max(1.2, size / 11)), pressure: true)
+                o.raw["groupId"] = group
+                z += 1
+                out.append(o)
+            }
+        }
+        return out
+    }
+
+    /// answers from the web app (applyExtras)
+    func applyHandwriting(_ d: [String: Any]) {
+        guard let h = d["handwritten"] as? [String: Any], let req = (h["requestId"] as? String) ?? (h["reqId"] as? String), let run = HandwritingRequests.waiting.removeValue(forKey: req) else { return }
+        run(h)
+    }
+
+    // MARK: convert a block of text
+
+    func openHandwritingConvert(text: String = "") {
+        guard let hid = handwritingId ?? EditorViewController.handwritings.first?.str("id") else { return }
+        let vc = HandwritingConvertController(host: self, handwritingId: hid, text: text)
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .formSheet
+        nav.preferredContentSize = CGSize(width: 720, height: 640)
+        present(nav, animated: true)
+    }
+}
+
+/// Text · Handwriting · Compare: paste lecture text, see it in your hand, put it on this page
+final class HandwritingConvertController: UIViewController, UITextViewDelegate {
+    private weak var host: EditorViewController?
+    private let hid: String
+    private let seg = UISegmentedControl(items: ["Text", "Handwriting", "Compare"])
+    let textView = UITextView()
+    private let preview = HandwritingPreview()
+    private let note = UILabel()
+    private var timer: Timer?
+    private var startText: String
+
+    init(host: EditorViewController, handwritingId: String, text: String) {
+        self.host = host
+        hid = handwritingId
+        startText = text
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        view.accessibilityIdentifier = "hw-convert-sheet"
+        navigationItem.title = "Convert to my handwriting"
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Put on this page", primaryAction: UIAction { [weak self] _ in self?.put() })
+        navigationItem.rightBarButtonItem?.style = .done
+        if let h = host { navigationController?.navigationBar.tintColor = h.accent; seg.selectedSegmentTintColor = nil }
+        seg.selectedSegmentIndex = 2
+        seg.addAction(UIAction { [weak self] _ in self?.view.setNeedsLayout(); self?.ask() }, for: .valueChanged)
+        textView.font = .systemFont(ofSize: 17)
+        textView.text = startText
+        textView.delegate = self
+        textView.layer.cornerRadius = 12
+        textView.backgroundColor = .secondarySystemBackground
+        textView.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 12, right: 10)
+        textView.accessibilityIdentifier = "hw-convert-text"
+        note.font = .systemFont(ofSize: 13)
+        note.textColor = .secondaryLabel
+        note.numberOfLines = 2
+        note.text = "Paste or type text. It's written in your handwriting on the page you're on; long text goes on as many lines as it needs."
+        [seg, textView, preview, note].forEach { view.addSubview($0) }
+        if textView.text.isEmpty, let s = UIPasteboard.general.string, s.count < 4000 { textView.text = s }
+        ask()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let b = view.bounds, sa = view.safeAreaInsets
+        let w = b.width - 40
+        seg.frame = CGRect(x: 20, y: sa.top + 12, width: w, height: 32)
+        let top = seg.frame.maxY + 12, h = b.height - sa.bottom - 56 - top
+        note.frame = CGRect(x: 20, y: b.height - sa.bottom - 50, width: w, height: 40)
+        switch seg.selectedSegmentIndex {
+        case 0: textView.frame = CGRect(x: 20, y: top, width: w, height: h); preview.isHidden = true; textView.isHidden = false
+        case 1: preview.frame = CGRect(x: 20, y: top, width: w, height: h); preview.isHidden = false; textView.isHidden = true
+        default:
+            textView.frame = CGRect(x: 20, y: top, width: (w - 12) * 0.42, height: h)
+            preview.frame = CGRect(x: textView.frame.maxX + 12, y: top, width: w - textView.frame.width - 12, height: h)
+            preview.isHidden = false; textView.isHidden = false
+        }
+    }
+
+    func textViewDidChange(_ tv: UITextView) {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in self?.ask() }
+    }
+
+    /// the preview: the same strokes the page will get, drawn here
+    private func ask() {
+        guard let h = host, !preview.isHidden || seg.selectedSegmentIndex != 0 else { return }
+        let text = textView.text ?? ""
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { preview.set([], width: 1); return }
+        let pg = h.config.pages[min(max(0, h.currentPage), h.config.pages.count - 1)]
+        let width = pg.width - 96
+        h.handwrite(text: text, ownerId: pg.ownerId, x: 0, y: 0, width: width, size: num(h.config.text["fontSize"], 20),
+                    color: "#1d1d1f", handwritingId: hid, replaceId: nil, seed: "convert", preview: { [weak self] items, missing in
+            self?.preview.set(items, width: width)
+            self?.note.text = missing.isEmpty ? "Your handwriting, as it will be on the page." : "Not in your handwriting yet: \(Array(Set(missing)).sorted().prefix(8).joined(separator: " "))"
+        })
+    }
+
+    private func put() {
+        guard let h = host else { return }
+        let text = textView.text ?? ""
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let pg = h.config.pages[min(max(0, h.currentPage), h.config.pages.count - 1)]
+        navigationItem.rightBarButtonItem?.isEnabled = false
+        h.handwrite(text: text, ownerId: pg.ownerId, x: 48, y: 72, width: pg.width - 96, size: num(h.config.text["fontSize"], 20),
+                    color: h.config.text["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: nil, seed: newId()) { [weak self] ok in
+            self?.navigationItem.rightBarButtonItem?.isEnabled = true
+            if ok { self?.dismiss(animated: true) }
+        }
+    }
+}
+
+/// strokes drawn scaled to fit (the convert sheet's Handwriting / Compare side)
+final class HandwritingPreview: UIView {
+    private let shape = CAShapeLayer()
+    private var items: [EdObject] = []
+    private var pageWidth: Double = 1
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .white
+        layer.cornerRadius = 12
+        layer.borderWidth = 1
+        layer.borderColor = UIColor.separator.cgColor
+        clipsToBounds = true
+        shape.fillColor = UIColor(white: 0.12, alpha: 1).cgColor
+        layer.addSublayer(shape)
+        accessibilityIdentifier = "hw-preview"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func set(_ list: [EdObject], width: Double) {
+        items = list
+        pageWidth = max(1, width)
+        setNeedsLayout()
+    }
+    var strokeCount: Int { items.count }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        shape.frame = bounds
+        let s = (bounds.width - 24) / CGFloat(pageWidth)
+        let p = CGMutablePath()
+        for o in items where o.type == "stroke" {
+            // the stroke's outline, like on the page (points are relative to the item's x / y)
+            let abs = stride(from: 0, to: max(0, o.points.count - 2), by: 3).flatMap { i in [o.x + o.points[i], o.y + o.points[i + 1], o.points[i + 2]] }
+            guard !abs.isEmpty else { continue }
+            var t = CGAffineTransform(translationX: 12, y: 12).scaledBy(x: s, y: s)
+            if let q = Ink.strokePath(points: abs, tool: o.tool, size: o.size, pressure: o.pressure).copy(using: &t) { p.addPath(q) }
+        }
+        shape.path = p
+    }
+}
+
+// MARK: the simulator's self-test (the synthetic "Test hand" from src/features/handwriting/testHand.ts)
+
+extension EditorViewController {
+    /// in the notebook: a text box becomes ink (English, then Thai), and the convert sheet
+    func handwritingSelfTestSteps() -> [(String, () -> Void)] {
+        func box(_ text: String, y: Double) -> EdObject? {
+            let pg = config.pages[min(max(0, currentPage), config.pages.count - 1)]
+            let now = isoNow()
+            var o = EdObject(["id": newId(), "ownerId": pg.ownerId, "type": "text", "x": 60.0, "y": y, "width": pg.width - 120, "height": 40.0,
+                              "rotation": 0, "z": model.nextZ(pg.ownerId), "locked": false,
+                              "data": ["variant": "text", "text": text, "fontSize": 24.0, "color": "#1d1d1f", "fill": "", "align": "left", "bold": false, "font": "sans"],
+                              "createdAt": now, "updatedAt": now])
+            if o != nil { o!.height = TextDraw.fitHeight(o!); model.commit([(o!.id, o)]) }
+            return o
+        }
+        func strokes(_ owner: String) -> Int { model.on(owner).filter { $0.type == "stroke" }.count }
+        func check(_ name: String, _ text: String, y: Double, snap: String?) {
+            guard let o = box(text, y: y) else { SelfTest.log("hw \(name) FAIL (no box)"); return }
+            let before = strokes(o.ownerId)
+            handwritingId = "test-hand"
+            handwriteTextBox(o)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
+                guard let self = self else { return }
+                let added = strokes(o.ownerId) - before, gone = self.model.objects[o.id] == nil
+                SelfTest.log(added > 4 && gone ? "hw \(name) PASS (\(added) strokes)" : "hw \(name) FAIL (strokes +\(added), box gone \(gone))")
+                if let s = snap { SelfTest.log("snap \(s)") }
+            }
+        }
+        return [
+            ("handwriting: the test hand", { OrbitShell.command("handwritingTestHand") }),
+            ("handwriting: a text box becomes my ink", { [weak self] in
+                guard let self = self else { return }
+                self.go(to: 0, animated: false)
+                check("text", "Histamine is stored in mast cells.", y: 120, snap: nil)
+            }),
+            ("handwriting: Thai with marks above and below", { check("thai", "ยาต้านฮิสตามีนรุ่นที่ 2 ปู่ ฟ้า", y: 230, snap: "hw-text") }),
+            ("handwriting: convert a block of text", { [weak self] in
+                guard let self = self else { return }
+                self.handwritingId = "test-hand"
+                self.openHandwritingConvert(text: "The left side of the heart takes fresh, oxygen-rich blood.")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
+                    let c = (self?.presentedViewController as? UINavigationController)?.viewControllers.first as? HandwritingConvertController
+                    let n = c.map { v in (v.view.subviews.first { $0 is HandwritingPreview } as? HandwritingPreview)?.strokeCount ?? 0 } ?? -1
+                    SelfTest.log(n > 4 ? "hw convert PASS (\(n) strokes)" : "hw convert FAIL (sheet \(c != nil), strokes \(n))")
+                    SelfTest.log("snap hw-convert")
+                    // later steps type ordinary text
+                    self?.handwritingId = nil
+                }
+            }),
+        ]
+    }
+
+    /// in the library: the grid (writes a letter, saves it) and its Thai tab
+    static func handwritingShellSteps() -> [(String, () -> Void)] {
+        [
+            ("native shell: My handwriting grid", {
+                ShellHandwriting.open(id: "test-hand", name: "Test hand")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                    guard let g = ShellHandwritingGrid.shown else { SelfTest.log("hw grid FAIL (not shown)"); return }
+                    g.choose(tab: 0)
+                    if let i = HandwritingKeys.tabs[0].keys.firstIndex(of: "h") { g.select(i) }
+                    g.view.layoutIfNeeded()
+                    let ok = g.selfTestWrite()
+                    SelfTest.log(ok ? "hw grid PASS (wrote “h”)" : "hw grid FAIL (not saved)")
+                    SelfTest.log("snap hw-grid")
+                }
+            }),
+            ("native shell: My handwriting Thai tab", {
+                guard let g = ShellHandwritingGrid.shown else { SelfTest.log("hw thai tab FAIL (grid gone)"); return }
+                g.choose(tab: 1)
+                g.select(0)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    SelfTest.log(g.currentKey == "ก" && g.pad.key == "ก" ? "hw thai tab PASS" : "hw thai tab FAIL (\(g.currentKey))")
+                    SelfTest.log("snap hw-thai")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { g.saveNow(); g.dismiss(animated: false) }
+                }
+            }),
+        ]
+    }
+}

@@ -141,6 +141,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             ], nil),
             ("icons", "Icons", "square.grid.2x2", [.link("App icons", "Swap any icon for Orbit's icons, an emoji or your own picture", { [weak self] in self?.web("icons") })], nil),
             ("writing", "Writing & canvas", "pencil.tip", writing, nil),
+            ("handwriting", "My handwriting", "signature", ShellHandwriting.settingsRows(root), "Write each letter once (English, ไทย, numbers). In the Text tool, choose My handwriting and what you type becomes ink in your hand."),
             ("sidebar", "Sidebar menu", "sidebar.left", sidebarRows(), "Hidden sections stay one search away; Notebooks, Today and Settings always show."),
             ("toolbar", "Toolbar", "wrench.and.screwdriver", [
                 .segment("Toolbar position", "On this iPad. You can also drag the toolbar's grip to any side.", [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], s("toolbarSide", "top"), { [weak self] v in self?.set(["toolbarSide": v]) }),

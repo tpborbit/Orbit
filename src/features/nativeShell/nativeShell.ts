@@ -647,6 +647,12 @@ export function useNativeShellBridge() {
           void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'handwritingSaved', id, requestId: s('requestId') }) })
           break
         }
+        case 'handwritingTestHand': {
+          // the simulator's self-test: the synthetic handwriting under a fixed id
+          await import('../handwriting/store').then((m) => m.ensureTestHandwriting())
+          push()
+          break
+        }
         case 'handwritingDelete':
           await import('../handwriting/store').then((m) => m.deleteHandwriting(s('id')))
           break

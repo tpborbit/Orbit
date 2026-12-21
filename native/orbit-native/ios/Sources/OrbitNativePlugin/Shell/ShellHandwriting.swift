@@ -1,0 +1,795 @@
+import UIKit
+import Vision
+
+/// "My handwriting": the letters written once in a grid (Settings › My handwriting), used by the Text tool to write
+/// typed text as real ink. Contract: docs/handwriting.md. The record lives in the web app's db (synced, backed up);
+/// the grid edits a copy here and saves it back whole (`handwritingSave`), a moment after each letter.
+enum HandwritingKeys {
+    struct Tab { let id: String; let name: String; let keys: [String] }
+
+    static let thaiMarks: Set<String> = ["ั", "ิ", "ี", "ึ", "ื", "ุ", "ู", "็", "่", "้", "๊", "๋", "์", "ํ"]
+    static let belowMarks: Set<String> = ["ุ", "ู"]
+    static let toneMarks: Set<String> = ["่", "้", "๊", "๋", "์"]
+
+    static let tabs: [Tab] = {
+        let lower = (UnicodeScalar("a").value...UnicodeScalar("z").value).map { String(UnicodeScalar($0)!) }
+        let en = lower + lower.map { $0.uppercased() }
+        // the same lists as the web app's (src/features/handwriting/testHand.ts), so the counts agree
+        var th = "กขฃคฅฆงจฉชซฌญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรลวศษสหฬอฮ".map { String($0) }
+        th += "ะาเแโใไๅฤฦฯๆ".map { String($0) }
+        th += ["\u{0E31}", "\u{0E34}", "\u{0E35}", "\u{0E36}", "\u{0E37}", "\u{0E47}", "\u{0E4D}", "\u{0E48}", "\u{0E49}", "\u{0E4A}", "\u{0E4B}", "\u{0E4C}", "\u{0E38}", "\u{0E39}"]
+        th += "๐๑๒๓๔๕๖๗๘๙".map { String($0) }
+        th += ["ญ.nofoot", "ฐ.nofoot"]
+        let num = "0123456789".map { String($0) } + ".,!?()-:;/%+=\'\"&@#*_[]<>".map { String($0) } + ["…", "–"]
+        return [Tab(id: "en", name: "English", keys: en), Tab(id: "th", name: "ไทย", keys: th), Tab(id: "num", name: "Numbers & symbols", keys: num)]
+    }()
+
+    static var total: Int { tabs.reduce(0) { $0 + $1.keys.count } }
+    static func isMark(_ k: String) -> Bool { thaiMarks.contains(k) }
+    static func isThai(_ k: String) -> Bool { tabs[1].keys.contains(k) }
+    /// what the tile / the writing box shows faintly
+    static func ghost(_ k: String) -> String {
+        if k.hasSuffix(".nofoot") { return String(k.prefix(1)) }
+        if isMark(k) { return "ก" + k }
+        return k
+    }
+    /// the name used in messages ("h", "ี", "ญ without its foot")
+    static func spoken(_ k: String) -> String {
+        if k.hasSuffix(".nofoot") { return "\(k.prefix(1)) without its foot" }
+        if isMark(k) { return "◌" + k }
+        return k
+    }
+    /// letters the recogniser can sensibly check
+    static func checkable(_ k: String) -> Bool {
+        guard k.count == 1, let s = k.unicodeScalars.first else { return false }
+        return CharacterSet.alphanumerics.contains(s) && !isMark(k)
+    }
+}
+
+/// glyph geometry in the writing box (docs/handwriting.md): em = box height / 1.3, baseline at 72 % of the height
+enum HandwritingBox {
+    static func em(_ h: CGFloat) -> CGFloat { h / 1.3 }
+    static func baseline(_ h: CGFloat) -> CGFloat { h * 0.72 }
+    /// the left guide (where letters start) as a share of the box width
+    static let left: CGFloat = 0.18
+
+    /// a glyph's strokes as a path, drawn in a box of `size` (centred; marks over a faint ก that `ghostRight` returns)
+    static func path(_ g: [String: Any], key: String, in size: CGSize, markAnchor: CGFloat? = nil) -> CGPath {
+        let p = CGMutablePath()
+        let em = em(size.height), base = baseline(size.height)
+        let adv = CGFloat(num(g["advance"], 0.6))
+        let x0: CGFloat = HandwritingKeys.isMark(key) ? (markAnchor ?? size.width * 0.62) : (size.width - adv * em) / 2
+        for s in g["strokes"] as? [[Any]] ?? [] {
+            let v = s.map { CGFloat(num($0)) }
+            guard v.count >= 3 else { continue }
+            p.move(to: CGPoint(x: x0 + v[0] * em, y: base + v[1] * em))
+            var i = 3
+            if v.count == 3 { p.addLine(to: CGPoint(x: x0 + v[0] * em + 0.5, y: base + v[1] * em)) }
+            while i + 2 < v.count { p.addLine(to: CGPoint(x: x0 + v[i] * em, y: base + v[i + 1] * em)); i += 3 }
+        }
+        return p
+    }
+}
+
+// MARK: the writing box
+
+/// a box for one letter: guide lines (tall letters, x-height, baseline, tails; Thai: four bands), the letter faintly,
+/// and the Pencil's ink. Finger writes too (the simulator, and people without a Pencil).
+final class HandwritingPad: UIView {
+    var key = "a" { didSet { setNeedsDisplay(); clear() } }
+    var theme = ShellTheme() { didSet { ink.strokeColor = theme.text.cgColor; setNeedsDisplay() } }
+    /// the letter's current version (drawn grey while nothing new is written)
+    var existing: [String: Any]? { didSet { drawExisting() } }
+    /// strokes in box points: [x, y, force 0…1]
+    private(set) var strokes: [[CGFloat]] = []
+    private var cur: [CGFloat] = []
+    private let ink = CAShapeLayer()
+    private let old = CAShapeLayer()
+    var onPause: (() -> Void)?
+    var onStart: (() -> Void)?
+    private var pauseTimer: Timer?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = false
+        isOpaque = false
+        layer.cornerRadius = 16
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 2
+        for l in [old, ink] {
+            l.fillColor = nil
+            l.lineCap = .round
+            l.lineJoin = .round
+            l.lineWidth = 3.4
+            layer.addSublayer(l)
+        }
+        accessibilityIdentifier = "hw-pad"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        ink.frame = bounds
+        old.frame = bounds
+        layer.borderColor = theme.accent.cgColor
+        drawExisting()
+        redrawInk()
+    }
+
+    var em: CGFloat { HandwritingBox.em(bounds.height) }
+    var baseY: CGFloat { HandwritingBox.baseline(bounds.height) }
+    var leftX: CGFloat { bounds.width * HandwritingBox.left }
+    private var ghostFont: UIFont { UIFont.systemFont(ofSize: em * 0.98, weight: .light) }
+    /// the right edge of the faint ก a Thai mark is written over
+    var markAnchor: CGFloat {
+        let w = ("ก" as NSString).size(withAttributes: [.font: ghostFont]).width
+        return leftX + w + bounds.width * 0.12
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        let w = bounds.width, line = { (y: CGFloat, color: UIColor, dashed: Bool, width: CGFloat) in
+            ctx.saveGState()
+            ctx.setStrokeColor(color.cgColor)
+            ctx.setLineWidth(width)
+            if dashed { ctx.setLineDash(phase: 0, lengths: [6, 5]) }
+            ctx.move(to: CGPoint(x: 14, y: y)); ctx.addLine(to: CGPoint(x: w - 14, y: y)); ctx.strokePath()
+            ctx.restoreGState()
+        }
+        let guide = theme.accent.withAlphaComponent(0.35), faint = theme.text3
+        let small = [NSAttributedString.Key.font: UIFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: faint]
+        if HandwritingKeys.isThai(key) {
+            // four bands: tone marks, vowels above, the consonant, vowels below
+            let bands: [(String, CGFloat, CGFloat, UIColor)] = [("tone", -0.93, -0.78, .systemRed), ("vowel above", -0.78, -0.6, .systemOrange),
+                                                                ("consonant", -0.6, 0, .systemBlue), ("vowel below", 0, 0.28, .systemGreen)]
+            for (name, a, b, c) in bands {
+                let r = CGRect(x: 10, y: baseY + a * em, width: w - 20, height: (b - a) * em).insetBy(dx: 0, dy: 1.5)
+                ctx.saveGState()
+                ctx.setStrokeColor(c.withAlphaComponent(0.35).cgColor)
+                ctx.setLineDash(phase: 0, lengths: [5, 4])
+                ctx.stroke(r)
+                ctx.restoreGState()
+                (name as NSString).draw(at: CGPoint(x: 16, y: r.minY + 2), withAttributes: small)
+            }
+            line(baseY, theme.accent.withAlphaComponent(0.6), false, 1.5)
+        } else {
+            line(baseY - 0.72 * em, guide, true, 1)
+            line(baseY - 0.48 * em, guide.withAlphaComponent(0.18), true, 1)
+            line(baseY, theme.accent.withAlphaComponent(0.6), false, 1.5)
+            line(baseY + 0.28 * em, guide, true, 1)
+            ("tall letters" as NSString).draw(at: CGPoint(x: 18, y: baseY - 0.72 * em - 14), withAttributes: small)
+            ("baseline" as NSString).draw(at: CGPoint(x: 18, y: baseY - 14), withAttributes: [.font: UIFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: theme.accentText])
+            ("tails (g, p, y)" as NSString).draw(at: CGPoint(x: 18, y: baseY + 0.28 * em - 14), withAttributes: small)
+        }
+        // the letter, faintly, sitting on the baseline (marks over a faint ก)
+        guard strokes.isEmpty && existing == nil else { return }
+        let f = ghostFont
+        let g = HandwritingKeys.ghost(key) as NSString
+        let x = HandwritingKeys.isMark(key) ? leftX : max(leftX, (w - g.size(withAttributes: [.font: f]).width) / 2)
+        g.draw(at: CGPoint(x: x, y: baseY - f.ascender), withAttributes: [.font: f, .foregroundColor: theme.text.withAlphaComponent(0.13)])
+    }
+
+    private func drawExisting() {
+        old.strokeColor = theme.text.withAlphaComponent(0.3).cgColor
+        guard let g = existing, bounds.width > 0 else { old.path = nil; return }
+        old.path = HandwritingBox.path(g, key: key, in: bounds.size, markAnchor: markAnchor)
+        setNeedsDisplay()
+    }
+
+    func clear() {
+        strokes = []
+        cur = []
+        redrawInk()
+        setNeedsDisplay()
+    }
+
+    /// strokes written programmatically (the self-test)
+    func write(_ s: [[CGFloat]]) {
+        strokes += s
+        redrawInk()
+        setNeedsDisplay()
+    }
+
+    private func redrawInk() {
+        let p = CGMutablePath()
+        for s in strokes + (cur.isEmpty ? [] : [cur]) where s.count >= 3 {
+            p.move(to: CGPoint(x: s[0], y: s[1]))
+            if s.count == 3 { p.addLine(to: CGPoint(x: s[0] + 0.5, y: s[1])) }
+            var i = 3
+            while i + 2 < s.count {
+                // smooth: through the midpoints
+                let a = CGPoint(x: s[i - 3], y: s[i - 2]), b = CGPoint(x: s[i], y: s[i + 1])
+                p.addQuadCurve(to: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), control: a)
+                i += 3
+            }
+            if s.count >= 6 { p.addLine(to: CGPoint(x: s[s.count - 3], y: s[s.count - 2])) }
+        }
+        ink.path = p
+        old.isHidden = !strokes.isEmpty || !cur.isEmpty
+    }
+
+    private func add(_ t: UITouch) {
+        let pt = t.preciseLocation(in: self)
+        let f = t.type == .pencil && t.maximumPossibleForce > 0 ? min(1, t.force / max(1, t.maximumPossibleForce) * 1.6) : 0.5
+        cur += [pt.x, pt.y, f]
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let t = touches.first else { return }
+        pauseTimer?.invalidate()
+        if strokes.isEmpty { onStart?() }
+        cur = []
+        add(t)
+        redrawInk()
+        setNeedsDisplay()
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let t = touches.first else { return }
+        for c in event?.coalescedTouches(for: t) ?? [t] { add(c) }
+        redrawInk()
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if !cur.isEmpty { strokes.append(cur) }
+        cur = []
+        redrawInk()
+        // a short pause after the last stroke: the letter is done (multi-stroke letters have time between strokes)
+        pauseTimer?.invalidate()
+        pauseTimer = Timer.scheduledTimer(withTimeInterval: 1.6, repeats: false) { [weak self] _ in self?.onPause?() }
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { cur = []; redrawInk() }
+    func stopTimer() { pauseTimer?.invalidate() }
+
+    /// the written strokes as a glyph in em units (docs/handwriting.md)
+    func glyph() -> [String: Any]? {
+        guard !strokes.isEmpty, bounds.height > 0 else { return nil }
+        let e = em, b = baseY
+        let mark = HandwritingKeys.isMark(key)
+        let xs = strokes.flatMap { s in stride(from: 0, to: s.count, by: 3).map { s[$0] } }
+        let minX = xs.min() ?? 0, maxX = xs.max() ?? 0
+        let ox: CGFloat = mark ? markAnchor : minX - 0.04 * e
+        func r(_ v: CGFloat) -> Double { (Double(v) * 1000).rounded() / 1000 }
+        let out = strokes.map { s -> [Double] in
+            var o: [Double] = []
+            var i = 0
+            while i + 2 < s.count { o += [r((s[i] - ox) / e), r((s[i + 1] - b) / e), r(s[i + 2])]; i += 3 }
+            return o
+        }
+        let adv = mark ? 0 : r((maxX - minX) / e + 0.16)
+        return ["strokes": out, "advance": adv]
+    }
+
+    /// the ink as a picture for the recogniser (black on white)
+    func image() -> UIImage? {
+        guard !strokes.isEmpty else { return nil }
+        let r = UIGraphicsImageRenderer(size: bounds.size)
+        return r.image { c in
+            UIColor.white.setFill(); c.fill(bounds)
+            c.cgContext.setStrokeColor(UIColor.black.cgColor)
+            c.cgContext.setLineWidth(5); c.cgContext.setLineCap(.round); c.cgContext.setLineJoin(.round)
+            if let p = ink.path { c.cgContext.addPath(p); c.cgContext.strokePath() }
+        }
+    }
+}
+
+// MARK: a tile in the grid
+
+final class HandwritingTile: UICollectionViewCell {
+    static let id = "hw-tile"
+    private let ghost = UILabel()
+    private let shape = CAShapeLayer()
+    private let tick = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
+    private let count = UILabel()
+    private let dash = CAShapeLayer()
+    private var glyph: [String: Any]?
+    private var key = ""
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        contentView.layer.cornerRadius = 10
+        contentView.layer.cornerCurve = .continuous
+        contentView.layer.borderWidth = 1.5
+        ghost.textAlignment = .center
+        contentView.addSubview(ghost)
+        dash.lineDashPattern = [4, 3]
+        dash.lineWidth = 1
+        contentView.layer.addSublayer(dash)
+        shape.fillColor = nil
+        shape.lineWidth = 1.8
+        shape.lineCap = .round
+        shape.lineJoin = .round
+        contentView.layer.addSublayer(shape)
+        count.font = .systemFont(ofSize: 10, weight: .semibold)
+        count.textAlignment = .right
+        contentView.addSubview(count)
+        addSubview(tick)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func set(key: String, versions: [[String: Any]], selected: Bool, theme t: ShellTheme) {
+        self.key = key
+        glyph = versions.first
+        ghost.text = HandwritingKeys.ghost(key)
+        ghost.textColor = t.text.withAlphaComponent(glyph == nil ? 0.22 : 0.07)
+        contentView.backgroundColor = selected ? t.accentSoft : (glyph == nil ? t.hover : t.panel)
+        contentView.layer.borderColor = (selected ? t.accent : t.separator).cgColor
+        contentView.layer.borderWidth = selected ? 2 : 1.5
+        shape.strokeColor = t.text.cgColor
+        dash.strokeColor = t.text3.cgColor
+        tick.tintColor = t.accent
+        tick.isHidden = glyph == nil
+        count.text = versions.count > 1 ? "×\(versions.count)" : nil
+        count.textColor = t.text2
+        accessibilityLabel = "\(HandwritingKeys.spoken(key))\(glyph == nil ? "" : ", written")"
+        accessibilityIdentifier = "hw-tile-\(key)"
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let b = contentView.bounds
+        let em = HandwritingBox.em(b.height), base = HandwritingBox.baseline(b.height)
+        ghost.font = .systemFont(ofSize: em * 0.9, weight: .light)
+        ghost.sizeToFit()
+        ghost.frame = CGRect(x: 0, y: base - ghost.font.ascender, width: b.width, height: ghost.font.lineHeight)
+        let dp = CGMutablePath()
+        dp.move(to: CGPoint(x: 6, y: base)); dp.addLine(to: CGPoint(x: b.width - 6, y: base))
+        dash.path = dp
+        if let g = glyph {
+            // a mark sits over the faint ก: its anchor is the ก's right edge
+            let kw = ("ก" as NSString).size(withAttributes: [.font: ghost.font!]).width
+            let fullW = (ghost.text as NSString? ?? "").size(withAttributes: [.font: ghost.font!]).width
+            let anchor = (b.width - fullW) / 2 + kw
+            shape.path = HandwritingBox.path(g, key: key, in: b.size, markAnchor: anchor)
+        } else { shape.path = nil }
+        count.frame = CGRect(x: 0, y: b.height - 15, width: b.width - 5, height: 12)
+        tick.frame = CGRect(x: bounds.width - 13, y: -7, width: 20, height: 20)
+    }
+}
+
+// MARK: the grid sheet
+
+final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    static weak var shown: ShellHandwritingGrid?
+
+    private var hw: [String: Any]
+    private var loaded: Bool
+    private var tab = 0
+    private var keyIndex = 0
+    /// writing another version of the selected letter (otherwise new writing replaces its versions)
+    private var adding = false
+    private let theme: ShellTheme
+    private let nameButton = UIButton(type: .system)
+    private let progressLabel = UILabel()
+    private let doneButton = UIButton(type: .system)
+    private let moreButton = UIButton(type: .system)
+    private let seg = UISegmentedControl(items: HandwritingKeys.tabs.map { $0.name })
+    private var tiles: UICollectionView!
+    private let caption = UILabel()
+    let pad = HandwritingPad()
+    private let clearButton = UIButton(type: .system)
+    private let anotherButton = UIButton(type: .system)
+    private let advanceButton = UIButton(type: .system)
+    private let status = UILabel()
+    private var saveTimer: Timer?
+    /// something changed since the last save (an untouched new handwriting is never saved)
+    private var dirty = false
+
+    /// a new handwriting, or one from the list (its glyphs come from the web app)
+    init(id: String?, name: String? = nil, theme: ShellTheme) {
+        self.theme = theme
+        if let id = id {
+            hw = ["id": id, "name": name ?? "My handwriting", "glyphs": [String: Any]()]
+            loaded = false
+        } else {
+            let now = ShellHandwritingGrid.now()
+            let n = (OrbitShell.state.raw["handwritings"] as? [[String: Any]] ?? []).count
+            hw = ["id": UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(16).description,
+                  "name": n == 0 ? "My handwriting" : "Handwriting \(n + 1)", "glyphs": [String: Any](), "createdAt": now, "updatedAt": now]
+            loaded = true
+        }
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .pageSheet
+        if let sheet = sheetPresentationController { sheet.detents = [.large()]; sheet.prefersGrabberVisible = true }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    static func now() -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: Date())
+    }
+
+    var hwId: String { hw.str("id") }
+    private var glyphs: [String: [[String: Any]]] {
+        get { (hw["glyphs"] as? [String: Any] ?? [:]).compactMapValues { $0 as? [[String: Any]] } }
+        set { hw["glyphs"] = newValue }
+    }
+    private var keys: [String] { HandwritingKeys.tabs[tab].keys }
+    var currentKey: String { keys.indices.contains(keyIndex) ? keys[keyIndex] : keys.first ?? "a" }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        ShellHandwritingGrid.shown = self
+        let t = theme
+        view.backgroundColor = t.paper ? t.bg : t.panel
+        view.accessibilityIdentifier = "hw-grid"
+        nameButton.titleLabel?.font = t.font(19, .semibold)
+        nameButton.setTitleColor(t.text, for: .normal)
+        nameButton.addAction(UIAction { [weak self] _ in self?.rename() }, for: .touchUpInside)
+        progressLabel.font = t.font(14)
+        progressLabel.textColor = t.text2
+        doneButton.setTitle("Done", for: .normal)
+        doneButton.titleLabel?.font = t.font(17, .semibold)
+        doneButton.tintColor = t.accentText
+        doneButton.addAction(UIAction { [weak self] _ in self?.finish() }, for: .touchUpInside)
+        moreButton.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
+        moreButton.tintColor = t.accentText
+        moreButton.showsMenuAsPrimaryAction = true
+        moreButton.menu = UIMenu(children: [
+            UIAction(title: "Rename", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.rename() },
+            UIAction(title: "Use in the Text tool", image: UIImage(systemName: "textformat")) { [weak self] _ in
+                guard let self = self else { return }
+                ShellHandwriting.setDefault(self.hwId)
+            },
+            UIAction(title: "Delete handwriting", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.askDelete() },
+        ])
+        seg.selectedSegmentIndex = 0
+        seg.selectedSegmentTintColor = t.paper ? t.panel : nil
+        seg.setTitleTextAttributes([.font: t.font(14, .semibold), .foregroundColor: t.text], for: .selected)
+        seg.setTitleTextAttributes([.font: t.font(14), .foregroundColor: t.text2], for: .normal)
+        seg.accessibilityIdentifier = "hw-tabs"
+        seg.addAction(UIAction { [weak self] _ in self?.choose(tab: self?.seg.selectedSegmentIndex ?? 0) }, for: .valueChanged)
+        let lay = UICollectionViewFlowLayout()
+        lay.minimumInteritemSpacing = 8
+        lay.minimumLineSpacing = 10
+        lay.sectionInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        tiles = UICollectionView(frame: .zero, collectionViewLayout: lay)
+        tiles.backgroundColor = .clear
+        tiles.register(HandwritingTile.self, forCellWithReuseIdentifier: HandwritingTile.id)
+        tiles.dataSource = self
+        tiles.delegate = self
+        tiles.accessibilityIdentifier = "hw-tiles"
+        caption.font = .systemFont(ofSize: 12, weight: .semibold)
+        caption.textColor = t.text2
+        pad.theme = t
+        pad.backgroundColor = t.dark ? UIColor(white: 0.12, alpha: 1) : .white
+        pad.onPause = { [weak self] in self?.commitWriting(advance: true) }
+        pad.onStart = { [weak self] in self?.status.text = nil }
+        status.font = t.font(13)
+        status.textColor = t.text2
+        status.numberOfLines = 2
+        func style(_ b: UIButton, _ title: String, primary: Bool) {
+            var c = primary ? UIButton.Configuration.filled() : UIButton.Configuration.gray()
+            c.title = title
+            c.cornerStyle = t.rounded ? .capsule : .large
+            c.baseBackgroundColor = primary ? t.accent : t.hover
+            c.baseForegroundColor = primary ? t.onAccent : t.text
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = t.font(15, .semibold); return a }
+            b.configuration = c
+        }
+        style(clearButton, "Clear", primary: false)
+        style(anotherButton, "Write another", primary: false)
+        style(advanceButton, "Next", primary: true)
+        clearButton.accessibilityIdentifier = "hw-clear"
+        anotherButton.accessibilityIdentifier = "hw-another"
+        advanceButton.accessibilityIdentifier = "hw-next"
+        clearButton.addAction(UIAction { [weak self] _ in self?.clearLetter() }, for: .touchUpInside)
+        anotherButton.addAction(UIAction { [weak self] _ in self?.writeAnother() }, for: .touchUpInside)
+        advanceButton.addAction(UIAction { [weak self] _ in self?.commitWriting(advance: true) }, for: .touchUpInside)
+        [nameButton, progressLabel, doneButton, moreButton, seg, tiles, caption, pad, clearButton, anotherButton, advanceButton, status].forEach { view.addSubview($0) }
+        if !loaded { OrbitShell.command("handwritingGet", ["id": hwId]) }
+        refresh()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        pad.stopTimer()
+        saveNow()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let b = view.bounds, sa = view.safeAreaInsets
+        let side: CGFloat = b.width > 700 ? 28 : 16
+        let w = b.width - side * 2
+        var y = sa.top + 16
+        doneButton.sizeToFit()
+        doneButton.frame = CGRect(x: b.width - side - doneButton.bounds.width, y: y, width: doneButton.bounds.width, height: 36)
+        moreButton.frame = CGRect(x: doneButton.frame.minX - 44, y: y, width: 36, height: 36)
+        nameButton.sizeToFit()
+        progressLabel.sizeToFit()
+        let tw = min(nameButton.bounds.width, w - 230) + 8 + progressLabel.bounds.width
+        let tx = max(side, (b.width - tw) / 2)
+        nameButton.frame = CGRect(x: tx, y: y, width: min(nameButton.bounds.width, w - 230), height: 36)
+        progressLabel.frame = CGRect(x: nameButton.frame.maxX + 8, y: y + 9, width: progressLabel.bounds.width, height: 20)
+        y += 46
+        seg.frame = CGRect(x: side, y: y, width: w, height: 34)
+        y += 42
+        let buttonsH: CGFloat = 48
+        let padH = min(250, max(190, (b.height - y) * 0.36))
+        let bottom = b.height - sa.bottom - 12
+        let buttonsY = bottom - buttonsH
+        let padY = buttonsY - 10 - padH
+        let capY = padY - 24
+        tiles.frame = CGRect(x: side, y: y, width: w, height: max(80, capY - y - 4))
+        caption.frame = CGRect(x: side, y: capY, width: w, height: 18)
+        pad.frame = CGRect(x: side, y: padY, width: w, height: padH)
+        status.frame = CGRect(x: side, y: buttonsY - 2, width: 0, height: 0)
+        let gap: CGFloat = 10
+        let bw = (w - gap * 2) / 3.4
+        clearButton.frame = CGRect(x: side, y: buttonsY, width: bw, height: buttonsH)
+        anotherButton.frame = CGRect(x: clearButton.frame.maxX + gap, y: buttonsY, width: bw * 1.2, height: buttonsH)
+        advanceButton.frame = CGRect(x: anotherButton.frame.maxX + gap, y: buttonsY, width: w - (anotherButton.frame.maxX + gap - side), height: buttonsH)
+        // the recogniser's question sits over the pad's top edge
+        status.frame = CGRect(x: side + 14, y: padY + 8, width: w - 28, height: 36)
+        if let l = tiles.collectionViewLayout as? UICollectionViewFlowLayout {
+            let cols = max(6, min(12, Int(w / 84)))
+            let cw = floor((w - CGFloat(cols - 1) * 8) / CGFloat(cols))
+            if l.itemSize.width != cw { l.itemSize = CGSize(width: cw, height: min(78, cw * 0.95)); l.invalidateLayout() }
+        }
+    }
+
+    // MARK: data
+
+    /// the record from the web app (kind "handwriting")
+    func load(_ json: Any?) {
+        var d: [String: Any]?
+        if let s = json as? String, let data = s.data(using: .utf8) { d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] }
+        if let o = json as? [String: Any] { d = o }
+        guard let r = d, r.str("id") == hwId else { return }
+        hw = r
+        loaded = true
+        refresh()
+    }
+
+    private func save() {
+        hw["updatedAt"] = ShellHandwritingGrid.now()
+        dirty = true
+        saveTimer?.invalidate()
+        saveTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in self?.saveNow() }
+    }
+
+    func saveNow() {
+        saveTimer?.invalidate()
+        saveTimer = nil
+        guard dirty, loaded else { return }
+        dirty = false
+        guard let data = try? JSONSerialization.data(withJSONObject: hw), let s = String(data: data, encoding: .utf8) else { return }
+        OrbitShell.command("handwritingSave", ["json": s, "handwriting": hw])
+    }
+
+    private func written(_ tabIndex: Int) -> Int { HandwritingKeys.tabs[tabIndex].keys.filter { !(glyphs[$0] ?? []).isEmpty }.count }
+
+    private func refresh() {
+        nameButton.setTitle(hw.str("name"), for: .normal)
+        let done = (0..<HandwritingKeys.tabs.count).reduce(0) { $0 + written($1) }
+        progressLabel.text = "· \(done) of \(HandwritingKeys.total)"
+        for (i, tb) in HandwritingKeys.tabs.enumerated() {
+            let n = written(i)
+            seg.setTitle(n == tb.keys.count ? "\(tb.name) ✓" : tb.name, forSegmentAt: i)
+        }
+        tiles.reloadData()
+        showKey()
+        view.setNeedsLayout()
+    }
+
+    private func showKey() {
+        let k = currentKey
+        let versions = glyphs[k] ?? []
+        pad.key = k
+        pad.existing = adding ? nil : versions.first
+        let attempt = adding ? versions.count + 1 : 1
+        caption.text = "WRITING “\(HandwritingKeys.spoken(k))” · \(adding || versions.count > 0 ? "VERSION \(min(3, attempt)) OF 3 (OPTIONAL)" : "ATTEMPT 1")"
+        anotherButton.configuration?.title = "Write another “\(HandwritingKeys.spoken(k))”"
+        anotherButton.isEnabled = !versions.isEmpty && versions.count < 3
+        let nk = keyIndex + 1 < keys.count ? keys[keyIndex + 1] : nil
+        advanceButton.configuration?.title = nk.map { "Next: \(HandwritingKeys.spoken($0)) →" } ?? "Done with \(HandwritingKeys.tabs[tab].name)"
+        tiles.selectItem(at: IndexPath(item: keyIndex, section: 0), animated: false, scrollPosition: [])
+        if let a = tiles.layoutAttributesForItem(at: IndexPath(item: keyIndex, section: 0)), !tiles.bounds.contains(a.frame) {
+            tiles.scrollToItem(at: IndexPath(item: keyIndex, section: 0), at: .centeredVertically, animated: true)
+        }
+    }
+
+    func choose(tab i: Int) {
+        saveNow()
+        tab = i
+        seg.selectedSegmentIndex = i
+        // the first letter not written yet
+        keyIndex = keys.firstIndex { (glyphs[$0] ?? []).isEmpty } ?? 0
+        adding = false
+        pad.clear()
+        status.text = nil
+        tiles.reloadData()
+        showKey()
+    }
+
+    func select(_ i: Int) {
+        guard keys.indices.contains(i) else { return }
+        if !pad.strokes.isEmpty { commitWriting(advance: false) }
+        keyIndex = i
+        adding = false
+        pad.clear()
+        status.text = nil
+        tiles.reloadData()
+        showKey()
+    }
+
+    private func clearLetter() {
+        pad.stopTimer()
+        if !pad.strokes.isEmpty { pad.clear(); return }
+        // nothing new written: forget this letter's versions
+        var g = glyphs
+        g[currentKey] = nil
+        glyphs = g
+        save()
+        refresh()
+    }
+
+    private func writeAnother() {
+        if !pad.strokes.isEmpty { commitWriting(advance: false) }
+        adding = true
+        pad.clear()
+        showKey()
+    }
+
+    /// keep what's written for this letter (asks the recogniser first when it reads another letter)
+    func commitWriting(advance: Bool, checked: Bool = false) {
+        pad.stopTimer()
+        guard let g = pad.glyph() else {
+            if advance { goNext() }
+            return
+        }
+        let k = currentKey
+        if !checked, HandwritingKeys.checkable(k), let img = pad.image() {
+            read(img) { [weak self] seen in
+                guard let self = self else { return }
+                if let s = seen, !ShellHandwritingGrid.same(s, k) {
+                    self.status.text = "That looks like “\(s)”. Keep it as “\(HandwritingKeys.spoken(k))”?"
+                    let a = UIAlertController(title: "That looks like “\(s)”", message: "Keep it as “\(HandwritingKeys.spoken(k))”?", preferredStyle: .alert)
+                    a.addAction(UIAlertAction(title: "Write again", style: .cancel) { [weak self] _ in self?.pad.clear(); self?.status.text = nil })
+                    a.addAction(UIAlertAction(title: "Keep it", style: .default) { [weak self] _ in self?.status.text = nil; self?.commitWriting(advance: advance, checked: true) })
+                    if self.presentedViewController == nil { self.present(a, animated: true) }
+                } else {
+                    self.commitWriting(advance: advance, checked: true)
+                }
+            }
+            return
+        }
+        var all = glyphs
+        var versions = adding ? (all[k] ?? []) : []
+        versions.append(g)
+        all[k] = Array(versions.suffix(3))
+        glyphs = all
+        save()
+        pad.clear()
+        adding = false
+        if advance { goNext() } else { refresh() }
+    }
+
+    /// "a" vs "a", and the pairs a recogniser can't tell apart in one letter (o O 0, l I 1, s S, c C…)
+    static func same(_ seen: String, _ key: String) -> Bool {
+        let a = seen.trimmingCharacters(in: .whitespacesAndNewlines), b = key
+        if a.isEmpty || a == b { return true }
+        if a.lowercased() == b.lowercased() { return true }
+        let groups = ["o0O", "l1I|i", "sS5", "zZ2", "gq9", "uv", "cC", "kK", "pP", "wW", "xX", "vV", "ฃข", "ฅค", "บป", "ดต", "ภถ", "ผฝ", "พฟ", "ฎฏ"]
+        return groups.contains { $0.contains(a.prefix(1)) && $0.contains(b) } || a.count > 2
+    }
+
+    private func read(_ img: UIImage, done: @escaping (String?) -> Void) {
+        guard let cg = img.cgImage else { return done(nil) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let req = VNRecognizeTextRequest()
+            req.recognitionLevel = .accurate
+            req.usesLanguageCorrection = false
+            req.recognitionLanguages = Array(EditorViewController.ocrLanguages(req).filter { $0.hasPrefix("th") || $0.hasPrefix("en") }.prefix(2))
+            try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+            let best = req.results?.first?.topCandidates(1).first
+            let s = best.flatMap { $0.confidence >= 0.5 ? $0.string : nil }
+            DispatchQueue.main.async { done(s) }
+        }
+    }
+
+    private func goNext() {
+        if keyIndex + 1 < keys.count {
+            keyIndex += 1
+        } else if let t = (tab + 1..<HandwritingKeys.tabs.count).first(where: { written($0) < HandwritingKeys.tabs[$0].keys.count }) {
+            choose(tab: t)
+            return
+        }
+        adding = false
+        refresh()
+    }
+
+    private func rename() {
+        let a = UIAlertController(title: "Name", message: nil, preferredStyle: .alert)
+        a.addTextField { [weak self] f in f.text = self?.hw.str("name"); f.clearButtonMode = .whileEditing }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak a] _ in
+            let n = a?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            guard let self = self, !n.isEmpty else { return }
+            self.hw["name"] = n
+            self.save()
+            self.refresh()
+        })
+        present(a, animated: true)
+    }
+
+    private func askDelete() {
+        let a = UIAlertController(title: "Delete “\(hw.str("name"))”?", message: "Ink already on your pages stays. This handwriting goes to the Recycle Bin on every device.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
+            guard let self = self else { return }
+            self.saveTimer?.invalidate()
+            self.saveTimer = nil
+            self.loaded = false
+            OrbitShell.command("handwritingDelete", ["id": self.hwId])
+            self.dismiss(animated: true)
+        })
+        present(a, animated: true)
+    }
+
+    private func finish() {
+        if !pad.strokes.isEmpty { commitWriting(advance: false, checked: true) }
+        saveNow()
+        dismiss(animated: true)
+    }
+
+    // MARK: tiles
+
+    func collectionView(_ cv: UICollectionView, numberOfItemsInSection section: Int) -> Int { keys.count }
+    func collectionView(_ cv: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {
+        let c = cv.dequeueReusableCell(withReuseIdentifier: HandwritingTile.id, for: ip) as! HandwritingTile
+        let k = keys[ip.item]
+        c.set(key: k, versions: glyphs[k] ?? [], selected: ip.item == keyIndex, theme: theme)
+        return c
+    }
+    func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) { select(ip.item) }
+
+    // MARK: the self-test
+
+    /// writes "h" (or the selected letter) as two strokes, keeps it, and says whether it was saved
+    func selfTestWrite() -> Bool {
+        let w = pad.bounds.width, e = pad.em, b = pad.baseY, x = w * 0.45
+        pad.write([[x, b - 0.72 * e, 0.5, x, b - 0.3 * e, 0.6, x, b, 0.5],
+                   [x, b - 0.3 * e, 0.5, x + 0.2 * e, b - 0.46 * e, 0.6, x + 0.34 * e, b - 0.3 * e, 0.6, x + 0.34 * e, b, 0.5]])
+        let k = currentKey
+        commitWriting(advance: false, checked: true)
+        return !(glyphs[k] ?? []).isEmpty
+    }
+}
+
+// MARK: Settings › My handwriting
+
+enum ShellHandwriting {
+    static var list: [[String: Any]] { OrbitShell.state.raw["handwritings"] as? [[String: Any]] ?? [] }
+
+    /// "English 52/52 · ไทย 30/72 · 1 2 3 12/31"
+    static func summary(_ h: [String: Any]) -> String {
+        // english / thai / numbers and their totals, from the web app's summary
+        let parts: [(String, String, String)] = [("English", "english", "englishOf"), ("ไทย", "thai", "thaiOf"), ("1 2 3", "numbers", "numbersOf")]
+        return parts.map { label, k, of in
+            let n = Int(num(h[k], 0)), t = Int(num(h[of], 0))
+            return t > 0 && n >= t ? "\(label) ✓" : "\(label) \(n)/\(t)"
+        }.joined(separator: " · ")
+    }
+
+    static var defaultId: String { list.first { $0["isDefault"] as? Bool == true }?.str("id") ?? "" }
+    static func setDefault(_ id: String) { OrbitShell.command("handwritingDefault", ["id": id]) }
+
+    static func open(id: String?, name: String? = nil, from presenter: UIViewController? = nil) {
+        let vc = ShellHandwritingGrid(id: id, name: name, theme: OrbitShell.state.theme)
+        if let p = presenter { p.present(vc, animated: true) } else { OrbitShell.root?.present(vc) }
+    }
+
+    static func settingsRows(_ root: ShellRootView?) -> [ShellSettings.Row] {
+        var rows: [ShellSettings.Row] = list.map { h in
+            .link(h.str("name"), summary(h), { open(id: h.str("id"), name: h.str("name")) })
+        }
+        rows.append(.link("New handwriting", "Write each letter once in a grid; typed text can then be written in your hand", { open(id: nil) }))
+        if !list.isEmpty {
+            let opts = [("", "None")] + list.map { ($0.str("id"), $0.str("name")) }
+            rows.append(.menu("Default in the Text tool", "Used when the Text tool is set to My handwriting", opts, defaultId, { v in setDefault(v) }))
+        }
+        return rows
+    }
+}

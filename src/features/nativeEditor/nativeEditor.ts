@@ -545,8 +545,22 @@ export async function openNativeEditor(
           case 'handwrite': {
             // My handwriting (docs/handwriting.md): typed text → ink in the person's handwriting, on this page
             // (and new pages after it when it's long)
-            const a = c as unknown as import('../handwriting/place').HandwriteRequest & { requestId?: string }
+            const a = c as unknown as import('../handwriting/place').HandwriteRequest & { requestId?: string; reqId?: string; preview?: boolean; lineHeight?: number }
+            if (!a.requestId && a.reqId) a.requestId = a.reqId
             if (!a.text?.trim() || !a.pageId) break
+            if (a.preview) {
+              // the iPad's convert sheet: the same strokes, from the text's top-left, nothing stored
+              const [{ handwritingFor }, { handwrite }] = await Promise.all([import('../handwriting/store'), import('../handwriting/engine')])
+              const hand = await handwritingFor(a.handwritingId)
+              if (!hand) {
+                send({ handwritten: { requestId: a.requestId ?? '', ok: false, reason: 'none', error: 'Make your handwriting first: Settings › My handwriting' } })
+                break
+              }
+              const size = Math.max(4, a.size)
+              const r = handwrite(a.text, hand, { size, color: a.color, width: a.width ?? 500, lineHeight: a.lineHeight ?? size * 1.35, messiness: a.messiness ?? 0.35, seed: a.seed ?? 1, tool: a.tool, firstBaseline: size * 0.9 })
+              send({ handwritten: { requestId: a.requestId ?? '', ok: true, preview: true, strokes: r.strokes, missing: r.missing } })
+              break
+            }
             const { placeHandwriting } = await import('../handwriting/place')
             const r = await placeHandwriting(doc, a)
             if (r.noHandwriting) {
