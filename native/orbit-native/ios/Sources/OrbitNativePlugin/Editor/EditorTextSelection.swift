@@ -306,6 +306,7 @@ final class TextSelectionController {
         var items: [(String, String, () -> Void)] = []
         if !multi { items.append(("Look Up", "book-open", { [weak self] in self?.lookUp() })) }
         items.append(("Copy", "copy", { [weak self] in self?.copy() }))
+        if !multi { items.append(("Flashcard", "rectangle.on.rectangle.angled", { [weak self] in self?.makeCard() })) }
         items.append(("Highlight", "highlighter", { [weak self] in self?.highlight() }))
         items.append(("Link", "link-2", { [weak self] in self?.link() }))
         if !multi { items.append(("Comment", "message-square-plus", { [weak self] in self?.comment() })) }
@@ -381,6 +382,30 @@ final class TextSelectionController {
         }
         clear()
         host?.lookUp(String(t.prefix(400)), from: r.isNull ? nil : r)
+    }
+
+    /// a flashcard from the selected words: they're the answer; you write the question (deck: this notebook)
+    private func makeCard() {
+        guard let host = host else { return }
+        let answer = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000))
+        clear()
+        let a = UIAlertController(title: "New flashcard", message: "The selected text is the answer. Write the question; the card goes in the deck “\(host.config.title)”.", preferredStyle: .alert)
+        a.addTextField { f in
+            f.placeholder = "Question"
+            f.autocapitalizationType = .sentences
+        }
+        a.addTextField { f in
+            f.text = answer
+            f.placeholder = "Answer"
+        }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Add", style: .default) { [weak host] _ in
+            let q = (a.textFields?[0].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let ans = (a.textFields?[1].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !q.isEmpty, !ans.isEmpty else { return }
+            host?.onCommand?(["cmd": "card-add", "front": q, "back": ans])
+        })
+        host.present(a, animated: true)
     }
 
     private func copy() {

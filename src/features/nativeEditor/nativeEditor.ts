@@ -517,6 +517,15 @@ export async function openNativeEditor(
             if (r) send({ toast: r.added ? 'Review tomorrow, then after 3, 7, 14 and 30 days' : 'This page is already waiting for a review' })
             break
           }
+          case 'card-add': {
+            // a flashcard from text selected on a page (EditorTextSelection.swift): in the deck named after this notebook
+            const a = c as unknown as { front?: string; back?: string }
+            if (!a.front?.trim() || !a.back?.trim()) break
+            const deck = doc.title || 'My cards'
+            const n = await import('../cards/cards').then((m) => m.addCards(deck, [{ front: a.front!.trim(), back: a.back!.trim() }], doc.id))
+            send({ toast: n ? `Flashcard added to “${deck}” · study it on Today` : 'That card is already in the deck (answer updated)' })
+            break
+          }
           case 'store-image': {
             // a photo or file picked in the native editor: stored here like the classic editor's
             const a = c as unknown as { data: string; name: string; type: string; ownerId: string; x: number; y: number; pageWidth: number; width?: number; originalFileId?: string }
