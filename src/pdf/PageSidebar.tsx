@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Brain, Flag, CheckSquare, LayoutGrid, ClipboardPaste, Download, Ellipsis, FilePlus2, Files, ListTodo, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Brain, Flag, CheckSquare, LayoutGrid, ClipboardPaste, Download, Ellipsis, FilePlus2, Files, Layers, ListTodo, Trash2 } from 'lucide-react'
 import { LinkToTaskDialog } from '../features/tasks/LinkToTask'
 import { OpenDocsList } from '../features/docs/OpenDocsList'
 import { useOpenDocs } from '../features/docs/openDocs'
@@ -364,6 +364,17 @@ export function PageSidebar({ doc, current, onGo, onAdd, onMove, onCopy, onPaste
                   void import('../features/studyPlan/studyPlan').then(async (m) => {
                     const r = await m.scheduleReview(doc.id, pid)
                     if (r) toast(r.added ? 'Review tomorrow, then after 3, 7, 14 and 30 days' : 'This page is already waiting for a review', 'success')
+                  })
+                },
+              },
+              {
+                label: 'Flashcards from highlights',
+                icon: <Layers size={16} />,
+                on: () => {
+                  void import('../features/cards/fromHighlights').then(async (m) => {
+                    const r = await m.cardsFromHighlights(doc.id)
+                    if (!r.found) toast('No highlighted PDF text found · highlight some text first', 'info')
+                    else toast(r.added ? `${r.added} flashcard${r.added === 1 ? '' : 's'} added to “${r.deck}” · study them on Today` : `These highlights are already cards in “${r.deck}”`, 'success')
                   })
                 },
               },

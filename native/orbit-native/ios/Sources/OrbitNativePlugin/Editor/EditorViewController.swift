@@ -2820,6 +2820,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             UIAction(title: "Rotate page", image: UIImage(systemName: "rotate.right")) { [weak self] _ in self?.pageCommand("page-rotate") },
             UIAction(title: flagged ? "Unflag page" : "Flag page", image: UIImage(systemName: flagged ? "flag.slash" : "flag")) { [weak self] _ in self?.pageCommand("page-flag") },
             UIAction(title: "Review this page later", image: UIImage(systemName: "brain.head.profile")) { [weak self] _ in self?.pageCommandRaw("review-page") },
+            UIAction(title: "Flashcards from highlights", image: UIImage(systemName: "rectangle.on.rectangle.angled")) { [weak self] _ in self?.pageCommandRaw("cards-from-highlights") },
             UIAction(title: "Move page up", image: UIImage(systemName: "arrow.up"), attributes: i == 0 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i - 1]) },
             UIAction(title: "Move page down", image: UIImage(systemName: "arrow.down"), attributes: i >= config.pages.count - 1 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i + 1]) },
             UIAction(title: "Delete page", image: UIImage(systemName: "trash"), attributes: config.pages.count <= 1 ? [.disabled, .destructive] : .destructive) { [weak self] _ in self?.confirmDeletePage() },

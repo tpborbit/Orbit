@@ -520,6 +520,19 @@ export async function openNativeEditor(
             if (r) send({ toast: r.added ? 'Review tomorrow, then after 3, 7, 14 and 30 days' : 'This page is already waiting for a review' })
             break
           }
+          case 'cards-from-highlights': {
+            // every highlight on the notebook's PDF pages → fill-in-the-blank cards (cards/fromHighlights.ts)
+            if (boards.has(doc.id)) break
+            const r = await import('../cards/fromHighlights').then((m) => m.cardsFromHighlights(doc.id)).catch(() => null)
+            send({
+              toast: !r || !r.found
+                ? 'No highlighted PDF text found · highlight text first (select it › Highlight, or the highlighter)'
+                : r.added
+                  ? `${r.added} flashcard${r.added === 1 ? '' : 's'} added to “${r.deck}” · study them on Today`
+                  : `These highlights are already cards in “${r.deck}”`,
+            })
+            break
+          }
           case 'card-add': {
             // a flashcard from text selected on a page (EditorTextSelection.swift): in the deck named after this notebook
             const a = c as unknown as { front?: string; back?: string }

@@ -1141,6 +1141,7 @@ public final class EditorScreen extends FrameLayout {
             {"Duplicate page", (Runnable) () -> cmd("page-duplicate")},
             {"Flag page", (Runnable) () -> cmd("page-flag")},
             {"Review this page later", (Runnable) () -> cmd("review-page")},
+            {"Flashcards from highlights", (Runnable) () -> cmd("cards-from-highlights")},
             {"Delete page", (Runnable) () -> cmd("page-delete")},
             {"Export notebook as PDF", (Runnable) this::exportPdf},
             {"Text, shapes, lasso & more (classic editor)", (Runnable) () -> close("classic")},
