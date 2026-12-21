@@ -297,6 +297,20 @@ final class EditorSelfTest {
             log(strokes() == b + 1 ? "scratch undo PASS" : "scratch undo FAIL (" + (strokes() - b) + ")");
         });
         steps.add(() -> {
+            // stickers: the sheet opens, Orbit's packs come from the web app, one tap puts a sticker on the page
+            int b = count("image");
+            StickerPanel sp = s.openStickers();
+            final int[] tries = {0};
+            Runnable[] wait = new Runnable[1];
+            wait[0] = () -> {
+                if (sp.placeFirstForTest()) {
+                    h.postDelayed(() -> log(count("image") == b + 1 ? "sticker PASS" : "sticker FAIL (added " + (count("image") - b) + ")"), 3000);
+                } else if (++tries[0] < 25) h.postDelayed(wait[0], 400);
+                else { log("sticker FAIL (no packs)"); }
+            };
+            h.postDelayed(wait[0], 400);
+        });
+        steps.add(() -> {
             // a finger scrolls (it doesn't write) with the default setting
             int b = strokes();
             swipe(w * 0.5f, hgt * 0.7f, w * 0.5f, hgt * 0.4f, 20, MotionEvent.TOOL_TYPE_FINGER);

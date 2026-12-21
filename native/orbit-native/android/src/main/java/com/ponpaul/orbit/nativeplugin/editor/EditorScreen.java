@@ -1007,8 +1007,9 @@ public final class EditorScreen extends FrameLayout {
         c.setOrientation(LinearLayout.VERTICAL);
         PopupWindow[] w = new PopupWindow[1];
         Object[][] rows = {
-            {"Photo or picture", (Runnable) this::pickPicture},
-            {"Stickers, cards & more (classic editor)", (Runnable) () -> close("classic")},
+            {"Photo or picture", (Runnable) () -> pickPicture(false)},
+            {"Stickers", (Runnable) this::openStickers},
+            {"Cards, GIFs & more (classic editor)", (Runnable) () -> close("classic")},
         };
         for (Object[] r : rows) {
             TextView t = label((String) r[0], false);
@@ -1019,14 +1020,54 @@ public final class EditorScreen extends FrameLayout {
         w[0] = popup(c, anchor, 300);
     }
 
+    /** the sticker sheet (Orbit's packs, My stickers), as on the iPad */
+    StickerPanel openStickers() {
+        StickerPanel sp = new StickerPanel(getContext(), dp, ink, panel, accent, line, o -> {
+            model.flush();
+            try { if (!o.has("pageId")) o.put("pageId", pageId()); } catch (Exception ignored) {}
+            host.command(o);
+        }, () -> pickPicture(true));
+        sp.placeAt = c -> {
+            double[] at = new double[2];
+            EdConfig.Page p = pages.centrePage(at);
+            if (p == null) return;
+            try { c.put("pageId", p.id); c.put("ownerId", p.owner); c.put("x", at[0]); c.put("y", at[1]); } catch (Exception ignored) {}
+        };
+        sp.show();
+        return sp;
+    }
+
+    /** a picture from Photos saved to My stickers (the web app keeps it; the sheet's list comes back) */
+    private void addSticker(android.net.Uri uri) {
+        new Thread(() -> {
+            try {
+                android.content.ContentResolver cr = getContext().getContentResolver();
+                String type = cr.getType(uri);
+                byte[] data = pictureBytes(cr, uri, type);
+                if (data == null) { post(() -> toast("That picture can't be read")); return; }
+                boolean png = "image/png".equals(type);
+                JSONObject o = new JSONObject();
+                o.put("cmd", "store-file");
+                o.put("reqId", EdObj.newId());
+                o.put("sticker", true);
+                o.put("data", android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP));
+                o.put("name", png ? "Sticker.png" : "Sticker.jpg");
+                o.put("type", png ? "image/png" : "image/jpeg");
+                post(() -> host.command(o));
+            } catch (Exception e) {
+                post(() -> toast("That picture can't be read"));
+            }
+        }, "orbit-sticker").start();
+    }
+
     @SuppressWarnings("unchecked")
-    private void pickPicture() {
+    private void pickPicture(boolean sticker) {
         if (!(getContext() instanceof androidx.activity.ComponentActivity)) { close("classic"); return; }
         androidx.activity.ComponentActivity ca = (androidx.activity.ComponentActivity) getContext();
         final androidx.activity.result.ActivityResultLauncher<String>[] l = new androidx.activity.result.ActivityResultLauncher[1];
         l[0] = ca.getActivityResultRegistry().register("orbit-picture-" + System.nanoTime(), new androidx.activity.result.contract.ActivityResultContracts.GetContent(), uri -> {
             l[0].unregister();
-            if (uri != null) addPicture(uri);
+            if (uri != null) { if (sticker) addSticker(uri); else addPicture(uri); }
         });
         try { l[0].launch("image/*"); } catch (Exception e) { l[0].unregister(); toast("Can't open your pictures"); }
     }
@@ -1252,6 +1293,7 @@ public final class EditorScreen extends FrameLayout {
         }
         String tst = d.optString("toast", "");
         if (!tst.isEmpty()) toast(tst);
+        if (StickerPanel.open != null && (d.has("stickerPacks") || d.has("stickers"))) { final StickerPanel sp = StickerPanel.open; post(() -> sp.onData(d)); }
         JSONObject snaps = d.optJSONObject("snaps");
         if (snaps != null) {
             final JSONObject sn = snaps;
