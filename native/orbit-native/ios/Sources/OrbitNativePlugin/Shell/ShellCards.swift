@@ -72,6 +72,7 @@ extension ShellPage {
             UIAction(title: "See all cards", image: UIImage(systemName: "list.bullet")) { [weak self] _ in self?.openDeckCards(deck: name) },
             UIAction(title: "Study all now", image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in self?.openCardStudy(deck: name, all: true) },
             UIAction(title: "Quiz (multiple choice)", image: UIImage(systemName: "list.bullet.circle"), attributes: d.total < 4 ? .disabled : []) { [weak self] _ in self?.openCardQuiz(deck: name) },
+            UIAction(title: "Share deck…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self, weak more] _ in if let more = more { self?.shareDeck(name, from: more) } },
             UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.renameDeck(name) },
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Start over", image: UIImage(systemName: "arrow.counterclockwise")) { _ in OrbitShell.command("deckReset", ["deck": name]) },
@@ -136,6 +137,18 @@ extension ShellPage {
         let nav = UINavigationController(rootViewController: ShellDeckCards(deck: deck))
         nav.modalPresentationStyle = .formSheet
         root?.present(nav)
+    }
+
+    /// the deck as text, one "front :: back" per line: a classmate pastes it into New deck
+    private func shareDeck(_ name: String, from: UIView) {
+        let lines = st.cards.filter { $0.str("deck") == name }.sorted { $0.str("created") < $1.str("created") }
+            .map { $0.str("front").replacingOccurrences(of: "\n", with: " ") + " :: " + $0.str("back").replacingOccurrences(of: "\n", with: " ") }
+        guard !lines.isEmpty else { return }
+        let text = lines.joined(separator: "\n")
+        let vc = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+        vc.popoverPresentationController?.sourceView = from
+        vc.popoverPresentationController?.sourceRect = from.bounds
+        root?.present(vc)
     }
 
     private func renameDeck(_ name: String) {

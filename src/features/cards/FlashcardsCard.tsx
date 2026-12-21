@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Check, Layers, ListChecks, Play, Plus, Trash2, X } from 'lucide-react'
+import { Check, Layers, ListChecks, Play, Plus, Share, Trash2, X } from 'lucide-react'
 import { db } from '../../db/db'
 import type { Flashcard } from '../../db/types'
 import { GlassButton, GlassDialog, GlassPanel } from '../../components/glass'
@@ -328,6 +328,25 @@ function DeckDialog({ deck, cards, onAdd, onQuiz, onClose }: { deck: string; car
             }}
           >
             Delete deck
+          </GlassButton>
+          <GlassButton
+            variant="glass"
+            icon={<Share size={15} />}
+            onClick={async () => {
+              // one "front :: back" per line: a classmate pastes it into New deck
+              const text = [...list].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)).map((c) => `${c.front.replace(/\n/g, ' ')} :: ${c.back.replace(/\n/g, ' ')}`).join('\n')
+              try {
+                if (navigator.share) await navigator.share({ title: deck, text })
+                else {
+                  await navigator.clipboard.writeText(text)
+                  toast('Cards copied · paste them into New deck', 'success')
+                }
+              } catch {
+                /* share sheet closed */
+              }
+            }}
+          >
+            Share
           </GlassButton>
           {list.length >= 4 && (
             <GlassButton variant="glass" icon={<ListChecks size={15} />} onClick={onQuiz} data-testid="deck-quiz">
