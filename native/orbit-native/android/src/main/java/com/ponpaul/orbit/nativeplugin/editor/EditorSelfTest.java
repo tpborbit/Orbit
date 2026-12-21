@@ -278,11 +278,11 @@ final class EditorSelfTest {
             s.pages.tool = s.cfg.penType;
             int b = strokes();
             float y = hgt * 0.62f;
-            java.util.Set<String> before = new java.util.HashSet<>(s.model.objs.keySet());
+            java.util.Set<String> had = new java.util.HashSet<>(s.model.objs.keySet());
             swipe(w * 0.3f, y, w * 0.5f, y, 20, MotionEvent.TOOL_TYPE_STYLUS);
             int written = strokes() - b;
             String word = null;
-            for (String id : s.model.objs.keySet()) if (!before.contains(id) && s.model.objs.get(id).isStroke()) word = id;
+            for (String id : s.model.objs.keySet()) if (!had.contains(id) && s.model.objs.get(id).isStroke()) word = id;
             int sc = s.pages.scratched;
             scribble(w * 0.28f, y, w * 0.52f, 7, MotionEvent.TOOL_TYPE_STYLUS);
             // the word is gone and the scribble left nothing (ink written earlier under it may go too: on big screens it does)
