@@ -35,6 +35,8 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "pdfRender", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openEditor", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "editorSnapshots", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "editorJournal", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "editorJournalAck", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "editorWarm", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "editorPrewarm", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "editorResume", returnType: CAPPluginReturnPromise),

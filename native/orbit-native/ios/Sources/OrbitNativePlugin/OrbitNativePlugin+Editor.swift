@@ -186,7 +186,9 @@ extension OrbitNativePlugin {
                 guard JSONSerialization.isValidJSONObject(payload),
                       let out = try? JSONSerialization.data(withJSONObject: payload),
                       let s = String(data: out, encoding: .utf8) else { return }
-                self?.notifyListeners("editorSave", data: ["json": s])
+                // kept on disk until the web app has stored it (it may be ended before it does)
+                let seq = OrbitSaveJournal.record(s)
+                self?.notifyListeners("editorSave", data: ["json": s, "seq": seq])
             }
             vc.onRequest = { [weak self, weak vc] req in
                 guard let vc = vc, let s = String(data: (try? JSONSerialization.data(withJSONObject: req)) ?? Data(), encoding: .utf8) else { return }
