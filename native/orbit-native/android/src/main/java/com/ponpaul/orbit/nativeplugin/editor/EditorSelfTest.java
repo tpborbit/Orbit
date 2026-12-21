@@ -303,12 +303,12 @@ final class EditorSelfTest {
             s.model.flush();
             log("android editor checks done");
             // back to the library (the native sidebar), then its Notebooks page
-            // (after the workflow's real S Pen line, ~20 s on)
+            // (the workflow draws a real S Pen line once it sees "checks done", then this closes)
             h.postDelayed(() -> {
                 s.model.flush();
                 s.close("back");
                 h.postDelayed(() -> { if (OrbitShell.current != null) OrbitShell.current.selfTestNotebooks(); }, 4000);
-            }, 3000);
+            }, 8000);
         });
         for (int i = 0; i < steps.size(); i++) h.postDelayed(steps.get(i), 9000L + i * 3500L);
     }

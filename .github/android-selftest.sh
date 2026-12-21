@@ -12,7 +12,9 @@ sleep 25; shot 01-start
 sleep 10; shot 02-notebook
 sleep 8; shot 03-written
 sleep 8; shot 04-erased
-sleep 14; shot 05-after-test
+# after the self-test's own touches (a real line during them would mix with its made-up touches)
+for i in $(seq 1 60); do grep -q "android editor checks done" emu-out/logcat.txt && break; sleep 1; done
+shot 05-after-test
 # a real S Pen line through Android's input (not the self-test's made-up touches)
 size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${size%x*}; H=${size#*x}
 adb shell input stylus swipe $((W/4)) $((H*3/4)) $((W*3/4)) $((H*3/4)) 600
