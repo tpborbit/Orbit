@@ -9,6 +9,7 @@ import { Page, PageHeader, Section } from '../components/Page'
 import { Field, GlassButton, GlassDialog, GlassPanel, GlassSegmentedControl, toast } from '../components/glass'
 import { PickerDialog } from '../components/Picker'
 import { MODE_LABEL, modeMinutes, useFocus } from '../stores/focus'
+import { BreakCards } from '../features/cards/FlashcardsCard'
 import { useSettings } from '../stores/settings'
 import { elapsed, remaining } from '../lib/timer'
 import { cx, formatClock, formatMinutes, fromDateKey, toDateKey } from '../lib/util'
@@ -202,6 +203,7 @@ export function FocusPage() {
           {linkedTask && <p className="text-[13px] text-[var(--text-2)]">Time from completed and interrupted focus sessions is added to “{linkedTask.title}”.</p>}
         </GlassPanel>
         )}
+        {t.mode !== 'focus' && <BreakCards />}
 
         <div>
           <Section title="Presets">

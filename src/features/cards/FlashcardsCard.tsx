@@ -60,6 +60,29 @@ export function FlashcardsCard() {
   )
 }
 
+/** Focus, on a break: review due flashcards while you rest */
+export function BreakCards() {
+  const cards = useLiveQuery(() => db.cards.toArray(), []) ?? []
+  const [studying, setStudying] = useState<string | null>(null)
+  const decks = deckSummary(cards)
+  const first = decks.find((d) => d.due > 0)
+  const due = decks.reduce((n, d) => n + d.due, 0)
+  if (!first && !studying) return null
+  return (
+    <GlassPanel className="flex flex-wrap items-center gap-3 p-4" data-testid="break-cards">
+      <span className="min-w-0 flex-1 text-[14px] text-[var(--text-2)]">
+        <b className="text-[var(--text)]">Use your break.</b> {due} flashcard{due === 1 ? '' : 's'} due — a quick review while you rest helps them stick.
+      </span>
+      {first && (
+        <GlassButton variant="primary" icon={<Layers size={15} />} onClick={() => setStudying(first.deck)}>
+          Review {first.deck}
+        </GlassButton>
+      )}
+      {studying && <StudyDialog deck={studying} cards={cards} onClose={() => setStudying(null)} />}
+    </GlassPanel>
+  )
+}
+
 function AddCardsDialog({ deck, onClose }: { deck: string; onClose: () => void }) {
   const [name, setName] = useState(deck)
   const [text, setText] = useState('')
