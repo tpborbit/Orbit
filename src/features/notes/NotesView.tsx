@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { differenceInCalendarDays, format, isThisYear } from 'date-fns'
-import { ChevronLeft, LayoutGrid, NotebookText, Pin, Plus, Trash2, X } from 'lucide-react'
+import { ChevronLeft, Layers, LayoutGrid, NotebookText, Pin, Plus, Trash2, X } from 'lucide-react'
 import { db } from '../../db/db'
 import { trashNote } from '../../db/trash'
 import type { Note } from '../../db/types'
@@ -158,6 +158,21 @@ function NoteEditor({ note, onClose, showBack }: { note: Note; onClose: () => vo
           onClick={() => void db.notes.update(note.id, { favorite: !note.favorite })}
         />
         <GlassButton iconOnly size="sm" aria-label="Place on a board" title="Place on a board" icon={<LayoutGrid size={18} />} onClick={() => setPicker('place')} />
+        <GlassButton
+          iconOnly
+          size="sm"
+          aria-label="Make flashcards"
+          title="Make flashcards from lines like “term :: meaning”"
+          icon={<Layers size={18} />}
+          onClick={async () => {
+            const cur = (await db.notes.get(note.id)) ?? note
+            const m = await import('../cards/cards')
+            const list = m.parseCards(cur.body ?? '')
+            if (!list.length) return void toast('Write lines like “Atropine :: muscarinic antagonist” in the note, then make flashcards')
+            const n = await m.addCards(cur.title || 'Note cards', list)
+            toast(n ? `${n} flashcard${n === 1 ? '' : 's'} in “${cur.title || 'Note cards'}” · study them on Today` : 'These cards are already in the deck')
+          }}
+        />
         <GlassButton
           iconOnly
           size="sm"
