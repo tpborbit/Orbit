@@ -108,7 +108,10 @@ final class ShellTrash: ShellPage {
             let parts: [UIView] = [sized(i, w: 24, h: 24), info, spacer(), restore, delete]
             rows.append(row(parts))
         }
-        if rows.isEmpty { rows.append(empty("The Recycle Bin is empty.")) }
+        if rows.isEmpty {
+            out.append(emptyState("trash", "The Recycle Bin is empty", "Notebooks, PDFs, folders, notes and boards you delete wait here for 30 days."))
+            return out
+        }
         out.append(card(nil, rows))
         return out
     }
@@ -134,7 +137,12 @@ final class ShellWorkspace: ShellPage {
             tap.accessibilityLabel = "Board \(name)"
             return tap
         }
-        if cells.isEmpty { out.append(empty("No boards yet. A board is an infinite canvas for notes, pictures and ideas.")); return out }
+        if cells.isEmpty {
+            out.append(emptyState("rectangle.on.rectangle.angled", "No boards yet", "A board is an infinite canvas for notes, pictures and ideas.", action: ("New board", "plus", { [weak self] in
+                self?.ask("New board", placeholder: "Board name", button: "Create") { v in OrbitShell.command("newBoard", ["name": v]) }
+            })))
+            return out
+        }
         while cells.count % 4 != 0 { cells.append(UIView()) }
         for i in stride(from: 0, to: cells.count, by: 4) {
             out.append(row(Array(cells[i..<i + 4]), spacing: 14, equal: true, align: .top))

@@ -323,7 +323,7 @@ final class ShellEventEditor: UITableViewController {
         case .connect:
             cfg.text = "Show my iPad calendars…"
             cfg.secondaryText = "iCloud, Google, Outlook"
-            cfg.textProperties.color = .systemBlue
+            cfg.textProperties.color = view.tintColor
             c.selectionStyle = .default
             c.accessibilityIdentifier = "event-connect"
         case .color:

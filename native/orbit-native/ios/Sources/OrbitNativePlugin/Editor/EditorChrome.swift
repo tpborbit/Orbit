@@ -991,7 +991,7 @@ extension EditorViewController {
         let l = UILabel()
         l.setContentCompressionResistancePriority(.required, for: .horizontal) // the bar scrolls; the words aren't cut
         l.text = s
-        l.textColor = UIColor(white: 1, alpha: 0.6)
+        l.textColor = .secondaryLabel
         l.font = .systemFont(ofSize: 13)
         return l
     }
@@ -1641,11 +1641,11 @@ extension EditorViewController {
             let intoTitle = UILabel()
             intoTitle.text = "Write into text boxes"
             intoTitle.font = .systemFont(ofSize: 15)
-            intoTitle.textColor = .white
+            intoTitle.textColor = .label
             let intoSub = UILabel()
             intoSub.text = "Select a text box, then write on it"
             intoSub.font = .systemFont(ofSize: 12)
-            intoSub.textColor = UIColor(white: 1, alpha: 0.6)
+            intoSub.textColor = .secondaryLabel
             let intoText = UIStackView(arrangedSubviews: [intoTitle, intoSub])
             intoText.axis = .vertical
             let intoRow = UIStackView(arrangedSubviews: [intoText, UIView(), into])
@@ -1662,11 +1662,11 @@ extension EditorViewController {
         let scratchTitle = UILabel()
         scratchTitle.text = "Scratch to erase"
         scratchTitle.font = .systemFont(ofSize: 15)
-        scratchTitle.textColor = .white
+        scratchTitle.textColor = .label
         let scratchSub = UILabel()
         scratchSub.text = "Scribble over ink to erase it"
         scratchSub.font = .systemFont(ofSize: 12)
-        scratchSub.textColor = UIColor(white: 1, alpha: 0.6)
+        scratchSub.textColor = .secondaryLabel
         let scratchText = UIStackView(arrangedSubviews: [scratchTitle, scratchSub])
         scratchText.axis = .vertical
         let scratchRow = UIStackView(arrangedSubviews: [scratchText, UIView(), scratch])

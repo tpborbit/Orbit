@@ -304,7 +304,7 @@ final class ShellStudy: ShellPage {
         } else {
             groups = [(currentTitle, shown)]
         }
-        if shown.isEmpty { box.addArrangedSubview(empty(query.isEmpty ? "No videos here yet. Add one with its YouTube link." : "No videos match.")) }
+        if shown.isEmpty { box.addArrangedSubview(query.isEmpty ? emptyState("play.rectangle", "No videos here yet", "Add a study-with-me or lo-fi video with its YouTube link.") : empty("No videos match.")) }
         for (name, vs) in groups {
             let ids = vs.map { $0.str("id") }
             box.addArrangedSubview(row([label(name, t.font(16, .bold), t.text), label("\(vs.count) video\(vs.count == 1 ? "" : "s")", t.font(12), t.text2), spacer(), button("Play all", symbol: "play.fill") {

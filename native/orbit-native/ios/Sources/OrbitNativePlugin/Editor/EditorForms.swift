@@ -306,6 +306,7 @@ extension EditorViewController {
         }
         let nav = UINavigationController(rootViewController: c)
         nav.modalPresentationStyle = .formSheet
+        nav.preferredContentSize = CGSize(width: 540, height: 440) // the pad, the hint and Clear: no empty half
         present(nav, animated: true)
     }
 

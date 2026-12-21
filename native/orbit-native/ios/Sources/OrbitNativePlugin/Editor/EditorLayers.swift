@@ -161,7 +161,7 @@ extension EditorViewController {
         p.host = self
         let nav = UINavigationController(rootViewController: p)
         nav.modalPresentationStyle = .popover
-        nav.preferredContentSize = CGSize(width: 360, height: 440)
+        nav.preferredContentSize = CGSize(width: 360, height: min(440, 170 + CGFloat(max(1, config.layers.count)) * 52))
         nav.popoverPresentationController?.sourceView = pageMenuButton
         nav.popoverPresentationController?.sourceRect = pageMenuButton.bounds
         present(nav, animated: true)

@@ -314,6 +314,7 @@ final class SearchPanelController: UIViewController, UITableViewDataSource, UITa
         let fieldRow = UIStackView(arrangedSubviews: [field, close])
         fieldRow.spacing = 8
         fieldRow.alignment = .center
+        kinds.apportionsSegmentWidthsByContent = true
         kinds.selectedSegmentIndex = SearchPanelController.lastKinds
         kinds.addAction(UIAction { [weak self] _ in
             SearchPanelController.lastKinds = self?.kinds.selectedSegmentIndex ?? 0

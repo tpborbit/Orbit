@@ -481,6 +481,8 @@ final class ShellRootView: UIView {
         immersive = r.hasPrefix("/board/") || r.hasPrefix("/doc/")
         section = forceWeb ? "web" : r == "/documents" ? "notebooks" : r == "/settings" ? "settings" : pages[r] != nil ? r : "web"
         isHidden = immersive || !active
+        // system controls on the pages (date pills, switches, menus) follow the theme's light or dark
+        overrideUserInterfaceStyle = s.theme.dark ? .dark : .light
         let paper = s.theme.paper
         let paperBg = s.theme.dark ? UIColor(white: 0.09, alpha: 1) : UIColor(red: 0.914, green: 0.898, blue: 0.867, alpha: 1)
         // a web page (Café, sounds…) shows through below the tabs: only the tab bar is painted then
@@ -570,7 +572,16 @@ final class ShellRootView: UIView {
         // sheets follow the theme: light or dark, and its colour (Paper: the palette's ink)
         let t = OrbitShell.state.theme
         vc.overrideUserInterfaceStyle = t.dark ? .dark : .light
-        vc.view.tintColor = t.paper ? (t.dark ? t.pInk : t.pDark) : t.accentText
+        let tint = t.paper ? (t.dark ? t.pInk : t.pDark) : t.accentText
+        vc.view.tintColor = tint
+        // the bar's own buttons (Add / Done, drawn on glass) don't always take the view's tint
+        if let nav = vc as? UINavigationController {
+            nav.navigationBar.tintColor = tint
+            nav.viewControllers.forEach { v in
+                [v.navigationItem.rightBarButtonItem, v.navigationItem.leftBarButtonItem].forEach { $0?.tintColor = tint }
+                v.navigationItem.rightBarButtonItems?.forEach { $0.tintColor = tint }
+            }
+        }
         top?.present(vc, animated: true)
     }
 }

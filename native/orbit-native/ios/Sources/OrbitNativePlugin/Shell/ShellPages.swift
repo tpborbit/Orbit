@@ -262,7 +262,7 @@ class ShellPage: UIView {
             c.tintColor = t.text3
             top.append(c)
         }
-        let box = card(nil, [row(top), row([label(value, t.font(26, .bold), t.text), spacer(), n], align: .lastBaseline)], padding: 14)
+        let box = card(nil, [row(top), row([label(value, t.font(26, .bold), t.text), n, spacer()], align: .lastBaseline)], padding: 14)
         guard let a = action else { return box }
         let tap = ShellTap(box, action: a)
         tap.accessibilityLabel = "\(title): \(value)"
@@ -515,6 +515,34 @@ class ShellPage: UIView {
     func empty(_ text: String) -> UILabel {
         let l = label(text, t.font(14), t.text3, lines: 0)
         return l
+    }
+
+    /// a page with nothing in it yet: a picture, a title, a line of help and (maybe) the one thing to do next
+    func emptyState(_ symbol: String, _ title: String, _ body: String, action: (String, String, () -> Void)? = nil) -> UIView {
+        let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 40, weight: .light)))
+        icon.tintColor = t.text3
+        icon.contentMode = .center
+        let head = label(title, t.font(18, .semibold), t.text, lines: 0)
+        head.textAlignment = .center
+        let sub = label(body, t.font(14), t.text2, lines: 0)
+        sub.textAlignment = .center
+        var parts: [UIView] = [sized(icon, h: 56), head, sub]
+        if let a = action { parts.append(button(a.0, symbol: a.1, primary: true, action: a.2)) }
+        let c = column(parts, spacing: 10)
+        c.alignment = .center
+        c.setCustomSpacing(16, after: sub)
+        let box = UIView()
+        c.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(c)
+        NSLayoutConstraint.activate([
+            c.topAnchor.constraint(equalTo: box.topAnchor, constant: 80),
+            c.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -40),
+            c.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+            c.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+            c.leadingAnchor.constraint(greaterThanOrEqualTo: box.leadingAnchor, constant: 20),
+        ])
+        box.accessibilityIdentifier = "empty-state"
+        return box
     }
 }
 
