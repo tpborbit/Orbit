@@ -15,6 +15,7 @@ import { storeImage } from '../../lib/files'
 import { createBoard, createProject, createTask, deleteProject, deleteTask, getDayBoard, getSettings, setTaskDone, updateSettings, updateTask, duplicateDocument } from '../../db/repo'
 import type { Board, CalendarEvent, DocVersion, Flashcard, RepeatRule, FocusSession, Playlist, Project, StudyVideo, Task, TrashItem, VideoCategory } from '../../db/types'
 import { previewDays } from '../cards/cards'
+import { recentLearned } from '../studyLog/studyLog'
 import { emptyTrash, purgeTrash, restoreTrash, trashDocument } from '../../db/trash'
 import { ORBIT, savePlannerEvent, shownCalendars, expandOwn, saveToDevice, refreshCalendars } from '../calendar/events'
 import { deleteDeviceEvent } from '../calendar/device'
@@ -319,6 +320,7 @@ export function useNativeShellBridge() {
     let versions: DocVersion[] = []
     let boards: Board[] = []
     let cards: Flashcard[] = []
+    let learned: { date: string; items: string[] }[] = []
     let storage = 0
     let pending = 0
     let started = false
@@ -358,6 +360,8 @@ export function useNativeShellBridge() {
           sessions: sessions.map((x) => ({ date: x.date, mode: x.mode, elapsedMs: x.elapsedMs, startedAt: x.startedAt, endedAt: x.endedAt, subject: x.subject ?? '', taskId: x.taskId ?? '', projectId: x.projectId ?? '', status: x.status })),
           videos: videos.map((v) => ({ id: v.id, videoId: v.videoId, title: v.title, channel: v.channel, categoryId: v.categoryId ?? '', favorite: v.favorite, sample: v.sample, durationSec: v.durationSec ?? 0, createdAt: v.createdAt })),
           // flashcards (ShellCards.swift): each with its answers' gaps in days, for the study buttons
+          // Study log (ShellStudyLog.swift): what was learned, the last two weeks
+          learned,
           cards: cards.slice(0, 3000).map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, created: c.createdAt, reviewedOn: c.reviewedOn ?? '', next: previewDays(c) })),
           categories: cats.map((c) => ({ id: c.id, name: c.name })),
           playlists: playlists.map((p) => ({ id: p.id, name: p.name, videoIds: p.videoIds, favorite: p.favorite })),
@@ -413,6 +417,7 @@ export function useNativeShellBridge() {
       liveQuery(() => db.videoCategories.toArray()).subscribe((x) => ((cats = x), push())),
       liveQuery(() => db.playlists.toArray()).subscribe((x) => ((playlists = x), push())),
       liveQuery(() => db.cards.toArray()).subscribe((x) => ((cards = x), push())),
+      liveQuery(() => recentLearned(14)).subscribe((x) => ((learned = x), push())),
       liveQuery(() => db.trash.toArray()).subscribe((x) => ((trash = x), push())),
       liveQuery(() => db.versions.toArray()).subscribe((x) => ((versions = x), push())),
       liveQuery(() => db.boards.orderBy('updatedAt').reverse().limit(60).toArray()).subscribe((x) => ((boards = x), push())),
@@ -653,6 +658,13 @@ export function useNativeShellBridge() {
           break
         case 'deckReset':
           await import('../cards/cards').then((m) => m.resetDeck(s('deck')))
+          break
+        // ---- study log
+        case 'learnAdd':
+          await import('../studyLog/studyLog').then((m) => m.addLearned(s('text')))
+          break
+        case 'learnRemove':
+          await import('../studyLog/studyLog').then((m) => m.removeLearned(s('date'), Number(c.index) || 0))
           break
         case 'addExam':
           await import('../studyPlan/studyPlan').then((m) => m.addExam(s('title')))

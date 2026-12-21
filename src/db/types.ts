@@ -481,6 +481,8 @@ export interface DayPlan {
   boardId?: string
   /** the day's native notebook (the iPad's day page / Today canvas) */
   docId?: string
+  /** Study log on Today: one line per thing learned that day */
+  learned?: string[]
   updatedAt: string
 }
 
