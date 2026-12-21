@@ -20,3 +20,20 @@ characters there as a small text item in the Text tool's font. Never silently dr
 ## Apps
 - iPad: Settings › My handwriting (list, New, Edit), the letter grid sheet (English / ไทย / Numbers & symbols tabs, faint guide letters, big writing box with three guide lines, ×2/×3 versions, recognition check), Text tool panel: Font › My handwriting, Handwriting picker, Fit to lines, Messiness slider, "Convert a block of text…" (Text / Handwriting / Compare).
 - Android: the same, natively, S Pen.
+
+## Additions from the iPad side (additive; the native UI relies on these)
+- Shell state `handwritings`: `[{ id, name, updatedAt, keys: string[] /* glyph keys written */, counts: { en, th, num } /* keys written per tab */ }]`
+  and setting `handwritingDefault` (id or ""). Native reads them from the raw state (no ShellState field needed).
+- Shell command `handwritingGet` `{ id }` → `shellReply({ kind: "handwriting", json: <Handwriting JSON> | null })`. The grid sheet edits the full record
+  natively and saves the whole thing back with `handwritingSave { json }` (debounced while writing). `handwritingDelete { id }`.
+- Shell command `handwritingTestHand` (self-test only): put the synthetic handwriting from `src/features/handwriting/testHand.ts` into the db under
+  id `selftest-hand`, name "Test hand", then push state.
+- Editor command `handwrite` also carries `reqId`, `replaceId` (the text box it turns into ink, or none) and `preview` (bool). With a `reqId` the web
+  does NOT store anything: it answers in editorSnapshots with
+  `handwritten: { reqId, items: [<editor item JSON, type "stroke", ownerId of the page, x/y in page points>], missing: string[], width, height, error? }`.
+  The native editor commits the items (one undo step, the text box removed in the same step) or, for `preview`, only draws them in the convert sheet.
+  Options: `pageId, x, y, width, text, size, color, tool?, handwritingId, messiness (0…1), fitLines (bool), lineHeight?, seed`.
+- Grid tabs (keys the native grid writes): English `a–z A–Z`; ไทย `ก–ฮ` (44), `ะ า เ แ โ ใ ไ ๅ ฤ ฦ`, marks `ั ิ ี ึ ื ุ ู ็ ่ ้ ๊ ๋ ์ ํ`, `ญ.nofoot ฐ.nofoot`, `๐–๙`;
+  Numbers & symbols `0–9 . , ! ? ( ) : ; - – / % + = " ' & @ # * _`.
+  Glyph boxes: em box = writing box height / 1.3, baseline at 72 % of the box height, x from the box's left guide; strokes are the Pencil points
+  (x, y, force 0…1). Marks: x = 0 is the right edge of the faint ก the mark is written over; advance 0.
