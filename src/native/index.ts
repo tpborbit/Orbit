@@ -120,6 +120,10 @@ interface OrbitNativePlugin {
   openEditor(o: { config: string }): Promise<void>
   /** images of items the native editor doesn't draw yet: { [id]: { png, x, y, w, h, updatedAt } } */
   editorSnapshots(o: { json: string }): Promise<void>
+  /** iPad: the native editor's saves never confirmed (JSON array of { seq, at, save }) */
+  editorJournal(): Promise<{ json: string }>
+  /** iPad: this native editor save is stored */
+  editorJournalAck(o: { seq: number }): Promise<void>
   /** notebooks kept ready in this window (a quick swap back) */
   editorWarm(): Promise<{ ids: string[] }>
   /** load a notebook ahead, not shown */
@@ -155,7 +159,7 @@ interface OrbitNativePlugin {
   /** the native player's buttons: { action: video-next | video-prev | video-close | video-collapse | video-size, size? } */
   addListener(e: 'studyCommand', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   addListener(e: 'docDropped', cb: (d: { id: string; x: number; y: number }) => void): Promise<PluginListenerHandle>
-  addListener(e: 'editorSave', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
+  addListener(e: 'editorSave', cb: (d: { json: string; seq?: number }) => void): Promise<PluginListenerHandle>
   /** the native editor wants a web picker: { kind, ownerId, x, y, pageWidth } */
   addListener(e: 'editorRequest', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   /** the native editor's recording / playback buttons: { cmd: record-start | record-stop | recordings | play | pause | seek | stop-playback } */

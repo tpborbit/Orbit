@@ -222,6 +222,7 @@ export async function applyNativeSave(json: string): Promise<CanvasObject[]> {
 }
 const touched = new Map<string, number>()
 
+
 /** remember the pens and colours chosen in the native editor for both editors */
 function saveTools(tools: Record<string, unknown> | undefined) {
   if (!tools) return
@@ -374,10 +375,12 @@ export async function openNativeEditor(
         }
       }
     }
-    const save = (json: string) => {
+    const save = (json: string, seq?: number) => {
       chain = chain
         .then(() => store(json))
         .then((stored) => {
+          // stored: the iPad no longer needs to keep this save on disk
+          if (seq !== undefined) void OrbitNative.editorJournalAck({ seq }).catch(() => {})
           // our own saves aren't sent back as "remote" changes
           for (const o of stored) known.set(o.id, o.updatedAt)
           for (const id of (JSON.parse(json) as { del: string[] }).del) known.delete(id)
@@ -1438,7 +1441,7 @@ export async function openNativeEditor(
         return
       }
       const handles: Array<Promise<{ remove: () => Promise<void> }>> = []
-      handles.push(OrbitNative.addListener('editorSave', (d) => save(d.json)))
+      handles.push(OrbitNative.addListener('editorSave', (d) => save(d.json, d.seq)))
       handles.push(OrbitNative.addListener('editorRequest', (d) => request(d.json)))
       handles.push(OrbitNative.addListener('editorCommand', (d) => command(d.json)))
       handles.push(

@@ -5,7 +5,7 @@ import { db } from '../../db/db'
 import type { OrbitDocument } from '../../db/types'
 import { newId, nowIso, toDateKey } from '../../lib/util'
 import { setNativeEditorEnabled } from './nativeEditor'
-import { isAndroidApp, isIosApp } from '../../native'
+import { OrbitNative, isAndroidApp, isIosApp } from '../../native'
 
 export async function prepareSelfTest() {
   console.log('ORBITTEST js prepare')
@@ -35,6 +35,21 @@ export async function prepareSelfTest() {
   setTimeout(() => void selfTestStudyPlan().catch((e) => console.log('ORBITTEST plan error FAIL', String(e))), 600)
   // flashcards: a deck with cards due (shows on Today), one answered
   setTimeout(() => void selfTestCards().catch((e) => console.log('ORBITTEST cards error FAIL', String(e))), 900)
+  // the editor's saves are confirmed as they're stored: its journal on disk stays (nearly) empty while writing
+  if (isIosApp) {
+    let most = 0
+    let checks = 0
+    const t = setInterval(() => {
+      void OrbitNative.editorJournal().then(({ json }) => {
+        const n = (JSON.parse(json || '[]') as unknown[]).length
+        most = Math.max(most, n)
+        if (++checks === 8) {
+          clearInterval(t)
+          console.log(`ORBITTEST journal confirmed ${most <= 3 ? 'PASS' : 'FAIL'} (most waiting ${most})`)
+        }
+      }).catch((e) => console.log('ORBITTEST journal confirmed FAIL', String(e)))
+    }, 10_000)
+  }
   // first a few seconds on the home screen (pets), then the notebook
   setTimeout(() => {
     console.log('ORBITTEST js open doc')
