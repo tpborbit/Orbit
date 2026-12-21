@@ -10,6 +10,14 @@ describe('quick entry', () => {
     expect(parseTaskEntry('lab report fri 3pm', now)).toEqual({ title: 'lab report', dueDate: '2026-12-25', dueTime: '15:00' })
     expect(parseTaskEntry('essay 20 jan', now)).toMatchObject({ title: 'essay', dueDate: '2027-01-20' })
   })
+  it('reads "in N days / weeks", English and Thai', () => {
+    expect(parseTaskEntry('Anatomy midterm in 3 days', now)).toMatchObject({ title: 'Anatomy midterm', dueDate: '2026-12-24' })
+    expect(parseTaskEntry('pharm final in two weeks', now)).toMatchObject({ title: 'pharm final', dueDate: '2027-01-04' })
+    expect(parseTaskEntry('quiz in a week', now)).toMatchObject({ title: 'quiz', dueDate: '2026-12-28' })
+    expect(parseTaskEntry('สอบเภสัชอีก 12 วัน', now)).toMatchObject({ title: 'สอบเภสัช', dueDate: '2027-01-02' })
+    expect(parseTaskEntry('สอบอีก 2 สัปดาห์', now)).toMatchObject({ title: 'สอบ', dueDate: '2027-01-04' })
+    expect(parseTaskEntry('read chapter in the library', now)).toMatchObject({ title: 'read chapter in the library', dueDate: undefined })
+  })
   it('reads Thai words for days', () => {
     expect(parseTaskEntry('ส่งรายงานพรุ่งนี้', now)).toMatchObject({ title: 'ส่งรายงาน', dueDate: '2026-12-22' })
     expect(parseTaskEntry('ติว สัปดาห์หน้า', now)).toMatchObject({ title: 'ติว', dueDate: '2026-12-28' })

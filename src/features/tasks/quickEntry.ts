@@ -36,7 +36,17 @@ export function parseTaskEntry(input: string, now = new Date()): { title: string
   if (!dueTime) take(/\s?(?:เวลา\s*)?([01]?\d|2[0-3])[.:]([0-5]\d)\s*น\.?/, (m) => ((dueTime = `${pad(Number(m[1]))}:${m[2]}`), true))
   // Thai dates (words run together in Thai, so no spaces are needed around them)
   const inDays = (n: number) => key(new Date(day0.getTime() + n * 864e5))
-  take(/(?:อาทิตย์|สัปดาห์)หน้า/, () => ((dueDate = inDays(7)), true))
+  // in a number of days or weeks: "อีก 3 วัน", "อีก 2 สัปดาห์", "in 3 days", "in a week", "in two weeks"
+  take(/อีก\s*(\d{1,3})\s*(วัน|สัปดาห์|อาทิตย์)/, (m) => ((dueDate = inDays(Number(m[1]) * (m[2] === 'วัน' ? 1 : 7))), true))
+  if (!dueDate)
+    take(/\sin\s+(\d{1,3}|a|an|one|two|three|four|five|six|seven)\s+(days?|weeks?)\s/i, (m) => {
+      const words = ['a', 'one', 'two', 'three', 'four', 'five', 'six', 'seven']
+      const w = m[1].toLowerCase()
+      const n = /^\d+$/.test(w) ? Number(w) : w === 'an' ? 1 : Math.max(1, words.indexOf(w))
+      dueDate = inDays(n * (m[2].toLowerCase().startsWith('week') ? 7 : 1))
+      return true
+    })
+  if (!dueDate) take(/(?:อาทิตย์|สัปดาห์)หน้า/, () => ((dueDate = inDays(7)), true))
   if (!dueDate) take(/มะรืน(?:นี้)?/, () => ((dueDate = inDays(2)), true))
   if (!dueDate) take(/พรุ่งนี้/, () => ((dueDate = inDays(1)), true))
   if (!dueDate) take(/(?:วันนี้|คืนนี้)/, () => ((dueDate = inDays(0)), true))
