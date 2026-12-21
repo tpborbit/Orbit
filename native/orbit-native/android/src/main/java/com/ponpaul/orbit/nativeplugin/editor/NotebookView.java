@@ -284,6 +284,20 @@ final class NotebookView extends View {
     boolean currentPageTopVisible() { computeScroll(); return offY > 0 && offY < getHeight() / 2f; }
 
     /** the page under a point of the screen, and the point on it */
+    /** the page in the middle of the screen, and the middle of what shows of it (page units) */
+    EdConfig.Page centrePage(double[] out) {
+        EdConfig.Page p = pageAt(getWidth() / 2f, getHeight() / 2f, out);
+        if (p == null && !cfg.pages.isEmpty()) {
+            p = cfg.pages.get(currentPage());
+            out[0] = p.w / 2; out[1] = p.h / 2;
+        }
+        if (p != null) {
+            out[0] = Math.max(p.w * 0.2, Math.min(p.w * 0.8, out[0]));
+            out[1] = Math.max(p.h * 0.15, Math.min(p.h * 0.85, out[1]));
+        }
+        return p;
+    }
+
     private EdConfig.Page pageAt(float sx, float sy, double[] out) {
         float s = scale();
         double x = (sx - offX) / s, y = (sy - offY) / s;

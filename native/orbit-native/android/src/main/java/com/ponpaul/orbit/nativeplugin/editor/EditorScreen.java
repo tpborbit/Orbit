@@ -330,7 +330,8 @@ public final class EditorScreen extends FrameLayout {
             gap(4);
         }
         // pictures, stickers, cards, tape… : the classic editor (the same notebook, same page)
-        View more = iconButton("image-plus", "Pictures, stickers & more (classic editor)", () -> close("classic"));
+        View more = iconButton("image-plus", "Pictures, stickers & more", null);
+        more.setOnClickListener(this::openAdd);
         addSquare(target, more, 44);
         target = opts;
         if (!phone) divider();
@@ -964,6 +965,100 @@ public final class EditorScreen extends FrameLayout {
         double max = o == cfg.ink.get("highlighter") ? 40 : 14;
         c.addView(slider(o.sizes[slot], 0.5, max, v -> { double r = Math.round(v * 10) / 10.0; o.sizes[slot] = r; o.size = r; }));
         popup(c, anchor, 300);
+    }
+
+    /** the add menu: a photo (added here, like the iPad), or stickers, cards and more in the classic editor */
+    private void openAdd(View anchor) {
+        LinearLayout c = new LinearLayout(getContext());
+        c.setOrientation(LinearLayout.VERTICAL);
+        PopupWindow[] w = new PopupWindow[1];
+        Object[][] rows = {
+            {"Photo or picture", (Runnable) this::pickPicture},
+            {"Stickers, cards & more (classic editor)", (Runnable) () -> close("classic")},
+        };
+        for (Object[] r : rows) {
+            TextView t = label((String) r[0], false);
+            t.setPadding(0, (int) (12 * dp), 0, (int) (12 * dp));
+            t.setOnClickListener(v -> { if (w[0] != null) w[0].dismiss(); ((Runnable) r[1]).run(); });
+            c.addView(t);
+        }
+        w[0] = popup(c, anchor, 300);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void pickPicture() {
+        if (!(getContext() instanceof androidx.activity.ComponentActivity)) { close("classic"); return; }
+        androidx.activity.ComponentActivity ca = (androidx.activity.ComponentActivity) getContext();
+        final androidx.activity.result.ActivityResultLauncher<String>[] l = new androidx.activity.result.ActivityResultLauncher[1];
+        l[0] = ca.getActivityResultRegistry().register("orbit-picture-" + System.nanoTime(), new androidx.activity.result.contract.ActivityResultContracts.GetContent(), uri -> {
+            l[0].unregister();
+            if (uri != null) addPicture(uri);
+        });
+        try { l[0].launch("image/*"); } catch (Exception e) { l[0].unregister(); toast("Can't open your pictures"); }
+    }
+
+    /** a picked picture: made a sensible size (turned upright), then stored by the web app, which adds it to the page */
+    void addPicture(android.net.Uri uri) {
+        double[] at = new double[2];
+        EdConfig.Page p = pages.centrePage(at);
+        if (p == null) return;
+        toast("Adding picture…");
+        new Thread(() -> {
+            try {
+                android.content.ContentResolver cr = getContext().getContentResolver();
+                String type = cr.getType(uri);
+                byte[] data = pictureBytes(cr, uri, type);
+                if (data == null) { post(() -> toast("That picture can't be read")); return; }
+                boolean png = "image/png".equals(type);
+                JSONObject o = new JSONObject();
+                o.put("cmd", "store-image");
+                o.put("pageId", p.id);
+                o.put("data", android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP));
+                o.put("name", png ? "Picture.png" : "Photo.jpg");
+                o.put("type", png ? "image/png" : "image/jpeg");
+                o.put("ownerId", p.owner);
+                o.put("x", at[0]);
+                o.put("y", at[1]);
+                o.put("pageWidth", p.w);
+                post(() -> { model.flush(); host.command(o); if (test != null) test.pictureSent(); });
+            } catch (Exception e) {
+                post(() -> toast("That picture can't be read"));
+            }
+        }, "orbit-picture").start();
+    }
+
+    /** the picture's bytes, at most 2400 px on its long side, upright (camera photos carry their turn in EXIF) */
+    static byte[] pictureBytes(android.content.ContentResolver cr, android.net.Uri uri, String type) throws Exception {
+        android.graphics.BitmapFactory.Options b = new android.graphics.BitmapFactory.Options();
+        b.inJustDecodeBounds = true;
+        try (java.io.InputStream in = cr.openInputStream(uri)) { android.graphics.BitmapFactory.decodeStream(in, null, b); }
+        if (b.outWidth <= 0 || b.outHeight <= 0) return null;
+        int sample = 1;
+        while (Math.max(b.outWidth, b.outHeight) / (sample * 2) >= 2400) sample *= 2;
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inSampleSize = sample;
+        android.graphics.Bitmap bm;
+        try (java.io.InputStream in = cr.openInputStream(uri)) { bm = android.graphics.BitmapFactory.decodeStream(in, null, o); }
+        if (bm == null) return null;
+        int turn = 0;
+        try (java.io.InputStream in = cr.openInputStream(uri)) {
+            int or = new android.media.ExifInterface(in).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1);
+            turn = or == 6 ? 90 : or == 3 ? 180 : or == 8 ? 270 : 0;
+        } catch (Exception ignored) {}
+        double k = Math.min(1, 2400.0 / Math.max(bm.getWidth(), bm.getHeight()));
+        if (turn != 0 || k < 1) {
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            m.postScale((float) k, (float) k);
+            m.postRotate(turn);
+            android.graphics.Bitmap r = android.graphics.Bitmap.createBitmap(bm, 0, 0, bm.getWidth(), bm.getHeight(), m, true);
+            if (r != bm) bm.recycle();
+            bm = r;
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        boolean png = "image/png".equals(type);
+        bm.compress(png ? android.graphics.Bitmap.CompressFormat.PNG : android.graphics.Bitmap.CompressFormat.JPEG, png ? 100 : 88, out);
+        bm.recycle();
+        return out.toByteArray();
     }
 
     private void openMore(View anchor) {

@@ -21,6 +21,8 @@ final class EditorSelfTest {
     static void log(String m) { Log.i("ORBITTEST", m); }
 
     void saved() { saves++; }
+    private int picturesSent;
+    void pictureSent() { picturesSent++; }
 
     private int strokes() {
         int n = 0;
@@ -229,6 +231,23 @@ final class EditorSelfTest {
             log(one == 1 && two == 2 ? "palm rejection PASS" : "palm rejection FAIL (palm first " + one + ", palm later " + (two - one) + ")");
         });
         steps.add(() -> {
+            // a picture (as if picked from Photos): made here, stored by the web app, back on the page as a picture
+            int b = count("image");
+            try {
+                java.io.File f = new java.io.File(s.getContext().getCacheDir(), "selftest-picture.jpg");
+                android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(1600, 1200, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas c = new android.graphics.Canvas(bm);
+                c.drawColor(android.graphics.Color.rgb(255, 214, 102));
+                android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                pt.setColor(android.graphics.Color.rgb(52, 120, 246));
+                c.drawCircle(800, 600, 400, pt);
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) { bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out); }
+                bm.recycle();
+                s.addPicture(android.net.Uri.fromFile(f));
+            } catch (Exception e) { log("picture FAIL " + e); return; }
+            h.postDelayed(() -> log(count("image") == b + 1 ? "picture PASS" : "picture FAIL (sent " + picturesSent + ", added " + (count("image") - b) + ")"), 3000);
+        });
+        steps.add(() -> {
             // a finger scrolls (it doesn't write) with the default setting
             int b = strokes();
             swipe(w * 0.5f, hgt * 0.7f, w * 0.5f, hgt * 0.4f, 20, MotionEvent.TOOL_TYPE_FINGER);
@@ -245,7 +264,7 @@ final class EditorSelfTest {
                 s.model.flush();
                 s.close("back");
                 h.postDelayed(() -> { if (OrbitShell.current != null) OrbitShell.current.selfTestNotebooks(); }, 4000);
-            }, 13500);
+            }, 10000);
         });
         for (int i = 0; i < steps.size(); i++) h.postDelayed(steps.get(i), 9000L + i * 3500L);
     }
