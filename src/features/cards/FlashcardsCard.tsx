@@ -5,7 +5,7 @@ import { db } from '../../db/db'
 import type { Flashcard } from '../../db/types'
 import { GlassButton, GlassDialog, GlassPanel } from '../../components/glass'
 import { toast } from '../../components/glass/toast'
-import { cx } from '../../lib/util'
+import { cx, toDateKey } from '../../lib/util'
 import { addCards, deckSummary, deleteCard, deleteDeck, GRADES, parseCards, previewDays, rateCard, studyOrder, type Grade } from './cards'
 
 const gap = (d: number) => (d <= 0 ? 'now' : d < 14 ? `${d}d` : d < 60 ? `${Math.round(d / 7)}w` : d < 365 ? `${Math.round(d / 30)}mo` : '1y')
@@ -18,11 +18,15 @@ export function FlashcardsCard() {
   const [studying, setStudying] = useState<string | null>(null)
   const [viewing, setViewing] = useState<string | null>(null)
   const due = decks.reduce((n, d) => n + d.due, 0)
+  const today = toDateKey()
+  const studied = cards.filter((c) => c.reviewedOn === today).length
   return (
     <GlassPanel className="p-3" data-testid="flashcards-card">
       {decks.length ? (
         <>
-          <div className="mb-2 px-1 text-[14px] font-medium">{due ? `${due} card${due === 1 ? '' : 's'} to review today` : 'All caught up — nothing to review today'}</div>
+          <div className="mb-2 px-1 text-[14px] font-medium">{due ? `${due} card${due === 1 ? '' : 's'} to review today` : 'All caught up — nothing to review today'}
+            {studied ? ` · ${studied} studied` : ''}
+          </div>
           {decks.slice(0, 6).map((d) => (
             <div key={d.deck} className="flex items-center gap-3 rounded-[12px] px-1 py-2">
               <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setViewing(d.deck)}>

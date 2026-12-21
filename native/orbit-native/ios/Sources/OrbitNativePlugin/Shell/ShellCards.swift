@@ -36,7 +36,11 @@ extension ShellPage {
             body.append(row([button("New deck", symbol: "plus.rectangle.on.rectangle", primary: true) { [weak self] in self?.openCardsAdd(deck: nil) }, spacer()]))
         } else {
             let due = decks.reduce(0) { $0 + $1.due }
-            body.append(label(due == 0 ? "All caught up — nothing to review today" : "\(due) card\(due == 1 ? "" : "s") to review today", t.font(14, .medium), due == 0 ? t.text2 : t.text))
+            let today = ShellDates.key()
+            let done = st.cards.filter { $0.str("reviewedOn") == today }.count
+            var head = due == 0 ? "All caught up — nothing to review today" : "\(due) card\(due == 1 ? "" : "s") to review today"
+            if done > 0 { head += " · \(done) studied" }
+            body.append(label(head, t.font(14, .medium), due == 0 ? t.text2 : t.text))
             for d in decks.prefix(5) { body.append(deckRow(d)) }
             if decks.count > 5 { body.append(label("+ \(decks.count - 5) more decks", t.font(13), t.text2)) }
             body.append(reminderRow())

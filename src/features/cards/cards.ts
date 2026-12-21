@@ -97,7 +97,7 @@ export async function rateCard(id: string, g: Grade) {
   if (!c) return null
   const s = nextSchedule(c, g)
   const due = toDateKey(addDays(new Date(), s.interval))
-  await db.cards.update(id, { ...s, due, updatedAt: nowIso() })
+  await db.cards.update(id, { ...s, due, reviewedOn: toDateKey(), updatedAt: nowIso() })
   return { ...c, ...s, due }
 }
 

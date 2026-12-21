@@ -701,4 +701,6 @@ export interface Flashcard extends BaseRecord {
   lapses: number
   /** the notebook it was made from, if any */
   documentId?: string
+  /** the day it was last studied (yyyy-MM-dd) */
+  reviewedOn?: string
 }
