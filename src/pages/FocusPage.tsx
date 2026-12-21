@@ -174,7 +174,7 @@ export function FocusPage() {
               onClick={() => void s.setMode(t.mode === 'focus' ? (t.focusCount + 1 >= prefs.sessionsBeforeLong ? 'long_break' : 'short_break') : 'focus')}
             />
           </div>
-          <div className="grid w-full max-w-lg gap-3 sm:grid-cols-2">
+          <div className="grid w-full max-w-lg min-w-0 grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
             <Field label="Working on">
               <select className="field" value={t.taskId ?? ''} disabled={locked} onChange={(e) => {
                 const task = tasks.find((x) => x.id === e.target.value)
