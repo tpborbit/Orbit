@@ -962,6 +962,8 @@ extension EditorViewController {
                     if route == "/documents" { r.notebooks.open(folder: "") }
                     UserDefaults.standard.set("timer", forKey: "orbit-focus-look")
                     r.go(route)
+                    // a late "back" from the notebook closing earlier can land after this: go again before the picture
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { if OrbitShell.state.route != route { r.go(route) } }
                     if route == "/planner" { (r.pages["/planner"] as? ShellPlanner)?.show(mode: 0) }
                     snap("\(look)-\(name)")
                 }))
