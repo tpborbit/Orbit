@@ -33,6 +33,8 @@ export async function prepareSelfTest() {
   if (isAndroidApp) setTimeout(() => void androidTour(), 96000)
   // study plan + Cornell: an exam, a page review, a Cornell notebook (they show on Today / Notebooks screenshots)
   setTimeout(() => void selfTestStudyPlan().catch((e) => console.log('ORBITTEST plan error FAIL', String(e))), 600)
+  // flashcards: a deck with cards due (shows on Today), one answered
+  setTimeout(() => void selfTestCards().catch((e) => console.log('ORBITTEST cards error FAIL', String(e))), 900)
   // first a few seconds on the home screen (pets), then the notebook
   setTimeout(() => {
     console.log('ORBITTEST js open doc')
@@ -117,4 +119,21 @@ async function selfTestStudyPlan() {
   }
   const c = cornellLines(595, 842)
   log('cornell lines', c.frame.length === 3 && c.rules.length > 30)
+}
+
+/** flashcards (ORBITTEST "cards …" lines): pasted lines become a deck; answers set when cards come back */
+async function selfTestCards() {
+  const log = (name: string, ok: boolean, more = '') => console.log(`ORBITTEST cards ${name} ${ok ? 'PASS' : 'FAIL'} ${more}`)
+  const m = await import('../cards/cards')
+  const deck = 'Pharmacology L14 · Autacoids'
+  const list = m.parseCards(['Histamine H1 :: allergy, bronchoconstriction', 'Histamine H2 :: gastric acid secretion', 'Serotonin – 5-HT', 'ยาต้านฮิสตามีน = antihistamine', 'Bradykinin : vasodilation, pain'].join('\n'))
+  const n = await m.addCards(deck, list)
+  const again = await m.addCards(deck, list.slice(0, 2))
+  log('deck added', n === 5 && again === 0, `${n} ${again}`)
+  const cards = await db.cards.where('deck').equals(deck).toArray()
+  const first = cards.find((c) => c.front === 'Histamine H1')!
+  const r = await m.rateCard(first.id, 2)
+  log('good → tomorrow', r?.interval === 1 && r.due > toDateKey(), r?.due)
+  const sum = m.deckSummary(await db.cards.toArray()).find((d) => d.deck === deck)
+  log('summary', sum?.total === 5 && sum.due === 4, JSON.stringify(sum))
 }

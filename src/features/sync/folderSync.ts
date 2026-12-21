@@ -17,7 +17,7 @@ import type { CanvasObject } from '../../db/types'
  * it opens and written when it closes (as asked: no work in between). Merging: for each record the newest wins
  * (updatedAt); a deletion wins over anything older than it.
  */
-const LIB_TABLES = ['workspaces', 'boards', 'documents', 'tasks', 'projects', 'goals', 'events', 'habits', 'habitLogs', 'dayPlans', 'focusSessions', 'notes', 'videoCategories', 'videos', 'playlists', 'folders'] as const
+const LIB_TABLES = ['workspaces', 'boards', 'documents', 'tasks', 'projects', 'goals', 'events', 'habits', 'habitLogs', 'dayPlans', 'focusSessions', 'notes', 'videoCategories', 'videos', 'playlists', 'folders', 'cards'] as const
 type Rec = { id: string; updatedAt?: string; createdAt?: string; ownerId?: string } & Record<string, unknown>
 type Tomb = Record<string, Record<string, string>> // table → id → when deleted
 interface LibraryFile {

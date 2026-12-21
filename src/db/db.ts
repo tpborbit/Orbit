@@ -23,6 +23,7 @@ import type {
   Task,
   TrashItem,
   DocVersion,
+  Flashcard,
   VideoCategory,
   Workspace,
 } from './types'
@@ -57,6 +58,7 @@ export class OrbitDB extends Dexie {
   stickers!: EntityTable<Sticker, 'id'>
   trash!: EntityTable<TrashItem, 'id'>
   versions!: EntityTable<DocVersion, 'id'>
+  cards!: EntityTable<Flashcard, 'id'>
   syncOutbox!: EntityTable<SyncOutboxEntry, 'k'>
   syncMeta!: EntityTable<{ key: string; value: unknown }, 'key'>
 
@@ -116,6 +118,8 @@ export class OrbitDB extends Dexie {
     this.version(6).stores({ trash: 'id, kind, itemId, deletedAt' })
     // Version history (this iPad only)
     this.version(7).stores({ versions: 'id, docId, at' })
+    // Flashcards (spaced review)
+    this.version(8).stores({ cards: 'id, deck, due' })
   }
 }
 

@@ -3,7 +3,7 @@ import UIKit
 /// Today: numbers at the top, the day as a timeline, today's plan (add from here), focus, schedule
 /// (opens the Planner), Today canvas & notebooks, and the week.
 final class ShellToday: ShellPage {
-    static let cardNames: [(String, String)] = [("day", "Your day"), ("exams", "Exams"), ("planfocus", "Today’s plan & Focus"), ("schednb", "Schedule & notebooks"), ("week", "This week")]
+    static let cardNames: [(String, String)] = [("day", "Your day"), ("exams", "Exams"), ("cards", "Flashcards"), ("planfocus", "Today’s plan & Focus"), ("schednb", "Schedule & notebooks"), ("week", "This week")]
     static var order: [String] {
         get {
             let saved = UserDefaults.standard.stringArray(forKey: "orbit-today-order") ?? []
@@ -176,6 +176,8 @@ final class ShellToday: ShellPage {
         cards["week"] = (card("This week", action: ("Insights", { [weak self] in self?.root?.go("/analytics") }), [row([label("\(ShellDates.minutes(weekMs)) focused", t.font(14, .medium), t.text), label("\(doneWeek) tasks done", t.font(14, .medium), t.text), label("\(streak())-day streak", t.font(14, .medium), t.text), spacer()], spacing: 18), sized(bars, h: 90)]))
         // exams coming up, counting down (ShellExams.swift)
         cards["exams"] = examsCard()
+        // flashcards to review today (ShellCards.swift)
+        cards["cards"] = flashcardsCard()
         // the cards in your order, without the ones you hid (Customise)
         for k in ShellToday.order where !ShellToday.hidden.contains(k) { if let v = cards[k] { out.append(v) } }
         return out

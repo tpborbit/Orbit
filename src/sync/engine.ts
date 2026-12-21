@@ -38,6 +38,7 @@ export const SYNCED_TABLES = [
   'folders',
   'recordings',
   'stickers',
+  'cards',
   'trash',
 ] as const
 

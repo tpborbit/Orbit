@@ -296,7 +296,11 @@ enum OrbitShell {
         guard let inst = instance(for: host) else { return }
         inst.state = ShellState(json)
         inst.root?.apply(inst.state)
+        NotificationCenter.default.post(name: OrbitShell.changed, object: nil)
     }
+
+    /// posted after every new state from the web app (open sheets that show live data refresh on it)
+    static let changed = Notification.Name("orbit-shell-changed")
 
     /// answers from the web app (a backup file to share, a PDF now copied for previews)
     static func reply(_ d: [String: Any], host: UIViewController? = nil) {

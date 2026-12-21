@@ -683,3 +683,22 @@ export interface DocLayer {
   hidden?: boolean
   locked?: boolean
 }
+
+/** a flashcard: a question (front) and its answer (back) in a deck, with its spaced-review schedule */
+export interface Flashcard extends BaseRecord {
+  deck: string
+  front: string
+  back: string
+  /** next review (yyyy-MM-dd); due when it's today or before */
+  due: string
+  /** days between the last review and the next */
+  interval: number
+  /** how fast the interval grows (2.5 to start, 1.3 at the least) */
+  ease: number
+  /** reviews in a row remembered */
+  reps: number
+  /** times forgotten after it was learnt */
+  lapses: number
+  /** the notebook it was made from, if any */
+  documentId?: string
+}

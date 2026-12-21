@@ -13,7 +13,8 @@ import type { DocFolder, OrbitDocument, Settings } from '../../db/types'
 import { toast } from '../../components/glass/toast'
 import { storeImage } from '../../lib/files'
 import { createBoard, createProject, createTask, deleteProject, deleteTask, getDayBoard, getSettings, setTaskDone, updateSettings, updateTask, duplicateDocument } from '../../db/repo'
-import type { Board, CalendarEvent, DocVersion, RepeatRule, FocusSession, Playlist, Project, StudyVideo, Task, TrashItem, VideoCategory } from '../../db/types'
+import type { Board, CalendarEvent, DocVersion, Flashcard, RepeatRule, FocusSession, Playlist, Project, StudyVideo, Task, TrashItem, VideoCategory } from '../../db/types'
+import { previewDays } from '../cards/cards'
 import { emptyTrash, purgeTrash, restoreTrash, trashDocument } from '../../db/trash'
 import { ORBIT, savePlannerEvent, shownCalendars, expandOwn, saveToDevice, refreshCalendars } from '../calendar/events'
 import { deleteDeviceEvent } from '../calendar/device'
@@ -317,6 +318,7 @@ export function useNativeShellBridge() {
     let trash: TrashItem[] = []
     let versions: DocVersion[] = []
     let boards: Board[] = []
+    let cards: Flashcard[] = []
     let storage = 0
     let pending = 0
     let started = false
@@ -355,6 +357,8 @@ export function useNativeShellBridge() {
           projects: projects.map((p) => ({ id: p.id, name: p.name, color: p.color, icon: p.icon, status: p.status, targetDate: p.targetDate ?? '', description: p.description })),
           sessions: sessions.map((x) => ({ date: x.date, mode: x.mode, elapsedMs: x.elapsedMs, startedAt: x.startedAt, endedAt: x.endedAt, subject: x.subject ?? '', taskId: x.taskId ?? '', projectId: x.projectId ?? '', status: x.status })),
           videos: videos.map((v) => ({ id: v.id, videoId: v.videoId, title: v.title, channel: v.channel, categoryId: v.categoryId ?? '', favorite: v.favorite, sample: v.sample, durationSec: v.durationSec ?? 0, createdAt: v.createdAt })),
+          // flashcards (ShellCards.swift): each with its answers' gaps in days, for the study buttons
+          cards: cards.slice(0, 3000).map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, next: previewDays(c) })),
           categories: cats.map((c) => ({ id: c.id, name: c.name })),
           playlists: playlists.map((p) => ({ id: p.id, name: p.name, videoIds: p.videoIds, favorite: p.favorite })),
           trash: trash.map((t) => ({ id: t.id, kind: t.kind, name: t.name, deletedAt: t.deletedAt })),
@@ -408,6 +412,7 @@ export function useNativeShellBridge() {
       liveQuery(() => db.videos.toArray()).subscribe((x) => ((videos = x), push())),
       liveQuery(() => db.videoCategories.toArray()).subscribe((x) => ((cats = x), push())),
       liveQuery(() => db.playlists.toArray()).subscribe((x) => ((playlists = x), push())),
+      liveQuery(() => db.cards.toArray()).subscribe((x) => ((cards = x), push())),
       liveQuery(() => db.trash.toArray()).subscribe((x) => ((trash = x), push())),
       liveQuery(() => db.versions.toArray()).subscribe((x) => ((versions = x), push())),
       liveQuery(() => db.boards.orderBy('updatedAt').reverse().limit(60).toArray()).subscribe((x) => ((boards = x), push())),
@@ -623,6 +628,32 @@ export function useNativeShellBridge() {
             })
           break
         }
+        // ---- flashcards
+        case 'cardsAdd': {
+          const m = await import('../cards/cards')
+          const list = m.parseCards(s('text'))
+          const n = list.length ? await m.addCards(s('deck'), list) : 0
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: list.length ? `Added ${n} card${n === 1 ? '' : 's'}${list.length > n ? ` · ${list.length - n} updated` : ''}` : 'Write each card as “question :: answer”' }) })
+          break
+        }
+        case 'cardRate':
+          await import('../cards/cards').then((m) => m.rateCard(s('id'), Math.max(0, Math.min(3, Number(c.grade) || 0)) as 0 | 1 | 2 | 3))
+          break
+        case 'cardSave':
+          await import('../cards/cards').then((m) => m.saveCard(s('id'), s('front'), s('back')))
+          break
+        case 'cardDelete':
+          await import('../cards/cards').then((m) => m.deleteCard(s('id')))
+          break
+        case 'deckRename':
+          await import('../cards/cards').then((m) => m.renameDeck(s('from'), s('to')))
+          break
+        case 'deckDelete':
+          await import('../cards/cards').then((m) => m.deleteDeck(s('deck')))
+          break
+        case 'deckReset':
+          await import('../cards/cards').then((m) => m.resetDeck(s('deck')))
+          break
         case 'addExam':
           await import('../studyPlan/studyPlan').then((m) => m.addExam(s('title')))
           break
