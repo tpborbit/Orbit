@@ -246,14 +246,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-dvh overflow-hidden" style={shell.active && !immersive ? { paddingLeft: shell.width, paddingTop: shell.top, paddingBottom: shell.bottom } : undefined}>
       {size !== 'phone' && !immersive && !shell.active && <Sidebar expanded={expanded} onToggle={toggle} />}
-      <main className={cx('relative min-w-0 flex-1 overflow-hidden', size === 'phone' && !immersive && 'pb-[76px]')}>
+      <main className={cx('relative min-w-0 flex-1 overflow-hidden', size === 'phone' && !immersive && !shell.active && 'pb-[76px]')}>
         <div key={loc.pathname.split('/')[1]} className="page-enter h-full">
           {coveredByNative ? null : children}
         </div>
         {!loc.pathname.startsWith('/focus') && !immersive && !shell.active && <FocusPill className="absolute top-3 right-4 z-30" />}
       </main>
       {size === 'phone' && !immersive && !shell.active && <PhoneDock />}
-      <StudyDock bottomOffset={size === 'phone' && !immersive ? 84 : 12} />
+      <StudyDock bottomOffset={size === 'phone' && !immersive && !shell.active ? 84 : 12} />
       <RecordingPill hiddenFor={activeRecordKey} />
     </div>
   )

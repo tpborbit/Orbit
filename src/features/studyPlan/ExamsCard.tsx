@@ -22,18 +22,18 @@ export function ExamsCard({ tasks }: { tasks: Task[] }) {
           {exams.slice(0, 4).map((e, i) => {
             const n = daysUntil(e.dueDate!)
             return (
-              <div key={e.id} className={cx('rounded-[14px] p-3', i === 0 ? 'bg-[var(--accent)] text-white' : 'bg-[var(--hover)]')}>
+              <div key={e.id} className={cx('rounded-[14px] p-3', i === 0 ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-[var(--hover)] text-[var(--text)]')}>
                 <div className="flex items-baseline gap-1.5">
                   <span className={cx('text-[28px] leading-none font-bold tabular-nums', i !== 0 && n <= 7 && 'text-[var(--danger)]')}>{n === 0 ? 'Today' : n}</span>
-                  <span className={cx('text-[12px]', i === 0 ? 'text-white/85' : 'text-[var(--text-2)]')}>{n === 0 ? 'good luck!' : n === 1 ? 'day left' : 'days left'}</span>
+                  <span className={cx('text-[12px]', i === 0 ? 'text-[var(--on-accent)] opacity-85' : 'text-[var(--text-2)]')}>{n === 0 ? 'good luck!' : n === 1 ? 'day left' : 'days left'}</span>
                 </div>
                 <div className="mt-1 line-clamp-2 text-[14px] font-semibold">{e.title}</div>
-                <div className={cx('text-[12px]', i === 0 ? 'text-white/85' : 'text-[var(--text-2)]')}>
+                <div className={cx('text-[12px]', i === 0 ? 'text-[var(--on-accent)] opacity-85' : 'text-[var(--text-2)]')}>
                   {format(fromDateKey(e.dueDate!), 'EEE d MMM')}
                   {e.dueTime ? ` · ${e.dueTime}` : ''}
                 </div>
                 <ExamProgress exam={e} tasks={tasks} light={i === 0} />
-                <button className={cx('mt-2 flex items-center gap-1 text-[12px] font-semibold', i === 0 ? 'text-white' : 'text-[var(--accent-text)]')} onClick={() => setPlanning(e)}>
+                <button className={cx('mt-2 flex items-center gap-1 text-[12px] font-semibold', i === 0 ? 'text-[var(--on-accent)]' : 'text-[var(--accent-text)]')} onClick={() => setPlanning(e)}>
                   <ClipboardList size={13} /> Plan study
                 </button>
               </div>

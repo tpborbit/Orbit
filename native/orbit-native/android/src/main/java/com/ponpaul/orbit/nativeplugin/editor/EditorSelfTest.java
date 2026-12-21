@@ -278,14 +278,19 @@ final class EditorSelfTest {
             s.pages.tool = s.cfg.penType;
             int b = strokes();
             float y = hgt * 0.62f;
+            java.util.Set<String> before = new java.util.HashSet<>(s.model.objs.keySet());
             swipe(w * 0.3f, y, w * 0.5f, y, 20, MotionEvent.TOOL_TYPE_STYLUS);
             int written = strokes() - b;
+            String word = null;
+            for (String id : s.model.objs.keySet()) if (!before.contains(id) && s.model.objs.get(id).isStroke()) word = id;
             int sc = s.pages.scratched;
             scribble(w * 0.28f, y, w * 0.52f, 7, MotionEvent.TOOL_TYPE_STYLUS);
-            boolean gone = strokes() == b && s.pages.scratched == sc + 1;
+            // the word is gone and the scribble left nothing (ink written earlier under it may go too: on big screens it does)
+            boolean gone = word != null && !s.model.objs.containsKey(word) && s.pages.scratched == sc + 1 && strokes() <= b;
+            int afterScratch = strokes();
             swipe(w * 0.3f, y + 60, w * 0.6f, y + 60, 24, MotionEvent.TOOL_TYPE_STYLUS);
-            boolean kept = strokes() == b + 1;
-            log(written == 1 && gone && kept ? "scratch erase PASS" : "scratch erase FAIL (written " + written + ", left " + (strokes() - b) + ", scratched " + (s.pages.scratched - sc) + ")");
+            boolean kept = strokes() == afterScratch + 1;
+            log(written == 1 && gone && kept ? "scratch erase PASS" : "scratch erase FAIL (written " + written + ", word gone " + (word != null && !s.model.objs.containsKey(word)) + ", left " + (strokes() - b) + ", scratched " + (s.pages.scratched - sc) + ")");
             // undo twice: the wavy line goes, then the scratch-out (the word is back)
             s.model.undo();
             s.model.undo();
