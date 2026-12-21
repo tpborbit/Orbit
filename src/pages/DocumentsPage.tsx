@@ -147,6 +147,13 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
       .filter((d) => !s || d.title.toLowerCase().includes(s))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }, [docs, filter, q, browsing, current])
+  // a big library is drawn a screenful first and the rest a moment later (600 cards at once held up the first paint)
+  const [drawn, setDrawn] = useState(48)
+  useEffect(() => {
+    if (drawn >= shown.length) return
+    const t = setTimeout(() => setDrawn((n) => n + 120), 30)
+    return () => clearTimeout(t)
+  }, [drawn, shown.length])
 
   const chip = (v: string, label: string) => (
     <button
@@ -210,7 +217,7 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
               onOpen={() => openFolder(f.id)}
             />
           ))}
-          {shown.map((d) => (
+          {shown.slice(0, drawn).map((d) => (
             <DocCard
               key={d.id}
               doc={d}
