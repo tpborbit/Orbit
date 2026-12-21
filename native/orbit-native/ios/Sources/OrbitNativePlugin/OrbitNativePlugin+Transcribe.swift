@@ -10,6 +10,8 @@ extension OrbitNativePlugin {
         guard let b64 = call.getString("data"), let data = Data(base64Encoded: b64) else { call.reject("No audio"); return }
         let type = call.getString("type") ?? "audio/mp4"
         let lang = call.getString("lang") ?? ""
+        // the simulator's self-test: never iPadOS's permission prompt (it sits over the notebook and the later steps)
+        if SelfTest.on && SFSpeechRecognizer.authorizationStatus() == .notDetermined { call.reject("Not asked in the self-test"); return }
         SFSpeechRecognizer.requestAuthorization { status in
             guard status == .authorized else { call.reject("Speech recognition isn't allowed (Settings › Orbit)"); return }
             let locale = lang.isEmpty ? Locale.current : Locale(identifier: lang)
