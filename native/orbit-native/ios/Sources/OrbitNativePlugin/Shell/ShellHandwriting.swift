@@ -128,7 +128,8 @@ final class HandwritingPad: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        let w = bounds.width, line = { (y: CGFloat, color: UIColor, dashed: Bool, width: CGFloat) in
+        let w = bounds.width
+        let line = { (y: CGFloat, color: UIColor, dashed: Bool, width: CGFloat) in
             ctx.saveGState()
             ctx.setStrokeColor(color.cgColor)
             ctx.setLineWidth(width)
@@ -137,7 +138,7 @@ final class HandwritingPad: UIView {
             ctx.restoreGState()
         }
         let guide = theme.accent.withAlphaComponent(0.35), faint = theme.text3
-        let small = [NSAttributedString.Key.font: UIFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: faint]
+        let small: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: faint]
         if HandwritingKeys.isThai(key) {
             // four bands: tone marks, vowels above, the consonant, vowels below
             let bands: [(String, CGFloat, CGFloat, UIColor)] = [("tone", -0.93, -0.78, .systemRed), ("vowel above", -0.78, -0.6, .systemOrange),
@@ -158,7 +159,8 @@ final class HandwritingPad: UIView {
             line(baseY, theme.accent.withAlphaComponent(0.6), false, 1.5)
             line(baseY + 0.28 * em, guide, true, 1)
             ("tall letters" as NSString).draw(at: CGPoint(x: 18, y: baseY - 0.72 * em - 14), withAttributes: small)
-            ("baseline" as NSString).draw(at: CGPoint(x: 18, y: baseY - 14), withAttributes: [.font: UIFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: theme.accentText])
+            let blue: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: theme.accentText]
+            ("baseline" as NSString).draw(at: CGPoint(x: 18, y: baseY - 14), withAttributes: blue)
             ("tails (g, p, y)" as NSString).draw(at: CGPoint(x: 18, y: baseY + 0.28 * em - 14), withAttributes: small)
         }
         // the letter, faintly, sitting on the baseline (marks over a faint ก)
@@ -166,7 +168,8 @@ final class HandwritingPad: UIView {
         let f = ghostFont
         let g = HandwritingKeys.ghost(key) as NSString
         let x = HandwritingKeys.isMark(key) ? leftX : max(leftX, (w - g.size(withAttributes: [.font: f]).width) / 2)
-        g.draw(at: CGPoint(x: x, y: baseY - f.ascender), withAttributes: [.font: f, .foregroundColor: theme.text.withAlphaComponent(0.13)])
+        let ga: [NSAttributedString.Key: Any] = [.font: f, .foregroundColor: theme.text.withAlphaComponent(0.13)]
+        g.draw(at: CGPoint(x: x, y: baseY - f.ascender), withAttributes: ga)
     }
 
     private func drawExisting() {

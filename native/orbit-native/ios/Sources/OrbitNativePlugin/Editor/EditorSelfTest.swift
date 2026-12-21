@@ -401,7 +401,6 @@ extension EditorViewController {
             }),
             ("since 1027: rename box from the title", { [weak self] in self?.renameNotebook() }),
             ("since 1027: rename applied", { [weak self] in guard let s = self else { return }; let old = s.config.title; s.applyRename(old + " ✎"); SelfTest.log(s.titleLabel.text == old + " ✎" && s.titleLabel.gestureRecognizers?.isEmpty == false ? "rename PASS" : "rename FAIL"); s.applyRename(old) }),
-        ] + handwritingSelfTestSteps() + [
             ("close editor → home (pets)", { [weak self] in self?.close("back") }),
             ("native shell: sidebar beside the web page", {
                 guard let r = OrbitShell.root else { SelfTest.log("shell FAIL (not started)"); return }
@@ -822,14 +821,17 @@ extension EditorViewController {
                     SelfTest.log(ok ? "rp30 import PASS (still running after opening)" : "rp30 import FAIL (not in the library)")
                 }
             }),
-        ] + EditorViewController.handwritingShellSteps() + [
             ("native shell: Notebooks (stays for the last picture)", {
                 guard let r = OrbitShell.root else { return }
                 r.go("/documents")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { SelfTest.log(r.section == "notebooks" && !r.notebooks.isHidden ? "shell notebooks PASS" : "shell notebooks FAIL \(r.section)") }
             }),
         ]
-        let steps = SelfTest.tour ? paperTour() : full
+        // My handwriting: its notebook steps before the editor closes, its library steps before the last one
+        var all = full
+        if let i = all.firstIndex(where: { $0.0 == "close editor → home (pets)" }) { all.insert(contentsOf: handwritingSelfTestSteps(), at: i) }
+        if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.handwritingShellSteps(), at: i) }
+        let steps = SelfTest.tour ? paperTour() : all
         selfTestFirstTool = tool
         // heartbeat: when these stop, the main thread froze
         var beat = 0

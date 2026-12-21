@@ -116,7 +116,7 @@ extension EditorViewController {
                 let mine = self.model.objects.values.filter { $0.groupId == g }
                 if !mine.isEmpty {
                     self.model.applyRemote(put: [], del: mine.map { $0.id })
-                    var changes: [(String, EdObject?)] = mine.map { ($0.id, $0) }
+                    var changes: [(String, EdObject?)] = mine.map { o -> (String, EdObject?) in (o.id, o) }
                     if let r = replaceId { changes.append((r, nil)) }
                     self.model.commit(changes)
                     done?(true)
@@ -274,10 +274,10 @@ final class HandwritingConvertController: UIViewController, UITextViewDelegate {
         let pg = h.config.pages[min(max(0, h.currentPage), h.config.pages.count - 1)]
         navigationItem.rightBarButtonItem?.isEnabled = false
         h.handwrite(text: text, ownerId: pg.ownerId, x: 48, y: 72, width: pg.width - 96, size: num(h.config.text["fontSize"], 20),
-                    color: h.config.text["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: nil, seed: newId()) { [weak self] ok in
+                    color: h.config.text["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: nil, seed: newId(), preview: nil, done: { [weak self] ok in
             self?.navigationItem.rightBarButtonItem?.isEnabled = true
             if ok { self?.dismiss(animated: true) }
-        }
+        })
     }
 }
 
