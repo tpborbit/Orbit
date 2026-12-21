@@ -1242,7 +1242,7 @@ public final class EditorScreen extends FrameLayout {
             {"Flashcards from highlights", (Runnable) () -> cmd("cards-from-highlights")},
             {"Delete page", (Runnable) () -> cmd("page-delete")},
             {"Export notebook as PDF", (Runnable) this::exportPdf},
-            {"Text, shapes, lasso & more (classic editor)", (Runnable) () -> close("classic")},
+            {"Open in the classic editor", (Runnable) () -> close("classic")},
         };
         for (Object[] r : rows) {
             TextView t = label((String) r[0], false);
