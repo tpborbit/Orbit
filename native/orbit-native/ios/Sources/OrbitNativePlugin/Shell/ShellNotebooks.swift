@@ -723,11 +723,15 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
 
     // MARK: covers
 
-    private static var covers = NSCache<NSString, UIImage>()
+    /// covers at the size the grid shows (a full 700 px preview is ~2.7 MB decoded; a library of lecture PDFs
+    /// kept hundreds of them before) — and at most 200 at a time
+    private static var covers: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 200; return c }()
+    /// PDF covers being made (main thread only)
+    private static var coversPending = Set<NSString>()
 
     /// the first page: the PDF's own page (a saved picture) or the paper with its lines
     /// the first page as it looks now, your writing included (drawn by the app, kept per change)
-    static let inkCovers = NSCache<NSString, UIImage>()
+    static let inkCovers: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 200; return c }()
     private var coverAsked = Set<String>()
 
     func coverReady(_ id: String) {
@@ -752,11 +756,19 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
             let key = "\(d.fileId)-\(d.index)" as NSString
             if let c = ShellNotebooks.covers.object(forKey: key) { return c }
             let url = OrbitPdf.pdfURL(d.fileId)
-            if FileManager.default.fileExists(atPath: url.path), let doc = CGPDFDocument(url as CFURL), let page = doc.page(at: d.index + 1) {
-                PagePreviews.image(fileId: d.fileId, index: d.index, page: page, aspect: d.h / max(1, d.w)) { [weak self] img in
-                    ShellNotebooks.covers.setObject(img, forKey: key)
-                    // (may arrive straight away, while the grid is asking for cells)
-                    DispatchQueue.main.async { self?.grid.reloadData() }
+            if FileManager.default.fileExists(atPath: url.path) {
+                // asked once per cover; the PDF is opened off the main thread, and only if no saved picture exists
+                if ShellNotebooks.coversPending.contains(key) { return nil }
+                ShellNotebooks.coversPending.insert(key)
+                PagePreviews.image(fileId: d.fileId, index: d.index, url: url, aspect: d.h / max(1, d.w)) { [weak self] img in
+                    ShellNotebooks.coversPending.remove(key)
+                    guard let img = img else { return }
+                    let w: CGFloat = 360
+                    img.prepareThumbnail(of: CGSize(width: w, height: (w * img.size.height / max(1, img.size.width)).rounded())) { small in
+                        ShellNotebooks.covers.setObject(small ?? img, forKey: key)
+                        // (may arrive straight away, while the grid is asking for cells)
+                        DispatchQueue.main.async { self?.grid.reloadData() }
+                    }
                 }
                 return nil
             }

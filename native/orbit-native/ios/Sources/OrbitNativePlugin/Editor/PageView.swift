@@ -738,6 +738,19 @@ enum PagePreviews {
     }
 
     static func image(fileId: String, index: Int, page: CGPDFPage, aspect: Double, done: @escaping (UIImage) -> Void) {
+        image(fileId: fileId, index: index, aspect: aspect, page: { page }) { if let i = $0 { done(i) } }
+    }
+
+    /// the same, with the PDF opened on the preview queue, and only when no saved picture exists — for lists of
+    /// many notebooks (opening each PDF on the main thread while cells were set up made big libraries stutter)
+    static func image(fileId: String, index: Int, url: URL, aspect: Double, done: @escaping (UIImage?) -> Void) {
+        image(fileId: fileId, index: index, aspect: aspect, page: {
+            guard let doc = CGPDFDocument(url as CFURL) else { return nil }
+            return doc.page(at: index + 1)
+        }, done: done)
+    }
+
+    private static func image(fileId: String, index: Int, aspect: Double, page getPage: @escaping () -> CGPDFPage?, done: @escaping (UIImage?) -> Void) {
         let key = "\(fileId)-\(index)" as NSString
         if let m = mem.object(forKey: key) { done(m); return }
         queue.async {
@@ -745,7 +758,7 @@ enum PagePreviews {
             var img: UIImage?
             if let d = try? Data(contentsOf: url), let i = UIImage(data: d) {
                 img = i.preparingForDisplay() ?? i
-            } else {
+            } else if let page = getPage() {
                 let w = width, h = (width * CGFloat(aspect)).rounded()
                 let fmt = UIGraphicsImageRendererFormat()
                 fmt.scale = 1
@@ -766,7 +779,7 @@ enum PagePreviews {
                 if let d = made.jpegData(compressionQuality: 0.7) { try? d.write(to: url, options: .atomic) }
                 img = made
             }
-            guard let out = img else { return }
+            guard let out = img else { DispatchQueue.main.async { done(nil) }; return }
             mem.setObject(out, forKey: key)
             DispatchQueue.main.async { done(out) }
         }
