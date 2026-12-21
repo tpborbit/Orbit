@@ -178,7 +178,7 @@ function DayView({ date, onEditEvent }: { date: string; onEditEvent: (e: Planner
                 {e.title} · all day
               </button>
             ))}
-            <div className="relative ml-14 border-l hairline" style={{ height: HOURS.length * HOUR_PX }}>
+            <div className="relative my-3 ml-14 border-l hairline" data-testid="day-grid" style={{ height: HOURS.length * HOUR_PX }}>
               {HOURS.map((h, i) => (
                 <div key={h} className="absolute inset-x-0 border-t hairline" style={{ top: i * HOUR_PX }}>
                   <span className="absolute -left-12 -translate-y-1/2 text-[11px] tabular-nums text-[var(--text-3)]">{String(h).padStart(2, '0')}:00</span>

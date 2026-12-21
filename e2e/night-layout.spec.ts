@@ -66,3 +66,22 @@ test('phone: the focus pill never covers a page header button', async ({ page })
   const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
   expect(overlap).toBe(false)
 })
+
+test('planner day view: the first hour label is not clipped at the top', async ({ page }) => {
+  await freshApp(page, '/planner')
+  await page.waitForTimeout(600)
+  const day = page.getByRole('button', { name: /^day$/i }).first()
+  if (await day.isVisible().catch(() => false)) await day.click()
+  const grid = page.getByTestId('day-grid')
+  await expect(grid).toBeVisible()
+  const label = grid.getByText('06:00', { exact: true }).first()
+  await grid.evaluate((el) => { let p = el.parentElement; while (p && !/(auto|scroll)/.test(getComputedStyle(p).overflowY)) p = p.parentElement; if (p) p.scrollTop = 0 })
+  const lb = (await label.boundingBox())!
+  const scroller = await grid.evaluate((el) => {
+    let p = el.parentElement
+    while (p && !/(auto|scroll)/.test(getComputedStyle(p).overflowY)) p = p.parentElement
+    const r = (p ?? document.body).getBoundingClientRect()
+    return { top: r.top }
+  })
+  expect(lb.y).toBeGreaterThanOrEqual(scroller.top - 0.5)
+})
