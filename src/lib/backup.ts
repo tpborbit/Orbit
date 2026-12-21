@@ -86,6 +86,36 @@ export async function importBackup(file: File) {
   })
 }
 
+/** Add a backup's records that aren't on this device (nothing here is replaced or removed). Returns how many were added.
+ *  Used to bring back what was on the device before another account took it over. */
+export async function addFromBackup(file: Blob): Promise<number> {
+  const buf = new Uint8Array(await file.arrayBuffer())
+  const entries = await new Promise<Record<string, Uint8Array>>((res, rej) => unzip(buf, (err, d) => (err ? rej(err) : res(d))))
+  const raw = entries['orbit.json']
+  if (!raw) throw new Error('This is not an Orbit backup file.')
+  const manifest = JSON.parse(strFromU8(raw)) as { app: string; data: Record<string, Array<Record<string, unknown>>>; files: Array<{ id: string; name: string; type: string; size: number; createdAt: string }> }
+  if (manifest.app !== 'orbit') throw new Error('This is not an Orbit backup file.')
+  let added = 0
+  await db.transaction('rw', [...TABLES.map((t) => db.table(t)), db.files], async () => {
+    for (const t of TABLES) {
+      const table = db.table(t)
+      const key = table.schema.primKey.keyPath as string
+      const rows = manifest.data[t] ?? []
+      if (!rows.length) continue
+      const have = new Set(((await table.toCollection().primaryKeys()) as unknown[]).map(String))
+      const missing = rows.filter((r) => !have.has(String(r[key])))
+      if (missing.length) await table.bulkAdd(missing)
+      added += missing.length
+    }
+    for (const f of manifest.files) {
+      if (await db.files.get(f.id)) continue
+      const bytes = entries[`files/${f.id}`]
+      if (bytes) await db.files.add({ ...f, blob: new Blob([bytes as BlobPart], { type: f.type }) })
+    }
+  })
+  return added
+}
+
 export async function deleteAllData() {
   await db.delete()
   localStorage.removeItem('orbit-focus')

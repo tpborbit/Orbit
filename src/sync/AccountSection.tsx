@@ -7,7 +7,8 @@ import { GlassSwitch } from '../components/glass/Switch'
 import { backgroundSyncPreferred, isAndroidApp, isNativeApp, keepSyncingInBackground, setBackgroundSyncPreferred } from '../native'
 import { cloudConfigured, enabledProviders, type OAuthProvider } from './backend'
 import { sendMagicLink, sendPasswordReset, signInWith, signInWithPassword, signOut, signUp } from './auth'
-import { startSync, syncNow, useSync } from './engine'
+import { BEFORE_SWITCH_KEY, keptBeforeSwitch, startSync, syncNow, useSync } from './engine'
+import { db } from '../db/db'
 
 export function AccountSection() {
   const s = useSync()
@@ -67,6 +68,7 @@ function SignedIn() {
           </p>
         )}
         {s.state === 'choose' && <AccountChoice />}
+        {s.state !== 'choose' && <KeptBeforeSwitch />}
         {isNativeApp && !s.notice && s.state === 'idle' && (
           <p className="text-[12px] text-[var(--text-2)]" data-testid="offline-ready">
             Everything is saved on this device too — notebooks, PDFs and pictures open without internet.
@@ -264,6 +266,61 @@ const GoogleMark = () => (
   </svg>
 )
 
+/** What was on this device before "Start empty" (kept, never uploaded): add it to this account, or remove it. */
+function KeptBeforeSwitch() {
+  const [kept, setKept] = useState<{ at: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    void keptBeforeSwitch().then(setKept)
+  }, [])
+  if (!kept) return null
+  const forget = async () => {
+    await db.syncMeta.delete(BEFORE_SWITCH_KEY)
+    setKept(null)
+  }
+  return (
+    <div className="rounded-[14px] bg-[var(--hover)] p-3 text-[13px]" data-testid="kept-before-switch">
+      <p className="mb-2">
+        The notebooks that were on this device before you switched accounts ({formatDistanceToNow(new Date(kept.at), { addSuffix: true })}) are still kept here, not in any account.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <GlassButton
+          size="sm"
+          variant="primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            try {
+              const k = await keptBeforeSwitch()
+              const { addFromBackup } = await import('../lib/backup')
+              const n = k ? await addFromBackup(k.blob) : 0
+              await forget()
+              toast(n ? `Added ${n} items to this account` : 'Everything was already here')
+              void syncNow()
+            } catch (e) {
+              toast((e as Error).message)
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          Add them to this account
+        </GlassButton>
+        <GlassButton
+          size="sm"
+          variant="glass"
+          disabled={busy}
+          onClick={async () => {
+            if (await confirmDialog({ title: 'Remove them for good?', body: 'The copy kept on this device is erased. Anything the other account already has stays in its cloud.', confirmLabel: 'Remove', danger: true })) await forget()
+          }}
+        >
+          Remove for good
+        </GlassButton>
+      </div>
+    </div>
+  )
+}
+
 /** Another account's notebooks are on this device: add them, or start empty here. */
 export function AccountChoice() {
   return (
@@ -279,7 +336,7 @@ export function AccountChoice() {
           size="sm"
           variant="glass"
           onClick={async () => {
-            if (await confirmDialog({ title: 'Remove them from this device?', body: 'They stay in the other account’s cloud. This device then shows only this account’s notebooks.', confirmLabel: 'Remove from device', danger: true }))
+            if (await confirmDialog({ title: 'Remove them from this device?', body: 'Anything already synced stays in the other account’s cloud, and a copy is kept on this device (Settings › Account) so nothing is lost. This device then shows only this account’s notebooks.', confirmLabel: 'Remove from device', danger: true }))
               void startSync('fresh')
           }}
         >

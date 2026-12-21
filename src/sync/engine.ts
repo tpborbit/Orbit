@@ -272,8 +272,32 @@ async function hasLocalData() {
   return false
 }
 
-/** wipe this device's copy (not the cloud) — used when another account takes over the device */
+/** the device's library from before another account took it over: kept on the device (never uploaded) until the
+ *  person adds it to the new account or removes it */
+export const BEFORE_SWITCH_KEY = 'beforeSwitch'
+export async function keptBeforeSwitch(): Promise<{ at: string; blob: Blob } | null> {
+  return ((await db.syncMeta.get(BEFORE_SWITCH_KEY))?.value as { at: string; blob: Blob } | undefined) ?? null
+}
+
+/** wipe this device's copy (not the cloud) — used when another account takes over the device. A full copy is kept
+ *  first (changes not yet uploaded to the other account would otherwise be gone for good); if it can't be kept,
+ *  nothing is removed. */
 async function clearLocal() {
+  if (await hasLocalData()) {
+    try {
+      const { exportBackup } = await import('../lib/backup')
+      await db.syncMeta.put({ key: BEFORE_SWITCH_KEY, value: { at: new Date().toISOString(), blob: await exportBackup() } })
+    } catch (e) {
+      throw new Error(`Orbit couldn't keep a copy of this device's notebooks, so nothing was removed (${(e as Error).message}).`)
+    }
+    // the iPad: every notebook also as its Orbit file in the backup folders (Files › On My iPad › Orbit › Orbit Backups)
+    try {
+      const fb = await import('../features/backup/folderBackup')
+      if (await fb.backupTargetsOn()) await fb.backupChanged(true)
+    } catch {
+      /* the copy above is kept either way */
+    }
+  }
   await db.transaction('rw', [...SYNCED_TABLES.map(tableOf), db.syncOutbox, db.thumbs], async (tx) => {
     remoteTx.add(tx as unknown as Transaction)
     for (const t of SYNCED_TABLES) await tableOf(t).clear()

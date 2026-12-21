@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../db/db'
-import { exportBackup, importBackup } from './backup'
+import { addFromBackup, exportBackup, importBackup } from './backup'
 
 const now = '2026-12-21T00:00:00.000Z'
 const bytes = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed) % 256)
@@ -63,5 +63,22 @@ describe('backup', () => {
     await expect(importBackup(new File([new Uint8Array([1, 2, 3])], 'bad.zip'))).rejects.toThrow()
     expect(await db.documents.count()).toBe(1)
     expect(await db.files.count()).toBe(1)
+  })
+
+  it('adding a kept backup brings back only what is missing and changes nothing here', async () => {
+    await seed()
+    const kept = await exportBackup()
+    // another account takes over: the device is emptied, then has its own notebook and an edited task
+    for (const t of ['documents', 'canvasObjects', 'tasks', 'files', 'folders', 'recordings'] as const) await db.table(t).clear()
+    await db.documents.add({ id: 'd2', title: 'New account', kind: 'notebook', pages: [], favorite: false, paper: 'white', isPlanner: false, createdAt: now, updatedAt: now })
+    await db.tasks.add({ id: 't1', title: 'Edited here', status: 'done', createdAt: now, updatedAt: now } as never)
+    const n = await addFromBackup(kept)
+    expect((await db.documents.toArray()).map((d) => d.id).sort()).toEqual(['d1', 'd2'])
+    expect((await db.tasks.get('t1'))?.title).toBe('Edited here')
+    expect(await db.canvasObjects.count()).toBe(2)
+    expect(await blobBytes((await db.files.get('f1'))!.blob)).toEqual(Array.from(bytes(5000, 7)))
+    expect(n).toBeGreaterThanOrEqual(5)
+    // twice: nothing more to add
+    expect(await addFromBackup(kept)).toBe(0)
   })
 })
