@@ -297,6 +297,8 @@ enum OrbitShell {
         inst.state = ShellState(json)
         inst.root?.apply(inst.state)
         NotificationCenter.default.post(name: OrbitShell.changed, object: nil)
+        // the study reminder follows what's due (only when it's on)
+        if ShellStudyReminder.minute != nil { ShellStudyReminder.schedule(inst.state) }
     }
 
     /// posted after every new state from the web app (open sheets that show live data refresh on it)

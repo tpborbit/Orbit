@@ -1,4 +1,5 @@
 import UIKit
+import UserNotifications
 
 /// Flashcards: Today's "Flashcards" card (decks, how many are due, Study), adding cards by typing or pasting
 /// "question :: answer" lines, studying them one at a time (Show answer → Again / Hard / Good / Easy, which
@@ -38,6 +39,7 @@ extension ShellPage {
             body.append(label(due == 0 ? "All caught up — nothing to review today" : "\(due) card\(due == 1 ? "" : "s") to review today", t.font(14, .medium), due == 0 ? t.text2 : t.text))
             for d in decks.prefix(5) { body.append(deckRow(d)) }
             if decks.count > 5 { body.append(label("+ \(decks.count - 5) more decks", t.font(13), t.text2)) }
+            body.append(reminderRow())
         }
         var action: (String, () -> Void)?
         if !decks.isEmpty { action = ("New deck", { [weak self] in self?.openCardsAdd(deck: nil) }) }
@@ -73,6 +75,42 @@ extension ShellPage {
         ])
         more.showsMenuAsPrimaryAction = true
         return row([ShellTap(row([icon, text])) { [weak self] in self?.openDeckCards(deck: name) }, spacer(), study, sized(more, w: 34, h: 34)], spacing: 10)
+    }
+
+    /// "Daily reminder: 20:00" — a notification each day with what's due (ShellStudyReminder)
+    private func reminderRow() -> UIView {
+        let at = ShellStudyReminder.minute
+        let b = UIButton(type: .system)
+        var cfg = UIButton.Configuration.plain()
+        cfg.image = UIImage(systemName: at == nil ? "bell" : "bell.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+        cfg.imagePadding = 6
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)
+        var title = AttributedString(at.map { "Daily reminder · " + ShellStudyReminder.text($0) } ?? "Remind me to study each day")
+        title.font = t.font(13, .semibold)
+        cfg.attributedTitle = title
+        cfg.baseForegroundColor = at == nil ? t.text2 : t.accentText
+        b.configuration = cfg
+        b.accessibilityIdentifier = "shell-cards-remind"
+        let times = [8 * 60, 12 * 60, 17 * 60, 19 * 60, 20 * 60, 21 * 60]
+        var items: [UIMenuElement] = times.map { m in
+            UIAction(title: ShellStudyReminder.text(m), state: at == m ? .on : .off) { [weak self] _ in
+                ShellStudyReminder.minute = m
+                ShellStudyReminder.schedule(OrbitShell.state)
+                self?.root?.toast("Each day at \(ShellStudyReminder.text(m)): what’s due to study")
+                self?.root?.refreshPage()
+            }
+        }
+        if at != nil {
+            items.append(UIMenu(options: .displayInline, children: [UIAction(title: "Turn off", image: UIImage(systemName: "bell.slash"), attributes: .destructive) { [weak self] _ in
+                ShellStudyReminder.minute = nil
+                ShellStudyReminder.schedule(OrbitShell.state)
+                self?.root?.refreshPage()
+            }]))
+        }
+        b.menu = UIMenu(title: "A notification with the flashcards and page reviews due that day", children: items)
+        b.showsMenuAsPrimaryAction = true
+        b.contentHorizontalAlignment = .leading
+        return b
     }
 
     func openCardsAdd(deck: String?) {
@@ -535,5 +573,61 @@ final class ShellDeckCards: UITableViewController {
             done(true)
         }
         return UISwipeActionsConfiguration(actions: [del])
+    }
+}
+
+/// the daily study reminder: at the chosen time, "12 flashcards and 2 page reviews to study today" (only on days
+/// with something due), scheduled for the week ahead whenever the cards or tasks change
+enum ShellStudyReminder {
+    private static let key = "orbit-study-reminder"
+    static var minute: Int? {
+        get { UserDefaults.standard.object(forKey: key) as? Int }
+        set { if let v = newValue { UserDefaults.standard.set(v, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) } }
+    }
+
+    static func text(_ m: Int) -> String {
+        var c = DateComponents()
+        c.hour = m / 60
+        c.minute = m % 60
+        guard let d = Calendar.current.date(from: c) else { return "\(m / 60):\(String(format: "%02d", m % 60))" }
+        return DateFormatter.localizedString(from: d, dateStyle: .none, timeStyle: .short)
+    }
+
+    private static var last = ""
+    static func schedule(_ st: ShellState) {
+        let c = UNUserNotificationCenter.current()
+        guard let m = minute else {
+            last = ""
+            c.removePendingNotificationRequests(withIdentifiers: (0..<7).map { "orbit-study-\($0)" })
+            return
+        }
+        let cal = Calendar.current
+        var plan: [(Date, String)] = []
+        for i in 0..<7 {
+            guard let day = cal.date(byAdding: .day, value: i, to: cal.startOfDay(for: Date())),
+                  let at = cal.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: day), at > Date() else { continue }
+            let key = ShellDates.key(day)
+            let cards = st.cards.filter { $0.str("due") <= key }.count
+            let reviews = st.tasks.filter { ($0["tags"] as? [String] ?? []).contains("review") && $0.str("status") != "done" && !$0.str("dueDate").isEmpty && $0.str("dueDate") <= key }.count
+            var parts: [String] = []
+            if cards > 0 { parts.append("\(cards) flashcard\(cards == 1 ? "" : "s")") }
+            if reviews > 0 { parts.append("\(reviews) page review\(reviews == 1 ? "" : "s")") }
+            if !parts.isEmpty { plan.append((at, parts.joined(separator: " and ") + " to study today")) }
+        }
+        let sig = "\(m)|" + plan.map { "\($0.0.timeIntervalSince1970)\($0.1)" }.joined()
+        guard sig != last else { return }
+        last = sig
+        c.requestAuthorization(options: [.alert, .sound, .badge]) { ok, _ in
+            guard ok else { return }
+            c.removePendingNotificationRequests(withIdentifiers: (0..<7).map { "orbit-study-\($0)" })
+            for (i, p) in plan.enumerated() {
+                let n = UNMutableNotificationContent()
+                n.title = "Time to study"
+                n.body = p.1
+                n.sound = .default
+                let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: p.0)
+                c.add(UNNotificationRequest(identifier: "orbit-study-\(i)", content: n, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+            }
+        }
     }
 }
