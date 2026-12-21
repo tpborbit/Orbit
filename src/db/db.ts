@@ -1,3 +1,4 @@
+import type { Handwriting } from '../features/handwriting/types'
 import Dexie, { type EntityTable } from 'dexie'
 import type {
   SyncOutboxEntry,
@@ -58,6 +59,7 @@ export class OrbitDB extends Dexie {
   stickers!: EntityTable<Sticker, 'id'>
   trash!: EntityTable<TrashItem, 'id'>
   versions!: EntityTable<DocVersion, 'id'>
+  handwritings!: EntityTable<Handwriting, 'id'>
   cards!: EntityTable<Flashcard, 'id'>
   syncOutbox!: EntityTable<SyncOutboxEntry, 'k'>
   syncMeta!: EntityTable<{ key: string; value: unknown }, 'key'>
@@ -120,6 +122,8 @@ export class OrbitDB extends Dexie {
     this.version(7).stores({ versions: 'id, docId, at' })
     // Flashcards (spaced review)
     this.version(8).stores({ cards: 'id, deck, due' })
+    // My handwriting (letters written once, used to write typed text as ink)
+    this.version(9).stores({ handwritings: 'id, updatedAt' })
   }
 }
 

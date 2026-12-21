@@ -25,6 +25,7 @@ const TABLES = [
   'stickers',
   'trash',
   'cards',
+  'handwritings',
 ] as const
 
 /** Full backup: records as JSON + original files (PDFs, images) as raw bytes, in one .zip. */

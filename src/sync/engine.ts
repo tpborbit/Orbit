@@ -39,6 +39,7 @@ export const SYNCED_TABLES = [
   'recordings',
   'stickers',
   'cards',
+  'handwritings',
   'trash',
 ] as const
 
