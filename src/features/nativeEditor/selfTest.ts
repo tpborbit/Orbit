@@ -157,6 +157,27 @@ async function selfTestCards() {
   log('good → tomorrow', r?.interval === 1 && r.due > toDateKey(), r?.due)
   const sum = m.deckSummary(await db.cards.toArray()).find((d) => d.deck === deck)
   log('summary', sum?.total === 5 && sum.due === 4, JSON.stringify(sum))
+  // Anki: this deck out as an .apkg and back in (SQLite in WebAssembly, in the app's own WebView)
+  try {
+    const t0 = Date.now()
+    const anki = await import('../cards/anki')
+    const f = await anki.exportAnkiDeck(deck)
+    const imp = await import('../cards/importFile')
+    const p = await imp.previewCardsFile(f)
+    log('anki export → preview', p.total === 5 && !p.error, `${p.total} ${p.error ?? ''} ${Date.now() - t0}ms`)
+    const r2 = await imp.confirmCardsImport(p.importId, { keepProgress: true, into: 'Anki round trip' })
+    const back = await db.cards.where('deck').equals('Anki round trip').toArray()
+    log('anki import', r2.added === 5 && back.length === 5 && back.some((c) => c.interval === 1), `${r2.added} ${back.length}`)
+    const txt = await imp.previewCardsFile(new File(['Atropine\tmuscarinic antagonist\nACh\tacetylcholine'], 'Quizlet set.txt'))
+    log('text import preview', txt.total === 2 && txt.separator === 'tab', `${txt.total} ${txt.separator}`)
+    imp.cancelCardsImport(txt.importId)
+    await m.deleteDeck('Anki round trip')
+  } catch (e) {
+    log('anki', false, String(e))
+  }
+  // Today's summary for the native shell (docs/flashcards.md)
+  const info = (await import('../cards/summary')).cardsInfo(await db.cards.toArray(), await db.tasks.toArray())
+  log('cardsInfo', info.dueToday >= 4 && info.decks.some((d) => d.deck === deck), `${info.dueToday} due · ${info.decks.length} decks · ring ${info.ring}`)
 }
 
 /** study log, flashcards quiz and highlight cards (ORBITTEST "ideas …" lines), and Today and the quiz pictured */

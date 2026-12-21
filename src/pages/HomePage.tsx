@@ -14,7 +14,8 @@ import { filterTasks, sortTasks } from '../lib/metrics'
 import { formatClock, formatMinutes, toDateKey, cx } from '../lib/util'
 import { MODE_LABEL, useFocus } from '../stores/focus'
 import { remaining } from '../lib/timer'
-import { ExamsCard } from '../features/studyPlan/ExamsCard'
+import { NextExamPill } from '../features/studyPlan/ExamsCard'
+import { useCardsImport } from '../features/cards/CardsImportDialog'
 import { FlashcardsCard } from '../features/cards/FlashcardsCard'
 import { StudyLogCard } from '../features/studyLog/StudyLogCard'
 
@@ -54,7 +55,10 @@ export function HomePage() {
     <Page>
       <header className="mb-6 pr-0 sm:pr-40">
         <div className="text-[14px] font-medium text-[var(--text-2)]">{format(new Date(), 'EEEE, d MMMM')}</div>
-        <h1 className="text-[32px] leading-tight font-bold tracking-tight sm:text-[38px]">{greeting(new Date().getHours())}.</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-[32px] leading-tight font-bold tracking-tight sm:text-[38px]">{greeting(new Date().getHours())}.</h1>
+          <NextExamPill tasks={tasks} onOpen={() => nav('/tasks')} />
+        </div>
       </header>
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -106,14 +110,6 @@ export function HomePage() {
                 </div>
               )}
             </GlassPanel>
-          </Section>
-
-          <Section title="Exams">
-            <ExamsCard tasks={tasks} />
-          </Section>
-
-          <Section title="Flashcards">
-            <FlashcardsCard />
           </Section>
 
           <Section title="Study log">
@@ -186,6 +182,18 @@ export function HomePage() {
           )}
         </div>
       </div>
+
+      {/* flashcards last, under everything else (the owner's choice) */}
+      <Section
+        title="Flashcards"
+        action={
+          <GlassButton size="sm" variant="ghost" onClick={() => useCardsImport.getState().show()} data-testid="cards-import-open">
+            Import
+          </GlassButton>
+        }
+      >
+        <FlashcardsCard />
+      </Section>
     </Page>
   )
 }

@@ -93,6 +93,12 @@ export async function openSharedFile(f: File) {
     })
     if (up) return takeIncoming(f)
   }
+  // an Anki deck: the flashcards import (preview first)
+  if (/\.(apkg|colpkg)$/i.test(f.name)) {
+    const { useCardsImport } = await import('../cards/CardsImportDialog')
+    useCardsImport.getState().show(f)
+    return
+  }
   // ask where it goes: into the open notebook (before / after this page, at the end) or a new document
   // an Orbit file (….orbit, or ….orbit.pdf; chat apps may rename it, so its first bytes count too): straight back in, fully editable
   const of = await import('../../import/orbitFile')

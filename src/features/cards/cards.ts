@@ -129,7 +129,8 @@ export async function resetDeck(deck: string) {
 
 /** a deck's cards to study now: reviews first (the longest waiting first), then new ones in the order they were added */
 export function studyOrder(cards: Flashcard[], deck: string, today = toDateKey()) {
-  const due = cards.filter((c) => c.deck === deck && isDue(c, today))
+  // deck '*': every deck (Today's “Study now”)
+  const due = cards.filter((c) => (deck === '*' || c.deck === deck) && isDue(c, today))
   const isNew = (c: Flashcard) => c.reps === 0 && c.interval === 0
   return [...due.filter((c) => !isNew(c)).sort((a, b) => a.due.localeCompare(b.due)), ...due.filter(isNew).sort((a, b) => a.createdAt.localeCompare(b.createdAt))]
 }

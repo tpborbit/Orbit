@@ -55,6 +55,14 @@ export const useNativeShell = create<{ active: boolean; width: number; top: numb
 /** files from other apps (share, Open in, drop) waiting for the iPad to say where they go */
 const incomingFiles = new Map<string, File>()
 export function takeIncoming(f: File) {
+  // an Anki deck (.apkg / .colpkg): straight to the flashcards preview sheet
+  if (/\.(apkg|colpkg)$/i.test(f.name)) {
+    void import('../cards/importFile').then(async (m) => {
+      const preview = await m.previewCardsFile(f)
+      void OrbitNative.shellReply({ json: JSON.stringify({ ...preview, kind: 'cardsPreview', fileKind: preview.kind }) })
+    })
+    return
+  }
   const key = `in-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
   incomingFiles.set(key, f)
   void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'incoming', key, name: f.name }) })

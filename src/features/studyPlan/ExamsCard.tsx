@@ -9,17 +9,36 @@ import { GlassButton, GlassDialog, GlassPanel } from '../../components/glass'
 import { fromDateKey, toDateKey, cx } from '../../lib/util'
 import { addExam, daysUntil, isExam, planExam } from './studyPlan'
 
-/** Today's exam countdown: one tile per exam coming up, the closest in the accent colour; add "Pharmacology 15 jan" */
-export function ExamsCard({ tasks }: { tasks: Task[] }) {
+/** Today: one small line for the nearest exam (tap → Tasks, where the exams are) */
+export function NextExamPill({ tasks, onOpen }: { tasks: Task[]; onOpen: () => void }) {
+  const today = toDateKey()
+  const next = tasks.filter((t) => isExam(t) && t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate >= today).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))[0]
+  if (!next) return null
+  const n = daysUntil(next.dueDate!)
+  const study = tasks.filter((t) => t.description === `exam:${next.id}` && t.status !== 'cancelled')
+  const done = study.filter((t) => t.status === 'done').length
+  return (
+    <button onClick={onOpen} data-testid="next-exam-pill" className={cx('flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold', n <= 7 ? 'bg-[var(--danger-soft,rgba(220,60,40,.12))] text-[var(--danger)]' : 'bg-[var(--accent-soft)] text-[var(--accent-text)]')}>
+      <GraduationCap size={14} />
+      {next.title} {n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`}
+      {study.length ? ` · ${done} of ${study.length} studied` : ''} ›
+    </button>
+  )
+}
+
+/** Tasks: the exam countdown: one tile per exam coming up, the closest in the accent colour; add "Pharmacology 15 jan" */
+export function ExamsCard({ tasks, compact }: { tasks: Task[]; compact?: boolean }) {
   const [text, setText] = useState('')
   const [planning, setPlanning] = useState<Task | null>(null)
   const today = toDateKey()
   const exams = tasks.filter((t) => isExam(t) && t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate >= today).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))
+  if (compact && !exams.length) return null
   return (
-    <GlassPanel className="p-3" data-testid="exams-card">
+    <GlassPanel className={cx('p-3', compact && 'mb-4')} data-testid="exams-card">
+      {compact && <div className="mb-2 px-1 text-[12px] font-semibold tracking-[0.14em] text-[var(--text-2)] uppercase">Exams</div>}
       {exams.length ? (
-        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {exams.slice(0, 4).map((e, i) => {
+        <div className={cx(compact ? 'no-scrollbar flex gap-2 overflow-x-auto [&>*]:w-[200px] [&>*]:flex-none' : 'mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4')}>
+          {(compact ? exams : exams.slice(0, 4)).map((e, i) => {
             const n = daysUntil(e.dueDate!)
             return (
               <div key={e.id} className={cx('rounded-[14px] p-3', i === 0 ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-[var(--hover)] text-[var(--text)]')}>
@@ -45,7 +64,7 @@ export function ExamsCard({ tasks }: { tasks: Task[] }) {
           <GraduationCap size={16} /> Add your exams to count down to them, like “Pharmacology 15 jan” or “สอบเภสัช 15 ม.ค.”.
         </div>
       )}
-      <form
+      {!compact && <form
         className="flex gap-2"
         onSubmit={async (ev) => {
           ev.preventDefault()
@@ -57,7 +76,7 @@ export function ExamsCard({ tasks }: { tasks: Task[] }) {
       >
         <input className="field h-10 flex-1" placeholder="Add an exam and its date…" value={text} onChange={(e) => setText(e.target.value)} aria-label="Add an exam" />
         <GlassButton type="submit" variant="glass" iconOnly aria-label="Add exam" icon={<Plus size={18} />} />
-      </form>
+      </form>}
       {planning && <PlanExamDialog exam={planning} onClose={() => setPlanning(null)} />}
     </GlassPanel>
   )

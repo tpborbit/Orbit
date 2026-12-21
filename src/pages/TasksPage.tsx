@@ -8,6 +8,9 @@ import type { TaskPriority } from '../db/types'
 import { Page, PageHeader } from '../components/Page'
 import { EmptyState, GlassButton, GlassPanel } from '../components/glass'
 import { TaskRow } from '../features/tasks/TaskRow'
+import { ExamsCard } from '../features/studyPlan/ExamsCard'
+import { addExam } from '../features/studyPlan/studyPlan'
+import { textDialog } from '../components/glass/confirm'
 import { useTaskDialog } from '../features/tasks/TaskDialog'
 import { filterTasks, sortTasks, type TaskView } from '../lib/metrics'
 import { cx, toDateKey } from '../lib/util'
@@ -63,11 +66,26 @@ export function TasksPage() {
       <PageHeader
         title="Tasks"
         actions={
-          <GlassButton variant="primary" icon={<Plus size={18} />} onClick={() => openNew({ dueDate: view === 'today' ? today : undefined })}>
-            New task
-          </GlassButton>
+          <>
+            <GlassButton
+              variant="glass"
+              icon={<Plus size={18} />}
+              data-testid="add-exam"
+              onClick={async () => {
+                const v = await textDialog({ title: 'New exam', body: 'Its name and date, like “Pharmacology 15 jan”, “สอบเภสัช 15 ม.ค.” or “Biochem quiz in 6 days”.', placeholder: 'Pharmacology 15 jan', confirmLabel: 'Add exam' })
+                if (v?.trim()) await addExam(v.trim())
+              }}
+            >
+              Exam
+            </GlassButton>
+            <GlassButton variant="primary" icon={<Plus size={18} />} onClick={() => openNew({ dueDate: view === 'today' ? today : undefined })}>
+              New task
+            </GlassButton>
+          </>
         }
       />
+      {/* the exams, counting down, with their study plans (moved here from Today) */}
+      <ExamsCard tasks={tasks} compact />
       <div className="no-scrollbar mb-4 flex gap-1.5 overflow-x-auto pb-1" role="tablist">
         {VIEWS.map((v) => (
           <button
