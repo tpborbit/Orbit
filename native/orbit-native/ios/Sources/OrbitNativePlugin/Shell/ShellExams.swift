@@ -40,11 +40,11 @@ extension ShellPage {
         let date = label(when, t.font(12), first ? UIColor.white.withAlphaComponent(0.85) : t.text2)
         var lines: [UIView] = [row([big, unit], spacing: 6, align: .lastBaseline), name, date]
         // its study plan: how much is done
-        let plan = st.tasks.filter { $0.str("forExam") == e.str("id") }
-        if !plan.isEmpty {
-            let done = plan.filter { $0.str("status") == "done" }.count
-            let bar = ShellProgress(Double(done) / Double(plan.count), color: first ? .white : t.accent, track: first ? UIColor.white.withAlphaComponent(0.3) : t.separator)
-            lines.append(column([bar, label("\(done) of \(plan.count) studied", t.font(11, .medium), first ? UIColor.white.withAlphaComponent(0.9) : t.text2)], spacing: 3))
+        let studyTasks = st.tasks.filter { $0.str("forExam") == e.str("id") }
+        if !studyTasks.isEmpty {
+            let done = studyTasks.filter { $0.str("status") == "done" }.count
+            let bar = ShellProgress(Double(done) / Double(studyTasks.count), color: first ? .white : t.accent, track: first ? UIColor.white.withAlphaComponent(0.3) : t.separator)
+            lines.append(column([bar, label("\(done) of \(studyTasks.count) studied", t.font(11, .medium), first ? UIColor.white.withAlphaComponent(0.9) : t.text2)], spacing: 3))
         }
         let c = column(lines, spacing: 4)
         c.isUserInteractionEnabled = false

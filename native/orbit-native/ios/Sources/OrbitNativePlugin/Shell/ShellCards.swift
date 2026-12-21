@@ -39,7 +39,9 @@ extension ShellPage {
             for d in decks.prefix(5) { body.append(deckRow(d)) }
             if decks.count > 5 { body.append(label("+ \(decks.count - 5) more decks", t.font(13), t.text2)) }
         }
-        return card("Flashcards", action: decks.isEmpty ? nil : ("New deck", { [weak self] in self?.openCardsAdd(deck: nil) }), body)
+        var action: (String, () -> Void)?
+        if !decks.isEmpty { action = ("New deck", { [weak self] in self?.openCardsAdd(deck: nil) }) }
+        return card("Flashcards", action: action, body)
     }
 
     private func deckRow(_ d: CardDeck) -> UIView {
@@ -255,7 +257,11 @@ final class ShellCardStudy: UIViewController {
     }
 
     @objc private func key(_ k: UIKeyCommand) {
-        if k.input == " " { revealed ? grade(2) : reveal() } else if revealed, let n = Int(k.input ?? "") { grade(n - 1) }
+        if k.input == " " {
+            if revealed { grade(2) } else { reveal() }
+        } else if revealed, let n = Int(k.input ?? "") {
+            grade(n - 1)
+        }
     }
 
     override func viewDidLoad() {
