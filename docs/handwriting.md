@@ -12,6 +12,16 @@ Wrapping by words (Thai: by grapheme clusters / Intl.Segmenter words when availa
 Missing characters: listed in `missing`; the engine leaves a gap of the right width and the caller puts those
 characters there as a small text item in the Text tool's font. Never silently dropped.
 
+### Built (engine)
+- `handwrite(text, hw, { size, color, width, lineHeight, messiness, seed, tool?, firstBaseline? })` →
+  `{ strokes: [{ points: [x,y,p,…], size, color }], width, height, missing, lines }`. Line n's baseline is at
+  `firstBaseline + n × lineHeight` (default firstBaseline = 0.8 × size). Pen width = (hw.thickness ?? 0.055) × size.
+- Marks: right edge at x = 0 of their box; placed at the consonant's advance × 0.92; tone +0.2 em higher over an
+  above-vowel; ป ฝ ฟ ฬ move above-marks 0.16 em left.
+- `src/features/handwriting/testHand.ts`: the grid's key lists, same order on every platform: `ENGLISH_KEYS`,
+  `THAI_CONSONANTS`, `THAI_LETTERS` (ะ า เ แ โ ใ ไ ๅ ฤ ฦ ฯ ๆ), `THAI_MARKS`, `THAI_DIGITS`, `THAI_EXTRA` (ญ.nofoot, ฐ.nofoot),
+  `NUMBER_KEYS`; and `testHandwriting()` — a synthetic hand with every key, for self-tests.
+
 ## Web API used by the apps
 - Shell command `handwritingSave` {json: Handwriting} / `handwritingDelete` {id}; shell state carries `handwritings` (id, name, counts per tab, glyph keys) for the native Settings and Text tool.
 - Editor command `handwrite` {pageId, x, y, width, text, size, color, handwritingId, messiness, fitLines} → the web makes stroke canvasObjects (type 'stroke', one per glyph stroke, grouped) and sends them back as added items, like pictures from the picker.

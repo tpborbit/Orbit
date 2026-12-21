@@ -1,0 +1,117 @@
+// The handwriting engine: layout, wrapping, versions by seed, missing letters, Thai marks.
+import { describe, expect, it } from 'vitest'
+import { clusters, handwrite, TALL_SHIFT, TONE_LIFT } from './engine'
+import { testHandwriting } from './testHand'
+import type { Glyph, Handwriting, HandwriteOptions } from './types'
+
+const opts = (o: Partial<HandwriteOptions> = {}): HandwriteOptions => ({ size: 20, color: '#111', width: Infinity, lineHeight: 30, messiness: 0, seed: 1, ...o })
+const now = '2026-12-21T00:00:00.000Z'
+/** a handwriting where each glyph is one point, so positions can be read exactly */
+function dots(map: Record<string, { adv: number; x?: number; y?: number }[]>): Handwriting {
+  const glyphs: Record<string, Glyph[]> = {}
+  for (const [k, vs] of Object.entries(map)) glyphs[k] = vs.map((v) => ({ advance: v.adv, strokes: [[v.x ?? 0, v.y ?? 0, 0.5]] }))
+  return { id: 'h', name: 'dots', glyphs, createdAt: now, updatedAt: now }
+}
+
+describe('handwrite: English', () => {
+  it('writes each letter at its place on the baseline, in page points', () => {
+    const hw = dots({ a: [{ adv: 0.5 }], b: [{ adv: 0.4 }] })
+    const r = handwrite('ab', hw, opts())
+    expect(r.strokes).toHaveLength(2)
+    expect(r.strokes[0].points.slice(0, 2)).toEqual([0, 16]) // baseline 0.8 × 20
+    expect(r.strokes[1].points[0]).toBeCloseTo(10) // after a's 0.5 em
+    expect(r.width).toBeCloseTo(18)
+    expect(r.missing).toEqual([])
+    expect(r.lines).toBe(1)
+    expect(r.strokes[0].color).toBe('#111')
+  })
+  it('wraps at word ends and keeps newlines', () => {
+    const hw = testHandwriting()
+    const one = handwrite('hello world again', hw, opts({ width: 1e9 }))
+    expect(one.lines).toBe(1)
+    const wrapped = handwrite('hello world again', hw, opts({ width: 150 }))
+    expect(wrapped.lines).toBeGreaterThan(1)
+    expect(wrapped.width).toBeLessThanOrEqual(150)
+    expect(handwrite('a\nb\n\nc', hw, opts()).lines).toBe(4)
+    // line 2's strokes sit one line height lower
+    const two = handwrite('a\na', dots({ a: [{ adv: 0.5 }] }), opts())
+    expect(two.strokes[1].points[1] - two.strokes[0].points[1]).toBeCloseTo(30)
+  })
+  it('splits a word longer than the line', () => {
+    const r = handwrite('aaaaaaaaaaaaaaaaaaaa', dots({ a: [{ adv: 0.5 }] }), opts({ width: 50 }))
+    expect(r.lines).toBe(4)
+  })
+  it('the same seed always looks the same; another seed picks other versions', () => {
+    const hw = testHandwriting({ versions: 3 })
+    const a = JSON.stringify(handwrite('banana banana', hw, opts({ seed: 7, messiness: 0.6 })).strokes)
+    expect(JSON.stringify(handwrite('banana banana', hw, opts({ seed: 7, messiness: 0.6 })).strokes)).toBe(a)
+    expect(JSON.stringify(handwrite('banana banana', hw, opts({ seed: 8, messiness: 0.6 })).strokes)).not.toBe(a)
+  })
+  it('never uses the same version twice in a row when there are more', () => {
+    const hw = dots({ a: [{ adv: 0.5, y: 0 }, { adv: 0.5, y: -0.1 }] })
+    const ys = handwrite('aaaaaa', hw, opts()).strokes.map((s) => s.points[1])
+    for (let i = 1; i < ys.length; i++) expect(ys[i]).not.toBe(ys[i - 1])
+  })
+  it('messiness moves letters a little, tidy does not', () => {
+    const hw = dots({ a: [{ adv: 0.5 }] })
+    const tidy = handwrite('aaaa', hw, opts()).strokes.map((s) => s.points[1])
+    expect(new Set(tidy).size).toBe(1)
+    const messy = handwrite('aaaa', hw, opts({ messiness: 1 })).strokes.map((s) => s.points[1])
+    expect(new Set(messy).size).toBeGreaterThan(1)
+    for (const y of messy) expect(Math.abs(y - 16)).toBeLessThan(2)
+  })
+  it('a letter it doesn’t have leaves a gap and is listed', () => {
+    const r = handwrite('a€b', dots({ a: [{ adv: 0.5 }], b: [{ adv: 0.5 }] }), opts())
+    expect(r.missing).toEqual(['€'])
+    expect(r.strokes[1].points[0]).toBeGreaterThan(10)
+  })
+  it('pen width follows the size', () => {
+    expect(handwrite('a', dots({ a: [{ adv: 0.5 }] }), opts({ size: 40 })).strokes[0].size).toBeCloseTo(2.2)
+  })
+})
+
+describe('handwrite: Thai', () => {
+  it('reads clusters: marks sit on their consonant, ำ is ํ + า', () => {
+    const c = clusters('กี่น้ำ')
+    expect(c.map((x) => x.base)).toEqual(['ก', 'น', 'า'])
+    expect(c[0].above).toEqual(['ี'])
+    expect(c[0].tones).toEqual(['่'])
+    expect(c[1].tones).toEqual(['้'])
+    expect(c[1].above).toEqual(['\u0E4D'])
+    expect(clusters('ปู่')[0].below).toEqual(['ู'])
+  })
+  const hw = dots({ ก: [{ adv: 0.5 }], ป: [{ adv: 0.5 }], 'ี': [{ adv: 0, x: -0.1, y: -0.6 }], '่': [{ adv: 0, x: -0.1, y: -0.75 }], 'ู': [{ adv: 0, x: -0.1, y: 0.15 }], ญ: [{ adv: 0.6, y: 0.2 }], 'ญ.nofoot': [{ adv: 0.6, y: 0 }], 'ุ': [{ adv: 0, x: -0.1, y: 0.15 }] })
+  const at = (r: ReturnType<typeof handwrite>, i: number) => r.strokes[i].points.slice(0, 2)
+  it('a tone mark goes straight above the consonant, or higher over a vowel', () => {
+    const alone = handwrite('ก่', hw, opts())
+    const withVowel = handwrite('กี่', hw, opts())
+    // ก at 0; mark at its right edge (0.5 × 0.92 em) less its own -0.1
+    expect(at(alone, 1)[0]).toBeCloseTo((0.46 - 0.1) * 20)
+    expect(at(alone, 1)[1]).toBeCloseTo(16 - 0.75 * 20)
+    expect(at(withVowel, 1)[1]).toBeCloseTo(16 - 0.6 * 20) // ี
+    expect(at(withVowel, 2)[1]).toBeCloseTo(16 - (0.75 + TONE_LIFT) * 20) // ่ lifted
+    // marks take no room: the next letter follows the consonant
+    expect(handwrite('กี่ก', hw, opts()).strokes[3].points[0]).toBeCloseTo(10)
+  })
+  it('ป moves marks above to the left of its tall stroke, not the ones below', () => {
+    const ka = handwrite('กี', hw, opts())
+    const pa = handwrite('ปี', hw, opts())
+    expect(at(ka, 1)[0] - at(pa, 1)[0]).toBeCloseTo(TALL_SHIFT * 20)
+    expect(at(handwrite('ปู', hw, opts()), 1)[0]).toBeCloseTo(at(handwrite('กู', hw, opts()), 1)[0])
+  })
+  it('ญ uses its version without the foot when ุ sits below', () => {
+    expect(at(handwrite('ญ', hw, opts()), 0)[1]).toBeCloseTo(16 + 0.2 * 20)
+    expect(at(handwrite('ญุ', hw, opts()), 0)[1]).toBeCloseTo(16)
+  })
+  it('mixed Thai and English, and a full synthetic hand has no gaps', () => {
+    const r = handwrite('Histamine ยาต้านฮิสตามีน รุ่นที่ 2 ง่วงน้อยกว่า เภสัช ฟ้า ญาติ ฐาน น้ำ', testHandwriting(), opts({ width: 400 }))
+    expect(r.missing).toEqual([])
+    expect(r.strokes.length).toBeGreaterThan(40)
+    expect(r.width).toBeLessThanOrEqual(400)
+  })
+  it('wraps Thai between words, not inside a cluster', () => {
+    const r = handwrite('ยาต้านฮิสตามีนรุ่นที่สองง่วงน้อยกว่ารุ่นแรก', testHandwriting(), opts({ width: 120 }))
+    expect(r.lines).toBeGreaterThan(1)
+    expect(r.width).toBeLessThanOrEqual(120)
+  })
+})
