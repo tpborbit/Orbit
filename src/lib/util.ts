@@ -54,23 +54,57 @@ export function downloadBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
+// ---- saves waiting on a timer, run at once when Orbit is left (switched away from, closed, put in the background):
+// a backgrounded app's timers don't run, and iPadOS / Android may then close it without warning.
+const leaving = new Set<() => void>()
+let leaveHooked = false
+/** run every waiting save now */
+export function flushPendingSaves() {
+  for (const f of [...leaving]) {
+    leaving.delete(f)
+    try {
+      f()
+    } catch (e) {
+      console.warn('[orbit] save on leaving', e)
+    }
+  }
+}
+/** `f` runs once when Orbit is left, unless `done()` is called first (the save already ran). */
+export function saveOnLeave(f: () => void): () => void {
+  if (!leaveHooked && typeof document !== 'undefined') {
+    leaveHooked = true
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushPendingSaves())
+    window.addEventListener('pagehide', flushPendingSaves)
+    // the iPad / Android app going to the background (Capacitor's own event, before the WebView is suspended)
+    document.addEventListener('pause', flushPendingSaves)
+    window.addEventListener('beforeunload', flushPendingSaves)
+  }
+  leaving.add(f)
+  return () => leaving.delete(f)
+}
+
 export function debounce<A extends unknown[]>(fn: (...args: A) => void, ms: number) {
   let t: ReturnType<typeof setTimeout> | undefined
   let last: A | null = null
+  let unhook: (() => void) | null = null
   const d = (...args: A) => {
     last = args
     if (t) clearTimeout(t)
+    unhook ??= saveOnLeave(() => {
+      unhook = null
+      d.flush()
+    })
     t = setTimeout(() => {
       t = undefined
-      const a = last
-      last = null
-      if (a) fn(...a)
+      d.flush()
     }, ms)
   }
   /** Run a pending call now (no-op if nothing is pending). */
   d.flush = () => {
     if (t) clearTimeout(t)
     t = undefined
+    unhook?.()
+    unhook = null
     const a = last
     last = null
     if (a) fn(...a)
@@ -78,9 +112,32 @@ export function debounce<A extends unknown[]>(fn: (...args: A) => void, ms: numb
   d.cancel = () => {
     if (t) clearTimeout(t)
     t = undefined
+    unhook?.()
+    unhook = null
     last = null
   }
   return d
+}
+
+/** like debounce, but every call's object is merged into the one saved (a title typed, then the body, within the
+ *  delay: both are saved, not only the last) */
+export function debounceMerge<P extends object>(fn: (patch: P) => void, ms: number) {
+  let acc: P | null = null
+  const d = debounce(() => {
+    const p = acc
+    acc = null
+    if (p) fn(p)
+  }, ms)
+  const m = (patch: P) => {
+    acc = { ...(acc ?? {}), ...patch } as P
+    d()
+  }
+  m.flush = () => d.flush()
+  m.cancel = () => {
+    acc = null
+    d.cancel()
+  }
+  return m
 }
 
 export const PALETTE = [

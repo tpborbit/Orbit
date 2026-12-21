@@ -1,7 +1,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { db } from '../db/db'
 import type { CanvasObject, FontKey, InkTool, ShapeKind, TextVariant } from '../db/types'
-import { newId, nowIso } from '../lib/util'
+import { newId, nowIso, saveOnLeave } from '../lib/util'
 
 /* -------------------------------- Tools ------------------------------- */
 
@@ -169,6 +169,7 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
   // Pending persistence work, keyed by object id.
   const dirty = new Set<string>()
   let saveTimer: ReturnType<typeof setTimeout> | undefined
+  let unhookLeave: (() => void) | null = null
   let saving: Promise<void> | null = null
   let gestureBefore: Map<string, CanvasObject | null> | null = null
 
@@ -177,11 +178,18 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
       set({ saveStatus: 'unsaved' })
       if (saveTimer) clearTimeout(saveTimer)
       saveTimer = setTimeout(() => void flush(), SAVE_DELAY)
+      // leaving Orbit before the timer: saved at once (a backgrounded app's timers don't run)
+      unhookLeave ??= saveOnLeave(() => {
+        unhookLeave = null
+        void flush()
+      })
     }
 
     const flush = async (): Promise<void> => {
       if (saveTimer) clearTimeout(saveTimer)
       saveTimer = undefined
+      unhookLeave?.()
+      unhookLeave = null
       if (saving) await saving
       if (!dirty.size) return
       const ids = [...dirty]
@@ -203,6 +211,10 @@ export function createEditorStore(onSaved?: () => void): EditorStore {
           ids.forEach((id) => dirty.add(id))
           set({ saveStatus: 'error', saveError: e instanceof Error ? e.message : String(e) })
           saveTimer = setTimeout(() => void flush(), 4000)
+          unhookLeave ??= saveOnLeave(() => {
+            unhookLeave = null
+            void flush()
+          })
         } finally {
           saving = null
         }

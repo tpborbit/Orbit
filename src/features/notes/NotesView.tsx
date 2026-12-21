@@ -11,7 +11,7 @@ import { RichNoteEditor, type NotePatch } from './RichNoteEditor'
 import { PickerDialog } from '../../components/Picker'
 import { makeObject } from '../../canvas/store'
 import { DEFAULT_SIZES } from '../../canvas/nodes'
-import { cx, debounce, newId, nowIso } from '../../lib/util'
+import { cx, debounceMerge, newId, nowIso } from '../../lib/util'
 import { useLayoutSize } from '../../lib/useMedia'
 
 export async function createNote(partial: Partial<Note> = {}) {
@@ -129,7 +129,7 @@ function NoteEditor({ note, onClose, showBack }: { note: Note; onClose: () => vo
   const tasks = useLiveQuery(() => db.tasks.toArray(), []) ?? []
   const boards = useLiveQuery(() => db.boards.toArray(), []) ?? []
   const docs = useLiveQuery(() => db.documents.toArray(), []) ?? []
-  const save = useMemo(() => debounce((patch: NotePatch) => void db.notes.update(note.id, { ...patch, updatedAt: nowIso() }), 400), [note.id])
+  const save = useMemo(() => debounceMerge((patch: NotePatch) => void db.notes.update(note.id, { ...patch, updatedAt: nowIso() }), 400), [note.id])
   useEffect(() => () => save.flush(), [save])
 
   const link = (kind: 'task' | 'board' | 'document', id: string) => {
