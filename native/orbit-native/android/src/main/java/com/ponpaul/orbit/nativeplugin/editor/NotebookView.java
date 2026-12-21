@@ -998,6 +998,12 @@ final class NotebookView extends View {
             else return true;
         }
         if (drawing || erasing) {
+            int di = e.findPointerIndex(drawPointer);
+            boolean penDrawing = di >= 0 && (e.getToolType(di) == MotionEvent.TOOL_TYPE_STYLUS || e.getToolType(di) == MotionEvent.TOOL_TYPE_ERASER);
+            if (act == MotionEvent.ACTION_POINTER_DOWN && penDrawing && e.getToolType(e.getActionIndex()) == MotionEvent.TOOL_TYPE_FINGER) {
+                // a palm or finger touching while the S Pen writes: ignored (the pen keeps writing)
+                return true;
+            }
             if (act == MotionEvent.ACTION_POINTER_DOWN && e.getToolType(e.getActionIndex()) == MotionEvent.TOOL_TYPE_FINGER && drawing && live.size() < 30) {
                 // a second finger soon after a finger started: that was a pinch, not writing
                 cancelStroke();
@@ -1013,6 +1019,20 @@ final class NotebookView extends View {
                     else endErase();
                     return true;
                 }
+                return true;
+            }
+        }
+        // palm first, then the S Pen: the pen writes (the palm's scroll stops)
+        if (act == MotionEvent.ACTION_POINTER_DOWN && !drawing && !erasing) {
+            int ai = e.getActionIndex();
+            int tt = e.getToolType(ai);
+            boolean pen = tt == MotionEvent.TOOL_TYPE_STYLUS || tt == MotionEvent.TOOL_TYPE_ERASER;
+            if (pen && (cfg.isInk(tool) || "eraser".equals(tool))) {
+                scroller.forceFinished(true);
+                drawPointer = e.getPointerId(ai);
+                boolean eraser = "eraser".equals(tool) || tt == MotionEvent.TOOL_TYPE_ERASER;
+                if (eraser) { erasing = true; eraseLastX = Double.NaN; model.beginGesture(); moveErase(e, ai); }
+                else startStroke(e, ai);
                 return true;
             }
         }
@@ -1032,12 +1052,13 @@ final class NotebookView extends View {
         return Math.max(0.05, Math.min(1, p));
     }
 
-    private void startStroke(MotionEvent e) {
-        livePage = pageAt(e.getX(0), e.getY(0), pt);
+    private void startStroke(MotionEvent e) { startStroke(e, 0); }
+    private void startStroke(MotionEvent e, int i) {
+        livePage = pageAt(e.getX(i), e.getY(i), pt);
         if (livePage == null) return;
         drawing = true;
         live.clear();
-        live.add(pt[0], pt[1], pressureOf(e, 0, -1));
+        live.add(pt[0], pt[1], pressureOf(e, i, -1));
         rebuildLive();
     }
 

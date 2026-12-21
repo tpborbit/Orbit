@@ -67,6 +67,47 @@ final class EditorSelfTest {
         }
     }
 
+    /** two touches at once: a palm (finger, still) and the S Pen (a line); palmFirst says which lands first */
+    private void palmAndPen(float px, float py, float x1, float y1, float x2, float y2, boolean palmFirst) {
+        long t0 = SystemClock.uptimeMillis();
+        MotionEvent.PointerProperties palm = new MotionEvent.PointerProperties();
+        palm.id = 0; palm.toolType = MotionEvent.TOOL_TYPE_FINGER;
+        MotionEvent.PointerProperties pen = new MotionEvent.PointerProperties();
+        pen.id = 1; pen.toolType = MotionEvent.TOOL_TYPE_STYLUS;
+        MotionEvent.PointerCoords pc = new MotionEvent.PointerCoords();
+        pc.x = px; pc.y = py; pc.pressure = 0.6f; pc.size = 0.4f;
+        int steps = 24;
+        long t = t0;
+        MotionEvent.PointerProperties first = palmFirst ? palm : pen, second = palmFirst ? pen : palm;
+        MotionEvent.PointerCoords penAt = new MotionEvent.PointerCoords();
+        penAt.x = x1; penAt.y = y1; penAt.pressure = 0.5f;
+        // the first one down
+        send(t0, t, MotionEvent.ACTION_DOWN, new MotionEvent.PointerProperties[]{first}, new MotionEvent.PointerCoords[]{palmFirst ? pc : penAt});
+        if (!palmFirst) for (int i = 1; i <= 3; i++) {
+            // the pen writes a little before the palm lands
+            penAt.x = x1 + (x2 - x1) * i / steps; penAt.y = y1 + (y2 - y1) * i / steps;
+            send(t0, t += 8, MotionEvent.ACTION_MOVE, new MotionEvent.PointerProperties[]{pen}, new MotionEvent.PointerCoords[]{penAt});
+        }
+        MotionEvent.PointerProperties[] both = {first, second};
+        send(t0, t += 8, MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT), both, palmFirst ? new MotionEvent.PointerCoords[]{pc, penAt} : new MotionEvent.PointerCoords[]{penAt, pc});
+        for (int i = palmFirst ? 1 : 4; i <= steps; i++) {
+            MotionEvent.PointerCoords q = new MotionEvent.PointerCoords();
+            q.x = x1 + (x2 - x1) * i / steps; q.y = y1 + (y2 - y1) * i / steps + (float) Math.sin(i * 0.5) * 10; q.pressure = 0.5f;
+            penAt = q;
+            send(t0, t += 8, MotionEvent.ACTION_MOVE, both, palmFirst ? new MotionEvent.PointerCoords[]{pc, q} : new MotionEvent.PointerCoords[]{q, pc});
+        }
+        // the pen lifts, then the palm
+        int penIndex = palmFirst ? 1 : 0;
+        send(t0, t += 8, MotionEvent.ACTION_POINTER_UP | (penIndex << MotionEvent.ACTION_POINTER_INDEX_SHIFT), both, palmFirst ? new MotionEvent.PointerCoords[]{pc, penAt} : new MotionEvent.PointerCoords[]{penAt, pc});
+        send(t0, t + 8, MotionEvent.ACTION_UP, new MotionEvent.PointerProperties[]{palm}, new MotionEvent.PointerCoords[]{pc});
+    }
+
+    private void send(long down, long at, int action, MotionEvent.PointerProperties[] pp, MotionEvent.PointerCoords[] pc) {
+        MotionEvent e = MotionEvent.obtain(down, at, action, pp.length, pp, pc, 0, 0, 1, 1, 0, 0, 0, 0);
+        s.pages.dispatchTouchEvent(e);
+        e.recycle();
+    }
+
     private int count(String type) {
         int n = 0;
         for (EdObj o : s.model.objs.values()) if (type.equals(o.type)) n++;
@@ -178,6 +219,16 @@ final class EditorSelfTest {
             s.pages.tool = s.cfg.penType;
         });
         steps.add(() -> {
+            // palm rejection: a palm resting first, then the S Pen writes; and a palm landing while the pen writes
+            s.pages.tool = s.cfg.penType;
+            int b = strokes();
+            palmAndPen(w * 0.85f, hgt * 0.86f, w * 0.25f, hgt * 0.84f, w * 0.6f, hgt * 0.84f, true);
+            int one = strokes() - b;
+            palmAndPen(w * 0.85f, hgt * 0.9f, w * 0.25f, hgt * 0.88f, w * 0.6f, hgt * 0.88f, false);
+            int two = strokes() - b;
+            log(one == 1 && two == 2 ? "palm rejection PASS" : "palm rejection FAIL (palm first " + one + ", palm later " + (two - one) + ")");
+        });
+        steps.add(() -> {
             // a finger scrolls (it doesn't write) with the default setting
             int b = strokes();
             swipe(w * 0.5f, hgt * 0.7f, w * 0.5f, hgt * 0.4f, 20, MotionEvent.TOOL_TYPE_FINGER);
@@ -194,7 +245,7 @@ final class EditorSelfTest {
                 s.model.flush();
                 s.close("back");
                 h.postDelayed(() -> { if (OrbitShell.current != null) OrbitShell.current.selfTestNotebooks(); }, 4000);
-            }, 17000);
+            }, 13500);
         });
         for (int i = 0; i < steps.size(); i++) h.postDelayed(steps.get(i), 9000L + i * 3500L);
     }
