@@ -86,13 +86,39 @@ test('planner day view: the first hour label is not clipped at the top', async (
   expect(lb.y).toBeGreaterThanOrEqual(scroller.top - 0.5)
 })
 
-test('phone: the focus timer fits the screen', async ({ page }) => {
+test('phone: the focus timer fits the screen (Paper style, the widest)', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await freshApp(page, '/focus')
+  await page.evaluate(async () => {
+    const repo = await import('/src/db/repo.ts')
+    await repo.updateSettings({ uiStyle: 'paper' } as never)
+    // a long task name widened the "Working on" picker past the card
+    await repo.createTask({ title: 'Study for สอบเภสัชวิทยา final exam: L15 Autonomic nervous system and receptors' } as never)
+  })
+  await page.waitForTimeout(500)
   const panel = page.getByTestId('focus-timer-panel')
   await expect(panel).toBeVisible()
   const b = (await panel.boundingBox())!
   expect(b.x + b.width).toBeLessThanOrEqual(390)
   const start = (await page.getByTestId('start').boundingBox())!
   expect(start.x + start.width).toBeLessThanOrEqual(390)
+  // the "Working on" and "Project" pickers stay inside the card
+  for (const sel of await panel.locator('select').all()) {
+    const s = (await sel.boundingBox())!
+    expect(s.x + s.width).toBeLessThanOrEqual(b.x + b.width)
+  }
+})
+
+test('dialogs are solid: the page behind never shows through a form', async ({ page }) => {
+  await freshApp(page, '/tasks')
+  await page.evaluate(async () => {
+    const repo = await import('/src/db/repo.ts')
+    await repo.updateSettings({ theme: 'dark' } as never)
+  })
+  await page.getByRole('button', { name: 'New task', exact: true }).first().click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  const bg = await dialog.evaluate((el) => getComputedStyle(el).backgroundColor)
+  // rgb(...) is opaque; rgba(..., a < 1) would let the page show through
+  expect(bg.startsWith('rgb(') || /,\s*1\)$/.test(bg)).toBe(true)
 })
