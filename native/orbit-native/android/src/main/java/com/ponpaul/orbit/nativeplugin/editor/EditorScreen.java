@@ -252,6 +252,9 @@ public final class EditorScreen extends FrameLayout {
         HorizontalScrollView hs = new HorizontalScrollView(getContext());
         hs.setHorizontalScrollBarEnabled(false);
         hs.setFillViewport(phone);
+        // more past the edge: it fades out there
+        hs.setHorizontalFadingEdgeEnabled(true);
+        hs.setFadingEdgeLength((int) (28 * dp));
         hs.addView(row, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (int) (52 * dp)));
         LinearLayout outer = new LinearLayout(getContext());
         outer.setGravity(Gravity.CENTER_VERTICAL);
@@ -343,13 +346,14 @@ public final class EditorScreen extends FrameLayout {
             View b = iconButton(k[1], k[2], null);
             if (on) b.setBackground(circle(accent, 0.28f));
             b.setOnClickListener(v -> tapTool(k[0], v, on));
-            addSquare(target, b, 44);
-            gap(4);
+            // a phone: a little smaller, so most tools show (the rest scroll, with a fade at the edge)
+            addSquare(target, b, phone ? 40 : 44);
+            gap(phone ? 1 : 4);
         }
         // pictures, stickers, cards, tape… : the classic editor (the same notebook, same page)
         View more = iconButton("image-plus", "Pictures, stickers & more", null);
         more.setOnClickListener(this::openAdd);
-        addSquare(target, more, 44);
+        addSquare(target, more, phone ? 40 : 44);
         target = opts;
         if (!phone) divider();
         // colours of the ink in use (highlighter: its own)
