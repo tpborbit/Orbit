@@ -78,7 +78,7 @@ export function ProjectsPage() {
                         {p.icon}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-[16px] font-semibold">{p.name}</div>
+                        <div className="line-clamp-2 text-[16px] leading-snug font-semibold break-words" title={p.name}>{p.name}</div>
                         <Badge color={p.color}>{STATUS_LABEL[p.status]}</Badge>
                       </div>
                     </div>
