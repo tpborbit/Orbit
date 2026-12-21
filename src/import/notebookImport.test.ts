@@ -106,3 +106,13 @@ describe('GoodNotes', () => {
     expect([pics[0].x, pics[0].y, pics[0].width, pics[0].height].map(Math.round)).toEqual([40, 60, 120, 80])
   })
 })
+
+describe('Notability page heights', () => {
+  it('PDF pages are a whole number of units tall, rounded up (no drift down the note)', async () => {
+    const { nbPageHeight } = await import('./notebookImport')
+    // 16:9 slides at Notability's iPad page width: 328.47 → 329
+    expect(nbPageHeight(583.8, 959.7601, 540)).toBe(329)
+    // already whole: unchanged
+    expect(nbPageHeight(600, 600, 800)).toBe(800)
+  })
+})

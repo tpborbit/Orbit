@@ -54,6 +54,11 @@ const NB_X = 15.5
 
 const PAPER: Record<string, [number, number]> = { a4: [595, 842], letter: [612, 792], a5: [420, 595], legal: [612, 1008], b5: [499, 709] }
 
+/** a page's height in Notability's document coordinates: its shape at the note's page width, rounded UP to a whole
+ *  unit (measured on real notes against Notability's exports: slides 959.76×540 at width 583.8 are 329 units tall,
+ *  not 328.47 — without the rounding, ink drifted ~0.5 units further down on every page) */
+export const nbPageHeight = (pw: number, w: number, h: number) => Math.ceil((pw * h) / w - 1e-6)
+
 async function storePdf(bytes: Uint8Array, name: string) {
   const { openPdfBlob, readPageInfo } = await import('../pdf/pdf')
   const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' })
@@ -143,7 +148,8 @@ async function fromNotability(zip: Zip, fileName: string, docId: string): Promis
     pages.push(page)
     tops.push(y)
     scale.push(page.width / pw)
-    y += (pw * page.height) / page.width
+    // PDF pages: rounded up like Notability's own layout; its blank paper is not (measured on a form with both)
+    y += page.source.kind === 'pdf' ? nbPageHeight(pw, page.width, page.height) : (pw * page.height) / page.width
   }
 
   // handwriting
