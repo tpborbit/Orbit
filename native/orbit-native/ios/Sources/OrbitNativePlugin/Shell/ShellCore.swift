@@ -333,6 +333,13 @@ enum OrbitShell {
             root?.present(UINavigationController(rootViewController: a))
         case "focusInfo", "cafeRoom", "cafeCup":
             ShellCafeHost.shared.reply(d)
+        case "selfTestQuiz":
+            // the simulator's self-test: the flashcards quiz on screen for its picture
+            guard SelfTest.on, let deck = d["deck"] as? String else { return }
+            root?.pages["/"]?.openCardQuiz(deck: deck)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+                if let w = OrbitShell.root?.window, let q = w.rootViewController?.presentedViewController as? ShellCardQuiz { q.dismiss(animated: false) }
+            }
         case "toast":
             // every message of the web app shows natively (over a notebook too), with its button (Undo…) if it has one
             guard let v: UIView = (root as UIView?) ?? host?.view else { return }

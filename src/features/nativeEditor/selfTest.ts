@@ -33,6 +33,7 @@ export async function prepareSelfTest() {
   if (isAndroidApp) setTimeout(() => void androidTour(), 96000)
   // study plan + Cornell: an exam, a page review, a Cornell notebook (they show on Today / Notebooks screenshots)
   setTimeout(() => void selfTestStudyPlan().catch((e) => console.log('ORBITTEST plan error FAIL', String(e))), 600)
+  setTimeout(() => void selfTestIdeas().catch((e) => console.log('ORBITTEST ideas error FAIL', String(e))), 2200)
   // flashcards: a deck with cards due (shows on Today), one answered
   setTimeout(() => void selfTestCards().catch((e) => console.log('ORBITTEST cards error FAIL', String(e))), 900)
   // the editor's saves are confirmed as they're stored: its journal on disk stays (nearly) empty while writing
@@ -54,7 +55,7 @@ export async function prepareSelfTest() {
   setTimeout(() => {
     console.log('ORBITTEST js open doc')
     location.hash = `#/doc/${id}`
-  }, 8000)
+  }, 11000)
   window.addEventListener('error', (e) => console.error('ORBITTEST js error', e.message))
   window.addEventListener('unhandledrejection', (e) => console.error('ORBITTEST js rejection', String(e.reason)))
 }
@@ -156,4 +157,36 @@ async function selfTestCards() {
   log('good → tomorrow', r?.interval === 1 && r.due > toDateKey(), r?.due)
   const sum = m.deckSummary(await db.cards.toArray()).find((d) => d.deck === deck)
   log('summary', sum?.total === 5 && sum.due === 4, JSON.stringify(sum))
+}
+
+/** study log, flashcards quiz and highlight cards (ORBITTEST "ideas …" lines), and Today and the quiz pictured */
+async function selfTestIdeas() {
+  const log = (name: string, ok: boolean, more = '') => console.log(`ORBITTEST ideas ${name} ${ok ? 'PASS' : 'FAIL'} ${more}`)
+  const { addLearned, recentLearned } = await import('../studyLog/studyLog')
+  const { addCards, makeQuiz } = await import('../cards/cards')
+  const { clozeCards } = await import('../cards/fromHighlights')
+  await addLearned('Atropine blocks muscarinic receptors')
+  const today = (await recentLearned(1))[0]
+  log('study log line kept', !!today?.items.includes('Atropine blocks muscarinic receptors'))
+  await addCards('ANS drugs', [
+    { front: 'Atropine', back: 'antimuscarinic' },
+    { front: 'Propranolol', back: 'beta blocker' },
+    { front: 'Salbutamol', back: 'beta-2 agonist' },
+    { front: 'Pilocarpine', back: 'muscarinic agonist' },
+  ])
+  const quiz = makeQuiz((await db.cards.where('deck').equals('ANS drugs').toArray()))
+  log('quiz made', quiz.length === 4 && quiz.every((q) => q.options.length === 4))
+  const text = 'Histamine is stored in mast cells. It acts on H1 receptors.'
+  const glyphs = [...text].map((ch, i) => ({ ch, x: i * 6, y: 100, w: 6, h: 10, sep: '' }))
+  const at = text.indexOf('mast cells')
+  const c = clozeCards(glyphs, [{ box: { x: at * 6, y: 100, w: 60, h: 10 } }])
+  log('highlight card', c[0]?.front === 'Histamine is stored in _____.' && c[0]?.back === 'mast cells', JSON.stringify(c[0] ?? null))
+  // Today with the new cards, then the quiz (native), each pictured
+  location.hash = '#/'
+  await new Promise((r) => setTimeout(r, 1500))
+  console.log('ORBITTEST snap ideas-today')
+  await new Promise((r) => setTimeout(r, 1200))
+  void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'selfTestQuiz', deck: 'ANS drugs' }) })
+  await new Promise((r) => setTimeout(r, 1300))
+  console.log('ORBITTEST snap ideas-quiz')
 }
