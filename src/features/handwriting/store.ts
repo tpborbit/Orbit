@@ -82,3 +82,11 @@ export function summary(h: Handwriting) {
     updatedAt: h.updatedAt,
   }
 }
+
+/** self-tests (simulator / emulator): the synthetic handwriting saved as "Test hand" when there is none; its id */
+export async function ensureTestHandwriting(): Promise<string> {
+  const have = await db.handwritings.get('test-hand')
+  if (have) return have.id
+  const { testHandwriting } = await import('./testHand')
+  return saveHandwriting(testHandwriting())
+}

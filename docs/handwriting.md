@@ -45,6 +45,7 @@ new pages, first `pages: [...], focus: pageId, objects: [items on the new pages]
 No handwriting yet → `handwritten: { requestId, ok: false, reason: 'none' }` + toast "Make your handwriting first".
 All strokes of one call share `groupId`. Ruled lines: lined first 72 step 24 (36 margins), grid 24/24, Cornell notes
 column from 96 (cue + 8 … w − 24) then full width under the summary line; big text uses every 2nd/3rd line.
+Self-tests: `ensureTestHandwriting()` (src/features/handwriting/store.ts) saves the synthetic "Test hand" (id `test-hand`, every key) and makes it the default when none is.
 Web code can call `placeHandwriting(doc, request, hw?)` from src/features/handwriting/place.ts directly.
 
 ## Apps
