@@ -383,7 +383,7 @@ extension EditorViewController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                     guard let g = ShellHandwritingGrid.shown else { SelfTest.log("hw grid FAIL (not shown)"); return }
                     g.choose(tab: 0)
-                    if let i = HandwritingKeys.tabs[0].keys.firstIndex(of: "h") { g.select(i) }
+                    if let i = HandwritingKeys.tabs[0].keys.firstIndex(of: "h") { g.pickKey(i) }
                     g.view.layoutIfNeeded()
                     let ok = g.selfTestWrite()
                     SelfTest.log(ok ? "hw grid PASS (wrote “h”)" : "hw grid FAIL (not saved)")
@@ -393,7 +393,7 @@ extension EditorViewController {
             ("native shell: My handwriting Thai tab", {
                 guard let g = ShellHandwritingGrid.shown else { SelfTest.log("hw thai tab FAIL (grid gone)"); return }
                 g.choose(tab: 1)
-                g.select(0)
+                g.pickKey(0)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     SelfTest.log(g.currentKey == "ก" && g.pad.key == "ก" ? "hw thai tab PASS" : "hw thai tab FAIL (\(g.currentKey))")
                     SelfTest.log("snap hw-thai")

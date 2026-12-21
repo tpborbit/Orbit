@@ -356,7 +356,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
 
     private var hw: [String: Any]
     private var loaded: Bool
-    private var tab = 0
+    private var curTab = 0
     private var keyIndex = 0
     /// writing another version of the selected letter (otherwise new writing replaces its versions)
     private var adding = false
@@ -407,7 +407,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         get { (hw["glyphs"] as? [String: Any] ?? [:]).compactMapValues { $0 as? [[String: Any]] } }
         set { hw["glyphs"] = newValue }
     }
-    private var keys: [String] { HandwritingKeys.tabs[tab].keys }
+    private var keys: [String] { HandwritingKeys.tabs[curTab].keys }
     var currentKey: String { keys.indices.contains(keyIndex) ? keys[keyIndex] : keys.first ?? "a" }
 
     override func viewDidLoad() {
@@ -586,7 +586,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         anotherButton.configuration?.title = "Write another “\(HandwritingKeys.spoken(k))”"
         anotherButton.isEnabled = !versions.isEmpty && versions.count < 3
         let nk = keyIndex + 1 < keys.count ? keys[keyIndex + 1] : nil
-        advanceButton.configuration?.title = nk.map { "Next: \(HandwritingKeys.spoken($0)) →" } ?? "Done with \(HandwritingKeys.tabs[tab].name)"
+        advanceButton.configuration?.title = nk.map { "Next: \(HandwritingKeys.spoken($0)) →" } ?? "Done with \(HandwritingKeys.tabs[curTab].name)"
         tiles.selectItem(at: IndexPath(item: keyIndex, section: 0), animated: false, scrollPosition: [])
         if let a = tiles.layoutAttributesForItem(at: IndexPath(item: keyIndex, section: 0)), !tiles.bounds.contains(a.frame) {
             tiles.scrollToItem(at: IndexPath(item: keyIndex, section: 0), at: .centeredVertically, animated: true)
@@ -595,7 +595,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
 
     func choose(tab i: Int) {
         saveNow()
-        tab = i
+        curTab = i
         seg.selectedSegmentIndex = i
         // the first letter not written yet
         keyIndex = keys.firstIndex { (glyphs[$0] ?? []).isEmpty } ?? 0
@@ -606,7 +606,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         showKey()
     }
 
-    func select(_ i: Int) {
+    func pickKey(_ i: Int) {
         guard keys.indices.contains(i) else { return }
         if !pad.strokes.isEmpty { commitWriting(advance: false) }
         keyIndex = i
@@ -695,7 +695,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
     private func goNext() {
         if keyIndex + 1 < keys.count {
             keyIndex += 1
-        } else if let t = (tab + 1..<HandwritingKeys.tabs.count).first(where: { written($0) < HandwritingKeys.tabs[$0].keys.count }) {
+        } else if let t = (curTab + 1..<HandwritingKeys.tabs.count).first(where: { written($0) < HandwritingKeys.tabs[$0].keys.count }) {
             choose(tab: t)
             return
         }
@@ -746,7 +746,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         c.set(key: k, versions: glyphs[k] ?? [], selected: ip.item == keyIndex, theme: theme)
         return c
     }
-    func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) { select(ip.item) }
+    func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) { pickKey(ip.item) }
 
     // MARK: the self-test
 
