@@ -262,6 +262,13 @@ final class ShellFocus: ShellPage {
         let sessCard = card("Today", list)
         sessCard.widthAnchor.constraint(equalToConstant: 320).isActive = true
         out.append(row([timerCard, sessCard], spacing: 14, align: .top))
+        // on a break: a few flashcards that are due (ShellCards.swift)
+        if mode != "focus", let deck = ShellPage.cardDecks(st.cards).first(where: { $0.due > 0 }) {
+            let due = ShellPage.cardDecks(st.cards).reduce(0) { $0 + $1.due }
+            let go = button("Review \(deck.name)", symbol: "rectangle.on.rectangle.angled", primary: true) { [weak self] in self?.openCardStudy(deck: deck.name) }
+            go.accessibilityIdentifier = "shell-focus-cards"
+            out.append(card("Use your break", [label("\(due) flashcard\(due == 1 ? "" : "s") due — a quick review while you rest helps them stick.", t.font(14), t.text2, lines: 0), row([go, spacer()])]))
+        }
         return out
     }
 
