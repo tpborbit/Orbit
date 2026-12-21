@@ -40,7 +40,7 @@ final class ShellCardQuiz: UIViewController {
     private let counter = UILabel()
     private let front = UILabel()
     private let options = UIStackView()
-    private let next = UIButton(type: .system)
+    private let nextButton = UIButton(type: .system)
     private let panel = UIView()
     private let doneBox = UIStackView()
 
@@ -101,9 +101,9 @@ final class ShellCardQuiz: UIViewController {
         cfg.baseForegroundColor = theme.onAccent
         cfg.cornerStyle = .large
         cfg.buttonSize = .large
-        next.configuration = cfg
-        next.accessibilityIdentifier = "shell-quiz-next"
-        next.addAction(UIAction { [weak self] _ in self?.advance() }, for: .touchUpInside)
+        nextButton.configuration = cfg
+        nextButton.accessibilityIdentifier = "shell-quiz-next"
+        nextButton.addAction(UIAction { [weak self] _ in self?.advance() }, for: .touchUpInside)
 
         let score = UILabel()
         score.font = theme.font(20, .semibold)
@@ -135,7 +135,7 @@ final class ShellCardQuiz: UIViewController {
         let top = UIStackView(arrangedSubviews: [title, UIView(), counter, close])
         top.spacing = 10
         top.alignment = .center
-        let main = UIStackView(arrangedSubviews: [top, progress, panel, options, next, doneBox])
+        let main = UIStackView(arrangedSubviews: [top, progress, panel, options, nextButton, doneBox])
         main.axis = .vertical
         main.spacing = 16
         main.translatesAutoresizingMaskIntoConstraints = false
@@ -151,7 +151,7 @@ final class ShellCardQuiz: UIViewController {
             front.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -24),
             front.centerYAnchor.constraint(equalTo: panel.centerYAnchor),
             front.topAnchor.constraint(greaterThanOrEqualTo: panel.topAnchor, constant: 18),
-            next.heightAnchor.constraint(equalToConstant: 50),
+            nextButton.heightAnchor.constraint(equalToConstant: 50),
         ])
         show()
     }
@@ -187,7 +187,7 @@ final class ShellCardQuiz: UIViewController {
             b.accessibilityLabel = "\(i + 1). \(o)"
             options.addArrangedSubview(b)
         }
-        next.isHidden = true
+        nextButton.isHidden = true
         UIAccessibility.post(notification: .layoutChanged, argument: front)
     }
 
@@ -226,8 +226,8 @@ final class ShellCardQuiz: UIViewController {
             b.configuration = c
             b.isUserInteractionEnabled = false
         }
-        next.configuration?.title = at + 1 < questions.count ? "Next" : "See score"
-        next.isHidden = false
+        nextButton.configuration?.title = at + 1 < questions.count ? "Next" : "See score"
+        nextButton.isHidden = false
     }
 
     private func advance() {
@@ -252,7 +252,7 @@ final class ShellCardQuiz: UIViewController {
         counter.text = "\(questions.count) of \(questions.count)"
         panel.isHidden = true
         options.isHidden = true
-        next.isHidden = true
+        nextButton.isHidden = true
         let pct = Int((Double(right) / Double(max(1, questions.count)) * 100).rounded())
         var text = "\(right) of \(questions.count) right · \(pct)%"
         text = (pct >= 80 ? "🎉 " : pct >= 50 ? "👍 " : "📚 ") + text
