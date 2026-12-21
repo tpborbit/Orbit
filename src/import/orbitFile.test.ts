@@ -43,3 +43,24 @@ describe('Orbit file', () => {
     expect(await db.files.get(recs[0].fileId)).toBeTruthy()
   })
 })
+
+describe('Orbit file (.orbit, for sharing)', () => {
+  it('packs a notebook as "<title>.orbit" and opens it back, also renamed by a chat app', async () => {
+    const { exportOrbitFile, readOrbitBundle, mayBeOrbitFile } = await import('./orbitFile')
+    const d = { id: 'share-d', title: 'Seagrass / quiz', kind: 'notebook', pages: [{ id: 'sp1', source: { kind: 'template', template: 'lined' }, width: 600, height: 800, rotation: 0 }], favorite: false, paper: 'white', isPlanner: false, createdAt: now, updatedAt: now } as never
+    await db.documents.put(d)
+    await db.canvasObjects.put({ id: 'ss1', ownerId: 'share-d:sp1', type: 'stroke', x: 0, y: 0, width: 1, height: 1, rotation: 0, z: 1, locked: false, data: { tool: 'ballpoint', color: '#000', size: 2, opacity: 1, pressure: false, points: [0, 0, 0.5, 5, 5, 0.5] }, createdAt: now, updatedAt: now } as unknown as CanvasObject)
+    const f = await exportOrbitFile(d)
+    expect(f.name).toBe('Seagrass quiz.orbit')
+    // not a PDF: chat apps can't redraw it
+    expect(new TextDecoder().decode(new Uint8Array(await f.slice(0, 5).arrayBuffer()))).not.toBe('%PDF-')
+    const b = await readOrbitBundle(f)
+    expect(b?.doc.title).toBe('Seagrass / quiz')
+    expect(b?.objects).toHaveLength(1)
+    // LINE may save it as "file_1.bin": still recognised by its first bytes
+    const renamed = new File([await f.arrayBuffer()], 'file_1.bin', { type: 'application/octet-stream' })
+    expect(await mayBeOrbitFile(renamed)).toBe(true)
+    expect((await readOrbitBundle(renamed))?.doc.id).toBe('share-d')
+    expect(await mayBeOrbitFile(new File([new Uint8Array([1, 2, 3])], 'other.bin'))).toBe(false)
+  })
+})

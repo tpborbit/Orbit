@@ -39,6 +39,23 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
 
+            <!-- Orbit files (….orbit) from LINE, Files, Gmail, Drive…: chat apps send them as plain data -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-orbit" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/x-orbit" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+
             <!-- Share → Orbit: PDFs, pictures, links and text -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

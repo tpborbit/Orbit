@@ -1216,6 +1216,7 @@ extension EditorViewController {
         }
         let tiles = find(ex.view)
         let count = tiles?.numberOfItems(inSection: 0) ?? -1
+        SelfTest.log(ex.format == "orbit" ? "export orbit file by default PASS" : "export orbit file by default FAIL (\(ex.format))")
         SelfTest.log(text == "1, 3-5, 9" && back && count == config.pages.count ? "export tiles PASS (\(count) tiles, \(text))" : "export tiles FAIL (text \(text), back \(back), tiles \(count)/\(config.pages.count))")
         // a file handed over by another app is copied in first (Orbit reads its own copy)
         let src = FileManager.default.temporaryDirectory.appendingPathComponent("shared test.pdf")

@@ -14,7 +14,7 @@ import { LocationPicker, currentLibraryFolder } from '../features/folders/folder
 import { importForeignNotebook, isForeignNotebook } from '../import/notebookImport'
 import { isImageFile, notebookFromPictures } from '../features/share/incoming'
 import { isOfficeFile, officeToPdf } from '../import/office'
-import { importOrbitBundle, readOrbitBundle } from '../import/orbitFile'
+import { importOrbitBundle, mayBeOrbitFile, readOrbitBundle } from '../import/orbitFile'
 import { isLockedError, unlockPdf } from '../import/locked'
 import { OrbitNative, isAndroidApp, isIosApp } from '../native'
 import { uniqueDocTitle } from '../db/uniqueTitle'
@@ -23,12 +23,14 @@ type Mode = 'planner' | 'document' | 'board'
 type Step = 'pick' | 'reading' | 'review' | 'importing' | 'error' | 'batch' | 'batchDone'
 
 export const isPdfFile = (f: File) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'
-const supported = (f: File) => isPdfFile(f) || isForeignNotebook(f) || isImageFile(f) || isOfficeFile(f)
+const isOrbitName = (f: File) => /\.orbit$/i.test(f.name)
+const supported = (f: File) => isOrbitName(f) || isPdfFile(f) || isForeignNotebook(f) || isImageFile(f) || isOfficeFile(f)
 
 /** one file of any kind into the library (the iPad's native Import): PDF, Word / PowerPoint, picture, .note, .goodnotes, .orbit PDF */
 export async function importAnyFile(f: File, folderId?: string, opts: { as?: 'notebook' | 'planner' | 'board'; projectId?: string } = {}) {
   if (isOfficeFile(f)) f = await officeToPdf(f)
-  const bundle = isPdfFile(f) ? await readOrbitBundle(f).catch(() => null) : null
+  const bundle = (await mayBeOrbitFile(f)) ? await readOrbitBundle(f).catch(() => null) : null
+  if (isOrbitName(f) && !bundle) throw new Error('This Orbit file can’t be read (it may not have finished downloading)')
   let doc: OrbitDocument
   if (bundle) doc = await importOrbitBundle(bundle, folderId)
   else if (isImageFile(f)) doc = await notebookFromPictures([f], f.name.replace(/\.[^.]+$/, ''), folderId)
@@ -224,8 +226,8 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
       }
       return
     }
-    if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
-      // an Orbit file (….orbit.pdf): opens fully editable, exactly as it was saved
+    if (isOrbitName(f) || /\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+      // an Orbit file (….orbit, or ….orbit.pdf): opens fully editable, exactly as it was saved
       const bundle = await readOrbitBundle(f).catch(() => null)
       if (bundle) {
         setStep('importing')
@@ -294,7 +296,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
     }
     if (files.length === 1 && !isImageFile(files[0])) return load(files[0])
     if (!files.length) return
-    setBatch(files.map((file) => (supported(file) ? { file, state: 'waiting' } : { file, state: 'skipped', message: 'Not a PDF, Word, PowerPoint, picture, .note or .goodnotes file' })))
+    setBatch(files.map((file) => (supported(file) ? { file, state: 'waiting' } : { file, state: 'skipped', message: 'Not an Orbit, PDF, Word, PowerPoint, picture, .note or .goodnotes file' })))
     setStep('batch')
   }
 
@@ -323,7 +325,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
   }
 
   const choose = async () => {
-    const files = await pickFile('application/pdf,.pdf,.note,.goodnotes,image/*,.doc,.docx,.ppt,.pptx,.txt,text/plain', true)
+    const files = await pickFile('.orbit,application/pdf,.pdf,.note,.goodnotes,image/*,.doc,.docx,.ppt,.pptx,.txt,text/plain', true)
     if (files.length) await take(files)
   }
 
@@ -349,7 +351,8 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
       try {
         let f = items[i].file
         if (isOfficeFile(f)) f = await officeToPdf(f)
-        const bundle = isPdfFile(f) ? await readOrbitBundle(f).catch(() => null) : null
+        const bundle = (await mayBeOrbitFile(f)) ? await readOrbitBundle(f).catch(() => null) : null
+        if (isOrbitName(f) && !bundle) throw new Error('This Orbit file can’t be read')
         const doc = bundle
           ? await importOrbitBundle(bundle, folderId || undefined)
           : isImageFile(f)

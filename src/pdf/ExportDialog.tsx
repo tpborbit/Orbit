@@ -68,7 +68,7 @@ export function ExportDialog({
   const flaggedIdx = useMemo(() => doc.pages.map((p, i) => (p.flagged ? i : -1)).filter((i) => i >= 0), [doc.pages])
   const [range, setRange] = useState<Range>('all')
   const [custom, setCustom] = useState('')
-  const [format, setFormat] = useState<Format>('pdf')
+  const [format, setFormat] = useState<Format>('orbit')
   const [mode, setMode] = useState<'vector' | 'flatten'>('vector')
   const [annotations, setAnnotations] = useState(true)
   const [background, setBackground] = useState(true)
@@ -133,9 +133,9 @@ export function ExportDialog({
       const base = safeName(doc.title) + label() + (!background ? ' (annotations only)' : !annotations ? ' (clean)' : '')
       let file: File
       if (format === 'orbit') {
-        // the whole notebook: a PDF every app opens, with Orbit's editable data inside
-        const { exportOrbitPdf } = await import('../import/orbitFile')
-        file = await exportOrbitPdf(await (async () => (await db.documents.get(doc.id)) ?? doc)(), canvasData(), (f) => setProgress(f))
+        // the whole notebook as "<title>.orbit": chat apps pass it on untouched, Orbit opens it fully editable
+        const { exportOrbitFile } = await import('../import/orbitFile')
+        file = await exportOrbitFile((await db.documents.get(doc.id)) ?? doc, (f) => setProgress(f))
       } else if (format === 'pdf') {
         const bytes = await exportDocumentPdf(d, canvasData(), { mode, annotations, background, signal: signal.current, onProgress: (a, t) => setProgress(a / t) })
         file = new File([bytes as BlobPart], `${base}${mode === 'flatten' ? ' (flattened)' : ''}.pdf`, { type: 'application/pdf' })
@@ -340,15 +340,15 @@ export function ExportDialog({
                 value={format}
                 onChange={setFormat}
                 options={[
+                  { value: 'orbit', label: 'Orbit file' },
                   { value: 'pdf', label: 'PDF' },
                   { value: 'png', label: 'Images (PNG)' },
-                  { value: 'orbit', label: 'Orbit file' },
                 ]}
               />
             </Group>
             {format === 'orbit' && (
               <div className="max-w-[340px] text-[12px] text-[var(--text-2)]" data-testid="orbit-file-note">
-                “….orbit.pdf”: every app (GoodNotes, Notability, Files…) opens it as a PDF with all your annotations; Orbit opens it fully editable. The whole notebook is saved.
+                “….orbit”: the whole notebook (pages, writing, recordings). Send it in LINE, AirDrop or Files and open it in Orbit, fully editable. Choose PDF for apps that aren’t Orbit.
               </div>
             )}
             {format === 'pdf' && (

@@ -1291,10 +1291,10 @@ export async function openNativeEditor(
               let bytes: Uint8Array
               let mime: string
               if ((a.format as string) === 'orbit') {
-                // the Orbit file: the whole notebook, a PDF every app opens with Orbit's editable data inside
-                const { exportOrbitPdf } = await import('../../import/orbitFile')
-                const f = await exportOrbitPdf(cur, data, (p) => send({ exportProgress: p }))
-                send({ exported: { name: f.name, mime: 'application/pdf', b64: bytesToBase64(new Uint8Array(await f.arrayBuffer())) } })
+                // the Orbit file: the whole notebook as "<title>.orbit" (chat apps pass it on untouched; Orbit opens it whole)
+                const { exportOrbitFile } = await import('../../import/orbitFile')
+                const f = await exportOrbitFile(cur, (p) => send({ exportProgress: p }))
+                send({ exported: { name: f.name, mime: 'application/x-orbit', b64: bytesToBase64(new Uint8Array(await f.arrayBuffer())) } })
                 break
               } else if (a.format === 'pdf' && a.mode === 'vector' && !a.invert && a.background && sub.pages.some((p) => p.source.kind === 'pdf')) {
                 // large PDFs: only the annotations are made here; the app puts them over the original pages

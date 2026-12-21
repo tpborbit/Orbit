@@ -94,9 +94,9 @@ export async function openSharedFile(f: File) {
     if (up) return takeIncoming(f)
   }
   // ask where it goes: into the open notebook (before / after this page, at the end) or a new document
-  if (isPdf(f)) {
-    // an Orbit file (….orbit.pdf): straight back in, fully editable
-    const of = await import('../../import/orbitFile')
+  // an Orbit file (….orbit, or ….orbit.pdf; chat apps may rename it, so its first bytes count too): straight back in, fully editable
+  const of = await import('../../import/orbitFile')
+  if (await of.mayBeOrbitFile(f)) {
     const bundle = await of.readOrbitBundle(f).catch(() => null)
     if (bundle) {
       const doc = await of.importOrbitBundle(bundle)

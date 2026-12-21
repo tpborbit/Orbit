@@ -1241,7 +1241,8 @@ public final class EditorScreen extends FrameLayout {
             {"Review this page later", (Runnable) () -> cmd("review-page")},
             {"Flashcards from highlights", (Runnable) () -> cmd("cards-from-highlights")},
             {"Delete page", (Runnable) () -> cmd("page-delete")},
-            {"Export notebook as PDF", (Runnable) this::exportPdf},
+            {"Share notebook (Orbit file)", (Runnable) () -> export("orbit")},
+            {"Export notebook as PDF", (Runnable) () -> export("pdf")},
             {"Open in the classic editor", (Runnable) () -> close("classic")},
         };
         for (Object[] r : rows) {
@@ -1270,7 +1271,8 @@ public final class EditorScreen extends FrameLayout {
         } catch (Exception ignored) {}
     }
 
-    private void exportPdf() {
+    /** an Orbit file by default: chat apps pass it on as it is, and Orbit opens it whole; PDF for other apps */
+    void export(String format) {
         try {
             model.flush();
             JSONObject o = new JSONObject();
@@ -1278,12 +1280,12 @@ public final class EditorScreen extends FrameLayout {
             JSONArray ids = new JSONArray();
             for (EdConfig.Page p : cfg.pages) ids.put(p.id);
             o.put("pageIds", ids);
-            o.put("format", "pdf");
+            o.put("format", format);
             o.put("mode", "flatten");
             o.put("annotations", true);
             o.put("background", true);
             host.command(o);
-            toast("Making the PDF…");
+            toast("pdf".equals(format) ? "Making the PDF…" : "Making the Orbit file…");
         } catch (Exception ignored) {}
     }
 
@@ -1396,7 +1398,8 @@ public final class EditorScreen extends FrameLayout {
             try (FileOutputStream os = new FileOutputStream(f)) { os.write(Base64.decode(ex.optString("b64"), Base64.DEFAULT)); }
             Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
             Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType(ex.optString("mime", "application/pdf"));
+            String mime = ex.optString("mime", "");
+            i.setType(!mime.isEmpty() ? mime : f.getName().endsWith(".pdf") ? "application/pdf" : "application/octet-stream");
             i.putExtra(Intent.EXTRA_STREAM, uri);
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             getContext().startActivity(Intent.createChooser(i, f.getName()));

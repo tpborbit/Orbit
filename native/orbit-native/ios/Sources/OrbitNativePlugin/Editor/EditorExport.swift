@@ -186,7 +186,8 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
     private let tileBar = UIStackView()
     private let countLabel = UILabel()
     private var share: UIButton?
-    private var format = "pdf"
+    /// an Orbit file by default: other apps (LINE, Files, AirDrop) pass it on as it is, and Orbit opens it whole
+    private(set) var format = "orbit"
     private var mode = "vector"
     private var annotations = true
     private var background = true
@@ -298,7 +299,7 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         inc.axis = .vertical
         inc.spacing = 10
         group("Include", inc)
-        group("Format", segmented(["PDF", "Images (PNG)", "Orbit file"], 0) { [weak self] i in self?.format = ["pdf", "png", "orbit"][i]; self?.refresh() })
+        group("Format", segmented(["Orbit file", "PDF", "Images (PNG)"], 0) { [weak self] i in self?.format = ["orbit", "pdf", "png"][i]; self?.refresh() }, note: note("Orbit files keep everything (pages, writing, recordings) and open in Orbit. Choose PDF for apps that aren’t Orbit."))
         let m = segmented(["Editable (vector)", "Flattened"], 0) { [weak self] i in self?.mode = i == 0 ? "vector" : "flatten" }
         modeRow = m
         group("PDF", m, note: note("Editable keeps the PDF’s text selectable and your ink sharp. Flattened turns each page into one picture."))
@@ -306,7 +307,7 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         progress.progressTintColor = host.accent
         stack.addArrangedSubview(progress)
         let present = button("Present", image: "presentation") { [weak self] in self?.present() }
-        let print = button("Print", image: "printer") { [weak self] in self?.run { url, data, mime in self?.printFile(data, mime: mime, name: url.lastPathComponent) } }
+        let print = button("Print", image: "printer") { [weak self] in self?.run(as: self?.format == "orbit" ? "pdf" : nil) { url, data, mime in self?.printFile(data, mime: mime, name: url.lastPathComponent) } }
         let share = button("Share / Save", primary: true, image: "share") { [weak self] in self?.run { url, _, _ in self?.share(url) } }
         self.share = share
         buttons = [present, print, share]
@@ -441,8 +442,10 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         buttons.forEach { $0.isEnabled = ok && pending == nil }
     }
 
-    private func run(_ then: @escaping (URL, Data, String) -> Void) {
+    /// `as`: another format for this once (printing an Orbit file prints its pages as a PDF)
+    private func run(as other: String? = nil, _ then: @escaping (URL, Data, String) -> Void) {
         guard let host = host, let ids = pageIds(), !ids.isEmpty else { return }
+        let format = other ?? self.format
         pending = then
         progress.isHidden = false
         progress.progress = 0

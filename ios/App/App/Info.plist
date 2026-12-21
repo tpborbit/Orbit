@@ -40,6 +40,18 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>Orbit notebook</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.ponpaul.orbit.file</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>Notability note</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>

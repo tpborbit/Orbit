@@ -1,5 +1,5 @@
 /**
- * The Orbit file: "Notes.orbit.pdf". It is a normal PDF — every app (GoodNotes, Notability, Files, Preview…)
+ * Orbit files. "Notes.orbit" (shared from a notebook) holds only Orbit's data. "Notes.orbit.pdf" (backups, folder zips) is a normal PDF — every app (GoodNotes, Notability, Files, Preview…)
  * opens it and shows the pages with all annotations — and it carries Orbit's own data inside as a PDF
  * comment line after the end of the PDF ("%ORBIT-NOTEBOOK-1 …"): the notebook, every page's items (strokes, text, shapes, pictures),
  * recordings and the original files. Orbit opens it fully editable.
@@ -40,15 +40,8 @@ function objectFileIds(o: CanvasObject): string[] {
   return d && typeof d.fileId === 'string' && d.fileId ? [d.fileId] : []
 }
 
-/** build "<title>.orbit.pdf" for a document (all pages, with annotations, plus Orbit's data inside) */
-export async function exportOrbitPdf(
-  doc: OrbitDocument,
-  data: Parameters<typeof exportDocumentPdf>[1],
-  onProgress?: (f: number) => void,
-): Promise<File> {
-  // PDF export (canvas library + pdf-lib) loads only when a file is written, not while Orbit starts
-  const { exportDocumentPdf: exportPdf } = await import('../pdf/export')
-  const visible = await exportPdf(doc, data, { mode: 'vector', annotations: true, background: true, onProgress: (a, t) => onProgress?.((a / t) * 0.7) })
+/** what Orbit files are packed from (the notebook, its items, recordings and files) */
+async function bundleOf(doc: OrbitDocument): Promise<Bundle> {
   const objects: CanvasObject[] = []
   for (const p of doc.pages) pushAll(objects, await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray())
   const recordings = await db.recordings.where('ownerKey').equals(doc.id).toArray()
@@ -62,8 +55,54 @@ export async function exportOrbitPdf(
     const f = await db.files.get(id)
     if (f) files.push({ id, name: f.name, type: f.type, b64: toB64(new Uint8Array(await f.blob.arrayBuffer())) })
   }
-  onProgress?.(0.85)
-  const bundle: Bundle = { orbit: 1, doc, objects, recordings, files }
+  return { orbit: 1, doc, objects, recordings, files }
+}
+
+/**
+ * The Orbit file to share: "<title>.orbit" — only Orbit's data, no PDF around it. Chat apps (LINE…) pass a file
+ * like this on untouched; a PDF they may draw again, which drops Orbit's data. Same packing as inside a .orbit.pdf,
+ * so one reader opens both.
+ */
+export async function exportOrbitFile(doc: OrbitDocument, onProgress?: (f: number) => void): Promise<File> {
+  onProgress?.(0.1)
+  const bundle = await bundleOf(doc)
+  onProgress?.(0.6)
+  const { deflateSync } = await import('fflate')
+  const packed = deflateSync(new TextEncoder().encode(JSON.stringify(bundle)), { level: 6 })
+  const enc = new TextEncoder()
+  const head = enc.encode(`${MARK}${packed.length}\n1 0 obj\n<< /Length ${packed.length} /Filter /FlateDecode /Type /OrbitNotebook >>\nstream\n`)
+  const tail = enc.encode('\nendstream\nendobj\n')
+  const out = new Uint8Array(head.length + packed.length + tail.length)
+  out.set(head, 0)
+  out.set(packed, head.length)
+  out.set(tail, head.length + packed.length)
+  onProgress?.(1)
+  const base = doc.title.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Notebook'
+  return new File([out as BlobPart], `${base}.orbit`, { type: 'application/x-orbit' })
+}
+
+/** a file that may be an Orbit file: a .orbit, a PDF (….orbit.pdf), or anything whose first bytes are Orbit's mark */
+export async function mayBeOrbitFile(f: File): Promise<boolean> {
+  if (/\.orbit$/i.test(f.name) || /\.pdf$/i.test(f.name) || f.type === 'application/pdf' || f.type === 'application/x-orbit') return true
+  try {
+    const head = new TextDecoder('latin1').decode(new Uint8Array(await f.slice(0, MARK.length).arrayBuffer()))
+    return head === MARK
+  } catch {
+    return false
+  }
+}
+
+/** build "<title>.orbit.pdf" for a document (all pages, with annotations, plus Orbit's data inside) */
+export async function exportOrbitPdf(
+  doc: OrbitDocument,
+  data: Parameters<typeof exportDocumentPdf>[1],
+  onProgress?: (f: number) => void,
+): Promise<File> {
+  // PDF export (canvas library + pdf-lib) loads only when a file is written, not while Orbit starts
+  const { exportDocumentPdf: exportPdf } = await import('../pdf/export')
+  const visible = await exportPdf(doc, data, { mode: 'vector', annotations: true, background: true, onProgress: (a, t) => onProgress?.((a / t) * 0.7) })
+  onProgress?.(0.75)
+  const bundle = await bundleOf(doc)
   // Orbit's data is added as one more object in a standard incremental update at the end of the PDF
   // (so %%EOF stays last and every PDF app reads the file as before); a comment marks it for Orbit
   const { deflateSync } = await import('fflate')
