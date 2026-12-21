@@ -71,6 +71,7 @@ extension ShellPage {
             UIAction(title: "Add cards…", image: UIImage(systemName: "plus")) { [weak self] _ in self?.openCardsAdd(deck: name) },
             UIAction(title: "See all cards", image: UIImage(systemName: "list.bullet")) { [weak self] _ in self?.openDeckCards(deck: name) },
             UIAction(title: "Study all now", image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in self?.openCardStudy(deck: name, all: true) },
+            UIAction(title: "Quiz (multiple choice)", image: UIImage(systemName: "list.bullet.circle"), attributes: d.total < 4 ? .disabled : []) { [weak self] _ in self?.openCardQuiz(deck: name) },
             UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.renameDeck(name) },
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Start over", image: UIImage(systemName: "arrow.counterclockwise")) { _ in OrbitShell.command("deckReset", ["deck": name]) },

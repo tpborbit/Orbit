@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deckSummary, nextSchedule, parseCards, previewDays } from './cards'
+import { deckSummary, makeQuiz, nextSchedule, parseCards, previewDays } from './cards'
 import type { Flashcard } from '../../db/types'
 
 const fresh = { interval: 0, ease: 2.5, reps: 0, lapses: 0 }
@@ -45,5 +45,31 @@ describe('flashcards', () => {
       { deck: 'Anat', total: 1, due: 1, fresh: 0, learnt: 0 },
       { deck: 'Pharm', total: 2, due: 1, fresh: 1, learnt: 1 },
     ])
+  })
+})
+
+describe('quiz', () => {
+  const deck = ['Atropine', 'Propranolol', 'Salbutamol', 'Pilocarpine', 'Adrenaline'].map((f, i) => ({ id: String(i), front: f, back: ['antimuscarinic', 'beta blocker', 'beta-2 agonist', 'muscarinic agonist', 'alpha/beta agonist'][i] }))
+  let seed = 1
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+
+  it('asks each card once with four different answers, one right', () => {
+    const q = makeQuiz(deck, 10, rand)
+    expect(q).toHaveLength(5)
+    expect(new Set(q.map((x) => x.id)).size).toBe(5)
+    for (const x of q) {
+      expect(x.options).toHaveLength(4)
+      expect(new Set(x.options).size).toBe(4)
+      expect(x.options[x.answer]).toBe(deck.find((c) => c.id === x.id)!.back)
+    }
+  })
+
+  it('needs four different answers', () => {
+    expect(makeQuiz(deck.slice(0, 3))).toEqual([])
+    expect(makeQuiz([...deck.slice(0, 3), { id: 'x', front: 'Copy', back: 'Antimuscarinic' }])).toEqual([])
+  })
+
+  it('stops at the number asked', () => {
+    expect(makeQuiz(deck, 2, rand)).toHaveLength(2)
   })
 })

@@ -147,3 +147,33 @@ export function deckSummary(cards: Flashcard[], today = toDateKey()) {
   }
   return [...by.values()].sort((a, b) => b.due - a.due || a.deck.localeCompare(b.deck))
 }
+
+export interface QuizQuestion {
+  id: string
+  front: string
+  options: string[]
+  answer: number
+}
+
+/** a multiple-choice quiz from a deck: up to `n` cards, each with its own answer and three other answers from the
+ *  deck (all different). Needs at least 4 different answers. `rand` makes it repeatable in tests. */
+export function makeQuiz(cards: Pick<Flashcard, 'id' | 'front' | 'back'>[], n = 10, rand: () => number = Math.random): QuizQuestion[] {
+  const backs = [...new Map(cards.map((c) => [c.back.trim().toLowerCase(), c.back.trim()])).values()]
+  if (backs.length < 4) return []
+  const shuffle = <T,>(a: T[]) => {
+    const b = [...a]
+    for (let i = b.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1))
+      ;[b[i], b[j]] = [b[j], b[i]]
+    }
+    return b
+  }
+  return shuffle(cards)
+    .slice(0, n)
+    .map((c) => {
+      const right = c.back.trim()
+      const wrong = shuffle(backs.filter((b) => b.toLowerCase() !== right.toLowerCase())).slice(0, 3)
+      const options = shuffle([right, ...wrong])
+      return { id: c.id, front: c.front, options, answer: options.indexOf(right) }
+    })
+}

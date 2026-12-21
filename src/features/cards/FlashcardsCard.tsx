@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Layers, Play, Plus, Trash2 } from 'lucide-react'
+import { Check, Layers, ListChecks, Play, Plus, Trash2, X } from 'lucide-react'
 import { db } from '../../db/db'
 import type { Flashcard } from '../../db/types'
 import { GlassButton, GlassDialog, GlassPanel } from '../../components/glass'
 import { toast } from '../../components/glass/toast'
 import { cx, toDateKey } from '../../lib/util'
-import { addCards, deckSummary, deleteCard, deleteDeck, GRADES, parseCards, previewDays, rateCard, studyOrder, type Grade } from './cards'
+import { addCards, deckSummary, deleteCard, deleteDeck, GRADES, makeQuiz, parseCards, previewDays, rateCard, studyOrder, type Grade } from './cards'
 
 const gap = (d: number) => (d <= 0 ? 'now' : d < 14 ? `${d}d` : d < 60 ? `${Math.round(d / 7)}w` : d < 365 ? `${Math.round(d / 30)}mo` : '1y')
 
@@ -17,6 +17,7 @@ export function FlashcardsCard() {
   const [adding, setAdding] = useState<string | null>(null)
   const [studying, setStudying] = useState<string | null>(null)
   const [viewing, setViewing] = useState<string | null>(null)
+  const [quiz, setQuiz] = useState<string | null>(null)
   const due = decks.reduce((n, d) => n + d.due, 0)
   const today = toDateKey()
   const studied = cards.filter((c) => c.reviewedOn === today).length
@@ -59,7 +60,8 @@ export function FlashcardsCard() {
       )}
       {adding !== null && <AddCardsDialog deck={adding} onClose={() => setAdding(null)} />}
       {studying && <StudyDialog deck={studying} cards={cards} onClose={() => setStudying(null)} />}
-      {viewing && <DeckDialog deck={viewing} cards={cards} onAdd={() => (setAdding(viewing), setViewing(null))} onClose={() => setViewing(null)} />}
+      {viewing && <DeckDialog deck={viewing} cards={cards} onAdd={() => (setAdding(viewing), setViewing(null))} onQuiz={() => (setQuiz(viewing), setViewing(null))} onClose={() => setViewing(null)} />}
+      {quiz && <QuizDialog deck={quiz} cards={cards} onClose={() => setQuiz(null)} />}
     </GlassPanel>
   )
 }
@@ -206,7 +208,108 @@ function StudyDialog({ deck, cards, onClose }: { deck: string; cards: Flashcard[
   )
 }
 
-function DeckDialog({ deck, cards, onAdd, onClose }: { deck: string; cards: Flashcard[]; onAdd: () => void; onClose: () => void }) {
+/** Quiz: the deck as multiple-choice questions; a card you get wrong comes back in today's study (iPad: ShellCardQuiz) */
+function QuizDialog({ deck, cards, onClose }: { deck: string; cards: Flashcard[]; onClose: () => void }) {
+  const [round, setRound] = useState(0)
+  const questions = useMemo(() => makeQuiz(cards.filter((c) => c.deck === deck)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [deck, round])
+  const [at, setAt] = useState(0)
+  const [picked, setPicked] = useState<number | null>(null)
+  const [right, setRight] = useState(0)
+  const [missed, setMissed] = useState(0)
+  const q = questions[at]
+  const choose = (i: number) => {
+    if (!q || picked !== null) return
+    setPicked(i)
+    if (i === q.answer) setRight((n) => n + 1)
+    else {
+      setMissed((n) => n + 1)
+      void rateCard(q.id, 0)
+    }
+  }
+  const advance = () => {
+    if (picked === null) return
+    setPicked(null)
+    setAt((n) => n + 1)
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (['1', '2', '3', '4'].includes(e.key)) choose(Number(e.key) - 1)
+      else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        advance()
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  const pct = Math.round((right / Math.max(1, questions.length)) * 100)
+  return (
+    <GlassDialog open onClose={onClose} title={`Quiz · ${deck}`}>
+      {!questions.length ? (
+        <p className="py-6 text-center text-[15px] text-[var(--text-2)]">A quiz needs at least 4 cards with different answers in this deck.</p>
+      ) : q ? (
+        <div data-testid="quiz">
+          <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-[var(--hover)]">
+            <div className="h-full bg-[var(--accent)] transition-all" style={{ width: `${(at / questions.length) * 100}%` }} />
+          </div>
+          <div className="glass mb-3 flex min-h-[120px] items-center justify-center rounded-[20px] p-5 text-center text-[21px] font-semibold" data-testid="quiz-front">
+            {q.front}
+          </div>
+          <div className="flex flex-col gap-2">
+            {q.options.map((o, i) => {
+              const state = picked === null ? '' : i === q.answer ? 'right' : i === picked ? 'wrong' : 'dim'
+              return (
+                <button
+                  key={i}
+                  onClick={() => choose(i)}
+                  data-testid={`quiz-option-${i}`}
+                  className={cx(
+                    'flex items-center gap-2 rounded-[12px] border px-4 py-3 text-left text-[15px] font-medium transition-colors',
+                    state === 'right' ? 'border-[#2f9e44] bg-[#2f9e44]/15' : state === 'wrong' ? 'border-[#e5484d] bg-[#e5484d]/12' : 'border-[var(--separator)] bg-[var(--field)]',
+                    state === 'dim' && 'opacity-50',
+                  )}
+                >
+                  <span className="text-[13px] text-[var(--text-3)]">{i + 1}</span>
+                  <span className="min-w-0 flex-1 break-words">{o}</span>
+                  {state === 'right' && <Check size={16} className="text-[#2f9e44]" />}
+                  {state === 'wrong' && <X size={16} className="text-[#e5484d]" />}
+                </button>
+              )
+            })}
+          </div>
+          {picked !== null && (
+            <GlassButton variant="primary" className="mt-3 w-full" onClick={advance} data-testid="quiz-next">
+              {at + 1 < questions.length ? 'Next' : 'See score'}
+            </GlassButton>
+          )}
+          <p className="mt-2 text-center text-[12px] text-[var(--text-2)]">
+            {at + 1} of {questions.length} · 1–4 answer, Enter goes on
+          </p>
+        </div>
+      ) : (
+        <div className="py-8 text-center" data-testid="quiz-score">
+          <div className="text-[40px]">{pct >= 80 ? '🎉' : pct >= 50 ? '👍' : '📚'}</div>
+          <div className="mt-2 text-[18px] font-semibold">
+            {right} of {questions.length} right · {pct}%
+          </div>
+          {missed > 0 && <p className="mt-1 text-[14px] text-[var(--text-2)]">The {missed} you missed come back in today’s study.</p>}
+          <div className="mt-4 flex justify-center gap-2">
+            <GlassButton variant="glass" onClick={() => (setRound((r) => r + 1), setAt(0), setRight(0), setMissed(0), setPicked(null))}>
+              Quiz again
+            </GlassButton>
+            <GlassButton variant="primary" onClick={onClose}>
+              Done
+            </GlassButton>
+          </div>
+        </div>
+      )}
+    </GlassDialog>
+  )
+}
+
+function DeckDialog({ deck, cards, onAdd, onQuiz, onClose }: { deck: string; cards: Flashcard[]; onAdd: () => void; onQuiz: () => void; onClose: () => void }) {
   const list = cards.filter((c) => c.deck === deck).sort((a, b) => a.front.localeCompare(b.front))
   return (
     <GlassDialog
@@ -226,6 +329,11 @@ function DeckDialog({ deck, cards, onAdd, onClose }: { deck: string; cards: Flas
           >
             Delete deck
           </GlassButton>
+          {list.length >= 4 && (
+            <GlassButton variant="glass" icon={<ListChecks size={15} />} onClick={onQuiz} data-testid="deck-quiz">
+              Quiz
+            </GlassButton>
+          )}
           <GlassButton variant="primary" icon={<Plus size={15} />} onClick={onAdd}>
             Add cards
           </GlassButton>
