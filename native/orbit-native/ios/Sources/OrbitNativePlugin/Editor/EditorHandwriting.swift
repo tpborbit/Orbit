@@ -314,7 +314,14 @@ final class HandwritingPreview: UIView {
         let p = CGMutablePath()
         for o in items where o.type == "stroke" {
             // the stroke's outline, like on the page (points are relative to the item's x / y)
-            let abs = stride(from: 0, to: max(0, o.points.count - 2), by: 3).flatMap { i in [o.x + o.points[i], o.y + o.points[i + 1], o.points[i + 2]] }
+            var abs: [Double] = []
+            var i = 0
+            while i + 2 < o.points.count {
+                abs.append(o.x + o.points[i])
+                abs.append(o.y + o.points[i + 1])
+                abs.append(o.points[i + 2])
+                i += 3
+            }
             guard !abs.isEmpty else { continue }
             var t = CGAffineTransform(translationX: 12, y: 12).scaledBy(x: s, y: s)
             if let q = Ink.strokePath(points: abs, tool: o.tool, size: o.size, pressure: o.pressure).copy(using: &t) { p.addPath(q) }
