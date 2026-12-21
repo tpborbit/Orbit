@@ -1009,7 +1009,14 @@ public final class EditorScreen extends FrameLayout {
         Object[][] rows = {
             {"Photo or picture", (Runnable) () -> pickPicture(false)},
             {"Stickers", (Runnable) this::openStickers},
-            {"Cards, GIFs & more (classic editor)", (Runnable) () -> close("classic")},
+            {"Task card", (Runnable) () -> openRef("task")},
+            {"Project card", (Runnable) () -> openRef("project")},
+            {"Goal card", (Runnable) () -> openRef("goal")},
+            {"Note card", (Runnable) () -> openRef("note")},
+            {"Calendar", (Runnable) () -> insertWidget("calendar")},
+            {"Focus timer", (Runnable) () -> insertWidget("focus")},
+            {"Habit tracker", (Runnable) () -> insertWidget("habits")},
+            {"GIFs & more (classic editor)", (Runnable) () -> close("classic")},
         };
         for (Object[] r : rows) {
             TextView t = label((String) r[0], false);
@@ -1018,6 +1025,56 @@ public final class EditorScreen extends FrameLayout {
             c.addView(t);
         }
         w[0] = popup(c, anchor, 300);
+    }
+
+    /** cards and widgets, the iPad's sizes */
+    static final java.util.Map<String, double[]> ITEM_SIZES = new java.util.HashMap<>();
+    static {
+        ITEM_SIZES.put("task", new double[] {300, 92}); ITEM_SIZES.put("project", new double[] {300, 128});
+        ITEM_SIZES.put("goal", new double[] {300, 120}); ITEM_SIZES.put("note", new double[] {280, 180});
+        ITEM_SIZES.put("calendar", new double[] {320, 300}); ITEM_SIZES.put("focus", new double[] {280, 140}); ITEM_SIZES.put("habits", new double[] {300, 220});
+    }
+
+    /** an item in the middle of the page in view (the web app draws its picture once it's saved) */
+    String insertItem(String kind, JSONObject data) {
+        double[] at = new double[2];
+        EdConfig.Page p = pages.centrePage(at);
+        if (p == null) return null;
+        double[] wh = ITEM_SIZES.containsKey(kind) ? ITEM_SIZES.get(kind) : new double[] {300, 120};
+        try {
+            JSONObject o = new JSONObject();
+            String now = EdObj.isoNow();
+            o.put("id", EdObj.newId()); o.put("ownerId", p.owner); o.put("type", kind);
+            o.put("x", Math.max(0, Math.min(p.w - wh[0], at[0] - wh[0] / 2))); o.put("y", Math.max(0, at[1] - wh[1] / 2));
+            o.put("width", wh[0]); o.put("height", wh[1]);
+            o.put("rotation", 0); o.put("z", model.nextZ(p.owner)); o.put("locked", false); o.put("data", data);
+            o.put("createdAt", now); o.put("updatedAt", now);
+            EdObj e = EdObj.from(o);
+            if (e == null) return null;
+            Map<String, EdObj> ch = new HashMap<>();
+            ch.put(e.id, e);
+            model.commit(ch);
+            model.flush();
+            return e.id;
+        } catch (Exception ex) { return null; }
+    }
+
+    void insertWidget(String kind) { insertItem(kind, new JSONObject()); }
+
+    void placeRef(String kind, String refId) {
+        JSONObject d = new JSONObject();
+        try { d.put("refId", refId); } catch (Exception ignored) {}
+        insertItem(kind, d);
+    }
+
+    RefPicker openRef(String kind) {
+        RefPicker rp = new RefPicker(getContext(), kind, dp, ink, panel, accent, o -> {
+            model.flush();
+            try { o.put("pageId", pageId()); } catch (Exception ignored) {}
+            host.command(o);
+        }, id -> placeRef(kind, id));
+        rp.show();
+        return rp;
     }
 
     /** the sticker sheet (Orbit's packs, My stickers), as on the iPad */
@@ -1294,6 +1351,13 @@ public final class EditorScreen extends FrameLayout {
         String tst = d.optString("toast", "");
         if (!tst.isEmpty()) toast(tst);
         if (StickerPanel.open != null && (d.has("stickerPacks") || d.has("stickers"))) { final StickerPanel sp = StickerPanel.open; post(() -> sp.onData(d)); }
+        JSONObject refs = d.optJSONObject("refs");
+        if (refs != null && RefPicker.open != null) { final RefPicker rp = RefPicker.open; post(() -> rp.onRefs(refs)); }
+        JSONObject made = d.optJSONObject("refCreated");
+        if (made != null) {
+            final RefPicker rp = RefPicker.open;
+            post(() -> { if (rp != null && rp.kind.equals(made.optString("kind"))) rp.created(made.optString("id")); else placeRef(made.optString("kind"), made.optString("id")); });
+        }
         JSONObject snaps = d.optJSONObject("snaps");
         if (snaps != null) {
             final JSONObject sn = snaps;

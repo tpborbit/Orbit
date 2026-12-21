@@ -311,6 +311,28 @@ final class EditorSelfTest {
             h.postDelayed(wait[0], 400);
         });
         steps.add(() -> {
+            // a calendar widget and a task card: made here, their pictures drawn by the web app
+            String cal = s.insertItem("calendar", new org.json.JSONObject());
+            RefPicker rp = s.openRef("task");
+            final String[] card = {null};
+            final int[] tries = {0};
+            Runnable[] wait = new Runnable[1];
+            int before = count("task");
+            wait[0] = () -> {
+                if (rp.pickFirstForTest()) {
+                    h.postDelayed(() -> {
+                        boolean calOk = cal != null && s.pages.snaps.containsKey(cal);
+                        String made = null;
+                        for (EdObj o : s.model.objs.values()) if ("task".equals(o.type)) made = o.id;
+                        boolean cardOk = count("task") == before + 1 && made != null && s.pages.snaps.containsKey(made);
+                        log(calOk && cardOk ? "cards and widgets PASS" : "cards and widgets FAIL (calendar " + (cal != null) + " drawn " + calOk + ", task cards +" + (count("task") - before) + " drawn " + cardOk + ")");
+                    }, 3500);
+                } else if (++tries[0] < 20) h.postDelayed(wait[0], 400);
+                else log("cards and widgets FAIL (no task list)");
+            };
+            h.postDelayed(wait[0], 400);
+        });
+        steps.add(() -> {
             // a finger scrolls (it doesn't write) with the default setting
             int b = strokes();
             swipe(w * 0.5f, hgt * 0.7f, w * 0.5f, hgt * 0.4f, 20, MotionEvent.TOOL_TYPE_FINGER);
