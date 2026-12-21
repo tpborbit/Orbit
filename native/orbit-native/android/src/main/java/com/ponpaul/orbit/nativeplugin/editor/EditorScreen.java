@@ -200,6 +200,22 @@ public final class EditorScreen extends FrameLayout {
         addSquare(pagesCap, nextBtn, 36);
         counter.setOnClickListener(v -> togglePages());
         row.addView(pagesCap, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (int) (40 * dp)));
+        // record (what's said is kept with the notebook, and written out as text)
+        recCap = capsule();
+        recBtn = iconButton("mic", "Record audio", this::toggleRecording);
+        addSquare(recCap, recBtn, 40);
+        recTime = new TextView(getContext());
+        recTime.setTextColor(Color.WHITE);
+        recTime.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        recTime.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        recTime.setGravity(Gravity.CENTER_VERTICAL);
+        recTime.setPadding(0, 0, (int) (10 * dp), 0);
+        recTime.setVisibility(GONE);
+        recCap.addView(recTime, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (int) (40 * dp));
+        rp.setMargins((int) (8 * dp), 0, 0, 0);
+        row.addView(recCap, rp);
+        showRecording();
         // ⋯
         LinearLayout more = capsule();
         View m = iconButton("ellipsis", "More", null);
@@ -1062,6 +1078,42 @@ public final class EditorScreen extends FrameLayout {
         return out.toByteArray();
     }
 
+    // MARK: recording (the web app records, as in the classic editor; this shows it)
+
+    private LinearLayout recCap;
+    private View recBtn;
+    private TextView recTime;
+    boolean recording;
+    private long recSince;
+    private final Runnable recTick = new Runnable() {
+        @Override public void run() {
+            if (!recording) return;
+            long s = Math.max(0, (System.currentTimeMillis() - recSince) / 1000);
+            recTime.setText(String.format(java.util.Locale.US, "%d:%02d", s / 60, s % 60));
+            postDelayed(this, 1000);
+        }
+    };
+
+    void toggleRecordingForTest() { toggleRecording(); }
+
+    private void toggleRecording() {
+        if (recording) { cmd("record-stop"); recording = false; showRecording(); toast("Recording saved"); }
+        else cmd("record-start");
+    }
+
+    private void showRecording() {
+        if (recCap == null) return;
+        removeCallbacks(recTick);
+        recCap.setBackground(round(recording ? Color.rgb(255, 59, 48) : (cfg.dark ? Color.rgb(44, 44, 46) : Color.WHITE), 20, true));
+        recTime.setVisibility(recording ? VISIBLE : GONE);
+        if (recBtn.getTag() instanceof Icon) {
+            ((Icon) recBtn.getTag()).setColorFilter(recording ? new android.graphics.PorterDuffColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN) : null);
+            ((Icon) recBtn.getTag()).invalidateSelf();
+        }
+        recBtn.setContentDescription(recording ? "Stop recording" : "Record audio");
+        if (recording) recTick.run();
+    }
+
     private void openMore(View anchor) {
         LinearLayout c = new LinearLayout(getContext());
         c.setOrientation(LinearLayout.VERTICAL);
@@ -1172,6 +1224,14 @@ public final class EditorScreen extends FrameLayout {
         if (added != null) model.applyRemote(added, null);
         String focus = d.optString("focus", "");
         if (!focus.isEmpty()) for (int i = 0; i < cfg.pages.size(); i++) if (cfg.pages.get(i).id.equals(focus)) { final int k = i; post(() -> pages.goTo(k, true)); }
+        JSONObject rec = d.optJSONObject("recording");
+        if (rec != null) {
+            boolean on = "recording".equals(rec.optString("status"));
+            if (on && !recording) recSince = rec.optLong("startedAt", System.currentTimeMillis()) > 0 ? rec.optLong("startedAt", System.currentTimeMillis()) : System.currentTimeMillis();
+            recording = on;
+            showRecording();
+            if (test != null) test.recordingSeen(rec.optString("status"));
+        }
         String tst = d.optString("toast", "");
         if (!tst.isEmpty()) toast(tst);
         JSONObject snaps = d.optJSONObject("snaps");

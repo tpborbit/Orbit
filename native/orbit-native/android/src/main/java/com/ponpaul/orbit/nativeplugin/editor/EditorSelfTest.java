@@ -23,6 +23,8 @@ final class EditorSelfTest {
     void saved() { saves++; }
     private int picturesSent;
     void pictureSent() { picturesSent++; }
+    private final java.util.List<String> recStates = new java.util.ArrayList<>();
+    void recordingSeen(String st) { recStates.add(st); }
 
     private int strokes() {
         int n = 0;
@@ -248,6 +250,16 @@ final class EditorSelfTest {
             h.postDelayed(() -> log(count("image") == b + 1 ? "picture PASS" : "picture FAIL (sent " + picturesSent + ", added " + (count("image") - b) + ")"), 3000);
         });
         steps.add(() -> {
+            // record: the button asks the web app to record; it answers recording (or a message if the microphone is off)
+            recStates.clear();
+            s.toggleRecordingForTest();
+            h.postDelayed(() -> {
+                boolean on = s.recording;
+                if (on) s.toggleRecordingForTest();
+                log(!recStates.isEmpty() ? "record PASS (" + String.join(",", recStates) + ")" : "record FAIL (no answer)");
+            }, 2500);
+        });
+        steps.add(() -> {
             // a finger scrolls (it doesn't write) with the default setting
             int b = strokes();
             swipe(w * 0.5f, hgt * 0.7f, w * 0.5f, hgt * 0.4f, 20, MotionEvent.TOOL_TYPE_FINGER);
@@ -264,7 +276,7 @@ final class EditorSelfTest {
                 s.model.flush();
                 s.close("back");
                 h.postDelayed(() -> { if (OrbitShell.current != null) OrbitShell.current.selfTestNotebooks(); }, 4000);
-            }, 10000);
+            }, 6500);
         });
         for (int i = 0; i < steps.size(); i++) h.postDelayed(steps.get(i), 9000L + i * 3500L);
     }
