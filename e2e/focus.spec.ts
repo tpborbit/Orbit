@@ -42,8 +42,9 @@ test('focus timer: start, pause, resume, navigate, reload, complete, history', a
   await expect(display).toHaveText(/^2[01]:\d\d$|^22:00$/)
   expect(await table(page, 'focusSessions')).toHaveLength(0)
 
-  // Complete
-  await page.clock.runFor(22 * 60_000)
+  // Complete: jump to the end (runFor fires every tick of 22 minutes, too slow on a busy machine), then let it settle
+  await page.clock.fastForward(22 * 60_000)
+  await page.clock.runFor(2000)
   // switched to the short break, which runs by itself (it started when focus ended)
   await expect(display).toHaveText(/^0[45]:\d\d$/)
   const t0 = await display.textContent()
