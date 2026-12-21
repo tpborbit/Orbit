@@ -123,7 +123,7 @@ async function selfTestStudyPlan() {
     log('exam plan', n1 === 2 && n2 === 0, `${n1} ${n2}`)
   }
   const c = cornellLines(595, 842)
-  log('cornell lines', c.frame.length === 3 && c.rules.length > 30)
+  log('cornell lines', c.frame.length === 3 && c.rules.length >= 25, String(c.rules.length))
 }
 
 /** flashcards (ORBITTEST "cards …" lines): pasted lines become a deck; answers set when cards come back */

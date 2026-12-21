@@ -31,20 +31,20 @@ extension ShellPage {
 
     private func examTile(_ e: [String: Any], first: Bool) -> UIView {
         let n = ShellPage.examDays(e.str("dueDate"))
-        let fg: UIColor = first ? .white : t.text
-        let big = label(n == 0 ? "Today" : n == 1 ? "1" : "\(n)", .monospacedDigitSystemFont(ofSize: n == 0 ? 26 : 34, weight: .bold), first ? .white : (n <= 7 ? .systemRed : t.accentText))
-        let unit = label(n == 0 ? "good luck!" : n == 1 ? "day left" : "days left", t.font(12, .medium), first ? UIColor.white.withAlphaComponent(0.85) : t.text2)
+        let fg: UIColor = first ? t.onAccent : t.text
+        let big = label(n == 0 ? "Today" : n == 1 ? "1" : "\(n)", .monospacedDigitSystemFont(ofSize: n == 0 ? 26 : 34, weight: .bold), first ? t.onAccent : (n <= 7 ? .systemRed : t.accentText))
+        let unit = label(n == 0 ? "good luck!" : n == 1 ? "day left" : "days left", t.font(12, .medium), first ? t.onAccent.withAlphaComponent(0.85) : t.text2)
         let name = label(e.str("title"), t.font(15, .semibold), fg, lines: 2)
         var when = ShellDates.parse(e.str("dueDate")).map { ShellDates.fmt($0, "EEE d MMM") } ?? e.str("dueDate")
         if !e.str("dueTime").isEmpty { when += " · " + e.str("dueTime") }
-        let date = label(when, t.font(12), first ? UIColor.white.withAlphaComponent(0.85) : t.text2)
-        var lines: [UIView] = [row([big, unit], spacing: 6, align: .lastBaseline), name, date]
+        let date = label(when, t.font(12), first ? t.onAccent.withAlphaComponent(0.85) : t.text2)
+        var lines: [UIView] = [row([big, unit, spacer()], spacing: 6, align: .lastBaseline), name, date]
         // its study plan: how much is done
         let studyTasks = st.tasks.filter { $0.str("forExam") == e.str("id") }
         if !studyTasks.isEmpty {
             let done = studyTasks.filter { $0.str("status") == "done" }.count
-            let bar = ShellProgress(Double(done) / Double(studyTasks.count), color: first ? .white : t.accent, track: first ? UIColor.white.withAlphaComponent(0.3) : t.separator)
-            lines.append(column([bar, label("\(done) of \(studyTasks.count) studied", t.font(11, .medium), first ? UIColor.white.withAlphaComponent(0.9) : t.text2)], spacing: 3))
+            let bar = ShellProgress(Double(done) / Double(studyTasks.count), color: first ? t.onAccent : t.accent, track: first ? t.onAccent.withAlphaComponent(0.3) : t.separator)
+            lines.append(column([bar, label("\(done) of \(studyTasks.count) studied", t.font(11, .medium), first ? t.onAccent.withAlphaComponent(0.9) : t.text2)], spacing: 3))
         }
         let c = column(lines, spacing: 4)
         c.isUserInteractionEnabled = false
