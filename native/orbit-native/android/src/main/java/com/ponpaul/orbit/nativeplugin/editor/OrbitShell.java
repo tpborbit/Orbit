@@ -191,6 +191,8 @@ public final class OrbitShell extends FrameLayout {
         android.view.Window w = a.getWindow();
         w.setStatusBarColor(top);
         w.setNavigationBarColor(bottom);
+        // edge to edge (Capacitor's SystemBars pads the window): what shows behind the bars is the window's own background
+        w.getDecorView().setBackgroundColor(top);
         androidx.core.view.WindowInsetsControllerCompat c = androidx.core.view.WindowCompat.getInsetsController(w, w.getDecorView());
         c.setAppearanceLightStatusBars(!dark);
         c.setAppearanceLightNavigationBars(!dark);
@@ -200,7 +202,7 @@ public final class OrbitShell extends FrameLayout {
     public void systemBars() {
         if (st.length() == 0 || !(getContext() instanceof android.app.Activity)) return;
         boolean p = getWidth() > 0 && getWidth() / dp < 600;
-        systemBars((android.app.Activity) getContext(), p ? sideBg : bg, p || immersive() ? (immersive() ? bg : sideBg) : sideBg, dark);
+        systemBars((android.app.Activity) getContext(), p ? sideBg : bg, p ? sideBg : bg, dark);
     }
 
     private void render() {
