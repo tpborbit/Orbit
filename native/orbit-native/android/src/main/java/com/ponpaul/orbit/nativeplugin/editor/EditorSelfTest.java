@@ -52,6 +52,20 @@ final class EditorSelfTest {
         }
     }
 
+    /** a scratch-out: legs back and forth between x1 and x2, working down over y (as a hand scribbles out a word) */
+    private void scribble(float x1, float y, float x2, int legs, int toolType) {
+        int per = 40;
+        float[] xy = new float[legs * per * 2 + 2];
+        int n = 0;
+        xy[n++] = x1; xy[n++] = y - 24;
+        for (int l = 0; l < legs; l++) {
+            float fx = l % 2 == 0 ? x1 : x2, tx = l % 2 == 0 ? x2 : x1;
+            float fy = y - 24 + l * 8, ty = fy + 8;
+            for (int i = 1; i <= per; i++) { float k = (float) i / per; xy[n++] = fx + (tx - fx) * k; xy[n++] = fy + (ty - fy) * k; }
+        }
+        path(xy, toolType);
+    }
+
     /** a touch along a list of points (x, y pairs) */
     private void path(float[] xy, int toolType) {
         long t0 = SystemClock.uptimeMillis();
@@ -260,6 +274,24 @@ final class EditorSelfTest {
             }, 2500);
         });
         steps.add(() -> {
+            // scratch to erase: a word written, then scribbled out (back and forth over it) — both gone; a wavy line stays
+            s.pages.tool = s.cfg.penType;
+            int b = strokes();
+            float y = hgt * 0.62f;
+            swipe(w * 0.3f, y, w * 0.5f, y, 20, MotionEvent.TOOL_TYPE_STYLUS);
+            int written = strokes() - b;
+            int sc = s.pages.scratched;
+            scribble(w * 0.28f, y, w * 0.52f, 7, MotionEvent.TOOL_TYPE_STYLUS);
+            boolean gone = strokes() == b && s.pages.scratched == sc + 1;
+            swipe(w * 0.3f, y + 60, w * 0.6f, y + 60, 24, MotionEvent.TOOL_TYPE_STYLUS);
+            boolean kept = strokes() == b + 1;
+            log(written == 1 && gone && kept ? "scratch erase PASS" : "scratch erase FAIL (written " + written + ", left " + (strokes() - b) + ", scratched " + (s.pages.scratched - sc) + ")");
+            // undo twice: the wavy line goes, then the scratch-out (the word is back)
+            s.model.undo();
+            s.model.undo();
+            log(strokes() == b + 1 ? "scratch undo PASS" : "scratch undo FAIL (" + (strokes() - b) + ")");
+        });
+        steps.add(() -> {
             // a finger scrolls (it doesn't write) with the default setting
             int b = strokes();
             swipe(w * 0.5f, hgt * 0.7f, w * 0.5f, hgt * 0.4f, 20, MotionEvent.TOOL_TYPE_FINGER);
@@ -276,7 +308,7 @@ final class EditorSelfTest {
                 s.model.flush();
                 s.close("back");
                 h.postDelayed(() -> { if (OrbitShell.current != null) OrbitShell.current.selfTestNotebooks(); }, 4000);
-            }, 6500);
+            }, 3000);
         });
         for (int i = 0; i < steps.size(); i++) h.postDelayed(steps.get(i), 9000L + i * 3500L);
     }

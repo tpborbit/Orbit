@@ -1124,6 +1124,9 @@ final class NotebookView extends View {
         invalidate();
     }
 
+    /** scratch-outs so far (the self-test counts them) */
+    int scratched;
+
     private void endStroke() {
         drawing = false;
         EdConfig.Page page = livePage;
@@ -1141,6 +1144,19 @@ final class NotebookView extends View {
         if ("highlighter".equals(t) && cfg.highlighterStraight) {
             double[] st = Ink.straighten(pts, scale() / density);
             if (st != null) pts = st;
+        }
+        // a scribble over ink: that ink is erased (scribble and all), one undo step
+        if (Scratch.on(getContext()) && Scratch.isScribble(pts, scale() / density)) {
+            java.util.List<String> hits = Scratch.targets(model, pts, page.owner, size);
+            if (!hits.isEmpty()) {
+                Map<String, EdObj> gone = new HashMap<>();
+                for (String id : hits) gone.put(id, null);
+                model.commit(gone);
+                performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+                scratched++;
+                invalidate();
+                return;
+            }
         }
         // back to page coordinates
         EdObj s = EdObj.newStroke(page.owner, model.nextZ(page.owner), pts, t, color, size, stylus);

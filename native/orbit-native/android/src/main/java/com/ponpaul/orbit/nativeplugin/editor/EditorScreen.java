@@ -665,6 +665,19 @@ public final class EditorScreen extends FrameLayout {
         c.addView(label("Size", true));
         EdConfig.InkOpt o = cfg.ink.get(cfg.penType);
         if (o != null) c.addView(slider(o.size, 0.5, 12, v -> { EdConfig.InkOpt cur = cfg.ink.get(cfg.penType); if (cur != null) cur.size = Math.round(v * 10) / 10.0; }));
+        // scribble over ink to erase it (as on iPad; on unless turned off here)
+        android.widget.Switch sw = new android.widget.Switch(getContext());
+        sw.setText("Scratch to erase");
+        sw.setTextColor(ink);
+        sw.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        sw.setChecked(Scratch.on(getContext()));
+        sw.setPadding(0, (int) (10 * dp), 0, (int) (2 * dp));
+        sw.setOnCheckedChangeListener((b, v) -> Scratch.set(getContext(), v));
+        c.addView(sw, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView hint = label("Scribble back and forth over ink to erase it.", false);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        hint.setAlpha(0.6f);
+        c.addView(hint);
         popup(c, anchor, 320);
     }
 
