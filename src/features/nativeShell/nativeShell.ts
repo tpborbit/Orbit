@@ -17,6 +17,7 @@ import { storeImage } from '../../lib/files'
 import { createBoard, createProject, createTask, deleteProject, deleteTask, getDayBoard, getSettings, setTaskDone, updateSettings, updateTask, duplicateDocument } from '../../db/repo'
 import type { Board, CalendarEvent, DocVersion, Flashcard, RepeatRule, FocusSession, Playlist, Project, StudyVideo, Task, TrashItem, VideoCategory } from '../../db/types'
 import { previewDays } from '../cards/cards'
+import { cardsInfo } from '../cards/summary'
 import { recentLearned } from '../studyLog/studyLog'
 import { emptyTrash, purgeTrash, restoreTrash, trashDocument } from '../../db/trash'
 import { ORBIT, savePlannerEvent, shownCalendars, expandOwn, saveToDevice, refreshCalendars } from '../calendar/events'
@@ -367,7 +368,12 @@ export function useNativeShellBridge() {
           learned,
           // My handwriting (docs/handwriting.md): the list, without strokes (handwritingGet sends one whole)
           handwritings: handwritings.map(hwSummary),
-          cards: cards.slice(0, 3000).map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, created: c.createdAt, reviewedOn: c.reviewedOn ?? '', next: previewDays(c) })),
+          // due ones first, so a big (Anki) library still sends everything there is to study today
+          cards: (cards.length > 3000 ? [...cards].sort((x, y) => x.due.localeCompare(y.due)) : cards)
+            .slice(0, 3000)
+            .map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, created: c.createdAt, reviewedOn: c.reviewedOn ?? '', next: previewDays(c), img: (c.frontImages?.length ?? 0) + (c.backImages?.length ?? 0), fi: c.frontImages ?? [], bi: c.backImages ?? [], au: c.audio ?? [] })),
+          // Today's flashcards and the exams (docs/flashcards.md)
+          cardsInfo: cardsInfo(cards, tasks),
           categories: cats.map((c) => ({ id: c.id, name: c.name })),
           playlists: playlists.map((p) => ({ id: p.id, name: p.name, videoIds: p.videoIds, favorite: p.favorite })),
           trash: trash.map((t) => ({ id: t.id, kind: t.kind, name: t.name, deletedAt: t.deletedAt })),

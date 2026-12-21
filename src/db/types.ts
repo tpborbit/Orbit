@@ -707,4 +707,11 @@ export interface Flashcard extends BaseRecord {
   documentId?: string
   /** the day it was last studied (yyyy-MM-dd) */
   reviewedOn?: string
+  /** pictures on the question / answer side (db.files ids), e.g. from an Anki deck */
+  frontImages?: string[]
+  backImages?: string[]
+  /** sound clips (db.files ids) played with the answer */
+  audio?: string[]
+  /** where it came from: 'anki' (imported), 'text', 'highlights', 'typed' */
+  source?: string
 }

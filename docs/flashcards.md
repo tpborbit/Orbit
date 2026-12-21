@@ -1,0 +1,43 @@
+# Flashcards, Exams and Anki (design: Orbit-today-tasks-flashcards-design.pdf, approved 2026-12-21)
+
+Owner changes after the PDF: on Today, the **Flashcards section goes at the bottom**, after every other section.
+
+## Data (unchanged + additive)
+- `db.cards` (Flashcard): deck, front, back, due (yyyy-MM-dd), interval, ease, reps, lapses, documentId?, reviewedOn?
+  - NEW optional: `frontImages?: string[]`, `backImages?: string[]` (db.files ids), `audio?: string[]` (db.files ids), `source?: 'anki'|'text'|'highlights'|'typed'`.
+  - Card text is plain text with line breaks ("• " for list items). Pictures are separate (show below the text).
+- Exams are tasks with tag `exam` (unchanged). Study tasks: `description = "exam:<examId>"` → shell task field `forExam`.
+
+## Shell state (nativeShell push), NEW field `cardsInfo`
+```
+cardsInfo: {
+  dueToday: number,            // cards due now across all decks
+  minutes: number,             // estimate: ~15 s a card, rounded up, ≥1 when dueToday>0
+  doneToday: number,           // cards reviewed today
+  ring: number,                // 0…1  doneToday / (doneToday + dueToday)
+  learntThisWeek: number,      // cards that reached interval ≥ 21 days within 7 days (approx: reviewedOn within 7 days and interval ≥ 21)
+  decks: [{ deck, total, due, fresh, learnt, learntFraction, exam: examTaskId|'' , anki: bool, hasPictures: bool }],
+  nextExam: { id, title, dueDate, dueTime, days, studied, planned } | null   // the nearest exam not done, for Today's pill
+  exams: [{ id, title, dueDate, dueTime, days, studied, planned }]          // coming exams, nearest first (Tasks row)
+  past: [{ id, title, dueDate }]                                             // past/done exams (Past exams)
+}
+```
+`cards` (each card) also gains `img: number` (pictures count) and `fi`/`bi`: picture file ids (front/back), `au`: audio ids. Pictures are read with the existing file reader (`fileReady` / native copies of db.files, same as stickers): command `cardFile` {id} → reply `{ kind: 'cardFile', id, path }` (a file path in the app's cache the native side can load).
+
+## Shell commands (all additive; old ones stay)
+- `cardsMakeDeck` {text, deck?} → parses "front :: back" lines; deck name = `deck` or the first front (≤ 40 chars). Reply toast + `{kind:'deckMade', deck}`.
+- `cardsImportFile` {path, name} (a file the native side copied: .apkg .colpkg .txt .csv .tsv) → reply `{ kind:'cardsPreview', importId, name, total, decks:[{name,count}], pictures, sounds, rows:[[front,back]…≤6], separator?, progressPossible: true, error? }`.
+- `cardsImportConfirm` {importId, keepProgress: bool, into: ''|deckName} → replies `{ kind:'cardsImportProgress', importId, done, total }` …, then `{ kind:'cardsImported', importId, added, decks:[…] }` (+ toast).
+- `cardsImportCancel` {importId}.
+- `deckExport` {deck, format:'apkg'|'text'} → reply `{ kind:'file', name, data(base64) }` (the existing share path).
+- `deckShare` {deck} → same as text export (the "front :: back" text) — existing share-a-deck behaviour, now via the file reply.
+- `cardsQuiz` stays native (ShellCardQuiz). `studyDeck`/`studyDue` are native screens fed by `cards`.
+- `addExam` {title} (exists), `planExam` {id, docs} (exists), `examUpdate` {id, title?, dueDate?, dueTime?}, `examDone` {id, done}, `examLinkDeck` {id, deck} (a deck shown on the exam's page; stored as deck tag on the exam task: tags `deck:<name>`).
+
+## Opening files from other apps
+- iPad: declare imported types for extensions `apkg` and `colpkg` (UTImportedTypeDeclarations, conforming to public.data / public.zip-archive; identifiers `com.ponpaul.orbit.anki-apkg`, `com.ponpaul.orbit.anki-colpkg`), add them to CFBundleDocumentTypes (Alternate) and the Files picker types. The web's onOpenFile routes .apkg/.colpkg/.txt/.csv/.tsv opened from Today › Import to the cards preview; opened from another app, Orbit asks "Import as flashcards?" (web SharedPage) and shows the preview.
+- Web: `importCardsFile(file)` → preview, `confirmCardsImport(preview, opts, onProgress)`.
+
+## Web (React) — owned by the flashcards-data agent
+- Today: next-exam pill by the title; Flashcards (bottom of the page): Study now line with ring, deck card stacks (due badge, learnt bar), ＋ New deck stack, Import link, empty state with flip card + inline "front :: back" field + Import Anki….
+- Tasks: Exams row (tiles, ＋ Exam, Plan study, tap → exam details), study tasks labelled "for <exam>".
