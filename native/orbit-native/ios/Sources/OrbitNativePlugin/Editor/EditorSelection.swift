@@ -239,6 +239,10 @@ extension EditorViewController {
         let hasInk = items.contains { $0.isStroke && $0.tool != .highlighter }
         let convert: [UIMenuElement] = hasInk ? [UIAction(title: "Read text", image: icon("scan-text", size: 18)) { [weak self] _ in self?.convertInkToText() },
                                                  UIAction(title: "Convert to text", image: UIImage(systemName: "character.textbox")) { [weak self] _ in self?.convertSelectionInPlace() }] : []
+        // typed text boxes → my handwriting (the default one), each replaced in one undo step
+        let typed = items.filter { $0.type == "text" && ($0.data["variant"] as? String ?? "text") == "text" }
+        let toHand: [UIMenuElement] = !typed.isEmpty && !EditorViewController.handwritings.isEmpty
+            ? [UIAction(title: "Turn into my handwriting", image: UIImage(systemName: "signature")) { [weak self] _ in self?.turnIntoHandwriting(typed) }] : []
         if hasInk {
             // lasso round your writing: Read text one tap away
             let readB = button(nil, "scan-text") { [weak self] in self?.convertInkToText() }
@@ -273,7 +277,7 @@ extension EditorViewController {
                 self.showToast("Moved to \(l["name"] as? String ?? "layer")")
             }
         })] : []
-        let more = UIMenu(children: convert + layerMove + [
+        let more = UIMenu(children: convert + toHand + layerMove + [
             UIAction(title: "Cut", image: icon("scissors", size: 18)) { [weak self] _ in self?.copySelection(); self?.deleteSelection() },
             UIAction(title: "Copy", image: icon("copy", size: 18)) { [weak self] _ in self?.copySelection() },
             UIAction(title: "Duplicate", image: icon("files", size: 18)) { [weak self] _ in self?.duplicateSelection() },

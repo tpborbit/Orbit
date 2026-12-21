@@ -88,6 +88,21 @@ extension EditorViewController {
                   color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id)
     }
 
+    /// the selection menu's "Turn into my handwriting": typed boxes written in the default handwriting (the Text tool's
+    /// choice if one is set), each box replaced by its ink
+    func turnIntoHandwriting(_ boxes: [EdObject]) {
+        let all = EditorViewController.handwritings
+        let def = all.first { $0["isDefault"] as? Bool == true } ?? all.first
+        guard let hid = handwritingId ?? (def?["id"] as? String) else { return }
+        clearSelection()
+        for o in boxes {
+            let text = o.data["text"] as? String ?? ""
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            handwrite(text: text, ownerId: o.ownerId, x: o.x, y: o.y, width: max(40, o.width), size: num(o.data["fontSize"], 20),
+                      color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id)
+        }
+    }
+
     /// the page id of an owner ("doc:page")
     func pageIdOf(_ ownerId: String) -> String { config.pages.first { $0.ownerId == ownerId }?.id ?? String(ownerId.split(separator: ":").last ?? "") }
 
