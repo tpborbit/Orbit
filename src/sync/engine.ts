@@ -86,7 +86,16 @@ async function flushNotes() {
   if (!pendingNotes.size) return
   const entries = [...pendingNotes.entries()].map(([k, v]) => ({ k, ...v, at: ++stamp }))
   pendingNotes.clear()
-  await db.syncOutbox.bulkPut(entries)
+  try {
+    await db.syncOutbox.bulkPut(entries)
+  } catch (e) {
+    // storage full / busy: keep the notes (a change never written here would be overwritten by the next download)
+    for (const { k, table, key, op } of entries) if (!pendingNotes.has(k)) pendingNotes.set(k, { table, key, op })
+    window.clearTimeout(flushTimer)
+    flushTimer = window.setTimeout(() => void flushNotes(), 3000)
+    console.warn('[orbit] sync: could not note a change', e)
+    return
+  }
   useSync.setState({ pending: await db.syncOutbox.count() })
   // upload quickly so other devices see the writing almost live
   schedule(400)
@@ -476,8 +485,8 @@ async function pull(): Promise<Set<string>> {
       remoteTx.add(tx as unknown as Transaction)
       for (const r of rows) {
         if (!tables.includes(r.tbl)) continue
-        // a newer local change to this record is waiting to upload: keep it
-        if (await db.syncOutbox.get(`${r.tbl}:${r.key}`)) continue
+        // a newer local change to this record is waiting to upload (or about to be noted): keep it
+        if (pendingNotes.has(`${r.tbl}:${r.key}`) || (await db.syncOutbox.get(`${r.tbl}:${r.key}`))) continue
         const table = tableOf(r.tbl)
         if (r.tbl === 'canvasObjects') {
           if (r.deleted) remoteCanvas.deleted.push(r.key)
