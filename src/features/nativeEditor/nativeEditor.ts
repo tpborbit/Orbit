@@ -923,7 +923,7 @@ export async function openNativeEditor(
           case 'input-mode': {
             // Pencil & touch, chosen in the native toolbar settings: the same setting as Settings → Pencil & touch
             const mode = (c as unknown as { mode: string }).mode
-            if ((['pencil-only', 'finger-draw', 'pencil-write-finger-nav'] as const).includes(mode as never) && (await getSettings()).inputMode !== mode) await updateSettings({ inputMode: mode as never })
+            if ((['pencil-only', 'finger-draw', 'pencil-write-finger-nav'] as const).includes(mode as never)) await updateSettings({ inputMode: mode as never })
             break
           }
           case 'rename': {
@@ -1549,7 +1549,7 @@ export async function openNativeEditor(
     window.removeEventListener('orbit:pet-cheer', onCheer)
     clearInterval(playTimer)
     usePlayback.getState().close()
-    if (useRecorder.getState().status === 'recording') await useRecorder.getState().stop()
+    if (useRecorder.getState().status !== 'idle') await useRecorder.getState().stop().catch(() => null)
     await chain
     // sync folders: this notebook and the library saved to them (in the background)
     void import('../sync/folderSync').then((m) => m.syncAfterClose(doc.id))

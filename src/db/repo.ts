@@ -72,8 +72,8 @@ export async function getSettings(): Promise<Settings> {
 }
 
 export async function updateSettings(patch: Partial<Settings>) {
-  const cur = await getSettings()
-  await db.settings.put({ ...cur, ...patch, id: 'settings' })
+  // read and written as one step: quick changes one after the other never undo each other
+  await updateSettingsWith(() => patch)
 }
 
 /** change settings based on their latest saved value (safe for quick repeated taps) */

@@ -20,6 +20,12 @@ interface RecorderState {
 let media: MediaRecorder | null = null
 let stream: MediaStream | null = null
 let chunks: Blob[] = []
+/** Stop tapped while the microphone was still starting: it must not begin afterwards */
+let cancelled = false
+/** a stop under way (closing the notebook right after tapping Stop shares it) */
+let stopping: Promise<Recording | null> | null = null
+/** the recorder normally answers at once; if it never does, what was recorded so far (a piece every second) is saved */
+const STOP_WAIT = 4000
 
 function pickMime() {
   const types = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg']
@@ -39,12 +45,21 @@ export const useRecorder = create<RecorderState>((set, get) => ({
       toast('Recording isn’t supported in this browser.', 'error')
       return
     }
+    cancelled = false
     set({ status: 'starting' })
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true },
+      })
     } catch {
       set({ status: 'idle' })
       toast('Microphone access was not allowed. You can enable it for this site in Settings → Safari → Microphone.', 'error', { duration: 8000 })
+      return
+    }
+    if (cancelled) {
+      stream.getTracks().forEach((t) => t.stop())
+      stream = null
+      set({ status: 'idle' })
       return
     }
     const mime = pickMime()
@@ -55,45 +70,76 @@ export const useRecorder = create<RecorderState>((set, get) => ({
     set({ status: 'recording', ownerKey, ownerTitle, startedAt: Date.now() })
   },
 
-  stop: async () => {
-    const { status, ownerKey, ownerTitle, startedAt } = get()
-    if (status !== 'recording' || !media || !ownerKey) return null
-    const rec = media
-    const done = new Promise<void>((res) => (rec.onstop = () => res()))
-    rec.stop()
-    await done
-    stream?.getTracks().forEach((t) => t.stop())
-    stream = null
-    media = null
-    set({ status: 'idle', ownerKey: null })
-    const type = rec.mimeType || chunks[0]?.type || 'audio/webm'
-    const blob = new Blob(chunks, { type })
-    chunks = []
-    const durationMs = Date.now() - startedAt
-    if (!blob.size || durationMs < 800) {
-      toast('Recording was too short to save.', 'info')
-      return null
+  stop: () => {
+    if (get().status === 'starting') {
+      cancelled = true
+      return Promise.resolve(null)
     }
-    const now = nowIso()
-    const fileId = newId()
-    const r: Recording = {
-      id: newId(),
-      ownerKey,
-      fileId,
-      title: `${ownerTitle || 'Recording'} · ${new Date(startedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`,
-      startedAt,
-      durationMs,
-      createdAt: now,
-      updatedAt: now,
-    }
-    await db.transaction('rw', db.files, db.recordings, async () => {
-      await db.files.add({ id: fileId, name: 'recording', type, size: blob.size, blob, createdAt: now })
-      await db.recordings.add(r)
-    })
-    toast(`Recording saved (${formatTime(durationMs)})`, 'success')
-    return r
+    stopping ??= finish().finally(() => (stopping = null))
+    return stopping
   },
 }))
+
+async function finish(): Promise<Recording | null> {
+  const get = useRecorder.getState
+  const set = useRecorder.setState
+  const { status, ownerKey, ownerTitle, startedAt } = get()
+  if (status !== 'recording' || !media || !ownerKey) return null
+  const rec = media
+  // already ended by the system (a phone call, the microphone unplugged): nothing more will come
+  if (rec.state !== 'inactive') {
+    await new Promise<void>((res) => {
+      const t = setTimeout(res, STOP_WAIT)
+      rec.onstop = () => {
+        clearTimeout(t)
+        res()
+      }
+      try {
+        rec.stop()
+      } catch {
+        clearTimeout(t)
+        res()
+      }
+    })
+  }
+  stream?.getTracks().forEach((t) => t.stop())
+  stream = null
+  media = null
+  set({ status: 'idle', ownerKey: null })
+  const type = rec.mimeType || chunks[0]?.type || 'audio/webm'
+  const blob = new Blob(chunks, { type })
+  chunks = []
+  const durationMs = Date.now() - startedAt
+  if (!blob.size || durationMs < 800) {
+    toast('Recording was too short to save.', 'info')
+    return null
+  }
+  const now = nowIso()
+  const fileId = newId()
+  const r: Recording = {
+    id: newId(),
+    ownerKey,
+    fileId,
+    title: `${ownerTitle || 'Recording'} · ${new Date(startedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`,
+    startedAt,
+    durationMs,
+    createdAt: now,
+    updatedAt: now,
+  }
+  await db.transaction('rw', db.files, db.recordings, async () => {
+    await db.files.add({
+      id: fileId,
+      name: 'recording',
+      type,
+      size: blob.size,
+      blob,
+      createdAt: now,
+    })
+    await db.recordings.add(r)
+  })
+  toast(`Recording saved (${formatTime(durationMs)})`, 'success')
+  return r
+}
 
 /** to the Recycle Bin (restore it from there within 30 days) */
 export async function deleteRecording(r: Recording) {
@@ -111,7 +157,9 @@ export const formatTime = (ms: number) => {
 }
 
 /** Which editor is on screen (its recording key), so the floating pill can hide there. */
-export const useActiveRecordKey = create<{ key: string | null }>(() => ({ key: null }))
+export const useActiveRecordKey = create<{ key: string | null }>(() => ({
+  key: null,
+}))
 
 /* -------------------------------- Playback -------------------------------- */
 
