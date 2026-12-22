@@ -462,6 +462,8 @@ extension EditorViewController {
                 let alone = !mark.isEmpty && mark.maxY < letter.minY + 12 && abs(mark.midX) < 1
                 SelfTest.log(n == 1 && alone ? "hw mark PASS (only the vowel, centred)" : "hw mark FAIL (strokes \(n), ghost \(mark), ก \(letter))")
                 if let i = HandwritingKeys.tabs[1].keys.firstIndex(of: "ี") { g.pickKey(i) }
+                // as before it was written: the faint vowel in the middle
+                g.pad.existing = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     SelfTest.log("snap hw-mark")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { g.saveNow(); g.dismiss(animated: false) }

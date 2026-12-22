@@ -238,7 +238,7 @@ final class HandwritingLearnController: UIViewController {
             let dy = CGFloat(y) - (lows.isEmpty ? 0 : lows[lows.count / 2])
             self.pad.write(all.map { s in s.enumerated().map { $0.offset % 3 == 1 ? $0.element + dy : $0.element } })
             self.take()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
                 guard let self = self else { return }
                 let f = self.found[0] ?? (0, 0)
                 SelfTest.log(f.0 == 16 && f.1 == 16 && self.after.strokeCount > 4 ? "hw learn PASS (16 letters)" : "hw learn FAIL (found \(f), preview \(self.after.strokeCount))")

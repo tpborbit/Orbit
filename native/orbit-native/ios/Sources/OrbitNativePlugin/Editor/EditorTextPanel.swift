@@ -556,7 +556,10 @@ extension EditorViewController {
                 }
             }),
             ("text panel: fonts", { [weak self] in
-                guard let self = self, let p = self.presentedViewController as? TextPanel else { SelfTest.log("text panel fonts FAIL (not open)"); return }
+                guard let self = self else { return }
+                // (the runner closes what was open between steps)
+                self.openTextToolPanel(from: nil)
+                guard let p = self.presentedViewController as? TextPanel else { SelfTest.log("text panel fonts FAIL (not open)"); return }
                 p.show(.font)
                 let old = self.config.text["font"] as? String
                 func find(_ id: String, _ v: UIView) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find(id, $0) }.first }
@@ -569,10 +572,13 @@ extension EditorViewController {
                 }
             }),
             ("text panel: my handwriting", { [weak self] in
-                guard let self = self, let p = self.presentedViewController as? TextPanel else { SelfTest.log("text panel hand FAIL (not open)"); return }
+                guard let self = self else { return }
+                // (the runner closes what was open between steps)
+                self.openTextToolPanel(from: nil)
+                guard let p = self.presentedViewController as? TextPanel else { SelfTest.log("text panel hand FAIL (not open)"); return }
                 self.handwritingId = "test-hand"
                 p.show(.hand)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
                     SelfTest.log(p.ink.strokeCount > 4 && fits(p) ? "text panel hand PASS (\(p.ink.strokeCount) strokes)" : "text panel hand FAIL (strokes \(p.ink.strokeCount), height \(Int(p.preferredContentSize.height)))")
                     SelfTest.log("snap text-panel-hand")
                 }
@@ -581,7 +587,7 @@ extension EditorViewController {
                 guard let self = self else { return }
                 self.presentedViewController?.dismiss(animated: false)
                 HandwritingLearnController.open(id: "test-hand", from: self)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { HandwritingLearnController.shown?.selfTest(self) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { HandwritingLearnController.shown?.selfTest(self) }
             }),
             ("learn my spacing: closed", { [weak self] in
                 HandwritingLearnController.shown?.dismiss(animated: false)
