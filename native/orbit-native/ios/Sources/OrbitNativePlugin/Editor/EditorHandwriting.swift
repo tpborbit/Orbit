@@ -392,6 +392,10 @@ extension EditorViewController {
                     SelfTest.log("snap hw-convert")
                     // later steps type ordinary text
                     self?.handwritingId = nil
+                    // closed after its picture, so the notebook can close (the sidebar check comes next)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                        if self?.presentedViewController is UINavigationController { self?.presentedViewController?.dismiss(animated: false) }
+                    }
                 }
             }),
         ]
