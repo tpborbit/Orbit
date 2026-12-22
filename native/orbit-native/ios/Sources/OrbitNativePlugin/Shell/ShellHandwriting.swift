@@ -445,14 +445,20 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // as the signature pad: the sheet's own drag gestures off while it's open, so writing never moves it
+        holdSheetStill()
+    }
+
+    /// as the signature pad: the sheet's own drag gestures off while it's open, so writing never moves it
+    /// (again after every layout: the sheet can put its drag back when its size or the box size changes)
+    func holdSheetStill() {
         var v: UIView? = view
         let container = presentationController?.containerView
         while let x = v {
-            x.gestureRecognizers?.filter { $0 is UIPanGestureRecognizer && !($0.view is UIScrollView) }.forEach { $0.isEnabled = false }
+            x.gestureRecognizers?.filter { $0 is UIPanGestureRecognizer && $0.isEnabled && !($0.view is UIScrollView) }.forEach { $0.isEnabled = false }
             if x === container { break }
             v = x.superview
         }
+        container?.gestureRecognizers?.filter { $0 is UIPanGestureRecognizer && $0.isEnabled }.forEach { $0.isEnabled = false }
     }
 
     override func viewDidLoad() {
@@ -547,6 +553,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        if view.window != nil { holdSheetStill() }
         let b = view.bounds, sa = view.safeAreaInsets
         let side: CGFloat = b.width > 700 ? 28 : 16
         let w = b.width - side * 2
