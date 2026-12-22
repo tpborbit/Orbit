@@ -23,10 +23,25 @@ export interface HandwriteRequest {
   handwritingId?: string
   /** 0…1 */
   messiness?: number
+  /** extra room between letters (em) */
+  spacing?: number
   /** sit on the page's ruled lines (default: yes when the page has them) */
   fitLines?: boolean
   seed?: number
   tool?: 'ballpoint' | 'fountain' | 'pencil'
+  /** the typed text box this ink replaces: the ink takes its place, line for line */
+  box?: TypedBox
+}
+
+export interface TypedBox {
+  /** room between the box's edge and its text */
+  pad: number
+  /** the first line's baseline, from the box's top */
+  firstBaseline: number
+  lineHeight: number
+  align?: 'left' | 'center' | 'right'
+  /** the text as it was broken into lines on screen */
+  lines: string[]
 }
 
 export interface HandwriteResult {
@@ -86,21 +101,41 @@ export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest
   if (at < 0) return { byPage, newPages: [], missing: [], groupId }
   const page = fresh.pages[at]
   const rule = req.fitLines === false ? null : ruling(page)
-  const size = Math.max(4, req.size)
+  const box = req.box?.lines?.length ? req.box : null
+  let size = Math.max(4, req.size)
   // line spacing: the paper's (a multiple of it for big writing), else 1.35 × size
-  const lineHeight = rule ? rule.step * Math.max(1, Math.round((size * 1.3) / rule.step)) : size * 1.35
-  const x = rule ? Math.max(req.x, rule.left(req.y + size)) : req.x
+  const lineHeight = rule ? rule.step * Math.max(1, Math.round((size * 1.3) / rule.step)) : (box?.lineHeight ?? size * 1.35)
+  const x = box ? req.x + box.pad : rule ? Math.max(req.x, rule.left(req.y + size)) : req.x
   const right = rule ? rule.right : page.width - MARGIN
-  const width = Math.max(size * 2, req.width ?? right - x)
+  const width = Math.max(size * 2, box ? (req.width ?? right - x) - box.pad * 2 : (req.width ?? right - x))
   // the first baseline: on the first ruled line at or below where 0.8 × size from the top falls
   const firstBaselineAt = (top: number) => (rule ? rule.first + rule.step * Math.max(0, Math.ceil((top + size * 0.8 - rule.first) / rule.step - 1e-6)) : top + size * 0.8)
   const seed = req.seed ?? (Math.random() * 2 ** 31) | 0
-  const r = handwrite(req.text, hand, { size, color: req.color, width, lineHeight, messiness: req.messiness ?? 0.35, seed, tool: req.tool, firstBaseline: 0, measure: fontMeasure() })
+  const measure = fontMeasure()
+  const write = (text: string, wrap: number) => handwrite(text, hand, { size, color: req.color, width: wrap, lineHeight, messiness: req.messiness ?? 0.35, spacing: req.spacing, seed, tool: req.tool, firstBaseline: 0, measure })
+  let r = write(box ? box.lines.join('\n') : req.text, box ? Infinity : width)
+  if (box) {
+    // the same lines as typed; handwriting that runs wider is made a little smaller, and only wraps again if that isn't enough
+    const edge = page.width - 8 - x
+    const limit = Math.max(size * 2, box.lines.length === 1 && (box.align ?? 'left') === 'left' ? edge : Math.min(edge, width * 1.15))
+    if (r.width > limit) {
+      const full = size
+      size = full * Math.max(0.8, (limit / r.width) * 0.99)
+      r = write(box.lines.join('\n'), Infinity)
+      if (r.width > limit) {
+        size = full
+        r = write(req.text, limit)
+      }
+    }
+  }
+  const shift = (n: number) => (box && box.align && box.align !== 'left' ? (width - (r.lineWidths?.[n] ?? width)) * (box.align === 'center' ? 0.5 : 1) : 0)
   // place line by line: this page first, then new pages after it as needed
   const bottom = (p: DocPage) => p.height - MARGIN
   const newPages: DocPage[] = []
   let target = page
-  let baseline = firstBaselineAt(req.y)
+  // in place of typed text: its own baseline, or the nearest ruled line to it
+  const typedAt = box ? req.y + box.firstBaseline : 0
+  let baseline = !box ? firstBaselineAt(req.y) : rule ? rule.first + rule.step * Math.max(0, Math.round((typedAt - rule.first) / rule.step)) : typedAt
   let lineX = x
   const lineSpot: Array<{ page: DocPage; baseline: number; x: number }> = []
   for (let n = 0; n < r.lines; n++) {
@@ -112,7 +147,7 @@ export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest
       baseline = nr ? nr.first + nr.step * Math.max(1, Math.ceil((MARGIN + size * 0.8 - nr.first) / nr.step)) : MARGIN + size * 0.8
       lineX = nr ? Math.max(x, nr.left(baseline)) : x
     }
-    lineSpot.push({ page: target, baseline, x: lineX })
+    lineSpot.push({ page: target, baseline, x: lineX + shift(n) })
     baseline += lineHeight
   }
   const now = nowIso()
@@ -167,10 +202,11 @@ export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest
       id: newId(),
       ownerId: `${doc.id}:${spot.page.id}`,
       type: 'text',
-      x: t.x + spot.x,
-      y: t.y + dy - fontSize * 1.05,
-      width: Math.max(fontSize, t.width + fontSize * 0.3),
-      height: fontSize * 1.4,
+      // a text box keeps 4 around its text and its first baseline one letter size below that
+      x: t.x + spot.x - 4,
+      y: t.y + dy - fontSize * 1.005 - 4,
+      width: Math.max(fontSize, t.width + fontSize * 0.3) + 8,
+      height: fontSize * 1.3 + 8,
       rotation: 0,
       z: (z += 1e-9),
       locked: false,

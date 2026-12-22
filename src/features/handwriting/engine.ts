@@ -97,6 +97,8 @@ interface LaidCluster {
   missing: string[]
   space: boolean
   at: number
+  /** em, before this letter: closer to or further from the one before it */
+  kern?: number
   /** not (all) written yet: this cluster's text, drawn in the Text tool's font instead of ink */
   fallback?: string
 }
@@ -124,6 +126,69 @@ export function estimateWidth(text: string): number {
     else w += 0.52
   }
   return Math.max(0.2, w)
+}
+
+/** how far apart neighbouring letters' ink should sit (em) */
+export const LETTER_GAP = 0.13
+const BAND = 0.08
+const BANDS = 18
+const BAND_TOP = -1
+const profiles = new WeakMap<Glyph, { left: number[]; right: number[] } | { none: true }>()
+
+/** a letter's left and right edge at each height */
+function profile(g: Glyph) {
+  const known = profiles.get(g)
+  if (known) return 'none' in known ? null : known
+  const left: number[] = new Array(BANDS).fill(Infinity)
+  const right: number[] = new Array(BANDS).fill(-Infinity)
+  let n = 0
+  const mark = (x: number, y: number) => {
+    const b = Math.max(0, Math.min(BANDS - 1, Math.floor((y - BAND_TOP) / BAND)))
+    // a little of the bands above and below too: ink needs air on every side
+    for (let k = Math.max(0, b - 1); k <= Math.min(BANDS - 1, b + 1); k++) {
+      if (x < left[k]) left[k] = x
+      if (x > right[k]) right[k] = x
+    }
+  }
+  for (const s of g.strokes) {
+    for (let i = 0; i + 2 < s.length; i += 3) {
+      n++
+      mark(s[i], s[i + 1])
+      if (i + 5 >= s.length) continue
+      const steps = Math.min(40, Math.ceil(Math.abs(s[i + 4] - s[i + 1]) / (BAND / 2)))
+      for (let q = 1; q < steps; q++) mark(s[i] + ((s[i + 3] - s[i]) * q) / steps, s[i + 1] + ((s[i + 4] - s[i + 1]) * q) / steps)
+    }
+  }
+  if (n < 2) {
+    profiles.set(g, { none: true })
+    return null
+  }
+  const p = { left, right }
+  profiles.set(g, p)
+  return p
+}
+
+/**
+ * Natural spacing: move `b` so the ink of the two letters sits an even distance apart, judged by their shapes
+ * (round letters and pairs like "To" or "AV" come closer; two upright strokes keep their room).
+ */
+export function kern(a: Glyph, b: Glyph): number {
+  const pa = profile(a)
+  const pb = profile(b)
+  if (!pa || !pb) return 0
+  let min = Infinity
+  let sum = 0
+  let n = 0
+  for (let k = 0; k < BANDS; k++) {
+    if (pa.right[k] === -Infinity || pb.left[k] === Infinity) continue
+    const d = a.advance - pa.right[k] + pb.left[k]
+    min = Math.min(min, d)
+    sum += Math.min(d, 0.5)
+    n++
+  }
+  if (!n) return 0
+  const seen = min + Math.min(0.12, Math.max(0, sum / n - min) * 0.4)
+  return Math.max(-0.22, Math.min(0.12, LETTER_GAP - seen))
 }
 
 function layCluster(c: Cluster, hw: Handwriting, seed: number, last: Map<string, number>, measure?: (text: string) => number): LaidCluster {
@@ -234,6 +299,7 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
     offset += Array.from(para).length + 1
     let line: LaidCluster[] = []
     let lineW = 0
+    let before: LaidCluster | null = null
     const flush = () => {
       // no spaces at the end of a line
       while (line.length && line[line.length - 1].space) line.pop()
@@ -243,11 +309,17 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
     }
     for (const w of words(cs, para)) {
       const laid = w.map((c) => layCluster(c, hw, opts.seed, last, opts.measure))
-      const ww = laid.reduce((s, l) => s + l.advance, 0) * size
+      for (const l of laid) {
+        if (before?.parts.length && l.parts.length) l.kern = kern(before.parts[0].glyph, l.parts[0].glyph)
+        // the person's own spacing on top (between letters in the normal font it would break up the word)
+        if (before && !(before.fallback && l.fallback)) l.kern = (l.kern ?? 0) + (opts.spacing ?? 0)
+        before = l
+      }
+      const ww = laid.reduce((s, l) => s + l.advance + (l.kern ?? 0), 0) * size
       if (laid.length === 1 && laid[0].space) {
         if (line.length) {
           line.push(laid[0])
-          lineW += laid[0].advance * size
+          lineW += (laid[0].advance + (laid[0].kern ?? 0)) * size
         }
         continue
       }
@@ -255,9 +327,10 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
       if (ww > width) {
         // a word longer than the line: split between clusters
         for (const l of laid) {
-          if (lineW + l.advance * size > width && line.length) flush()
+          const lw = (l.advance + (l.kern ?? 0)) * size
+          if (lineW + lw > width && line.length) flush()
           line.push(l)
-          lineW += l.advance * size
+          lineW += lw
         }
         continue
       }
@@ -267,6 +340,7 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
     flush()
   }
   let maxW = 0
+  const lineWidths: number[] = []
   lines.forEach((line, n) => {
     const lr = rng(mix(opts.seed ^ 0x51ed27, n))
     // the whole line drifts a little up or down, and slopes a touch
@@ -274,7 +348,8 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
     const lineSlope = (lr() - 0.5) * 0.012 * mess
     const baseY = firstBaseline + n * opts.lineHeight + lineDrift
     let x = 0
-    for (const l of line) {
+    for (const [i, l] of line.entries()) {
+      if (i > 0) x += (l.kern ?? 0) * size
       for (const m of l.missing) missing.add(m)
       if (l.fallback) {
         // merged with the previous fallback on this line when they touch, so a word comes out as one piece of text
@@ -306,10 +381,11 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
       const jitter = l.space ? 0 : (rng(mix(opts.seed ^ 0x1b873593, l.at))() - 0.5) * 0.06 * mess
       x += (l.advance + jitter) * size
     }
+    lineWidths.push(x)
     maxW = Math.max(maxW, x)
   })
   const height = lines.length ? firstBaseline + (lines.length - 1) * opts.lineHeight + size * 0.35 : 0
-  return { strokes, texts, width: maxW, height, missing: [...missing], lines: lines.length }
+  return { strokes, texts, width: maxW, height, missing: [...missing], lines: lines.length, lineWidths }
 }
 
 /** which keys a handwriting still needs, for a set of characters (the grid's progress) */

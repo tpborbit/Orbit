@@ -556,7 +556,7 @@ export async function openNativeEditor(
                 break
               }
               const size = Math.max(4, a.size)
-              const r = handwrite(a.text, hand, { size, color: a.color, width: a.width ?? 500, lineHeight: a.lineHeight ?? size * 1.35, messiness: a.messiness ?? 0.35, seed: a.seed ?? 1, tool: a.tool, firstBaseline: size * 0.9 })
+              const r = handwrite(a.text, hand, { size, color: a.color, width: a.width ?? 500, lineHeight: a.lineHeight ?? size * 1.35, messiness: a.messiness ?? 0.35, spacing: a.spacing, seed: a.seed ?? 1, tool: a.tool, firstBaseline: size * 0.9 })
               send({ handwritten: { requestId: a.requestId ?? '', ok: true, preview: true, strokes: r.strokes, texts: r.texts ?? [], missing: r.missing } })
               break
             }
@@ -577,7 +577,7 @@ export async function openNativeEditor(
             const n = [...r.byPage.values()].reduce((s, l) => s + l.length, 0)
             send({
               handwritten: { requestId: a.requestId ?? '', ok: true, strokes: n, pages: 1 + r.newPages.length, missing: r.missing, groupId: r.groupId },
-              ...(r.missing.length ? { toast: `Not in your handwriting yet: ${r.missing.slice(0, 12).join(' ')} (left as gaps)` } : r.newPages.length ? { toast: `Continued on ${r.newPages.length} new page${r.newPages.length === 1 ? '' : 's'}` } : {}),
+              ...(r.missing.length ? { toast: `Not written yet, so in the normal font: ${r.missing.slice(0, 12).join(' ')}` } : r.newPages.length ? { toast: `Continued on ${r.newPages.length} new page${r.newPages.length === 1 ? '' : 's'}` } : {}),
             })
             break
           }

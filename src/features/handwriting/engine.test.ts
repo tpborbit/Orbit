@@ -1,6 +1,6 @@
 // The handwriting engine: layout, wrapping, versions by seed, missing letters, Thai marks.
 import { describe, expect, it } from 'vitest'
-import { clusters, handwrite, TALL_SHIFT, TONE_LIFT } from './engine'
+import { clusters, handwrite, kern, LETTER_GAP, TALL_SHIFT, TONE_LIFT } from './engine'
 import { testHandwriting } from './testHand'
 import type { Glyph, Handwriting, HandwriteOptions } from './types'
 
@@ -29,9 +29,9 @@ describe('handwrite: English', () => {
     const hw = testHandwriting()
     const one = handwrite('hello world again', hw, opts({ width: 1e9 }))
     expect(one.lines).toBe(1)
-    const wrapped = handwrite('hello world again', hw, opts({ width: 150 }))
+    const wrapped = handwrite('hello world again', hw, opts({ width: 120 }))
     expect(wrapped.lines).toBeGreaterThan(1)
-    expect(wrapped.width).toBeLessThanOrEqual(150)
+    expect(wrapped.width).toBeLessThanOrEqual(120)
     expect(handwrite('a\nb\n\nc', hw, opts()).lines).toBe(4)
     // line 2's strokes sit one line height lower
     const two = handwrite('a\na', dots({ a: [{ adv: 0.5 }] }), opts())
@@ -138,5 +138,33 @@ describe('handwrite: letters not written yet use the plain font', () => {
   it('a fully written text has no font parts', () => {
     const r = handwrite('hello', testHandwriting(), opts())
     expect(r.texts ?? []).toHaveLength(0)
+  })
+})
+
+describe('natural spacing', () => {
+  const g = (advance: number, ...strokes: number[][]): Glyph => ({ advance, strokes })
+  const stem = g(0.2, [0.04, -0.7, 0.5, 0.04, 0, 0.5])
+  const T = g(0.66, [0.04, -0.7, 0.5, 0.54, -0.7, 0.5], [0.29, -0.7, 0.5, 0.29, 0, 0.5])
+  const o = g(0.56, [0.24, -0.45, 0.5, 0.04, -0.22, 0.5, 0.24, 0, 0.5, 0.44, -0.22, 0.5, 0.24, -0.45, 0.5])
+  it('two upright strokes end up the usual distance apart', () => {
+    expect(0.2 + kern(stem, stem)).toBeCloseTo(LETTER_GAP, 5)
+  })
+  it('a small o tucks in under the arm of a T; two stems don\'t', () => {
+    expect(kern(T, o)).toBeLessThan(kern(stem, stem))
+    expect(kern(T, o)).toBeLessThan(0)
+  })
+})
+
+describe('adjustable spacing', () => {
+  it('widens or tightens every gap by the same amount', () => {
+    const hw = dots({ a: [{ adv: 0.5 }] })
+    const x = (spacing: number) => handwrite('aaa', hw, opts({ spacing })).strokes.map((s) => s.points[0])
+    expect(x(0)).toEqual([0, 10, 20])
+    expect(x(0.1)[2]).toBeCloseTo(24)
+    expect(x(-0.1)[2]).toBeCloseTo(16)
+  })
+  it('counts towards the line width when wrapping', () => {
+    const r = handwrite('hello world again', testHandwriting(), opts({ width: 120, spacing: 0.2 }))
+    expect(r.width).toBeLessThanOrEqual(120.01)
   })
 })

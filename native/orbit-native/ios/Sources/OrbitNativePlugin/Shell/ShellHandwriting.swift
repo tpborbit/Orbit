@@ -54,9 +54,9 @@ enum HandwritingBox {
     static let left: CGFloat = 0.18
 
     /// a glyph's strokes as a path, drawn in a box of `size` (centred; marks over a faint ก that `ghostRight` returns)
-    static func path(_ g: [String: Any], key: String, in size: CGSize, markAnchor: CGFloat? = nil) -> CGPath {
+    static func path(_ g: [String: Any], key: String, in size: CGSize, em fixed: CGFloat? = nil, markAnchor: CGFloat? = nil) -> CGPath {
         let p = CGMutablePath()
-        let em = em(size.height), base = baseline(size.height)
+        let em = fixed ?? em(size.height), base = baseline(size.height)
         let adv = CGFloat(num(g["advance"], 0.6))
         let x0: CGFloat = HandwritingKeys.isMark(key) ? (markAnchor ?? size.width * 0.62) : (size.width - adv * em) / 2
         for s in g["strokes"] as? [[Any]] ?? [] {
@@ -135,7 +135,10 @@ final class HandwritingPad: UIView {
         redrawInk()
     }
 
-    var em: CGFloat { HandwritingBox.em(bounds.height) }
+    /// XS: letters the size of ordinary notes, in a box that still leaves room for the hand
+    var fixedEm: CGFloat? { didSet { if fixedEm != oldValue { ink.lineWidth = lineW; old.lineWidth = lineW; setNeedsLayout(); setNeedsDisplay() } } }
+    private var lineW: CGFloat { fixedEm == nil ? 3.4 : 1.8 }
+    var em: CGFloat { fixedEm ?? HandwritingBox.em(bounds.height) }
     var baseY: CGFloat { HandwritingBox.baseline(bounds.height) }
     var leftX: CGFloat { bounds.width * HandwritingBox.left }
     private var ghostFont: UIFont { UIFont.systemFont(ofSize: em * 0.98, weight: .light) }
@@ -169,7 +172,7 @@ final class HandwritingPad: UIView {
                 ctx.setLineDash(phase: 0, lengths: [5, 4])
                 ctx.stroke(r)
                 ctx.restoreGState()
-                (name as NSString).draw(at: CGPoint(x: 16, y: r.minY + 2), withAttributes: small)
+                if fixedEm == nil { (name as NSString).draw(at: CGPoint(x: 16, y: r.minY + 2), withAttributes: small) }
             }
             line(baseY, theme.accent.withAlphaComponent(0.6), false, 1.5)
         } else {
@@ -177,10 +180,13 @@ final class HandwritingPad: UIView {
             line(baseY - 0.48 * em, guide.withAlphaComponent(0.18), true, 1)
             line(baseY, theme.accent.withAlphaComponent(0.6), false, 1.5)
             line(baseY + 0.28 * em, guide, true, 1)
+            // no room for the names between lines this close
+            if fixedEm == nil {
             ("tall letters" as NSString).draw(at: CGPoint(x: 18, y: baseY - 0.72 * em - 14), withAttributes: small)
             let blue: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: theme.accentText]
             ("baseline" as NSString).draw(at: CGPoint(x: 18, y: baseY - 14), withAttributes: blue)
             ("tails (g, p, y)" as NSString).draw(at: CGPoint(x: 18, y: baseY + 0.28 * em - 14), withAttributes: small)
+            }
         }
         // the letter, faintly, sitting on the baseline (marks over a faint ก)
         guard strokes.isEmpty && existing == nil else { return }
@@ -194,7 +200,7 @@ final class HandwritingPad: UIView {
     private func drawExisting() {
         old.strokeColor = theme.text.withAlphaComponent(0.3).cgColor
         guard let g = existing, bounds.width > 0 else { old.path = nil; return }
-        old.path = HandwritingBox.path(g, key: key, in: bounds.size, markAnchor: markAnchor)
+        old.path = HandwritingBox.path(g, key: key, in: bounds.size, em: em, markAnchor: markAnchor)
         setNeedsDisplay()
     }
 
@@ -292,6 +298,20 @@ final class HandwritingPad: UIView {
     /// the ink as a picture for the recogniser (black on white)
     func image() -> UIImage? {
         guard !strokes.isEmpty else { return nil }
+        if fixedEm != nil, let p = ink.path {
+            // written small: only the letter, enlarged, or the recogniser misses it
+            let b = p.boundingBoxOfPath
+            let k = min(8, 150 / max(b.width, b.height, 4))
+            let size = CGSize(width: b.width * k + 100, height: b.height * k + 100)
+            return UIGraphicsImageRenderer(size: size).image { c in
+                UIColor.white.setFill(); c.fill(CGRect(origin: .zero, size: size))
+                c.cgContext.translateBy(x: 50 - b.minX * k, y: 50 - b.minY * k)
+                c.cgContext.scaleBy(x: k, y: k)
+                c.cgContext.setStrokeColor(UIColor.black.cgColor)
+                c.cgContext.setLineWidth(6 / k); c.cgContext.setLineCap(.round); c.cgContext.setLineJoin(.round)
+                c.cgContext.addPath(p); c.cgContext.strokePath()
+            }
+        }
         let r = UIGraphicsImageRenderer(size: bounds.size)
         return r.image { c in
             UIColor.white.setFill(); c.fill(bounds)
@@ -397,8 +417,11 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
     private var tiles: UICollectionView!
     private let caption = UILabel()
     /// the writing box's size: small is easier for some letters; letters are kept in em, so any size gives the same font
-    private let boxSize = UISegmentedControl(items: ["S", "M", "L"])
-    static let boxKey = "orbit-hw-box"
+    private let boxSize = UISegmentedControl(items: ["XS", "S", "M", "L"])
+    static let boxKey = "orbit-hw-box-size"
+    /// XS: about the size of handwriting in a notebook
+    static let smallEm: CGFloat = 28
+    private func applyBoxSize() { pad.fixedEm = boxSize.selectedSegmentIndex == 0 ? ShellHandwritingGrid.smallEm : nil }
     let pad = HandwritingPad()
     private let clearButton = UIButton(type: .system)
     private let anotherButton = UIButton(type: .system)
@@ -496,7 +519,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         let lay = UICollectionViewFlowLayout()
         lay.minimumInteritemSpacing = 8
         lay.minimumLineSpacing = 10
-        lay.sectionInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        lay.sectionInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 8)
         tiles = UICollectionView(frame: .zero, collectionViewLayout: lay)
         tiles.backgroundColor = .clear
         tiles.register(HandwritingTile.self, forCellWithReuseIdentifier: HandwritingTile.id)
@@ -505,7 +528,12 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         tiles.accessibilityIdentifier = "hw-tiles"
         caption.font = .systemFont(ofSize: 12, weight: .semibold)
         caption.textColor = t.text2
-        boxSize.selectedSegmentIndex = UserDefaults.standard.object(forKey: ShellHandwritingGrid.boxKey) as? Int ?? 2
+        boxSize.selectedSegmentIndex = UserDefaults.standard.object(forKey: ShellHandwritingGrid.boxKey) as? Int ?? (UserDefaults.standard.object(forKey: "orbit-hw-box") as? Int).map { $0 + 1 } ?? 3
+        applyBoxSize()
+        // readable in every theme (it was white on light grey in Paper)
+        boxSize.selectedSegmentTintColor = t.paper ? t.panel : nil
+        boxSize.setTitleTextAttributes([.font: t.font(13, .semibold), .foregroundColor: t.text], for: .selected)
+        boxSize.setTitleTextAttributes([.font: t.font(13), .foregroundColor: t.text2], for: .normal)
         boxSize.accessibilityIdentifier = "hw-box-size"
         boxSize.accessibilityLabel = "Writing box size"
         boxSize.addAction(UIAction { [weak self] _ in
@@ -513,6 +541,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
             UserDefaults.standard.set(self.boxSize.selectedSegmentIndex, forKey: ShellHandwritingGrid.boxKey)
             // what's half written was at the old size: start the letter again at the new one
             self.pad.clear()
+            self.applyBoxSize()
             UIView.animate(withDuration: 0.2) { self.view.setNeedsLayout(); self.view.layoutIfNeeded() }
         }, for: .valueChanged)
         pad.theme = t
@@ -572,14 +601,15 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         y += 42
         let buttonsH: CGFloat = 48
         let fullH = min(250, max(190, (b.height - y) * 0.36))
-        let padH = fullH * [0.5, 0.72, 1][max(0, min(2, boxSize.selectedSegmentIndex))]
+        let padH = fullH * [0.5, 0.5, 0.72, 1][max(0, min(3, boxSize.selectedSegmentIndex))]
         let bottom = b.height - sa.bottom - 12
         let buttonsY = bottom - buttonsH
         let padY = buttonsY - 10 - padH
         let capY = padY - 24
-        tiles.frame = CGRect(x: side, y: y, width: w, height: max(80, capY - y - 4))
-        caption.frame = CGRect(x: side, y: capY, width: w - 140, height: 18)
-        boxSize.frame = CGRect(x: side + w - 126, y: capY - 7, width: 126, height: 28)
+        // 8 wider, with 8 of inset: the last column's tick isn't cut off
+        tiles.frame = CGRect(x: side, y: y, width: w + 8, height: max(80, capY - y - 10))
+        caption.frame = CGRect(x: side, y: capY, width: w - 190, height: 18)
+        boxSize.frame = CGRect(x: side + w - 176, y: capY - 7, width: 176, height: 28)
         pad.frame = CGRect(x: side, y: padY, width: w, height: padH)
         pad.setNeedsDisplay()
         status.frame = CGRect(x: side, y: buttonsY - 2, width: 0, height: 0)
@@ -819,13 +849,26 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
     /// the box at size S: shorter, and a letter written in it saves the same way
     func selfTestSmallBox() -> (Bool, CGFloat, CGFloat) {
         let big = pad.bounds.height
+        // XS first: notebook-sized letters, saved like any other
         boxSize.selectedSegmentIndex = 0
+        boxSize.sendActions(for: .valueChanged)
+        view.layoutIfNeeded()
+        if let i = HandwritingKeys.tabs[curTab].keys.firstIndex(of: "n") { pickKey(i) }
+        let xs = pad.em == ShellHandwritingGrid.smallEm && selfTestWrite()
+        // (whichever version it was saved as)
+        let tops: [Double] = (glyphs["n"] ?? []).compactMap { g -> Double? in
+            guard let first = (g["strokes"] as? [[Any]])?.first, first.count > 1 else { return nil }
+            return num(first[1])
+        }
+        let tall = tops.min { abs($0 + 0.72) < abs($1 + 0.72) } ?? 0
+        SelfTest.log(xs && abs(tall + 0.72) < 0.02 ? "hw XS box PASS (letter \(tall) em)" : "hw XS box FAIL (\(xs), \(tall))")
+        boxSize.selectedSegmentIndex = 1
         boxSize.sendActions(for: .valueChanged)
         view.layoutIfNeeded()
         let small = pad.bounds.height
         if let i = HandwritingKeys.tabs[curTab].keys.firstIndex(of: "n") { pickKey(i) }
         let ok = selfTestWrite()
-        boxSize.selectedSegmentIndex = 2
+        boxSize.selectedSegmentIndex = 3
         boxSize.sendActions(for: .valueChanged)
         view.layoutIfNeeded()
         return (ok && small < big * 0.7, big, small)

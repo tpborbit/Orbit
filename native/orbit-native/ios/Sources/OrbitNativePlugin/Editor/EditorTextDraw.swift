@@ -54,6 +54,30 @@ enum TextDraw {
         return Double(ceil(max(h, s.size * lineHeight) + s.pad * 2))
     }
 
+    /// where a text box's words sit, for handwriting that takes its place: its padding, first baseline, line
+    /// spacing, alignment and the lines as they're broken on screen
+    static func place(_ o: EdObject) -> [String: Any] {
+        let d = o.data
+        let s = style(d)
+        let text = d["text"] as? String ?? ""
+        let lh = s.size * lineHeight
+        let store = NSTextStorage(string: text, attributes: attributes(s, color: .black))
+        let lm = NSLayoutManager()
+        let box = NSTextContainer(size: CGSize(width: max(10, CGFloat(o.width) - s.pad * 2), height: .greatestFiniteMagnitude))
+        box.lineFragmentPadding = 0
+        lm.addTextContainer(box)
+        store.addLayoutManager(lm)
+        lm.ensureLayout(for: box)
+        var lines: [String] = []
+        lm.enumerateLineFragments(forGlyphRange: lm.glyphRange(for: box)) { _, _, _, glyphs, _ in
+            let r = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+            lines.append((text as NSString).substring(with: r).trimmingCharacters(in: .newlines))
+        }
+        let align = s.align == .center ? "center" : s.align == .right ? "right" : "left"
+        return ["pad": Double(s.pad), "firstBaseline": Double(s.pad + (lh - s.font.lineHeight) / 2 + s.font.ascender), "lineHeight": Double(lh),
+                "align": align, "lines": lines]
+    }
+
     static func layer(_ o: EdObject, invert: Bool) -> CALayer {
         let l = TextItemLayer()
         l.item = o

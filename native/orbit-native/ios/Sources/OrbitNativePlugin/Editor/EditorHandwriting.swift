@@ -15,6 +15,10 @@ extension EditorViewController {
         get { (config.text["handwriting"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
         set { config.text["handwriting"] = newValue ?? "" }
     }
+    /// extra room between letters, in hundredths of the letter size (0 = natural)
+    var handwritingSpace: Double { num(config.text["hwSpace"], 0) }
+    static let spaceRange: ClosedRange<Double> = -10...30
+    static func spaceName(_ v: Double) -> String { Int(v) == 0 ? "Natural" : Int(v) > 0 ? "+\(Int(v))" : "\(Int(v))" }
     var handwritingMess: Double { num(config.text["hwMess"], 0.35) }
     var handwritingLines: Bool { config.text["hwLines"] as? Bool ?? true }
 
@@ -52,6 +56,8 @@ extension EditorViewController {
         p.addToggle("Fit to the page's lines", on: handwritingLines) { [weak self] v in self?.config.text["hwLines"] = v }
         p.addNote("Messiness: tidy … like I really wrote it")
         p.addSlider(value: handwritingMess * 100, range: 0...100, format: { "\(Int($0))%" }) { [weak self] v in self?.config.text["hwMess"] = v / 100 }
+        p.addNote("Letter spacing: tighter … wider")
+        p.addSlider(value: handwritingSpace, range: EditorViewController.spaceRange, format: { EditorViewController.spaceName($0) }) { [weak self] v in self?.config.text["hwSpace"] = v.rounded() }
         var c = UIButton.Configuration.plain()
         c.title = "Convert a block of text…"
         c.image = UIImage(systemName: "text.badge.checkmark")
@@ -85,7 +91,7 @@ extension EditorViewController {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let size = num(o.data["fontSize"], 20)
         handwrite(text: text, ownerId: o.ownerId, x: o.x, y: o.y, width: max(40, o.width), size: size,
-                  color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id)
+                  color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id, box: TextDraw.place(o))
     }
 
     /// the selection menu's "Turn into my handwriting": typed boxes written in the default handwriting (the Text tool's
@@ -99,7 +105,7 @@ extension EditorViewController {
             let text = o.data["text"] as? String ?? ""
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             handwrite(text: text, ownerId: o.ownerId, x: o.x, y: o.y, width: max(40, o.width), size: num(o.data["fontSize"], 20),
-                      color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id)
+                      color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id, box: TextDraw.place(o))
         }
     }
 
@@ -108,7 +114,7 @@ extension EditorViewController {
 
     /// asks the web app for the strokes and commits them (or hands them to `preview`)
     func handwrite(text: String, ownerId: String, x: Double, y: Double, width: Double, size: Double, color: String, handwritingId hid: String,
-                   replaceId: String?, seed: String, preview: ((_ items: [EdObject], _ missing: [String]) -> Void)? = nil, done: ((Bool) -> Void)? = nil) {
+                   replaceId: String?, seed: String, box: [String: Any]? = nil, preview: ((_ items: [EdObject], _ missing: [String]) -> Void)? = nil, done: ((Bool) -> Void)? = nil) {
         let req = newId()
         // the web app puts it on a ruled page's lines itself (fitLines)
         let lineH = size * 1.35
@@ -141,9 +147,11 @@ extension EditorViewController {
             if let r = replaceId, num(d["strokes"], 0) > 0 { self.model.commit([(r, nil)]) }
             done?(num(d["strokes"], 0) > 0)
         }
-        onCommand?(["cmd": "handwrite", "reqId": req, "requestId": req, "replaceId": replaceId ?? "", "preview": preview != nil,
+        var cmd: [String: Any] = ["cmd": "handwrite", "reqId": req, "requestId": req, "replaceId": replaceId ?? "", "preview": preview != nil,
                     "pageId": pageIdOf(ownerId), "ownerId": ownerId, "x": x, "y": top, "width": width, "text": text, "size": size, "color": color,
-                    "tool": "ballpoint", "handwritingId": hid, "messiness": handwritingMess, "fitLines": handwritingLines, "lineHeight": lineH, "seed": seedN])
+                    "tool": "ballpoint", "handwritingId": hid, "messiness": handwritingMess, "spacing": handwritingSpace / 100, "fitLines": handwritingLines, "lineHeight": lineH, "seed": seedN]
+        if let b = box { cmd["box"] = b }
+        onCommand?(cmd)
         // no answer (an older web app): the text box simply stays
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { if HandwritingRequests.waiting.removeValue(forKey: req) != nil { done?(false) } }
     }
@@ -181,8 +189,8 @@ extension EditorViewController {
             // letters not written yet: in the plain font where they belong (the preview shows them too)
             for t in d["texts"] as? [[String: Any]] ?? [] {
                 let fs = num(t["size"], size) * 0.92
-                let it: [String: Any] = ["id": newId(), "ownerId": ownerId, "type": "text", "x": x + num(t["x"]), "y": y + num(t["y"]) - fs * 1.05,
-                                         "width": max(fs, num(t["width"]) + fs * 0.3), "height": fs * 1.4, "rotation": 0, "z": z, "locked": false, "groupId": group,
+                let it: [String: Any] = ["id": newId(), "ownerId": ownerId, "type": "text", "x": x + num(t["x"]) - 4, "y": y + num(t["y"]) - fs * 1.005 - 4,
+                                         "width": max(fs, num(t["width"]) + fs * 0.3) + 8, "height": fs * 1.3 + 8, "rotation": 0, "z": z, "locked": false, "groupId": group,
                                          "data": ["variant": "text", "text": t["text"] as? String ?? "", "fontSize": fs, "color": t["color"] as? String ?? color]]
                 if let o = EdObject(it) { out.append(o); z += 1 }
             }
@@ -216,6 +224,9 @@ final class HandwritingConvertController: UIViewController, UITextViewDelegate {
     let textView = UITextView()
     private let preview = HandwritingPreview()
     private let note = UILabel()
+    /// letter spacing, seen straight away in the preview (the Text tool's setting too)
+    private let space = UISlider()
+    private let spaceLabel = UILabel()
     private var timer: Timer?
     private var startText: String
 
@@ -249,18 +260,37 @@ final class HandwritingConvertController: UIViewController, UITextViewDelegate {
         note.textColor = .secondaryLabel
         note.numberOfLines = 2
         note.text = "Paste or type text. It's written in your handwriting on the page you're on; long text goes on as many lines as it needs."
-        [seg, textView, preview, note].forEach { view.addSubview($0) }
+        space.minimumValue = Float(EditorViewController.spaceRange.lowerBound)
+        space.maximumValue = Float(EditorViewController.spaceRange.upperBound)
+        space.value = Float(host?.handwritingSpace ?? 0)
+        space.minimumTrackTintColor = host?.accent
+        space.accessibilityIdentifier = "hw-space"
+        space.accessibilityLabel = "Letter spacing"
+        space.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            self.host?.config.text["hwSpace"] = Double(self.space.value.rounded())
+            self.showSpace()
+            self.timer?.invalidate()
+            self.timer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: false) { [weak self] _ in self?.ask() }
+        }, for: .valueChanged)
+        spaceLabel.font = .systemFont(ofSize: 14)
+        showSpace()
+        [seg, textView, preview, note, space, spaceLabel].forEach { view.addSubview($0) }
         if textView.text.isEmpty, let s = UIPasteboard.general.string, s.count < 4000 { textView.text = s }
         ask()
     }
+
+    private func showSpace() { spaceLabel.text = "Letter spacing: \(EditorViewController.spaceName(Double(space.value.rounded())))" }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let b = view.bounds, sa = view.safeAreaInsets
         let w = b.width - 40
         seg.frame = CGRect(x: 20, y: sa.top + 12, width: w, height: 32)
-        let top = seg.frame.maxY + 12, h = b.height - sa.bottom - 56 - top
+        let top = seg.frame.maxY + 12, h = b.height - sa.bottom - 100 - top
         note.frame = CGRect(x: 20, y: b.height - sa.bottom - 50, width: w, height: 40)
+        spaceLabel.frame = CGRect(x: 20, y: b.height - sa.bottom - 92, width: 190, height: 34)
+        space.frame = CGRect(x: 214, y: b.height - sa.bottom - 92, width: w - 194, height: 34)
         switch seg.selectedSegmentIndex {
         case 0: textView.frame = CGRect(x: 20, y: top, width: w, height: h); preview.isHidden = true; textView.isHidden = false
         case 1: preview.frame = CGRect(x: 20, y: top, width: w, height: h); preview.isHidden = false; textView.isHidden = true
@@ -359,7 +389,7 @@ final class HandwritingPreview: UIView {
             let fs = CGFloat(num(d["fontSize"], 16)) * s
             l.string = NSAttributedString(string: d["text"] as? String ?? "", attributes: [.font: UIFont.systemFont(ofSize: fs), .foregroundColor: UIColor(white: 0.45, alpha: 1)])
             l.contentsScale = UIScreen.main.scale
-            l.frame = CGRect(x: 12 + CGFloat(o.x) * s, y: 12 + CGFloat(o.y) * s, width: CGFloat(o.width) * s + 4, height: CGFloat(o.height) * s)
+            l.frame = CGRect(x: 12 + CGFloat(o.x + 4) * s, y: 12 + CGFloat(o.y + 4) * s, width: CGFloat(o.width) * s + 4, height: CGFloat(o.height) * s)
             layer.addSublayer(l)
             return l
         }
@@ -385,11 +415,21 @@ extension EditorViewController {
         func check(_ name: String, _ text: String, y: Double, snap: String?) {
             guard let o = box(text, y: y) else { SelfTest.log("hw \(name) FAIL (no box)"); return }
             let before = strokes(o.ownerId)
+            let old = Set(self.model.on(o.ownerId).map { $0.id })
             handwritingId = "test-hand"
             handwriteTextBox(o)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
                 guard let self = self else { return }
                 let added = strokes(o.ownerId) - before, gone = self.model.objects[o.id] == nil
+                // the ink is where the typed words were: same left edge, first baseline within half a ruled line (12)
+                let mine = self.model.on(o.ownerId).filter { $0.isStroke && !old.contains($0.id) }
+                let left = mine.map { $0.x }.min() ?? -999
+                let p = TextDraw.place(o)
+                let base = o.y + num(p["firstBaseline"])
+                let bottoms = mine.map { $0.y + $0.height }.filter { abs($0 - base) < 60 }.sorted()
+                let mid = bottoms.isEmpty ? -999 : bottoms[bottoms.count / 2]
+                let there = abs(left - (o.x + num(p["pad"]))) < 8 && abs(mid - base) < 14
+                SelfTest.log(there ? "hw \(name) in place PASS (left \(Int(left - o.x)), baseline off \(Int(mid - base)))" : "hw \(name) in place FAIL (left \(Int(left - o.x)), baseline off \(Int(mid - base)))")
                 SelfTest.log(added > 4 && gone ? "hw \(name) PASS (\(added) strokes)" : "hw \(name) FAIL (strokes +\(added), box gone \(gone))")
                 if let s = snap { SelfTest.log("snap \(s)") }
             }

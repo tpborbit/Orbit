@@ -60,3 +60,31 @@ describe('placeHandwriting', () => {
     expect(await db.handwritings.get(id)).toBeUndefined()
   })
 })
+
+describe('ink in place of a typed text box', () => {
+  const box = { pad: 4, firstBaseline: 24, lineHeight: 26, lines: ['mast cells', 'hold it'] }
+  const req = { pageId: 'p1', x: 100, y: 200, width: 220, text: 'mast cells hold it', size: 20, color: '#000', messiness: 0, seed: 2 }
+  const lowest = (l: Array<{ y: number; height: number }>) => l.map((o) => o.y + o.height)
+  it('starts where the text started, on its baselines, with its line breaks', async () => {
+    const d = await notebook('blank')
+    const items = (await placeHandwriting(d, { ...req, box }, testHandwriting())).byPage.get('p1')!
+    expect(Math.min(...items.map((o) => o.x))).toBeGreaterThanOrEqual(103)
+    expect(Math.min(...items.map((o) => o.x))).toBeLessThan(108)
+    const near = (y: number) => lowest(items).filter((b) => Math.abs(b - y) < 0.6).length
+    expect(near(224)).toBeGreaterThan(3)
+    expect(near(250)).toBeGreaterThan(2)
+  })
+  it('on ruled paper goes to the nearest line, never a whole line away', async () => {
+    const d = await notebook('lined')
+    const items = (await placeHandwriting(d, { ...req, box }, testHandwriting())).byPage.get('p1')!
+    // typed at 224; ruled lines at 216 and 240
+    expect(lowest(items).filter((b) => Math.abs(b - 216) < 0.6).length).toBeGreaterThan(3)
+  })
+  it('keeps right alignment', async () => {
+    const d = await notebook('blank')
+    const items = (await placeHandwriting(d, { ...req, box: { ...box, align: 'right' as const } }, testHandwriting())).byPage.get('p1')!
+    const end = Math.max(...items.map((o) => o.x + o.width))
+    expect(end).toBeLessThanOrEqual(317)
+    expect(end).toBeGreaterThan(308)
+  })
+})

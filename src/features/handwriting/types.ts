@@ -36,6 +36,8 @@ export interface HandwriteOptions {
   lineHeight: number
   /** 0 (tidy) … 1 (like I really wrote it): jitter of size, slant, baseline and spacing */
   messiness: number
+  /** extra room between letters, in em (0 = natural; below 0 = tighter) */
+  spacing?: number
   /** same seed → same result (so a text box re-renders the same way) */
   seed: number
   tool?: 'ballpoint' | 'fountain' | 'pencil'
@@ -53,6 +55,8 @@ export interface Handwritten {
   height: number
   /** characters drawn with the fallback font because the handwriting doesn't have them yet */
   missing: string[]
+  /** each line's width in page points (for centred and right-aligned text) */
+  lineWidths?: number[]
   /** those characters, ready to draw in the plain font: x and y (the baseline) in page points, like the strokes */
   texts?: Array<{ text: string; x: number; y: number; size: number; color: string; line: number; width: number }>
   /** how many lines it took */
