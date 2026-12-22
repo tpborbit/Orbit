@@ -465,7 +465,7 @@ extension EditorViewController {
                 // as before it was written: the faint vowel in the middle
                 g.pad.existing = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                    SelfTest.log("snap hw-mark")
+                    SelfTest.picture("hw-mark")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { g.saveNow(); g.dismiss(animated: false) }
                 }
             }),

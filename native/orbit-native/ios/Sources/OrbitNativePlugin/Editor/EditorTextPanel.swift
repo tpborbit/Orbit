@@ -552,7 +552,7 @@ extension EditorViewController {
                     let all = ["text-fav-add", "text-kind-text", "text-font", "text-bold", "text-align-left", "text-list-check", "hw-settings"].filter { find($0, p.view) == nil }
                     let still = self.presentedViewController === p
                     SelfTest.log(fits(p) && grew && still && all.isEmpty ? "text panel PASS (height \(Int(p.preferredContentSize.height)), no scrolling)" : "text panel FAIL (height \(Int(p.preferredContentSize.height)), + works \(grew), open \(still), missing \(all))")
-                    SelfTest.log("snap text-panel")
+                    SelfTest.picture("text-panel")
                 }
             }),
             ("text panel: fonts", { [weak self] in
@@ -567,7 +567,7 @@ extension EditorViewController {
                 let ok = self.config.text["font"] as? String == "serif" && self.presentedViewController === p && p.page == .font
                 SelfTest.log(ok ? "text panel fonts PASS (picked, still open)" : "text panel fonts FAIL")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-                    SelfTest.log("snap text-panel-font")
+                    SelfTest.picture("text-panel-font")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.setTextOpt("font", old ?? "sans") }
                 }
             }),
@@ -580,7 +580,7 @@ extension EditorViewController {
                 p.show(.hand)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
                     SelfTest.log(p.ink.strokeCount > 4 && fits(p) ? "text panel hand PASS (\(p.ink.strokeCount) strokes)" : "text panel hand FAIL (strokes \(p.ink.strokeCount), height \(Int(p.preferredContentSize.height)))")
-                    SelfTest.log("snap text-panel-hand")
+                    SelfTest.picture("text-panel-hand")
                 }
             }),
             ("learn my spacing", { [weak self] in
@@ -594,5 +594,16 @@ extension EditorViewController {
                 self?.handwritingId = nil
             }),
         ]
+    }
+}
+
+extension SelfTest {
+    /// the app draws its own window (popovers and sheets too) right now, for the workflow to collect
+    static func picture(_ n: String) {
+        guard let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first { $0.isKeyWindow } }).first else { return }
+        let img = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in _ = w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("tour", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? img.jpegData(compressionQuality: 0.8)?.write(to: dir.appendingPathComponent(n + ".jpg"))
     }
 }

@@ -14,7 +14,7 @@ final class HandwritingLearnController: UIViewController {
         nav.modalPresentationStyle = .formSheet
         nav.preferredContentSize = CGSize(width: 700, height: 640)
         nav.isModalInPresentation = true
-        nav.overrideUserInterfaceStyle = p.traitCollection.userInterfaceStyle
+        nav.overrideUserInterfaceStyle = OrbitShell.state.theme.dark ? .dark : .light
         p.present(nav, animated: true)
     }
 
@@ -242,7 +242,7 @@ final class HandwritingLearnController: UIViewController {
                 guard let self = self else { return }
                 let f = self.found[0] ?? (0, 0)
                 SelfTest.log(f.0 == 16 && f.1 == 16 && self.after.strokeCount > 4 ? "hw learn PASS (16 letters)" : "hw learn FAIL (found \(f), preview \(self.after.strokeCount))")
-                SelfTest.log("snap hw-learn")
+                SelfTest.picture("hw-learn")
             }
         })
     }
