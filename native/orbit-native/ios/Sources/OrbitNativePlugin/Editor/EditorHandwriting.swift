@@ -413,6 +413,15 @@ extension EditorViewController {
                     g.view.layoutIfNeeded()
                     let ok = g.selfTestWrite()
                     SelfTest.log(ok ? "hw grid PASS (wrote “h”)" : "hw grid FAIL (not saved)")
+                    // the sheet can't be dragged while writing (the signature-pad problem)
+                    var pans = 0
+                    var v: UIView? = g.view
+                    while let x = v {
+                        pans += (x.gestureRecognizers ?? []).filter { $0 is UIPanGestureRecognizer && $0.isEnabled && !($0.view is UIScrollView) }.count
+                        if x === g.presentationController?.containerView { break }
+                        v = x.superview
+                    }
+                    SelfTest.log(g.isModalInPresentation && pans == 0 ? "hw grid sheet stays put PASS" : "hw grid sheet stays put FAIL (modal \(g.isModalInPresentation), drags \(pans))")
                     SelfTest.log("snap hw-grid")
                 }
             }),

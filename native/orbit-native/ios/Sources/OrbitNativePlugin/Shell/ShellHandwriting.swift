@@ -75,6 +75,23 @@ enum HandwritingBox {
 
 /// a box for one letter: guide lines (tall letters, x-height, baseline, tails; Thai: four bands), the letter faintly,
 /// and the Pencil's ink. Finger writes too (the simulator, and people without a Pencil).
+/// claims a touch on the writing box from its very first moment, so nothing else (the sheet's drag, a scroll)
+/// can take the pen away; the box still gets every touch itself (touchesBegan/Moved…)
+final class PenHoldGesture: UIGestureRecognizer {
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent) { state = state == .possible ? .began : .changed }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent) { state = .changed }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent) { state = .ended }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent) { state = .cancelled }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { true }
+}
+
 final class HandwritingPad: UIView {
     var key = "a" { didSet { setNeedsDisplay(); clear() } }
     var theme = ShellTheme() { didSet { ink.strokeColor = theme.text.cgColor; setNeedsDisplay() } }
@@ -93,6 +110,8 @@ final class HandwritingPad: UIView {
         super.init(frame: frame)
         isMultipleTouchEnabled = false
         isOpaque = false
+        // the pen keeps the touch: the sheet doesn't move while you write
+        addGestureRecognizer(PenHoldGesture(target: nil, action: nil))
         layer.cornerRadius = 16
         layer.cornerCurve = .continuous
         layer.borderWidth = 2
@@ -392,7 +411,9 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         }
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .pageSheet
-        if let sheet = sheetPresentationController { sheet.detents = [.large()]; sheet.prefersGrabberVisible = true }
+        // writing letters: the sheet stays put (no drag, no swipe down to close; Done closes it)
+        isModalInPresentation = true
+        if let sheet = sheetPresentationController { sheet.detents = [.large()]; sheet.prefersGrabberVisible = false }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -409,6 +430,18 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
     }
     private var keys: [String] { HandwritingKeys.tabs[curTab].keys }
     var currentKey: String { keys.indices.contains(keyIndex) ? keys[keyIndex] : keys.first ?? "a" }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // as the signature pad: the sheet's own drag gestures off while it's open, so writing never moves it
+        var v: UIView? = view
+        let container = presentationController?.containerView
+        while let x = v {
+            x.gestureRecognizers?.filter { $0 is UIPanGestureRecognizer && !($0.view is UIScrollView) }.forEach { $0.isEnabled = false }
+            if x === container { break }
+            v = x.superview
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
