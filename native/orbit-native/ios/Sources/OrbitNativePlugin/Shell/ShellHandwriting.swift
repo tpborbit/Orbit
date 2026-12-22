@@ -30,7 +30,6 @@ enum HandwritingKeys {
     /// what the tile / the writing box shows faintly
     static func ghost(_ k: String) -> String {
         if k.hasSuffix(".nofoot") { return String(k.prefix(1)) }
-        if isMark(k) { return "ก" + k }
         return k
     }
     /// the name used in messages ("h", "ี", "ญ without its foot")
@@ -53,21 +52,123 @@ enum HandwritingBox {
     /// the left guide (where letters start) as a share of the box width
     static let left: CGFloat = 0.18
 
-    /// a glyph's strokes as a path, drawn in a box of `size` (centred; marks over a faint ก that `ghostRight` returns)
-    static func path(_ g: [String: Any], key: String, in size: CGSize, em fixed: CGFloat? = nil, markAnchor: CGFloat? = nil) -> CGPath {
+    /// a glyph's strokes as a path, drawn in a box of `size`, centred (at its proper size: `fit`)
+    static func path(_ raw: [String: Any], key: String, in size: CGSize, em fixed: CGFloat? = nil) -> CGPath {
         let p = CGMutablePath()
         let em = fixed ?? em(size.height), base = baseline(size.height)
-        let adv = CGFloat(num(g["advance"], 0.6))
-        let x0: CGFloat = HandwritingKeys.isMark(key) ? (markAnchor ?? size.width * 0.62) : (size.width - adv * em) / 2
-        for s in g["strokes"] as? [[Any]] ?? [] {
-            let v = s.map { CGFloat(num($0)) }
-            guard v.count >= 3 else { continue }
+        let g = fit(raw, key: key)
+        let all = strokes(g)
+        let ink = inkOf(all)
+        let x0 = ink.isNull ? size.width / 2 : size.width / 2 - ink.midX * em
+        for v in all where v.count >= 3 {
             p.move(to: CGPoint(x: x0 + v[0] * em, y: base + v[1] * em))
             var i = 3
             if v.count == 3 { p.addLine(to: CGPoint(x: x0 + v[0] * em + 0.5, y: base + v[1] * em)) }
             while i + 2 < v.count { p.addLine(to: CGPoint(x: x0 + v[i] * em, y: base + v[i + 1] * em)); i += 3 }
         }
         return p
+    }
+
+    private static func strokes(_ g: [String: Any]) -> [[CGFloat]] {
+        (g["strokes"] as? [[Any]] ?? []).map { s in s.map { CGFloat(num($0)) } }
+    }
+
+    static func inkOf(_ all: [[CGFloat]]) -> CGRect {
+        var a = CGPoint(x: CGFloat.infinity, y: CGFloat.infinity), b = CGPoint(x: -CGFloat.infinity, y: -CGFloat.infinity)
+        for s in all {
+            var i = 0
+            while i + 1 < s.count {
+                a.x = min(a.x, s[i]); b.x = max(b.x, s[i])
+                a.y = min(a.y, s[i + 1]); b.y = max(b.y, s[i + 1])
+                i += 3
+            }
+        }
+        return a.x <= b.x ? CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y) : .null
+    }
+
+    // the same measures as the web app's engine (src/features/handwriting/engine.ts: properSize, tidyMark, fitGlyph)
+    private static let markHeight: [String: CGFloat] = ["\u{0E31}": 0.2, "\u{0E34}": 0.16, "\u{0E35}": 0.18, "\u{0E36}": 0.18, "\u{0E37}": 0.19, "\u{0E47}": 0.2, "\u{0E4D}": 0.13,
+                                                        "\u{0E48}": 0.15, "\u{0E49}": 0.17, "\u{0E4A}": 0.18, "\u{0E4B}": 0.18, "\u{0E4C}": 0.2, "\u{0E38}": 0.2, "\u{0E39}": 0.22]
+    /// where a letter's ink should start and end (em; baseline 0, up is negative)
+    static func properSize(_ key: String) -> (CGFloat, CGFloat)? {
+        if let h = markHeight[key] { return (-h, 0) }
+        let c = key.replacingOccurrences(of: ".nofoot", with: "")
+        guard c.count == 1 else { return nil }
+        if "bdfhklABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".contains(c) { return (-0.72, 0) }
+        if "acemnorsuvwxz".contains(c) { return (-0.48, 0) }
+        if "gpqy".contains(c) { return (-0.48, 0.28) }
+        if c == "t" || c == "i" { return (-0.66, 0) }
+        if c == "j" { return (-0.66, 0.28) }
+        if "ปฝฟฬ".contains(c) { return (-0.76, 0) }
+        if "ญฐฎฏฤฦ".contains(c) { return (-0.54, key.hasSuffix(".nofoot") ? 0 : 0.24) }
+        if "โใไ".contains(c) { return (-0.82, 0) }
+        if "กขฃคฅฆงจฉชซฌฑฒณดตถทธนบผพภมยรลวศษสหอฮะาเแ".contains(c) { return (-0.54, 0) }
+        return nil
+    }
+
+    /// the letter measured from its top to its bottom and brought to its proper size and place on the line; a ก
+    /// written along with a vowel or tone mark is left out
+    static func fit(_ g: [String: Any], key: String) -> [String: Any] {
+        let mark = HandwritingKeys.isMark(key), below = HandwritingKeys.belowMarks.contains(key)
+        var all = strokes(g)
+        if mark || key.hasSuffix(".nofoot") {
+            let keep = all.filter { s in
+                let mid = inkOf([s]).midY
+                return mark ? (below ? mid > -0.05 : mid < -0.42) : mid < 0.06
+            }
+            if !keep.isEmpty { all = keep }
+        }
+        var adv = CGFloat(num(g["advance"], 0.6))
+        let ink = inkOf(all)
+        if !ink.isNull, ink.height > 0.03, let want = properSize(key) {
+            let room: CGFloat = mark ? 0.2 : 0.08
+            let full = (want.1 - want.0) / ink.height
+            let k: CGFloat = full > 1 + room ? full / (1 + room) : (full < 1 - room ? full / (1 - room) : 1)
+            // a mark keeps its place in its band; a letter goes back on the line
+            let low = mark ? (below ? ink.minY + ink.height * k : ink.maxY) : min(max(ink.maxY * k, want.1 - 0.05), want.1 + 0.05)
+            all = all.map { s in
+                var o = s
+                var i = 0
+                while i + 1 < o.count {
+                    o[i] = ink.minX + (o[i] - ink.minX) * k
+                    o[i + 1] = low + (o[i + 1] - ink.maxY) * k
+                    i += 3
+                }
+                return o
+            }
+            if !mark { adv += ink.width * (k - 1) }
+        }
+        return ["advance": Double(adv), "strokes": all.map { s in s.map { Double($0) } }]
+    }
+
+    /// the letter's shape in `font`, centred on x = 0 with its baseline at y = 0. A vowel or tone mark is alone
+    /// (set on a ก so it gets its place, the ก left out); "without its foot" stops at the baseline.
+    static func ghostPath(_ key: String, font: UIFont) -> CGPath {
+        let mark = HandwritingKeys.isMark(key)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: mark ? "ก" + key : HandwritingKeys.ghost(key), attributes: [.font: font]))
+        let p = CGMutablePath()
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+            let n = CTRunGetGlyphCount(run)
+            guard n > 0, let any = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] else { continue }
+            let f = any as! CTFont
+            var glyphs = [CGGlyph](repeating: 0, count: n), spots = [CGPoint](repeating: .zero, count: n)
+            CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+            CTRunGetPositions(run, CFRange(location: 0, length: 0), &spots)
+            var ch: [UniChar] = [0x0E01], ka: [CGGlyph] = [0]
+            CTFontGetGlyphsForCharacters(f, &ch, &ka, 1)
+            for i in 0..<n where !(mark && glyphs[i] == ka[0]) {
+                var t = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: spots[i].x, ty: -spots[i].y)
+                if let q = CTFontCreatePathForGlyph(f, glyphs[i], &t) { p.addPath(q) }
+            }
+        }
+        var out: CGPath = p
+        if key.hasSuffix(".nofoot"), #available(iOS 16.0, *) {
+            out = p.intersection(CGPath(rect: CGRect(x: -2000, y: -4000, width: 6000, height: 4000 + font.pointSize * 0.03), transform: nil))
+        }
+        let b = out.boundingBoxOfPath
+        guard !b.isNull, !b.isEmpty else { return out }
+        var t = CGAffineTransform(translationX: -b.midX, y: 0)
+        return out.copy(using: &t) ?? out
     }
 }
 
@@ -142,11 +243,8 @@ final class HandwritingPad: UIView {
     var baseY: CGFloat { HandwritingBox.baseline(bounds.height) }
     var leftX: CGFloat { bounds.width * HandwritingBox.left }
     private var ghostFont: UIFont { UIFont.systemFont(ofSize: em * 0.98, weight: .light) }
-    /// the right edge of the faint ก a Thai mark is written over
-    var markAnchor: CGFloat {
-        let w = ("ก" as NSString).size(withAttributes: [.font: ghostFont]).width
-        return leftX + w + bounds.width * 0.12
-    }
+    /// a whole line of words instead of one letter (Learn my spacing)
+    var lineMode = false { didSet { setNeedsDisplay() } }
 
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
@@ -188,19 +286,20 @@ final class HandwritingPad: UIView {
             ("tails (g, p, y)" as NSString).draw(at: CGPoint(x: 18, y: baseY + 0.28 * em - 14), withAttributes: small)
             }
         }
-        // the letter, faintly, sitting on the baseline (marks over a faint ก)
-        guard strokes.isEmpty && existing == nil else { return }
-        let f = ghostFont
-        let g = HandwritingKeys.ghost(key) as NSString
-        let x = HandwritingKeys.isMark(key) ? leftX : max(leftX, (w - g.size(withAttributes: [.font: f]).width) / 2)
-        let ga: [NSAttributedString.Key: Any] = [.font: f, .foregroundColor: theme.text.withAlphaComponent(0.13)]
-        g.draw(at: CGPoint(x: x, y: baseY - f.ascender), withAttributes: ga)
+        // the letter, faintly, sitting on the baseline (a vowel or tone mark on its own, in the middle)
+        guard !lineMode, strokes.isEmpty, existing == nil else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: w / 2, y: baseY)
+        ctx.addPath(HandwritingBox.ghostPath(key, font: ghostFont))
+        ctx.setFillColor(theme.text.withAlphaComponent(0.13).cgColor)
+        ctx.fillPath()
+        ctx.restoreGState()
     }
 
     private func drawExisting() {
         old.strokeColor = theme.text.withAlphaComponent(0.3).cgColor
         guard let g = existing, bounds.width > 0 else { old.path = nil; return }
-        old.path = HandwritingBox.path(g, key: key, in: bounds.size, em: em, markAnchor: markAnchor)
+        old.path = HandwritingBox.path(g, key: key, in: bounds.size, em: em)
         setNeedsDisplay()
     }
 
@@ -283,7 +382,7 @@ final class HandwritingPad: UIView {
         let mark = HandwritingKeys.isMark(key)
         let xs = strokes.flatMap { s in stride(from: 0, to: s.count, by: 3).map { s[$0] } }
         let minX = xs.min() ?? 0, maxX = xs.max() ?? 0
-        let ox: CGFloat = mark ? markAnchor : minX - 0.04 * e
+        let ox: CGFloat = mark ? maxX : minX - 0.04 * e
         func r(_ v: CGFloat) -> Double { (Double(v) * 1000).rounded() / 1000 }
         let out = strokes.map { s -> [Double] in
             var o: [Double] = []
@@ -298,7 +397,7 @@ final class HandwritingPad: UIView {
     /// the ink as a picture for the recogniser (black on white)
     func image() -> UIImage? {
         guard !strokes.isEmpty else { return nil }
-        if fixedEm != nil, let p = ink.path {
+        if fixedEm != nil, !lineMode, let p = ink.path {
             // written small: only the letter, enlarged, or the recogniser misses it
             let b = p.boundingBoxOfPath
             let k = min(8, 150 / max(b.width, b.height, 4))
@@ -326,7 +425,7 @@ final class HandwritingPad: UIView {
 
 final class HandwritingTile: UICollectionViewCell {
     static let id = "hw-tile"
-    private let ghost = UILabel()
+    private let ghost = CAShapeLayer()
     private let shape = CAShapeLayer()
     private let tick = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
     private let count = UILabel()
@@ -339,8 +438,7 @@ final class HandwritingTile: UICollectionViewCell {
         contentView.layer.cornerRadius = 10
         contentView.layer.cornerCurve = .continuous
         contentView.layer.borderWidth = 1.5
-        ghost.textAlignment = .center
-        contentView.addSubview(ghost)
+        contentView.layer.addSublayer(ghost)
         dash.lineDashPattern = [4, 3]
         dash.lineWidth = 1
         contentView.layer.addSublayer(dash)
@@ -359,8 +457,8 @@ final class HandwritingTile: UICollectionViewCell {
     func set(key: String, versions: [[String: Any]], selected: Bool, theme t: ShellTheme) {
         self.key = key
         glyph = versions.first
-        ghost.text = HandwritingKeys.ghost(key)
-        ghost.textColor = t.text.withAlphaComponent(glyph == nil ? 0.22 : 0.07)
+        // written: only your ink (the printed letter behind it made it hard to see)
+        ghost.fillColor = t.text.withAlphaComponent(glyph == nil ? 0.24 : 0).cgColor
         contentView.backgroundColor = selected ? t.accentSoft : (glyph == nil ? t.hover : t.panel)
         contentView.layer.borderColor = (selected ? t.accent : t.separator).cgColor
         contentView.layer.borderWidth = selected ? 2 : 1.5
@@ -379,19 +477,12 @@ final class HandwritingTile: UICollectionViewCell {
         super.layoutSubviews()
         let b = contentView.bounds
         let em = HandwritingBox.em(b.height), base = HandwritingBox.baseline(b.height)
-        ghost.font = .systemFont(ofSize: em * 0.9, weight: .light)
-        ghost.sizeToFit()
-        ghost.frame = CGRect(x: 0, y: base - ghost.font.ascender, width: b.width, height: ghost.font.lineHeight)
+        var at = CGAffineTransform(translationX: b.width / 2, y: base)
+        ghost.path = HandwritingBox.ghostPath(key, font: .systemFont(ofSize: em * 0.9, weight: .light)).copy(using: &at)
         let dp = CGMutablePath()
         dp.move(to: CGPoint(x: 6, y: base)); dp.addLine(to: CGPoint(x: b.width - 6, y: base))
         dash.path = dp
-        if let g = glyph {
-            // a mark sits over the faint ก: its anchor is the ก's right edge
-            let kw = ("ก" as NSString).size(withAttributes: [.font: ghost.font!]).width
-            let fullW = (ghost.text as NSString? ?? "").size(withAttributes: [.font: ghost.font!]).width
-            let anchor = (b.width - fullW) / 2 + kw
-            shape.path = HandwritingBox.path(g, key: key, in: b.size, markAnchor: anchor)
-        } else { shape.path = nil }
+        shape.path = glyph.map { HandwritingBox.path($0, key: key, in: b.size) }
         count.frame = CGRect(x: 0, y: b.height - 15, width: b.width - 5, height: 12)
         tick.frame = CGRect(x: bounds.width - 13, y: -7, width: 20, height: 20)
     }

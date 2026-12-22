@@ -24,64 +24,6 @@ extension EditorViewController {
 
     static var handwritings: [[String: Any]] { OrbitShell.state.raw["handwritings"] as? [[String: Any]] ?? [] }
 
-    // MARK: the Text tool panel
-
-    func addHandwritingSection(_ p: OptionPanel) {
-        p.addSection("My handwriting")
-        let list = EditorViewController.handwritings
-        if list.isEmpty {
-            var c = UIButton.Configuration.gray()
-            c.title = "Make my handwriting…"
-            c.subtitle = "Write each letter once; then what you type becomes your ink"
-            c.image = UIImage(systemName: "signature")
-            c.imagePadding = 8
-            c.cornerStyle = .large
-            let b = UIButton(configuration: c)
-            b.contentHorizontalAlignment = .leading
-            b.accessibilityIdentifier = "hw-make"
-            b.addAction(UIAction { [weak self, weak p] _ in
-                p?.dismiss(animated: true) { if let self = self { ShellHandwriting.open(id: nil, from: self) } }
-            }, for: .touchUpInside)
-            p.add(b)
-            return
-        }
-        let cur = handwritingId
-        let items: [(String?, String)] = [(nil, "Off")] + list.map { ($0.str("id"), $0.str("name")) }
-        p.addTiles(items.map { (nil, $0.1) }, selected: Set(items.firstIndex { $0.0 == cur }.map { [$0] } ?? [0]), perRow: min(3, items.count), height: 38,
-                   ids: items.map { "hw-pick-\($0.0 ?? "off")" }) { [weak self] i, _ in
-            self?.handwritingId = items[i].0
-            self?.rebuildTools()
-        }
-        guard cur != nil else { return }
-        p.addToggle("Fit to the page's lines", on: handwritingLines) { [weak self] v in self?.config.text["hwLines"] = v }
-        p.addNote("Messiness: tidy … like I really wrote it")
-        p.addSlider(value: handwritingMess * 100, range: 0...100, format: { "\(Int($0))%" }) { [weak self] v in self?.config.text["hwMess"] = v / 100 }
-        p.addNote("Letter spacing: tighter … wider")
-        p.addSlider(value: handwritingSpace, range: EditorViewController.spaceRange, format: { EditorViewController.spaceName($0) }) { [weak self] v in self?.config.text["hwSpace"] = v.rounded() }
-        var c = UIButton.Configuration.plain()
-        c.title = "Convert a block of text…"
-        c.image = UIImage(systemName: "text.badge.checkmark")
-        c.imagePadding = 8
-        let b = UIButton(configuration: c)
-        b.contentHorizontalAlignment = .leading
-        b.accessibilityIdentifier = "hw-convert"
-        b.addAction(UIAction { [weak self, weak p] _ in p?.dismiss(animated: true) { self?.openHandwritingConvert() } }, for: .touchUpInside)
-        p.add(b)
-        var e = UIButton.Configuration.plain()
-        e.title = "Edit my handwriting…"
-        e.image = UIImage(systemName: "square.grid.3x3")
-        e.imagePadding = 8
-        let eb = UIButton(configuration: e)
-        eb.contentHorizontalAlignment = .leading
-        eb.addAction(UIAction { [weak self, weak p] _ in
-            p?.dismiss(animated: true) {
-                guard let self = self, let id = self.handwritingId else { return }
-                ShellHandwriting.open(id: id, name: list.first { $0.str("id") == id }?.str("name"), from: self)
-            }
-        }, for: .touchUpInside)
-        p.add(eb)
-    }
-
     // MARK: text → ink
 
     /// a text box just closed with My handwriting on: it becomes ink (the box stays if anything goes wrong)
@@ -360,6 +302,16 @@ final class HandwritingPreview: UIView {
         setNeedsLayout()
     }
     var strokeCount: Int { items.count }
+    var color: UIColor = UIColor(white: 0.12, alpha: 1) { didSet { shape.fillColor = color.cgColor } }
+
+    /// the engine's strokes (points in page points) as items to draw
+    static func items(_ strokes: Any?) -> [EdObject] {
+        (strokes as? [[String: Any]] ?? []).enumerated().compactMap { i, s in
+            let pts = (s["points"] as? [Any] ?? []).map { num($0) }
+            guard pts.count >= 3 else { return nil }
+            return EdObject.newStroke(ownerId: "preview", z: Double(i), abs: pts, tool: .ballpoint, color: "#1d1d1f", size: num(s["size"], 1.6), pressure: true)
+        }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -459,7 +411,7 @@ extension EditorViewController {
                     }
                 }
             }),
-        ]
+        ] + textPanelSelfTestSteps()
     }
 
     /// in the library: the grid (writes a letter, saves it) and its Thai tab
@@ -496,7 +448,23 @@ extension EditorViewController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     SelfTest.log(g.currentKey == "ก" && g.pad.key == "ก" ? "hw thai tab PASS" : "hw thai tab FAIL (\(g.currentKey))")
                     SelfTest.log("snap hw-thai")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { g.saveNow(); g.dismiss(animated: false) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { g.saveNow() }
+                }
+            }),
+            ("native shell: My handwriting, a Thai vowel on its own", {
+                guard let g = ShellHandwritingGrid.shown else { SelfTest.log("hw mark FAIL (grid gone)"); return }
+                // a vowel saved with a ก written along (as the box once asked for): only the vowel is kept
+                let ka: [Double] = [0.1, 0, 0.5, 0.1, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0, 0.5]
+                let old: [String: Any] = ["advance": 0, "strokes": [ka, [0.2, -0.6, 0.5, 0.4, -0.7, 0.5, 0.5, -0.6, 0.5]]]
+                let n = (HandwritingBox.fit(old, key: "ี")["strokes"] as? [[Double]])?.count ?? 0
+                let f = UIFont.systemFont(ofSize: 100, weight: .light)
+                let mark = HandwritingBox.ghostPath("ี", font: f).boundingBoxOfPath, letter = HandwritingBox.ghostPath("ก", font: f).boundingBoxOfPath
+                let alone = !mark.isEmpty && mark.maxY < letter.minY + 12 && abs(mark.midX) < 1
+                SelfTest.log(n == 1 && alone ? "hw mark PASS (only the vowel, centred)" : "hw mark FAIL (strokes \(n), ghost \(mark), ก \(letter))")
+                if let i = HandwritingKeys.tabs[1].keys.firstIndex(of: "ี") { g.pickKey(i) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    SelfTest.log("snap hw-mark")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { g.saveNow(); g.dismiss(animated: false) }
                 }
             }),
         ]

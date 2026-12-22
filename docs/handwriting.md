@@ -67,3 +67,15 @@ Web code can call `placeHandwriting(doc, request, hw?)` from src/features/handwr
   Numbers & symbols `0–9 . , ! ? ( ) : ; - – / % + = " ' & @ # * _`.
   Glyph boxes: em box = writing box height / 1.3, baseline at 72 % of the box height, x from the box's left guide; strokes are the Pencil points
   (x, y, force 0…1). Marks: x = 0 is the right edge of the faint ก the mark is written over; advance 0.
+
+## Marks, sizes and learned spacing (Dec 2026)
+
+- The writing box shows a vowel or tone mark alone, centred (no ก under it). Marks are stored ending at x = 0. Marks
+  saved earlier with a ก traced along are cleaned when used (`tidyMark`; Swift `HandwritingBox.fit`), nothing is rewritten.
+- `fitGlyph`: every letter is measured from its top to its bottom and brought to its proper height and place on the line
+  (`properSize`), keeping its shape and up to 8 % of its own height. Punctuation stays as written. The record keeps the
+  letters as written; both the engine and the grid's tiles apply the same measures (keep the two tables the same).
+- Marks sit just clear of the consonant's own ink (`markGap`), tone marks over a vowel (`TONE_GAP`).
+- `letterGap`, `wordGap`, `markGap` (em, optional) come from "Learn from my words" (`learn.ts`, command
+  `handwritingLearn` {id, lines: JSON [{text, strokes}], save, addVersions, sample, requestId} → `handwritingLearned`;
+  `reset: true` forgets them). The Letter spacing slider works on top.

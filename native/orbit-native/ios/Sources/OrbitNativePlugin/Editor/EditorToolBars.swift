@@ -296,9 +296,11 @@ final class OptionPanelPopover: NSObject, UIPopoverPresentationControllerDelegat
 
 /// the panel opened from a value on a tool's bar, or by tapping the tool again: sections of sizes, colours and
 /// choices. It scrolls when it's taller than the screen and opens where you left it (per tool).
-final class OptionPanel: UIViewController, UIColorPickerViewControllerDelegate {
-    private let stack = UIStackView()
-    private let scroller = UIScrollView()
+class OptionPanel: UIViewController, UIColorPickerViewControllerDelegate {
+    let stack = UIStackView()
+    let scroller = UIScrollView()
+    /// the width of its rows
+    var panelWidth: CGFloat { 300 }
     private var colourDone: ((String) -> Void)?
     /// where its scroll is kept between openings ("eraser", "laser", "text", "shapes")
     var memoryKey: String?
@@ -321,14 +323,14 @@ final class OptionPanel: UIViewController, UIColorPickerViewControllerDelegate {
             stack.trailingAnchor.constraint(equalTo: scroller.contentLayoutGuide.trailingAnchor, constant: -16),
             stack.topAnchor.constraint(equalTo: scroller.contentLayoutGuide.topAnchor, constant: 14),
             stack.bottomAnchor.constraint(equalTo: scroller.contentLayoutGuide.bottomAnchor, constant: -16),
-            stack.widthAnchor.constraint(equalToConstant: 300),
+            stack.widthAnchor.constraint(equalToConstant: panelWidth),
         ])
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let h = stack.systemLayoutSizeFitting(CGSize(width: 300, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
-        let want = CGSize(width: 332, height: min(640, h + 30))
+        let h = stack.systemLayoutSizeFitting(CGSize(width: panelWidth, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+        let want = CGSize(width: panelWidth + 32, height: min(640, h + 30))
         if preferredContentSize != want { preferredContentSize = want }
         if !restored, let k = memoryKey, scroller.contentSize.height > scroller.bounds.height + 1 {
             restored = true

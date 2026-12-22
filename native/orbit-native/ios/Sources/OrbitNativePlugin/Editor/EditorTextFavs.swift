@@ -21,6 +21,14 @@ extension EditorViewController {
         return f
     }
 
+    /// its name: yours, or its kind / font and size ("Title 32", "Serif 20")
+    static func textFavName(_ f: [String: Any]) -> String {
+        if let n = f["name"] as? String, !n.isEmpty { return n }
+        let kind = ["heading": "Title", "sticky": "Note", "callout": "Callout", "checklist": "Checklist"][f["variant"] as? String ?? ""]
+        let font = f["font"] as? String ?? "sans"
+        return "\(kind ?? (font == "sans" ? "Text" : OrbitFonts.label(font))) \(Int(num(f["fontSize"], 20)))"
+    }
+
     /// use a favourite: the Text tool takes it, and so do selected (or the typed-in) text boxes
     func applyTextFavourite(_ f: [String: Any]) {
         for k in EditorViewController.textFavKeys {
@@ -67,10 +75,10 @@ extension EditorViewController {
 
     func saveTextFavourite() {
         var all = EditorViewController.textFavourites
-        guard all.count < 8 else { showToast("Up to 8 favourites · hold one to remove it"); return }
+        guard all.count < 8 else { showToast("Up to 8 saved styles · hold one to remove it"); return }
         all.append(currentTextFavourite())
         EditorViewController.textFavourites = all
-        showToast("Saved as a favourite")
+        showToast("Style saved")
         rebuildTools()
     }
 

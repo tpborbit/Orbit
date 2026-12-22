@@ -82,6 +82,7 @@ export function summary(h: Handwriting) {
     numbers: count(h, NUMBER_KEYS),
     numbersOf: NUMBER_KEYS.length,
     keys: Object.keys(h.glyphs).filter((k) => h.glyphs[k]?.length),
+    learned: h.letterGap !== undefined || h.wordGap !== undefined || h.markGap !== undefined,
     isDefault: defaultHandwritingId() === h.id,
     updatedAt: h.updatedAt,
   }

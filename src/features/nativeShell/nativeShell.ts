@@ -667,6 +667,28 @@ export function useNativeShellBridge() {
           push()
           break
         }
+        case 'handwritingLearn': {
+          // My handwriting › Learn from my words: every line so far; `save` keeps what was learned, `reset` forgets it
+          const h = await db.handwritings.get(s('id'))
+          if (!h) break
+          if (c.reset) {
+            const plain = { ...h, updatedAt: nowIso() }
+            delete plain.letterGap
+            delete plain.wordGap
+            delete plain.markGap
+            await db.handwritings.put(plain)
+            break
+          }
+          const [{ learn, withLearned }, { handwrite }] = await Promise.all([import('../handwriting/learn'), import('../handwriting/engine')])
+          const l = learn(JSON.parse(s('lines') || '[]'), h)
+          const after = withLearned(h, l, c.addVersions !== false)
+          if (c.save) await import('../handwriting/store').then((m) => m.saveHandwriting(after))
+          const show = (x: Handwriting) => handwrite(s('sample') || 'Mast cells', x, { size: 26, color: '#1d1d1f', width: 2000, lineHeight: 40, messiness: 0.2, seed: 5 }).strokes
+          void OrbitNative.shellReply({
+            json: JSON.stringify({ kind: 'handwritingLearned', requestId: s('requestId'), saved: !!c.save, lines: l.lines, learned: l.letterGap !== undefined, letterGap: l.letterGap, wordGap: l.wordGap, markGap: l.markGap, before: show(h), after: show(after) }),
+          })
+          break
+        }
         case 'handwritingDelete':
           await import('../handwriting/store').then((m) => m.deleteHandwriting(s('id')))
           break

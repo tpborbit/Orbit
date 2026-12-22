@@ -328,6 +328,8 @@ enum OrbitShell {
         case "handwriting":
             // My handwriting: the record the grid asked for (handwritingGet)
             ShellHandwritingGrid.shown?.load(d["json"])
+        case "handwritingLearned":
+            HandwritingLearnController.shown?.learned(d)
         case "fileReady":
             if let id = d["fileId"] as? String { root?.notebooks.fileReady(id) }
         case "events":

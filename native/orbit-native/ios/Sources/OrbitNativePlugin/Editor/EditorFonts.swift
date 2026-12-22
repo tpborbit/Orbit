@@ -12,6 +12,9 @@ enum OrbitFonts {
         return u
     }
     private static var loaded = false
+    /// fonts used lately, newest first (the Text panel's top row)
+    static var recent: [String] { UserDefaults.standard.stringArray(forKey: "orbit-font-recent") ?? [] }
+    static func used(_ key: String) { UserDefaults.standard.set(Array(([key] + recent.filter { $0 != key }).prefix(6)), forKey: "orbit-font-recent") }
     /// PostScript names of the fonts you imported
     static var imported: [String] {
         get { UserDefaults.standard.stringArray(forKey: "orbit-imported-fonts") ?? [] }
@@ -190,12 +193,12 @@ final class FontPickerController: UITableViewController, UISearchResultsUpdating
 
 extension EditorViewController {
     /// opens the font list; `done` gets the chosen font's key
-    func openFontPicker(current: String?, _ done: @escaping (String) -> Void) {
+    func openFontPicker(current: String?, over: UIViewController? = nil, _ done: @escaping (String) -> Void) {
         let vc = FontPickerController(current: current, pick: done)
         let nav = UINavigationController(rootViewController: vc)
         nav.modalPresentationStyle = .formSheet
         nav.preferredContentSize = CGSize(width: 460, height: 640)
         nav.overrideUserInterfaceStyle = config.darkUI ? .dark : .light
-        present(nav, animated: true)
+        (over ?? self).present(nav, animated: true)
     }
 }
