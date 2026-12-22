@@ -351,7 +351,7 @@ class ShellPage: UIView {
         var right: [UIView] = []
         // a study task: "for Pharmacology" (its exam)
         if !task.str("forExam").isEmpty, let ex = st.tasks.first(where: { $0.str("id") == task.str("forExam") }) {
-            let pill = PaddedLabel()
+            let pill = PillLabel()
             pill.text = "for " + ex.str("title")
             pill.font = t.font(11, .semibold)
             pill.textColor = t.dark ? UIColor(red: 1, green: 0.62, blue: 0.55, alpha: 1) : UIColor(red: 0.64, green: 0.27, blue: 0.18, alpha: 1)
@@ -954,7 +954,7 @@ final class ShellSubtasks: UITableViewController {
 
 
 /// a label with room around its text (small pills)
-final class PaddedLabel: UILabel {
+final class PillLabel: UILabel {
     var insets = UIEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
     override func drawText(in rect: CGRect) { super.drawText(in: rect.inset(by: insets)) }
     override var intrinsicContentSize: CGSize {

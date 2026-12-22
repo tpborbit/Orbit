@@ -238,9 +238,10 @@ extension ShellPage {
 
 /// a deck drawn as a small stack of cards: its name, how many cards, how much is learnt, and a red badge with
 /// how many are due. Also the dashed "＋ New deck" stack, and the first-time sample card that flips.
-final class ShellDeckStack: UIControl, UIContextMenuInteractionDelegate {
+final class ShellDeckStack: UIControl {
     static let size = CGSize(width: 156, height: 116)
-    var menu: UIMenu? { didSet { if menu != nil && interactions.isEmpty { addInteraction(UIContextMenuInteraction(delegate: self)) } } }
+    /// long press: Quiz, Edit, Share, Export, Delete (UIControl's own context menu)
+    var menu: UIMenu? { didSet { isContextMenuInteractionEnabled = menu != nil } }
     private let t: ShellTheme
     private let front = UIView()
     private let nameLabel = UILabel()
@@ -384,7 +385,7 @@ final class ShellDeckStack: UIControl, UIContextMenuInteractionDelegate {
 
     var isFlipped: Bool { flipped }
 
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
         guard let m = menu else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in m }
     }
