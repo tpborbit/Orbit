@@ -138,7 +138,10 @@ final class TextPanel: OptionPanel {
         l.font = .systemFont(ofSize: 16, weight: .semibold)
         l.textAlignment = .center
         let space = UIView()
-        let r = row([back, l, space], equal: true)
+        // the same room on both sides, so the title is in the middle and never cut
+        back.widthAnchor.constraint(equalToConstant: 76).isActive = true
+        space.widthAnchor.constraint(equalToConstant: 76).isActive = true
+        let r = row([back, l, space], equal: false)
         back.contentHorizontalAlignment = .leading
         r.heightAnchor.constraint(equalToConstant: 32).isActive = true
         add(r)
