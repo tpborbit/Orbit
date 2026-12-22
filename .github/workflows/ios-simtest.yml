@@ -36,6 +36,8 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || st=$?
           tail -n 30 build.log
           grep -E "error: |\.swift:[0-9]+:[0-9]+: error" build.log | sort -u | head -40 || true
+          # a compiler crash says no "error:": show its stack dump and what failed
+          grep -nE "Stack dump|Segmentation|Assertion|nonzero exit|Please submit a bug|While (type-checking|evaluating|emitting)|Abort trap|Illegal instruction" build.log | head -30 || true
           exit $st
       - name: Run the self-test on an iPad simulator
         run: |
