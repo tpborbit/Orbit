@@ -557,7 +557,7 @@ export async function openNativeEditor(
               }
               const size = Math.max(4, a.size)
               const r = handwrite(a.text, hand, { size, color: a.color, width: a.width ?? 500, lineHeight: a.lineHeight ?? size * 1.35, messiness: a.messiness ?? 0.35, seed: a.seed ?? 1, tool: a.tool, firstBaseline: size * 0.9 })
-              send({ handwritten: { requestId: a.requestId ?? '', ok: true, preview: true, strokes: r.strokes, missing: r.missing } })
+              send({ handwritten: { requestId: a.requestId ?? '', ok: true, preview: true, strokes: r.strokes, texts: r.texts ?? [], missing: r.missing } })
               break
             }
             const { placeHandwriting } = await import('../handwriting/place')

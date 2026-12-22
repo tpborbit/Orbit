@@ -236,8 +236,15 @@ final class HandwritingPad: UIView {
         cur += [pt.x, pt.y, f]
     }
 
+    /// only the Apple Pencil writes here (a resting hand or finger never makes a mark), unless Settings ›
+    /// Pencil & touch is "Finger draws too"
+    static var fingerWrites: Bool { OrbitShell.state.setting("inputMode", "pencil-write-finger-nav") == "finger-draw" }
+    private var writing = false
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = touches.first else { return }
+        writing = t.type == .pencil || HandwritingPad.fingerWrites
+        guard writing else { return }
         pauseTimer?.invalidate()
         if strokes.isEmpty { onStart?() }
         cur = []
@@ -246,11 +253,13 @@ final class HandwritingPad: UIView {
         setNeedsDisplay()
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first else { return }
+        guard writing, let t = touches.first else { return }
         for c in event?.coalescedTouches(for: t) ?? [t] { add(c) }
         redrawInk()
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard writing else { return }
+        writing = false
         if !cur.isEmpty { strokes.append(cur) }
         cur = []
         redrawInk()
@@ -258,7 +267,7 @@ final class HandwritingPad: UIView {
         pauseTimer?.invalidate()
         pauseTimer = Timer.scheduledTimer(withTimeInterval: 1.6, repeats: false) { [weak self] _ in self?.onPause?() }
     }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { cur = []; redrawInk() }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { writing = false; cur = []; redrawInk() }
     func stopTimer() { pauseTimer?.invalidate() }
 
     /// the written strokes as a glyph in em units (docs/handwriting.md)
@@ -387,6 +396,9 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
     private let seg = UISegmentedControl(items: HandwritingKeys.tabs.map { $0.name })
     private var tiles: UICollectionView!
     private let caption = UILabel()
+    /// the writing box's size: small is easier for some letters; letters are kept in em, so any size gives the same font
+    private let boxSize = UISegmentedControl(items: ["S", "M", "L"])
+    static let boxKey = "orbit-hw-box"
     let pad = HandwritingPad()
     private let clearButton = UIButton(type: .system)
     private let anotherButton = UIButton(type: .system)
@@ -487,6 +499,16 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         tiles.accessibilityIdentifier = "hw-tiles"
         caption.font = .systemFont(ofSize: 12, weight: .semibold)
         caption.textColor = t.text2
+        boxSize.selectedSegmentIndex = UserDefaults.standard.object(forKey: ShellHandwritingGrid.boxKey) as? Int ?? 2
+        boxSize.accessibilityIdentifier = "hw-box-size"
+        boxSize.accessibilityLabel = "Writing box size"
+        boxSize.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            UserDefaults.standard.set(self.boxSize.selectedSegmentIndex, forKey: ShellHandwritingGrid.boxKey)
+            // what's half written was at the old size: start the letter again at the new one
+            self.pad.clear()
+            UIView.animate(withDuration: 0.2) { self.view.setNeedsLayout(); self.view.layoutIfNeeded() }
+        }, for: .valueChanged)
         pad.theme = t
         pad.backgroundColor = t.dark ? UIColor(white: 0.12, alpha: 1) : .white
         pad.onPause = { [weak self] in self?.commitWriting(advance: true) }
@@ -512,7 +534,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         clearButton.addAction(UIAction { [weak self] _ in self?.clearLetter() }, for: .touchUpInside)
         anotherButton.addAction(UIAction { [weak self] _ in self?.writeAnother() }, for: .touchUpInside)
         advanceButton.addAction(UIAction { [weak self] _ in self?.commitWriting(advance: true) }, for: .touchUpInside)
-        [nameButton, progressLabel, doneButton, moreButton, seg, tiles, caption, pad, clearButton, anotherButton, advanceButton, status].forEach { view.addSubview($0) }
+        [nameButton, progressLabel, doneButton, moreButton, seg, tiles, caption, boxSize, pad, clearButton, anotherButton, advanceButton, status].forEach { view.addSubview($0) }
         if !loaded { OrbitShell.command("handwritingGet", ["id": hwId]) }
         refresh()
     }
@@ -542,14 +564,17 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         seg.frame = CGRect(x: side, y: y, width: w, height: 34)
         y += 42
         let buttonsH: CGFloat = 48
-        let padH = min(250, max(190, (b.height - y) * 0.36))
+        let fullH = min(250, max(190, (b.height - y) * 0.36))
+        let padH = fullH * [0.5, 0.72, 1][max(0, min(2, boxSize.selectedSegmentIndex))]
         let bottom = b.height - sa.bottom - 12
         let buttonsY = bottom - buttonsH
         let padY = buttonsY - 10 - padH
         let capY = padY - 24
         tiles.frame = CGRect(x: side, y: y, width: w, height: max(80, capY - y - 4))
-        caption.frame = CGRect(x: side, y: capY, width: w, height: 18)
+        caption.frame = CGRect(x: side, y: capY, width: w - 140, height: 18)
+        boxSize.frame = CGRect(x: side + w - 126, y: capY - 7, width: 126, height: 28)
         pad.frame = CGRect(x: side, y: padY, width: w, height: padH)
+        pad.setNeedsDisplay()
         status.frame = CGRect(x: side, y: buttonsY - 2, width: 0, height: 0)
         let gap: CGFloat = 10
         let bw = (w - gap * 2) / 3.4
@@ -784,6 +809,21 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
     // MARK: the self-test
 
     /// writes "h" (or the selected letter) as two strokes, keeps it, and says whether it was saved
+    /// the box at size S: shorter, and a letter written in it saves the same way
+    func selfTestSmallBox() -> (Bool, CGFloat, CGFloat) {
+        let big = pad.bounds.height
+        boxSize.selectedSegmentIndex = 0
+        boxSize.sendActions(for: .valueChanged)
+        view.layoutIfNeeded()
+        let small = pad.bounds.height
+        if let i = HandwritingKeys.tabs[curTab].keys.firstIndex(of: "n") { pickKey(i) }
+        let ok = selfTestWrite()
+        boxSize.selectedSegmentIndex = 2
+        boxSize.sendActions(for: .valueChanged)
+        view.layoutIfNeeded()
+        return (ok && small < big * 0.7, big, small)
+    }
+
     func selfTestWrite() -> Bool {
         let w = pad.bounds.width, e = pad.em, b = pad.baseY, x = w * 0.45
         pad.write([[x, b - 0.72 * e, 0.5, x, b - 0.3 * e, 0.6, x, b, 0.5],

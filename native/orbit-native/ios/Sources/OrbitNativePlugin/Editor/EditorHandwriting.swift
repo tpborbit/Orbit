@@ -178,6 +178,14 @@ extension EditorViewController {
                 z += 1
                 out.append(o)
             }
+            // letters not written yet: in the plain font where they belong (the preview shows them too)
+            for t in d["texts"] as? [[String: Any]] ?? [] {
+                let fs = num(t["size"], size) * 0.92
+                let it: [String: Any] = ["id": newId(), "ownerId": ownerId, "type": "text", "x": x + num(t["x"]), "y": y + num(t["y"]) - fs * 1.05,
+                                         "width": max(fs, num(t["width"]) + fs * 0.3), "height": fs * 1.4, "rotation": 0, "z": z, "locked": false, "groupId": group,
+                                         "data": ["variant": "text", "text": t["text"] as? String ?? "", "fontSize": fs, "color": t["color"] as? String ?? color]]
+                if let o = EdObject(it) { out.append(o); z += 1 }
+            }
         }
         return out
     }
@@ -278,7 +286,7 @@ final class HandwritingConvertController: UIViewController, UITextViewDelegate {
         h.handwrite(text: text, ownerId: pg.ownerId, x: 0, y: 0, width: width, size: num(h.config.text["fontSize"], 20),
                     color: "#1d1d1f", handwritingId: hid, replaceId: nil, seed: "convert", preview: { [weak self] items, missing in
             self?.preview.set(items, width: width)
-            self?.note.text = missing.isEmpty ? "Your handwriting, as it will be on the page." : "Not in your handwriting yet: \(Array(Set(missing)).sorted().prefix(8).joined(separator: " "))"
+            self?.note.text = missing.isEmpty ? "Your handwriting, as it will be on the page." : "Not written yet, so in the normal font (grey): \(Array(Set(missing)).sorted().prefix(8).joined(separator: " "))"
         })
     }
 
@@ -315,6 +323,7 @@ final class HandwritingPreview: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private var labels: [CATextLayer] = []
     func set(_ list: [EdObject], width: Double) {
         items = list
         pageWidth = max(1, width)
@@ -342,6 +351,18 @@ final class HandwritingPreview: UIView {
             if let q = Ink.strokePath(points: abs, tool: o.tool, size: o.size, pressure: o.pressure).copy(using: &t) { p.addPath(q) }
         }
         shape.path = p
+        // the plain-font parts (letters not written yet), grey so it's clear they aren't ink
+        labels.forEach { $0.removeFromSuperlayer() }
+        labels = items.filter { $0.type == "text" }.map { o in
+            let l = CATextLayer()
+            let d = o.raw["data"] as? [String: Any] ?? [:]
+            let fs = CGFloat(num(d["fontSize"], 16)) * s
+            l.string = NSAttributedString(string: d["text"] as? String ?? "", attributes: [.font: UIFont.systemFont(ofSize: fs), .foregroundColor: UIColor(white: 0.45, alpha: 1)])
+            l.contentsScale = UIScreen.main.scale
+            l.frame = CGRect(x: 12 + CGFloat(o.x) * s, y: 12 + CGFloat(o.y) * s, width: CGFloat(o.width) * s + 4, height: CGFloat(o.height) * s)
+            layer.addSublayer(l)
+            return l
+        }
     }
 }
 
@@ -422,6 +443,9 @@ extension EditorViewController {
                         v = x.superview
                     }
                     SelfTest.log(g.isModalInPresentation && pans == 0 ? "hw grid sheet stays put PASS" : "hw grid sheet stays put FAIL (modal \(g.isModalInPresentation), drags \(pans))")
+                    let (small, h0, h1) = g.selfTestSmallBox()
+                    SelfTest.log(small ? "hw small box PASS (\(Int(h0)) → \(Int(h1)))" : "hw small box FAIL (\(Int(h0)) → \(Int(h1)))")
+                    SelfTest.log(!HandwritingPad.fingerWrites ? "hw pencil only PASS" : "hw pencil only FAIL (finger writes)")
                     SelfTest.log("snap hw-grid")
                 }
             }),

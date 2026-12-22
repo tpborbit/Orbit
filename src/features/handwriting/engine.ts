@@ -97,6 +97,8 @@ interface LaidCluster {
   missing: string[]
   space: boolean
   at: number
+  /** not (all) written yet: this cluster's text, drawn in the Text tool's font instead of ink */
+  fallback?: string
 }
 
 /** pick a written version of a key: by seed, avoiding the one used last time for the same key */
@@ -109,7 +111,22 @@ function pick(hw: Handwriting, key: string, r: () => number, last: Map<string, n
   return vs[k]
 }
 
-function layCluster(c: Cluster, hw: Handwriting, seed: number, last: Map<string, number>): LaidCluster {
+/** width of text in the plain font, in em, when the caller can't measure it */
+export function estimateWidth(text: string): number {
+  let w = 0
+  for (const ch of Array.from(text)) {
+    if (isMark(ch) || ch === NIKHAHIT) continue
+    if (/[\u0E00-\u0E7F]/.test(ch)) w += 0.58
+    else if (/[il.,:;'|!]/.test(ch)) w += 0.28
+    else if (/[mwMW@%]/.test(ch)) w += 0.82
+    else if (/[A-Z]/.test(ch)) w += 0.66
+    else if (/[0-9]/.test(ch)) w += 0.56
+    else w += 0.52
+  }
+  return Math.max(0.2, w)
+}
+
+function layCluster(c: Cluster, hw: Handwriting, seed: number, last: Map<string, number>, measure?: (text: string) => number): LaidCluster {
   const r = rng(mix(seed, c.at))
   const missing: string[] = []
   if (c.base === ' ' || c.base === '\t') {
@@ -147,6 +164,12 @@ function layCluster(c: Cluster, hw: Handwriting, seed: number, last: Map<string,
     const g = pick(hw, m, r, last)
     if (g) parts.push({ glyph: g, dx: belowEdge, dy: 0 })
     else missing.push(m)
+  }
+  if (missing.length) {
+    // something here isn't written yet: the whole cluster in the plain font (never half ink, half gap)
+    const text = c.base + c.above.join('') + c.below.join('') + c.tones.join('')
+    const em = measure ? measure(text) : estimateWidth(text)
+    return { advance: em + 0.06, parts: [], missing, space: false, at: c.at, fallback: text }
   }
   return { advance, parts, missing, space: false, at: c.at }
 }
@@ -202,6 +225,7 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
   const last = new Map<string, number>()
   const missing = new Set<string>()
   const strokes: Handwritten['strokes'] = []
+  const texts: NonNullable<Handwritten['texts']> = []
   // lines of laid-out clusters
   const lines: LaidCluster[][] = []
   let offset = 0
@@ -218,7 +242,7 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
       lineW = 0
     }
     for (const w of words(cs, para)) {
-      const laid = w.map((c) => layCluster(c, hw, opts.seed, last))
+      const laid = w.map((c) => layCluster(c, hw, opts.seed, last, opts.measure))
       const ww = laid.reduce((s, l) => s + l.advance, 0) * size
       if (laid.length === 1 && laid[0].space) {
         if (line.length) {
@@ -252,6 +276,14 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
     let x = 0
     for (const l of line) {
       for (const m of l.missing) missing.add(m)
+      if (l.fallback) {
+        // merged with the previous fallback on this line when they touch, so a word comes out as one piece of text
+        const prev = texts[texts.length - 1]
+        if (prev && prev.line === n && Math.abs(prev.x + prev.width - x) < 0.5) {
+          prev.text += l.fallback
+          prev.width += l.advance * size
+        } else texts.push({ text: l.fallback, x, y: baseY, size, color: opts.color, line: n, width: l.advance * size })
+      }
       if (!l.space && l.parts.length) {
         const r = rng(mix(opts.seed ^ 0x2545f491, l.at))
         const scale = size * (1 + (r() - 0.5) * 0.12 * mess)
@@ -277,7 +309,7 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
     maxW = Math.max(maxW, x)
   })
   const height = lines.length ? firstBaseline + (lines.length - 1) * opts.lineHeight + size * 0.35 : 0
-  return { strokes, width: maxW, height, missing: [...missing], lines: lines.length }
+  return { strokes, texts, width: maxW, height, missing: [...missing], lines: lines.length }
 }
 
 /** which keys a handwriting still needs, for a set of characters (the grid's progress) */

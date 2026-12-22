@@ -41,6 +41,8 @@ export interface HandwriteOptions {
   tool?: 'ballpoint' | 'fountain' | 'pencil'
   /** where the first line's baseline sits, from the top (default 0.8 × size); line n is at firstBaseline + n × lineHeight */
   firstBaseline?: number
+  /** width of text in the plain font, in em (a canvas measure); estimated when not given */
+  measure?: (text: string) => number
 }
 
 /** the result: strokes in page points relative to the text's top-left, and what couldn't be drawn */
@@ -51,6 +53,8 @@ export interface Handwritten {
   height: number
   /** characters drawn with the fallback font because the handwriting doesn't have them yet */
   missing: string[]
+  /** those characters, ready to draw in the plain font: x and y (the baseline) in page points, like the strokes */
+  texts?: Array<{ text: string; x: number; y: number; size: number; color: string; line: number; width: number }>
   /** how many lines it took */
   lines: number
 }

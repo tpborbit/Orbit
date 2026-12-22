@@ -62,6 +62,19 @@ export function ruling(page: DocPage): { first: number; step: number; left: (y: 
   }
 }
 
+/** the plain font's width of a text, in em (a canvas measure in the app; estimated in tests) */
+function fontMeasure(): ((text: string) => number) | undefined {
+  try {
+    if (typeof document === 'undefined') return undefined
+    const ctx = document.createElement('canvas').getContext('2d')
+    if (!ctx) return undefined
+    ctx.font = '100px -apple-system, "Helvetica Neue", "Sukhumvit Set", "Thonburi", sans-serif'
+    return (text) => ctx.measureText(text).width / 100
+  } catch {
+    return undefined
+  }
+}
+
 /** write `req.text` onto the page; saves the items (and any new pages) and returns them */
 export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest, hw?: Handwriting): Promise<HandwriteResult> {
   const groupId = newId()
@@ -82,7 +95,7 @@ export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest
   // the first baseline: on the first ruled line at or below where 0.8 × size from the top falls
   const firstBaselineAt = (top: number) => (rule ? rule.first + rule.step * Math.max(0, Math.ceil((top + size * 0.8 - rule.first) / rule.step - 1e-6)) : top + size * 0.8)
   const seed = req.seed ?? (Math.random() * 2 ** 31) | 0
-  const r = handwrite(req.text, hand, { size, color: req.color, width, lineHeight, messiness: req.messiness ?? 0.35, seed, tool: req.tool, firstBaseline: 0 })
+  const r = handwrite(req.text, hand, { size, color: req.color, width, lineHeight, messiness: req.messiness ?? 0.35, seed, tool: req.tool, firstBaseline: 0, measure: fontMeasure() })
   // place line by line: this page first, then new pages after it as needed
   const bottom = (p: DocPage) => p.height - MARGIN
   const newPages: DocPage[] = []
@@ -137,6 +150,32 @@ export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest
       locked: false,
       groupId,
       data: { tool: req.tool ?? 'ballpoint', color: s.color, size: s.size, opacity: 1, points: pts, pressure: false },
+      createdAt: now,
+      updatedAt: now,
+    } as unknown as CanvasObject
+    const list = byPage.get(spot.page.id) ?? []
+    list.push(o)
+    byPage.set(spot.page.id, list)
+  }
+  // letters not written yet: in the plain font, where they belong, grouped with the ink
+  for (const t of r.texts ?? []) {
+    const spot = lineSpot[t.line] ?? lineSpot[lineSpot.length - 1]
+    if (!spot) continue
+    const dy = spot.baseline - t.line * lineHeight
+    const fontSize = t.size * 0.92
+    const o = {
+      id: newId(),
+      ownerId: `${doc.id}:${spot.page.id}`,
+      type: 'text',
+      x: t.x + spot.x,
+      y: t.y + dy - fontSize * 1.05,
+      width: Math.max(fontSize, t.width + fontSize * 0.3),
+      height: fontSize * 1.4,
+      rotation: 0,
+      z: (z += 1e-9),
+      locked: false,
+      groupId,
+      data: { variant: 'text', text: t.text, fontSize, color: t.color },
       createdAt: now,
       updatedAt: now,
     } as unknown as CanvasObject

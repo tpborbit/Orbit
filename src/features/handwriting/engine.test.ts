@@ -115,3 +115,28 @@ describe('handwrite: Thai', () => {
     expect(r.width).toBeLessThanOrEqual(120)
   })
 })
+
+describe('handwrite: letters not written yet use the plain font', () => {
+  it('a missing letter becomes text in the plain font at its place; neighbours merge into one piece', () => {
+    const hw = dots({ a: [{ adv: 0.5 }], ' ': [{ adv: 0.3 }] })
+    const r = handwrite('a bcd a', hw, opts({ measure: (t) => t.length * 0.5 }))
+    // only the two a's are ink
+    expect(r.strokes).toHaveLength(2)
+    expect(r.texts).toHaveLength(1)
+    expect(r.texts?.[0].text).toBe('bcd')
+    expect(r.texts?.[0].x).toBeCloseTo((0.5 + 0.3) * 20)
+    expect(r.texts?.[0].y).toBeCloseTo(16) // on the baseline
+    expect(r.missing.sort()).toEqual(['b', 'c', 'd'])
+  })
+  it('a Thai syllable with an unwritten mark comes out whole in the font, never half ink', () => {
+    const hw = dots({ ก: [{ adv: 0.6 }], 'ี': [{ adv: 0 }] })
+    const r = handwrite('กี่', hw, opts())
+    expect(r.strokes).toHaveLength(0)
+    expect(r.texts?.[0].text).toBe('กี่')
+    expect(r.missing).toEqual(['่'])
+  })
+  it('a fully written text has no font parts', () => {
+    const r = handwrite('hello', testHandwriting(), opts())
+    expect(r.texts ?? []).toHaveLength(0)
+  })
+})
