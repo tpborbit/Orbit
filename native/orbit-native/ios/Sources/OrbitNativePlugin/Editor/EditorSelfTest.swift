@@ -86,6 +86,7 @@ extension EditorViewController {
             ("focus reset (end)", { [weak self] in self?.focusAction("reset") }),
             ("since 1027: edited toolbar colour shows at once", { [weak self] in self?.selfTestLiveColour() }),
             ("since 1027: lasso ink + text use the picture frame", { [weak self] in self?.selfTestGroupFrame() }),
+            ("lasso: only what you circle (not a big rectangle around it)", { [weak self] in self?.selfTestLassoOnlyCircled() }),
             ("since 1027: study tape", { [weak self] in self?.selfTestTape() }),
             ("since 1027: line across pages erases from the next page", { [weak self] in self?.selfTestCrossPageErase() }),
             ("since 1027: pasted picture beats the [obj] placeholder", { [weak self] in
@@ -1526,6 +1527,36 @@ extension EditorViewController {
         check("lock (selection closed, card gone)", (model.objects[a]?.locked ?? false) && selection.isEmpty && view.viewWithTag(7310) == nil)
         SelfTest.log(ok ? "picture check PASS" : "picture check FAIL")
         model.commit([(a, nil), (b, nil)])
+    }
+
+    /// circling a scribble inside a big rectangle picks the scribble, not the rectangle (its middle is inside the loop,
+    /// but its outline isn't); circling the whole rectangle still picks it
+    func selfTestLassoOnlyCircled() {
+        guard let page = pageViews.first else { SelfTest.log("lasso only circled FAIL no page"); return }
+        let now = isoNow()
+        let ink = newId(), box = newId()
+        addObjects([
+            ["id": ink, "ownerId": page.page.ownerId, "type": "stroke", "x": 300.0, "y": 380.0, "width": 60.0, "height": 40.0, "rotation": 0, "z": 7, "locked": false,
+             "data": ["tool": "pen", "color": "#c0392b", "size": 2.0, "points": [0.0, 0.0, 0.5, 30.0, 40.0, 0.5, 60.0, 0.0, 0.5]], "createdAt": now, "updatedAt": now],
+            ["id": box, "ownerId": page.page.ownerId, "type": "shape", "x": 120.0, "y": 260.0, "width": 420.0, "height": 280.0, "rotation": 0, "z": 6, "locked": false,
+             "data": ["kind": "rect", "stroke": "#c0392b", "strokeWidth": 4.0, "fill": "transparent"], "createdAt": now, "updatedAt": now],
+        ])
+        let saveBox = boxMode
+        boxMode = false
+        func loop(_ c: CGPoint, _ rx: CGFloat, _ ry: CGFloat) -> [CGPoint] { (0..<36).map { k in let a = CGFloat(k) / 36 * 2 * .pi; return CGPoint(x: c.x + rx * cos(a), y: c.y + ry * sin(a)) } }
+        lassoPage = page
+        lassoPts = loop(CGPoint(x: 330, y: 400), 80, 50)
+        finishLasso()
+        let small = Set(selection)
+        lassoPage = page
+        lassoPts = loop(CGPoint(x: 330, y: 400), 260, 190)
+        finishLasso()
+        let big = Set(selection)
+        boxMode = saveBox
+        SelfTest.log(small == [ink] && big.contains(box) && big.contains(ink) ? "lasso only circled PASS" : "lasso only circled FAIL (small \(small.contains(ink))/\(small.contains(box)), big \(big.contains(box)))")
+        selection = []
+        drawSelection()
+        model.commit([(ink, nil), (box, nil)])
     }
 
     /// a lasso of ink: the picture frame — right tab widens, corner sizes and turns the whole group; a text box:
