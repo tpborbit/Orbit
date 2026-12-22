@@ -46,7 +46,12 @@ extension ShellPage {
         }
         let n = exams.count
         let title = n == 0 ? "Exams" : "Exams · \(n) coming"
-        let pastAction: (String, () -> Void)? = past.isEmpty ? nil : ("Past exams", { [weak self] in self?.openPastExams(past) })
+        // spelled out step by step: as one ternary with a closure inside a tuple the Swift compiler crashed
+        var pastAction: (String, () -> Void)?
+        if !past.isEmpty {
+            let open: () -> Void = { [weak self] in self?.openPastExams(past) }
+            pastAction = ("Past exams", open)
+        }
         return card(title, action: pastAction, body)
     }
 
