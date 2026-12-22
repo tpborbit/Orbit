@@ -6,8 +6,9 @@
  * - Each letter uses one of its written versions, chosen by `seed` (the same text and seed always look the same),
  *   never the same version twice in a row when there are more.
  * - `messiness` (0…1) adds small differences in size, slant, height and spacing, so repeated letters don't look stamped.
- * - Marks: written over a faint ก, their consonant column ending at x = 0; placed at the consonant's right edge.
- *   A tone mark goes higher when a vowel is above too. ป ฝ ฟ ฬ (tall stroke on the right) move marks left.
+ * - Marks are placed by their ink, not by where in the box they were written: ending at the consonant's right edge,
+ *   just above (or below) it, a tone mark above a vowel. A ก written along with a mark is left out (tidyMark).
+ *   ป ฝ ฟ ฬ (tall stroke on the right) move marks left.
  *   ญ ฐ use their "nofoot" version when ุ ู sits below.
  * - Lines wrap at word ends (Thai words through Intl.Segmenter when there is one, else between clusters); a word too
  *   long for a line is split between clusters. Newlines are kept.
@@ -31,8 +32,10 @@ export const FOOTED = new Set(['ญ', 'ฐ'])
 
 export const isMark = (c: string) => ABOVE_VOWELS.has(c) || TONE_MARKS.has(c) || BELOW_VOWELS.has(c)
 
-/** how far a tone mark goes up when a vowel is above too (em) */
-export const TONE_LIFT = 0.2
+/** between a consonant and the mark above or below it (em) */
+export const MARK_GAP = 0.07
+/** between a vowel above and the tone mark over it (em) */
+export const TONE_GAP = 0.05
 /** how far marks move left on ป ฝ ฟ ฬ (em) */
 export const TALL_SHIFT = 0.16
 /** gap left for a character the handwriting doesn't have (em) */
@@ -172,10 +175,16 @@ function profile(g: Glyph) {
  * Natural spacing: move `b` so the ink of the two letters sits an even distance apart, judged by their shapes
  * (round letters and pairs like "To" or "AV" come closer; two upright strokes keep their room).
  */
-export function kern(a: Glyph, b: Glyph): number {
+export function kern(a: Glyph, b: Glyph, gap = LETTER_GAP): number {
+  const d = opticalGap(a, b)
+  return d === null ? 0 : Math.max(-0.22, Math.min(0.12, gap - d))
+}
+
+/** the distance the eye sees between two neighbouring letters (em); null when they can't be compared */
+export function opticalGap(a: Glyph, b: Glyph): number | null {
   const pa = profile(a)
   const pb = profile(b)
-  if (!pa || !pb) return 0
+  if (!pa || !pb) return null
   let min = Infinity
   let sum = 0
   let n = 0
@@ -186,23 +195,129 @@ export function kern(a: Glyph, b: Glyph): number {
     sum += Math.min(d, 0.5)
     n++
   }
-  if (!n) return 0
-  const seen = min + Math.min(0.12, Math.max(0, sum / n - min) * 0.4)
-  return Math.max(-0.22, Math.min(0.12, LETTER_GAP - seen))
+  if (!n) return null
+  return min + Math.min(0.12, Math.max(0, sum / n - min) * 0.4)
 }
+
+export interface Ink {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+export function inkOf(strokes: number[][]): Ink {
+  const b = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity }
+  for (const s of strokes)
+    for (let i = 0; i + 1 < s.length; i += 3) {
+      b.left = Math.min(b.left, s[i])
+      b.right = Math.max(b.right, s[i])
+      b.top = Math.min(b.top, s[i + 1])
+      b.bottom = Math.max(b.bottom, s[i + 1])
+    }
+  return b
+}
+
+const tidied = new WeakMap<Glyph, Glyph>()
+/**
+ * A vowel or tone mark on its own: a consonant written with it (the box used to show a ก to write over) is left out,
+ * and so is the foot in the "without its foot" boxes; the mark then ends at x = 0.
+ */
+export function tidyMark(key: string, g: Glyph): Glyph {
+  const mark = isMark(key)
+  if (!mark && !key.endsWith('.nofoot')) return g
+  const known = tidied.get(g)
+  if (known) return known
+  const below = BELOW_VOWELS.has(key)
+  const keep = g.strokes.filter((s) => {
+    const b = inkOf([s])
+    const mid = (b.top + b.bottom) / 2
+    if (!mark) return mid < 0.06
+    return below ? mid > -0.05 : mid < -0.42
+  })
+  let strokes = keep.length ? keep : g.strokes
+  if (mark) {
+    const { right } = inkOf(strokes)
+    if (Number.isFinite(right) && Math.abs(right) > 0.0005) strokes = strokes.map((s) => s.map((v, i) => (i % 3 === 0 ? v - right : v)))
+  }
+  const out = strokes === g.strokes ? g : { ...g, strokes }
+  tidied.set(g, out)
+  return out
+}
+
+const set = (t: string) => new Set(Array.from(t))
+const TALL_LATIN = set('bdfhklABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789')
+const SMALL_LATIN = set('acemnorsuvwxz')
+const TAIL_LATIN = set('gpqy')
+const THAI_TALL = set('ปฝฟฬ')
+const THAI_FOOT = set('ญฐฎฏฤฦ')
+const THAI_HIGH = set('โใไ')
+const THAI_FLAT = set('กขฃคฅฆงจฉชซฌฑฒณดตถทธนบผพภมยรลวศษสหอฮะาเแ')
+const MARK_HEIGHT: Record<string, number> = { '\u0E31': 0.2, '\u0E34': 0.16, '\u0E35': 0.18, '\u0E36': 0.18, '\u0E37': 0.19, '\u0E47': 0.2, '\u0E4D': 0.13, '\u0E48': 0.15, '\u0E49': 0.17, '\u0E4A': 0.18, '\u0E4B': 0.18, '\u0E4C': 0.2, '\u0E4E': 0.2, '\u0E38': 0.2, '\u0E39': 0.22, '\u0E3A': 0.08 }
+
+/** where a letter's ink should start and end (em; baseline 0, up is negative); null when its size says little (, - .) */
+export function properSize(key: string): [number, number] | null {
+  if (MARK_HEIGHT[key]) return [-MARK_HEIGHT[key], 0]
+  const c = key.replace('.nofoot', '')
+  if (TALL_LATIN.has(c)) return [-0.72, 0]
+  if (SMALL_LATIN.has(c)) return [-0.48, 0]
+  if (TAIL_LATIN.has(c)) return [-0.48, 0.28]
+  if (c === 't' || c === 'i') return [-0.66, 0]
+  if (c === 'j') return [-0.66, 0.28]
+  if (THAI_TALL.has(c)) return [-0.76, 0]
+  if (THAI_FOOT.has(c)) return [-0.54, key.endsWith('.nofoot') ? 0 : 0.24]
+  if (THAI_HIGH.has(c)) return [-0.82, 0]
+  if (THAI_FLAT.has(c)) return [-0.54, 0]
+  return null
+}
+
+/** how much a letter may differ from its proper height and stay as written (marks more: they're small) */
+const SIZE_ROOM = 0.08
+const sized = new WeakMap<Glyph, Glyph>()
+/**
+ * The letter measured from its top to its bottom and brought to its proper size and place on the line, however big
+ * or small it was written. Its shape is kept, and a little of its own height too.
+ */
+export function fitGlyph(key: string, raw: Glyph): Glyph {
+  const known = sized.get(raw)
+  if (known) return known
+  const g = tidyMark(key, raw)
+  const want = properSize(key)
+  const b = inkOf(g.strokes)
+  const h = b.bottom - b.top
+  let out = g
+  if (want && h > 0.03) {
+    const mark = isMark(key)
+    const room = mark ? 0.2 : SIZE_ROOM
+    const full = (want[1] - want[0]) / h
+    const k = full > 1 + room ? full / (1 + room) : full < 1 - room ? full / (1 - room) : 1
+    // on the line again: its bottom within a hair of where it belongs (a mark is placed by its ink anyway)
+    const bottom = mark ? b.bottom * k : clamp(b.bottom * k, want[1] - 0.05, want[1] + 0.05)
+    const dy = bottom - b.bottom * k
+    const x0 = mark ? 0 : b.left
+    if (Math.abs(k - 1) > 0.001 || Math.abs(dy) > 0.001)
+      out = {
+        advance: mark ? 0 : g.advance + (b.right - b.left) * (k - 1),
+        strokes: g.strokes.map((s) => s.map((v, i) => (i % 3 === 0 ? x0 + (v - x0) * k : i % 3 === 1 ? v * k + dy : v))),
+      }
+  }
+  sized.set(raw, out)
+  return out
+}
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
 function layCluster(c: Cluster, hw: Handwriting, seed: number, last: Map<string, number>, measure?: (text: string) => number): LaidCluster {
   const r = rng(mix(seed, c.at))
   const missing: string[] = []
   if (c.base === ' ' || c.base === '\t') {
     const g = pick(hw, ' ', r, last)
-    return { advance: (g?.advance || SPACE_ADVANCE) * (c.base === '\t' ? 4 : 1), parts: [], missing, space: true, at: c.at }
+    return { advance: (hw.wordGap || g?.advance || SPACE_ADVANCE) * (c.base === '\t' ? 4 : 1), parts: [], missing, space: true, at: c.at }
   }
   const parts: Placed[] = []
   // ญ ฐ with a vowel below: their version without the foot, when written
   let baseKey = c.base
   if (FOOTED.has(c.base) && c.below.length && hw.glyphs[`${c.base}.nofoot`]?.length) baseKey = `${c.base}.nofoot`
-  const base = pick(hw, baseKey, r, last)
+  const picked = pick(hw, baseKey, r, last)
+  const base = picked && fitGlyph(baseKey, picked)
   let advance: number
   if (base) {
     parts.push({ glyph: base, dx: 0, dy: 0 })
@@ -211,25 +326,30 @@ function layCluster(c: Cluster, hw: Handwriting, seed: number, last: Map<string,
     missing.push(c.base)
     advance = MISSING_ADVANCE
   }
-  // marks sit at the consonant's right edge (the advance includes a little spacing: 8% of it)
-  const edge = advance * 0.92 - (TALL.has(c.base) ? TALL_SHIFT : 0)
-  for (const m of c.above) {
-    const g = pick(hw, m, r, last)
-    if (g) parts.push({ glyph: g, dx: edge, dy: 0 })
-    else missing.push(m)
+  // marks end at the consonant's right edge, just clear of its ink
+  const ink = base ? inkOf(base.strokes) : null
+  const solid = ink && Number.isFinite(ink.right) && ink.right > ink.left
+  const right = solid ? ink.right : advance * 0.92
+  const gap = hw.markGap ?? MARK_GAP
+  let ceiling = (TALL.has(c.base) || !solid ? -0.52 : Math.min(-0.3, Math.max(-0.75, ink.top))) - gap
+  const edge = right - (TALL.has(c.base) ? TALL_SHIFT : 0)
+  const put = (m: string, above: boolean, next: number) => {
+    const raw = pick(hw, m, r, last)
+    if (!raw) {
+      missing.push(m)
+      return
+    }
+    const g = fitGlyph(m, raw)
+    const b = inkOf(g.strokes)
+    if (!Number.isFinite(b.top)) return
+    if (above) {
+      parts.push({ glyph: g, dx: edge, dy: ceiling - b.bottom })
+      ceiling -= b.bottom - b.top + next
+    } else parts.push({ glyph: g, dx: right, dy: Math.max(0, Math.min(0.3, solid ? ink.bottom : 0)) + gap - b.top })
   }
-  const lift = c.above.length ? -TONE_LIFT : 0
-  for (const m of c.tones) {
-    const g = pick(hw, m, r, last)
-    if (g) parts.push({ glyph: g, dx: edge, dy: lift })
-    else missing.push(m)
-  }
-  const belowEdge = advance * 0.92
-  for (const m of c.below) {
-    const g = pick(hw, m, r, last)
-    if (g) parts.push({ glyph: g, dx: belowEdge, dy: 0 })
-    else missing.push(m)
-  }
+  for (const m of c.above) put(m, true, TONE_GAP)
+  for (const m of c.tones) put(m, true, TONE_GAP)
+  for (const m of c.below) put(m, false, 0)
   if (missing.length) {
     // something here isn't written yet: the whole cluster in the plain font (never half ink, half gap)
     const text = c.base + c.above.join('') + c.below.join('') + c.tones.join('')
@@ -310,7 +430,7 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
     for (const w of words(cs, para)) {
       const laid = w.map((c) => layCluster(c, hw, opts.seed, last, opts.measure))
       for (const l of laid) {
-        if (before?.parts.length && l.parts.length) l.kern = kern(before.parts[0].glyph, l.parts[0].glyph)
+        if (before?.parts.length && l.parts.length) l.kern = kern(before.parts[0].glyph, l.parts[0].glyph, hw.letterGap ?? LETTER_GAP)
         // the person's own spacing on top (between letters in the normal font it would break up the word)
         if (before && !(before.fallback && l.fallback)) l.kern = (l.kern ?? 0) + (opts.spacing ?? 0)
         before = l

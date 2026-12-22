@@ -24,6 +24,8 @@ export async function saveHandwriting(h: Partial<Handwriting> & { glyphs: Record
     name: (h.name ?? old?.name ?? '').trim() || 'My handwriting',
     glyphs,
     ...(h.thickness !== undefined ? { thickness: h.thickness } : old?.thickness !== undefined ? { thickness: old.thickness } : {}),
+    // what was learned from words stays when letters are written again
+    ...Object.fromEntries((['letterGap', 'wordGap', 'markGap'] as const).flatMap((k) => (Number.isFinite(h[k] ?? old?.[k]) ? [[k, +(h[k] ?? old![k]!)]] : []))),
     createdAt: old?.createdAt ?? now,
     updatedAt: now,
   }

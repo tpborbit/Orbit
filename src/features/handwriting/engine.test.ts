@@ -1,6 +1,6 @@
 // The handwriting engine: layout, wrapping, versions by seed, missing letters, Thai marks.
 import { describe, expect, it } from 'vitest'
-import { clusters, handwrite, kern, LETTER_GAP, TALL_SHIFT, TONE_LIFT } from './engine'
+import { clusters, fitGlyph, handwrite, inkOf, kern, LETTER_GAP, MARK_GAP, TALL_SHIFT, tidyMark, TONE_GAP } from './engine'
 import { testHandwriting } from './testHand'
 import type { Glyph, Handwriting, HandwriteOptions } from './types'
 
@@ -85,13 +85,39 @@ describe('handwrite: Thai', () => {
   it('a tone mark goes straight above the consonant, or higher over a vowel', () => {
     const alone = handwrite('ก่', hw, opts())
     const withVowel = handwrite('กี่', hw, opts())
-    // ก at 0; mark at its right edge (0.5 × 0.92 em) less its own -0.1
-    expect(at(alone, 1)[0]).toBeCloseTo((0.46 - 0.1) * 20)
-    expect(at(alone, 1)[1]).toBeCloseTo(16 - 0.75 * 20)
-    expect(at(withVowel, 1)[1]).toBeCloseTo(16 - 0.6 * 20) // ี
-    expect(at(withVowel, 2)[1]).toBeCloseTo(16 - (0.75 + TONE_LIFT) * 20) // ่ lifted
+    // ก at 0; the mark ends at its right edge (0.5 × 0.92 em), wherever in the box it was written
+    expect(at(alone, 1)[0]).toBeCloseTo(0.46 * 20)
+    expect(at(alone, 1)[1]).toBeCloseTo(16 - (0.52 + MARK_GAP) * 20)
+    expect(at(withVowel, 1)[1]).toBeCloseTo(16 - (0.52 + MARK_GAP) * 20) // ี
+    expect(at(withVowel, 2)[1]).toBeCloseTo(16 - (0.52 + MARK_GAP + TONE_GAP) * 20) // ่ over it
     // marks take no room: the next letter follows the consonant
     expect(handwrite('กี่ก', hw, opts()).strokes[3].points[0]).toBeCloseTo(10)
+  })
+  it('a ก written along with a mark is left out, and where it was written doesn’t matter', () => {
+    const ka = [1.4, 0, 0.5, 1.4, -0.45, 0.5, 1.8, -0.45, 0.5, 1.8, 0, 0.5]
+    const g = tidyMark('่', { advance: 0, strokes: [ka, [1.8, -0.9, 0.5, 1.8, -0.7, 0.5]] })
+    expect(g.strokes).toHaveLength(1)
+    expect(g.strokes[0].map((v) => +v.toFixed(3))).toEqual([0, -0.9, 0.5, 0, -0.7, 0.5])
+    const below = tidyMark('ุ', { advance: 0, strokes: [ka, [1.7, 0.1, 0.5, 1.8, 0.3, 0.5]] })
+    expect(below.strokes).toHaveLength(1)
+    // the foot in "ญ without its foot"
+    expect(tidyMark('ญ.nofoot', { advance: 0.6, strokes: [ka, [1.5, 0.1, 0.5, 1.7, 0.25, 0.5]] }).strokes).toHaveLength(1)
+  })
+  it('letters written too small, too big or off the line come out the proper size', () => {
+    const box = (x0: number, x1: number, y0: number, y1: number) => ({ advance: x1 - x0 + 0.16, strokes: [[x0, y0, 0.5, x1, y0, 0.5, x1, y1, 0.5, x0, y1, 0.5]] })
+    const small = fitGlyph('ก', box(0.04, 0.24, -0.45, -0.2))
+    const b = inkOf(small.strokes)
+    expect(b.bottom - b.top).toBeCloseTo(0.5, 1)
+    expect(Math.abs(b.bottom)).toBeLessThan(0.06)
+    expect(b.right - b.left).toBeCloseTo(0.4, 1) // its shape is kept
+    expect(small.advance - (b.right - b.left)).toBeCloseTo(0.16)
+    const big = inkOf(fitGlyph('a', box(0.04, 0.9, -0.9, 0)).strokes)
+    expect(big.bottom - big.top).toBeLessThan(0.53)
+    // near enough stays exactly as written, and so do commas and dashes
+    const fine = box(0.04, 0.5, -0.5, 0)
+    expect(fitGlyph('a', fine)).toBe(fine)
+    const dash = box(0.04, 0.3, -0.3, -0.26)
+    expect(fitGlyph('-', dash)).toBe(dash)
   })
   it('ป moves marks above to the left of its tall stroke, not the ones below', () => {
     const ka = handwrite('กี', hw, opts())

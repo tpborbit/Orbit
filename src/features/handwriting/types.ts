@@ -24,6 +24,10 @@ export interface Handwriting extends BaseRecord {
   glyphs: Record<string, Glyph[]>
   /** pen look it was written with (the ink keeps the person's own pen colour/size when used) */
   thickness?: number
+  /** learned from written words (learn.ts), in em: between letters, between words, between a consonant and its marks */
+  letterGap?: number
+  wordGap?: number
+  markGap?: number
 }
 
 export interface HandwriteOptions {
