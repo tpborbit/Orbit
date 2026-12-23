@@ -382,7 +382,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func setTool(_ t: Tool) {
-        if t != tool { previousTool = tool }
+        let changed = t != tool
+        if changed { previousTool = tool }
         tool = t
         switch t {
         case .ink(let i): config.tool = i.rawValue; if i != .pencil && i != .highlighter { config.penType = i }
@@ -403,6 +404,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if t == .hand { types.append(NSNumber(value: UITouch.TouchType.pencil.rawValue)) }
         scroll.panGestureRecognizer.allowedTouchTypes = types
         rebuildTools()
+        if changed { showToolChange() }
+    }
+
+    /// the tool just chosen gives a small pop, and its options slide in
+    private func showToolChange() {
+        guard view.window != nil else { return }
+        if let b = toolStack.arrangedSubviews.first(where: { $0.accessibilityTraits.contains(.selected) }) { OrbitMotion.pop(b) }
+        OrbitMotion.arrive(optionStack, dx: verticalToolbar ? 0 : 10, dy: verticalToolbar ? 10 : 0)
     }
 
     func updateUndo() {
@@ -433,6 +442,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             // never left behind (the next notebook didn't open)
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak snap] in EditorViewController.dropCover(snap) }
         }
+        if reason == "back" { OrbitZoom.closing(self, id: config.docId) }
         onClose?(reason, pid, config.toolsJSON())
         dismiss(animated: false)
     }
@@ -1578,7 +1588,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         selection = []
         selectionOwner = nil
         if !keepArea { captureArea = nil; view.viewWithTag(7311)?.removeFromSuperview() }
-        selectionBar?.removeFromSuperview()
+        if let b = selectionBar { OrbitMotion.leave(b) }
         selectionBar = nil
         view.viewWithTag(7310)?.removeFromSuperview()
     }

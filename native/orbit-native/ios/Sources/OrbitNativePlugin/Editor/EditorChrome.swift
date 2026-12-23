@@ -121,6 +121,7 @@ extension EditorViewController {
         }, for: .touchUpInside)
         b.widthAnchor.constraint(equalToConstant: 40).isActive = true
         b.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        OrbitMotion.press(b)
         return b
     }
 

@@ -1,19 +1,35 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// Native Settings: every section listed on the left, all of them on the right (tap a section to jump to it).
-/// Everything is the same setting the web app keeps (and syncs); a few long editors open the classic page.
-final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, UIDocumentPickerDelegate {
+/// Native Settings: pages in four groups on the left (with what each is set to), one page at a time on the right,
+/// and a search over everything. Everything is the same setting the web app keeps (and syncs).
+final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, UIDocumentPickerDelegate, UITextFieldDelegate {
     weak var root: ShellRootView?
     private var st = ShellState()
     /// the theme the bar colour preview was drawn with (its toolbar tap opens a picker)
     fileprivate var previewTheme: ShellTheme?
+    struct Group { var title: String?; var rows: [Row]; var footer: String? = nil }
+    struct Page { let id: String; let title: String; let hint: String; let symbol: String; let tint: UIColor; let status: String; let groups: [Group] }
+    /// the left side's groups of pages
+    private var pages: [(String?, [Page])] = []
+    private(set) var pageId = UserDefaults.standard.string(forKey: "orbit-settings-page") ?? "appearance"
+    /// narrow windows show the list or a page, not both
+    private var narrowPage = false
+    private var narrow: Bool { bounds.width < 700 }
     private let index = UIStackView()
-    private let indexBox = UIView()
+    private let indexScroll = UIScrollView()
+    private let searchBox = UITextField()
     private let table = UITableView(frame: .zero, style: .insetGrouped)
     private let titleLabel = UILabel()
-    private var sections: [(id: String, title: String, symbol: String, rows: [Row], footer: String?)] = []
-    private var lastKey = ""
+    private let pageTitle = UILabel()
+    private let pageHint = UILabel()
+    private let backButton = UIButton(type: .system)
+    private let emptyLabel = UILabel()
+    /// what the table shows now: the page's groups, or what the search found
+    private var sections: [Group] = []
+    private var query = ""
+    /// a switch was just moved: its own animation finishes before the list is drawn again
+    private var holdUntil = Date.distantPast
 
     enum Row {
         case toggle(String, String?, Bool, (Bool) -> Void)
@@ -28,69 +44,257 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     override init(frame: CGRect) {
         super.init(frame: frame)
         accessibilityIdentifier = "shell-settings"
-        addSubview(titleLabel)
-        addSubview(indexBox)
-        indexBox.addSubview(index)
         index.axis = .vertical
         index.spacing = 2
+        indexScroll.showsVerticalScrollIndicator = false
+        indexScroll.addSubview(index)
+        searchBox.placeholder = "Search settings"
+        searchBox.accessibilityIdentifier = "settings-search"
+        searchBox.clearButtonMode = .whileEditing
+        searchBox.returnKeyType = .search
+        searchBox.autocorrectionType = .no
+        searchBox.delegate = self
+        let glass = UIImageView(image: UIImage(systemName: "magnifyingglass", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)))
+        glass.contentMode = .center
+        glass.frame = CGRect(x: 0, y: 0, width: 34, height: 38)
+        searchBox.leftView = glass
+        searchBox.leftViewMode = .always
+        searchBox.addAction(UIAction { [weak self] _ in self?.searched() }, for: .editingChanged)
+        backButton.setImage(UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)), for: .normal)
+        backButton.accessibilityLabel = "All settings"
+        backButton.addAction(UIAction { [weak self] _ in self?.narrowPage = false; self?.query = ""; self?.searchBox.text = nil; self?.showPage(animated: true) }, for: .touchUpInside)
         table.dataSource = self
         table.delegate = self
         table.backgroundColor = .clear
-        table.sectionHeaderTopPadding = 8
+        table.sectionHeaderTopPadding = 6
+        table.keyboardDismissMode = .onDrag
         table.accessibilityIdentifier = "shell-settings-table"
-        addSubview(table)
+        emptyLabel.textAlignment = .center
+        emptyLabel.numberOfLines = 0
+        [titleLabel, indexScroll, table, searchBox, pageTitle, pageHint, backButton, emptyLabel].forEach { addSubview($0) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
     func apply(_ s: ShellState) {
         st = s
-        let t = s.theme
+        let wait = holdUntil.timeIntervalSinceNow
+        if wait > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.02) { [weak self] in guard let self = self, self.holdUntil.timeIntervalSinceNow <= 0 else { return }; self.draw() }
+            return
+        }
+        draw()
+    }
+
+    private func draw() {
+        let t = st.theme
         titleLabel.text = "Settings"
         // Paper: the planner's italic serif title in the palette's ink
         titleLabel.font = t.paper ? t.paperTitle(44) : t.title(34)
         titleLabel.textColor = t.paper ? t.pInk : t.text
-        build()
-        // the index on the left
-        let key = "\(t.dark)|\(t.style)|\(t.accent)|\(t.serif)|\(t.pInk)"
-        if key != lastKey {
-            lastKey = key
-            indexBox.backgroundColor = t.paper ? (t.dark ? UIColor(white: 0.18, alpha: 1) : UIColor(red: 0.94, green: 0.925, blue: 0.894, alpha: 1)) : t.panel
-            indexBox.layer.cornerRadius = t.paper ? 10 : 16
-            indexBox.layer.cornerCurve = .continuous
-            index.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            for (i, sec) in sections.enumerated() {
-                var c = UIButton.Configuration.plain()
-                c.title = sec.title
-                c.image = UIImage(systemName: sec.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium))
-                c.imagePadding = 10
-                c.baseForegroundColor = t.text
-                c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = t.font(14, .medium); return a }
-                c.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 10, bottom: 9, trailing: 10)
-                let b = UIButton(configuration: c)
-                b.contentHorizontalAlignment = .leading
-                b.tintColor = t.accentText
-                b.addAction(UIAction { [weak self] _ in
-                    self?.table.scrollToRow(at: IndexPath(row: NSNotFound, section: i), at: .top, animated: true)
-                }, for: .touchUpInside)
-                index.addArrangedSubview(b)
-            }
-        }
+        pageTitle.font = t.font(22, .bold)
+        pageTitle.textColor = t.text
+        pageHint.font = t.font(13)
+        pageHint.textColor = t.text2
+        backButton.tintColor = t.accentText
+        emptyLabel.font = t.font(15)
+        emptyLabel.textColor = t.text2
+        searchBox.font = t.font(15)
+        searchBox.textColor = t.text
+        searchBox.tintColor = t.accent
+        searchBox.leftView?.tintColor = t.text3
+        searchBox.attributedPlaceholder = NSAttributedString(string: "Search settings", attributes: [.foregroundColor: t.text3])
+        searchBox.backgroundColor = t.hover
+        searchBox.layer.cornerRadius = 11
+        searchBox.layer.cornerCurve = .continuous
         table.separatorColor = t.separator
-        table.reloadData()
+        build()
+        if !pages.contains(where: { $0.1.contains { $0.id == pageId } }) { pageId = "appearance" }
+        drawIndex()
+        fill()
         setNeedsLayout()
     }
+
+    /// the left side: each page with its icon and what it's set to
+    private func drawIndex() {
+        let t = st.theme
+        index.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for (name, list) in pages {
+            if let n = name {
+                let l = UILabel()
+                l.text = n
+                l.font = t.font(12, .semibold)
+                l.textColor = t.text3
+                let box = UIView()
+                box.addSubview(l)
+                l.translatesAutoresizingMaskIntoConstraints = false
+                NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 12), l.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -5), box.heightAnchor.constraint(equalToConstant: 34)])
+                index.addArrangedSubview(box)
+            }
+            for p in list { index.addArrangedSubview(indexRow(p, t)) }
+        }
+    }
+
+    private func indexRow(_ p: Page, _ t: ShellTheme) -> UIControl {
+        let on = p.id == pageId && query.isEmpty && !narrow
+        let b = SettingsIndexRow()
+        b.accessibilityIdentifier = "settings-page-\(p.id)"
+        b.accessibilityLabel = p.title
+        b.accessibilityValue = p.status
+        b.accessibilityTraits = on ? [.button, .selected] : .button
+        b.isAccessibilityElement = true
+        b.rest = on ? t.accentSoft : .clear
+        b.pressed = on ? t.accentSoft : t.hover
+        b.layer.cornerRadius = 12
+        b.layer.cornerCurve = .continuous
+        let tile = UIView()
+        tile.backgroundColor = t.paper ? t.pDark : p.tint
+        tile.layer.cornerRadius = 8
+        tile.layer.cornerCurve = .continuous
+        let iv = UIImageView(image: UIImage(systemName: p.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)))
+        iv.tintColor = .white
+        iv.contentMode = .center
+        let l = UILabel()
+        l.text = p.title
+        l.font = t.font(15, on ? .semibold : .medium)
+        l.textColor = t.text
+        let v = UILabel()
+        v.text = p.status
+        v.font = t.font(12)
+        v.textColor = t.text2
+        v.isHidden = p.status.isEmpty
+        let words = UIStackView(arrangedSubviews: [l, v])
+        words.axis = .vertical
+        words.spacing = 1
+        for x in [tile, words] as [UIView] { x.isUserInteractionEnabled = false; x.translatesAutoresizingMaskIntoConstraints = false; b.addSubview(x) }
+        iv.translatesAutoresizingMaskIntoConstraints = false
+        tile.addSubview(iv)
+        NSLayoutConstraint.activate([
+            b.heightAnchor.constraint(equalToConstant: 50),
+            tile.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 10), tile.centerYAnchor.constraint(equalTo: b.centerYAnchor),
+            tile.widthAnchor.constraint(equalToConstant: 30), tile.heightAnchor.constraint(equalToConstant: 30),
+            iv.centerXAnchor.constraint(equalTo: tile.centerXAnchor), iv.centerYAnchor.constraint(equalTo: tile.centerYAnchor),
+            words.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 11), words.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -8),
+            words.centerYAnchor.constraint(equalTo: b.centerYAnchor),
+        ])
+        b.addAction(UIAction { [weak self] _ in self?.open(p.id) }, for: .touchUpInside)
+        return b
+    }
+
+    /// shows a page (also from elsewhere in the app)
+    func open(_ id: String) {
+        pageId = id
+        UserDefaults.standard.set(id, forKey: "orbit-settings-page")
+        query = ""
+        searchBox.text = nil
+        searchBox.resignFirstResponder()
+        narrowPage = true
+        showPage(animated: true)
+    }
+
+    var rowCount: Int { sections.reduce(0) { $0 + $1.rows.count } }
+    func search(_ q: String) { searchBox.text = q; searched() }
+
+    private func showPage(animated: Bool) {
+        drawIndex()
+        fill()
+        setNeedsLayout()
+        layoutIfNeeded()
+        table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
+        guard animated, !OrbitMotion.reduced else { return }
+        for v in [table, pageTitle, pageHint] as [UIView] {
+            v.alpha = 0
+            v.transform = CGAffineTransform(translationX: 0, y: 10)
+        }
+        OrbitMotion.spring { [table, pageTitle, pageHint] in for v in [table, pageTitle, pageHint] as [UIView] { v.alpha = 1; v.transform = .identity } }
+    }
+
+    private func searched() {
+        let q = (searchBox.text ?? "").trimmingCharacters(in: .whitespaces)
+        let was = query
+        query = q
+        if q.isEmpty != was.isEmpty { drawIndex() }
+        fill()
+        setNeedsLayout()
+    }
+
+    /// the page's groups, or everything the search finds (as working rows, not links to them)
+    private func fill() {
+        let all = pages.flatMap { $0.1 }
+        if query.isEmpty {
+            let p = all.first { $0.id == pageId }
+            sections = p?.groups.filter { !$0.rows.isEmpty } ?? []
+            pageTitle.text = p?.title
+            pageHint.text = p?.hint
+        } else {
+            let q = query.lowercased()
+            var out: [Group] = []
+            for p in all {
+                for g in p.groups {
+                    let head = p.title + (g.title.map { " · " + $0 } ?? "")
+                    let rows = head.lowercased().contains(q) ? g.rows : g.rows.filter { ShellSettings.words($0).lowercased().contains(q) }
+                    if !rows.isEmpty { out.append(Group(title: head, rows: rows)) }
+                }
+            }
+            sections = out
+            pageTitle.text = "Results"
+            pageHint.text = out.isEmpty ? "" : "For “\(query)”"
+        }
+        emptyLabel.text = "No setting called “\(query)”"
+        emptyLabel.isHidden = !(query.count > 0 && sections.isEmpty)
+        table.reloadData()
+    }
+
+    private static func words(_ r: Row) -> String {
+        switch r {
+        case .toggle(let a, let b, _, _): return a + " " + (b ?? "")
+        case .segment(let a, let b, let o, _, _), .menu(let a, let b, let o, _, _): return ([a, b ?? ""] + o.map { $0.1 }).joined(separator: " ")
+        case .info(let a, let b): return a + " " + b
+        case .button(let a, let b, let c, _, _): return a + " " + (b ?? "") + " " + c
+        case .link(let a, let b, _): return a + " " + (b ?? "")
+        case .view: return ""
+        }
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool { textField.resignFirstResponder(); return true }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let top = safeAreaInsets.top + 10
-        titleLabel.frame = CGRect(x: 28, y: top, width: bounds.width - 220, height: 44)
-        let iw: CGFloat = bounds.width > 900 ? 220 : 0
-        indexBox.isHidden = iw == 0
-        let ih = index.systemLayoutSizeFitting(CGSize(width: iw - 16, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
-        indexBox.frame = CGRect(x: 24, y: top + 60, width: iw, height: ih + 16)
-        index.frame = CGRect(x: 8, y: 8, width: iw - 16, height: ih)
-        let tx = iw == 0 ? 8 : 24 + iw
-        table.frame = CGRect(x: tx, y: top + 54, width: bounds.width - tx - 8, height: bounds.height - top - 54)
+        let onPage = !narrow || narrowPage || !query.isEmpty
+        let onList = !narrow || !onPage
+        let iw: CGFloat = narrow ? bounds.width - 32 : min(280, max(230, bounds.width * 0.27))
+        titleLabel.frame = CGRect(x: 28, y: top, width: iw, height: 44)
+        titleLabel.isHidden = !onList
+        let sy = top + 58
+        // the search stays in reach on a narrow page's results too
+        searchBox.isHidden = narrow && narrowPage && query.isEmpty
+        searchBox.frame = CGRect(x: narrow ? 16 : 24, y: narrow && !query.isEmpty ? top + 3 : sy, width: narrow && !query.isEmpty ? bounds.width - 32 : iw, height: 38)
+        indexScroll.isHidden = !onList
+        indexScroll.frame = CGRect(x: narrow ? 16 : 24, y: sy + 48, width: iw, height: max(0, bounds.height - sy - 48))
+        let ih = index.systemLayoutSizeFitting(CGSize(width: iw, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+        index.frame = CGRect(x: 0, y: 0, width: iw, height: ih)
+        indexScroll.contentSize = CGSize(width: iw, height: ih + 24)
+        // the page: as wide as reads well
+        let tx: CGFloat = narrow ? 0 : 24 + iw + 14
+        let tw = narrow ? bounds.width : min(780, bounds.width - tx - 8)
+        backButton.isHidden = !(narrow && narrowPage && query.isEmpty)
+        backButton.frame = CGRect(x: 8, y: top + 2, width: 40, height: 40)
+        let hx = narrow ? (backButton.isHidden ? 20 : 50) : tx + 20
+        let hy = narrow && !query.isEmpty ? top + 48 : top + 6
+        // (frames only while not mid-animation)
+        let spots: [(UIView, CGRect)] = [(pageTitle, CGRect(x: hx, y: hy, width: tw - 40, height: 28)), (pageHint, CGRect(x: hx, y: hy + 29, width: tw - 40, height: 18)),
+                       (table, CGRect(x: tx, y: hy + 50, width: tw, height: max(0, bounds.height - hy - 50)))]
+        for (v, f) in spots {
+            v.isHidden = !onPage
+            v.bounds.size = f.size
+            v.center = CGPoint(x: f.midX, y: f.midY)
+        }
+        emptyLabel.frame = CGRect(x: tx + 20, y: hy + 120, width: tw - 40, height: 60)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        table.contentInset.bottom = 40
     }
 
     // MARK: the settings
@@ -101,71 +305,141 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
     private func build() {
         let style: String = s("uiStyle", "original")
-        var appearance: [Row] = [
+        var look: [Row] = [
             .view(318, { [weak self] t in self?.themePicker(t) ?? UIView() }),
             .segment("Light or dark", style == "midnight" ? "Midnight is always dark" : nil, [("light", "Light"), ("dark", "Dark"), ("system", "System")], s("theme", "system"), { [weak self] v in self?.set(["theme": v]) }),
         ]
         if style == "original" {
-            appearance.append(.view(92, { [weak self] t in self?.swatches(t, title: "Accent colour", items: self?.st.option("accents") ?? [], current: self?.s("accent", "blue") ?? "") { k in self?.set(["accent": k]) } ?? UIView() }))
+            look.append(.view(92, { [weak self] t in self?.swatches(t, title: "Accent colour", items: self?.st.option("accents") ?? [], current: self?.s("accent", "blue") ?? "") { k in self?.set(["accent": k]) } ?? UIView() }))
         }
         if style == "cute" {
-            appearance.append(.view(92, { [weak self] t in self?.swatches(t, title: "Cute colour", items: self?.st.option("cute") ?? [], current: self?.s("cuteAccent", "pink") ?? "") { k in self?.set(["cuteAccent": k]) } ?? UIView() }))
+            look.append(.view(92, { [weak self] t in self?.swatches(t, title: "Cute colour", items: self?.st.option("cute") ?? [], current: self?.s("cuteAccent", "pink") ?? "") { k in self?.set(["cuteAccent": k]) } ?? UIView() }))
         }
-        appearance.append(.menu("Heading font", "Titles and headings", opts("fonts"), s("headingFont", "default"), { [weak self] v in self?.set(["headingFont": v]) }))
-        appearance.append(.menu("Text font", "Lists, buttons, menus and typed notes", opts("fonts"), s("bodyFont", "default"), { [weak self] v in self?.set(["bodyFont": v]) }))
+        let fonts: [Row] = [.menu("Heading font", "Titles and headings", opts("fonts"), s("headingFont", "default"), { [weak self] v in self?.set(["headingFont": v]) }),
+            .menu("Text font", "Lists, buttons, menus and typed notes", opts("fonts"), s("bodyFont", "default"), { [weak self] v in self?.set(["bodyFont": v]) })]
 
-        var writing: [Row] = []
-        writing += [
-            .menu("Pencil & touch", "How fingers behave on the writing surface", [("pencil-write-finger-nav", "Pencil writes, finger navigates"), ("pencil-only", "Pencil only"), ("finger-draw", "Finger draws too")], s("inputMode", "pencil-write-finger-nav"), { [weak self] v in self?.set(["inputMode": v]) }),
-            .toggle("Pressure sensitivity", "Uses Apple Pencil pressure", s("pressure", true), { [weak self] v in self?.set(["pressure": v]) }),
-            .toggle("Scratch to erase", "Scribble over ink with a pen to erase it", UserDefaults.standard.object(forKey: "orbit-scratch-erase") as? Bool ?? true, { v in UserDefaults.standard.set(v, forKey: "orbit-scratch-erase") }),
-            .segment("Pencil pressure", "Soft: a light hand gets bold lines. Firm: press harder for bold.", [("soft", "Soft"), ("normal", "Normal"), ("firm", "Firm")], UserDefaults.standard.string(forKey: "orbit-pencil-pressure") ?? "normal", { v in UserDefaults.standard.set(v, forKey: "orbit-pencil-pressure") }),
-            deskRow(dark: false),
-            deskRow(dark: true),
+        let penNames = ["pencil-write-finger-nav": "Pencil writes", "pencil-only": "Pencil only", "finger-draw": "Finger draws"]
+        let touch: [Row] = [
+            .menu("Fingers and Pencil", "How fingers behave on the writing surface", [("pencil-write-finger-nav", "Pencil writes, finger navigates"), ("pencil-only", "Pencil only"), ("finger-draw", "Finger draws too")], s("inputMode", "pencil-write-finger-nav"), { [weak self] v in self?.set(["inputMode": v]) }),
             .toggle("Snap to grid", "Objects snap to a 24-point grid while dragging", s("snapToGrid", false), { [weak self] v in self?.set(["snapToGrid": v]) }),
-            .menu("Default paper colour", "For new boards", opts("paperColors"), s("paperColor", "white"), { [weak self] v in self?.set(["paperColor": v]) }),
-            .menu("Default paper pattern", nil, opts("paperPatterns"), s("paperPattern", "blank"), { [weak self] v in self?.set(["paperPattern": v]) }),
-            .segment("Phone toolbar size", "Top bar and tools in notes on phones", [("small", "Small"), ("medium", "Medium"), ("large", "Large")], s("phoneUiSize", "medium"), { [weak self] v in self?.set(["phoneUiSize": v]) }),
         ]
+        let pencil: [Row] = [
+            .toggle("Pressure sensitivity", "Uses Apple Pencil pressure", s("pressure", true), { [weak self] v in self?.set(["pressure": v]) }),
+            .segment("Pencil pressure", "Soft: a light hand gets bold lines. Firm: press harder for bold.", [("soft", "Soft"), ("normal", "Normal"), ("firm", "Firm")], UserDefaults.standard.string(forKey: "orbit-pencil-pressure") ?? "normal", { v in UserDefaults.standard.set(v, forKey: "orbit-pencil-pressure") }),
+            .toggle("Scratch to erase", "Scribble over ink with a pen to erase it", UserDefaults.standard.object(forKey: "orbit-scratch-erase") as? Bool ?? true, { v in UserDefaults.standard.set(v, forKey: "orbit-scratch-erase") }),
+        ]
+        let paper: [Row] = [
+            .menu("Paper colour", "For new boards", opts("paperColors"), s("paperColor", "white"), { [weak self] v in self?.set(["paperColor": v]) }),
+            .menu("Paper pattern", nil, opts("paperPatterns"), s("paperPattern", "blank"), { [weak self] v in self?.set(["paperPattern": v]) }),
+        ]
+        var toolbarPlace: [Row] = [
+            .segment("Toolbar position", "On this iPad. You can also drag the toolbar's grip to any side.", [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], s("toolbarSide", "top"), { [weak self] v in self?.set(["toolbarSide": v]) })
+        ]
+        // the size of the phone's bars only matters on a phone
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            toolbarPlace.append(.segment("Phone toolbar size", "Top bar and tools in notes on phones", [("small", "Small"), ("medium", "Medium"), ("large", "Large")], s("phoneUiSize", "medium"), { [weak self] v in self?.set(["phoneUiSize": v]) }))
+        }
 
         let used = ByteCountFormatter.string(fromByteCount: Int64(st.storage), countStyle: .file)
-        sections = [
-            ("account", "Account & sync", "person.crop.circle", accountRows(), "Your notebooks, PDFs, ink, tasks and settings sync across every device signed in to this account."),
-            ("storage", "Storage & backups", "externaldrive.badge.icloud", storageRows(), "A copy of every notebook is kept on this iPad (Files → On My iPad → Orbit → Orbit Backups), and in any cloud folder you turn on: iCloud Drive, Google Drive, OneDrive and Dropbox show in Files once their apps are on this iPad. Each notebook is saved as its Orbit file (a PDF any app opens, editable in Orbit); the last 10 copies are kept in Versions."),
-            ("calendars", "Calendars", "calendar", calendarRows(), "Your iPad's calendars (iCloud, Google, Outlook…) show in the Planner and Today. Read-only."),
-            ("appearance", "Appearance", "paintpalette", appearance, "Your notes, notebooks and paper don’t change with the theme."),
-            ("pets", "Pets", "pawprint", [.view(petsHeight(), { [weak self] t in self?.petsGrid(t) ?? UIView() })], "Pets live in every theme. They wander around — tap one, or hold and drag it anywhere. Your Pencil writes straight through them."),
-            ("accessibility", "Accessibility", "accessibility", [
-                .toggle("Reduce transparency", "Solid panels instead of frosted glass", s("reduceTransparency", false), { [weak self] v in self?.set(["reduceTransparency": v]) }),
-                .toggle("Reduce motion", "Also follows your iPad's setting", s("reduceMotion", false), { [weak self] v in self?.set(["reduceMotion": v]) }),
-            ], nil),
-            ("icons", "Icons", "square.grid.2x2", [.link("App icons", "Swap any icon for Orbit's icons, an emoji or your own picture", { [weak self] in self?.web("icons") })], nil),
-            ("writing", "Writing & canvas", "pencil.tip", writing, nil),
-            ("handwriting", "My handwriting", "signature", ShellHandwriting.settingsRows(root), "Write each letter once (English, ไทย, numbers). In the Text tool, choose My handwriting and what you type becomes ink in your hand."),
-            ("sidebar", "Sidebar menu", "sidebar.left", sidebarRows(), "Hidden sections stay one search away; Notebooks, Today and Settings always show."),
-            ("toolbar", "Toolbar", "wrench.and.screwdriver", [
-                .segment("Toolbar position", "On this iPad. You can also drag the toolbar's grip to any side.", [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], s("toolbarSide", "top"), { [weak self] v in self?.set(["toolbarSide": v]) }),
-            ] + toolbarRows() + colourRows(), nil),
-            ("barcolours", "Bar colours", "paintpalette.fill", barColourRows(), "Auto icons turn dark over light backgrounds and light over dark ones, so they always show. Theme colours follow your theme. Each item's own colours win over the bar's."),
-            ("data", "Data & privacy", "lock.shield", [
-                .link("Recycle Bin", "Deleted notebooks, tasks and boards", { [weak self] in self?.root?.go("/trash") }),
-                .info("Storage", "\(used) used"),
-                .info("Time zone", st.timeZone),
-                .button("Back up everything", "One .zip with all records plus your PDFs and pictures", "Back up", false, { [weak self] in self?.backup() }),
-                .button("Restore from backup", "Replaces all data on this iPad", "Restore…", false, { [weak self] in self?.restore() }),
-                .button("Delete all data", "Removes everything from this iPad. This can’t be undone.", "Delete…", true, { [weak self] in self?.deleteAll() }),
-                .toggle("Send crash reports automatically", "What went wrong and on which screen — never your notes", OrbitTrail.autoSend, { v in OrbitTrail.autoSend = v }),
-                .link("See what was sent", OrbitTrail.lastSent == nil ? "Nothing sent yet" : nil, { [weak self] in self?.showReport(OrbitTrail.lastSent ?? "Nothing has been sent.") }),
-                .link("Copy last report", OrbitTrail.lastReport == nil ? "No report yet" : nil, { [weak self] in
+        let themeName: String = {
+            if style == "paper" {
+                let k: String = s("paperPalette", "")
+                return "Paper" + (st.option("paper").first { $0["k"] as? String == k }.flatMap { $0["label"] as? String }.map { " · " + $0 } ?? "")
+            }
+            return style.prefix(1).uppercased() + style.dropFirst()
+        }()
+        let mode = ["light": "Light", "dark": "Dark"][s("theme", "system") as String] ?? "System"
+        let store = storageRows()
+        let account = st.account
+        let signedIn = !account.str("email").isEmpty
+        let backups = OrbitBackup.slots.filter { OrbitBackup.isOn($0.id) }.count
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+        let petCount = s("pets", [String]()).count
+        let petStatus = petCount == 0 ? "None out" : "\(petCount) out"
+        let hands = ShellHandwriting.list
+        let handStatus: String = hands.isEmpty ? "Not made yet" : hands.count == 1 ? hands[0].str("name") : "\(hands.count) handwritings"
+        var backupStatus = backups == 0 ? "No backup folder" : "On"
+        if backups > 0, let d = OrbitBackup.last { backupStatus = "Backed up " + RelativeDateTimeFormatter().localizedString(for: d, relativeTo: Date()) }
+        let paperNow: String = s("paperPattern", "blank")
+        let paperStatus = opts("paperPatterns").first { $0.0 == paperNow }?.1 ?? ""
+        let penStatus = penNames[s("inputMode", "pencil-write-finger-nav")] ?? ""
+        let versionText = version.isEmpty ? "" : "Version \(version) (\(build))"
+        let calm = [Row.toggle("Reduce transparency", "Solid panels instead of frosted glass", s("reduceTransparency", false), { [weak self] v in self?.set(["reduceTransparency": v]) }),
+                    Row.toggle("Reduce motion", "Pages and panels fade instead of moving. Also follows your iPad's setting", s("reduceMotion", false), { [weak self] v in self?.set(["reduceMotion": v]) })]
+        func col(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> UIColor { UIColor(red: r / 255, green: g / 255, blue: b / 255, alpha: 1) }
+
+        let pAccount = Page(id: "account", title: signedIn ? "Account" : "Sign in", hint: "Notebooks, PDFs, ink, tasks and settings on every device you sign in to", symbol: "person.fill", tint: col(91, 110, 225),
+             status: signedIn ? account.str("email") : "Sync with your other devices", groups: [Group(title: nil, rows: accountRows())])
+        let pAppearance = Page(id: "appearance", title: "Theme & fonts", hint: "Your notes, notebooks and paper don't change with the theme", symbol: "paintpalette.fill", tint: col(226, 98, 134), status: "\(themeName) · \(mode)", groups: [
+            Group(title: "Theme", rows: look), Group(title: "Fonts", rows: fonts), Group(title: "Comfort", rows: calm),
+        ])
+        let pBars = Page(id: "bars", title: "Toolbar & bars", hint: "The notebook's toolbar, its tools and the bars' colours", symbol: "slider.horizontal.3", tint: col(84, 134, 178),
+             status: "\(st.toolbar.strs("items").count) tools", groups: [
+            Group(title: "Toolbar", rows: toolbarPlace), Group(title: "Ink colours", rows: colourRows(), footer: "Tap a colour to change it, hold for more."),
+            Group(title: "Bar colours", rows: barColourRows(), footer: "Auto icons turn dark over light backgrounds and light over dark ones, so they always show."),
+            Group(title: "Tools", rows: toolbarRows(), footer: "The arrows change the order. Hidden tools can come back any time."),
+        ])
+        let pMenu = Page(id: "menu", title: "Sidebar & icons", hint: "What the sidebar shows, and Orbit's icons", symbol: "sidebar.left", tint: col(120, 124, 138),
+             status: ShellSidebar.hidden.isEmpty ? "Everything shown" : "\(ShellSidebar.hidden.count) hidden", groups: [
+            Group(title: "Icons", rows: [.link("App icons", "Swap any icon for Orbit's icons, an emoji or your own picture", { [weak self] in self?.web("icons") })]),
+            Group(title: "Show in the sidebar", rows: sidebarRows(), footer: "Hidden sections stay one search away; Notebooks, Today and Settings always show."),
+        ])
+        let pPets = Page(id: "pets", title: "Pets", hint: "They wander around in every theme. Tap one, or drag it anywhere", symbol: "pawprint.fill", tint: col(214, 140, 70),
+             status: petStatus, groups: [Group(title: nil, rows: [.view(petsHeight(), { [weak self] t in self?.petsGrid(t) ?? UIView() })])])
+        let pPencil = Page(id: "pencil", title: "Pencil & touch", hint: "How the Pencil and your fingers behave on a page", symbol: "pencil.tip", tint: col(236, 122, 60),
+             status: penStatus, groups: [Group(title: "Touch", rows: touch), Group(title: "Pencil", rows: pencil)])
+        let pPaper = Page(id: "paper", title: "Paper & page", hint: "New pages, and what's around them", symbol: "doc.fill", tint: col(72, 158, 128),
+             status: paperStatus, groups: [
+            Group(title: "New pages", rows: paper), Group(title: "Around the pages", rows: [deskRow(dark: false), deskRow(dark: true)]),
+        ])
+        let pHandwriting = Page(id: "handwriting", title: "My handwriting", hint: "Type, and it comes out in your hand: Text tool › My handwriting", symbol: "signature", tint: col(140, 98, 206),
+             status: handStatus,
+             groups: [Group(title: nil, rows: ShellHandwriting.settingsRows(root), footer: "It syncs and is backed up with your notes.")])
+        let pStorage = Page(id: "storage", title: "Sync & backup", hint: "Copies on this iPad and in your cloud folders", symbol: "externaldrive.fill", tint: col(62, 146, 204),
+             status: backupStatus, groups: [
+            Group(title: "Automatic backup", rows: store.backup, footer: "A copy of every notebook is kept on this iPad (Files → On My iPad → Orbit → Orbit Backups), and in any cloud folder you turn on."),
+            Group(title: "Sync through a cloud folder", rows: store.sync, footer: "Off unless you turn it on. Notebooks are always saved on this iPad first."),
+            Group(title: "Everything in one file", rows: [
+        .button("Back up everything", "One .zip with all records plus your PDFs and pictures", "Back up", false, { [weak self] in self?.backup() }),
+        .button("Restore from backup", "Replaces all data on this iPad", "Restore…", false, { [weak self] in self?.restore() }),
+            ]),
+            Group(title: "Bring files in", rows: store.bring),
+        ])
+        let pCalendars = Page(id: "calendars", title: "Calendars", hint: "Your iPad's calendars in the Planner and Today. Read-only", symbol: "calendar", tint: col(214, 78, 78),
+             status: st.calendars.bool("connected") ? "Connected" : "Off", groups: [Group(title: nil, rows: calendarRows())])
+        let pData = Page(id: "data", title: "Privacy & data", hint: "What's stored, what's sent, and what's deleted", symbol: "lock.fill", tint: col(96, 104, 120), status: "\(used) used", groups: [
+            Group(title: "On this iPad", rows: [
+        .info("Storage", "\(used) used"),
+        .info("Time zone", st.timeZone),
+        .link("Recycle Bin", "Deleted notebooks, tasks and boards", { [weak self] in self?.root?.go("/trash") }),
+            ]),
+            Group(title: "Crash reports", rows: [
+        .toggle("Send crash reports automatically", "What went wrong and on which screen — never your notes", OrbitTrail.autoSend, { v in OrbitTrail.autoSend = v }),
+        .link("See what was sent", OrbitTrail.lastSent == nil ? "Nothing sent yet" : nil, { [weak self] in self?.showReport(OrbitTrail.lastSent ?? "Nothing has been sent.") }),
+        .link("Copy last report", OrbitTrail.lastReport == nil ? "No report yet" : nil, { [weak self] in
                     guard let r = OrbitTrail.lastReport, let v = self else { return }
                     UIPasteboard.general.string = r
                     ShellToast.show(in: v, "Report copied")
-                }),
-            ], nil),
-            ("about", "About Orbit", "info.circle", [
-                .info("Orbit for iPad", "Native"),
-                .link("Tour", "Seven tips for the gestures you can't see", { [weak self] in if let v = self { OrbitTour.show(in: v) } }),
-            ], nil),
+        }),
+            ]),
+            Group(title: "Danger zone", rows: [
+        .button("Delete all data", "Removes everything from this iPad. This can’t be undone.", "Delete…", true, { [weak self] in self?.deleteAll() }),
+            ]),
+        ])
+        let pAbout = Page(id: "about", title: "About & help", hint: "Tips and this version", symbol: "sparkles", tint: col(196, 160, 60), status: versionText, groups: [
+            Group(title: nil, rows: [
+        .link("What's new", "The latest changes, in a minute", { [weak self] in if let r = self?.root { OrbitNews.show(from: r) } }),
+        .link("Tour", "Seven tips for the gestures you can't see", { [weak self] in if let v = self { OrbitTour.show(in: v) } }),
+        .info("Version", version.isEmpty ? "Orbit for iPad" : "\(version) (\(build))"),
+            ]),
+        ])
+        pages = [
+            (nil, [pAccount]),
+            ("Look", [pAppearance, pBars, pMenu, pPets]),
+            ("Notes", [pPencil, pPaper, pHandwriting]),
+            ("Library", [pStorage, pCalendars, pData]),
+            ("Orbit", [pAbout]),
         ]
     }
 
@@ -239,8 +513,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     }
 
     /// Storage: backup folders (iCloud Drive, Google Drive, OneDrive, any folder), Back up now, Import from
-    private func storageRows() -> [Row] {
-        var rows: [Row] = []
+    private func storageRows() -> (backup: [Row], bring: [Row], sync: [Row]) {
+        var rows: [Row] = [], bring: [Row] = [], sync: [Row] = []
         for slot in OrbitBackup.slots {
             let has = OrbitBackup.folder(slot.id) != nil
             let sub = has ? (OrbitBackup.folderName(slot.id) ?? "Folder chosen") : "Off · turn on to choose a folder"
@@ -285,7 +559,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             a.popoverPresentationController?.sourceRect = CGRect(x: self.bounds.midX, y: self.bounds.midY, width: 1, height: 1)
             host.present(a, animated: true)
         }))
-        rows.append(.button("Import from iCloud Drive, Google Drive, OneDrive or Dropbox", "PDFs, Word, PowerPoint, pictures, Orbit and Goodnotes files", "Import…", false, { [weak self] in
+        bring.append(.button("Import from iCloud Drive, Google Drive, OneDrive or Dropbox", "PDFs, Word, PowerPoint, pictures, Orbit and Goodnotes files", "Import…", false, { [weak self] in
             self?.root?.go("/documents")
             self?.root?.notebooks.importFiles()
         }))
@@ -294,12 +568,12 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             let on = OrbitSyncFolder.isOn(slot.id) && OrbitBackup.folder(slot.id) != nil
             let sub = on ? "Syncing with " + (OrbitBackup.folderName(slot.id) ?? slot.name) + " · read when Orbit or a notebook opens, saved when a notebook closes"
                          : "Your notebooks, tasks and planner shared through \(slot.name) with your other devices"
-            rows.append(.toggle("Sync with \(slot.name)", sub, on, { [weak self] v in
+            sync.append(.toggle("Sync with \(slot.name)", sub, on, { [weak self] v in
                 OrbitShell.command("syncSet", ["slot": slot.id, "on": v])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { guard let self = self else { return }; self.apply(self.st) }
             }))
         }
-        return rows
+        return (rows, bring, sync)
     }
 
     private func calendarRows() -> [Row] {
@@ -574,7 +848,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             sw.isOn = on
             sw.onTintColor = t.accent
             sw.accessibilityLabel = title
-            sw.addAction(UIAction { _ in act(sw.isOn) }, for: .valueChanged)
+            sw.addAction(UIAction { [weak self, weak sw] _ in self?.holdUntil = Date(timeIntervalSinceNow: 0.3); act(sw?.isOn ?? on) }, for: .valueChanged)
             cell.accessoryView = sw
         case .segment(let title, let hint, let items, let cur, let act):
             c.text = title
@@ -585,7 +859,11 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             sc.setTitleTextAttributes([.foregroundColor: t.onAccent, .font: t.font(13, .semibold)], for: .selected)
             sc.setTitleTextAttributes([.foregroundColor: t.text, .font: t.font(13)], for: .normal)
             sc.accessibilityLabel = title
-            sc.addAction(UIAction { _ in act(items[sc.selectedSegmentIndex].0) }, for: .valueChanged)
+            sc.addAction(UIAction { [weak self, weak sc] _ in
+                guard let sc = sc else { return }
+                self?.holdUntil = Date(timeIntervalSinceNow: 0.3)
+                act(items[sc.selectedSegmentIndex].0)
+            }, for: .valueChanged)
             sc.sizeToFit()
             cell.accessoryView = sc
         case .menu(let title, let hint, let items, let cur, let act):

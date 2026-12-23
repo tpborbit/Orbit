@@ -78,6 +78,7 @@ extension EditorViewController {
     // MARK: the style bar (under the selection)
 
     func showSelectionBar() {
+        let fresh = selectionBar == nil
         selectionBar?.removeFromSuperview()
         let items = selected()
         let types = Set(items.map { $0.type })
@@ -323,6 +324,7 @@ extension EditorViewController {
         view.addSubview(bar)
         selectionBar = bar
         layoutSelectionBar()
+        if fresh { OrbitMotion.arrive(bar, dy: -8, scale: 0.97) }
     }
 
     func setShapeWidth(_ w: Double) {

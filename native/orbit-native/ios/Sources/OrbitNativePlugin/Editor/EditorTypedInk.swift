@@ -12,6 +12,12 @@ enum TypedInk {
         let tool: String?
     }
 
+    /// the words this stroke carries
+    static func words(_ o: EdObject) -> String? {
+        guard let t = o.data["typed"] as? [String: Any], let d = t["d"] as? [String: Any] else { return nil }
+        return d["text"] as? String
+    }
+
     static func box(text: String, ownerId: String, x: Double, y: Double, width: Double, size: Double, color: String) -> EdObject? {
         EdObject(["id": newId(), "ownerId": ownerId, "type": "text", "x": x, "y": y, "width": width, "height": size * 1.3 + 8, "rotation": 0, "z": 0, "locked": false,
                   "data": ["variant": "text", "text": text, "fontSize": size, "color": color, "fill": "", "align": "left", "bold": false]])

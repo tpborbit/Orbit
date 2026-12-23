@@ -536,9 +536,8 @@ extension EditorViewController {
             b.addAction(UIAction { [weak v] _ in run(); v?.removeFromSuperview() }, for: .touchUpInside)
             v.contentView.addSubview(b)
         }
-        v.alpha = 0
         view.addSubview(v)
-        UIView.animate(withDuration: 0.2) { v.alpha = 1 }
+        OrbitMotion.arrive(v, dy: 18)
         // the fade starts only after the wait (a fade with a delay made the toast count as gone, so its buttons took no taps)
         DispatchQueue.main.asyncAfter(deadline: .now() + (actions.isEmpty ? 2.6 : 8)) { [weak v] in
             guard let v = v, v.superview != nil else { return }

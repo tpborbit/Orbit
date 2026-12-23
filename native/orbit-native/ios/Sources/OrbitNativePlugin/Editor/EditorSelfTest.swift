@@ -797,12 +797,44 @@ extension EditorViewController {
                     }
                 }
             }),
+            ("native shell: every settings page, and the search", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/settings")
+                var empty: [String] = []
+                for id in ["account", "appearance", "bars", "menu", "pets", "pencil", "paper", "handwriting", "storage", "calendars", "data", "about"] {
+                    r.settings.open(id)
+                    if r.settings.pageId != id || r.settings.rowCount == 0 { empty.append(id) }
+                }
+                r.settings.search("pressure")
+                let hits = r.settings.rowCount
+                r.settings.search("zzz")
+                let none = r.settings.rowCount
+                r.settings.search("")
+                SelfTest.log(empty.isEmpty && hits >= 2 && none == 0 ? "shell settings pages PASS" : "shell settings pages FAIL (empty \(empty), pressure \(hits), nonsense \(none))")
+                r.settings.open("appearance")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    SelfTest.picture("settings-look")
+                    r.settings.open("storage")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                        SelfTest.picture("settings-storage")
+                        r.settings.open("bars")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                            SelfTest.picture("settings-bars")
+                            r.settings.search("back")
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { SelfTest.picture("settings-search"); r.settings.search(""); r.settings.open("appearance") }
+                        }
+                    }
+                }
+            }),
             ("native shell: settings account & calendars", {
                 guard let r = OrbitShell.root else { return }
                 r.go("/settings")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
                     func texts(_ v: UIView) -> [String] { ((v as? UILabel)?.text.map { [$0] } ?? []) + v.subviews.flatMap(texts) }
-                    let all = texts(r.settings)
+                    r.settings.open("account"); r.settings.layoutIfNeeded()
+                    var all = texts(r.settings)
+                    r.settings.open("calendars"); r.settings.layoutIfNeeded()
+                    all += texts(r.settings)
                     let ok = all.contains("Show iPad calendars") && all.contains(where: { $0 == "Sign in" || $0 == "Sync" })
                     SelfTest.log(ok ? "shell settings account & calendars PASS" : "shell settings account & calendars FAIL")
                 }

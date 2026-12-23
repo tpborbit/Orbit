@@ -409,6 +409,8 @@ final class ShellRootView: UIView {
     /// a web page asked for from a native one (Import, classic settings): shown until you go somewhere else
     private var forceWeb = false
     private var lastLayout = ""
+    /// the page shown before: a new one settles in
+    private var shown = ""
     private var immersive = false
     /// the sidebar can be collapsed to its icons (remembered on this iPad)
     static var chosenCollapsed = UserDefaults.standard.bool(forKey: "orbit-shell-collapsed")
@@ -539,6 +541,11 @@ final class ShellRootView: UIView {
             if section == k { p.apply(s) }
         }
         pill.apply(s)
+        if !immersive, active, shown != section {
+            let v: UIView? = section == "notebooks" ? notebooks : section == "settings" ? settings : pages[section]
+            if !shown.isEmpty, shown != "web", window != nil, let v = v { OrbitMotion.arrive(v, dy: 10) }
+            shown = section
+        }
         setNeedsLayout()
         sendLayout(immersive: immersive)
     }
@@ -565,9 +572,13 @@ final class ShellRootView: UIView {
         let barH = paperBarH
         paperBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: barH)
         content.frame = CGRect(x: w, y: barH, width: bounds.width - w, height: bounds.height - barH)
-        notebooks.frame = content.bounds
-        settings.frame = content.bounds
-        for p in pages.values { p.frame = content.bounds }
+        // (bounds and centre: a page may still be settling in)
+        var all: [UIView] = [notebooks, settings]
+        for p in pages.values { all.append(p) }
+        for p in all {
+            p.bounds.size = content.bounds.size
+            p.center = CGPoint(x: content.bounds.midX, y: content.bounds.midY)
+        }
         let ps = pill.sizeThatFits(.zero)
         if paperLayout {
             // in the bar, after + Add to today · search · insights · settings (as in the Paper design)
@@ -751,6 +762,7 @@ enum ShellToast {
         box.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin]
         box.alpha = 0
         target.addSubview(box)
+        if !OrbitMotion.reduced { box.transform = CGAffineTransform(translationX: 0, y: 18); OrbitMotion.spring { box.transform = .identity } }
         // the fade starts only after the wait: a fade with a delay makes the toast count as gone at once, so its
         // button (Copy report, Undo…) took no taps
         UIView.animate(withDuration: 0.2) { box.alpha = 1 } completion: { _ in

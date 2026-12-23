@@ -216,9 +216,9 @@ extension OrbitNativePlugin {
             // an alert or sheet still up (a message, a quiz, a picker) would stop iPadOS from showing the notebook:
             // it's closed first, then the notebook opens
             if let up = host.presentedViewController, !(up is EditorViewController) {
-                up.dismiss(animated: false) { host.present(vc, animated: false) { call.resolve() } }
+                up.dismiss(animated: false) { host.present(vc, animated: false) { OrbitZoom.opened(vc, id: cfg.docId); call.resolve() } }
             } else {
-                host.present(vc, animated: false) { call.resolve() }
+                host.present(vc, animated: false) { OrbitZoom.opened(vc, id: cfg.docId); call.resolve() }
             }
         }
     }

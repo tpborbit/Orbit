@@ -108,6 +108,15 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         if st.theme.paper { paperSide.set(st, folder: folder) }
         grid.reloadData()
         grid.setContentOffset(.zero, animated: false)
+        OrbitMotion.arrive(grid, dy: 10)
+    }
+
+    /// where a notebook's cover is on screen now (it closes back into it)
+    func coverRect(_ id: String) -> CGRect? {
+        for c in grid.visibleCells {
+            if let d = c as? ShellDocCell, let ip = grid.indexPath(for: d), ip.section > 1, ip.section != 3, shown.indices.contains(ip.item), shown[ip.item].id == id { return d.coverView.convert(d.coverView.bounds, to: nil) }
+        }
+        return nil
     }
 
     func focusSearch() { top.focusSearch() }
@@ -412,6 +421,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
                 grid.reloadItems(at: [ip])
                 return
             }
+            if let c = collectionView.cellForItem(at: ip) as? ShellDocCell { OrbitZoom.tapped(id, cover: c.coverView) }
             OrbitShell.command("openDoc", ["id": id])
         }
     }
@@ -1009,6 +1019,7 @@ final class ShellLabelHeader: UICollectionReusableView {
 
 /// a folder you tap into: a big folder in its colour (like Goodnotes), its name, and what's inside
 final class ShellFolderCell: UICollectionViewCell {
+    override var isHighlighted: Bool { didSet { OrbitMotion.highlight(contentView, isHighlighted) } }
     private let shape = ShellFolderShape()
     private let name = UILabel()
     private let sub = UILabel()
@@ -1393,6 +1404,8 @@ final class ShellFolderPicker: UITableViewController {
 /// a notebook in the grid: its first page, title, folder and date
 final class ShellDocCell: UICollectionViewCell {
     private let img = UIImageView()
+    var coverView: UIView { img }
+    override var isHighlighted: Bool { didSet { OrbitMotion.highlight(contentView, isHighlighted) } }
     private let title = UILabel()
     private let meta = UILabel()
     private let star = UIImageView(image: UIImage(systemName: "star.fill"))
@@ -2029,7 +2042,10 @@ final class ShellRecentStrip: UICollectionViewCell, UIContextMenuInteractionDele
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
         guard let i = g.view?.tag else { return }
-        if i < 0 { OrbitShell.command("todayCanvas") } else if i < docs.count { OrbitShell.command("openDoc", ["id": docs[i].id]) }
+        if i < 0 { OrbitShell.command("todayCanvas") } else if i < docs.count {
+            if let v = g.view { OrbitZoom.tapped(docs[i].id, cover: v) }
+            OrbitShell.command("openDoc", ["id": docs[i].id])
+        }
     }
 
     /// the tile itself lifts (rounded, no stray background)

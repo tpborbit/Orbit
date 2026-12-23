@@ -403,8 +403,8 @@ extension EditorViewController {
             }),
             ("handwriting: Thai with marks above and below", { check("thai", "ยาต้านฮิสตามีนรุ่นที่ 2 ปู่ ฟ้า", y: 230, snap: "hw-text") }),
             ("handwriting: typed words open again with the Text tool", { [weak self] in
-                guard let self = self, let page = self.pageViews.first(where: { p in self.model.on(p.page.ownerId).contains { $0.data["typed"] != nil } }),
-                      let c = self.model.on(page.page.ownerId).first(where: { (($0.data["typed"] as? [String: Any])?["d"] as? [String: Any])?["text"] as? String == "Histamine is stored in mast cells." }) else { SelfTest.log("hw edit FAIL (no typed ink)"); return }
+                guard let self = self, let page = self.pageViews.first(where: { (p: PageView) -> Bool in self.model.on(p.page.ownerId).contains { TypedInk.words($0) != nil } }),
+                      let c = self.model.on(page.page.ownerId).first(where: { TypedInk.words($0) == "Histamine is stored in mast cells." }) else { SelfTest.log("hw edit FAIL (no typed ink)"); return }
                 self.setTool(.text)
                 self.clearSelection()
                 let at = CGPoint(x: c.pageBounds.midX, y: c.pageBounds.midY)
@@ -422,13 +422,14 @@ extension EditorViewController {
                 self.endTextEditing()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                     guard let self = self else { return }
-                    let now = self.model.on(page.page.ownerId).filter { (($0.data["typed"] as? [String: Any])?["d"] as? [String: Any])?["text"] as? String == "Histamine H1" }
+                    let now = self.model.on(page.page.ownerId).filter { TypedInk.words($0) == "Histamine H1" }
                     let gone = old.allSatisfy { self.model.objects[$0] == nil }
                     let boxes = self.model.on(page.page.ownerId).filter { $0.type == "text" && ($0.data["text"] as? String ?? "").hasPrefix("Histamine") }.count
                     SelfTest.picture("hw-edited")
                     self.model.undo()
                     let back = old.allSatisfy { self.model.objects[$0] != nil } && now.allSatisfy { self.model.objects[$0.id] == nil }
-                    SelfTest.log(picked && opened && same && !now.isEmpty && gone && boxes == 0 && back ? "hw edit PASS" : "hw edit FAIL (picked \(picked), opened \(opened), unchanged \(same), written \(now.count), old gone \(gone), boxes \(boxes), undo \(back))")
+                    let good: Bool = [picked, opened, same, !now.isEmpty, gone, boxes == 0, back].allSatisfy { $0 }
+                    SelfTest.log(good ? "hw edit PASS" : "hw edit FAIL (picked \(picked), opened \(opened), unchanged \(same), written \(now.count), old gone \(gone), boxes \(boxes), undo \(back))")
                     self.setTool(.pen)
                 }
             }),
