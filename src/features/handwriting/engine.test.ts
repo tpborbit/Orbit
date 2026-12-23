@@ -130,6 +130,21 @@ describe('handwrite: Thai', () => {
     // too little to measure: its ink
     expect(legOf([p(0.1, -0.02, 0.4, 0)])).toBeCloseTo(0.4)
   })
+  it('every vowel and tone mark ends at the leg of ส, wherever in the box it was written', () => {
+    const p = (...v: number[]) => v.flatMap((n, i) => (i % 2 ? [n, 0.5] : [n]))
+    const so = { advance: 0.72, strokes: [p(0.04, -0.3, 0.2, -0.5, 0.45, -0.46, 0.45, 0), p(0.44, -0.44, 0.75, -0.66)] }
+    const marks = Array.from('\u0E31\u0E34\u0E35\u0E36\u0E37\u0E47\u0E48\u0E49\u0E4A\u0E4B\u0E4C\u0E4D\u0E38\u0E39')
+    marks.forEach((m, i) => {
+      const low = m === '\u0E38' || m === '\u0E39'
+      const x = i * 0.1 - 0.5
+      const mark = { advance: 0, strokes: [low ? p(x, 0.06, x + 0.2, 0.26) : p(x, -0.66, x + 0.2, -0.82)] }
+      const hw = { id: 'x', name: 'x', createdAt: '', updatedAt: '', glyphs: { ส: [so], [m]: [mark] } }
+      const r = handwrite('ส' + m, hw, { size: 100, color: '#000', width: 500, lineHeight: 130, messiness: 0, seed: 1 })
+      const xs = r.strokes[2].points.filter((_, k) => k % 3 === 0)
+      const leg = Math.max(...r.strokes[0].points.filter((_, k) => k % 3 === 0))
+      expect(Math.abs(Math.max(...xs) - leg)).toBeLessThan(3)
+    })
+  })
   it('ป moves marks above to the left of its tall stroke, not the ones below', () => {
     const ka = handwrite('กี', hw, opts())
     const pa = handwrite('ปี', hw, opts())
