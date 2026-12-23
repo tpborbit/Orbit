@@ -1562,8 +1562,34 @@ extension EditorViewController {
         lassoPts = loop(CGPoint(x: 600, y: 383), 30, 25)
         finishLasso()
         SelfTest.log(selection == [mark] ? "lasso one of a group PASS" : "lasso one of a group FAIL (\(selection.count) picked)")
+        // any part touched is enough: a stroke's tip, a frame's edge, a text box's corner
+        lassoPage = page
+        lassoPts = loop(CGPoint(x: 600, y: 430), 12, 6)
+        finishLasso()
+        let tip = selection == [letter]
+        lassoPage = page
+        lassoPts = loop(CGPoint(x: 120, y: 500), 20, 15)
+        finishLasso()
+        let edge = selection == [box]
+        let note = newId()
+        addObjects([["id": note, "ownerId": page.page.ownerId, "type": "text", "x": 580.0, "y": 360.0, "width": 160.0, "height": 200.0, "rotation": 0, "z": 5, "locked": false,
+                     "data": ["variant": "text", "text": "note", "fontSize": 16.0, "color": "#1d1d1f", "fill": "", "align": "left"], "createdAt": now, "updatedAt": now]])
+        lassoPage = page
+        lassoPts = loop(CGPoint(x: 740, y: 560), 14, 14)
+        finishLasso()
+        let corner = selection == [note]
+        // ink on top of it: the ink; an empty spot of it: the box itself
+        lassoPage = page
+        lassoPts = loop(CGPoint(x: 600, y: 460), 15, 15)
+        finishLasso()
+        let onTop = selection == [letter]
+        lassoPage = page
+        lassoPts = loop(CGPoint(x: 690, y: 460), 15, 15)
+        finishLasso()
+        let itself = selection == [note]
+        SelfTest.log(tip && edge && corner && onTop && itself ? "lasso any part PASS" : "lasso any part FAIL (tip \(tip), edge \(edge), corner \(corner), ink on text \(onTop), text \(itself))")
         boxMode = saveBox
-        model.commit([(mark, nil), (letter, nil)])
+        model.commit([(mark, nil), (letter, nil), (note, nil)])
         SelfTest.log(small == [ink] && big.contains(box) && big.contains(ink) ? "lasso only circled PASS" : "lasso only circled FAIL (small \(small.contains(ink))/\(small.contains(box)), big \(big.contains(box)))")
         selection = []
         drawSelection()

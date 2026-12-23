@@ -1365,16 +1365,21 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             path.closeSubpath()
         }
         captureArea = path
+        // whatever the loop's area touches is picked, even by a corner (one rule for ink, shapes, text and pictures)
         var ids = Set<String>()
+        var under: EdObject?
+        let lasso = LassoArea(path)
         for o in model.on(page.page.ownerId) where !o.locked {
-            if o.isStroke {
-                if EditorViewController.strokeInside(o, path) { ids.insert(o.id) }
-            } else if o.type != "connector" {
-                // only what you circled: most of the item must be inside the loop, not just its middle
-                // (a big rectangle around a table isn't picked when you circle a scribble inside it)
-                if EditorViewController.mostlyInside(o, path) { ids.insert(o.id) }
+            guard o.type != "connector" else { continue }
+            switch lasso.meets(o) {
+            case .touches: ids.insert(o.id)
+            case .around: under = o
+            case .no: break
             }
         }
+        // the loop is wholly inside a picture, text box or filled shape: what's written on it is what was meant;
+        // with nothing there, the thing itself
+        if ids.isEmpty, let u = under { ids.insert(u.id) }
         // (nothing else of its group: typed handwriting is one group, and circling a letter picks that letter only.
         // A tap on a group still picks all of it)
         selection = Array(ids)
@@ -1383,73 +1388,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         drawSelection()
         // nothing of yours circled (e.g. a picture or a scan inside the PDF): the area itself can be read or copied
         if ids.isEmpty, path.boundingBoxOfPath.width > 12, path.boundingBoxOfPath.height > 12 { showAreaBar(path, on: page) }
-    }
-
-    /// is at least half of this stroke's length inside the lasso? (measured along it: a short stroke has few points)
-    static func strokeInside(_ o: EdObject, _ path: CGPath) -> Bool {
-        let t = o.transform, pts = o.points
-        guard pts.count >= 2 else { return false }
-        // far away: no need to measure
-        guard o.pageBounds.insetBy(dx: -2, dy: -2).intersects(path.boundingBoxOfPath) else { return false }
-        var last = CGPoint(x: pts[0], y: pts[1]).applying(t)
-        if pts.count < 6 { return path.contains(last, using: .evenOdd) }
-        var inside: CGFloat = 0, total: CGFloat = 0
-        var i = 3
-        while i + 1 < pts.count {
-            let p = CGPoint(x: pts[i], y: pts[i + 1]).applying(t)
-            let d = hypot(p.x - last.x, p.y - last.y)
-            if d > 0 {
-                let n = max(1, min(40, Int((d / 3).rounded(.up))))
-                for k in 0..<n {
-                    let f = (CGFloat(k) + 0.5) / CGFloat(n)
-                    if path.contains(CGPoint(x: last.x + (p.x - last.x) * f, y: last.y + (p.y - last.y) * f), using: .evenOdd) { inside += d / CGFloat(n) }
-                }
-                total += d
-            }
-            last = p
-            i += 3
-        }
-        return total > 0 ? inside / total >= 0.5 : path.contains(last, using: .evenOdd)
-    }
-
-    /// is most of this item inside the lasso? Shapes by their outline (or their points), boxes (text, pictures,
-    /// stickers, cards) by a grid over them; tiny items by their middle.
-    static func mostlyInside(_ o: EdObject, _ path: CGPath) -> Bool {
-        let w = o.width, h = o.height
-        let t = o.transform
-        if w < 12 && h < 12 {
-            let b = o.pageBounds
-            return path.contains(CGPoint(x: b.midX, y: b.midY), using: .evenOdd)
-        }
-        var pts: [CGPoint] = []
-        if o.type == "shape" {
-            let raw = ((o.raw["data"] as? [String: Any])?["points"] as? [Any])?.map { num($0) } ?? []
-            if raw.count >= 4 {
-                // along each segment too (a line's two ends alone would let one end inside pick it)
-                var corners: [CGPoint] = []
-                var i = 0
-                while i + 1 < raw.count { corners.append(CGPoint(x: raw[i], y: raw[i + 1])); i += 2 }
-                for (k, c) in corners.enumerated() {
-                    pts.append(c)
-                    guard k + 1 < corners.count else { break }
-                    let d = corners[k + 1]
-                    for q in 1..<8 { let f = Double(q) / 8; pts.append(CGPoint(x: c.x + (d.x - c.x) * f, y: c.y + (d.y - c.y) * f)) }
-                }
-            } else {
-                // the outline of its frame, 32 points around
-                let per = 2 * (w + h)
-                for k in 0..<32 {
-                    var d = per * Double(k) / 32
-                    let p: CGPoint
-                    if d < w { p = CGPoint(x: d, y: 0) } else if (d - w) < h { d -= w; p = CGPoint(x: w, y: d) } else if (d - w - h) < w { d -= w + h; p = CGPoint(x: w - d, y: h) } else { d -= 2 * w + h; p = CGPoint(x: 0, y: h - d) }
-                    pts.append(p)
-                }
-            }
-        } else {
-            for i in 0..<5 { for j in 0..<5 { pts.append(CGPoint(x: w * (0.1 + 0.2 * Double(i)), y: h * (0.1 + 0.2 * Double(j)))) } }
-        }
-        let inside = pts.filter { path.contains($0.applying(t), using: .evenOdd) }.count
-        return !pts.isEmpty && Double(inside) / Double(pts.count) >= 0.5
     }
 
     /// the circled part of the page (PDF pictures and scans included): Read text, Copy, Share
