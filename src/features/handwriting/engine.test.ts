@@ -1,6 +1,6 @@
 // The handwriting engine: layout, wrapping, versions by seed, missing letters, Thai marks.
 import { describe, expect, it } from 'vitest'
-import { clusters, fitGlyph, handwrite, inkOf, kern, LETTER_GAP, MARK_GAP, TALL_SHIFT, tidyMark, TONE_GAP } from './engine'
+import { clusters, fitGlyph, handwrite, inkOf, legOf, kern, LETTER_GAP, MARK_GAP, TALL_SHIFT, tidyMark, TONE_GAP } from './engine'
 import { testHandwriting } from './testHand'
 import type { Glyph, Handwriting, HandwriteOptions } from './types'
 
@@ -118,6 +118,17 @@ describe('handwrite: Thai', () => {
     expect(fitGlyph('a', fine)).toBe(fine)
     const dash = box(0.04, 0.3, -0.3, -0.26)
     expect(fitGlyph('-', dash)).toBe(dash)
+  })
+  it('ุ and ี line up with the leg of ส, not the end of its tail', () => {
+    const p = (...v: number[]) => v.flatMap((n, i) => (i % 2 ? [n, 0.5] : [n]))
+    const leg = [p(0.04, -0.3, 0.2, -0.5, 0.45, -0.46, 0.46, 0)]
+    const tail = p(0.44, -0.44, 0.75, -0.66)
+    expect(legOf([...leg, tail])).toBeCloseTo(0.455, 1)
+    expect(legOf([...leg, tail])).toBeLessThan(0.48)
+    // a loop at the foot of น
+    expect(legOf([...leg, p(0.46, -0.05, 0.6, -0.12, 0.46, -0.18)])).toBeLessThan(0.48)
+    // too little to measure: its ink
+    expect(legOf([p(0.1, -0.02, 0.4, 0)])).toBeCloseTo(0.4)
   })
   it('ป moves marks above to the left of its tall stroke, not the ones below', () => {
     const ka = handwrite('กี', hw, opts())

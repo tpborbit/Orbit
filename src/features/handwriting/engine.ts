@@ -217,6 +217,25 @@ export function inkOf(strokes: number[][]): Ink {
   return b
 }
 
+/**
+ * Where a consonant's right leg stands: what vowels and tone marks line up with. Measured across the letter at several
+ * heights, so a tail at the top (ส ศ), a stroke through the leg (ษ) or a loop at the foot (น) doesn't move them.
+ */
+export function legOf(strokes: number[][]): number {
+  const found: number[] = []
+  for (let y = -0.4; y < -0.09; y += 0.05) {
+    let x = -Infinity
+    for (const s of strokes)
+      for (let i = 0; i + 4 < s.length; i += 3) {
+        const [x1, y1, x2, y2] = [s[i], s[i + 1], s[i + 3], s[i + 4]]
+        if ((y1 <= y && y2 >= y) || (y2 <= y && y1 >= y)) x = Math.max(x, y1 === y2 ? Math.max(x1, x2) : x1 + ((x2 - x1) * (y - y1)) / (y2 - y1))
+      }
+    if (x > -Infinity) found.push(x)
+  }
+  if (found.length < 3) return inkOf(strokes).right
+  return found.sort((a, b) => a - b)[Math.floor(found.length / 4)]
+}
+
 const tidied = new WeakMap<Glyph, Glyph>()
 /**
  * A vowel or tone mark on its own: a consonant written with it (the box used to show a ก to write over) is left out,
@@ -326,10 +345,10 @@ function layCluster(c: Cluster, hw: Handwriting, seed: number, last: Map<string,
     missing.push(c.base)
     advance = MISSING_ADVANCE
   }
-  // marks end at the consonant's right edge, just clear of its ink
+  // marks end at the consonant's right leg, just clear of its ink
   const ink = base ? inkOf(base.strokes) : null
   const solid = ink && Number.isFinite(ink.right) && ink.right > ink.left
-  const right = solid ? ink.right : advance * 0.92
+  const right = solid ? legOf(base!.strokes) : advance * 0.92
   const gap = hw.markGap ?? MARK_GAP
   let ceiling = (TALL.has(c.base) || !solid ? -0.52 : Math.min(-0.3, Math.max(-0.75, ink.top))) - gap
   const edge = right - (TALL.has(c.base) ? TALL_SHIFT : 0)
