@@ -55,6 +55,7 @@ enum ShellEvents {
 /// a native page: a column of cards rebuilt whenever the state changes
 class ShellPage: UIView {
     weak var root: ShellRootView?
+    private var drawnWidth: CGFloat = 0
     var st = ShellState()
     var t: ShellTheme { st.theme }
     let scroll = UIScrollView()
@@ -119,6 +120,9 @@ class ShellPage: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         scroll.frame = bounds
+        // turned, or the window resized: laid out again for the new width (buttons beside or under the title)
+        if drawnWidth > 0, abs(drawnWidth - bounds.width) > 40, !isHidden { DispatchQueue.main.async { [weak self] in self?.refresh() } }
+        drawnWidth = bounds.width
         let w = min(maxWidth, bounds.width - 56)
         let h = stack.systemLayoutSizeFitting(CGSize(width: w, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
         let top = safeAreaInsets.top + 12
@@ -161,6 +165,27 @@ class ShellPage: UIView {
     }
 
     /// page title (serif in Paper), a line under it, and buttons on the right
+    /// the title with its buttons beside it, or under it when there isn't the width (portrait, Split View): a
+    /// button's words stay on one line, never squashed into a tall strip
+    private func headerRow(_ col: UIView, _ title: String, _ font: UIFont, _ buttons: [UIView], less: CGFloat) -> UIStackView {
+        var need: CGFloat = 0
+        for b in buttons {
+            if let u = b as? UIButton, var c = u.configuration {
+                c.titleLineBreakMode = .byTruncatingTail
+                u.configuration = c
+                u.setContentCompressionResistancePriority(.required, for: .horizontal)
+            }
+            need += b.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width + 8
+        }
+        let words = (title as NSString).size(withAttributes: [.font: font]).width
+        let room = min(maxWidth, (bounds.width > 0 ? bounds.width : root?.content.bounds.width ?? 0) - 56) - less
+        if room > 0, buttons.count > 1, words + need + 16 > room {
+            for b in buttons { b.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal) }
+            return column([row([col, spacer()], spacing: 8, align: .bottom), row(buttons + [spacer()], spacing: 8, align: .center)], spacing: 12)
+        }
+        return row([col, spacer()] + buttons, spacing: 8, align: .bottom)
+    }
+
     func header(_ title: String, _ subtitle: String? = nil, buttons: [UIView] = []) -> UIView {
         if t.paper {
             // Paper: a small-caps line, the title in italic serif, and a ruled line under them
@@ -169,7 +194,7 @@ class ShellPage: UIView {
             eyebrow.numberOfLines = 1
             let tl = label(title, t.paperTitle(46), t.pInk)
             let col = column([eyebrow, tl], spacing: 2)
-            let r = row([col, spacer()] + buttons, spacing: 8, align: .bottom)
+            let r = headerRow(col, title, t.paperTitle(46), buttons, less: 0)
             let rule = UIView()
             rule.backgroundColor = t.pInk
             rule.heightAnchor.constraint(equalToConstant: 1).isActive = true
@@ -181,7 +206,7 @@ class ShellPage: UIView {
         left.append(tl)
         let col = column(left, spacing: 2)
         // leave room for the floating focus pill
-        let r = row([col, spacer()] + buttons, spacing: 8, align: .bottom)
+        let r = headerRow(col, title, t.title(32), buttons, less: st.focusStatus == "idle" ? 0 : 150)
         r.isLayoutMarginsRelativeArrangement = true
         r.layoutMargins = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: st.focusStatus == "idle" ? 0 : 150)
         return r

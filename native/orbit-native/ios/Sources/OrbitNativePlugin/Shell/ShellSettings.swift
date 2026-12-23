@@ -56,8 +56,13 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         searchBox.delegate = self
         let glass = UIImageView(image: UIImage(systemName: "magnifyingglass", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)))
         glass.contentMode = .center
-        glass.frame = CGRect(x: 0, y: 0, width: 34, height: 38)
-        searchBox.leftView = glass
+        // (a box around it: a text field shrinks a bare picture to its own size)
+        let glassBox = UIView(frame: CGRect(x: 0, y: 0, width: 36, height: 38))
+        glass.frame = CGRect(x: 4, y: 0, width: 28, height: 38)
+        glassBox.addSubview(glass)
+        glassBox.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        glassBox.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        searchBox.leftView = glassBox
         searchBox.leftViewMode = .always
         searchBox.addAction(UIAction { [weak self] _ in self?.searched() }, for: .editingChanged)
         backButton.setImage(UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)), for: .normal)
@@ -101,7 +106,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         searchBox.font = t.font(15)
         searchBox.textColor = t.text
         searchBox.tintColor = t.accent
-        searchBox.leftView?.tintColor = t.text3
+        searchBox.leftView?.subviews.first?.tintColor = t.text3
         searchBox.attributedPlaceholder = NSAttributedString(string: "Search settings", attributes: [.foregroundColor: t.text3])
         searchBox.backgroundColor = t.hover
         searchBox.layer.cornerRadius = 11
@@ -631,6 +636,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         l.textColor = t.text
         let dots = UIStackView()
         dots.spacing = 8
+        dots.alignment = .center
         // Auto and Theme, then every colour of the theme, a gap, then fixed colours
         let themed = ShellSettings.themeColours(t)
         let all: [(String, String)] = Array(colours.prefix(2)) + themed.map { ($0.0, $0.1) } + [("|", "")] + Array(colours.dropFirst(2))
@@ -714,6 +720,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         head.arrangedSubviews[1].setContentHuggingPriority(.init(1), for: .horizontal)
         let dots = UIStackView()
         dots.spacing = 8
+        dots.alignment = .center
         for (i, hex) in colors.enumerated() {
             let b = UIButton(type: .custom)
             b.backgroundColor = shellColor(hex, .black)
@@ -1046,8 +1053,9 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         l.font = t.font(15, .medium)
         l.textColor = t.text
         v.addSubview(l)
-        let row = UIStackView(frame: CGRect(x: 0, y: 30, width: CGFloat(items.count) * 46, height: 38))
+        let row = UIStackView(frame: CGRect(x: 0, y: 30, width: CGFloat(items.count) * 46 - 10, height: 38))
         row.spacing = 10
+        row.alignment = .center
         for it in items {
             let k = it["k"] as? String ?? ""
             let b = UIButton(type: .custom)
