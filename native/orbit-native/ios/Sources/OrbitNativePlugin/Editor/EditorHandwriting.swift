@@ -438,6 +438,8 @@ extension EditorViewController {
                     let (small, h0, h1) = g.selfTestSmallBox()
                     SelfTest.log(small ? "hw small box PASS (\(Int(h0)) → \(Int(h1)))" : "hw small box FAIL (\(Int(h0)) → \(Int(h1)))")
                     SelfTest.log(!HandwritingPad.fingerWrites ? "hw pencil only PASS" : "hw pencil only FAIL (finger writes)")
+                    SelfTest.log("hw versions \(g.selfTestVersions())")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { SelfTest.picture("hw-versions") }
                     SelfTest.log("snap hw-grid")
                 }
             }),

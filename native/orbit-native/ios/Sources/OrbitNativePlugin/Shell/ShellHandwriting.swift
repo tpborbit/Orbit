@@ -497,8 +497,11 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
     private var loaded: Bool
     private var curTab = 0
     private var keyIndex = 0
-    /// writing another version of the selected letter (otherwise new writing replaces its versions)
-    private var adding = false
+    /// which version of the letter is in the box (0…2): writing changes only that one, or adds it when it's new
+    private var version = 0
+    /// chosen with the picker: stay on this letter after writing, to see it
+    private var picked = false
+    private let versionPicker = UISegmentedControl(items: ["1", "2", "3"])
     private let theme: ShellTheme
     private let nameButton = UIButton(type: .system)
     private let progressLabel = UILabel()
@@ -635,10 +638,17 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
             self.applyBoxSize()
             UIView.animate(withDuration: 0.2) { self.view.setNeedsLayout(); self.view.layoutIfNeeded() }
         }, for: .valueChanged)
+        versionPicker.selectedSegmentTintColor = t.paper ? t.panel : nil
+        versionPicker.setTitleTextAttributes([.font: t.font(13, .semibold), .foregroundColor: t.text], for: .selected)
+        versionPicker.setTitleTextAttributes([.font: t.font(13), .foregroundColor: t.text2], for: .normal)
+        versionPicker.setTitleTextAttributes([.font: t.font(13), .foregroundColor: t.text3], for: .disabled)
+        versionPicker.accessibilityIdentifier = "hw-version"
+        versionPicker.accessibilityLabel = "Version of this letter"
+        versionPicker.addAction(UIAction { [weak self] _ in self?.choose(version: self?.versionPicker.selectedSegmentIndex ?? 0) }, for: .valueChanged)
         pad.theme = t
         pad.backgroundColor = t.dark ? UIColor(white: 0.12, alpha: 1) : .white
-        pad.onPause = { [weak self] in self?.commitWriting(advance: true) }
-        pad.onStart = { [weak self] in self?.status.text = nil }
+        pad.onPause = { [weak self] in self?.commitWriting(advance: self?.picked != true) }
+        pad.onStart = { [weak self] in self?.status.text = nil; self?.clearButton.configuration?.title = "Clear" }
         status.font = t.font(13)
         status.textColor = t.text2
         status.numberOfLines = 2
@@ -660,7 +670,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         clearButton.addAction(UIAction { [weak self] _ in self?.clearLetter() }, for: .touchUpInside)
         anotherButton.addAction(UIAction { [weak self] _ in self?.writeAnother() }, for: .touchUpInside)
         advanceButton.addAction(UIAction { [weak self] _ in self?.commitWriting(advance: true) }, for: .touchUpInside)
-        [nameButton, progressLabel, doneButton, moreButton, seg, tiles, caption, boxSize, pad, clearButton, anotherButton, advanceButton, status].forEach { view.addSubview($0) }
+        [nameButton, progressLabel, doneButton, moreButton, seg, tiles, caption, versionPicker, boxSize, pad, clearButton, anotherButton, advanceButton, status].forEach { view.addSubview($0) }
         if !loaded { OrbitShell.command("handwritingGet", ["id": hwId]) }
         refresh()
     }
@@ -699,7 +709,8 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         let capY = padY - 24
         // 8 wider, with 8 of inset: the last column's tick isn't cut off
         tiles.frame = CGRect(x: side, y: y, width: w + 8, height: max(80, capY - y - 10))
-        caption.frame = CGRect(x: side, y: capY, width: w - 190, height: 18)
+        caption.frame = CGRect(x: side, y: capY, width: w - 190 - 124, height: 18)
+        versionPicker.frame = CGRect(x: side + w - 176 - 10 - 114, y: capY - 7, width: 114, height: 28)
         boxSize.frame = CGRect(x: side + w - 176, y: capY - 7, width: 176, height: 28)
         pad.frame = CGRect(x: side, y: padY, width: w, height: padH)
         pad.setNeedsDisplay()
@@ -766,9 +777,17 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         let k = currentKey
         let versions = glyphs[k] ?? []
         pad.key = k
-        pad.existing = adding ? nil : versions.first
-        let attempt = adding ? versions.count + 1 : 1
-        caption.text = "WRITING “\(HandwritingKeys.spoken(k))” · \(adding || versions.count > 0 ? "VERSION \(min(3, attempt)) OF 3 (OPTIONAL)" : "ATTEMPT 1")"
+        version = min(version, min(2, versions.count))
+        let has = version < versions.count
+        pad.existing = has ? versions[version] : nil
+        caption.text = "“\(HandwritingKeys.spoken(k))” · \(has ? "VERSION \(version + 1)" : (versions.isEmpty ? "NOT WRITTEN YET" : "NEW VERSION"))"
+        // the written ones by number, then + for the next one
+        for i in 0..<3 {
+            versionPicker.setTitle(i == versions.count && i > 0 ? "+" : "\(i + 1)", forSegmentAt: i)
+            versionPicker.setEnabled(i <= versions.count, forSegmentAt: i)
+        }
+        versionPicker.selectedSegmentIndex = version
+        clearButton.configuration?.title = has && versions.count > 1 ? "Remove \(version + 1)" : "Clear"
         anotherButton.configuration?.title = "Write another “\(HandwritingKeys.spoken(k))”"
         anotherButton.isEnabled = !versions.isEmpty && versions.count < 3
         let nk = keyIndex + 1 < keys.count ? keys[keyIndex + 1] : nil
@@ -785,18 +804,31 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         seg.selectedSegmentIndex = i
         // the first letter not written yet
         keyIndex = keys.firstIndex { (glyphs[$0] ?? []).isEmpty } ?? 0
-        adding = false
+        version = 0
+        picked = false
         pad.clear()
         status.text = nil
         tiles.reloadData()
         showKey()
     }
 
+    /// one version of the letter, to look at, write again or remove
+    func choose(version i: Int) {
+        // (kept at once: the recogniser's answer would come after the switch)
+        if !pad.strokes.isEmpty { commitWriting(advance: false, checked: true) }
+        version = i
+        picked = true
+        pad.clear()
+        status.text = nil
+        showKey()
+    }
+
     func pickKey(_ i: Int) {
         guard keys.indices.contains(i) else { return }
-        if !pad.strokes.isEmpty { commitWriting(advance: false) }
+        if !pad.strokes.isEmpty { commitWriting(advance: false, checked: true) }
         keyIndex = i
-        adding = false
+        version = 0
+        picked = false
         pad.clear()
         status.text = nil
         tiles.reloadData()
@@ -805,18 +837,22 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
 
     private func clearLetter() {
         pad.stopTimer()
-        if !pad.strokes.isEmpty { pad.clear(); return }
-        // nothing new written: forget this letter's versions
+        if !pad.strokes.isEmpty { pad.clear(); showKey(); return }
+        // nothing new written: forget this version (the others stay)
         var g = glyphs
-        g[currentKey] = nil
+        var all = g[currentKey] ?? []
+        guard all.indices.contains(version) else { return }
+        all.remove(at: version)
+        g[currentKey] = all.isEmpty ? nil : all
         glyphs = g
+        version = min(version, max(0, all.count - 1))
         save()
         refresh()
     }
 
     private func writeAnother() {
-        if !pad.strokes.isEmpty { commitWriting(advance: false) }
-        adding = true
+        if !pad.strokes.isEmpty { commitWriting(advance: false, checked: true) }
+        version = min(2, (glyphs[currentKey] ?? []).count)
         pad.clear()
         showKey()
     }
@@ -845,13 +881,13 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
             return
         }
         var all = glyphs
-        var versions = adding ? (all[k] ?? []) : []
-        versions.append(g)
-        all[k] = Array(versions.suffix(3))
+        var versions = all[k] ?? []
+        // only the version in the box changes
+        if versions.indices.contains(version) { versions[version] = g } else if versions.count < 3 { versions.append(g) } else { versions[2] = g }
+        all[k] = versions
         glyphs = all
         save()
         pad.clear()
-        adding = false
         if advance { goNext() } else { refresh() }
     }
 
@@ -885,7 +921,8 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
             choose(tab: t)
             return
         }
-        adding = false
+        version = 0
+        picked = false
         refresh()
     }
 
@@ -963,6 +1000,27 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         boxSize.sendActions(for: .valueChanged)
         view.layoutIfNeeded()
         return (ok && small < big * 0.7, big, small)
+    }
+
+    /// version 2 written again: version 1 stays as it was; removing one leaves the other
+    func selfTestVersions() -> String {
+        guard let i = keys.firstIndex(of: "n") else { return "FAIL (no n)" }
+        pickKey(i)
+        while (glyphs["n"] ?? []).count > 1 { choose(version: 1); clearLetter() }
+        choose(version: 1)
+        _ = selfTestWrite()
+        let a = glyphs["n"] ?? []
+        choose(version: 1)
+        _ = selfTestWrite()
+        let b = glyphs["n"] ?? []
+        let first = { (g: [[String: Any]]) -> NSArray in (g.first?["strokes"] as? NSArray) ?? [] }
+        let ok = a.count == 2 && b.count == 2 && first(a).isEqual(to: first(b) as! [Any]) && versionPicker.selectedSegmentIndex == 1
+        clearLetter()
+        let left = (glyphs["n"] ?? []).count
+        // written again, so the picture shows two and a +
+        choose(version: 1)
+        _ = selfTestWrite()
+        return ok && left == 1 ? "PASS" : "FAIL (\(a.count), \(b.count), left \(left))"
     }
 
     func selfTestWrite() -> Bool {

@@ -79,3 +79,6 @@ Web code can call `placeHandwriting(doc, request, hw?)` from src/features/handwr
 - `letterGap`, `wordGap`, `markGap` (em, optional) come from "Learn from my words" (`learn.ts`, command
   `handwritingLearn` {id, lines: JSON [{text, strokes}], save, addVersions, sample, requestId} → `handwritingLearned`;
   `reset: true` forgets them). The Letter spacing slider works on top.
+- The grid's 1 · 2 · 3 picker (next to the box size) chooses which version is in the box. Writing changes only that one,
+  `+` adds the next, Remove takes away only that one.
+- Marks line up with the consonant's right leg (`legOf`), not the end of a tail (ส ศ) or loop (น).
