@@ -430,7 +430,7 @@ extension EditorViewController {
                     let back = old.allSatisfy { self.model.objects[$0] != nil } && now.allSatisfy { self.model.objects[$0.id] == nil }
                     let good: Bool = [picked, opened, same, !now.isEmpty, gone, boxes == 0, back].allSatisfy { $0 }
                     SelfTest.log(good ? "hw edit PASS" : "hw edit FAIL (picked \(picked), opened \(opened), unchanged \(same), written \(now.count), old gone \(gone), boxes \(boxes), undo \(back))")
-                    self.setTool(.pen)
+                    self.setTool(.ink(self.config.penType))
                 }
             }),
             ("handwriting: convert a block of text", { [weak self] in
