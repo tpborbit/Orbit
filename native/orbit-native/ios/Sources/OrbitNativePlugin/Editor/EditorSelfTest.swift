@@ -1625,6 +1625,26 @@ extension EditorViewController {
         beginSelDrag(.turn, at: k); updateSelDrag(turned); endSelDrag()
         let rot = model.objects[a]?.rotation ?? 0
         SelfTest.log(hitOK && w1 > w0 * 1.6 && abs(abs(rot) - 90) < 1 ? "lasso ink frame PASS (width \(Int(w0)) → \(Int(w1)), turned \(Int(rot))°)" : "lasso ink frame FAIL (hits \(hitOK), width \(Int(w0)) → \(Int(w1)), turn \(rot))")
+        // zoomed in on small writing (12 units tall): a corner takes it well below that, its lines get thinner too
+        let zoom0 = scroll.zoomScale
+        let tiny = newId()
+        addObjects([["id": tiny, "ownerId": page.page.ownerId, "type": "stroke", "x": 300.0, "y": 300.0, "width": 60.0, "height": 12.0, "rotation": 0, "z": 7, "locked": false,
+                     "data": ["tool": "pen", "color": "#000000", "size": 1.0, "points": [0.0, 0.0, 0.5, 30.0, 12.0, 0.5, 60.0, 0.0, 0.5]], "createdAt": now, "updatedAt": now]])
+        scroll.zoomScale = scroll.maximumZoomScale
+        let zoomed = zoom
+        selection = [tiny]
+        drawSelection()
+        if let f = selectionFrame() {
+            beginSelDrag(.corner, at: f.corner)
+            updateSelDrag(CGPoint(x: f.corner.x - 40, y: f.corner.y - 8))
+            endSelDrag()
+        }
+        let small = model.objects[tiny]
+        let least = min(10, 8 / Double(zoomed))
+        let okSmall = abs((small?.width ?? 60) - 20) < 1 && abs((small?.height ?? 12) - max(4, least)) < 1 && (small?.size ?? 1) < 0.8
+        SelfTest.log(okSmall ? "lasso shrink small PASS (12 → \(small?.height ?? 0) at zoom \(zoomed))" : "lasso shrink small FAIL (\(small?.width ?? 0) × \(small?.height ?? 0), line \(small?.size ?? 0), zoom \(zoomed))")
+        scroll.zoomScale = zoom0
+        model.commit([(tiny, nil)])
         selection = [t]
         drawSelection()
         let tf = selectionFrame()

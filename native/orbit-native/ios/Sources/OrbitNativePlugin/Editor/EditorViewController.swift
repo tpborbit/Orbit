@@ -1114,7 +1114,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         func near(_ q: CGPoint) -> Bool { hypot(p.x - q.x, p.y - q.y) <= r }
         if near(h.turn) { return .turn }
         // corners before sides: on a small item they're close together
-        for (k, q) in [(SelDrag.corner, h.corner), (.cornerTL, h.tl), (.cornerTR, h.tr), (.cornerBL, h.bl)] where near(q) { return k }
+        // (the nearest one: on something small several are within reach)
+        let corners = [(SelDrag.corner, h.corner), (.cornerTL, h.tl), (.cornerTR, h.tr), (.cornerBL, h.bl)].filter { near($0.1) }
+        if let c = corners.min(by: { hypot(p.x - $0.1.x, p.y - $0.1.y) < hypot(p.x - $1.1.x, p.y - $1.1.y) }) { return c.0 }
         for (k, q) in [(SelDrag.stretchW, h.right), (.stretchH, h.top), (.edgeL, h.left), (.edgeB, h.bottom)] where near(q) { return k }
         if let o = singlePicture {
             let l = o.local(p)
@@ -1124,7 +1126,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let outline = CGMutablePath()
         outline.addLines(between: h.outline)
         outline.closeSubpath()
-        return outline.boundingBox.insetBy(dx: -12, dy: -12).contains(p) ? .move : nil
+        // a finger's width around it on the screen, however far you're zoomed in
+        let pad = min(12, CGFloat(16 / zoom))
+        return outline.boundingBox.insetBy(dx: -pad, dy: -pad).contains(p) ? .move : nil
     }
 
     struct SelFrame {
@@ -1148,7 +1152,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if let o = singlePicture { return pictureHandles(o) }
         guard !selection.isEmpty else { return nil }
         let live = groupTurn != nil && !selBox.isNull
-        let b = (live ? selBox : selectionBounds()).insetBy(dx: -6, dy: -6)
+        let b = (live ? selBox : selectionBounds()).insetBy(dx: -min(6, CGFloat(8 / zoom)), dy: -min(6, CGFloat(8 / zoom)))
         let c = CGPoint(x: b.midX, y: b.midY)
         let t = groupTurn.map { g in CGAffineTransform(translationX: c.x, y: c.y).rotated(by: CGFloat(g.deg * .pi / 180)).scaledBy(x: CGFloat(g.s), y: CGFloat(g.s)).translatedBy(x: -c.x, y: -c.y) } ?? .identity
         return selFrame(w: b.width, h: b.height, ox: b.minX, oy: b.minY, rotation: groupTurn?.deg ?? 0) { CGPoint(x: $0, y: $1).applying(t) }
@@ -1197,13 +1201,19 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             } else if let e = EditorViewController.edgesOf(kind) {
                 let dx = p.x - selStart.x, dy = p.y - selStart.y
                 var x0 = b.minX, y0 = b.minY, x1 = b.maxX, y1 = b.maxY
-                if e.l { x0 = min(b.minX + dx, x1 - 10) }
-                if e.r { x1 = max(b.maxX + dx, x0 + 10) }
-                if e.t { y0 = min(b.minY + dy, y1 - 10) }
-                if e.b { y1 = max(b.maxY + dy, y0 + 10) }
+                // the smallest is a few points on the screen (a fixed page size stopped small writing from shrinking when
+                // zoomed in), and never bigger than it is already
+                let least = min(10, max(0.5, CGFloat(8 / zoom)))
+                let lw = min(least, b.width), lh = min(least, b.height)
+                if e.l { x0 = min(b.minX + dx, x1 - lw) }
+                if e.r { x1 = max(b.maxX + dx, x0 + lw) }
+                if e.t { y0 = min(b.minY + dy, y1 - lh) }
+                if e.b { y1 = max(b.maxY + dy, y0 + lh) }
                 let sx = b.width > 0 ? Double((x1 - x0) / b.width) : 1, sy = b.height > 0 ? Double((y1 - y0) / b.height) : 1
                 let a = CGPoint(x: b.minX, y: b.minY)
-                for (id, o) in selOrig { changes.append((id, o.stretched(sx, sy, about: a).moved(Double(x0 - b.minX), Double(y0 - b.minY)))) }
+                // a corner: the lines get thinner or thicker with the writing; a side only stretches it
+                let ink = (e.l || e.r) && (e.t || e.b) ? (sx * sy).squareRoot() : 1
+                for (id, o) in selOrig { changes.append((id, o.stretched(sx, sy, about: a, ink: ink).moved(Double(x0 - b.minX), Double(y0 - b.minY)))) }
             }
             model.live(changes)
             drawSelection()
@@ -1246,7 +1256,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             let a = o.local(selStart), q = o.local(p)
             let dx = Double(q.x - a.x), dy = Double(q.y - a.y)
             let isText = o.type == "text"
-            let minSide = 16.0
+            // on the screen, not the page: small things can get smaller when zoomed in
+            let minSide = isText ? 16.0 : min(16, max(2, 16 / Double(zoom)), max(2, min(o.width, o.height)))
             var x0 = 0.0, y0 = 0.0, x1 = o.width, y1 = o.height
             if e.l { x0 = min(dx, x1 - minSide) }
             if e.r { x1 = max(o.width + dx, minSide) }

@@ -490,8 +490,10 @@ extension EdObject {
         var o = self
         o.x = Double(a.x) + (x - Double(a.x)) * s
         o.y = Double(a.y) + (y - Double(a.y)) * s
-        o.width = max(8, width * s)
-        o.height = max(8, height * s)
+        // (ink as small as it's drawn: a tone mark isn't 8 wide)
+        let least = isStroke ? 0.5 : 8.0
+        o.width = max(least, width * s)
+        o.height = max(least, height * s)
         if isStroke {
             o.points = points.enumerated().map { i, v in i % 3 == 2 ? v : v * s }
             o.size = size * s
@@ -509,7 +511,8 @@ extension EdObject {
     }
 
     /// stretched by `sx` across and `sy` down about the point `a` (a lasso group pulled by an edge tab)
-    func stretched(_ sx: Double, _ sy: Double, about a: CGPoint) -> EdObject {
+    /// (`ink`: how much the lines' thickness changes — with a corner, small writing gets thin lines too)
+    func stretched(_ sx: Double, _ sy: Double, about a: CGPoint, ink: Double = 1) -> EdObject {
         var o = self
         o.x = Double(a.x) + (x - Double(a.x)) * sx
         o.y = Double(a.y) + (y - Double(a.y)) * sy
@@ -522,11 +525,15 @@ extension EdObject {
                 let gx = (px * c - py * sn) * sx, gy = (px * sn + py * c) * sy
                 return [gx * c + gy * sn, -gx * sn + gy * c, points[i + 2]]
             }
-            o.width = max(1, width * sx)
-            o.height = max(1, height * sy)
+            o.width = max(0.5, width * sx)
+            o.height = max(0.5, height * sy)
+            if ink != 1 {
+                o.size = max(0.05, size * ink)
+                o.setData("size", o.size)
+            }
         } else {
-            o.width = max(8, width * sx)
-            if type != "text" { o.height = max(8, height * sy) } else { o.height = TextDraw.fitHeight(o) }
+            o.width = max(min(8, width), 2, width * sx)
+            if type != "text" { o.height = max(min(2, height), height * sy) } else { o.height = TextDraw.fitHeight(o) }
             if type == "shape", let pts = (raw["data"] as? [String: Any])?["points"] as? [Any] {
                 o.setData("points", pts.enumerated().map { i, v in num(v) * (i % 2 == 0 ? sx : sy) })
             }
