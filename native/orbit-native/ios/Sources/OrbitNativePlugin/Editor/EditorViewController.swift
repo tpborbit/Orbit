@@ -1209,6 +1209,13 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 if e.r { x1 = max(b.maxX + dx, x0 + lw) }
                 if e.t { y0 = min(b.minY + dy, y1 - lh) }
                 if e.b { y1 = max(b.maxY + dy, y0 + lh) }
+                // a corner keeps handwriting's proportions (the sides still stretch it); it follows whichever way you pull more
+                if (e.l || e.r) && (e.t || e.b), b.width > 0, b.height > 0, selOrig.values.contains(where: { $0.isStroke }) {
+                    let kx = (x1 - x0) / b.width, ky = (y1 - y0) / b.height
+                    let k = max(abs(kx - 1) > abs(ky - 1) ? kx : ky, lw / b.width, lh / b.height)
+                    if e.l { x0 = x1 - b.width * k } else { x1 = x0 + b.width * k }
+                    if e.t { y0 = y1 - b.height * k } else { y1 = y0 + b.height * k }
+                }
                 let sx = b.width > 0 ? Double((x1 - x0) / b.width) : 1, sy = b.height > 0 ? Double((y1 - y0) / b.height) : 1
                 let a = CGPoint(x: b.minX, y: b.minY)
                 // a corner: the lines get thinner or thicker with the writing; a side only stretches it
@@ -1305,6 +1312,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
            hypot(selLast.x - selStart.x, selLast.y - selStart.y) * CGFloat(zoom) < 6 {
             clearSelection()
             beginTextEditing(id)
+        } else if kind == .move, tool == .text, hypot(selLast.x - selStart.x, selLast.y - selStart.y) * CGFloat(zoom) < 6, TypedInk.info(selection.compactMap { model.objects[$0] }) != nil {
+            let ids = selection
+            clearSelection()
+            editTypedInk(ids)
         }
     }
 
@@ -1715,6 +1726,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     var textView: UITextView?
     var editingText: String?
+    /// typed handwriting whose words are open: the text box standing in for it, and its ink
+    var typedEdit: TypedInk.Edit?
     /// how the typed text was last laid out (the box's style and zoom), to read the parts' styles back
     var textBuilt: (base: RichText.Base, scale: CGFloat)?
     /// what the text bar last showed while typing (rebuilt only when it changes)
@@ -1786,6 +1799,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func handleTextTap(_ page: PageView, _ p: CGPoint, hadSelection: Bool = false) {
+        // words typed in My handwriting: like a text box — a tap selects them, a tap on them again types
+        if let ids = typedInk(at: p, on: page) {
+            if Set(selection) == Set(ids) { clearSelection(); editTypedInk(ids) } else {
+                selection = ids
+                selectionOwner = page.page.ownerId
+                drawSelection()
+            }
+            return
+        }
         if let o = model.on(page.page.ownerId).reversed().first(where: { $0.type == "text" && !$0.locked && $0.pageBounds.contains(p) }) {
             // first tap: the box is selected with the lasso's handles (move, size, turn); a tap on it again types
             if selection == [o.id] {
@@ -1910,6 +1932,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         guard let o = model.objects[id] else { return }
         pageViews.first { $0.page.ownerId == o.ownerId }?.layer(for: id)?.isHidden = false
         let text = tv.text ?? ""
+        if typedEdit?.boxId == id { endTypedInk(o, text: text, styles: styles); return }
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             model.commit([(id, nil)])
             return
@@ -1952,8 +1975,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             }
         }
         if let id = editingText, let o = model.objects[id] {
-            model.live([(id, o.updatingData { $0[key] = value })])
-            model.endGesture()
+            if typedEdit?.boxId == id { model.swapQuietly(put: [o.updatingData { $0[key] = value }], del: []) } else {
+                model.live([(id, o.updatingData { $0[key] = value })])
+                model.endGesture()
+            }
             styleTextView()
         }
         rebuildTools()

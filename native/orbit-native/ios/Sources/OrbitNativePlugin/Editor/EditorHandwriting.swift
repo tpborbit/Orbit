@@ -33,7 +33,7 @@ extension EditorViewController {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let size = num(o.data["fontSize"], 20)
         handwrite(text: text, ownerId: o.ownerId, x: o.x, y: o.y, width: max(40, o.width), size: size,
-                  color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id, box: TextDraw.place(o))
+                  color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id, box: TextDraw.place(o), source: o)
     }
 
     /// the selection menu's "Turn into my handwriting": typed boxes written in the default handwriting (the Text tool's
@@ -47,7 +47,7 @@ extension EditorViewController {
             let text = o.data["text"] as? String ?? ""
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             handwrite(text: text, ownerId: o.ownerId, x: o.x, y: o.y, width: max(40, o.width), size: num(o.data["fontSize"], 20),
-                      color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id, box: TextDraw.place(o))
+                      color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id, box: TextDraw.place(o), source: o)
         }
     }
 
@@ -56,7 +56,7 @@ extension EditorViewController {
 
     /// asks the web app for the strokes and commits them (or hands them to `preview`)
     func handwrite(text: String, ownerId: String, x: Double, y: Double, width: Double, size: Double, color: String, handwritingId hid: String,
-                   replaceId: String?, seed: String, box: [String: Any]? = nil, preview: ((_ items: [EdObject], _ missing: [String]) -> Void)? = nil, done: ((Bool) -> Void)? = nil) {
+                   replaceId: String?, seed: String, box: [String: Any]? = nil, source: EdObject? = nil, preview: ((_ items: [EdObject], _ missing: [String]) -> Void)? = nil, done: ((Bool) -> Void)? = nil) {
         let req = newId()
         // the web app puts it on a ruled page's lines itself (fitLines)
         let lineH = size * 1.35
@@ -79,8 +79,15 @@ extension EditorViewController {
                 let mine = self.model.objects.values.filter { $0.groupId == g }
                 if !mine.isEmpty {
                     self.model.applyRemote(put: [], del: mine.map { $0.id })
-                    var changes: [(String, EdObject?)] = mine.map { o -> (String, EdObject?) in (o.id, o) }
-                    if let r = replaceId { changes.append((r, nil)) }
+                    // the words stay with the ink, so the Text tool can open them again
+                    let kept = TypedInk.remember(source ?? TypedInk.box(text: text, ownerId: ownerId, x: x, y: y, width: width, size: size, color: color), hid, in: mine, on: ownerId)
+                    var changes: [(String, EdObject?)] = kept.map { o -> (String, EdObject?) in (o.id, o) }
+                    if let e = self.typedEdit, e.boxId == replaceId {
+                        // typed handwriting opened again: the old ink goes in the same step (Undo brings it back)
+                        self.model.swapQuietly(put: e.old, del: [e.boxId])
+                        changes += e.old.map { ($0.id, nil) }
+                        self.typedEdit = nil
+                    } else if let r = replaceId { changes.append((r, nil)) }
                     self.model.commit(changes)
                     done?(true)
                     return
@@ -93,6 +100,7 @@ extension EditorViewController {
                     "pageId": pageIdOf(ownerId), "ownerId": ownerId, "x": x, "y": top, "width": width, "text": text, "size": size, "color": color,
                     "tool": "ballpoint", "handwritingId": hid, "messiness": handwritingMess, "spacing": handwritingSpace / 100, "fitLines": handwritingLines, "lineHeight": lineH, "seed": seedN]
         if let b = box { cmd["box"] = b }
+        if preview == nil, let r = replaceId { cmd["replaceIds"] = typedEdit?.boxId == r ? [r] + (typedEdit?.old.map { $0.id } ?? []) : [r] }
         onCommand?(cmd)
         // no answer (an older web app): the text box simply stays
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { if HandwritingRequests.waiting.removeValue(forKey: req) != nil { done?(false) } }
@@ -394,6 +402,36 @@ extension EditorViewController {
                 check("text", "Histamine is stored in mast cells.", y: 120, snap: nil)
             }),
             ("handwriting: Thai with marks above and below", { check("thai", "ยาต้านฮิสตามีนรุ่นที่ 2 ปู่ ฟ้า", y: 230, snap: "hw-text") }),
+            ("handwriting: typed words open again with the Text tool", { [weak self] in
+                guard let self = self, let page = self.pageViews.first(where: { p in self.model.on(p.page.ownerId).contains { $0.data["typed"] != nil } }),
+                      let c = self.model.on(page.page.ownerId).first(where: { (($0.data["typed"] as? [String: Any])?["d"] as? [String: Any])?["text"] as? String == "Histamine is stored in mast cells." }) else { SelfTest.log("hw edit FAIL (no typed ink)"); return }
+                self.setTool(.text)
+                self.clearSelection()
+                let at = CGPoint(x: c.pageBounds.midX, y: c.pageBounds.midY)
+                self.handleTextTap(page, at)
+                let old = Set(self.selection)
+                let picked = old.count > 4 && self.editingText == nil
+                self.handleTextTap(page, at, hadSelection: true)
+                let opened = self.textView?.text == "Histamine is stored in mast cells."
+                // closed without a change: the same ink
+                self.endTextEditing()
+                let same = old.allSatisfy { self.model.objects[$0] != nil } && self.typedEdit == nil
+                self.handleTextTap(page, at)
+                self.handleTextTap(page, at, hadSelection: true)
+                self.textView?.text = "Histamine H1"
+                self.endTextEditing()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                    guard let self = self else { return }
+                    let now = self.model.on(page.page.ownerId).filter { (($0.data["typed"] as? [String: Any])?["d"] as? [String: Any])?["text"] as? String == "Histamine H1" }
+                    let gone = old.allSatisfy { self.model.objects[$0] == nil }
+                    let boxes = self.model.on(page.page.ownerId).filter { $0.type == "text" && ($0.data["text"] as? String ?? "").hasPrefix("Histamine") }.count
+                    SelfTest.picture("hw-edited")
+                    self.model.undo()
+                    let back = old.allSatisfy { self.model.objects[$0] != nil } && now.allSatisfy { self.model.objects[$0.id] == nil }
+                    SelfTest.log(picked && opened && same && !now.isEmpty && gone && boxes == 0 && back ? "hw edit PASS" : "hw edit FAIL (picked \(picked), opened \(opened), unchanged \(same), written \(now.count), old gone \(gone), boxes \(boxes), undo \(back))")
+                    self.setTool(.pen)
+                }
+            }),
             ("handwriting: convert a block of text", { [weak self] in
                 guard let self = self else { return }
                 self.handwritingId = "test-hand"

@@ -1,6 +1,6 @@
 // The handwriting engine: layout, wrapping, versions by seed, missing letters, Thai marks.
 import { describe, expect, it } from 'vitest'
-import { clusters, fitGlyph, handwrite, inkOf, legOf, kern, LETTER_GAP, MARK_GAP, TALL_SHIFT, tidyMark, TONE_GAP } from './engine'
+import { clusters, fitGlyph, handwrite, inkOf, legOf, kern, LETTER_GAP, DEFAULT_THICKNESS, MARK_GAP, OVERHANG, TALL_SHIFT, tidyMark, TONE_GAP } from './engine'
 import { testHandwriting } from './testHand'
 import type { Glyph, Handwriting, HandwriteOptions } from './types'
 
@@ -84,12 +84,14 @@ describe('handwrite: Thai', () => {
   const at = (r: ReturnType<typeof handwrite>, i: number) => r.strokes[i].points.slice(0, 2)
   it('a tone mark goes straight above the consonant, or higher over a vowel', () => {
     const alone = handwrite('ก่', hw, opts())
+    const gap = MARK_GAP + DEFAULT_THICKNESS * 0.7
+    const toneGap = TONE_GAP + DEFAULT_THICKNESS * 0.6
     const withVowel = handwrite('กี่', hw, opts())
     // ก at 0; the mark ends at its right edge (0.5 × 0.92 em), wherever in the box it was written
     expect(at(alone, 1)[0]).toBeCloseTo(0.46 * 20)
-    expect(at(alone, 1)[1]).toBeCloseTo(16 - (0.52 + MARK_GAP) * 20)
-    expect(at(withVowel, 1)[1]).toBeCloseTo(16 - (0.52 + MARK_GAP) * 20) // ี
-    expect(at(withVowel, 2)[1]).toBeCloseTo(16 - (0.52 + MARK_GAP + TONE_GAP) * 20) // ่ over it
+    expect(at(alone, 1)[1]).toBeCloseTo(16 - (0.52 + gap) * 20)
+    expect(at(withVowel, 1)[1]).toBeCloseTo(16 - (0.52 + gap) * 20) // ี
+    expect(at(withVowel, 2)[1]).toBeCloseTo(16 - (0.52 + gap + toneGap) * 20) // ่ over it
     // marks take no room: the next letter follows the consonant
     expect(handwrite('กี่ก', hw, opts()).strokes[3].points[0]).toBeCloseTo(10)
   })
@@ -142,7 +144,8 @@ describe('handwrite: Thai', () => {
       const r = handwrite('ส' + m, hw, { size: 100, color: '#000', width: 500, lineHeight: 130, messiness: 0, seed: 1 })
       const xs = r.strokes[2].points.filter((_, k) => k % 3 === 0)
       const leg = Math.max(...r.strokes[0].points.filter((_, k) => k % 3 === 0))
-      expect(Math.abs(Math.max(...xs) - leg)).toBeLessThan(3)
+      // ั ้ ์ reach a little past it, as in type
+      expect(Math.abs(Math.max(...xs) - leg - (OVERHANG[m] ?? 0) * 100)).toBeLessThan(3)
     })
   })
   it('ป moves marks above to the left of its tall stroke, not the ones below', () => {

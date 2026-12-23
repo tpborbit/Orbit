@@ -277,7 +277,13 @@ extension EditorViewController {
                 self.showToast("Moved to \(l["name"] as? String ?? "layer")")
             }
         })] : []
-        let more = UIMenu(children: convert + toHand + layerMove + [
+        let editInk: [UIMenuElement] = TypedInk.info(items) == nil ? [] : [UIAction(title: "Edit words", image: UIImage(systemName: "character.cursor.ibeam")) { [weak self] _ in
+            guard let self = self else { return }
+            let ids = items.first?.groupId.map { g in self.model.objects.values.filter { $0.groupId == g }.map { $0.id } } ?? items.map { $0.id }
+            self.clearSelection()
+            self.editTypedInk(ids)
+        }]
+        let more = UIMenu(children: editInk + convert + toHand + layerMove + [
             UIAction(title: "Cut", image: icon("scissors", size: 18)) { [weak self] _ in self?.copySelection(); self?.deleteSelection() },
             UIAction(title: "Copy", image: icon("copy", size: 18)) { [weak self] _ in self?.copySelection() },
             UIAction(title: "Duplicate", image: icon("files", size: 18)) { [weak self] _ in self?.duplicateSelection() },

@@ -397,6 +397,18 @@ final class EditorModel {
         finish(owners)
     }
 
+    /// shown only: not saved, not an undo step (typed handwriting while its words are open; the saved page keeps the ink)
+    func swapQuietly(put: [EdObject], del: [String]) {
+        var owners = Set<String>()
+        for id in del { if let o = objects.removeValue(forKey: id) { owners.insert(o.ownerId) } }
+        for var o in put {
+            o.version = max(o.version, objects[o.id]?.version ?? 0) + 1
+            objects[o.id] = o
+            owners.insert(o.ownerId)
+        }
+        if !owners.isEmpty { onChange?(owners) }
+    }
+
     func beginGesture() { gesture = [:] }
 
     /// a change during a gesture: shown now, undone together with the rest of the gesture

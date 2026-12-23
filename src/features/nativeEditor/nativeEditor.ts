@@ -544,7 +544,7 @@ export async function openNativeEditor(
           case 'handwrite': {
             // My handwriting (docs/handwriting.md): typed text → ink in the person's handwriting, on this page
             // (and new pages after it when it's long)
-            const a = c as unknown as import('../handwriting/place').HandwriteRequest & { requestId?: string; reqId?: string; preview?: boolean; lineHeight?: number }
+            const a = c as unknown as import('../handwriting/place').HandwriteRequest & { requestId?: string; reqId?: string; preview?: boolean; lineHeight?: number; replaceIds?: string[] }
             if (!a.requestId && a.reqId) a.requestId = a.reqId
             if (!a.text?.trim() || !a.pageId) break
             if (a.preview) {
@@ -565,6 +565,12 @@ export async function openNativeEditor(
             if (r.noHandwriting) {
               send({ toast: 'Make your handwriting first: Settings › My handwriting', handwritten: { requestId: a.requestId ?? '', ok: false, reason: 'none' } })
               break
+            }
+            // what the ink replaces (the text box, or the ink these words had before) goes here too: closing the
+            // notebook right after typing must not leave both
+            if (r.byPage.size && a.replaceIds?.length) {
+              for (const id of a.replaceIds) known.delete(id)
+              await db.canvasObjects.bulkDelete(a.replaceIds)
             }
             const here = r.byPage.get(a.pageId) ?? []
             for (const list of r.byPage.values()) for (const o of list) known.set(o.id, o.updatedAt)

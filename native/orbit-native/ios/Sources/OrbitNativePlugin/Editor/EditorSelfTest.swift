@@ -1641,7 +1641,7 @@ extension EditorViewController {
         }
         let small = model.objects[tiny]
         let least = min(10, 8 / Double(zoomed))
-        let okSmall = abs((small?.width ?? 60) - 20) < 1 && abs((small?.height ?? 12) - max(4, least)) < 1 && (small?.size ?? 1) < 0.8
+        let okSmall = abs((small?.width ?? 60) / 60 - (small?.height ?? 12) / 12) < 0.05 && abs((small?.height ?? 12) - max(4, least)) < 1 && (small?.size ?? 1) < 0.8
         SelfTest.log(okSmall ? "lasso shrink small PASS (12 → \(small?.height ?? 0) at zoom \(zoomed))" : "lasso shrink small FAIL (\(small?.width ?? 0) × \(small?.height ?? 0), line \(small?.size ?? 0), zoom \(zoomed))")
         scroll.zoomScale = zoom0
         model.commit([(tiny, nil)])

@@ -34,6 +34,11 @@ export const isMark = (c: string) => ABOVE_VOWELS.has(c) || TONE_MARKS.has(c) ||
 
 /** between a consonant and the mark above or below it (em) */
 export const MARK_GAP = 0.07
+/**
+ * How far a mark reaches past the consonant's right leg (em), as in Thai type (Sarabun, measured): the flick of ั ้ ์
+ * goes over it, ่ ี ื stand on it. Ending every mark at the leg put ั and ์ too far left.
+ */
+export const OVERHANG: Record<string, number> = { '\u0E31': 0.12, '\u0E49': 0.08, '\u0E4A': 0.07, '\u0E4B': 0.06, '\u0E4C': 0.06, '\u0E4D': 0.05, '\u0E36': 0.03, '\u0E47': -0.03 }
 /** between a vowel above and the tone mark over it (em) */
 export const TONE_GAP = 0.05
 /** how far marks move left on ป ฝ ฟ ฬ (em) */
@@ -349,7 +354,9 @@ function layCluster(c: Cluster, hw: Handwriting, seed: number, last: Map<string,
   const ink = base ? inkOf(base.strokes) : null
   const solid = ink && Number.isFinite(ink.right) && ink.right > ink.left
   const right = solid ? legOf(base!.strokes) : advance * 0.92
-  const gap = hw.markGap ?? MARK_GAP
+  // (the ink has a width: the gap is what's seen between two lines, not between their middles)
+  const pen = hw.thickness ?? DEFAULT_THICKNESS
+  const gap = hw.markGap ?? MARK_GAP + pen * 0.7
   let ceiling = (TALL.has(c.base) || !solid ? -0.52 : Math.min(-0.3, Math.max(-0.75, ink.top))) - gap
   const edge = right - (TALL.has(c.base) ? TALL_SHIFT : 0)
   const put = (m: string, above: boolean, next: number) => {
@@ -362,12 +369,12 @@ function layCluster(c: Cluster, hw: Handwriting, seed: number, last: Map<string,
     const b = inkOf(g.strokes)
     if (!Number.isFinite(b.top)) return
     if (above) {
-      parts.push({ glyph: g, dx: edge, dy: ceiling - b.bottom })
+      parts.push({ glyph: g, dx: edge + (OVERHANG[m] ?? 0), dy: ceiling - b.bottom })
       ceiling -= b.bottom - b.top + next
     } else parts.push({ glyph: g, dx: right, dy: Math.max(0, Math.min(0.3, solid ? ink.bottom : 0)) + gap - b.top })
   }
-  for (const m of c.above) put(m, true, TONE_GAP)
-  for (const m of c.tones) put(m, true, TONE_GAP)
+  for (const m of c.above) put(m, true, TONE_GAP + pen * 0.6)
+  for (const m of c.tones) put(m, true, TONE_GAP + pen * 0.6)
   for (const m of c.below) put(m, false, 0)
   if (missing.length) {
     // something here isn't written yet: the whole cluster in the plain font (never half ink, half gap)
