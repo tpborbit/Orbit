@@ -411,6 +411,8 @@ final class ShellRootView: UIView {
     private var lastLayout = ""
     /// the page shown before: a new one settles in
     private var shown = ""
+    /// the theme drawn now: another one fades in over it
+    private var themeKey = ""
     private var immersive = false
     /// the sidebar can be collapsed to its icons (remembered on this iPad)
     static var chosenCollapsed = UserDefaults.standard.bool(forKey: "orbit-shell-collapsed")
@@ -513,6 +515,17 @@ final class ShellRootView: UIView {
         var r = s.route
         if let p = pending {
             if p.route == r || Date().timeIntervalSince(p.at) > 2 { pending = nil } else { r = p.route }
+        }
+        let look = "\(s.theme.dark)|\(s.theme.style)|\(s.theme.accent)|\(s.theme.bg)|\(s.theme.pDark)"
+        let old = !themeKey.isEmpty && look != themeKey && !isHidden && window != nil ? snapshotView(afterScreenUpdates: false) : nil
+        themeKey = look
+        defer {
+            if let o = old {
+                o.frame = bounds
+                o.isUserInteractionEnabled = false
+                addSubview(o)
+                OrbitMotion.fade(0.3, { o.alpha = 0 }, done: { o.removeFromSuperview() })
+            }
         }
         immersive = r.hasPrefix("/board/") || r.hasPrefix("/doc/")
         section = forceWeb ? "web" : r == "/documents" ? "notebooks" : r == "/settings" ? "settings" : pages[r] != nil ? r : "web"
