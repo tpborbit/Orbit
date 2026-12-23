@@ -25,10 +25,18 @@ export async function searchEverything(q: string, progress: (hits: AllHit[]) => 
     const order = new Map(d.pages.map((p, i) => [p.id, i]))
     if (d.title.toLowerCase().includes(ql)) hits.push({ docId: d.id, title: d.title, kind: 'title', snippet: d.title })
     const objs = (await db.canvasObjects.where('ownerId').startsWith(`${d.id}:`).toArray()) as CanvasObject[]
+    const inked = new Set<string>()
     for (const o of objs) {
-      if (o.type !== 'text') continue
-      const t = (o.data as { text?: string }).text ?? ''
+      // words typed in My handwriting: their ink carries them (on a few strokes of the group; found once)
+      const typed = o.type === 'stroke' ? (o.data as { typed?: { d?: { text?: string } } }).typed?.d?.text : undefined
+      if (o.type !== 'text' && !typed) continue
+      const t = typed ?? (o.data as { text?: string }).text ?? ''
       if (!t.toLowerCase().includes(ql)) continue
+      if (typed) {
+        const g = o.groupId ?? o.id
+        if (inked.has(g)) continue
+        inked.add(g)
+      }
       const pid = o.ownerId.slice(d.id.length + 1)
       hits.push({ docId: d.id, title: d.title, pageId: pid, page: (order.get(pid) ?? 0) + 1, kind: 'text', snippet: snip(t) })
     }
