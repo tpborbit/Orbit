@@ -157,7 +157,7 @@ enum OrbitNews {
         ("lasso", "A simpler lasso", "Whatever the loop touches is selected. Corners keep your writing's shape, the sides stretch it, and small writing can get much smaller."),
         ("signature", "My handwriting, closer to yours", "Learn from my words copies how your letters sit together. Every letter can have three versions, changed one by one."),
         ("textformat", "A new Text panel", "Everything on one screen with a live preview, and your own styles with names. Tap T again to open it."),
-        ("gearshape", "Settings you can search", "Ten pages instead of one long list, each showing what it's set to."),
+        ("gearshape", "Settings you can search", "Short pages instead of one long list, each showing what it's set to."),
         ("sparkles", "Smoother everywhere", "Notebooks open out of their cover. Prefer it calm? Settings › Theme & fonts › Reduce motion."),
     ]
 
