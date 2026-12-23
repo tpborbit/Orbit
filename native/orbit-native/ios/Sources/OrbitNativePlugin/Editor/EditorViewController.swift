@@ -1368,30 +1368,48 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         var ids = Set<String>()
         for o in model.on(page.page.ownerId) where !o.locked {
             if o.isStroke {
-                var inside = 0, total = 0
-                var i = 0
-                while i < o.points.count {
-                    total += 1
-                    let p = CGPoint(x: o.points[i], y: o.points[i + 1]).applying(o.transform)
-                    if path.contains(p, using: .evenOdd) { inside += 1 }
-                    i += 9
-                }
-                if total > 0 && Double(inside) / Double(total) >= 0.5 { ids.insert(o.id) }
+                if EditorViewController.strokeInside(o, path) { ids.insert(o.id) }
             } else if o.type != "connector" {
                 // only what you circled: most of the item must be inside the loop, not just its middle
                 // (a big rectangle around a table isn't picked when you circle a scribble inside it)
                 if EditorViewController.mostlyInside(o, path) { ids.insert(o.id) }
             }
         }
-        // whole groups (e.g. a multi-line highlight)
-        let groups = Set(ids.compactMap { model.objects[$0]?.groupId })
-        if !groups.isEmpty { for o in model.on(page.page.ownerId) where o.groupId.map(groups.contains) == true { ids.insert(o.id) } }
+        // (nothing else of its group: typed handwriting is one group, and circling a letter picks that letter only.
+        // A tap on a group still picks all of it)
         selection = Array(ids)
         selectionOwner = page.page.ownerId
         lassoPage = page
         drawSelection()
         // nothing of yours circled (e.g. a picture or a scan inside the PDF): the area itself can be read or copied
         if ids.isEmpty, path.boundingBoxOfPath.width > 12, path.boundingBoxOfPath.height > 12 { showAreaBar(path, on: page) }
+    }
+
+    /// is at least half of this stroke's length inside the lasso? (measured along it: a short stroke has few points)
+    static func strokeInside(_ o: EdObject, _ path: CGPath) -> Bool {
+        let t = o.transform, pts = o.points
+        guard pts.count >= 2 else { return false }
+        // far away: no need to measure
+        guard o.pageBounds.insetBy(dx: -2, dy: -2).intersects(path.boundingBoxOfPath) else { return false }
+        var last = CGPoint(x: pts[0], y: pts[1]).applying(t)
+        if pts.count < 6 { return path.contains(last, using: .evenOdd) }
+        var inside: CGFloat = 0, total: CGFloat = 0
+        var i = 3
+        while i + 1 < pts.count {
+            let p = CGPoint(x: pts[i], y: pts[i + 1]).applying(t)
+            let d = hypot(p.x - last.x, p.y - last.y)
+            if d > 0 {
+                let n = max(1, min(40, Int((d / 3).rounded(.up))))
+                for k in 0..<n {
+                    let f = (CGFloat(k) + 0.5) / CGFloat(n)
+                    if path.contains(CGPoint(x: last.x + (p.x - last.x) * f, y: last.y + (p.y - last.y) * f), using: .evenOdd) { inside += d / CGFloat(n) }
+                }
+                total += d
+            }
+            last = p
+            i += 3
+        }
+        return total > 0 ? inside / total >= 0.5 : path.contains(last, using: .evenOdd)
     }
 
     /// is most of this item inside the lasso? Shapes by their outline (or their points), boxes (text, pictures,

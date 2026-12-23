@@ -36,7 +36,8 @@ final class NotebookTabs: UIView {
         let plus = UIButton(type: .system)
         plus.setImage(host.icon("plus", size: 16), for: .normal)
         plus.tintColor = host.chromeInk
-        plus.backgroundColor = UIColor(white: host.config.darkUI ? 1 : 0, alpha: 0.07)
+        // on the header's own backing: its icon is made to show on that, not on the page behind
+        plus.backgroundColor = host.headerFill
         plus.layer.cornerRadius = 16
         plus.accessibilityLabel = "Open another notebook"
         plus.widthAnchor.constraint(equalToConstant: 32).isActive = true

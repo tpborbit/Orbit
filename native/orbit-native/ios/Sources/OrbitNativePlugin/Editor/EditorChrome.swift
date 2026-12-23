@@ -991,7 +991,8 @@ extension EditorViewController {
         let l = UILabel()
         l.setContentCompressionResistancePriority(.required, for: .horizontal) // the bar scrolls; the words aren't cut
         l.text = s
-        l.textColor = .secondaryLabel
+        // painted in the toolbar's own ink (dark on a light toolbar in the dark theme too)
+        l.textColor = UIColor(white: 1, alpha: 0.65)
         l.font = .systemFont(ofSize: 13)
         return l
     }

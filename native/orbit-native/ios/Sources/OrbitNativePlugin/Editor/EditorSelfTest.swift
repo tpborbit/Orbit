@@ -1552,7 +1552,18 @@ extension EditorViewController {
         lassoPts = loop(CGPoint(x: 330, y: 400), 260, 190)
         finishLasso()
         let big = Set(selection)
+        // typed handwriting is one group: circling most of a short tone mark picks that mark only
+        let mark = newId(), letter = newId(), g = newId()
+        for (id, x, y, h) in [(mark, 600.0, 380.0, 40.0), (letter, 600.0, 430.0, 90.0)] {
+            addObjects([["id": id, "ownerId": page.page.ownerId, "type": "stroke", "x": x, "y": y, "width": 1.0, "height": h, "rotation": 0, "z": 8, "locked": false, "groupId": g,
+                         "data": ["tool": "pen", "color": "#1d1d1f", "size": 2.0, "points": [0.0, 0.0, 0.5, 1.0, h, 0.5]], "createdAt": now, "updatedAt": now]])
+        }
+        lassoPage = page
+        lassoPts = loop(CGPoint(x: 600, y: 383), 30, 25)
+        finishLasso()
+        SelfTest.log(selection == [mark] ? "lasso one of a group PASS" : "lasso one of a group FAIL (\(selection.count) picked)")
         boxMode = saveBox
+        model.commit([(mark, nil), (letter, nil)])
         SelfTest.log(small == [ink] && big.contains(box) && big.contains(ink) ? "lasso only circled PASS" : "lasso only circled FAIL (small \(small.contains(ink))/\(small.contains(box)), big \(big.contains(box)))")
         selection = []
         drawSelection()
