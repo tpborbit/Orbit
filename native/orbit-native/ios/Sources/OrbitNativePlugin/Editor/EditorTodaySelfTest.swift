@@ -3,6 +3,54 @@ import UIKit
 /// the simulator's checks for the Today / Tasks / Flashcards redesign (Orbit-today-tasks-flashcards-design.pdf),
 /// each with a named picture ("snap <name>") to look at
 extension EditorViewController {
+    /// every page outside the notebook, one picture each, without the tour card: "design-today" … and the same in a
+    /// narrow window (Split View); also checks that nothing on a page sticks out of it
+    static func designPictureSteps() -> [(String, () -> Void)] {
+        /// the first thing drawn past the page's right edge (what scrolls sideways may)
+        func sticksOut(_ v: UIView, _ page: UIView) -> UIView? {
+            if v.isHidden || v is UIScrollView { return nil }
+            if v.bounds.width > 0, v.convert(v.bounds, to: page).maxX > page.bounds.width + 1 { return v }
+            for s in v.subviews { if let bad = sticksOut(s, page) { return bad } }
+            return nil
+        }
+        func walk(_ routes: [(String, String)], width: CGFloat?, tag: String) {
+            guard let r = OrbitShell.root else { SelfTest.log("design \(tag) FAIL (no shell)"); return }
+            OrbitTour.dismiss(in: r)
+            let full = r.superview?.bounds ?? r.bounds
+            if let w = width { r.frame = CGRect(x: 0, y: 0, width: w, height: full.height) }
+            var wide: [String] = []
+            var i = 0
+            func visit() {
+                guard i < routes.count else {
+                    r.frame = full
+                    r.setNeedsLayout()
+                    SelfTest.log(wide.isEmpty ? "design \(tag) PASS" : "design \(tag) FAIL (wider than the page: \(wide.joined(separator: ", ")))")
+                    return
+                }
+                let (route, name) = routes[i]
+                i += 1
+                r.go(route)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    if let p = r.pages[route] {
+                        p.layoutIfNeeded()
+                        if let v = sticksOut(p.stack, p) { wide.append("\(name): \(type(of: v))") }
+                    }
+                    SelfTest.picture("design-\(tag)-\(name)")
+                    visit()
+                }
+            }
+            visit()
+        }
+        let first: [(String, String)] = [("/", "today"), ("/planner", "planner"), ("/tasks", "tasks"), ("/projects", "projects")]
+        let second: [(String, String)] = [("/study", "study"), ("/analytics", "insights"), ("/trash", "bin"), ("/workspace", "workspace"), ("/documents", "notebooks")]
+        return [
+            ("native shell: design pictures 1", { walk(first, width: nil, tag: "wide") }),
+            ("native shell: design pictures 2", { walk(second, width: nil, tag: "wide2") }),
+            ("native shell: design pictures 1 (Split View)", { walk(first, width: 375, tag: "narrow") }),
+            ("native shell: design pictures 2 (Split View)", { walk(second, width: 375, tag: "narrow2") }),
+        ]
+    }
+
     static func todayShellSteps() -> [(String, () -> Void)] {
         func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
         func findLabel(_ v: UIView, _ text: String) -> UIView? {
