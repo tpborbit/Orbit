@@ -187,42 +187,72 @@ struct ShellState {
     var toolbar: [String: Any] = [:]
     var projectsFull: [[String: Any]] = []
 
+    /// another number whenever something a page draws changed (pages draw again only then)
+    private(set) var rev = 0
+    private static var revs = 0
+
     init() {}
-    init(_ d: [String: Any]) {
-        raw = d
-        theme = ShellTheme(d["theme"] as? [String: Any] ?? [:])
-        route = d["route"] as? String ?? "/"
-        docs = (d["docs"] as? [[String: Any]] ?? []).map(ShellDoc.init)
-        folders = (d["folders"] as? [[String: Any]] ?? []).map { ShellFolder(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", color: $0["color"] as? String ?? "", parentId: $0["parentId"] as? String ?? "") }
-        open = d["open"] as? [String] ?? []
-        settings = d["settings"] as? [String: Any] ?? [:]
-        options = d["options"] as? [String: Any] ?? [:]
+    init(_ d: [String: Any]) { take(d) }
+
+    /// what the web app sent: everything, or only the parts that changed ("partial"); parts not in it stay as they are.
+    /// "docsPut" / "cardsPut": only the notebooks / cards that changed, in lists that are otherwise the same
+    mutating func take(_ d: [String: Any]) {
+        for (k, v) in d where k != "partial" && k != "docs" && k != "docsPut" && k != "cardsPut" { raw[k] = v }
+        if let v = d["theme"] as? [String: Any] { theme = ShellTheme(v) }
+        if let v = d["route"] as? String { route = v }
+        if let v = d["docs"] as? [[String: Any]] { docs = v.map { ShellDoc($0) } }
+        if let put = d["docsPut"] as? [[String: Any]] {
+            var fresh: [String: ShellDoc] = [:]
+            for x in put { let n = ShellDoc(x); fresh[n.id] = n }
+            for i in docs.indices { if let n = fresh[docs[i].id] { docs[i] = n } }
+        }
+        if let put = d["cardsPut"] as? [[String: Any]], var list = raw["cards"] as? [[String: Any]] {
+            var fresh: [String: [String: Any]] = [:]
+            for x in put { if let id = x["id"] as? String { fresh[id] = x } }
+            for i in list.indices { if let id = list[i]["id"] as? String, let n = fresh[id] { list[i] = n } }
+            raw["cards"] = list
+        }
+        if let v = d["folders"] as? [[String: Any]] {
+            folders = v.map { ShellFolder(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", color: $0["color"] as? String ?? "", parentId: $0["parentId"] as? String ?? "") }
+        }
+        if let v = d["open"] as? [String] { open = v }
+        if let v = d["settings"] as? [String: Any] { settings = v }
+        if let v = d["options"] as? [String: Any] { options = v }
         if let f = d["focus"] as? [String: Any] {
             focusStatus = f["status"] as? String ?? "idle"
             focusMode = f["mode"] as? String ?? "focus"
             focusLeftMs = (f["leftMs"] as? NSNumber)?.doubleValue ?? 0
             focusAt = (f["at"] as? NSNumber)?.doubleValue ?? 0
         }
-        storage = (d["storage"] as? NSNumber)?.doubleValue ?? 0
-        timeZone = d["timeZone"] as? String ?? ""
-        nativeEditorAvailable = d["nativeEditorAvailable"] as? Bool ?? false
-        tasks = d["tasks"] as? [[String: Any]] ?? []
-        projects = d["projects"] as? [[String: Any]] ?? []
-        sessions = d["sessions"] as? [[String: Any]] ?? []
-        videos = d["videos"] as? [[String: Any]] ?? []
-        categories = d["categories"] as? [[String: Any]] ?? []
-        playlists = d["playlists"] as? [[String: Any]] ?? []
-        trash = d["trash"] as? [[String: Any]] ?? []
-        versions = d["versions"] as? [String: Any] ?? [:]
-        backupPlan = d["backupPlan"] as? String ?? "close"
-        boards = d["boards"] as? [[String: Any]] ?? []
-        focusPrefs = d["focusPrefs"] as? [String: Any] ?? [:]
-        focusLink = d["focusLink"] as? [String: Any] ?? [:]
-        video = d["video"] as? [String: Any] ?? [:]
-        account = d["account"] as? [String: Any] ?? [:]
-        calendars = d["calendars"] as? [String: Any] ?? [:]
-        toolbar = d["toolbar"] as? [String: Any] ?? [:]
-        projectsFull = d["projectsFull"] as? [[String: Any]] ?? []
+        if let v = d["storage"] as? NSNumber { storage = v.doubleValue }
+        if let v = d["timeZone"] as? String { timeZone = v }
+        if let v = d["nativeEditorAvailable"] as? Bool { nativeEditorAvailable = v }
+        if let v = d["tasks"] as? [[String: Any]] { tasks = v }
+        if let v = d["projects"] as? [[String: Any]] { projects = v }
+        if let v = d["sessions"] as? [[String: Any]] { sessions = v }
+        if let v = d["videos"] as? [[String: Any]] { videos = v }
+        if let v = d["categories"] as? [[String: Any]] { categories = v }
+        if let v = d["playlists"] as? [[String: Any]] { playlists = v }
+        if let v = d["trash"] as? [[String: Any]] { trash = v }
+        if let v = d["versions"] as? [String: Any] { versions = v }
+        if let v = d["backupPlan"] as? String { backupPlan = v }
+        if let v = d["boards"] as? [[String: Any]] { boards = v }
+        if let v = d["focusPrefs"] as? [String: Any] { focusPrefs = v }
+        if let v = d["focusLink"] as? [String: Any] { focusLink = v }
+        if let v = d["video"] as? [String: Any] { video = v }
+        if let v = d["account"] as? [String: Any] { account = v }
+        if let v = d["calendars"] as? [String: Any] { calendars = v }
+        if let v = d["toolbar"] as? [String: Any] { toolbar = v }
+        if let v = d["projectsFull"] as? [[String: Any]] { projectsFull = v }
+        if !ShellState.quiet(d) {
+            ShellState.revs += 1
+            rev = ShellState.revs
+        }
+    }
+
+    /// only how syncing is going, or the space used: just Settings shows those
+    static func quiet(_ d: [String: Any]) -> Bool {
+        d.keys.allSatisfy { $0 == "partial" || $0 == "account" || $0 == "storage" }
     }
 
     /// seconds left on the focus timer right now
@@ -294,13 +324,19 @@ enum OrbitShell {
         inst.root?.apply(inst.state)
     }
 
-    static func update(json: [String: Any], host: UIViewController?) {
-        guard let inst = instance(for: host) else { return }
-        inst.state = ShellState(json)
-        inst.root?.apply(inst.state)
+    /// what changed (or, without "partial", everything); false: it couldn't be taken in, the web app sends it all again
+    static func update(json: [String: Any], host: UIViewController?) -> Bool {
+        guard !json.isEmpty, let inst = instance(for: host) else { return false }
+        if json["partial"] as? Bool == true { inst.state.take(json) } else { inst.state = ShellState(json) }
+        // nothing of it is on screen: under an open notebook the pages wait (they draw when you go back: the route
+        // changes then), and how syncing is going only shows in Settings
+        let quiet = ShellState.quiet(json)
+        if let root = inst.root, !(quiet && root.section != "settings"), !(root.covered && json["route"] == nil && json["theme"] == nil) { root.apply(inst.state) }
+        if quiet { return true }
         NotificationCenter.default.post(name: OrbitShell.changed, object: nil)
         // the study reminder follows what's due (only when it's on)
         if ShellStudyReminder.minute != nil { ShellStudyReminder.schedule(inst.state) }
+        return true
     }
 
     /// posted after every new state from the web app (open sheets that show live data refresh on it)
@@ -416,6 +452,8 @@ final class ShellRootView: UIView {
     /// the theme drawn now: another one fades in over it
     private var themeKey = ""
     private var immersive = false
+    /// a notebook or whiteboard is open over the shell (nothing of it shows)
+    var covered: Bool { immersive && isHidden }
     /// the sidebar can be collapsed to its icons (remembered on this iPad)
     static var chosenCollapsed = UserDefaults.standard.bool(forKey: "orbit-shell-collapsed")
     /// a narrow window (Split View, Slide Over, portrait mini): the sidebar folds to its icons by itself
@@ -544,11 +582,11 @@ final class ShellRootView: UIView {
         content.layer.maskedCorners = [.layerMaxXMinYCorner]
         sidebar.isHidden = paper
         paperBar.isHidden = !paper
-        if paper { paperBar.apply(s, current: r) }
+        if paper && !immersive { paperBar.apply(s, current: r) }
         content.isHidden = section == "web"
         notebooks.isHidden = section != "notebooks"
         settings.isHidden = section != "settings"
-        sidebar.apply(s, current: r, folder: notebooks.folder)
+        if !immersive { sidebar.apply(s, current: r, folder: notebooks.folder) }
         if section == "notebooks" { notebooks.apply(s) }
         if section == "settings" { settings.apply(s) }
         for (k, p) in pages {
@@ -692,11 +730,15 @@ final class ShellFocusPill: UIControl {
     }
 
     private func tick() {
+        // (not while a notebook covers it: the next state after closing draws it again)
+        if superview?.isHidden == true { return }
         var left = st.focusLeftMs
         if st.focusStatus == "running" { left -= Date().timeIntervalSince1970 * 1000 - st.focusAt }
         let sec = max(0, Int((left / 1000).rounded(.up)))
+        let was = time.text?.count
         time.text = sec >= 3600 ? String(format: "%d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60) : String(format: "%02d:%02d", sec / 60, sec % 60)
-        superview?.setNeedsLayout()
+        // every digit is as wide: only a longer or shorter time moves anything (this laid out the whole app each second)
+        if was != time.text?.count { superview?.setNeedsLayout() }
     }
 
     override func sizeThatFits(_ size: CGSize) -> CGSize {

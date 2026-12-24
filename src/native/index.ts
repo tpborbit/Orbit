@@ -132,7 +132,8 @@ interface OrbitNativePlugin {
   editorResume(o: { json: string }): Promise<void>
   /** iPad: the native shell (sidebar, Notebooks, Settings): the whole state as JSON (see features/nativeShell) */
   shellStart(o: { json: string }): Promise<{ owner?: boolean } | void>
-  shellState(o: { json: string }): Promise<void>
+  /** `ok: false`: the iPad couldn't take the changes in, so it needs the whole state */
+  shellState(o: { json: string }): Promise<{ ok?: boolean } | void>
   /** sync folders (iCloud Drive, Google Drive, OneDrive, any folder): see features/sync/folderSync.ts */
   syncSlots(): Promise<{ slots: Array<{ id: string; name: string; folder: string; on: boolean }>; on: string[] }>
   syncRead(o: { slot: string; path: string; binary?: boolean }): Promise<{ exists: boolean; pending?: boolean; text?: string; b64?: string; modified?: number; error?: string }>

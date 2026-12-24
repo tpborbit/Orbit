@@ -67,15 +67,27 @@ struct EdObject {
         self.type = type
         x = num(d["x"]); y = num(d["y"]); width = num(d["width"]); height = num(d["height"])
         rotation = num(d["rotation"]); z = num(d["z"])
-        if type == "stroke", let data = d["data"] as? [String: Any] {
+        if type == "stroke", var data = d["data"] as? [String: Any] {
             tool = InkTool(rawValue: data["tool"] as? String ?? "pen") ?? .pen
             color = data["color"] as? String ?? "#1d1d1f"
             size = num(data["size"], 2)
             opacity = num(data["opacity"], Ink.preset(tool).opacity)
-            points = (data["points"] as? [Any])?.map { num($0) } ?? []
+            points = EdObject.numbers(data["points"])
             pressure = data["pressure"] as? Bool ?? false
+            // kept once, as plain numbers (json() writes them back): the JSON's own copy took five times the memory
+            data["points"] = nil
+            raw["data"] = data
         }
     }
+
+    /// a JSON list of numbers
+    static func numbers(_ v: Any?) -> [Double] {
+        if let list = v as? [NSNumber] { return list.map { $0.doubleValue } }
+        return (v as? [Any])?.map { num($0) } ?? []
+    }
+
+    /// the web app's items, read (a full notebook takes a moment: not on the main thread)
+    static func read(_ list: [[String: Any]]) -> [EdObject] { list.compactMap { EdObject($0) } }
 
     var isStroke: Bool { type == "stroke" }
     /// when it was written (epoch ms), for recording playback
@@ -209,7 +221,15 @@ private let isoFormatter: ISO8601DateFormatter = {
     f.timeZone = TimeZone(identifier: "UTC")
     return f
 }()
-func isoNow() -> String { isoFormatter.string(from: Date()) }
+/// (moving a big selection asks this for every item at once: the same millisecond is written out once)
+private var isoLast: (ms: Int64, text: String) = (0, "")
+func isoNow() -> String {
+    let now = Date()
+    guard Thread.isMainThread else { return isoFormatter.string(from: now) }
+    let ms = Int64(now.timeIntervalSince1970 * 1000)
+    if ms != isoLast.ms { isoLast = (ms, isoFormatter.string(from: now)) }
+    return isoLast.text
+}
 let isoParser = isoFormatter
 let isoParserPlain: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f }()
 
@@ -239,7 +259,13 @@ struct PageLink {
 
 final class EditorModel {
     let docId: String
+    /// (changed only through `store` and `forget`, which keep each page's list right)
     private(set) var objects: [String: EdObject] = [:]
+    /// the ids on each page: finding a page's items used to look through the whole notebook
+    private var idsOn: [String: Set<String>] = [:]
+    /// pages' items in drawing order, as last asked for (the eraser asks on every move, for three pages); gone when
+    /// anything on the page changes
+    private var listed: [String: [EdObject]] = [:]
     private(set) var snaps: [String: Snap] = [:]
     var links: [String: [PageLink]] = [:]
     private var undoStack: [[(String, EdObject?, EdObject?)]] = []
@@ -269,13 +295,34 @@ final class EditorModel {
     static let shared = Notification.Name("OrbitInkShared")
     private var shareToken: NSObjectProtocol?
 
-    init(docId: String, objects list: [[String: Any]]) {
+    init(docId: String, objects list: [EdObject]) {
         self.docId = docId
-        for d in list { if let o = EdObject(d) { objects[o.id] = o } }
+        objects.reserveCapacity(list.count)
+        for o in list { store(o) }
         shareToken = NotificationCenter.default.addObserver(forName: EditorModel.shared, object: nil, queue: .main) { [weak self] n in
             guard let self = self, let u = n.userInfo, u["docId"] as? String == self.docId, (u["from"] as? ObjectIdentifier) != ObjectIdentifier(self) else { return }
             self.applyRemote(put: u["put"] as? [[String: Any]] ?? [], del: u["del"] as? [String] ?? [])
         }
+    }
+
+    private func store(_ o: EdObject) {
+        if let prev = objects[o.id], prev.ownerId != o.ownerId { forget(o.id) }
+        objects[o.id] = o
+        idsOn[o.ownerId, default: []].insert(o.id)
+        listed[o.ownerId] = nil
+    }
+
+    @discardableResult private func forget(_ id: String) -> EdObject? {
+        guard let prev = objects.removeValue(forKey: id) else { return nil }
+        idsOn[prev.ownerId]?.remove(id)
+        listed[prev.ownerId] = nil
+        return prev
+    }
+
+    /// a page's items, in no order
+    private func items(_ ownerId: String) -> [EdObject] {
+        guard let ids = idsOn[ownerId] else { return [] }
+        return ids.compactMap { objects[$0] }
     }
 
     deinit { if let t = shareToken { NotificationCenter.default.removeObserver(t) } }
@@ -291,10 +338,10 @@ final class EditorModel {
             if let cur = objects[o.id], let lu = cur.raw["updatedAt"] as? String, let ru = d["updatedAt"] as? String, ru <= lu { continue }
             o.version = (objects[o.id]?.version ?? 0) + 1
             if let prev = objects[o.id] { owners.insert(prev.ownerId) }
-            objects[o.id] = o
+            store(o)
             owners.insert(o.ownerId)
         }
-        for id in del { if let prev = objects.removeValue(forKey: id) { owners.insert(prev.ownerId) } }
+        for id in del { if let prev = forget(id) { owners.insert(prev.ownerId) } }
         if !owners.isEmpty { onChange?(owners) }
     }
 
@@ -305,7 +352,7 @@ final class EditorModel {
             guard var o = objects[id] else { continue }
             snaps[id] = Snap(image: img, rect: rect, ox: o.x, oy: o.y, ow: max(1, o.width), oh: max(1, o.height), orot: o.rotation, animated: animated.contains(id))
             o.version += 1 // rebuild its layer
-            objects[id] = o
+            store(o)
             owners.insert(o.ownerId)
         }
         if !owners.isEmpty { onChange?(owners) }
@@ -314,7 +361,7 @@ final class EditorModel {
     /// rebuild these items' layers (e.g. a GIF's frames arrived)
     func redraw(_ ids: [String]) {
         var owners = Set<String>()
-        for id in ids { guard var o = objects[id] else { continue }; o.version += 1; objects[id] = o; owners.insert(o.ownerId) }
+        for id in ids { guard var o = objects[id] else { continue }; o.version += 1; store(o); owners.insert(o.ownerId) }
         if !owners.isEmpty { onChange?(owners) }
     }
 
@@ -322,12 +369,13 @@ final class EditorModel {
     var canRedo: Bool { !redoStack.isEmpty }
 
     // ---- layers (Layers panel): hidden ones aren't drawn or touched; higher layers draw on top
-    var layerOrder: [String: Int] = [:]
-    var hiddenLayers = Set<String>()
+    private(set) var layerOrder: [String: Int] = [:]
+    var hiddenLayers = Set<String>() { didSet { listed = [:] } }
     /// new items go on this layer
     var currentLayer = ""
 
     func applyLayers(_ list: [[String: Any]]) {
+        listed = [:]
         layerOrder = [:]
         hiddenLayers = []
         var locked = Set<String>()
@@ -341,15 +389,23 @@ final class EditorModel {
         if !currentLayer.isEmpty && layerOrder[currentLayer] == nil { currentLayer = "" }
     }
 
+    /// a page's items, the lowest first
     func on(_ ownerId: String) -> [EdObject] {
+        if let l = listed[ownerId] { return l }
+        var l = items(ownerId)
         // no layers (most notebooks): the quick way, as before layers — the eraser asks this on every move
         if layerOrder.count <= 1 && hiddenLayers.isEmpty {
-            return objects.values.filter { $0.ownerId == ownerId }.sorted { $0.z < $1.z }
+            l.sort { $0.z < $1.z }
+        } else {
+            l = l.filter { !hiddenLayers.contains($0.layer) }.sorted {
+                let a = layerOrder[$0.layer] ?? 0, b = layerOrder[$1.layer] ?? 0
+                return a != b ? a < b : $0.z < $1.z
+            }
         }
-        return objects.values.filter { $0.ownerId == ownerId && !hiddenLayers.contains($0.layer) }.sorted {
-            let a = layerOrder[$0.layer] ?? 0, b = layerOrder[$1.layer] ?? 0
-            return a != b ? a < b : $0.z < $1.z
-        }
+        // the pages around you only (a search or the page list asks for every page once)
+        if listed.count >= 12 { listed.removeAll(keepingCapacity: true) }
+        listed[ownerId] = l
+        return l
     }
 
     /// a new item goes on the current layer
@@ -360,12 +416,12 @@ final class EditorModel {
     }
 
     func nextZ(_ ownerId: String) -> Double {
-        (objects.values.filter { $0.ownerId == ownerId }.map { $0.z }.max() ?? 0) + 1
+        (items(ownerId).map { $0.z }.max() ?? 0) + 1
     }
 
     /// count of items on a page this editor doesn't draw (text, pictures…)
     func hiddenCount(_ ownerId: String) -> Int {
-        objects.values.filter { $0.ownerId == ownerId && !$0.isStroke && $0.type != "shape" && $0.type != "comment" }.count
+        items(ownerId).filter { !$0.isStroke && $0.type != "shape" && $0.type != "comment" }.count
     }
 
     private func set(_ id: String, _ o: EdObject?, owners: inout Set<String>) {
@@ -375,9 +431,9 @@ final class EditorModel {
             // the start (same version + 1 every time), and the page then kept the first step's drawing —
             // the selection frame followed your finger but the picture didn't
             if let prev = objects[id], o.version <= prev.version { o.version = prev.version + 1 }
-            objects[id] = o
+            store(o)
             owners.insert(o.ownerId)
-        } else { objects.removeValue(forKey: id) }
+        } else { forget(id) }
         dirty.insert(id)
     }
 
@@ -400,10 +456,10 @@ final class EditorModel {
     /// shown only: not saved, not an undo step (typed handwriting while its words are open; the saved page keeps the ink)
     func swapQuietly(put: [EdObject], del: [String]) {
         var owners = Set<String>()
-        for id in del { if let o = objects.removeValue(forKey: id) { owners.insert(o.ownerId) } }
+        for id in del { if let o = forget(id) { owners.insert(o.ownerId) } }
         for var o in put {
             o.version = max(o.version, objects[o.id]?.version ?? 0) + 1
-            objects[o.id] = o
+            store(o)
             owners.insert(o.ownerId)
         }
         if !owners.isEmpty { onChange?(owners) }
@@ -480,9 +536,7 @@ final class EditorModel {
         dirty.removeAll()
         onSave?(puts, dels)
         // other windows with this notebook open: the changes, stamped now (so they count as newer there)
-        let fmt = ISO8601DateFormatter()
-        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let now = fmt.string(from: Date())
+        let now = isoNow()
         let stamped = puts.map { d -> [String: Any] in var d = d; d["updatedAt"] = now; return d }
         NotificationCenter.default.post(name: EditorModel.shared, object: nil, userInfo: ["docId": docId, "from": ObjectIdentifier(self), "put": stamped, "del": dels])
     }

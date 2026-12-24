@@ -113,12 +113,14 @@ extension OrbitNativePlugin {
               let cfg = EditorConfig(d) else { call.resolve(); return }
         let objects = d["objects"] as? [[String: Any]] ?? []
         OrbitTrail.note("load ahead: \(cfg.pages.count) pages, \(objects.count) items")
+        // read here, not on the main thread (20,000 strokes held it for a good part of a second)
+        let items = EdObject.read(objects)
         DispatchQueue.main.async { [weak self] in
             guard let self = self, let host = self.bridge?.viewController, host.view.window != nil else { call.resolve(); return }
             let slot = OrbitEditorHost.slot(self)
             // memory is short, or it's already there / on screen
             if slot.current?.config.docId == cfg.docId || slot.warm.contains(where: { $0.config.docId == cfg.docId }) { call.resolve(); return }
-            let vc = EditorViewController(config: cfg, objects: objects)
+            let vc = EditorViewController(config: cfg, objects: items)
             vc.view.frame = host.view.bounds
             vc.view.setNeedsLayout()
             vc.view.layoutIfNeeded()
@@ -153,6 +155,8 @@ extension OrbitNativePlugin {
         }
         let objects = d["objects"] as? [[String: Any]] ?? []
         OrbitTrail.note("open notebook: \(cfg.pages.count) pages, \(objects.count) items sent\(d["allIds"] != nil ? " (kept ready)" : "")")
+        // read here, not on the main thread (one kept ready takes in only what changed, below)
+        let items = d["allIds"] == nil ? EdObject.read(objects) : []
         DispatchQueue.main.async { [weak self] in
             guard let self = self, let host = self.bridge?.viewController else {
                 call.reject("No window")
@@ -179,7 +183,7 @@ extension OrbitNativePlugin {
                 call.reject("cold", "cold")
                 return
             } else {
-                vc = EditorViewController(config: cfg, objects: objects)
+                vc = EditorViewController(config: cfg, objects: items)
             }
             vc.model.onSave = { [weak self] puts, dels in
                 let payload: [String: Any] = ["put": puts, "del": dels]

@@ -1081,6 +1081,27 @@ extension EditorViewController {
             let left = page.overlay.path != nil || (page.overlay.sublayers ?? []).contains { $0.name == "picture-knobs" || $0.name == "picture-x" }
             SelfTest.log(!left && next.overlay.path != nil ? "frame follows to page 2 PASS" : "frame follows to page 2 FAIL (left on page 1 \(left), on page 2 \(next.overlay.path != nil))")
         }
+        clearSelection()
+        // ink: the same layer moves along (no redrawing), and it is where the stroke is
+        var ink = EdObject.newStroke(ownerId: page.page.ownerId, z: 2, abs: [300, 300, 0.5, 340, 330, 0.5, 380, 300, 0.5], tool: .ballpoint, color: "#1d1d1f", size: 2, pressure: true)
+        ink.rotation = 20
+        model.commit([(ink.id, ink)])
+        if let first = page.layer(for: ink.id) as? CAShapeLayer {
+            let c0 = ink.pageBounds
+            selection = [ink.id]
+            selectionOwner = page.page.ownerId
+            beginSelDrag(.move, at: CGPoint(x: c0.midX, y: c0.midY))
+            updateSelDrag(CGPoint(x: c0.midX + 40, y: c0.midY + 25))
+            updateSelDrag(CGPoint(x: c0.midX + 90, y: c0.midY + 60))
+            endSelDrag()
+            let kept = page.layer(for: ink.id) === first
+            let was = first.path?.boundingBox ?? .zero
+            let seen = was.applying(first.affineTransform())
+            let right = abs(seen.minX - was.minX - 90) < 0.5 && abs(seen.minY - was.minY - 60) < 0.5
+            let saved = (model.objects[ink.id]?.json()["data"] as? [String: Any])?["points"] as? [Double]
+            SelfTest.log(kept && right && saved?.count == 9 ? "ink drag PASS" : "ink drag FAIL (same layer \(kept), in place \(right), points saved \(saved?.count ?? 0))")
+        } else { SelfTest.log("ink drag FAIL not drawn") }
+        model.commit([(ink.id, nil)])
         model.commit([(id, nil)])
         clearSelection()
     }

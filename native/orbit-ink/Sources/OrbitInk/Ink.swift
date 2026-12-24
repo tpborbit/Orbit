@@ -226,11 +226,17 @@ public enum Ink {
         return out
     }
 
-    static func denoise(_ P: inout [[Double]], _ sigma: Double) {
+    /// a point while smoothing (a small array for each one was made and copied for every point, at every move of the Pencil)
+    struct P3 {
+        var x: Double, y: Double, p: Double
+        init(_ x: Double, _ y: Double, _ p: Double) { self.x = x; self.y = y; self.p = p }
+    }
+
+    static func denoise(_ P: inout [P3], _ sigma: Double) {
         let n = P.count
         if n < 3 || !(sigma > 0) { return }
         var S = [0.0]
-        for i in 1..<n { S.append(S[i - 1] + hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])) }
+        for i in 1..<n { S.append(S[i - 1] + hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y)) }
         let total = S[n - 1]
         let src = P
         for i in 1..<(n - 1) {
@@ -240,18 +246,16 @@ public enum Ink {
             var j = i
             while j >= 0 && S[i] - S[j] <= r {
                 let k = exp(-0.5 * pow((S[i] - S[j]) / sigma, 2))
-                wx += k * src[j][0]; wy += k * src[j][1]; wp += k * src[j][2]; w += k
+                wx += k * src[j].x; wy += k * src[j].y; wp += k * src[j].p; w += k
                 j -= 1
             }
             j = i + 1
             while j < n && S[j] - S[i] <= r {
                 let k = exp(-0.5 * pow((S[j] - S[i]) / sigma, 2))
-                wx += k * src[j][0]; wy += k * src[j][1]; wp += k * src[j][2]; w += k
+                wx += k * src[j].x; wy += k * src[j].y; wp += k * src[j].p; w += k
                 j += 1
             }
-            P[i][0] = wx / w
-            P[i][1] = wy / w
-            P[i][2] = wp / w
+            P[i] = P3(wx / w, wy / w, wp / w)
         }
     }
 
@@ -259,38 +263,43 @@ public enum Ink {
     public static func smooth(_ points: [Double], step: Double, minDist: Double = 0.4) -> [Double] {
         let n0 = points.count / 3
         if n0 < 2 { return points }
-        var P: [[Double]] = [[points[0], points[1], points[2]]]
+        var P: [P3] = [P3(points[0], points[1], points[2])]
+        P.reserveCapacity(n0)
         for i in 1..<n0 {
-            let q = [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]]
+            let q = P3(points[i * 3], points[i * 3 + 1], points[i * 3 + 2])
             let l = P[P.count - 1]
-            if hypot(q[0] - l[0], q[1] - l[1]) >= minDist || i == n0 - 1 { P.append(q) } else { P[P.count - 1][2] = max(l[2], q[2]) }
+            if hypot(q.x - l.x, q.y - l.y) >= minDist || i == n0 - 1 { P.append(q) } else { P[P.count - 1].p = max(l.p, q.p) }
         }
-        if P.count < 3 { return resample(P.flatMap { $0 }, step) }
+        if P.count < 3 { return resample(P.flatMap { (v: P3) -> [Double] in [v.x, v.y, v.p] }, step) }
         denoise(&P, minDist * 2)
-        var out = [P[0][0], P[0][1], P[0][2]]
-        func tj(_ a: [Double], _ b: [Double]) -> Double { sqrt(max(1e-6, hypot(b[0] - a[0], b[1] - a[1]))) }
+        var out: [Double] = [P[0].x, P[0].y, P[0].p]
+        func tj(_ a: P3, _ b: P3) -> Double { sqrt(max(1e-6, hypot(b.x - a.x, b.y - a.y))) }
+        /// one coordinate of the spline between b and c, at t
+        func at(_ t: Double, _ a: Double, _ b: Double, _ c: Double, _ d: Double, _ t1: Double, _ t2: Double, _ t3: Double) -> Double {
+            let A1: Double = (t1 - t) / t1 * a + t / t1 * b
+            let A2: Double = (t2 - t) / (t2 - t1) * b + (t - t1) / (t2 - t1) * c
+            let A3: Double = (t3 - t) / (t3 - t2) * c + (t - t2) / (t3 - t2) * d
+            let B1: Double = (t2 - t) / t2 * A1 + t / t2 * A2
+            let B2: Double = (t3 - t) / (t3 - t1) * A2 + (t - t1) / (t3 - t1) * A3
+            return (t2 - t) / (t2 - t1) * B1 + (t - t1) / (t2 - t1) * B2
+        }
         for i in 0..<(P.count - 1) {
             let p1 = P[i], p2 = P[i + 1]
-            let p0 = i > 0 ? P[i - 1] : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1], p1[2]]
-            let p3 = i + 2 < P.count ? P[i + 2] : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1], p2[2]]
-            let d = hypot(p2[0] - p1[0], p2[1] - p1[1])
+            let p0 = i > 0 ? P[i - 1] : P3(2 * p1.x - p2.x, 2 * p1.y - p2.y, p1.p)
+            let p3 = i + 2 < P.count ? P[i + 2] : P3(2 * p2.x - p1.x, 2 * p2.y - p1.y, p2.p)
+            let d = hypot(p2.x - p1.x, p2.y - p1.y)
             let segs = max(1, Int(ceil(d / step)))
             let t1 = tj(p0, p1)
             let t2 = t1 + tj(p1, p2)
             let t3 = t2 + tj(p2, p3)
             for k in 1...segs {
                 let t = t1 + (t2 - t1) * Double(k) / Double(segs)
-                var pt = [0.0, 0.0]
-                for c in 0..<2 {
-                    let A1 = (t1 - t) / t1 * p0[c] + t / t1 * p1[c]
-                    let A2 = (t2 - t) / (t2 - t1) * p1[c] + (t - t1) / (t2 - t1) * p2[c]
-                    let A3 = (t3 - t) / (t3 - t2) * p2[c] + (t - t2) / (t3 - t2) * p3[c]
-                    let B1 = (t2 - t) / t2 * A1 + t / t2 * A2
-                    let B2 = (t3 - t) / (t3 - t1) * A2 + (t - t1) / (t3 - t1) * A3
-                    pt[c] = (t2 - t) / (t2 - t1) * B1 + (t - t1) / (t2 - t1) * B2
-                }
-                let pr = p1[2] + (p2[2] - p1[2]) * Double(k) / Double(segs)
-                out += [pt[0].isFinite ? pt[0] : p2[0], pt[1].isFinite ? pt[1] : p2[1], pr]
+                let x = at(t, p0.x, p1.x, p2.x, p3.x, t1, t2, t3)
+                let y = at(t, p0.y, p1.y, p2.y, p3.y, t1, t2, t3)
+                let pr = p1.p + (p2.p - p1.p) * Double(k) / Double(segs)
+                out.append(x.isFinite ? x : p2.x)
+                out.append(y.isFinite ? y : p2.y)
+                out.append(pr)
             }
         }
         return out

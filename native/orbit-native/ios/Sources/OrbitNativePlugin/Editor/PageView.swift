@@ -106,6 +106,8 @@ final class PdfTiledView: UIView {
 
 /// graphite grain tile (same recipe as the web app's pencil.ts), as an alpha mask
 enum Grain {
+    /// the tile as a colour (made once, not for every page and pencil stroke)
+    static let color: CGColor = UIColor(patternImage: tile).cgColor
     static let tile: UIImage = {
         let n = 96
         var seed: Int64 = 7
@@ -151,6 +153,35 @@ final class PageView: UIView {
     private let livePencilGrain = CALayer()
     let overlay = CAShapeLayer()
     private var layers: [String: (version: Int, layer: CALayer)] = [:]
+    /// how each ink layer was drawn: ink that only moved or turned keeps its layer (dragging a lassoed page of
+    /// writing worked out every stroke's outline again at each step)
+    private var inkDrawn: [String: InkDrawn] = [:]
+    private struct InkDrawn {
+        let points: [Double]
+        let tool: InkTool
+        let color: String
+        let size: Double
+        let opacity: Double
+        let pressure: Bool
+        /// where it was drawn on the page
+        let at: CGAffineTransform
+
+        init(_ o: EdObject) {
+            points = o.points
+            tool = o.tool
+            color = o.color
+            size = o.size
+            opacity = o.opacity
+            pressure = o.pressure
+            at = o.transform
+        }
+
+        /// the same ink, wherever it is now
+        func matches(_ o: EdObject) -> Bool {
+            guard tool == o.tool, color == o.color, size == o.size, opacity == o.opacity, pressure == o.pressure else { return false }
+            return points == o.points
+        }
+    }
     private var pictureKeys: [String: String] = [:]
     private(set) var loaded = false
     private var pdfView: PdfTiledView?
@@ -183,13 +214,16 @@ final class PageView: UIView {
         layer.shadowOpacity = 0.14
         layer.shadowRadius = 8
         layer.shadowOffset = CGSize(width: 0, height: 2)
+        // a page is a plain sheet: with its shape given, the shadow isn't worked out from everything on the page
+        // again in every frame while scrolling and zooming
+        layer.shadowPath = CGPath(rect: bounds, transform: nil)
         if page.kind == "template" { addTemplate(dark: dark || invert) }
         inkHost.frame = bounds
         layer.addSublayer(inkHost)
         liveLayer.frame = bounds
         layer.addSublayer(liveLayer)
         for l in [livePencil, livePencilShape, livePencilColor, livePencilGrain] { l.frame = bounds }
-        livePencilGrain.backgroundColor = UIColor(patternImage: Grain.tile).cgColor
+        livePencilGrain.backgroundColor = Grain.color
         livePencilColor.mask = livePencilGrain
         livePencil.addSublayer(livePencilColor)
         livePencil.mask = livePencilShape
@@ -207,11 +241,43 @@ final class PageView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     private func addTemplate(dark: Bool) {
-        let w = page.width, h = page.height, step = 24.0
-        let path = CGMutablePath()
+        let w = page.width, h = page.height
         let l = CAShapeLayer()
         l.frame = bounds
-        switch page.template {
+        // the lines or dots are worked out once for all pages alike (a dotted page has over 800 dots, a notebook hundreds of pages)
+        let path = PageView.templatePath(page.template, w, h)
+        if page.template == "dotted" {
+            l.fillColor = (dark ? UIColor(white: 1, alpha: 0.25) : UIColor(red: 30 / 255, green: 40 / 255, blue: 80 / 255, alpha: 0.28)).cgColor
+        }
+        if page.template == "cornell" {
+            // the title line, cue column and summary box a little stronger, on their own layer
+            let fp = CGMutablePath()
+            Cornell.add(Cornell.lines(w: w, h: h).frame, to: fp)
+            let f = CAShapeLayer()
+            f.frame = bounds
+            f.path = fp
+            f.fillColor = nil
+            f.strokeColor = (dark ? UIColor(white: 1, alpha: 0.28) : UIColor(red: 30 / 255, green: 60 / 255, blue: 120 / 255, alpha: 0.38)).cgColor
+            f.lineWidth = 1.25
+            layer.addSublayer(f)
+        }
+        l.path = path
+        if page.template != "dotted" {
+            l.fillColor = nil
+            l.strokeColor = (dark ? UIColor(white: 1, alpha: 0.12) : UIColor(red: 30 / 255, green: 60 / 255, blue: 120 / 255, alpha: 0.16)).cgColor
+            l.lineWidth = 0.75
+        }
+        layer.addSublayer(l)
+    }
+
+    /// (main thread only, like the views that use it)
+    private static var templatePaths: [String: CGPath] = [:]
+    private static func templatePath(_ template: String, _ w: Double, _ h: Double) -> CGPath {
+        let key = "\(template)|\(w)|\(h)"
+        if let p = templatePaths[key] { return p }
+        let step = 24.0
+        let path = CGMutablePath()
+        switch template {
         case "lined":
             var y = 72.0
             while y < h - 24 { path.move(to: CGPoint(x: 36, y: y)); path.addLine(to: CGPoint(x: w - 36, y: y)); y += step }
@@ -227,29 +293,15 @@ final class PageView: UIView {
                 while y < h { path.addEllipse(in: CGRect(x: x - 0.9, y: y - 0.9, width: 1.8, height: 1.8)); y += step }
                 x += step
             }
-            l.fillColor = (dark ? UIColor(white: 1, alpha: 0.25) : UIColor(red: 30 / 255, green: 40 / 255, blue: 80 / 255, alpha: 0.28)).cgColor
         case "cornell":
-            // the ruled lines here; the title line, cue column and summary box a little stronger, on their own layer
-            let c = Cornell.lines(w: w, h: h)
-            Cornell.add(c.rules, to: path)
-            let fp = CGMutablePath()
-            Cornell.add(c.frame, to: fp)
-            let f = CAShapeLayer()
-            f.frame = bounds
-            f.path = fp
-            f.fillColor = nil
-            f.strokeColor = (dark ? UIColor(white: 1, alpha: 0.28) : UIColor(red: 30 / 255, green: 60 / 255, blue: 120 / 255, alpha: 0.38)).cgColor
-            f.lineWidth = 1.25
-            layer.addSublayer(f)
+            // the ruled lines (the frame is added above)
+            Cornell.add(Cornell.lines(w: w, h: h).rules, to: path)
         default: break
         }
-        l.path = path
-        if page.template != "dotted" {
-            l.fillColor = nil
-            l.strokeColor = (dark ? UIColor(white: 1, alpha: 0.12) : UIColor(red: 30 / 255, green: 60 / 255, blue: 120 / 255, alpha: 0.16)).cgColor
-            l.lineWidth = 0.75
-        }
-        layer.addSublayer(l)
+        // (a few sizes at most in one notebook; whiteboards that keep growing don't pile up)
+        if templatePaths.count > 24 { templatePaths.removeAll() }
+        templatePaths[key] = path
+        return path
     }
 
     /// show the page's content (PDF + ink) — called when it comes near the screen
@@ -284,6 +336,7 @@ final class PageView: UIView {
         preview = nil
         layers.values.forEach { $0.layer.removeFromSuperlayer() }
         layers.removeAll()
+        inkDrawn.removeAll()
     }
 
     /// (re)build the layers of changed items only
@@ -304,8 +357,16 @@ final class PageView: UIView {
                 layers[o.id] = (o.version, l.layer)
                 continue
             }
+            // ink that only moved or turned: the same layer, put where it is now
+            if o.isStroke, let l = layers[o.id], l.layer.superlayer != nil, let was = inkDrawn[o.id], was.matches(o) {
+                PageView.place(l.layer, drawn: was.at, now: o.transform)
+                l.layer.zPosition = CGFloat(o.z)
+                layers[o.id] = (o.version, l.layer)
+                continue
+            }
             layers[o.id]?.layer.removeFromSuperlayer()
-            guard let l = makeLayer(o) else { layers.removeValue(forKey: o.id); continue }
+            guard let l = makeLayer(o) else { layers.removeValue(forKey: o.id); inkDrawn.removeValue(forKey: o.id); continue }
+            inkDrawn[o.id] = o.isStroke ? InkDrawn(o) : nil
             l.zPosition = CGFloat(o.z)
             l.isHidden = o.id == hideId
             inkHost.addSublayer(l)
@@ -315,8 +376,18 @@ final class PageView: UIView {
         for (id, l) in layers where !seen.contains(id) {
             l.layer.removeFromSuperlayer()
             layers.removeValue(forKey: id)
+            inkDrawn.removeValue(forKey: id)
         }
         CATransaction.commit()
+    }
+
+    /// a page-sized layer whose drawing was made for one place on the page, shown at another
+    private static func place(_ l: CALayer, drawn: CGAffineTransform, now: CGAffineTransform) {
+        // from the page back to the item as it was drawn, then to where it is now
+        let t = drawn.inverted().concatenating(now)
+        l.anchorPoint = .zero
+        l.position = .zero
+        l.setAffineTransform(t)
     }
 
     func layer(for id: String) -> CALayer? { layers[id]?.layer }
@@ -609,7 +680,7 @@ final class PageView: UIView {
             }
             let grain = CALayer()
             grain.frame = frame
-            grain.backgroundColor = UIColor(patternImage: Grain.tile).cgColor
+            grain.backgroundColor = Grain.color
             let shape = CAShapeLayer()
             shape.frame = frame
             shape.path = path

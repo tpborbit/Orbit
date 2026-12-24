@@ -1523,6 +1523,9 @@ export async function openNativeEditor(
       )
       useNativeEditorOpen.setState({ open: true })
       const opened = () => {
+        // the iPad has everything now: only the items drawn here as pictures are kept (a full notebook's ink took
+        // tens of MB here for as long as it was open)
+        config = { ...config, objects: config.objects.filter((o) => !NATIVE_TYPES.has(o.type)) }
         sendSnapshots()
         void sendFocus()
         prewarmNext(doc.id, () => !closed)

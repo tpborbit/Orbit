@@ -29,6 +29,12 @@ export async function latestVersion(docId: string): Promise<DocVersion | undefin
   return db.versions.where('docId').equals(docId).reverse().sortBy('at').then((l) => l[0])
 }
 
+/** a notebook's versions for its list, newest first (without the packed copies) */
+export async function versionList(docId: string): Promise<Pick<DocVersion, 'id' | 'at' | 'pages' | 'changed'>[]> {
+  const list = await db.versions.where('docId').equals(docId).toArray()
+  return list.map(({ id, at, pages, changed }) => ({ id, at, pages, changed })).sort((a, b) => b.at - a.at)
+}
+
 /** saves the notebook as it is now (skipped if nothing changed since the last version, unless `force`) */
 export async function snapshotDoc(docId: string, force = false): Promise<boolean> {
   const doc = await db.documents.get(docId)
