@@ -1,0 +1,211 @@
+package com.ponpaul.orbit.nativeplugin.editor;
+
+import android.graphics.RectF;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** search this notebook (typed words, the PDF's words, comments, handwriting once read) or every notebook */
+final class SearchPanel {
+    private final EditorScreen s;
+    private final Ui ui;
+    private LinearLayout box, list;
+    private EditText field;
+    private TextView count;
+    private boolean all, ink;
+    static final class Hit { String page, text, kind, doc; int number; RectF r; }
+    private final List<Hit> hits = new ArrayList<>();
+    private int at = -1;
+    /** what the handwriting on a page says (read once, again after it changes) */
+    private static final Map<String, String> read = new HashMap<>();
+    SearchPanel(EditorScreen s) { this.s = s; ui = s.ui; }
+
+    boolean close() {
+        if (box == null) return false;
+        ui.keyboard(field, false);
+        s.removeView(box);
+        box = null;
+        s.pages.marks.clear();
+        s.pages.markNow = null;
+        s.pages.all();
+        return true;
+    }
+    void pageChanged() {}
+
+    void open() {
+        if (box != null) { ui.keyboard(field, true); return; }
+        box = ui.col();
+        box.setBackground(ui.round(ui.panel, 18, true));
+        box.setElevation(ui.px(14));
+        box.setClickable(true);
+        box.setClipToOutline(true);
+        LinearLayout r = ui.row();
+        r.setPadding(ui.px(10), ui.px(10), ui.px(4), ui.px(4));
+        field = ui.field("Search", "");
+        field.setContentDescription("Search words");
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        r.addView(field, ui.grow(46));
+        count = ui.text("", 13, ui.soft);
+        count.setPadding(ui.px(10), 0, ui.px(4), 0);
+        r.addView(count);
+        r.addView(ui.icon("chevron-up", "Previous result", 19, ui.ink, () -> step(-1)), ui.size(38, 44));
+        r.addView(ui.icon("chevron-down", "Next result", 19, ui.ink, () -> step(1)), ui.size(38, 44));
+        r.addView(ui.icon("x", "Close search", 19, ui.ink, this::close), ui.size(40, 44));
+        box.addView(r);
+        LinearLayout w = ui.row();
+        w.setPadding(ui.px(10), 0, ui.px(10), ui.px(6));
+        w.addView(ui.segments(new String[] {"This notebook", "All notebooks"}, 0, i -> { all = i == 1; go(); }), ui.grow(-2));
+        box.addView(w);
+        list = ui.col();
+        list.setPadding(ui.px(6), 0, ui.px(6), ui.px(8));
+        box.addView(ui.scroll(list), new LinearLayout.LayoutParams(-1, 0, 1));
+        s.addView(box);
+        place(false);
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence a, int b, int c, int d) {}
+            @Override public void onTextChanged(CharSequence a, int b, int c, int d) {}
+            @Override public void afterTextChanged(Editable e) { s.removeCallbacks(later); s.postDelayed(later, 280); }
+        });
+        field.setOnEditorActionListener((v, a, k) -> { if (hits.isEmpty()) go(); else step(1); return true; });
+        ui.keyboard(field, true);
+    }
+    private final Runnable later = this::go;
+    private void place(boolean results) {
+        if (box == null) return;
+        int h = Math.min(ui.px(results ? 420 : 104), s.getHeight() - s.topBarBottom() - s.keyboardOrNav() - ui.px(24));
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(ui.phone() ? -1 : ui.px(430), Math.max(ui.px(104), h), Gravity.TOP | Gravity.RIGHT);
+        p.setMargins(ui.px(8), s.topBarBottom() + ui.px(8), ui.px(ui.phone() ? 8 : 12), 0);
+        box.setLayoutParams(p);
+    }
+    private String q() { return field == null ? "" : field.getText().toString().trim(); }
+
+    private void go() {
+        if (box == null) return;
+        hits.clear();
+        at = -1;
+        String q = q().toLowerCase();
+        s.pages.marks.clear();
+        s.pages.markNow = null;
+        if (q.isEmpty()) { fill(false); s.pages.all(); return; }
+        if (all) { s.cmd("search-all", "q", q()); fill(true); return; }
+        for (int i = 0; i < s.cfg.pages.size(); i++) {
+            EdConfig.Page p = s.cfg.pages.get(i);
+            for (EdObj o : s.model.on(p.owner)) {
+                String t = "text".equals(o.type) || "comment".equals(o.type) ? words(o) : "";
+                if (t.toLowerCase().contains(q)) add(p, i, t, "comment".equals(o.type) ? "Comment" : "Typed", o.pageBounds(), q);
+            }
+            String w = read.get(key(p));
+            if (w != null && w.toLowerCase().contains(q)) { RectF b = null; for (EdObj o : s.model.on(p.owner)) if (o.isStroke()) { if (b == null) b = o.pageBounds(); else b.union(o.pageBounds()); } add(p, i, w, "Handwriting", b, q); }
+        }
+        s.cmd("search", "q", q());
+        fill(true);
+        mark();
+    }
+    private String key(EdConfig.Page p) { int n = 0; long v = 0; for (EdObj o : s.model.on(p.owner)) if (o.isStroke()) { n++; v += o.id.hashCode(); } return n == 0 ? "" : p.id + ":" + n + ":" + v; }
+    private static String words(EdObj o) {
+        JSONArray it = o.data().optJSONArray("items");
+        StringBuilder b = new StringBuilder(o.data().optString("text"));
+        for (int i = 0; it != null && i < it.length(); i++) b.append(' ').append(it.optJSONObject(i).optString("text"));
+        return b.append(' ').append(o.data().optString("quote")).toString().trim();
+    }
+    private void add(EdConfig.Page p, int i, String t, String kind, RectF r, String q) {
+        Hit h = new Hit();
+        h.page = p.id; h.number = i + 1; h.kind = kind; h.r = r;
+        int k = Math.max(0, t.toLowerCase().indexOf(q) - 30);
+        h.text = (k > 0 ? "…" : "") + t.substring(k, Math.min(t.length(), k + 110)).replace('\n', ' ');
+        hits.add(h);
+    }
+    /** the PDF's words, found by the web app */
+    void found(JSONObject o) {
+        if (box == null || all || !o.optString("q").equals(q())) return;
+        JSONArray a = o.optJSONArray("hits");
+        for (int i = 0; a != null && i < a.length(); i++) {
+            JSONObject h = a.optJSONObject(i);
+            JSONArray r = h.optJSONArray("rects");
+            for (int k = 0; r != null && k < r.length(); k++) {
+                JSONObject b = r.optJSONObject(k);
+                Hit x = new Hit();
+                x.page = h.optString("pageId"); x.kind = "PDF"; x.text = h.optString("snippet");
+                for (int n = 0; n < s.cfg.pages.size(); n++) if (s.cfg.pages.get(n).id.equals(x.page)) x.number = n + 1;
+                x.r = new RectF((float) b.optDouble("x"), (float) b.optDouble("y"), (float) (b.optDouble("x") + b.optDouble("width")), (float) (b.optDouble("y") + b.optDouble("height")));
+                hits.add(x);
+            }
+        }
+        hits.sort((x, y) -> x.number != y.number ? x.number - y.number : Float.compare(x.r == null ? 0 : x.r.top, y.r == null ? 0 : y.r.top));
+        fill(false);
+        mark();
+    }
+    void foundAll(JSONObject o) {
+        if (box == null || !all || !o.optString("q").equals(q())) return;
+        hits.clear();
+        JSONArray a = o.optJSONArray("hits");
+        for (int i = 0; a != null && i < a.length(); i++) {
+            JSONObject h = a.optJSONObject(i);
+            Hit x = new Hit();
+            x.doc = h.optString("docId"); x.page = h.optString("pageId"); x.number = h.optInt("page");
+            x.kind = h.optString("title");
+            x.text = h.optString("snippet");
+            hits.add(x);
+        }
+        fill(!o.optBoolean("done", true));
+    }
+    private void mark() {
+        s.pages.marks.clear();
+        for (Hit h : hits) if (h.r != null) s.pages.marks.computeIfAbsent(h.page, k -> new ArrayList<>()).add(h.r);
+        s.pages.all();
+    }
+    private void step(int d) { if (hits.isEmpty()) return; to((at + d + hits.size()) % hits.size()); }
+    private void to(int i) {
+        at = i;
+        Hit h = hits.get(i);
+        if (h.doc != null && !h.doc.equals(s.cfg.docId)) { s.close("open:" + h.doc + (h.page.isEmpty() ? "" : "#" + h.page)); return; }
+        s.pages.markNow = h.r;
+        s.pages.markPage = h.page;
+        if (h.r != null) s.pages.show(h.page, h.r); else for (int k = 0; k < s.cfg.pages.size(); k++) if (s.cfg.pages.get(k).id.equals(h.page)) s.pages.goTo(k, true);
+        s.pages.all();
+        count.setText((at + 1) + " / " + hits.size());
+        ui.keyboard(field, false);
+    }
+
+    private void fill(boolean busy) {
+        list.removeAllViews();
+        count.setText(q().isEmpty() ? "" : hits.isEmpty() ? (busy ? "…" : "0") : "" + hits.size());
+        place(!q().isEmpty());
+        if (q().isEmpty()) return;
+        if (hits.isEmpty() && !busy) { TextView t = ui.hint("No match for “" + q() + "”"); t.setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); list.addView(t); }
+        if (!all && !ink) {
+            boolean unread = false;
+            for (EdConfig.Page p : s.cfg.pages) { String k = key(p); if (!k.isEmpty() && !read.containsKey(k)) unread = true; }
+            if (unread) list.addView(ui.menuRow(new Ui.Item("scan-text", "Search my handwriting too", this::readInk).sub("Reads this notebook's writing on the device"), null));
+        }
+        for (int i = 0; i < Math.min(120, hits.size()); i++) {
+            Hit h = hits.get(i);
+            final int k = i;
+            list.addView(ui.menuRow(new Ui.Item(null, h.text, () -> to(k)).sub(h.kind + (h.number > 0 ? " · page " + h.number : "")), null));
+        }
+    }
+    private void readInk() {
+        ink = true;
+        ui.toast("Reading your handwriting…");
+        HandRead.reader(s.prefs.getString("read-lang", "en-US"), r -> next(r, 0), no -> { ink = false; ui.toast(no); });
+    }
+    private void next(com.google.mlkit.vision.digitalink.DigitalInkRecognizer r, int i) {
+        if (i >= s.cfg.pages.size()) { ink = false; go(); return; }
+        EdConfig.Page p = s.cfg.pages.get(i);
+        String k = key(p);
+        if (k.isEmpty() || read.containsKey(k)) { next(r, i + 1); return; }
+        HandRead.words(r, HandRead.lines(s.model.on(p.owner)), 0, new StringBuilder(), t -> { read.put(k, t); next(r, i + 1); });
+    }
+    void typeForTest(String t) { field.setText(t); }
+}

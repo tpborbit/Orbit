@@ -1,0 +1,193 @@
+package com.ponpaul.orbit.nativeplugin.editor;
+
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** ⋯ : everything for the notebook and the page */
+final class MoreMenu {
+    private final EditorScreen s;
+    private final Ui ui;
+    MoreMenu(EditorScreen s) { this.s = s; ui = s.ui; }
+
+    void open(View at) {
+        List<Ui.Item> l = new ArrayList<>();
+        boolean board = s.cfg.board;
+        l.add(new Ui.Item("share", "Share or export…", () -> ExportSheet.open(s)));
+        l.add(new Ui.Item("search", "Search", s::openSearch));
+        l.add(new Ui.Item("maximize", s.full ? "Leave full screen" : "Full screen", () -> s.setFull(!s.full)));
+        l.add(new Ui.Item("presentation", "Present", () -> Present.open(s)));
+        l.add(new Ui.Item("zoom-in", "View…", () -> view(at)));
+        l.add(Ui.LINE);
+        if (!board) {
+            l.add(new Ui.Item("file-text", "This page…", () -> ui.menu(at, "Page " + (s.pages.currentPage() + 1), PagesPanel.items(s, s.pages.currentPage()), 280)));
+            l.add(new Ui.Item("plus", "Add pages…", () -> new AddPages(s).open()));
+        }
+        l.add(new Ui.Item("layers", "Layers…", () -> layers(at)));
+        l.add(new Ui.Item("mic", "Recordings…", s.recordings::open));
+        l.add(new Ui.Item("graduation-cap", "Study…", () -> study(at)));
+        l.add(new Ui.Item("timer", "Focus timer…", () -> new FocusPanel(s).open(at)));
+        l.add(new Ui.Item("calculator", "Calculator", () -> new Calculator(s).open()));
+        l.add(Ui.LINE);
+        l.add(new Ui.Item("contrast", "Invert colours", this::invert).on(s.cfg.invert));
+        l.add(new Ui.Item("pencil", "Rename…", s::rename));
+        l.add(new Ui.Item("sliders-horizontal", "Tool bar…", () -> new BarSettings(s, s.bar).open(at)));
+        if (!board) l.add(new Ui.Item("app-window", "Open in the classic editor", () -> s.close("classic")));
+        l.add(new Ui.Item("keyboard", "Shortcuts and gestures", this::help));
+        ui.menu(at, null, l, 296);
+    }
+
+    void view(View at) {
+        List<Ui.Item> l = new ArrayList<>();
+        l.add(new Ui.Item("zoom-in", "Zoom in", () -> s.pages.zoomBy(1.25f)));
+        l.add(new Ui.Item("zoom-out", "Zoom out", () -> s.pages.zoomBy(0.8f)));
+        l.add(new Ui.Item("move-horizontal", "Fit the width", s.pages::fitWidth));
+        l.add(new Ui.Item("scan", "Whole page", s.pages::fitPage));
+        if (!s.cfg.board) l.add(new Ui.Item("hash", "Go to page…", s::goToPage));
+        ui.menu(at, "View  " + Math.round(s.pages.zoom() * 100) + "%", l, 240);
+    }
+
+    void invert() {
+        s.cfg.invert = !s.cfg.invert;
+        s.cmd("invert", "on", s.cfg.invert);
+        for (EdObj o : s.model.objs.values()) o.drawn = null;
+        s.pages.all();
+        if (s.pagesPanel != null) s.pagesPanel.reload();
+    }
+
+    void study(View at) {
+        List<Ui.Item> l = new ArrayList<>();
+        l.add(new Ui.Item("eye-off", s.pages.quiz.isEmpty() ? "Hide a colour…" : "Show all colours", () -> { if (s.pages.quiz.isEmpty()) hide(at); else { s.pages.quiz.clear(); s.pages.quizOpen.clear(); s.pages.all(); } }));
+        l.add(new Ui.Item("bandage", "Cover all tapes", () -> s.tapes(false)));
+        l.add(new Ui.Item("eye", "Peek at all tapes", () -> s.tapes(true)));
+        if (!s.cfg.board) {
+            l.add(new Ui.Item("highlighter", "Flash cards from highlights", () -> s.cmd("cards-from-highlights")));
+            l.add(new Ui.Item("history", "Review this page later", () -> s.cmd("review-page")));
+        }
+        ui.menu(at, "Study", l, 280);
+    }
+
+    /** covers everything in the colours you choose, word by word; tap a cover to look */
+    void hide(View at) {
+        Map<String, Integer> n = new LinkedHashMap<>();
+        for (EdConfig.Page p : s.cfg.pages) for (EdObj o : s.model.on(p.owner)) if (!"highlighter".equals(o.tool)) { String h = NotebookView.hue(o); if (h.length() == 7) n.merge(h, 1, Integer::sum); }
+        if (n.isEmpty()) { ui.toast("Write something in colour first"); return; }
+        List<String> cs = new ArrayList<>(n.keySet());
+        cs.sort((a, b) -> n.get(b) - n.get(a));
+        LinearLayout c = ui.col();
+        c.addView(ui.head("Hide these colours"));
+        Ui.Flow f = ui.flow(4);
+        Set<String> pick = new LinkedHashSet<>();
+        for (String h : cs.subList(0, Math.min(24, cs.size()))) {
+            FrameLayout b = new FrameLayout(s.getContext());
+            b.addView(ui.dot(h, 28, false, "", null), new FrameLayout.LayoutParams(ui.px(42), ui.px(42)));
+            b.setContentDescription("Hide " + h);
+            b.setOnClickListener(v -> { if (!pick.remove(h)) pick.add(h); b.setBackground(pick.contains(h) ? ui.round(ui.wash(0.3), 14, false) : null); s.pages.quiz.clear(); s.pages.quiz.addAll(pick); s.pages.quizOpen.clear(); s.pages.all(); });
+            f.put(b, ui.px(44), ui.px(44));
+        }
+        c.addView(f);
+        c.addView(ui.hint("Tap a cover on the page to look, tap again to cover it. Nothing in the notebook changes."));
+        ui.pop(c, at, 310);
+    }
+
+    // MARK: layers
+
+    void layers(View at) {
+        LinearLayout c = ui.col();
+        c.setPadding(ui.px(16), 0, ui.px(16), ui.px(18));
+        LinearLayout list = ui.col();
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            list.removeAllViews();
+            int n = s.cfg.layers.length();
+            // top first
+            BarSettings.Reorder r = new BarSettings.Reorder(ui, (from, to) -> { List<JSONObject> l = all(); java.util.Collections.reverse(l); l.add(to, l.remove(from)); java.util.Collections.reverse(l); store(l); fill[0].run(); });
+            for (int i = n - 1; i >= 0; i--) r.row(row(s.cfg.layers.optJSONObject(i), fill[0]));
+            list.addView(r.view);
+            list.addView(row(null, fill[0]));
+        };
+        fill[0].run();
+        c.addView(list);
+        c.addView(ui.button("New layer", false, () -> {
+            try { JSONObject o = new JSONObject().put("id", EdObj.newId()).put("name", "Layer " + (s.cfg.layers.length() + 2)); List<JSONObject> l = all(); l.add(o); s.model.currentLayer = o.optString("id"); store(l); } catch (Exception ignored) {}
+            fill[0].run();
+        }), ui.m(Ui.full(), 0, 12, 0, 6));
+        c.addView(ui.hint("New writing goes on the ticked layer. Hidden layers aren't shown or exported."));
+        ui.sheet("Layers", ui.scroll(c), 420, 0);
+    }
+    private List<JSONObject> all() { List<JSONObject> l = new ArrayList<>(); for (int i = 0; i < s.cfg.layers.length(); i++) l.add(s.cfg.layers.optJSONObject(i)); return l; }
+    private void store(List<JSONObject> l) {
+        s.cfg.layers = new JSONArray(l);
+        s.model.applyLayers(s.cfg.layers);
+        s.pages.clearSelection();
+        s.cmd("layers", "layers", s.cfg.layers);
+    }
+    private LinearLayout row(JSONObject o, Runnable again) {
+        String id = o == null ? "" : o.optString("id"), name = o == null ? "Layer 1" : o.optString("name", "Layer");
+        boolean hid = s.model.hidden.contains(id), lock = s.model.lockedLayers.contains(id), on = s.model.currentLayer.equals(id);
+        LinearLayout r = ui.row();
+        r.setMinimumHeight(ui.px(50));
+        View k = new View(s.getContext());
+        if (on) k.setBackground(new Icon("check", ui.px(18), ui.accent));
+        r.addView(k, ui.m(ui.size(18, 18), 4, 0, 12, 0));
+        android.widget.TextView t = ui.text(name, 16, hid ? ui.soft : ui.ink);
+        t.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        t.setMinHeight(ui.px(48));
+        t.setContentDescription("Write on " + name);
+        t.setOnClickListener(v -> { s.model.currentLayer = id; again.run(); });
+        r.addView(t, ui.grow(-2));
+        java.util.function.Consumer<String> flip = key -> {
+            if (o == null) { Set<String> set = key.equals("hidden") ? s.model.hidden : s.model.lockedLayers; if (!set.remove("")) set.add(""); store(all()); }
+            else { try { o.put(key, !o.optBoolean(key)); } catch (Exception ignored) {} store(all()); }
+            again.run();
+        };
+        r.addView(ui.icon(lock ? "lock" : "lock-open", (lock ? "Unlock " : "Lock ") + name, 18, lock ? ui.accent : ui.ink, () -> flip.accept("locked")), ui.size(40, 44));
+        r.addView(ui.icon(hid ? "eye-off" : "eye", (hid ? "Show " : "Hide ") + name, 18, hid ? ui.soft : ui.ink, () -> flip.accept("hidden")), ui.size(40, 44));
+        if (o != null) {
+            FrameLayout m = ui.icon("ellipsis", "More for " + name, 18, ui.ink, null);
+            m.setOnClickListener(v -> {
+                List<Ui.Item> l = new ArrayList<>();
+                l.add(new Ui.Item("pencil", "Rename…", () -> ui.ask("Rename layer", null, "Name", name, "Save", n -> { if (n.trim().isEmpty()) return; ToolOptions.put(o, "name", n.trim()); store(all()); again.run(); })));
+                l.add(new Ui.Item("trash-2", "Delete (keep its writing)", () -> {
+                    Map<String, EdObj> ch = new LinkedHashMap<>();
+                    for (EdObj x : s.model.objs.values()) if (x.layer().equals(id)) ch.put(x.id, x.with(d -> d.remove("layer")));
+                    if (s.model.currentLayer.equals(id)) s.model.currentLayer = "";
+                    List<JSONObject> ls = all();
+                    ls.removeIf(q -> q.optString("id").equals(id));
+                    s.model.commit(ch);
+                    store(ls);
+                    again.run();
+                }).danger());
+                ui.menu(m, null, l, 250);
+            });
+            r.addView(m, ui.size(40, 44));
+        } else r.addView(new View(s.getContext()), ui.size(80, 44));
+        return r;
+    }
+
+    private void help() {
+        LinearLayout c = ui.col();
+        c.setPadding(ui.px(20), 0, ui.px(20), ui.px(20));
+        String[][] a = {{"Gestures", ""}, {"Two fingers tap", "Undo"}, {"Three fingers tap", "Redo"}, {"Hold the page", "Paste, type, comment"}, {"Hold an item", "Its menu"}, {"Double tap", "Zoom in, or type in a text box"}, {"Hold still after a line", "A clean shape"}, {"Scribble over ink", "Erase it"}, {"S Pen button", "Erase while it's held"},
+            {"Keyboard", ""}, {"Ctrl Z / Ctrl Shift Z", "Undo / redo"}, {"Ctrl C X V D A", "Copy, cut, paste, duplicate, all"}, {"Ctrl F, Ctrl G, Ctrl P", "Search, go to page, export"}, {"P H E L T S", "Pen, highlighter, eraser, select, text, shapes"}, {"Ctrl + − 0", "Zoom in, out, fit"}, {"Ctrl B I U", "Bold, italic, underline while typing"}};
+        for (String[] k : a) {
+            if (k[1].isEmpty()) { c.addView(ui.head(k[0])); continue; }
+            LinearLayout r = ui.row();
+            r.setMinimumHeight(ui.px(36));
+            r.addView(ui.text(k[0], 14.5, ui.ink), ui.grow(-2));
+            android.widget.TextView v = ui.text(k[1], 14.5, ui.soft);
+            v.setGravity(android.view.Gravity.END);
+            r.addView(v, ui.grow(-2));
+            c.addView(r);
+        }
+        ui.sheet("Shortcuts and gestures", ui.scroll(c), 480, 0);
+    }
+}

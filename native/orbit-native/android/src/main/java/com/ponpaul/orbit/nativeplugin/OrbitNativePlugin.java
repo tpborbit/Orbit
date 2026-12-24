@@ -516,6 +516,8 @@ public class OrbitNativePlugin extends Plugin {
                     @Override public void save(String s) {
                         JSObject d = new JSObject();
                         d.put("json", s);
+                        // kept on disk until the web app says it stored it (Android may stop the app in between)
+                        d.put("seq", Journal.keep(getContext(), s));
                         notifyListeners("editorSave", d);
                     }
                     @Override public void command(JSONObject c) {
@@ -535,7 +537,7 @@ public class OrbitNativePlugin extends Plugin {
                 // Android's back gesture: the same as the ‹ button
                 if (editorBack != null) editorBack.remove();
                 editorBack = new OnBackPressedCallback(true) {
-                    @Override public void handleOnBackPressed() { if (editor != null) editor.close("back"); }
+                    @Override public void handleOnBackPressed() { if (editor != null) editor.back(); }
                 };
                 getActivity().getOnBackPressedDispatcher().addCallback(editorBack);
                 call.resolve();
@@ -556,6 +558,12 @@ public class OrbitNativePlugin extends Plugin {
             call.resolve();
         });
     }
+
+    /** the editor's saves the web app hasn't stored yet, and its word that it has */
+    @PluginMethod
+    public void editorJournal(PluginCall call) { JSObject r = new JSObject(); r.put("json", Journal.waiting(getContext())); call.resolve(r); }
+    @PluginMethod
+    public void editorJournalAck(PluginCall call) { Integer n = call.getInt("seq"); if (n != null) Journal.stored(getContext(), n); call.resolve(); }
 
     /** notebooks kept ready: none here (each opens fresh) */
     @PluginMethod
