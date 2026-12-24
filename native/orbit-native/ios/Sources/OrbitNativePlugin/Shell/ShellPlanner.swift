@@ -66,7 +66,9 @@ final class ShellPlanner: ShellPage {
                 var notes: [String] = []
                 if !due.isEmpty { notes.append("\(due.filter { $0.str("status") == "done" }.count)/\(due.count) tasks") }
                 if !dayEvents.isEmpty { notes.append(dayEvents.prefix(3).map { $0.str("title") }.joined(separator: ", ")) }
-                let head = row([label(ShellDates.fmt(d, "EEE d"), t.font(16, .bold), today ? t.accentText : t.text), label(ms > 0 ? ShellDates.minutes(ms) : "", t.font(14, .medium), t.text2), spacer(), label(notes.joined(separator: " · "), t.font(12), t.text2)])
+                let notesL = label(notes.joined(separator: " · "), t.font(12), t.text2)
+                notesL.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                let head = row([label(ShellDates.fmt(d, "EEE d"), t.font(16, .bold), today ? t.accentText : t.text), label(ms > 0 ? ShellDates.minutes(ms) : "", t.font(14, .medium), t.text2), spacer(), notesL])
                 let c = card(nil, [head, sized(tl, h: 40)], padding: 12)
                 if today { c.layer.borderWidth = 1.5; c.layer.borderColor = t.accent.cgColor }
                 out.append(ShellTap(c) { [weak self] in self?.anchor = d; self?.mode = 0; self?.refresh() })
@@ -155,25 +157,24 @@ final class ShellPlanner: ShellPage {
             box.addSubview(grip)
             // tick it when it's done (without planning a time for it)
             let id = x.str("id")
-            let tick = UIButton(type: .system)
-            tick.setImage(UIImage(systemName: "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)), for: .normal)
+            let tick = ShellHitButton(frame: .zero)
+            tick.setImage(UIImage(systemName: "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 21)), for: .normal)
             tick.tintColor = t.text3
             tick.accessibilityLabel = "Mark \(x.str("title")) done"
             tick.accessibilityIdentifier = "plan-done-" + id
-            tick.addAction(UIAction { [weak tick, weak box] _ in
-                tick?.setImage(UIImage(systemName: "checkmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)), for: .normal)
-                tick?.tintColor = .systemGreen
-                UIView.animate(withDuration: 0.25, delay: 0.25) { box?.alpha = 0.35 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { OrbitShell.command("toggleTask", ["id": id, "done": true]) }
+            let colour = t.accent
+            tick.addAction(UIAction { [weak tick] _ in
+                guard let b = tick else { return }
+                ShellPage.tick(b, size: 21, color: colour, dim: [chip, grip]) { OrbitShell.command("toggleTask", ["id": id, "done": true]) }
             }, for: .touchUpInside)
             tick.translatesAutoresizingMaskIntoConstraints = false
             box.addSubview(tick)
             NSLayoutConstraint.activate([
                 grip.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 10), grip.centerYAnchor.constraint(equalTo: box.centerYAnchor),
-                tick.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -6), tick.centerYAnchor.constraint(equalTo: box.centerYAnchor),
-                tick.widthAnchor.constraint(equalToConstant: 36), tick.heightAnchor.constraint(equalToConstant: 36),
+                tick.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -2), tick.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+                tick.widthAnchor.constraint(equalToConstant: 40), tick.heightAnchor.constraint(equalToConstant: 40),
                 chip.leadingAnchor.constraint(equalTo: grip.trailingAnchor, constant: 8), chip.trailingAnchor.constraint(equalTo: tick.leadingAnchor, constant: -4),
-                chip.topAnchor.constraint(equalTo: box.topAnchor, constant: 9), chip.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -9),
+                chip.topAnchor.constraint(equalTo: box.topAnchor, constant: 13), chip.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -13),
             ])
             box.accessibilityLabel = "\(x.str("title")), hold and drag onto the day"
             box.accessibilityIdentifier = "plan-" + x.str("id")
@@ -184,7 +185,7 @@ final class ShellPlanner: ShellPage {
             box.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapTask(_:))))
             list.append(box)
         }
-        if todo.isEmpty { list.append(empty("Nothing left to plan.")) }
+        if todo.isEmpty { list.append(empty("Nothing left to plan. Add a task below, or tap an empty hour.")) }
         list.append(entry("Add a task for this day…", id: "planner-day-add") { v in OrbitShell.command("addTask", ["title": v, "dueDate": key]) })
         if !allDay.isEmpty { list.insert(label("All day: " + allDay.joined(separator: ", "), t.font(12, .medium), t.text2, lines: 0), at: 0) }
         // a month to jump to any day
@@ -198,9 +199,11 @@ final class ShellPlanner: ShellPage {
             self.refresh()
         }, for: .valueChanged)
         list.insert(row([label("Go to", t.font(13, .semibold), t.text2), spacer(), jump]), at: 0)
-        list.append(label("Tap a task to put it in the next free time, or hold and drag it onto the hours. Hold a block or event to move it; drag its bottom edge to change how long. Tap an empty hour to plan something there.", t.font(12), t.text3, lines: 0))
+        list.append(hint("Tap a task to put it in the next free time, or hold and drag it onto the hours. Hold a block to move it; drag its bottom edge to change how long."))
         list.append(button("Open the day page", symbol: "scribble") { OrbitShell.command("dayPage", ["date": key]) })
         let side = card("To plan", list)
+        // a narrow window: what's to plan above the hours
+        if room < 560 { return [side, schCard] }
         side.widthAnchor.constraint(equalToConstant: 280).isActive = true
         return [row([side, schCard], spacing: 14, align: .top)]
     }
@@ -308,7 +311,8 @@ final class ShellPlanner: ShellPage {
             if dashed { v.layer.borderWidth = 1.5; v.layer.borderColor = c.cgColor } else { v.backgroundColor = c }
             return row([v, label(text, t.font(12), t.text2)], spacing: 6)
         }
-        return row([dot(t.accent, "Focus done"), dot(t.text2, "Events", dashed: true), dot(t.accentText, "Planned tasks", dashed: true), spacer(), label("Tap a day to plan it", t.font(12), t.text3)], spacing: 16)
+        let dots = row([dot(t.accent, "Focus done"), dot(t.text2, "Events", dashed: true), dot(t.accentText, "Planned tasks", dashed: true), spacer()], spacing: 16)
+        return column([dots, hint("Tap a day to plan it")], spacing: 6)
     }
 
     private func monthGrid(by: [String: Double]) -> UIView {
@@ -316,7 +320,16 @@ final class ShellPlanner: ShellPage {
         let first = cal.date(from: cal.dateComponents([.year, .month], from: anchor))!
         let start = ShellDates.startOfWeek(first)
         let events = ShellEvents.get(from: start, to: start.addingTimeInterval(42 * 86400)) ?? []
-        var rows: [UIView] = [row(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map { label($0.uppercased(), t.font(11, .semibold), t.text3) }, equal: true)]
+        // a narrow window: the days as small squares, with a dot when something is on them
+        let small = room < 520
+        let names: [String] = small ? ["M", "T", "W", "T", "F", "S", "S"] : ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+        let heads: [UIView] = names.map { (n: String) -> UIView in
+            let l = label(n, t.font(11, .semibold), t.text2)
+            if small { l.textAlignment = .center }
+            return l
+        }
+        let space: CGFloat = small ? 2 : 6
+        var rows: [UIView] = [row(heads, spacing: space, equal: true)]
         for w in 0..<6 {
             var cells: [UIView] = []
             for i in 0..<7 {
@@ -331,13 +344,14 @@ final class ShellPlanner: ShellPage {
                 badge.layer.cornerRadius = 13
                 n.frame = CGRect(x: 0, y: 0, width: 26, height: 26)
                 badge.addSubview(n)
-                var lines: [UIView] = [row([badge, spacer()])]
+                let number: UIView = small ? centred(badge) : row([badge, spacer()])
+                var lines: [UIView] = [number]
                 let d0 = d.timeIntervalSince1970 * 1000, d1 = d0 + 86_400_000
                 let dayEvents = events.filter({ $0.num("start") < d1 && $0.num("end") > d0 })
                 let dayTasks = st.tasks.filter { $0.str("dueDate") == key && $0.str("status") != "done" }
                 // up to three chips: events, then tasks by name (like events); the rest as "+n more"
-                let evShown = min(dayEvents.count, dayTasks.isEmpty ? 3 : 2)
-                let taskShown = min(dayTasks.count, 3 - evShown)
+                let evShown = small ? 0 : min(dayEvents.count, dayTasks.isEmpty ? 3 : 2)
+                let taskShown = small ? 0 : min(dayTasks.count, 3 - evShown)
                 for e in dayEvents.prefix(evShown) {
                     let l = label(e.str("title"), t.font(10, .medium), t.text)
                     l.backgroundColor = shellColor(e.str("color"), .systemGray).withAlphaComponent(0.22)
@@ -359,16 +373,24 @@ final class ShellPlanner: ShellPage {
                     lines.append(l)
                 }
                 let more = dayEvents.count - evShown + dayTasks.count - taskShown
-                if more > 0 { lines.append(label("+\(more) more", t.font(10), t.text2)) }
-                if let ms = by[key], ms > 0 { lines.append(label(ShellDates.minutes(ms), t.font(10, .semibold), t.accentText)) }
+                if small {
+                    let mark = sized(UIView(), w: 6, h: 6)
+                    mark.backgroundColor = more > 0 ? t.accent : .clear
+                    mark.layer.cornerRadius = 3
+                    lines.append(centred(mark))
+                } else if more > 0 {
+                    lines.append(label("+\(more) more", t.font(10), t.text2))
+                }
+                if !small, let ms = by[key], ms > 0 { lines.append(label(ShellDates.minutes(ms), t.font(10, .semibold), t.accentText)) }
                 let col = column(lines, spacing: 2)
                 col.alignment = .fill
                 let box = UIView()
+                let side: CGFloat = small ? 0 : 6
                 box.backgroundColor = inMonth ? t.panel : t.hover
                 box.layer.cornerRadius = 8
                 col.translatesAutoresizingMaskIntoConstraints = false
                 box.addSubview(col)
-                NSLayoutConstraint.activate([col.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 6), col.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -6), col.topAnchor.constraint(equalTo: box.topAnchor, constant: 6), box.heightAnchor.constraint(equalToConstant: 96)])
+                NSLayoutConstraint.activate([col.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: side), col.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -side), col.topAnchor.constraint(equalTo: box.topAnchor, constant: 6), box.heightAnchor.constraint(equalToConstant: small ? 48 : 96)])
                 let g = ShellTapGesture { [weak self, weak box] p in
                     guard let self = self, let box = box else { return }
                     func chip(_ v: UIView) -> UIView? {
@@ -383,12 +405,13 @@ final class ShellPlanner: ShellPage {
                 box.addGestureRecognizer(g)
                 box.isAccessibilityElement = true
                 box.accessibilityTraits = .button
-                box.accessibilityLabel = ShellDates.fmt(d, "EEEE d MMMM")
+                let on = dayEvents.count + dayTasks.count
+                box.accessibilityLabel = ShellDates.fmt(d, "EEEE d MMMM") + (on == 0 ? "" : ", \(on) planned")
                 cells.append(box)
             }
-            rows.append(row(cells, spacing: 6, equal: true))
+            rows.append(row(cells, spacing: space, equal: true))
         }
-        return column(rows, spacing: 6)
+        return column(rows, spacing: space)
     }
 
     /// Add event: the full editor (title, all-day, start, end, calendar, notes), starting on the day you're looking at

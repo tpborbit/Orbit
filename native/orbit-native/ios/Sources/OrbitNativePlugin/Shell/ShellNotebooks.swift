@@ -33,6 +33,9 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     private let top = ShellNotebooksTop()
     /// Paper: the folders listed down the left, and a note to yourself
     private let paperSide = ShellPaperFolders()
+    /// an empty folder, no favourites, nothing found: said in words, with the next thing to do
+    private var nothing: UIView?
+    private var nothingKey = ""
     private lazy var grid: UICollectionView = {
         let l = UICollectionViewFlowLayout()
         let c = UICollectionView(frame: .zero, collectionViewLayout: l)
@@ -86,6 +89,37 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         grid.frame = CGRect(x: side, y: y, width: bounds.width - side, height: bounds.height - y)
         grid.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 40, right: 0)
         grid.collectionViewLayout.invalidateLayout()
+        if let n = nothing {
+            // under the Today canvas strip at the top of the library
+            let from: CGFloat = atHome ? 170 : 20
+            let h = n.systemLayoutSizeFitting(CGSize(width: grid.frame.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+            n.frame = CGRect(x: 0, y: from, width: grid.frame.width, height: h)
+        }
+    }
+
+    /// shows (or takes away) the words for an empty place
+    private func updateNothing() {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let bare = shown.isEmpty && subfolders.isEmpty && q.isEmpty && !selecting
+        let t = st.theme
+        let place = favourites ? "fav" : folder.isEmpty ? "top" : "folder"
+        let key = bare ? "\(place)|\(t.dark)|\(t.style)|\(t.accent)" : ""
+        guard key != nothingKey else { return }
+        nothingKey = key
+        nothing?.removeFromSuperview()
+        nothing = nil
+        guard bare else { return }
+        let new: (String, String, () -> Void) = ("New notebook", "plus", { [weak self] in self?.newNotebook() })
+        let v: UIView
+        switch place {
+        case "fav": v = shellEmptyState("star", "No favourites yet", "Tap the arrow by a notebook’s name, then Add to favourites.", theme: t, top: 40)
+        case "top": v = shellEmptyState("books.vertical", "Your notebooks live here", "Start a new one, or bring in a PDF, Word or PowerPoint file with Import.", theme: t, top: 40, action: new)
+        default: v = shellEmptyState("folder", "This folder is empty", "Start a notebook in it, or hold and drag one here from your library.", theme: t, top: 40, action: new)
+        }
+        // (in the grid, so a notebook dragged onto it still lands in this folder)
+        grid.addSubview(v)
+        nothing = v
+        setNeedsLayout()
     }
 
     func apply(_ s: ShellState) {
@@ -126,6 +160,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         picked = []
         pickedFolders = []
         if on, let id = id { if st.folders.contains(where: { $0.id == id }) { pickedFolders.insert(id) } else { picked.insert(id) } }
+        updateNothing()
         top.set(st, folder: folder, favourites: favourites, query: query)
         grid.reloadData()
     }
@@ -229,6 +264,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
             shown = docs.filter { folder.isEmpty ? ($0.folderId.isEmpty || !known.contains($0.folderId)) : $0.folderId == folder }
         }
         shown.sort { $0.updatedAt > $1.updatedAt }
+        updateNothing()
     }
 
     func fileReady(_ id: String) {
@@ -840,7 +876,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
 /// Import · New notebook, the search field, then the path (Notebooks › School › Year 2), Favourites and + Folder
 final class ShellNotebooksTop: UIView, UITextFieldDelegate {
     weak var owner: ShellNotebooks?
-    private let back = UIButton(type: .system)
+    private let back = ShellHitButton(frame: .zero)
     private let title = UILabel()
     private let buttons = UIStackView()
     private let field = UISearchTextField()
@@ -892,7 +928,12 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
         // labels only when the title still has room (else the title shrinks to “N…”)
         let narrow = bounds.width < 1000
-        if owner.selecting {
+        title.adjustsFontSizeToFitWidth = true
+        title.minimumScaleFactor = 0.6
+        if bounds.width > 0, bounds.width < 520 {
+            // Split View: the title and two buttons; the rest is in ⋯
+            compact(owner, t)
+        } else if owner.selecting {
             // picking notebooks: what to do with them
             let n = owner.picked.count + owner.pickedFolders.count
             title.text = n == 0 ? "Select" : owner.pickedSummary
@@ -981,6 +1022,41 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         setNeedsLayout()
     }
 
+    private func compact(_ owner: ShellNotebooks, _ t: ShellTheme) {
+        func item(_ name: String, _ symbol: String, off: Bool = false, _ run: @escaping () -> Void) -> UIAction {
+            UIAction(title: name, image: UIImage(systemName: symbol), attributes: off ? .disabled : []) { _ in run() }
+        }
+        let more = shellButton("", symbol: "ellipsis", theme: t) {}
+        more.accessibilityLabel = "More"
+        more.showsMenuAsPrimaryAction = true
+        let main: UIButton
+        if owner.selecting {
+            let n = owner.picked.count + owner.pickedFolders.count
+            title.text = n == 0 ? "Select" : "\(n) selected"
+            var all: [UIMenuElement] = [
+                item("Select all", "checklist") { [weak owner] in owner?.selectAll() },
+                item("Move", "folder", off: n == 0) { [weak owner] in owner?.movePicked() },
+                item("Favourite", "star", off: owner.picked.isEmpty) { [weak owner] in owner?.favouritePicked() },
+            ]
+            if !owner.pickedFolders.isEmpty { all.append(ShellFolderShape.colourMenu(current: nil) { [weak owner] c in owner?.colourPicked(c) }) }
+            all.append(UIAction(title: "Move to Recycle Bin", image: UIImage(systemName: "trash"), attributes: n == 0 ? [.destructive, .disabled] : .destructive) { [weak owner] _ in owner?.deletePicked() })
+            more.menu = UIMenu(children: all)
+            main = shellButton("Done", theme: t, primary: true) { [weak owner] in owner?.setSelecting(false) }
+            main.accessibilityIdentifier = "shell-select-done"
+        } else {
+            more.menu = UIMenu(children: [
+                item("Select", "checkmark.circle") { [weak owner] in owner?.setSelecting(true) },
+                item("New folder", "folder.badge.plus") { [weak owner] in owner?.newFolder() },
+                item("Import", "square.and.arrow.down") { [weak owner] in owner?.importFiles() },
+            ])
+            main = shellButton("", symbol: "plus", theme: t, primary: true) { [weak owner] in owner?.newNotebook() }
+            main.accessibilityLabel = "New notebook"
+            main.accessibilityIdentifier = "shell-new-notebook"
+        }
+        buttons.addArrangedSubview(more)
+        buttons.addArrangedSubview(main)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         let x: CGFloat = 28, w = bounds.width - 56
@@ -1034,7 +1110,7 @@ final class ShellFolderCell: UICollectionViewCell {
     required init?(coder: NSCoder) { fatalError() }
 
     /// the ⌄ by the name: the folder's menu, straight away (like Goodnotes)
-    private let chev = UIButton(type: .system)
+    private let chev = ShellHitButton(frame: .zero)
     private let check = UIImageView()
 
     func set(_ title: String, sub s: String, color: UIColor, theme t: ShellTheme, menu: UIMenu? = nil) {
@@ -1426,7 +1502,7 @@ final class ShellDocCell: UICollectionViewCell {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private let chev = UIButton(type: .system)
+    private let chev = ShellHitButton(frame: .zero)
 
     func set(_ d: ShellDoc, theme t: ShellTheme, folder: ShellFolder?, cover: UIImage?, menu: UIMenu? = nil) {
         if chev.superview == nil { contentView.addSubview(chev) }

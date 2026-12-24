@@ -25,7 +25,7 @@ extension ShellPage {
         c.baseForegroundColor = near ? warm : t.accentText
         c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
         c.titleLineBreakMode = .byTruncatingMiddle
-        let b = UIButton(configuration: c)
+        let b = ShellHitButton(configuration: c)
         b.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         b.accessibilityIdentifier = "shell-next-exam"
         b.accessibilityLabel = text
@@ -89,8 +89,8 @@ extension ShellPage {
         let go = button("Study now", symbol: "play.fill", primary: true) { [weak self] in self?.openCardStudyAll() }
         go.isEnabled = due > 0
         go.accessibilityIdentifier = "shell-cards-study-now"
-        let r = row([ringBox, texts, spacer(), go], spacing: 14)
-        return boxed(r)
+        if room < 480 { return boxed(column([row([ringBox, texts, spacer()], spacing: 14), go], spacing: 12)) }
+        return boxed(row([ringBox, texts, spacer(), go], spacing: 14))
     }
 
     /// a light box inside the section (a panel in Paper, a soft fill elsewhere)
@@ -174,7 +174,8 @@ extension ShellPage {
         make.accessibilityIdentifier = "shell-cards-make"
         let anki = button("Import Anki…", symbol: "square.and.arrow.down") { [weak self] in self?.openCardsImport() }
         let right = column([label("Make your first deck", t.font(16, .bold), t.text), field, row([make, anki, spacer()], spacing: 8)], spacing: 8)
-        let r = row([sized(sample, w: ShellDeckStack.size.width, h: ShellDeckStack.size.height), right], spacing: 22, align: .center)
+        let card = sized(sample, w: ShellDeckStack.size.width, h: ShellDeckStack.size.height)
+        let r: UIStackView = room < 480 ? column([centred(card), right], spacing: 18) : row([card, right], spacing: 22, align: .center)
         r.accessibilityIdentifier = "shell-cards-empty"
         return r
     }
@@ -193,7 +194,6 @@ extension ShellPage {
     /// the daily reminder, small, under the decks
     private func reminderLine() -> UIView {
         let at = ShellStudyReminder.minute
-        let b = UIButton(type: .system)
         var cfg = UIButton.Configuration.plain()
         cfg.image = UIImage(systemName: at == nil ? "bell" : "bell.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
         cfg.imagePadding = 6
@@ -201,8 +201,8 @@ extension ShellPage {
         var title = AttributedString(at.map { "Daily reminder · " + ShellStudyReminder.text($0) } ?? "Remind me to study each day")
         title.font = t.font(12, .semibold)
         cfg.attributedTitle = title
-        cfg.baseForegroundColor = at == nil ? t.text3 : t.accentText
-        b.configuration = cfg
+        cfg.baseForegroundColor = at == nil ? t.text2 : t.accentText
+        let b = ShellHitButton(configuration: cfg)
         b.accessibilityIdentifier = "shell-cards-remind"
         var items: [UIMenuElement] = [8 * 60, 12 * 60, 17 * 60, 19 * 60, 20 * 60, 21 * 60].map { m in
             UIAction(title: ShellStudyReminder.text(m), state: at == m ? .on : .off) { [weak self] _ in
@@ -370,7 +370,7 @@ final class ShellDeckStack: UIControl {
         if adding { dash.path = UIBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), cornerRadius: t.paper ? 8 : 14).cgPath; dash.frame = bounds }
     }
 
-    override var isHighlighted: Bool { didSet { UIView.animate(withDuration: 0.12) { self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.97, y: 0.97) : .identity } } }
+    override var isHighlighted: Bool { didSet { OrbitMotion.highlight(self, isHighlighted) } }
 
     /// the sample card: front ↔ back
     func flip() {

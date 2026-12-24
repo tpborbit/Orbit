@@ -24,6 +24,15 @@ enum ShellDates {
         let m = Int(ms / 60000)
         return m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m"
     }
+    /// a due date in words: Today, Tomorrow, Yesterday, "Thu 24 Dec" (with the year when it's another one)
+    static func friendly(_ k: String) -> String {
+        guard let d = parse(k) else { return k }
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return "Today" }
+        if cal.isDateInTomorrow(d) { return "Tomorrow" }
+        if cal.isDateInYesterday(d) { return "Yesterday" }
+        return fmt(d, cal.isDate(d, equalTo: Date(), toGranularity: .year) ? "EEE d MMM" : "d MMM yyyy")
+    }
     static var startOfToday: Date { Calendar.current.startOfDay(for: Date()) }
     static func startOfWeek(_ d: Date) -> Date {
         var c = Calendar(identifier: .gregorian)
@@ -55,13 +64,19 @@ enum ShellEvents {
 /// a native page: a column of cards rebuilt whenever the state changes
 class ShellPage: UIView {
     weak var root: ShellRootView?
-    private var drawnWidth: CGFloat = 0
+    /// the page's width when its cards were last built
+    private var builtWidth: CGFloat = 0
     var st = ShellState()
     var t: ShellTheme { st.theme }
     let scroll = UIScrollView()
     let stack = UIStackView()
     /// the page decides how wide its column may grow
     var maxWidth: CGFloat { 1100 }
+    private var pageWidth: CGFloat { bounds.width > 0 ? bounds.width : root?.content.bounds.width ?? 0 }
+    /// the white at each side: less of it in a narrow window (Split View)
+    private var margin: CGFloat { pageWidth < 500 ? 16 : 28 }
+    /// how wide the column is right now: what decides beside or under, and how many across
+    var room: CGFloat { pageWidth > 0 ? min(maxWidth, pageWidth - margin * 2) : 1000 }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -82,9 +97,10 @@ class ShellPage: UIView {
     func apply(_ s: ShellState) {
         // nothing changed: keep the page as it is (and whatever you're typing)
         let sig = try? JSONSerialization.data(withJSONObject: s.raw, options: [.sortedKeys])
-        if let sig = sig, sig == lastSig { st = s; return }
+        if let sig = sig, sig == lastSig, abs(builtWidth - pageWidth) <= 40 { st = s; return }
         lastSig = sig
         st = s
+        builtWidth = pageWidth
         // typing in a field: the redrawn page gets your text and the keyboard back
         let typing = ShellPage.firstEntry(in: stack)
         let key = typing.map { $0.accessibilityIdentifier ?? $0.placeholder ?? "" }
@@ -121,12 +137,11 @@ class ShellPage: UIView {
         super.layoutSubviews()
         scroll.frame = bounds
         // turned, or the window resized: laid out again for the new width (buttons beside or under the title)
-        if drawnWidth > 0, abs(drawnWidth - bounds.width) > 40, !isHidden { DispatchQueue.main.async { [weak self] in self?.refresh() } }
-        drawnWidth = bounds.width
-        let w = min(maxWidth, bounds.width - 56)
+        if bounds.width > 0, lastSig != nil, abs(builtWidth - bounds.width) > 40, !isHidden { DispatchQueue.main.async { [weak self] in self?.refresh() } }
+        let w = max(0, min(maxWidth, bounds.width - margin * 2))
         let h = stack.systemLayoutSizeFitting(CGSize(width: w, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
         let top = safeAreaInsets.top + 12
-        stack.frame = CGRect(x: max(28, (bounds.width - w) / 2), y: top, width: w, height: h)
+        stack.frame = CGRect(x: max(margin, (bounds.width - w) / 2), y: top, width: w, height: h)
         scroll.contentSize = CGSize(width: bounds.width, height: top + h + 60)
     }
 
@@ -142,11 +157,18 @@ class ShellPage: UIView {
     }
 
     func row(_ views: [UIView], spacing: CGFloat = 10, equal: Bool = false, align: UIStackView.Alignment = .center) -> UIStackView {
-        let s = UIStackView(arrangedSubviews: views)
+        let s = ShellRow(arrangedSubviews: views)
         s.axis = .horizontal
         s.spacing = spacing
         s.alignment = equal ? .fill : align
-        if equal { s.distribution = .fillEqually }
+        if equal {
+            s.distribution = .fillEqually
+        } else {
+            // only as tall as what's in it, also in a card stretched to match its neighbour
+            let snug = s.heightAnchor.constraint(equalToConstant: 0)
+            snug.priority = .init(30)
+            snug.isActive = true
+        }
         return s
     }
 
@@ -164,6 +186,65 @@ class ShellPage: UIView {
         return v
     }
 
+    /// in the middle of the card
+    func centred(_ v: UIView) -> UIView {
+        let box = UIView()
+        v.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(v)
+        NSLayoutConstraint.activate([
+            v.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+            v.topAnchor.constraint(equalTo: box.topAnchor),
+            v.bottomAnchor.constraint(equalTo: box.bottomAnchor),
+            v.leadingAnchor.constraint(greaterThanOrEqualTo: box.leadingAnchor),
+        ])
+        return box
+    }
+
+    /// two cards beside each other with their bottoms lined up; one under the other when there isn't the width
+    func pair(_ a: UIView, _ b: UIView, needs: CGFloat, equal: Bool = false) -> UIView {
+        if room < needs { return column([a, b], spacing: 18) }
+        return row([a, b], spacing: 14, equal: equal, align: .fill)
+    }
+
+    /// a grid with `across` in each line (a short last line keeps its columns)
+    func tiles(_ views: [UIView], across n: Int, spacing: CGFloat = 14) -> UIStackView {
+        var lines: [UIView] = []
+        for i in stride(from: 0, to: views.count, by: n) {
+            var line: [UIView] = Array(views[i..<min(i + n, views.count)])
+            while line.count < n { line.append(UIView()) }
+            lines.append(row(line, spacing: spacing, equal: true))
+        }
+        return column(lines, spacing: spacing)
+    }
+
+    /// the number boxes at the top of a page: four across, or two by two in a narrow window
+    func stats(_ boxes: [UIView]) -> UIView { tiles(boxes, across: room < 560 ? 2 : boxes.count, spacing: 12) }
+
+    /// a small line of help
+    func hint(_ text: String) -> UILabel { label(text, t.font(13), t.text2, lines: 0) }
+
+    /// a small button that is only a symbol, with room for a finger
+    func iconButton(_ symbol: String, _ name: String, tint: UIColor, size: CGFloat = 16) -> UIButton {
+        let b = ShellHitButton(frame: .zero)
+        b.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)), for: .normal)
+        b.tintColor = tint
+        b.accessibilityLabel = name
+        b.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        return b
+    }
+
+    /// ticked off: the circle fills and pops at once and what's beside it dims, then Orbit is told
+    static func tick(_ b: UIButton, size: CGFloat, color: UIColor, dim: [UIView], then: @escaping () -> Void) {
+        b.isUserInteractionEnabled = false
+        b.setImage(UIImage(systemName: "checkmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: size)), for: .normal)
+        b.tintColor = color
+        OrbitMotion.pop(b, from: 0.6)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        OrbitMotion.fade(0.25, { dim.forEach { $0.alpha = 0.4 } })
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { then() }
+    }
+
     /// page title (serif in Paper), a line under it, and buttons on the right
     /// the title with its buttons beside it, or under it when there isn't the width (portrait, Split View): a
     /// button's words stay on one line, never squashed into a tall strip
@@ -178,12 +259,14 @@ class ShellPage: UIView {
             need += b.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width + 8
         }
         let words = (title as NSString).size(withAttributes: [.font: font]).width
-        let room = min(maxWidth, (bounds.width > 0 ? bounds.width : root?.content.bounds.width ?? 0) - 56) - less
-        if room > 0, buttons.count > 1, words + need + 16 > room {
-            for b in buttons { b.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal) }
-            return column([row([col, spacer()], spacing: 8, align: .bottom), row(buttons + [spacer()], spacing: 8, align: .center)], spacing: 12)
+        if buttons.isEmpty { return row([col, spacer()], spacing: 8, align: .bottom) }
+        if words + need + 16 > room - less {
+            // under the title; more than fits even there scrolls sideways
+            let bar: UIView = need > room - less ? strip(buttons) : row(buttons + [spacer()], spacing: 8)
+            return column([row([col, spacer()], spacing: 8, align: .bottom), bar], spacing: 12)
         }
-        return row([col, spacer()] + buttons, spacing: 8, align: .bottom)
+        // (their own line, so controls of different heights sit on one middle)
+        return row([col, spacer(), row(buttons, spacing: 8)], spacing: 8, align: .bottom)
     }
 
     func header(_ title: String, _ subtitle: String? = nil, buttons: [UIView] = []) -> UIView {
@@ -230,23 +313,24 @@ class ShellPage: UIView {
                 cap.attributedText = NSAttributedString(string: (title ?? "").uppercased(), attributes: [.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .kern: 1.6, .foregroundColor: t.pInk])
                 var h: [UIView] = [cap, spacer()]
                 if let a = action {
-                    let b = UIButton(type: .system)
-                    b.setAttributedTitle(NSAttributedString(string: a.0 + " →", attributes: [.font: t.font(12, .semibold), .foregroundColor: t.dark ? t.pInk.withAlphaComponent(0.85) : t.pDark]), for: .normal)
-                    b.addAction(UIAction { _ in a.1() }, for: .touchUpInside)
-                    h.append(b)
+                    h.append(cardLink(a.0, a.0 + " →", t.font(12, .semibold), t.dark ? t.pInk.withAlphaComponent(0.85) : t.pDark, a.1))
                 }
                 let rule = UIView()
                 rule.backgroundColor = t.pInk
                 rule.heightAnchor.constraint(equalToConstant: 1).isActive = true
-                items.append(column([row(h), rule], spacing: 6))
+                let head = row(h)
+                // as tall with a link as without, so titles side by side share a line
+                head.heightAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
+                items.append(column([head, rule], spacing: 4))
             }
             items += body
             let c = column(items, spacing: 10)
+            keepAtTop(c)
             c.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview(c)
             NSLayoutConstraint.activate([
-                c.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 2),
-                c.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -2),
+                c.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+                c.trailingAnchor.constraint(equalTo: v.trailingAnchor),
                 c.topAnchor.constraint(equalTo: v.topAnchor, constant: 4),
                 c.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -8),
             ])
@@ -255,17 +339,15 @@ class ShellPage: UIView {
         if title != nil || action != nil {
             var h: [UIView] = [label(title ?? "", t.title(17), t.text), spacer()]
             if let a = action {
-                let b = UIButton(type: .system)
-                b.setTitle(a.0, for: .normal)
-                b.titleLabel?.font = t.font(14, .semibold)
-                b.tintColor = t.accentText
-                b.addAction(UIAction { _ in a.1() }, for: .touchUpInside)
-                h.append(b)
+                h.append(cardLink(a.0, a.0, t.font(14, .semibold), t.accentText, a.1))
             }
-            items.append(row(h))
+            let head = row(h)
+            head.heightAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
+            items.append(head)
         }
         items += body
         let c = column(items, spacing: 10)
+        keepAtTop(c)
         c.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(c)
         NSLayoutConstraint.activate([
@@ -275,6 +357,29 @@ class ShellPage: UIView {
             c.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -padding),
         ])
         return v
+    }
+
+    /// a card's link on the right of its title
+    private func cardLink(_ name: String, _ text: String, _ font: UIFont, _ color: UIColor, _ run: @escaping () -> Void) -> UIButton {
+        let b = ShellHitButton(frame: .zero)
+        b.setAttributedTitle(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]), for: .normal)
+        b.accessibilityLabel = name
+        b.setContentCompressionResistancePriority(.required, for: .horizontal)
+        OrbitMotion.press(b, to: 0.94)
+        b.addAction(UIAction { _ in run() }, for: .touchUpInside)
+        return b
+    }
+
+    /// a card stretched to its neighbour's height: the extra goes under the content, not into its title
+    private func keepAtTop(_ c: UIStackView) {
+        guard let last = c.arrangedSubviews.last else { return }
+        let rest = UIView()
+        rest.setContentHuggingPriority(.init(1), for: .vertical)
+        let none = rest.heightAnchor.constraint(equalToConstant: 0)
+        none.priority = .init(2)
+        none.isActive = true
+        c.setCustomSpacing(0, after: last)
+        c.addArrangedSubview(rest)
     }
 
     /// a number with its label (and a small note)
@@ -290,7 +395,7 @@ class ShellPage: UIView {
         let box = card(nil, [row(top), row([label(value, t.font(26, .bold), t.text), n, spacer()], align: .lastBaseline)], padding: 14)
         guard let a = action else { return box }
         let tap = ShellTap(box, action: a)
-        tap.accessibilityLabel = "\(title): \(value)"
+        tap.accessibilityLabel = "\(title): \(value)" + (note.isEmpty ? "" : ", \(note)")
         return tap
     }
 
@@ -307,19 +412,23 @@ class ShellPage: UIView {
         let tt = t
         c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = tt.font(13, .medium); return a }
         c.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)
-        let b = UIButton(configuration: c)
+        let b = ShellHitButton(configuration: c)
+        b.accessibilityTraits = on ? [.button, .selected] : .button
         b.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return b
     }
 
-    func chips(_ items: [UIButton]) -> UIView {
+    func chips(_ items: [UIButton]) -> UIView { strip(items) }
+
+    /// buttons in a line that scrolls sideways when they don't all fit
+    func strip(_ items: [UIView]) -> UIView {
         let s = UIScrollView()
         s.showsHorizontalScrollIndicator = false
         let r = row(items, spacing: 8)
         r.translatesAutoresizingMaskIntoConstraints = false
         s.addSubview(r)
         NSLayoutConstraint.activate([
-            s.heightAnchor.constraint(equalToConstant: 36),
+            s.heightAnchor.constraint(equalToConstant: 44),
             r.leadingAnchor.constraint(equalTo: s.contentLayoutGuide.leadingAnchor),
             r.trailingAnchor.constraint(equalTo: s.contentLayoutGuide.trailingAnchor),
             r.topAnchor.constraint(equalTo: s.contentLayoutGuide.topAnchor),
@@ -346,7 +455,7 @@ class ShellPage: UIView {
         f.returnKeyType = .send
         f.enablesReturnKeyAutomatically = true
         f.accessibilityIdentifier = id ?? "entry-" + placeholder
-        f.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        f.heightAnchor.constraint(equalToConstant: 44).isActive = true
         return f
     }
 
@@ -354,25 +463,28 @@ class ShellPage: UIView {
     func taskRow(_ task: [String: Any], showDate: Bool = true) -> UIView {
         let id = task.str("id")
         let done = task.str("status") == "done"
-        let box = UIButton(type: .system)
+        let box = ShellHitButton(frame: .zero)
         box.setImage(UIImage(systemName: done ? "checkmark.circle.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 21)), for: .normal)
         box.tintColor = done ? t.accent : t.text3
-        box.accessibilityLabel = done ? "Mark not done" : "Mark done"
-        box.addAction(UIAction { _ in OrbitShell.command("toggleTask", ["id": id, "done": !done]) }, for: .touchUpInside)
-        box.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        box.accessibilityLabel = (done ? "Mark not done: " : "Mark done: ") + task.str("title")
+        // a full finger's width, with the circle at its left edge
+        box.contentHorizontalAlignment = .leading
+        box.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        box.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        let look = t
         let title = label(task.str("title"), t.font(15, .medium), done ? t.text3 : t.text, lines: 2)
         var meta: [String] = []
         let due = task.str("dueDate")
         if showDate, !due.isEmpty {
-            let today = ShellDates.key()
-            meta.append(due == today ? "Today" : due < today && !done ? "Overdue · \(due)" : due)
+            let day = ShellDates.friendly(due)
+            meta.append(due < ShellDates.key() && !done ? "Overdue · \(day)" : day)
         }
         if !task.str("dueTime").isEmpty { meta.append(task.str("dueTime")) }
-        if task.num("subtasks") > 0 { meta.append("☑︎ \(Int(task.num("subtasksDone")))/\(Int(task.num("subtasks")))") }
+        if task.num("subtasks") > 0 { meta.append("\(Int(task.num("subtasksDone"))) of \(Int(task.num("subtasks"))) steps") }
         let tags = task["tags"] as? [String] ?? []
-        if task.num("review") >= 0, task["review"] != nil { meta.append("📖 review \(Int(task.num("review")) + 1) of 5") }
-        if tags.contains("exam"), !due.isEmpty { let n = ShellPage.examDays(due); meta.append(n > 1 ? "🎓 exam in \(n) days" : n == 1 ? "🎓 exam tomorrow" : n == 0 ? "🎓 exam today" : "🎓 exam") }
-        if !task.str("repeat").isEmpty { meta.append("↻ " + (["daily:1": "daily", "weekly:1": "weekly", "weekly:2": "every 2 weeks", "monthly:1": "monthly"][task.str("repeat")] ?? "repeats")) }
+        if task.num("review") >= 0, task["review"] != nil { meta.append("Review \(Int(task.num("review")) + 1) of 5") }
+        if tags.contains("exam"), !due.isEmpty { let n = ShellPage.examDays(due); meta.append(n > 1 ? "Exam in \(n) days" : n == 1 ? "Exam tomorrow" : n == 0 ? "Exam today" : "Exam") }
+        if !task.str("repeat").isEmpty { meta.append("Repeats " + (["daily:1": "daily", "weekly:1": "weekly", "weekly:2": "every 2 weeks", "monthly:1": "monthly"][task.str("repeat")] ?? "regularly")) }
         var right: [UIView] = []
         // a study task: "for Pharmacology" (its exam)
         if !task.str("forExam").isEmpty, let ex = st.tasks.first(where: { $0.str("id") == task.str("forExam") }) {
@@ -396,20 +508,25 @@ class ShellPage: UIView {
         if pr == "high" || pr == "medium" {
             let f = UIImageView(image: UIImage(systemName: "flag.fill"))
             f.tintColor = pr == "high" ? .systemRed : .systemOrange
+            f.setContentHuggingPriority(.required, for: .horizontal)
             right.append(f)
         }
         // linked to a notebook (page reviews, exam study): open it right from the row
+        var openBook: UIButton?
         if !task.str("doc").isEmpty {
-            let open = UIButton(type: .system)
-            open.setImage(UIImage(systemName: "book.pages", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17)), for: .normal)
-            open.tintColor = t.accentText
-            open.accessibilityLabel = "Open the notebook"
+            let open = iconButton("book", "Open the notebook", tint: t.accentText)
             open.addAction(UIAction { _ in OrbitShell.command("openDoc", ["id": task.str("doc"), "pageId": task.str("page")]) }, for: .touchUpInside)
-            open.widthAnchor.constraint(equalToConstant: 34).isActive = true
             right.append(open)
+            openBook = open
         }
         let texts = column([title] + (meta.isEmpty ? [] : [label(meta.joined(separator: " · "), t.font(12), due < ShellDates.key() && !done && !due.isEmpty ? .systemRed : t.text2)]), spacing: 2)
         let r = row([box, texts, spacer()] + right, spacing: 10)
+        r.setCustomSpacing(0, after: box)
+        box.addAction(UIAction { [weak box] _ in
+            let tell: () -> Void = { OrbitShell.command("toggleTask", ["id": id, "done": !done]) }
+            guard !done, let b = box else { tell(); return }
+            ShellPage.tick(b, size: 21, color: look.accent, dim: [texts], then: tell)
+        }, for: .touchUpInside)
         r.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         let holder = ShellMenuView(menu: taskMenu(task))
         holder.addSubview(r)
@@ -422,7 +539,9 @@ class ShellPage: UIView {
         edit.accessibilityLabel = "Edit \(task.str("title"))"
         edit.translatesAutoresizingMaskIntoConstraints = false
         holder.addSubview(edit)
-        NSLayoutConstraint.activate([edit.leadingAnchor.constraint(equalTo: texts.leadingAnchor), edit.trailingAnchor.constraint(equalTo: holder.trailingAnchor), edit.topAnchor.constraint(equalTo: holder.topAnchor), edit.bottomAnchor.constraint(equalTo: holder.bottomAnchor)])
+        // (it stops before the notebook button, which has its own tap)
+        let end: NSLayoutXAxisAnchor = openBook?.leadingAnchor ?? holder.trailingAnchor
+        NSLayoutConstraint.activate([edit.leadingAnchor.constraint(equalTo: texts.leadingAnchor), edit.trailingAnchor.constraint(equalTo: end), edit.topAnchor.constraint(equalTo: holder.topAnchor), edit.bottomAnchor.constraint(equalTo: holder.bottomAnchor)])
         holder.accessibilityIdentifier = "shell-task"
         return holder
     }
@@ -551,36 +670,77 @@ class ShellPage: UIView {
     }
 
     func empty(_ text: String) -> UILabel {
-        let l = label(text, t.font(14), t.text3, lines: 0)
+        let l = label(text, t.font(14), t.text2, lines: 0)
         return l
     }
 
-    /// a page with nothing in it yet: a picture, a title, a line of help and (maybe) the one thing to do next
+    /// nothing here yet, and the one thing to do next, on one line (under each other in a narrow window)
+    func empty(_ text: String, _ next: UIButton) -> UIView {
+        if room < 460 { return column([empty(text), row([next, spacer()])], spacing: 10) }
+        let l = empty(text)
+        l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        next.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return row([l, spacer(), next])
+    }
+
     func emptyState(_ symbol: String, _ title: String, _ body: String, action: (String, String, () -> Void)? = nil) -> UIView {
-        let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 40, weight: .light)))
-        icon.tintColor = t.text3
-        icon.contentMode = .center
-        let head = label(title, t.font(18, .semibold), t.text, lines: 0)
-        head.textAlignment = .center
-        let sub = label(body, t.font(14), t.text2, lines: 0)
-        sub.textAlignment = .center
-        var parts: [UIView] = [sized(icon, h: 56), head, sub]
-        if let a = action { parts.append(button(a.0, symbol: a.1, primary: true, action: a.2)) }
-        let c = column(parts, spacing: 10)
-        c.alignment = .center
-        c.setCustomSpacing(16, after: sub)
-        let box = UIView()
-        c.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(c)
-        NSLayoutConstraint.activate([
-            c.topAnchor.constraint(equalTo: box.topAnchor, constant: 80),
-            c.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -40),
-            c.centerXAnchor.constraint(equalTo: box.centerXAnchor),
-            c.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
-            c.leadingAnchor.constraint(greaterThanOrEqualTo: box.leadingAnchor, constant: 20),
-        ])
-        box.accessibilityIdentifier = "empty-state"
-        return box
+        shellEmptyState(symbol, title, body, theme: t, action: action)
+    }
+}
+
+/// a page with nothing in it yet: a picture, a title, a line of help and (maybe) the one thing to do next
+func shellEmptyState(_ symbol: String, _ title: String, _ body: String, theme t: ShellTheme, top: CGFloat = 80, action: (String, String, () -> Void)? = nil) -> UIView {
+    let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 40, weight: .light)))
+    icon.tintColor = t.text3
+    icon.contentMode = .center
+    icon.heightAnchor.constraint(equalToConstant: 56).isActive = true
+    let head = UILabel()
+    head.text = title
+    head.font = t.font(18, .semibold)
+    head.textColor = t.text
+    let sub = UILabel()
+    sub.text = body
+    sub.font = t.font(14)
+    sub.textColor = t.text2
+    for l in [head, sub] { l.numberOfLines = 0; l.textAlignment = .center }
+    let c = UIStackView(arrangedSubviews: [icon, head, sub])
+    if let a = action { c.addArrangedSubview(shellButton(a.0, symbol: a.1, theme: t, primary: true, action: a.2)) }
+    c.axis = .vertical
+    c.spacing = 10
+    c.alignment = .center
+    c.setCustomSpacing(16, after: sub)
+    let box = UIView()
+    c.translatesAutoresizingMaskIntoConstraints = false
+    box.addSubview(c)
+    NSLayoutConstraint.activate([
+        c.topAnchor.constraint(equalTo: box.topAnchor, constant: top),
+        c.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -40),
+        c.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+        c.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+        c.leadingAnchor.constraint(greaterThanOrEqualTo: box.leadingAnchor, constant: 8),
+    ])
+    box.accessibilityIdentifier = "empty-state"
+    return box
+}
+
+/// a button that takes a finger's 44 points, however small it's drawn
+final class ShellHitButton: UIButton {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let dx: CGFloat = min(0, (bounds.width - 44) / 2)
+        let dy: CGFloat = min(0, (bounds.height - 44) / 2)
+        return bounds.insetBy(dx: dx, dy: dy).contains(point)
+    }
+}
+
+/// a line of a card; its small buttons can be tapped a little above and below it
+final class ShellRow: UIStackView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if bounds.contains(point) { return super.hitTest(point, with: event) }
+        guard axis == .horizontal, isUserInteractionEnabled, !isHidden, alpha > 0.01, bounds.insetBy(dx: 0, dy: -10).contains(point) else { return nil }
+        for v in arrangedSubviews where v is ShellHitButton {
+            if let hit = v.hitTest(v.convert(point, from: self), with: event) { return hit }
+        }
+        return nil
     }
 }
 
@@ -631,6 +791,27 @@ final class ShellTap: UIControl {
         accessibilityTraits = .button
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    /// it gives a little under the finger (with Reduce Motion it only dims)
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            let on = isHighlighted
+            OrbitMotion.highlight(self, on, to: max(0.965, 1 - 10 / max(1, bounds.width)))
+            OrbitMotion.fade(on ? 0.08 : 0.2, { self.alpha = on ? 0.75 : 1 })
+        }
+    }
+
+    /// VoiceOver reads the words on it, unless it was given a name
+    override var accessibilityLabel: String? {
+        get { super.accessibilityLabel ?? ShellTap.words(self) }
+        set { super.accessibilityLabel = newValue }
+    }
+    private static func words(_ v: UIView) -> String {
+        if let l = v as? UILabel { return l.text ?? "" }
+        let all: [String] = v.subviews.map { ShellTap.words($0) }
+        return all.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
 }
 
 /// a day from 06:00 to 22:00 with blocks: solid = done, dashed = planned; a line for now
@@ -641,6 +822,8 @@ final class ShellTimeline: UIView {
     var day = Date()
     var theme = ShellTheme()
     var showHours = true
+    /// said in the empty bar when the day has no blocks
+    var quiet = ""
     var showNow = true
 
     override func draw(_ rect: CGRect) {
@@ -672,6 +855,12 @@ final class ShellTimeline: UIView {
                 (b.title as NSString).draw(in: r.insetBy(dx: 6, dy: max(2, (r.height - 14) / 2)), withAttributes: [.font: theme.font(11, .semibold), .foregroundColor: fg, .paragraphStyle: ps])
             }
         }
+        if blocks.isEmpty, !quiet.isEmpty {
+            let a: [NSAttributedString.Key: Any] = [.font: theme.font(13), .foregroundColor: theme.text2]
+            let words = quiet as NSString
+            let size = words.size(withAttributes: a)
+            if size.width < bounds.width - 16 { words.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (barH - size.height) / 2), withAttributes: a) }
+        }
         if !tapAdded {
             tapAdded = true
             addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
@@ -681,6 +870,7 @@ final class ShellTimeline: UIView {
             let f = DateFormatter(); f.dateFormat = "HH:mm"
             return "\(f.string(from: b.start)) \(b.title)"
         }.joined(separator: ", ")
+        if blocks.isEmpty { accessibilityLabel = "Nothing on this day" }
         if showNow, Calendar.current.isDateInToday(day) {
             c.setFillColor(theme.text.cgColor)
             c.fill(CGRect(x: x(Date()) - 1, y: -2, width: 2, height: barH + 4))
@@ -716,6 +906,11 @@ final class ShellBars: UIView {
     var color = UIColor.systemBlue
     var highlight = -1
     var theme = ShellTheme()
+    override var isAccessibilityElement: Bool { get { true } set {} }
+    override var accessibilityLabel: String? {
+        get { "Minutes each day: " + values.map { "\(Int($0))" }.joined(separator: ", ") }
+        set {}
+    }
     override func draw(_ rect: CGRect) {
         guard !values.isEmpty else { return }
         let top = max(1, values.max() ?? 1)
@@ -763,7 +958,8 @@ func sized(_ v: UIView, w: CGFloat? = nil, h: CGFloat? = nil) -> UIView {
     if let w = w { v.widthAnchor.constraint(equalToConstant: w).isActive = true }
     if let h = h { v.heightAnchor.constraint(equalToConstant: h).isActive = true }
     v.backgroundColor = v.backgroundColor ?? .clear
-    v.contentMode = .redraw
+    // (a picture keeps its shape)
+    if v is UIImageView { if v.contentMode == .scaleToFill { v.contentMode = .scaleAspectFit } } else { v.contentMode = .redraw }
     return v
 }
 

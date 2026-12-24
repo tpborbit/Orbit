@@ -76,7 +76,8 @@ final class ShellSidebar: UIView {
 
         // Orbit · collapse · settings
         func iconButton(_ sym: String, _ label: String, _ id: String, on: Bool = false, _ act: @escaping () -> Void) -> UIButton {
-            let b = UIButton(type: .system)
+            let b = ShellHitButton(frame: .zero)
+            OrbitMotion.press(b)
             b.setImage(UIImage(systemName: sym, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
             b.tintColor = on ? t.accentText : t.text2
             b.backgroundColor = on ? t.accentSoft : .clear
@@ -117,7 +118,8 @@ final class ShellSidebar: UIView {
 
         // search (Add to today lives on Today, the Planner and the focus pill's page)
         let search = row("Search", symbol: "magnifyingglass", on: false, t: t) { [weak self] in self?.onSearch?() }
-        search.backgroundColor = t.hover
+        search.rest = t.hover
+        search.pressed = t.separator
         search.accessibilityIdentifier = "shell-sidebar-search"
         stack.addArrangedSubview(search)
         stack.setCustomSpacing(6, after: search)
@@ -136,7 +138,7 @@ final class ShellSidebar: UIView {
                 // Notebooks: its folders drop down (the arrow folds them away)
                 if it.route == "/documents" && !collapsed && !tops.isEmpty {
                     let showing = !ShellSidebar.closed.contains("folders")
-                    let chev = UIButton(type: .system)
+                    let chev = ShellHitButton(frame: .zero)
                     chev.setImage(UIImage(systemName: showing ? "chevron.down" : "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)), for: .normal)
                     chev.tintColor = t.text3
                     chev.accessibilityLabel = showing ? "Hide folders" : "Show folders"
@@ -171,7 +173,7 @@ final class ShellSidebar: UIView {
                     icon.clipsToBounds = true
                     icon.heightAnchor.constraint(equalToConstant: 30).isActive = true
                 }
-                let x = UIButton(type: .system)
+                let x = ShellHitButton(frame: .zero)
                 x.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)), for: .normal)
                 x.tintColor = t.text3
                 x.accessibilityLabel = "Close \(d.title)"
@@ -205,12 +207,12 @@ final class ShellSidebar: UIView {
         let l = UILabel()
         l.text = title.uppercased()
         l.font = t.font(11, .semibold)
-        l.textColor = t.text3
+        l.textColor = t.text2
         let v = UIControl()
         l.translatesAutoresizingMaskIntoConstraints = false
         l.isUserInteractionEnabled = false
         v.addSubview(l)
-        NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 12), l.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -4), v.heightAnchor.constraint(equalToConstant: 30)])
+        NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 12), l.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -4), v.heightAnchor.constraint(equalToConstant: 34)])
         if let fold = fold {
             let c = UIImageView(image: UIImage(systemName: open ? "chevron.down" : "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .bold)))
             c.tintColor = t.text3
@@ -225,12 +227,13 @@ final class ShellSidebar: UIView {
         return v
     }
 
-    private func row(_ title: String, symbol: String, on: Bool, t: ShellTheme, indent: CGFloat = 0, small: Bool = false, tint: UIColor? = nil, action: @escaping () -> Void) -> UIControl {
-        let b = UIControl()
+    private func row(_ title: String, symbol: String, on: Bool, t: ShellTheme, indent: CGFloat = 0, small: Bool = false, tint: UIColor? = nil, action: @escaping () -> Void) -> SettingsIndexRow {
+        let b = SettingsIndexRow()
         b.accessibilityLabel = title
         b.accessibilityTraits = on ? [.button, .selected] : .button
         b.isAccessibilityElement = true
-        b.backgroundColor = on ? t.accentSoft : .clear
+        b.rest = on ? t.accentSoft : .clear
+        b.pressed = on ? t.accentSoft.withAlphaComponent(0.6) : t.hover
         b.layer.cornerRadius = t.rounded ? 20 : 10
         b.layer.cornerCurve = .continuous
         let i = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: small ? 13 : 16, weight: .medium)))
@@ -244,7 +247,7 @@ final class ShellSidebar: UIView {
         l.lineBreakMode = .byTruncatingTail
         [i, l].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; $0.isUserInteractionEnabled = false; b.addSubview($0) }
         NSLayoutConstraint.activate([
-            b.heightAnchor.constraint(equalToConstant: small ? 32 : 40),
+            b.heightAnchor.constraint(equalToConstant: small ? 40 : 42),
             i.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: collapsed ? 16 : 10 + indent),
             i.centerYAnchor.constraint(equalTo: b.centerYAnchor),
             i.widthAnchor.constraint(equalToConstant: 24),

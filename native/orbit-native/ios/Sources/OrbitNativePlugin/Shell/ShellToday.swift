@@ -73,7 +73,8 @@ final class ShellToday: ShellPage {
         out.append(header("Today", ShellDates.fmt(Date(), "EEEE d MMMM yyyy"), buttons: pill + [custom, button("Plan", symbol: "calendar") { [weak self] in self?.root?.go("/planner") }]))
         var cards: [String: UIView] = [:]
         // A: the numbers
-        out.append(row([
+        let run = streak()
+        out.append(stats([
             stat("Focused today", ShellDates.minutes(focusToday), action: { [weak self] in self?.root?.go("/analytics") }),
             stat("Today’s plan", "\(doneCount) / \(mine.count)", mine.isEmpty ? "" : "\(Int(Double(doneCount) / Double(max(1, mine.count)) * 100))%", action: { [weak self] in
                 guard let tasks = self?.root?.pages["/tasks"] as? ShellTasks else { return }
@@ -81,19 +82,20 @@ final class ShellToday: ShellPage {
                 tasks.filter = "today"
                 self?.root?.go("/tasks")
             }),
-            stat("Study streak", "\(streak()) days", action: { [weak self] in self?.root?.go("/analytics") }),
+            stat("Study streak", "\(run) day\(run == 1 ? "" : "s")", action: { [weak self] in self?.root?.go("/analytics") }),
             stat("Due this week", "\(dueWeek)", overdue > 0 ? "\(overdue) overdue" : "", noteColor: overdue > 0 ? .systemRed : nil, action: { [weak self] in
                 guard let tasks = self?.root?.pages["/tasks"] as? ShellTasks else { return }
                 tasks.project = ""
                 tasks.filter = overdue > 0 ? "overdue" : "upcoming"
                 self?.root?.go("/tasks")
             }),
-        ], spacing: 12, equal: true))
+        ]))
 
         // B: the day as a timeline (done focus = solid, planned = dashed, events)
         let tl = ShellTimeline()
         tl.theme = t
         tl.day = Date()
+        tl.quiet = "Focus sessions, events and planned tasks show here"
         let d0 = ShellDates.startOfToday
         tl.blocks = st.sessions.filter { $0.str("date") == today && $0.str("mode") == "focus" }.map { (x: [String: Any]) -> ShellTimeline.Block in
             let x0 = x
@@ -107,10 +109,12 @@ final class ShellToday: ShellPage {
             let s = Date(timeIntervalSince1970: x.num("scheduledStart") / 1000)
             return ShellTimeline.Block(start: s, end: s.addingTimeInterval(max(30, x.num("estimate")) * 60), color: t.accentText, dashed: true, title: x.str("title"))
         }
-        cards["day"] = (card("Your day", action: ("Open in Planner", { [weak self] in self?.root?.go("/planner") }), [sized(tl, h: 64), label("Solid: focus done · dotted: planned and events · tap a block to see what it is", t.font(12), t.text3)]))
+        var dayBody: [UIView] = [sized(tl, h: 64)]
+        if !tl.blocks.isEmpty { dayBody.append(hint("Solid: focus done · Dotted: planned and events · Tap a block to see what it is")) }
+        cards["day"] = (card("Your day", action: ("Open in Planner", { [weak self] in self?.root?.go("/planner") }), dayBody))
 
         // plan + focus side by side
-        var plan: [UIView] = mine.isEmpty ? [empty("Nothing due today. Add something below.")] : mine.prefix(8).map { taskRow($0, showDate: $0.str("dueDate") != today) }
+        var plan: [UIView] = mine.isEmpty ? [empty("Nothing due today. Add something below, or enjoy the free time.")] : mine.prefix(8).map { taskRow($0, showDate: $0.str("dueDate") != today) }
         if mine.count > 8 { plan.append(label("+ \(mine.count - 8) more in Tasks", t.font(13), t.text2)) }
         plan.append(entry("Add to today’s plan…", id: "shell-today-add") { v in OrbitShell.command("addToday", ["title": v]) })
         let planCard = card("Today’s plan", action: ("All tasks", { [weak self] in self?.root?.go("/tasks") }), plan)
@@ -133,9 +137,12 @@ final class ShellToday: ShellPage {
         let main = button(st.focusStatus == "idle" ? "Start focus" : running ? "Pause" : "Resume", symbol: running ? "pause.fill" : "play.fill", primary: true) {
             OrbitShell.command(OrbitShell.state.focusStatus == "idle" ? "focusStart" : OrbitShell.state.focusStatus == "running" ? "focusPause" : "focusResume")
         }
-        let focusCard = card("Focus", action: ("Open", { [weak self] in self?.root?.go("/focus") }), [row([spacer(), ringBox, spacer()]), main, label("\(st.sessions.filter { $0.str("date") == today && $0.str("mode") == "focus" }.count) sessions today", t.font(12), t.text2)])
-        focusCard.widthAnchor.constraint(equalToConstant: 280).isActive = true
-        cards["planfocus"] = row([planCard, focusCard], spacing: 14, align: .top)
+        let sessionsToday = st.sessions.filter { $0.str("date") == today && $0.str("mode") == "focus" }.count
+        let sessionsLine = label("\(sessionsToday) session\(sessionsToday == 1 ? "" : "s") today", t.font(12), t.text2)
+        sessionsLine.textAlignment = .center
+        let focusCard = card("Focus", action: ("Open", { [weak self] in self?.root?.go("/focus") }), [centred(ringBox), main, sessionsLine])
+        if room >= 600 { focusCard.widthAnchor.constraint(equalToConstant: 280).isActive = true }
+        cards["planfocus"] = pair(planCard, focusCard, needs: 600)
 
         // schedule → planner
         var sched: [UIView] = []
@@ -147,25 +154,25 @@ final class ShellToday: ShellPage {
             let r = row([bar, label(e.str("title"), t.font(14, .medium), t.text), spacer(), label(e.bool("allDay") ? "All day" : ShellDates.fmt(s, "HH:mm"), t.font(12), t.text2)])
             sched.append(ShellTap(r) { [weak self] in self?.root?.go("/planner") })
         }
-        if sched.isEmpty { sched.append(empty(ShellEvents.get(from: d0, to: d0.addingTimeInterval(86400)) == nil ? "Loading…" : "No events today.")) }
+        if sched.isEmpty { sched.append(empty(ShellEvents.get(from: d0, to: d0.addingTimeInterval(86400)) == nil ? "Loading…" : "No events today. Add one in the Planner.")) }
         // in the evening: what's first tomorrow
         if Calendar.current.component(.hour, from: Date()) >= 20, let tm = ShellEvents.get(from: d0.addingTimeInterval(86400), to: d0.addingTimeInterval(2 * 86400)),
            let first = tm.filter({ !$0.bool("allDay") }).min(by: { $0.num("start") < $1.num("start") }) ?? tm.first {
             let s = Date(timeIntervalSince1970: first.num("start") / 1000)
-            sched.append(label("TOMORROW", t.font(11, .semibold), t.text3))
+            sched.append(label("TOMORROW", t.font(11, .semibold), t.text2))
             sched.append(ShellTap(row([label(first.str("title"), t.font(14, .medium), t.text), spacer(), label(first.bool("allDay") ? "All day" : ShellDates.fmt(s, "HH:mm"), t.font(12), t.text2)])) { [weak self] in self?.root?.go("/planner") })
         }
         let schedCard = card("Schedule", action: ("Planner", { [weak self] in self?.root?.go("/planner") }), sched)
 
         // Today canvas & notebooks
         let docs = st.docs.filter { !$0.planner }.sorted { $0.updatedAt > $1.updatedAt }.prefix(2)
-        var nb: [UIView] = [ShellTap(row([sized(UIImageView(image: UIImage(systemName: "scribble.variable")), w: 28, h: 28), column([label("Today canvas", t.title(15), t.text), label("Infinite notes · \(ShellDates.fmt(Date(), "EEE d MMM"))", t.font(12), t.text2)], spacing: 2), spacer(), label("Open ›", t.font(13, .semibold), t.accentText)])) { OrbitShell.command("todayCanvas") }]
+        var nb: [UIView] = [ShellTap(row([sized(UIImageView(image: UIImage(systemName: "scribble.variable")), w: 24, h: 28), column([label("Today canvas", t.title(15), t.text), label("Infinite notes · \(ShellDates.fmt(Date(), "EEE d MMM"))", t.font(12), t.text2)], spacing: 2), spacer(), label("Open ›", t.font(13, .semibold), t.accentText)])) { OrbitShell.command("todayCanvas") }]
         for d in docs {
-            nb.append(ShellTap(row([sized(UIImageView(image: UIImage(systemName: d.kind == "pdf" ? "doc.richtext" : "book.closed")), w: 28, h: 28), column([label(d.title, t.font(14, .semibold), t.text), label("Page \(d.page) of \(d.pages)", t.font(12), t.text2)], spacing: 2), spacer()])) { OrbitShell.command("openDoc", ["id": d.id]) })
+            nb.append(ShellTap(row([sized(UIImageView(image: UIImage(systemName: d.kind == "pdf" ? "doc.richtext" : "book.closed")), w: 24, h: 28), column([label(d.title, t.font(14, .semibold), t.text), label("Page \(d.page) of \(d.pages)", t.font(12), t.text2)], spacing: 2), spacer()])) { OrbitShell.command("openDoc", ["id": d.id]) })
         }
         nb.forEach { ($0.subviews.first as? UIStackView)?.arrangedSubviews.first.map { ($0 as? UIImageView)?.tintColor = t.accentText } }
         let nbCard = card("Today canvas & notebooks", action: ("Notebooks", { [weak self] in self?.root?.go("/documents") }), nb)
-        cards["schednb"] = row([schedCard, nbCard], spacing: 14, equal: true)
+        cards["schednb"] = pair(schedCard, nbCard, needs: 560, equal: true)
 
         // the week
         let bars = ShellBars()
@@ -182,7 +189,8 @@ final class ShellToday: ShellPage {
         bars.labels = labs
         let weekMs = (0..<7).reduce(0.0) { $0 + (by[ShellDates.key(weekStart.addingTimeInterval(Double($1) * 86400))] ?? 0) }
         let doneWeek = tasks.filter { $0.str("status") == "done" && $0.str("completedAt") >= ShellDates.key(weekStart) }.count
-        cards["week"] = (card("This week", action: ("Insights", { [weak self] in self?.root?.go("/analytics") }), [row([label("\(ShellDates.minutes(weekMs)) focused", t.font(14, .medium), t.text), label("\(doneWeek) tasks done", t.font(14, .medium), t.text), label("\(streak())-day streak", t.font(14, .medium), t.text), spacer()], spacing: 18), sized(bars, h: 90)]))
+        let weekLine = "\(ShellDates.minutes(weekMs)) focused  ·  \(doneWeek) task\(doneWeek == 1 ? "" : "s") done  ·  \(run)-day streak"
+        cards["week"] = (card("This week", action: ("Insights", { [weak self] in self?.root?.go("/analytics") }), [label(weekLine, t.font(14, .medium), t.text, lines: 0), sized(bars, h: 90)]))
         // flashcards: Study now, the decks as card stacks (ShellTodayDecks.swift)
         cards["cards"] = flashcardsSection()
         // what today's studying added up to, and what you learned (ShellStudyLog.swift)

@@ -62,6 +62,8 @@ struct ShellTheme {
         text = shellColor(d["text"] as? String, text)
         text2 = shellColor(d["text2"] as? String, text2)
         text3 = shellColor(d["text3"] as? String, text3)
+        // small labels must stay readable: the web's faint grey is too faint for them here
+        if text3.cgColor.alpha < 0.56 { text3 = text3.withAlphaComponent(0.56) }
         panel = shellColor(d["panel"] as? String, panel)
         separator = shellColor(d["separator"] as? String, separator)
         hover = shellColor(d["hover"] as? String, hover)
@@ -728,7 +730,7 @@ func shellButton(_ title: String, symbol: String? = nil, theme t: ShellTheme, pr
         return a
     }
     c.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 14, bottom: 9, trailing: 14)
-    let b = UIButton(configuration: c)
+    let b = ShellHitButton(configuration: c)
     b.addAction(UIAction { _ in action() }, for: .touchUpInside)
     return b
 }

@@ -23,7 +23,9 @@ final class ShellTasks: ShellPage {
         let projName = st.projects.first { $0.str("id") == project }?.str("name")
         let addExam = button("Exam", symbol: "plus") { [weak self] in self?.addExamAsk() }
         addExam.accessibilityIdentifier = "shell-exam-new"
-        var out: [UIView] = [header("Tasks", projName.map { "Project · \($0)" }, buttons: [addExam, button("Projects", symbol: "folder") { [weak self] in self?.root?.go("/projects") }])]
+        var line = open.isEmpty ? "Nothing open" : "\(open.count) open"
+        if let p = projName { line = "Project · " + p }
+        var out: [UIView] = [header("Tasks", line, buttons: [addExam, button("Projects", symbol: "folder") { [weak self] in self?.root?.go("/projects") }])]
         // exams first: countdown tiles (ShellExams.swift)
         if project.isEmpty { out.append(examsSection()) }
         let counts: [(String, String, Int)] = [
@@ -42,7 +44,7 @@ final class ShellTasks: ShellPage {
             OrbitShell.command("addTask", ["title": v, "dueDate": self.filter == "today" ? today : self.filter == "upcoming" ? ShellDates.key(Date().addingTimeInterval(86400)) : "", "projectId": self.project])
         }
         var rows: [UIView] = [add]
-        if list.isEmpty { rows.append(empty(filter == "done" ? "Nothing finished yet." : "All clear here.")) }
+        if list.isEmpty { rows.append(nothing(upcoming: counts[1].2)) }
         // grouped by day for Upcoming
         var lastDay = ""
         for task in list.prefix(200) {
@@ -52,13 +54,28 @@ final class ShellTasks: ShellPage {
                     lastDay = day
                     let d = ShellDates.date(day)
                     rows.append(label(d.map { ShellDates.fmt($0, "EEEE d MMMM") } ?? day, t.font(13, .semibold), t.text2))
+                    rows.last?.accessibilityTraits = .header
                 }
             }
             rows.append(taskRow(task, showDate: filter != "upcoming"))
         }
         out.append(card(nil, rows))
-        out.append(label("Tap a task to change its date, priority or project, rename it, focus on it or delete it.", t.font(12), t.text3, lines: 0))
+        out.append(hint("Tap a task to change its date, priority or project, rename it, focus on it or delete it."))
         return out
+    }
+
+    /// an empty list says why, and (when there is one) where to look instead
+    private func nothing(upcoming: Int) -> UIView {
+        switch filter {
+        case "today":
+            guard upcoming > 0 else { return empty("Nothing due today. Add a task above.") }
+            return empty("Nothing due today.", button("See upcoming", symbol: "calendar") { [weak self] in self?.filter = "upcoming"; self?.refresh() })
+        case "upcoming": return empty("Nothing coming up. Give a task a date and it shows here.")
+        case "nodate": return empty("Every task has a date.")
+        case "overdue": return empty("Nothing overdue. You’re on top of it.")
+        case "done": return empty("Nothing finished yet. Tick a task’s circle and it moves here.")
+        default: return empty("No open tasks. Add one above.")
+        }
     }
 }
 
@@ -70,6 +87,10 @@ final class ShellProjects: ShellPage {
         let nav = UINavigationController(rootViewController: ShellProjectDetail(id: id))
         nav.modalPresentationStyle = .formSheet
         root?.present(nav)
+    }
+
+    private func newProject() {
+        ask("New project", placeholder: "Project name", button: "Create") { v in OrbitShell.command("addProject", ["name": v]) }
     }
 
     func pickProject(_ list: [[String: Any]]) {
@@ -88,22 +109,26 @@ final class ShellProjects: ShellPage {
         let inProgress = st.tasks.filter { $0.str("status") == "in_progress" || ($0.str("status") == "todo" && !$0.str("projectId").isEmpty) }.count
         let overdue = st.tasks.filter { let d = $0.str("dueDate"); return !d.isEmpty && d < today && $0.str("status") != "done" }.count
         let doneMonth = st.tasks.filter { $0.str("status") == "done" && $0.str("completedAt").hasPrefix(monthStart) }.count
-        var out: [UIView] = [header("Projects", nil, buttons: [button("New project", symbol: "plus", primary: true) { [weak self] in
-            self?.ask("New project", placeholder: "Project name", button: "Create") { v in OrbitShell.command("addProject", ["name": v]) }
+        var out: [UIView] = [header("Projects", active.isEmpty ? "None active" : "\(active.count) active", buttons: [button("New project", symbol: "plus", primary: true) { [weak self] in
+            self?.newProject()
         }])]
+        if st.projects.isEmpty {
+            out.append(emptyState("folder", "No projects yet", "A project keeps the tasks, notes and milestones of one course or piece of work together.", action: ("New project", "plus", { [weak self] in self?.newProject() })))
+            return out
+        }
         func showTasks(_ f: String) {
             guard let tasks = root?.pages["/tasks"] as? ShellTasks else { return }
             tasks.project = ""
             tasks.filter = f
             root?.go("/tasks")
         }
-        out.append(row([
+        out.append(stats([
             stat("Active projects", "\(active.count)", action: { [weak self] in self?.pickProject(active) }),
             stat("Open tasks", "\(inProgress)", action: { showTasks("all") }),
             stat("Overdue", "\(overdue)", overdue > 0 ? "needs a look" : "", noteColor: .systemRed, action: { showTasks("overdue") }),
             stat("Done this month", "\(doneMonth)", action: { showTasks("done") }),
-        ], spacing: 12, equal: true))
-        out.append(label("Tap a project for its notes, milestones and tasks. Hold one to move it to another column, change its colour or delete it.", t.font(12), t.text3, lines: 0))
+        ]))
+        out.append(hint("Tap a project for its notes, milestones and tasks. Hold one to rename it, move it to another column or delete it."))
         let cols: [(String, String)] = [("planning", "Planned"), ("active", "Active"), ("on_hold", "Paused"), ("completed", "Completed")]
         var columns: [UIView] = []
         for (k, name) in cols {
@@ -130,7 +155,7 @@ final class ShellProjects: ShellPage {
                 if !p.str("description").isEmpty { lines.append(label(p.str("description"), t.font(12), t.text2, lines: 2)) }
                 lines.append(row([label("Tasks", t.font(12), t.text2), spacer(), label("\(done)/\(ts.count)", t.font(12, .semibold), t.text)]))
                 lines.append(bar)
-                if !p.str("targetDate").isEmpty { lines.append(label("Ends \(p.str("targetDate"))", t.font(12), p.str("targetDate") < today && k != "completed" ? .systemRed : t.text2)) }
+                if !p.str("targetDate").isEmpty { lines.append(label("Ends \(ShellDates.friendly(p.str("targetDate")))", t.font(12), p.str("targetDate") < today && k != "completed" ? .systemRed : t.text2)) }
                 let c = card(nil, lines, padding: 12)
                 let tap = ShellTap(c) { [weak self] in self?.openDetail(p.str("id")) }
                 let holder = ShellMenuView(menu: menu(p))
@@ -139,7 +164,7 @@ final class ShellProjects: ShellPage {
                 NSLayoutConstraint.activate([tap.leadingAnchor.constraint(equalTo: holder.leadingAnchor), tap.trailingAnchor.constraint(equalTo: holder.trailingAnchor), tap.topAnchor.constraint(equalTo: holder.topAnchor), tap.bottomAnchor.constraint(equalTo: holder.bottomAnchor)])
                 items.append(holder)
             }
-            if ps.isEmpty { items.append(empty("None")) }
+            if ps.isEmpty { items.append(empty("Nothing here")) }
             let col = column(items, spacing: 10)
             col.alignment = .fill
             let wrap = UIView()
@@ -148,9 +173,10 @@ final class ShellProjects: ShellPage {
             NSLayoutConstraint.activate([col.leadingAnchor.constraint(equalTo: wrap.leadingAnchor), col.trailingAnchor.constraint(equalTo: wrap.trailingAnchor), col.topAnchor.constraint(equalTo: wrap.topAnchor), col.bottomAnchor.constraint(lessThanOrEqualTo: wrap.bottomAnchor)])
             columns.append(wrap)
         }
-        out.append(row(columns, spacing: 14, equal: true, align: .top))
+        let across: Int = room >= 640 ? 4 : (room >= 400 ? 2 : 1)
+        out.append(tiles(columns, across: across))
         if st.projects.contains(where: { $0.str("status") == "archived" }) {
-            out.append(label("Archived projects: \(st.projects.filter { $0.str("status") == "archived" }.map { $0.str("name") }.joined(separator: ", "))", t.font(12), t.text3, lines: 0))
+            out.append(label("Archived projects: \(st.projects.filter { $0.str("status") == "archived" }.map { $0.str("name") }.joined(separator: ", "))", t.font(13), t.text2, lines: 0))
         }
         return out
     }
@@ -254,7 +280,7 @@ final class ShellProjectDetail: UITableViewController, UITextViewDelegate {
             } else {
                 cfg.text = "Dates"
                 let s = full.str("startDate"), e = project.str("targetDate")
-                cfg.secondaryText = s.isEmpty && e.isEmpty ? "Not set" : "\(s.isEmpty ? "…" : s) → \(e.isEmpty ? "…" : e)"
+                cfg.secondaryText = s.isEmpty && e.isEmpty ? "Not set" : "\(s.isEmpty ? "…" : ShellDates.friendly(s)) → \(e.isEmpty ? "…" : ShellDates.friendly(e))"
                 c.accessoryType = .disclosureIndicator
             }
         case 1:
@@ -271,7 +297,7 @@ final class ShellProjectDetail: UITableViewController, UITextViewDelegate {
             } else {
                 let m = milestones[ip.row]
                 cfg.text = m.str("title")
-                cfg.secondaryText = m.str("dueDate")
+                cfg.secondaryText = ShellDates.friendly(m.str("dueDate"))
                 cfg.image = UIImage(systemName: m.bool("done") ? "checkmark.circle.fill" : "circle")
             }
         default:
@@ -283,7 +309,7 @@ final class ShellProjectDetail: UITableViewController, UITextViewDelegate {
                 let tk = tasks[ip.row]
                 let done = tk.str("status") == "done"
                 cfg.text = tk.str("title")
-                cfg.secondaryText = tk.str("dueDate")
+                cfg.secondaryText = ShellDates.friendly(tk.str("dueDate"))
                 cfg.image = UIImage(systemName: done ? "checkmark.circle.fill" : "circle")
                 if done { cfg.textProperties.color = .secondaryLabel }
             }
