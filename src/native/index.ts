@@ -204,10 +204,29 @@ export async function photoFile(id: string): Promise<File> {
   return new File([blob], name, { type: 'image/jpeg' })
 }
 
+/** the address a file on the iPad is read at. A plain path is encoded: in a name with # ? or % the rest was cut off,
+ *  so "Lecture #3.pdf" could never be imported (a file:// address is encoded already) */
+export const fileAddress = (path: string) => Capacitor.convertFileSrc(path.startsWith('/') ? path.split('/').map(encodeURIComponent).join('/') : path)
+
+/** a file on the iPad, read whole; a read that fails or comes back empty is tried twice more */
+export async function readNativeFile(path: string): Promise<Blob> {
+  for (let tries = 0; ; tries++) {
+    try {
+      const r = await fetch(fileAddress(path))
+      const blob = r.ok ? await r.blob() : null
+      if (blob?.size) return blob
+    } catch {
+      /* again below */
+    }
+    if (tries >= 2) throw new Error('the file couldn’t be read. Please try again')
+    await new Promise((r) => setTimeout(r, 400 * (tries + 1)))
+  }
+}
+
 /** a file another app handed to Orbit (file:// in the iPad app's Inbox, or Android's cache copy) */
 async function openedFile(url: string, givenName?: string, givenType?: string): Promise<File> {
   const name = givenName || decodeURIComponent(url.split('/').pop() || 'File')
-  const blob = await (await fetch(Capacitor.convertFileSrc(url))).blob()
+  const blob = await readNativeFile(url)
   const type = /\.pdf$/i.test(name) ? 'application/pdf' : givenType || blob.type || guessImageType(name)
   return new File([blob], name, { type })
 }
@@ -250,6 +269,8 @@ export async function initNative() {
     // Android "Open with": the OrbitNative plugin copies the file and sends 'openFile' instead
     if (url.startsWith('content:')) return
     if (url.startsWith('file:')) {
+      // it didn't come in: opening the same file again tries again at once (it was ignored for 8 seconds)
+      const failed = () => seen.delete(url)
       try {
         // iPad: copy it in first (natively, waiting for the download); the copy is what Orbit reads
         let f: File
@@ -258,6 +279,7 @@ export async function initNative() {
           try {
             staged = await OrbitNative.stageOpened({ url })
           } catch {
+            failed()
             return // the iPad already said why
           }
           f = await openedFile(staged.path, decodeURIComponent(staged.name))
@@ -268,6 +290,7 @@ export async function initNative() {
         if (onOpenFile) onOpenFile(f)
         else waiting.push(f)
       } catch {
+        failed()
         window.dispatchEvent(new CustomEvent('orbit:open-failed'))
       }
       return
