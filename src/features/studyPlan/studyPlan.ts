@@ -8,9 +8,10 @@
  */
 import { addDays } from 'date-fns'
 import { db } from '../../db/db'
-import { createTask, REVIEW_DAYS } from '../../db/repo'
+import { createTask, REVIEW_DAYS, updateTask } from '../../db/repo'
 import type { Task } from '../../db/types'
-import { toDateKey } from '../../lib/util'
+import { fromDateKey, nowIso, toDateKey } from '../../lib/util'
+import { practiseTitle } from '../cards/cards'
 import { parseTaskEntry } from '../tasks/quickEntry'
 
 export { REVIEW_DAYS }
@@ -56,23 +57,95 @@ export function spreadStudyDays(n: number, examKey: string, now = new Date()): {
   return { days, revise }
 }
 
-/** "Plan study for this exam": one task per notebook, spread before the exam, then "Revise everything" */
-export async function planExam(examId: string, documentIds: string[], now = new Date()): Promise<number> {
+/** what a study task is for: its notebook, its deck, or everything (the last day) */
+const covers = (t: Pick<Task, 'documentId' | 'tags'>) => t.documentId ?? (t.tags ?? []).find((x) => x.startsWith('deck:')) ?? 'all'
+
+/** "Plan study for this exam": one task per notebook, then one per flashcard deck, spread before the exam, then
+ *  "Revise everything" */
+export async function planExam(examId: string, documentIds: string[], now = new Date(), decks: string[] = []): Promise<number> {
   const exam = await db.tasks.get(examId)
-  if (!exam?.dueDate || !documentIds.length) return 0
+  if (!exam?.dueDate || !(documentIds.length || decks.length)) return 0
   const docs = (await db.documents.bulkGet(documentIds)).filter((d): d is NonNullable<typeof d> => !!d)
   const mark = `exam:${examId}`
-  const have = new Set((await db.tasks.filter((t) => t.description === mark && t.status !== 'cancelled').toArray()).map((t) => t.documentId ?? 'all'))
-  const todo = docs.filter((d) => !have.has(d.id))
+  const have = new Set((await db.tasks.filter((t) => t.description === mark && t.status !== 'cancelled').toArray()).map(covers))
+  const todo: Partial<Task>[] = [
+    ...docs.filter((d) => !have.has(d.id)).map((d) => ({ title: `Study ${d.title}`, documentId: d.id, tags: ['exam-prep'] })),
+    ...decks.filter((d) => !have.has(`deck:${d}`)).map((d) => ({ title: practiseTitle(d), tags: ['exam-prep', `deck:${d}`] })),
+  ]
   const { days, revise } = spreadStudyDays(todo.length, exam.dueDate, now)
   let added = 0
-  for (const [i, d] of todo.entries()) {
-    await createTask({ title: `Study ${d.title}`, description: mark, dueDate: days[i], documentId: d.id, tags: ['exam-prep'], priority: 'medium', subject: exam.title })
+  for (const [i, t] of todo.entries()) {
+    await createTask({ ...t, description: mark, dueDate: days[i], priority: 'medium', subject: exam.title })
     added++
   }
   if (revise && !have.has('all')) {
     await createTask({ title: `Revise everything for ${exam.title}`, description: mark, dueDate: revise, tags: ['exam-prep'], priority: 'high', subject: exam.title })
     added++
   }
+  // the decks chosen for the exam show on its page
+  const tags = [...new Set([...(exam.tags ?? []), ...decks.map((d) => `deck:${d}`)])]
+  if (tags.length !== (exam.tags ?? []).length) await updateTask(examId, { tags })
   return added
+}
+
+export interface Move {
+  id: string
+  from: string
+  to: string
+  exam: string
+}
+
+/**
+ * A day of an exam's plan was missed (or the exam came forward): the study tasks left behind go to the days left,
+ * the emptiest first. Only those move: what's still ahead keeps the day it has. "Revise everything" goes to the day
+ * before the exam. The same tasks give the same answer on every device. Pure; dates are the iPad's own days.
+ */
+export function catchUp(tasks: Task[], now = new Date()): Move[] {
+  const today = toDateKey(now)
+  const open = (t: Task) => t.status !== 'done' && t.status !== 'cancelled'
+  const exams = tasks.filter((t) => isExam(t) && open(t) && !!t.dueDate && t.dueDate >= today).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!) || a.id.localeCompare(b.id))
+  const left = (t: Task, exam: Task) => !!t.dueDate && (t.dueDate < today || t.dueDate > exam.dueDate!)
+  const plans = exams.map((exam) => ({ exam, plan: tasks.filter((t) => t.description === `exam:${exam.id}` && open(t)) }))
+  // how full each day is already, with every exam's study counted
+  const load = new Map<string, number>()
+  for (const { exam, plan } of plans) for (const t of plan) if (t.dueDate && !left(t, exam)) load.set(t.dueDate, (load.get(t.dueDate) ?? 0) + 1)
+  const moves: Move[] = []
+  for (const { exam, plan } of plans) {
+    const n = daysUntil(exam.dueDate!, now)
+    const day = (i: number) => toDateKey(addDays(fromDateKey(today), i))
+    // today … two days before the exam (at least today)
+    const days = Array.from({ length: Math.max(1, n - 1) }, (_, i) => day(i))
+    const missed = plan.filter((t) => left(t, exam)).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+    for (const t of missed) {
+      const to = covers(t) === 'all' ? day(Math.max(0, n - 1)) : days.reduce((best, d) => ((load.get(d) ?? 0) < (load.get(best) ?? 0) ? d : best))
+      load.set(to, (load.get(to) ?? 0) + 1)
+      moves.push({ id: t.id, from: t.dueDate!, to, exam: exam.title })
+    }
+  }
+  return moves
+}
+
+/** move the study tasks left behind (see catchUp); a task changed meanwhile is left alone */
+export async function catchUpExams(now = new Date()): Promise<Move[]> {
+  return db.transaction('rw', db.tasks, async () => {
+    const moves = catchUp(await db.tasks.toArray(), now)
+    for (const m of moves) await db.tasks.update(m.id, { dueDate: m.to, updatedAt: nowIso() })
+    return moves
+  })
+}
+
+/** Undo: back to the days they had, except those done, deleted or moved since */
+export async function undoCatchUp(moves: Move[]) {
+  await db.transaction('rw', db.tasks, async () => {
+    for (const m of moves) {
+      const t = await db.tasks.get(m.id)
+      if (t && t.dueDate === m.to && t.status !== 'done') await db.tasks.update(m.id, { dueDate: m.from, updatedAt: nowIso() })
+    }
+  })
+}
+
+/** "2 study tasks moved to the days left before Pharmacology" */
+export function movedText(moves: Move[]) {
+  const exams = [...new Set(moves.map((m) => m.exam))]
+  return `${moves.length} study task${moves.length === 1 ? '' : 's'} moved to the days left before ${exams.length === 1 ? exams[0] : 'your exams'}`
 }

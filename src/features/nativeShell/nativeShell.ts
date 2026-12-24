@@ -379,7 +379,7 @@ export function useNativeShellBridge() {
           // due ones first, so a big (Anki) library still sends everything there is to study today
           cards: (cards.length > 3000 ? [...cards].sort((x, y) => x.due.localeCompare(y.due)) : cards)
             .slice(0, 3000)
-            .map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, created: c.createdAt, reviewedOn: c.reviewedOn ?? '', next: previewDays(c), img: (c.frontImages?.length ?? 0) + (c.backImages?.length ?? 0), fi: c.frontImages ?? [], bi: c.backImages ?? [], au: c.audio ?? [] })),
+            .map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, created: c.createdAt, reviewedOn: c.reviewedOn ?? '', next: previewDays(c), img: (c.frontImages?.length ?? 0) + (c.backImages?.length ?? 0), fi: c.frontImages ?? [], bi: c.backImages ?? [], au: c.audio ?? [], src: c.source ?? '', cover: c.cover ?? null })),
           // Today's flashcards and the exams (docs/flashcards.md)
           cardsInfo: cardsInfo(cards, tasks),
           categories: cats.map((c) => ({ id: c.id, name: c.name })),
@@ -446,6 +446,10 @@ export function useNativeShellBridge() {
     const unSide = useToolbarSide.subscribe(push)
     const unSync = useSync.subscribe((a, b) => { if (a.state !== b.state || a.pending !== b.pending || a.user?.email !== b.user?.email || a.lastSync !== b.lastSync) push() })
     const unCal = useCalendars.subscribe(push)
+    // a study day missed: its tasks move to the days left before the exam
+    let unExams = () => {}
+    let gone = false
+    void import('../studyPlan/autoCatchUp').then((m) => !gone && (unExams = m.startExamCatchUp()))
     // once a day: notebooks changed since their last backup go to the backup folders (if any are on)
     dailyBackup()
     void loadCalendars()
@@ -818,10 +822,14 @@ export function useNativeShellBridge() {
           await import('../studyPlan/studyPlan').then((m) => m.addExam(s('title')))
           break
         case 'planExam': {
-          const n = await import('../studyPlan/studyPlan').then((m) => m.planExam(s('id'), (c.docs as string[]) ?? []))
-          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: n ? `Added ${n} study task${n === 1 ? '' : 's'} before the exam` : 'Those notebooks are already in the plan' }) })
+          const n = await import('../studyPlan/studyPlan').then((m) => m.planExam(s('id'), (c.docs as string[]) ?? [], new Date(), (c.decks as string[]) ?? []))
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: n ? `Added ${n} study task${n === 1 ? '' : 's'} before the exam` : 'Those are already in the plan' }) })
           break
         }
+        case 'examCatchUp':
+          // the exam page's "Fit them into the days left"
+          await import('../studyPlan/autoCatchUp').then((m) => m.catchUpNow())
+          break
         case 'reviewPage': {
           const r = await import('../studyPlan/studyPlan').then((m) => m.scheduleReview(s('id'), s('pageId')))
           if (r) void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: r.added ? 'Review tomorrow, then after 3, 7, 14 and 30 days' : 'This page is already waiting for a review' }) })
@@ -832,6 +840,9 @@ export function useNativeShellBridge() {
           break
         case 'updateTask':
           await updateTask(s('id'), (c.patch ?? {}) as Partial<Task>)
+          // an exam that came forward: study planned for after it moves before it
+          if ((c.patch as Partial<Task> | undefined)?.dueDate && (await db.tasks.get(s('id')))?.tags?.includes('exam'))
+            await import('../studyPlan/autoCatchUp').then((m) => (m.upToDate(useSync.getState()) ? m.catchUpNow() : 0))
           break
         case 'deleteTask':
           await deleteTask(s('id'))
@@ -1437,6 +1448,8 @@ export function useNativeShellBridge() {
       unSide()
       unSync()
       unCal()
+      gone = true
+      unExams()
       unFocus()
       mo.disconnect()
       window.removeEventListener('hashchange', onHash)
