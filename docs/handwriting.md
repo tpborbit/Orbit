@@ -82,3 +82,17 @@ Web code can call `placeHandwriting(doc, request, hw?)` from src/features/handwr
 - The grid's 1 · 2 · 3 picker (next to the box size) chooses which version is in the box. Writing changes only that one,
   `+` adds the next, Remove takes away only that one.
 - Marks line up with the consonant's right leg (`legOf`), not the end of a tail (ส ศ) or loop (น).
+
+## Words and ink (24 Dec 2026)
+
+- `data.typed` = `{x, y, w, h, d, hw, b, n}` on the three biggest strokes: the text box the ink came from, and the stroke's own
+  box and point count then (moved or resized ink opens where it is). The iPad sends `typed` with `handwrite`, and the web stores it too.
+- `handwrite` also takes `replaceIds` (what goes as the ink comes; one transaction in `placeHandwriting`, nothing goes if nothing is
+  written) and `layer`. It runs in line with the editor's saves. `added` carries `handwriting: requestId`: the iPad holds those
+  strokes for the answer and makes one undo step. A failure answers `ok: false, reason: 'failed'`.
+- While words are open, `EditorModel.openWords` puts a text box in place of the ink. Saves keep the ink and never the box.
+  `closeWords` puts it back. Undo / Redo close open words and wait for ink being written (`holdHistory`).
+- Ink without words: `EditorInkWords.swift` reads it, you check the words, `Write` replaces it. Letter size: `TypedInk.fontSize`
+  (each line's ink height ÷ how far its letters reach, the middle value).
+- The Text tool offers this only for groups `TypedInk.unlabelled` knows as old typed ink (strokes only, six or more, all with the
+  same creation time and no pen pressure). For any other writing: lasso › ⋯ › Edit words.

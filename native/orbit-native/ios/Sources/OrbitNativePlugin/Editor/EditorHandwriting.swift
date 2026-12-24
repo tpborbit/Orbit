@@ -514,7 +514,7 @@ extension EditorViewController {
                 if let s = snap { SelfTest.log("snap \(s)") }
             }
         }
-        return [
+        let first: [(String, () -> Void)] = [
             ("handwriting: the test hand", { OrbitShell.command("handwritingTestHand") }),
             ("handwriting: a text box becomes my ink", { [weak self] in
                 guard let self = self else { return }
@@ -553,6 +553,8 @@ extension EditorViewController {
                     self.setTool(.ink(self.config.penType))
                 }
             }),
+        ]
+        let last: [(String, () -> Void)] = [
             ("handwriting: convert a block of text", { [weak self] in
                 guard let self = self else { return }
                 self.handwritingId = "test-hand"
@@ -570,7 +572,8 @@ extension EditorViewController {
                     }
                 }
             }),
-        ] + textPanelSelfTestSteps()
+        ]
+        return first + inkWordsSelfTestSteps() + last + textPanelSelfTestSteps()
     }
 
     /// in the library: the grid (writes a letter, saves it) and its Thai tab

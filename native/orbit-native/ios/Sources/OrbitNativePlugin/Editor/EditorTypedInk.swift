@@ -88,7 +88,7 @@ enum TypedInk {
         for o in items where o.isStroke && !used.contains(o.id) && info([o]) != nil {
             let from: [EdObject] = o.groupId == nil ? items : all.filter { $0.groupId == o.groupId }
             let piece = from.filter { (x: EdObject) -> Bool in
-                (x.isStroke || x.type == "text") && !used.contains(x.id) && !x.locked && together(x, o)
+                (x.isStroke || (x.type == "text" && x.groupId != nil)) && !used.contains(x.id) && !x.locked && together(x, o)
             }
             guard !piece.isEmpty else { continue }
             for x in piece { used.insert(x.id) }

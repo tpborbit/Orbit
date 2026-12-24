@@ -16,6 +16,11 @@ extension TypedInk {
         // the top of the letter under the marks, and of the vowel above it
         var letter = 0.54, vowel = 0.0
         for u in text.unicodeScalars {
+            if u.value == 0x0E33 {
+                // ำ: its circle sits on the letter before
+                up = max(up, letter + 0.2)
+                continue
+            }
             let key = String(Character(u))
             guard let p = HandwritingBox.properSize(key) else { continue }
             let height = Double(-p.0)
@@ -35,7 +40,8 @@ extension TypedInk {
                 down = max(down, Double(p.1))
             }
         }
-        return up > 0 ? (up, down) : (0.72, down)
+        if up <= 0 { up = 0.72 }
+        return (up: up, down: down)
     }
 
     /// the letter size this writing is in: what each line's height says, the middle one of them
@@ -299,5 +305,160 @@ final class InkWordsSheet: UIViewController, UITextViewDelegate {
             if let w = why { self.note.text = w; return }
             if self.presentingViewController != nil { self.dismiss(animated: true) }
         }
+    }
+}
+
+// MARK: the simulator's self-test
+
+extension EditorViewController {
+    /// typed handwriting's strokes with exactly these words (all of its group)
+    private func inkSaying(_ words: String) -> [EdObject] {
+        let all: [EdObject] = Array(model.objects.values)
+        let named = all.filter { TypedInk.words($0) == words }
+        return TypedInk.pieces(named, in: all).first ?? []
+    }
+
+    /// types these words on the first page in the test hand
+    private func selfTestType(_ text: String, y: Double, size: Double) {
+        guard let pg = config.pages.first, let box = TypedInk.box(text: text, ownerId: pg.ownerId, x: 60, y: y, width: 320, size: size, color: "#1d1d1f") else { return }
+        model.commit([(box.id, box)])
+        let before = handwritingId
+        handwritingId = "test-hand"
+        handwriteTextBox(box)
+        handwritingId = before
+    }
+
+    private func allHere(_ ink: [EdObject]) -> Bool { !ink.isEmpty && ink.allSatisfy { model.objects[$0.id] != nil } }
+    private func noneHere(_ ink: [EdObject]) -> Bool { ink.allSatisfy { model.objects[$0.id] == nil } }
+
+    func inkWordsSelfTestSteps() -> [(String, () -> Void)] {
+        [
+            ("handwriting: letter size from the ink", { [weak self] in
+                // two lines of 24 pt letters, given a loose box each, with their ink a bit apart
+                let area = CGRect(x: 100, y: 200, width: 300, height: 100)
+                let read: [(String, CGRect)] = [("Histamine", CGRect(x: 0, y: 0.6, width: 1, height: 0.3)), ("page", CGRect(x: 0, y: 0.1, width: 0.5, height: 0.3))]
+                let a = CGRect(x: 110, y: 212, width: 90, height: 0.72 * 24), b = CGRect(x: 110, y: 262, width: 40, height: 0.76 * 24)
+                let lines = TypedInk.lines(read: read, in: area, ink: [a, b])
+                let size = TypedInk.fontSize(lines)
+                let thai = TypedInk.reach("ปู่"), plain = TypedInk.reach("กา")
+                let base = lines.count == 2 ? TypedInk.baseline(lines[0], size: 24) : 0
+                let spot = TypedInk.over(lines, text: "Histamine\npage", ownerId: "x", color: "#000000", pageWidth: 595)
+                let first = spot.map { $0.box.y + num($0.place["firstBaseline"]) } ?? 0
+                let good: Bool = [lines.count == 2, abs(size - 24) < 0.6, abs(base - 229.28) < 0.1, abs(first - 229.28) < 0.6, thai.up > plain.up, thai.down > 0.2, plain.down == 0].allSatisfy { $0 }
+                SelfTest.log(good ? "ink words size PASS (\(size))" : "ink words size FAIL (lines \(lines.count), size \(size), baseline \(base), box \(first), Thai \(thai))")
+                self?.go(to: 0, animated: false)
+                self?.selfTestType("Mast cells", y: 330, size: 24)
+                self?.selfTestType("Renin acts", y: 420, size: 22)
+            }),
+            ("handwriting: words for ink that has none", { [weak self] in
+                guard let self = self else { return }
+                let made = self.inkSaying("Mast cells")
+                guard !made.isEmpty, let page = self.pageViews.first else { SelfTest.log("ink words FAIL (no ink)"); return }
+                // like ink from before the words were kept
+                self.model.commit(made.map { (o: EdObject) -> (String, EdObject?) in var n = o; n.setData("typed", nil); n.touch(); return (n.id, n) })
+                let old = made.compactMap { self.model.objects[$0.id] }
+                var hand = old
+                for i in hand.indices { hand[i].raw["createdAt"] = "2026-01-01T00:00:\(10 + i % 40).000Z" }
+                let known = TypedInk.unlabelled(old) && !TypedInk.unlabelled(hand) && !TypedInk.unlabelled(Array(old.prefix(4)))
+                var area = CGRect.null
+                for o in old { area = area.union(o.pageBounds) }
+                self.setTool(.text)
+                self.clearSelection()
+                self.handleTextTap(page, CGPoint(x: area.midX, y: area.midY))
+                let picked = Set(self.selection) == Set(old.map { $0.id }) && self.inkOpens(self.selection)
+                self.clearSelection()
+                guard let (img, frame) = self.inkImage(old, on: page) else { SelfTest.log("ink words FAIL (no picture)"); return }
+                let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+                let lines = TypedInk.lines(read: [("Mast cells", whole)], in: frame, ink: old.map { TypedInk.inkArea($0) })
+                let sheet = self.showInkWords(old, picture: img, lines: lines)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                    let filled = sheet.field.text == "Mast cells" && sheet.hand != nil
+                    let kept = self?.allHere(old) ?? false
+                    SelfTest.picture("ink-words")
+                    sheet.field.text = "Mast cell"
+                    sheet.write()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+                        guard let self = self else { return }
+                        let new = self.inkSaying("Mast cell")
+                        let size = (TypedInk.info(new)?.box["data"] as? [String: Any]).map { num($0["fontSize"], 0) } ?? 0
+                        let left = new.map { Double(TypedInk.inkArea($0).minX) }.min() ?? 0
+                        let was = old.map { Double(TypedInk.inkArea($0).minX) }.min() ?? -99
+                        let gone = self.noneHere(old), written = !new.isEmpty
+                        self.model.undo()
+                        let back = self.allHere(old) && self.noneHere(new)
+                        let good: Bool = [known, picked, filled, kept, written, gone, abs(size - 24) < 4, abs(left - was) < 8, back].allSatisfy { $0 }
+                        SelfTest.log(good ? "ink words PASS (size \(size))" : "ink words FAIL (told apart \(known), picked \(picked), sheet \(filled), kept \(kept), written \(written), old gone \(gone), size \(size), left \(left) for \(was), undo \(back))")
+                    }
+                }
+            }),
+            ("handwriting: open words, then another tool or Undo", { [weak self] in
+                guard let self = self else { return }
+                let old = self.inkSaying("Renin acts")
+                guard !old.isEmpty else { SelfTest.log("typed ink safe FAIL (no ink)"); return }
+                let ids = old.map { $0.id }
+                self.openInkWords(ids)
+                let opened = self.textView?.text == "Renin acts" && self.noneHere(old)
+                // a crash now: the saved page has the ink and no box
+                let box = self.model.standIn ?? ""
+                let saved = Set(self.model.forSaving.map { $0.id })
+                let safe = !box.isEmpty && !saved.contains(box) && ids.allSatisfy { saved.contains($0) }
+                self.setTool(.ink(self.config.penType))
+                let tool = self.allHere(old) && self.model.objects[box] == nil && self.typedEdit == nil
+                // closing the notebook
+                self.openInkWords(ids)
+                let box2 = self.model.standIn ?? ""
+                self.endTextEditing()
+                self.letGoOfInk()
+                let closed = self.allHere(old) && self.model.objects[box2] == nil && self.typedEdit == nil
+                // changed words, and Undo before they're written: written, then undone
+                self.openInkWords(ids)
+                let box3 = self.model.standIn ?? ""
+                self.textView?.text = "Renin acts now"
+                self.model.undo()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.3) { [weak self] in
+                    guard let self = self else { return }
+                    let undone = self.allHere(old) && self.model.objects[box3] == nil && self.inkSaying("Renin acts now").isEmpty
+                    let calm = self.typedEdit == nil && self.model.standIn == nil && self.inkWaiting.isEmpty && self.textView == nil
+                    self.model.redo()
+                    let redone = self.noneHere(old) && !self.inkSaying("Renin acts now").isEmpty
+                    self.model.undo()
+                    let good: Bool = [opened, safe, tool, closed, undone, calm, redone].allSatisfy { $0 }
+                    SelfTest.log(good ? "typed ink safe PASS" : "typed ink safe FAIL (opened \(opened), saved \(safe), tool \(tool), closed \(closed), undone \(undone), calm \(calm), redo \(redone))")
+                }
+            }),
+            ("handwriting: the Text panel changes selected ink", { [weak self] in
+                guard let self = self else { return }
+                let old = self.inkSaying("Renin acts")
+                guard let first = old.first else { SelfTest.log("typed ink panel FAIL (no ink)"); return }
+                let settings = self.config.text
+                self.setTool(.text)
+                self.selection = old.map { $0.id }
+                self.selectionOwner = first.ownerId
+                self.drawSelection()
+                let shows = abs(self.shownTextStyle().size - 22) < 0.6
+                self.setTextOpt("color", "#e04557")
+                let red = old.allSatisfy { self.model.objects[$0.id]?.color == "#e04557" || self.model.objects[$0.id]?.isStroke == false }
+                self.model.undo()
+                let black = old.allSatisfy { self.model.objects[$0.id]?.color == $0.color }
+                self.setTextOpt("fontSize", 34.0)
+                self.setTextOpt("align", "center")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.3) { [weak self] in
+                    guard let self = self else { return }
+                    let new = self.inkSaying("Renin acts")
+                    let d = TypedInk.info(new)?.box["data"] as? [String: Any] ?? [:]
+                    let sized = abs(num(d["fontSize"], 0) - 34) < 0.6 && d["align"] as? String == "center"
+                    let swapped = self.noneHere(old) && !new.isEmpty
+                    let chosen = Set(self.selection) == Set(new.map { $0.id })
+                    SelfTest.picture("typed-ink-panel")
+                    self.model.undo()
+                    let back = self.allHere(old) && self.noneHere(new)
+                    let good: Bool = [shows, red, black, sized, swapped, chosen, back].allSatisfy { $0 }
+                    SelfTest.log(good ? "typed ink panel PASS" : "typed ink panel FAIL (shows \(shows), colour \(red), undo \(black), size and alignment \(sized), swapped \(swapped), still selected \(chosen), one undo \(back))")
+                    self.clearSelection()
+                    self.config.text = settings
+                    self.setTool(.ink(self.config.penType))
+                }
+            }),
+        ]
     }
 }
