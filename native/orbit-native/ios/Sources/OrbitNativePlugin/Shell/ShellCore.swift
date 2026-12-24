@@ -347,8 +347,6 @@ enum OrbitShell {
             let a = ShellAccessController()
             a.highlight = d["token"] as? String
             root?.present(UINavigationController(rootViewController: a))
-        case "focusInfo", "cafeRoom", "cafeCup":
-            ShellCafeHost.shared.reply(d)
         case "selfTestQuiz":
             // the simulator's self-test: the flashcards quiz on screen for its picture
             guard SelfTest.on, let deck = d["deck"] as? String else { return }
@@ -674,6 +672,7 @@ final class ShellFocusPill: UIControl {
 
     func apply(_ s: ShellState) {
         st = s
+        FocusKeeper.update(s)
         isHidden = s.focusStatus == "idle" || s.route == "/focus"
         let t = s.theme
         blur.effect = UIBlurEffect(style: t.dark ? .systemThickMaterialDark : .systemThickMaterialLight)
@@ -690,10 +689,9 @@ final class ShellFocusPill: UIControl {
     }
 
     private func tick() {
-        var left = st.focusLeftMs
-        if st.focusStatus == "running" { left -= Date().timeIntervalSince1970 * 1000 - st.focusAt }
-        let sec = max(0, Int((left / 1000).rounded(.up)))
-        time.text = sec >= 3600 ? String(format: "%d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60) : String(format: "%02d:%02d", sec / 60, sec % 60)
+        // the same clock as in the focus rooms (it counts up when there's no limit)
+        let d: [String: Any] = ["status": st.focusStatus, "mode": st.focusMode, "plannedMs": st.focusLink.num("planned"), "remainingMs": st.focusLeftMs, "at": st.focusAt, "prefs": st.focusPrefs]
+        time.text = FocusInfo(d: d).clock
         superview?.setNeedsLayout()
     }
 

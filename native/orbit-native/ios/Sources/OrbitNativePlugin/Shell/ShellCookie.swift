@@ -1,9 +1,8 @@
 import UIKit
 
-/// Cookie oven: a focus timer that bakes a cookie. A cosy kitchen with an oven; the cookie you picked spreads and
-/// browns as you focus — pale dough, golden edges, then evenly well-done with a crackled top and melted chips.
-/// On a break it comes out to cool and you decorate it (sprinkles fall; tap for more). Every finished focus puts
-/// that cookie in today's box; stopping early puts a pale, underbaked one in. More cookies unlock as you bake.
+/// The Cookie oven's cookies: the one you picked spreads and browns as you focus (pale dough, golden edges, then well
+/// done with a crackled top and melted chips). On a break it cools and you decorate it. Every finished focus puts that
+/// cookie on today's tray; stopping early leaves a pale one. More kinds unlock as you bake.
 enum CookieKinds {
     struct Kind { let id: String; let name: String; let unlockAt: Int }
     static let all: [Kind] = [
@@ -19,6 +18,26 @@ enum CookieKinds {
     static var baked: [String: String] {
         get { UserDefaults.standard.dictionary(forKey: "orbit-cookie-baked") as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: "orbit-cookie-baked") }
+    }
+    /// each focus session that ended today keeps the cookie that was in the oven
+    static func keep(_ sessions: [[String: Any]]) {
+        let today = ShellDates.key()
+        var all = baked
+        var changed = false
+        for x in sessions where x.str("mode") == "focus" && x.str("date") == today {
+            let id = x.str("id")
+            if id.isEmpty || all[id] != nil { continue }
+            all[id] = chosen
+            changed = true
+        }
+        if changed { baked = all }
+    }
+    /// how many you have baked (kinds stay unlocked once they are)
+    static func total(_ sessions: [[String: Any]]) -> Int {
+        let n = sessions.filter { $0.str("mode") == "focus" && $0.str("status") == "completed" }.count
+        let most = max(n, UserDefaults.standard.integer(forKey: "orbit-cookie-total"))
+        UserDefaults.standard.set(most, forKey: "orbit-cookie-total")
+        return most
     }
 
     // ---- colours of baking: raw dough → golden → well done
@@ -40,30 +59,48 @@ enum CookieKinds {
         return UIColor(red: r * k, green: g * k, blue: b * k, alpha: a)
     }
 
-    /// a cookie of kind `id`, baked `p` (0 raw … 1 well done), centred at `c`, radius `r`; `sprinkles` 0…1 decorated
-    static func draw(_ id: String, p: CGFloat, at c: CGPoint, r baseR: CGFloat, sprinkles: CGFloat = 0, seed: Int = 7, in ctx: CGContext) {
-        // dough spreads as it bakes (most in the first half)
-        let spread = 1 + 0.22 * min(1, p * 1.6)
-        let r = baseR * spread
+    /// a cookie of kind `id`, baked `p` (0 raw … 1 well done), lying at `c`, radius `r`, seen from above at an angle
+    /// (`squash` 1 = straight from above); `sprinkles` 0…1 decorated
+    static func draw(_ id: String, p: CGFloat, at centre: CGPoint, r baseR: CGFloat, sprinkles: CGFloat = 0, seed: Int = 7, squash: CGFloat = 0.6, in ctx: CGContext) {
+        // dough spreads as it bakes (most in the first half) and rises a little
+        let wide = baseR * (0.74 + 0.26 * min(1, p * 1.6))
+        let puff: CGFloat = sin(min(1, p * 1.2) * CGFloat.pi * 0.6)
+        let high: CGFloat = baseR * (0.13 + 0.05 * puff) / squash
+        ctx.saveGState()
+        ctx.translateBy(x: centre.x, y: centre.y)
+        ctx.scaleBy(x: 1, y: squash)
+        // its shadow on the tray
+        let dark = UIColor(white: 0, alpha: 1)
+        FocusScenes.light(ctx, 0, high + wide * 0.1, wide * 1.12, [(0, dark.withAlphaComponent(0.45)), (0.8, dark.withAlphaComponent(0.28)), (1, dark.withAlphaComponent(0))])
+        // the side: slices, a little smaller towards the bottom and the top, so its edge is round
+        let brown = UIColor(red: 0.32, green: 0.17, blue: 0.06, alpha: 1)
+        for i in stride(from: 10, through: 0, by: -1) {
+            let q = CGFloat(i) / 10
+            let round = sin(acos(1 - q))
+            let k = 1 - 0.05 * (1 - round) - 0.03 * q
+            ctx.addPath(outline(id, c: CGPoint(x: 0, y: high * q), r: wide * k, p: p, seed: seed))
+            ctx.setFillColor(FocusScenes.mix(dough(p, edge: true), brown, 0.08 + 0.30 * q).cgColor)
+            ctx.fillPath()
+        }
+        top(id, p: p, r: wide * 0.95, sprinkles: sprinkles, seed: seed, in: ctx)
+        ctx.restoreGState()
+    }
+
+    /// what you see from above, around the middle
+    private static func top(_ id: String, p: CGFloat, r: CGFloat, sprinkles: CGFloat, seed: Int, in ctx: CGContext) {
+        let c = CGPoint.zero
         let body = dough(p, edge: false), rim = dough(p, edge: true)
         ctx.saveGState()
-        let shape = outline(id, c: c, r: r, p: p, seed: seed)
-        // a soft shadow under it on the tray
-        ctx.setShadow(offset: CGSize(width: 0, height: r * 0.08), blur: r * 0.15, color: UIColor(white: 0, alpha: 0.25).cgColor)
-        ctx.addPath(shape)
-        ctx.setFillColor(rim.cgColor)
-        ctx.fillPath()
-        ctx.setShadow(offset: .zero, blur: 0, color: nil)
-        // the middle stays paler than the rim: a radial wash from centre to edge
-        ctx.addPath(shape)
+        ctx.addPath(outline(id, c: c, r: r, p: p, seed: seed))
         ctx.clip()
-        let cs = CGColorSpaceCreateDeviceRGB()
-        if let g = CGGradient(colorsSpace: cs, colors: [body.cgColor, body.cgColor, rim.cgColor] as CFArray, locations: [0, 0.55, 1]) {
-            ctx.drawRadialGradient(g, startCenter: CGPoint(x: c.x - r * 0.1, y: c.y - r * 0.12), startRadius: 0, endCenter: c, endRadius: r * 1.05, options: [.drawsAfterEndLocation])
+        // the middle stays paler than the rim
+        let lit = FocusScenes.mix(body, .white, 0.10)
+        if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [lit.cgColor, body.cgColor, rim.cgColor] as CFArray, locations: [0, 0.55, 1]) {
+            ctx.drawRadialGradient(g, startCenter: CGPoint(x: -r * 0.1, y: -r * 0.15), startRadius: 0, endCenter: c, endRadius: r * 1.1, options: [.drawsAfterEndLocation])
         }
         // sugar texture: tiny specks that show more as it bakes
         var rng = SeededRandom(seed)
-        for _ in 0..<Int(30 + r) {
+        for _ in 0..<Int(min(150, 30 + r)) {
             let a = rng.next() * .pi * 2, d = sqrt(rng.next()) * r * 0.95
             let pt = CGPoint(x: c.x + cos(a) * d, y: c.y + sin(a) * d)
             ctx.setFillColor(UIColor(white: rng.next() > 0.5 ? 1 : 0, alpha: 0.05 + 0.08 * p).cgColor)
@@ -89,7 +126,7 @@ enum CookieKinds {
         // what's on top of each kind
         switch id {
         case "chip", "heart":
-            chips(c: c, r: r, p: p, rng: &rng, ctx: ctx)
+            chips(r: id == "heart" ? r * 0.72 : r, p: p, rng: &rng, ctx: ctx)
         case "bear":
             // half chocolate dough, a pale muzzle, chocolate-chip eyes and nose
             let choc = UIColor(red: 0.42 - 0.12 * p, green: 0.25 - 0.08 * p, blue: 0.13 - 0.04 * p, alpha: 1)
@@ -166,22 +203,20 @@ enum CookieKinds {
         ctx.restoreGState()
     }
 
-    /// chocolate pieces: hard and matt when raw, then melting into glossy puddles
-    static func chips(c: CGPoint, r: CGFloat, p: CGFloat, rng: inout SeededRandom, ctx: CGContext) {
+    /// chocolate pieces: hard and matt when raw, then melting and glossy
+    private static let spots: [(CGFloat, CGFloat)] = [(-0.45, -0.35), (0.1, -0.55), (0.52, -0.2), (-0.05, -0.05), (-0.6, 0.15), (0.3, 0.28), (-0.22, 0.5), (0.62, 0.32), (0.1, 0.72)]
+    private static func chips(r: CGFloat, p: CGFloat, rng: inout SeededRandom, ctx: CGContext) {
         let melt = max(0, min(1, (p - 0.3) / 0.6))
-        for _ in 0..<7 {
-            let a = rng.next() * .pi * 2, d = sqrt(rng.next()) * r * 0.7
-            let pt = CGPoint(x: c.x + cos(a) * d, y: c.y + sin(a) * d)
-            let w = r * (0.16 + 0.08 * rng.next()) * (1 + 0.5 * melt), h = r * (0.13 + 0.06 * rng.next()) * (1 + 0.35 * melt)
-            let rect = CGRect(x: pt.x - w / 2, y: pt.y - h / 2, width: w, height: h)
-            let piece = UIBezierPath(roundedRect: rect, cornerRadius: min(w, h) * (0.25 + 0.25 * melt))
-            ctx.addPath(piece.cgPath)
-            ctx.setFillColor(UIColor(red: 0.24, green: 0.13, blue: 0.07, alpha: 1).cgColor)
-            ctx.fillPath()
-            if melt > 0.15 {
-                ctx.setFillColor(UIColor(white: 1, alpha: 0.28 * melt).cgColor)
-                ctx.fillEllipse(in: CGRect(x: rect.minX + w * 0.18, y: rect.minY + h * 0.15, width: w * 0.35, height: h * 0.22))
-            }
+        for s in spots {
+            let w = r * (0.17 + 0.06 * rng.next()) * (1 + 0.3 * melt)
+            let h = r * (0.17 + 0.05 * rng.next()) * (1 + 0.25 * melt)
+            let rect = CGRect(x: s.0 * r * 0.95 - w / 2, y: s.1 * r * 0.95 - h / 2, width: w, height: h)
+            let corner = min(w, h) * (0.3 + 0.2 * melt)
+            FocusScenes.rounded(ctx, rect.offsetBy(dx: 0, dy: r * 0.03), corner, UIColor(red: 0.24, green: 0.12, blue: 0.04, alpha: 0.35))
+            FocusScenes.rounded(ctx, rect, corner, UIColor(red: 0.23, green: 0.13, blue: 0.075, alpha: 1))
+            let shine = CGRect(x: rect.minX + w * 0.17, y: rect.minY + h * 0.2, width: w * 0.34, height: h * 0.2)
+            ctx.setFillColor(UIColor(white: 1, alpha: 0.18 + 0.25 * melt).cgColor)
+            ctx.fillEllipse(in: shine)
         }
     }
 
@@ -226,7 +261,7 @@ enum CookieKinds {
             var rng = SeededRandom(seed)
             let m = CGMutablePath()
             let n = 36
-            let wob = (0.02 + 0.05 * min(1, p * 1.4)) * r
+            let wob = (0.012 + 0.022 * min(1, p * 1.4)) * r
             var pts: [CGPoint] = []
             for i in 0..<n {
                 let a = CGFloat(i) / CGFloat(n) * .pi * 2
@@ -245,7 +280,7 @@ enum CookieKinds {
 
     static func image(_ id: String, p: CGFloat, size: CGFloat, sprinkles: CGFloat = 0) -> UIImage {
         UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { c in
-            draw(id, p: p, at: CGPoint(x: size / 2, y: size / 2), r: size * 0.34, sprinkles: sprinkles, in: c.cgContext)
+            draw(id, p: p, at: CGPoint(x: size / 2, y: size * 0.48), r: size * 0.42, sprinkles: sprinkles, squash: 0.8, in: c.cgContext)
         }
     }
 }
@@ -260,195 +295,42 @@ struct SeededRandom {
     }
 }
 
-/// the kitchen: shelves, jars, fairy lights, the oven with its window and light, the tray, and the cookie in it
-final class CookieKitchenView: UIView {
-    var progress: CGFloat = 0 { didSet { setNeedsDisplay() } }
-    var kind = CookieKinds.chosen { didSet { setNeedsDisplay() } }
-    var breakTime = false { didSet { setNeedsDisplay() } }
-    var running = false { didSet { setNeedsDisplay() } }
-    var sprinkles: CGFloat = 0 { didSet { setNeedsDisplay() } }
-    var seed = 7
-    var timeText = "25:00" { didSet { setNeedsDisplay() } }
-    /// tap on the cookie on a break: more sprinkles
-    var onCookieTap: (() -> Void)?
-    private var cookieRect = CGRect.zero
+/// Today's tray: one cookie for each focus session (pale when it was stopped early)
+final class CookieTrayView: UIView {
+    var cookies: [(kind: String, done: Bool)] = [] { didSet { setNeedsDisplay(); words() } }
+    static let columns = 4
+    static func height(_ n: Int, width: CGFloat) -> CGFloat {
+        let rows = max(1, (n + columns - 1) / columns)
+        return CGFloat(rows) * (width - 48) / CGFloat(columns) * 0.86 + 44
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
         contentMode = .redraw
-        layer.cornerRadius = 22
-        layer.cornerCurve = .continuous
-        clipsToBounds = true
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap(_:))))
-        accessibilityIdentifier = "shell-focus-oven"
         isAccessibilityElement = true
+        accessibilityIdentifier = "shell-cookie-box"
+        words()
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func tap(_ g: UITapGestureRecognizer) {
-        if cookieRect.insetBy(dx: -20, dy: -20).contains(g.location(in: self)) { onCookieTap?() }
+    private func words() {
+        let done = cookies.filter { $0.done }.count
+        accessibilityLabel = cookies.isEmpty ? "Today's tray, empty" : "Today's tray: \(done) well done, \(cookies.count - done) stopped early"
     }
 
     override func draw(_ rect: CGRect) {
-        guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        let w = bounds.width, h = bounds.height
-        let p = max(0, min(1, progress))
-        let wall = UIColor(red: 0.96, green: 0.90, blue: 0.83, alpha: 1)
-        wall.setFill(); ctx.fill(bounds)
-        // tiles behind the oven
-        ctx.setStrokeColor(UIColor(red: 0.90, green: 0.82, blue: 0.73, alpha: 1).cgColor)
-        ctx.setLineWidth(1)
-        var y = h * 0.45
-        while y < h { ctx.move(to: CGPoint(x: 0, y: y)); ctx.addLine(to: CGPoint(x: w, y: y)); y += 22 }
-        ctx.strokePath()
-        // fairy lights
-        ctx.setStrokeColor(UIColor(red: 0.6, green: 0.45, blue: 0.3, alpha: 0.6).cgColor)
-        ctx.setLineWidth(1.2)
-        ctx.move(to: CGPoint(x: 0, y: 14))
-        var x: CGFloat = 0
-        while x < w { ctx.addQuadCurve(to: CGPoint(x: x + 60, y: 14), control: CGPoint(x: x + 30, y: 30)); x += 60 }
-        ctx.strokePath()
-        x = 30
-        var i = 0
-        while x < w {
-            let on = running ? (Int(Date().timeIntervalSince1970) + i) % 3 != 0 : true
-            ctx.setFillColor(UIColor(red: 1, green: 0.8, blue: 0.45, alpha: on ? 1 : 0.5).cgColor)
-            ctx.fillEllipse(in: CGRect(x: x - 4, y: 18, width: 8, height: 8))
-            x += 60; i += 1
-        }
-        // shelves with jars and cookies
-        let ow = min(w * 0.78, 440), oh = min(h * 0.68, ow * 0.8)
-        let shelfW = min(170, max(90, (w - ow) / 2 - 28))
-        for (sx, isLeft) in [(CGFloat(20), true), (w - shelfW - 20, false)] {
-            let sy: CGFloat = 92
-            ctx.setFillColor(UIColor(red: 0.63, green: 0.44, blue: 0.25, alpha: 1).cgColor)
-            ctx.fill(CGRect(x: sx, y: sy, width: shelfW, height: 7))
-            if isLeft {
-                let jars: [(CGFloat, CGFloat, UIColor)] = [(0.05, 34, UIColor(red: 0.96, green: 0.75, blue: 0.82, alpha: 1)), (0.3, 44, UIColor(red: 0.98, green: 0.93, blue: 0.85, alpha: 1)), (0.58, 30, UIColor(red: 0.75, green: 0.87, blue: 0.59, alpha: 1)), (0.8, 38, UIColor(red: 0.97, green: 0.76, blue: 0.76, alpha: 1))]
-                for (fx, jh, col) in jars {
-                    let jr = CGRect(x: sx + shelfW * fx, y: sy - jh, width: shelfW * 0.18, height: jh)
-                    ctx.setFillColor(col.cgColor)
-                    ctx.addPath(UIBezierPath(roundedRect: jr, cornerRadius: 6).cgPath); ctx.fillPath()
-                    ctx.setFillColor(UIColor(red: 0.63, green: 0.44, blue: 0.25, alpha: 1).cgColor)
-                    ctx.fill(CGRect(x: jr.minX + 2, y: jr.minY - 5, width: jr.width - 4, height: 6))
-                }
-            } else {
-                for (j, k) in ["heart", "bear", "snow"].enumerated() {
-                    let s = shelfW * 0.3
-                    CookieKinds.draw(k, p: 1, at: CGPoint(x: sx + shelfW * (0.18 + CGFloat(j) * 0.32), y: sy - s * 0.42), r: s * 0.36, seed: 3 + j, in: ctx)
-                }
-            }
-        }
-        // the oven
-        let oven = CGRect(x: (w - ow) / 2, y: h - oh - 10, width: ow, height: oh)
-        ctx.setFillColor(UIColor(red: 0.85, green: 0.35, blue: 0.19, alpha: 1).cgColor)
-        ctx.addPath(UIBezierPath(roundedRect: oven, cornerRadius: 24).cgPath); ctx.fillPath()
-        // knobs; the right one is the timer dial and turns down as the time runs
-        for k in 0..<3 {
-            let kc = CGPoint(x: oven.minX + 34 + CGFloat(k) * 40, y: oven.minY + 30)
-            ctx.setFillColor(UIColor(red: 0.98, green: 0.93, blue: 0.9, alpha: 1).cgColor)
-            ctx.fillEllipse(in: CGRect(x: kc.x - 13, y: kc.y - 13, width: 26, height: 26))
-            ctx.setStrokeColor(UIColor(white: 0.3, alpha: 1).cgColor); ctx.setLineWidth(2.5)
-            ctx.move(to: kc); ctx.addLine(to: CGPoint(x: kc.x, y: kc.y - 10)); ctx.strokePath()
-        }
-        let dc = CGPoint(x: oven.maxX - 82, y: oven.minY + 30)
-        ctx.setFillColor(UIColor(red: 0.98, green: 0.93, blue: 0.85, alpha: 1).cgColor)
-        ctx.fillEllipse(in: CGRect(x: dc.x - 18, y: dc.y - 18, width: 36, height: 36))
-        let ang = -CGFloat.pi / 2 + (1 - p) * .pi * 1.7
-        ctx.setStrokeColor(UIColor(red: 0.39, green: 0.22, blue: 0.02, alpha: 1).cgColor); ctx.setLineWidth(3.5); ctx.setLineCap(.round)
-        ctx.move(to: dc); ctx.addLine(to: CGPoint(x: dc.x + cos(ang) * 14, y: dc.y + sin(ang) * 14)); ctx.strokePath()
-        // the oven light: on while it bakes
-        let lit = running && !breakTime && p < 1
-        ctx.setFillColor((lit ? UIColor(red: 1, green: 0.8, blue: 0.35, alpha: 1) : UIColor(white: 0.6, alpha: 1)).cgColor)
-        ctx.fillEllipse(in: CGRect(x: oven.maxX - 44, y: oven.minY + 22, width: 16, height: 16))
-        // the window: dark glass that glows warmer as it heats
-        let win = CGRect(x: oven.minX + 22, y: oven.minY + 58, width: ow - 44, height: oh - 100)
-        let glow = breakTime ? 0 : (running ? 0.35 + 0.45 * min(1, p * 2) : 0.2)
-        ctx.setFillColor(UIColor(red: 0.2 + 0.32 * glow, green: 0.12 + 0.13 * glow, blue: 0.07, alpha: 1).cgColor)
-        ctx.addPath(UIBezierPath(roundedRect: win, cornerRadius: 16).cgPath); ctx.fillPath()
-        if glow > 0.3, let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(red: 1, green: 0.65, blue: 0.3, alpha: 0.35 * glow).cgColor, UIColor(red: 1, green: 0.65, blue: 0.3, alpha: 0).cgColor] as CFArray, locations: [0, 1]) {
-            ctx.saveGState()
-            ctx.addPath(UIBezierPath(roundedRect: win, cornerRadius: 16).cgPath); ctx.clip()
-            ctx.drawRadialGradient(g, startCenter: CGPoint(x: win.midX, y: win.maxY), startRadius: 0, endCenter: CGPoint(x: win.midX, y: win.maxY), endRadius: win.width * 0.7, options: [])
-            ctx.restoreGState()
-        }
-        ctx.setStrokeColor(UIColor(red: 0.98, green: 0.93, blue: 0.9, alpha: 1).cgColor); ctx.setLineWidth(5)
-        ctx.addPath(UIBezierPath(roundedRect: win, cornerRadius: 16).cgPath); ctx.strokePath()
-        // the tray and the cookie (out on the counter, cooling, on a break)
-        let cr = min(win.width * 0.22, win.height * 0.3)
-        let cookieC: CGPoint
-        if breakTime {
-            cookieC = CGPoint(x: win.midX, y: win.midY + 6)
-            ctx.setFillColor(UIColor(white: 0.97, alpha: 1).cgColor)
-            ctx.fillEllipse(in: CGRect(x: cookieC.x - cr * 1.7, y: cookieC.y - cr * 0.5, width: cr * 3.4, height: cr * 1.6))
-        } else {
-            cookieC = CGPoint(x: win.midX, y: win.maxY - cr * 1.3)
-            ctx.setFillColor(UIColor(white: 0.72, alpha: 1).cgColor)
-            ctx.fill(CGRect(x: win.minX + 18, y: cookieC.y + cr * 0.95, width: win.width - 36, height: 6))
-        }
-        CookieKinds.draw(kind, p: breakTime ? 1 : p, at: cookieC, r: cr, sprinkles: breakTime ? sprinkles : 0, seed: seed, in: ctx)
-        cookieRect = CGRect(x: cookieC.x - cr, y: cookieC.y - cr, width: cr * 2, height: cr * 2)
-        // heat waves while it bakes
-        if lit {
-            ctx.setStrokeColor(UIColor(red: 1, green: 0.78, blue: 0.45, alpha: 0.55).cgColor); ctx.setLineWidth(2.5)
-            let t = CGFloat(Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 2))
-            for k in -1...1 {
-                let x0 = cookieC.x + CGFloat(k) * cr * 0.7, y0 = cookieC.y - cr * 1.05 - t * 4
-                ctx.move(to: CGPoint(x: x0, y: y0))
-                ctx.addCurve(to: CGPoint(x: x0, y: y0 - 34), control1: CGPoint(x: x0 + 9, y: y0 - 11), control2: CGPoint(x: x0 - 9, y: y0 - 23))
-                ctx.strokePath()
-            }
-        }
-        // handle
-        ctx.setFillColor(UIColor(red: 0.6, green: 0.24, blue: 0.11, alpha: 1).cgColor)
-        ctx.addPath(UIBezierPath(roundedRect: CGRect(x: oven.minX + 20, y: oven.maxY - 34, width: ow - 40, height: 10), cornerRadius: 5).cgPath); ctx.fillPath()
-        // what's happening, on the window
-        let state: String
-        if breakTime { state = sprinkles > 0 ? "Decorated ✿" : "Cooling · tap to decorate" }
-        else if p >= 0.999 { state = "Well done! 🍪" }
-        else if p > 0.75 { state = "Turning well done" }
-        else if p > 0.4 { state = "Golden edges" }
-        else if p > 0.05 { state = "Spreading" }
-        else { state = "Raw dough" }
-        let a: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: UIColor(white: 1, alpha: 0.9)]
-        let s = state as NSString
-        let sz = s.size(withAttributes: a)
-        let pill = CGRect(x: oven.midX - sz.width / 2 - 12, y: oven.minY - sz.height - 18, width: sz.width + 24, height: sz.height + 8)
-        ctx.setFillColor(UIColor(red: 0.39, green: 0.22, blue: 0.02, alpha: 0.85).cgColor)
-        ctx.addPath(UIBezierPath(roundedRect: pill, cornerRadius: pill.height / 2).cgPath); ctx.fillPath()
-        s.draw(at: CGPoint(x: pill.minX + 12, y: pill.minY + 4), withAttributes: a)
-        accessibilityLabel = "Cookie oven: \(state), \(timeText) left"
-    }
-}
-
-/// Today's cookie box: one cookie per focus session today (pale when it was stopped early)
-final class CookieBoxView: UIView {
-    var cookies: [(String, Bool)] = [] { didSet { setNeedsDisplay(); invalidateIntrinsicContentSize() } }
-    override init(frame: CGRect) { super.init(frame: frame); backgroundColor = .clear; contentMode = .redraw; accessibilityIdentifier = "shell-cookie-box" }
-    required init?(coder: NSCoder) { fatalError() }
-    override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 150) }
-    override func draw(_ rect: CGRect) {
-        guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        let box = bounds.insetBy(dx: 2, dy: 2)
-        // a kraft-paper lined box
-        ctx.setFillColor(UIColor.white.cgColor)
-        ctx.addPath(UIBezierPath(roundedRect: box, cornerRadius: 14).cgPath); ctx.fillPath()
-        let paper = box.insetBy(dx: 8, dy: 8)
-        ctx.setFillColor(UIColor(red: 0.93, green: 0.80, blue: 0.64, alpha: 1).cgColor)
-        ctx.addPath(UIBezierPath(roundedRect: paper, cornerRadius: 10).cgPath); ctx.fillPath()
-        if cookies.isEmpty {
-            let a: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: UIColor(red: 0.45, green: 0.3, blue: 0.15, alpha: 1)]
-            let s = "Your baked cookies go here" as NSString
-            let sz = s.size(withAttributes: a)
-            s.draw(at: CGPoint(x: paper.midX - sz.width / 2, y: paper.midY - sz.height / 2), withAttributes: a)
-            return
-        }
-        let cols = 6
-        let cw = paper.width / CGFloat(cols)
-        for (i, c) in cookies.prefix(12).enumerated() {
-            let cc = CGPoint(x: paper.minX + cw * (CGFloat(i % cols) + 0.5), y: paper.minY + 32 + CGFloat(i / cols) * 60)
-            CookieKinds.draw(c.0, p: c.1 ? 1 : 0.18, at: cc, r: min(cw, 60) * 0.32, seed: i * 13 + 5, in: ctx)
+        guard let c = UIGraphicsGetCurrentContext() else { return }
+        let r = bounds.insetBy(dx: 6, dy: 6)
+        FocusScenes.rounded(c, r.offsetBy(dx: 0, dy: 3), 20, FocusScenes.hx(0x5C534C))
+        FocusScenes.rounded(c, r, 20, FocusScenes.hx(0x9A8F85))
+        FocusScenes.rounded(c, r.insetBy(dx: 10, dy: 10), 12, FocusScenes.hx(0xF2DFC2))
+        let cell = (bounds.width - 48) / CGFloat(CookieTrayView.columns)
+        for (i, k) in cookies.enumerated() {
+            let col = CGFloat(i % CookieTrayView.columns) + 0.5
+            let row = CGFloat(i / CookieTrayView.columns) + 0.5
+            let at = CGPoint(x: 24 + cell * col, y: 20 + cell * 0.86 * row)
+            CookieKinds.draw(k.kind, p: k.done ? 1 : 0.18, at: at, r: cell * 0.38, seed: i * 13 + 5, squash: 0.8, in: c)
         }
     }
 }
