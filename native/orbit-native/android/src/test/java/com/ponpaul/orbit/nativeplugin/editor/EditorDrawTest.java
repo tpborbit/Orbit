@@ -77,6 +77,8 @@ public class EditorDrawTest {
         double x = ink.x;
         r.draw(true, 200, 388, 220, 380, 240, 370);
         near(x + 40, r.s.model.objs.get(ink.id).x, 3);
+        // (that was near the bottom of the screen: the pages scrolled along)
+        r.s.pages.goTo(0, false); r.settle();
         // turn it with the handle over the frame
         android.graphics.RectF b = r.s.pages.screenBox();
         float hy = b.top - 34, cx = b.centerX(), cy = b.centerY();

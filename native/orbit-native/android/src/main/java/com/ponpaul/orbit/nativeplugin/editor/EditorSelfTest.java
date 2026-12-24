@@ -387,7 +387,7 @@ final class EditorSelfTest {
         "tap:More", "snap:more", "tap:Share or export…", "snap:export", "close", "tap:More", "tap:Layers…", "snap:layers", "close", "tap:More", "tap:Recordings…", "wait", "snap:recordings", "close", "tap:More", "tap:Study…", "snap:study", "close",
         "tap:More", "tap:Focus timer…", "wait", "snap:focus", "close", "tap:More", "tap:Tool bar…", "snap:bar-settings", "close", "tap:More", "tap:Search", "type:hello", "wait", "snap:search", "tap:Close search",
         "tap:More", "tap:Invert colours", "wait", "snap:inverted", "tap:More", "tap:Invert colours", "tap:More", "tap:Present", "snap:present", "back", "tap:More", "tap:Full screen", "snap:full", "tap:Leave full screen",
-        "words", "snap:typing", "back", "zoom", "wait", "snap:zoomed", "fit", "pdf", "wait", "wait", "snap:pdf", "pdfword", "wait", "wait", "snap:pdf-word", "tap:Highlight #ffcc00", "snap:pdf-marked"};
+        "words", "snap:typing", "back", "zoom", "wait", "snap:zoomed", "fit", "gif", "wait", "wait", "snap:gif-1", "snap:gif-2", "pdf", "wait", "wait", "snap:pdf", "pdfword", "wait", "wait", "snap:pdf-word", "tap:Highlight #ffcc00", "snap:pdf-marked"};
     private int at, pressed, missed;
     private void tour() { at = 0; next(); }
     private void next() {
@@ -406,6 +406,7 @@ final class EditorSelfTest {
             else if (t.equals("words")) { s.setTool("text"); s.typing.start(s.page(), 90, 300, null); s.typing.type("Typing ภาษาไทย on Android"); wait = 1500; }
             else if (t.equals("zoom")) { s.setTool(s.cfg.penType); s.pages.zoomBy(3.4f); }
             else if (t.equals("fit")) s.pages.fitWidth();
+            else if (t.equals("gif")) { s.pages.clearSelection(); s.pages.goTo(1, false); }
             else if (t.equals("pdf")) { s.pages.clearSelection(); s.pages.goTo(s.cfg.pages.size() - 1, false); }
             else if (t.equals("pdfword")) s.pdfText.hold(s.cfg.pages.get(s.cfg.pages.size() - 1), 100, 96, () -> log("pdf words FAIL (no word there)"));
             else {

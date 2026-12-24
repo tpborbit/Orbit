@@ -26,6 +26,7 @@ export async function prepareSelfTest() {
     }
     await db.documents.add(doc)
     if (isAndroidApp) await addPdfPage(id).catch((e) => console.log('ORBITTEST pdf page FAIL', String(e)))
+    if (isAndroidApp) await addGif(id).catch((e) => console.log('ORBITTEST gif FAIL', String(e)))
   }
   // the sync folder checks, before the notebook opens
   // (sync folders are iPad only)
@@ -81,6 +82,16 @@ async function addPdfPage(docId: string) {
   await db.files.add({ id: fid, name: 'Self-test.pdf', type: 'application/pdf', size: bytes.byteLength, blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), createdAt: nowIso() })
   const d = await db.documents.get(docId)
   if (d) await db.documents.update(docId, { pages: [...d.pages, { id: newId(), source: { kind: 'pdf', index: 0, fileId: fid }, width: 595.28, height: 841.89, rotation: 0 }] })
+}
+
+/** a moving picture on the second page: it plays (two screenshots, a moment apart) */
+async function addGif(docId: string) {
+  const { makeObject } = await import('../../canvas/store')
+  const { storeImage } = await import('../../lib/files')
+  const bytes = Uint8Array.from(atob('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'), (c) => c.charCodeAt(0))
+  const img = await storeImage(new File([bytes], 'Self-test.gif', { type: 'image/gif' }))
+  const d = await db.documents.get(docId)
+  if (d) await db.canvasObjects.add(makeObject('image', `${docId}:${d.pages[1].id}`, 1, { x: 60, y: 90, width: 220, height: 220 }, { fileId: img.id, naturalWidth: 80, naturalHeight: 80 }))
 }
 
 /** every page of the app, light then dark; "ORBITTEST snap <name>" asks the workflow for a screenshot */

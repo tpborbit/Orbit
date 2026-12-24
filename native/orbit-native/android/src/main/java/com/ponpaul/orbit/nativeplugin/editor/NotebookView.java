@@ -1589,6 +1589,7 @@ final class NotebookView extends View {
             float was = offY;
             offY += v * 11 * density;
             clamp();
+            if (offY == was) return; // (the end of the notebook)
             selSY += offY - was;
             transform(edgeX, edgeY, scale());
             invalidate();
