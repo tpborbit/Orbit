@@ -114,6 +114,8 @@ function StudyDockInner({ bottomOffset }: { bottomOffset: number }) {
       <div
         className="flex cursor-grab touch-none items-center gap-1 py-1.5 pr-1.5 pl-2 select-none active:cursor-grabbing"
         onPointerDown={onDown}
+        // (a mouse or pen would start dragging a link lying under the player, and the player would stay behind)
+        onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && e.preventDefault()}
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}

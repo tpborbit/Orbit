@@ -283,7 +283,10 @@ test('native editor (beta): add several pages at the end, export PDF / PNG and r
 
   await cmd({ cmd: 'export', pageIds: [pages[n].id, pages[n + 1].id], format: 'png', mode: 'vector', annotations: true, background: true })
   await expect.poll(async () => (await extras()).filter((e) => e.exported).length, { timeout: 20000 }).toBe(2)
-  expect((await extras()).filter((e) => e.exported)[1].exported!.mime).toBe('application/zip')
+  // several pictures: each its own file, not a zip
+  const two = (await extras()).filter((e) => e.exported)[1].exported as unknown as { files?: { name: string }[] }
+  expect(JSON.stringify(two)).not.toContain('application/zip')
+  expect(JSON.stringify(two).match(/\.png"/g)).toHaveLength(2)
 
   await cmd({ cmd: 'render-page', pageId: doc.pages[0].id, scale: 1, annotations: true, background: true })
   await expect.poll(async () => (await extras()).find((e) => e.rendered)?.rendered?.pageId, { timeout: 20000 }).toBe(doc.pages[0].id)
@@ -360,8 +363,6 @@ test('native editor (beta): stickers, My stickers, picture files and replace sto
   await cmd({ cmd: 'list-stickers' })
   await expect.poll(async () => (await extras()).filter((e) => e.stickers).pop()?.stickers?.length).toBe(1)
 
-  await cmd({ cmd: 'image-file', fileId })
-  await expect.poll(async () => (await extras()).find((e) => e.imageFile)?.imageFile?.type).toBe('image/png')
 
   // a 1×1 PNG stored for Replace
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='

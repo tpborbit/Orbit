@@ -19,6 +19,8 @@ const openExport = async (page: Page) => {
   await page.getByRole('button', { name: 'Document options' }).click()
   await page.getByRole('button', { name: 'Export, share or print…' }).click()
   await expect(page.getByTestId('export-options')).toBeVisible()
+  // (the Orbit file is chosen at first)
+  await page.getByRole('radio', { name: 'PDF', exact: true }).click()
 }
 async function download(page: Page) {
   await page.getByTestId('export-run').click()

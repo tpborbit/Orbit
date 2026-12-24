@@ -75,6 +75,7 @@ test('PDF planner: import, preview, annotate pages, zoom alignment, links, persi
   // Export (standard) contains original pages + annotations
   await page.getByRole('button', { name: 'Document options' }).click()
   await page.getByRole('button', { name: 'Export, share or print…' }).click()
+  await page.getByRole('radio', { name: 'PDF', exact: true }).click()
   await page.getByTestId('export-run').click()
   const dl = page.waitForEvent('download')
   await page.getByTestId('export-download').click()

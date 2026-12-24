@@ -18,7 +18,7 @@ test('import several files at once', async ({ page }) => {
   ])
   const list = page.getByTestId('import-list')
   await expect(list.locator('li')).toHaveCount(3)
-  await expect(list).toContainText('Not a PDF')
+  await expect(list).toContainText('Not an Orbit, PDF')
   await expect(page.getByTestId('import-all')).toHaveText('Import 2 files')
   await page.getByTestId('import-all').click()
   await expect(page.getByTestId('import-done')).toBeVisible({ timeout: 20000 })

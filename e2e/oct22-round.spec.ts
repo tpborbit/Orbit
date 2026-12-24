@@ -47,17 +47,16 @@ test('sidebar menu: Notebooks is second by default; order can be changed in Sett
   await expect.poll(async () => (await labels())[0]).toContain('Home')
 })
 
-test('first time in Orbit: Cute mode is on with a ginger cat', async ({ page }) => {
+test('first time in Orbit: the Paper look, Cute mode off', async ({ page }) => {
   await realFirstRun(page)
   await freshApp(page, '/')
-  await expect(page.locator('html')).toHaveClass(/\bcute\b/)
-  await expect(page.getByTestId('pet-cat')).toBeVisible()
-  await expect(page.getByTestId('pet-cat')).toHaveAttribute('aria-label', /Ginger/)
+  await expect(page.locator('html')).toHaveClass(/\bui-paper\b/)
+  await expect(page.locator('html')).not.toHaveClass(/\bcute\b/)
 })
 
 test('pets congratulate when focus ends and encourage when the break ends', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-10-20T09:00:00') })
-  await realFirstRun(page)
+  await page.addInitScript(() => ((window as unknown as Record<string, unknown>).__orbitFirstRunDefaults = { cute: true, pets: ['cat'] }))
   await freshApp(page, '/focus')
   const cat = page.getByTestId('pet-cat')
   await expect(cat).toBeVisible()
