@@ -26,6 +26,10 @@ final class EdObj {
     boolean pressure;
     private Path path;
     int version;
+    /** what TextDraw laid out last */
+    Object drawn;
+    /** when it was made (ms), once asked */
+    long created;
 
     static EdObj from(JSONObject o) {
         EdObj e = new EdObj();
@@ -87,10 +91,71 @@ final class EdObj {
 
     RectF bounds() { return new RectF((float) x, (float) y, (float) (x + w), (float) (y + h)); }
 
+    private static final JSONObject NONE = new JSONObject();
+    JSONObject data() { JSONObject d = j.optJSONObject("data"); return d != null ? d : NONE; }
+    String layer() { return data().optString("layer", ""); }
+    String group() { return j.isNull("groupId") ? "" : j.optString("groupId", ""); }
+    JSONObject link() { JSONObject l = j.optJSONObject("link"); return l != null && l.length() > 0 ? l : null; }
+
+    /** items turn about their top-left corner: a point of the item on the page, and back */
+    double[] toPage(double lx, double ly) {
+        if (rot == 0) return new double[] {x + lx, y + ly};
+        double a = Math.toRadians(rot), c = Math.cos(a), s = Math.sin(a);
+        return new double[] {x + lx * c - ly * s, y + lx * s + ly * c};
+    }
+    double[] local(double px, double py) {
+        double dx = px - x, dy = py - y;
+        if (rot == 0) return new double[] {dx, dy};
+        double a = Math.toRadians(-rot), c = Math.cos(a), s = Math.sin(a);
+        return new double[] {dx * c - dy * s, dx * s + dy * c};
+    }
+    /** the upright box round the item as it lies on the page */
+    RectF pageBounds() {
+        if (rot == 0) return bounds();
+        float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y1 = -Float.MAX_VALUE;
+        for (double[] q : new double[][] {toPage(0, 0), toPage(w, 0), toPage(w, h), toPage(0, h)}) {
+            x0 = Math.min(x0, (float) q[0]); x1 = Math.max(x1, (float) q[0]); y0 = Math.min(y0, (float) q[1]); y1 = Math.max(y1, (float) q[1]);
+        }
+        return new RectF(x0, y0, x1, y1);
+    }
+
+    /** a copy to change (its numbers and data are its own; long lists are shared until replaced) */
+    EdObj dup() {
+        EdObj n = new EdObj();
+        n.id = id; n.owner = owner; n.type = type; n.x = x; n.y = y; n.w = w; n.h = h; n.rot = rot; n.z = z; n.locked = locked;
+        n.pts = pts; n.tool = tool; n.color = color; n.size = size; n.opacity = opacity; n.pressure = pressure; n.path = path; n.version = version;
+        n.j = shallow(j);
+        JSONObject d = j.optJSONObject("data");
+        try { if (d != null) n.j.put("data", shallow(d)); } catch (Exception ignored) {}
+        return n;
+    }
+    static JSONObject shallow(JSONObject o) {
+        JSONObject n = new JSONObject();
+        java.util.Iterator<String> k = o.keys();
+        while (k.hasNext()) { String s = k.next(); try { n.put(s, o.opt(s)); } catch (Exception ignored) {} }
+        return n;
+    }
+    interface Edit { void on(JSONObject data) throws Exception; }
+    /** a changed copy: new data, new time */
+    EdObj with(Edit f) {
+        EdObj n = dup();
+        try {
+            if (n.j.optJSONObject("data") == null) n.j.put("data", new JSONObject());
+            f.on(n.j.getJSONObject("data"));
+        } catch (Exception ignored) {}
+        if (n.isStroke()) { n.color = n.data().optString("color", n.color); n.size = n.data().optDouble("size", n.size); n.opacity = n.data().optDouble("opacity", n.opacity); n.tool = n.data().optString("tool", n.tool); }
+        n.touch();
+        return n;
+    }
+    EdObj named(String newId) { id = newId; try { j.put("id", newId); j.put("createdAt", isoNow()); } catch (Exception ignored) {} return this; }
+    void setOwner(String o) { owner = o; try { j.put("ownerId", o); } catch (Exception ignored) {} }
+    void set(String key, Object v) { try { if (v == null) j.remove(key); else j.put(key, v); if (key.equals("locked")) locked = Boolean.TRUE.equals(v); } catch (Exception ignored) {} }
+
     /** a point of the page within r of the stroke's line */
     boolean hit(double px, double py, double r) {
         if (pts == null) return false;
-        double lx = px - x, ly = py - y, rr = r + size / 2;
+        double[] q = local(px, py);
+        double lx = q[0], ly = q[1], rr = r + size / 2;
         if (lx < -rr || ly < -rr || lx > w + rr || ly > h + rr) return false;
         for (int i = 0; i + 1 < pts.length; i += 3) {
             if (Math.hypot(pts[i] - lx, pts[i + 1] - ly) <= rr) return true;
@@ -118,6 +183,7 @@ final class EdObj {
                 d.put("points", a);
                 d.put("color", color);
                 d.put("size", size);
+                d.put("opacity", opacity);
                 o.put("data", d);
             }
             return o;
@@ -153,7 +219,7 @@ final class EdObj {
     /** a copy with new points (a piece left by the partial eraser) */
     EdObj piece(double[] absPts) {
         EdObj n = newStroke(owner, z, absPts, tool, color, size, pressure);
-        try { n.j.getJSONObject("data").put("opacity", opacity); } catch (Exception ignored) {}
+        try { n.j.getJSONObject("data").put("opacity", opacity); if (!layer().isEmpty()) n.j.getJSONObject("data").put("layer", layer()); } catch (Exception ignored) {}
         n.opacity = opacity;
         return n;
     }
@@ -162,7 +228,11 @@ final class EdObj {
         try { j.put("updatedAt", isoNow()); } catch (Exception ignored) {}
         version++;
         path = null;
+        drawn = null;
     }
+    /** a new time only: the stroke's outline is as it was (moved, undone, reordered) */
+    void stamp() { Path p = path; touch(); path = p; }
+    String updatedAt() { return j.optString("updatedAt", ""); }
 
     private static final String ALPHABET = "useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict";
     private static final SecureRandom RNG = new SecureRandom();

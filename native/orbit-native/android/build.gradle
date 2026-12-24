@@ -39,4 +39,24 @@ repositories {
 dependencies {
     implementation project(':capacitor-android')
     implementation "androidx.appcompat:appcompat:${project.hasProperty('androidxAppCompatVersion') ? rootProject.ext.androidxAppCompatVersion : '1.7.1'}"
+    // Read text / Convert to text: handwriting read on the device (each language fetched once, when first used)
+    implementation 'com.google.mlkit:digital-ink-recognition:18.1.0'
+    // Scan pages: Google's document scanner (in Play services; nothing added to the app's size)
+    implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1'
+    // Cut out the background (in Play services too)
+    implementation 'com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1'
+}
+
+// screenshots and checks of the native editor on the build machine (src/test, no emulator needed)
+android.testOptions.unitTests.includeAndroidResources = true
+android.testOptions.unitTests.all {
+    systemProperty 'robolectric.graphicsMode', 'NATIVE'
+    systemProperty 'orbit.shots', System.getenv('ORBIT_SHOTS') ?: "${buildDir}/shots"
+    if (System.getenv('ROBOLECTRIC_REPO')) { systemProperty 'robolectric.dependency.repo.url', System.getenv('ROBOLECTRIC_REPO'); systemProperty 'robolectric.dependency.repo.id', 'mirror' }
+    maxHeapSize = '2500m'
+    testLogging { showStandardStreams = true; exceptionFormat = 'full' }
+}
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
 }

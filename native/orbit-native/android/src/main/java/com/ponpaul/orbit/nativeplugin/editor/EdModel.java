@@ -20,11 +20,13 @@ final class EdModel {
     final Map<String, EdObj> objs = new HashMap<>();
     private final Map<String, List<EdObj>> byOwner = new HashMap<>();
     /** one step of undo: the items before and after (null = not there) */
-    static final class Step { final Map<String, EdObj> before = new LinkedHashMap<>(), after = new LinkedHashMap<>(); }
+    static final class Step { final Map<String, EdObj> before = new LinkedHashMap<>(), after = new LinkedHashMap<>(); String pageToken; }
     private final List<Step> undo = new ArrayList<>(), redo = new ArrayList<>();
     private Step gesture;
     Saver saver;
-    Runnable onChange;
+    /** the items that changed, as they were and as they are now (null = anything may have) */
+    interface Change { void run(List<EdObj> touched); }
+    Change onChange;
     private final Map<String, EdObj> pendingPut = new LinkedHashMap<>();
     private final Set<String> pendingDel = new LinkedHashSet<>();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -45,16 +47,43 @@ final class EdModel {
         List<EdObj> l = byOwner.get(owner);
         if (l == null) {
             l = new ArrayList<>();
-            for (EdObj o : objs.values()) if (owner.equals(o.owner)) l.add(o);
-            Collections.sort(l, (a, b) -> Double.compare(a.z, b.z));
+            for (EdObj o : objs.values()) if (owner.equals(o.owner) && !hidden.contains(o.layer())) l.add(o);
+            Collections.sort(l, (a, b) -> {
+                int p = order.getOrDefault(a.layer(), 0), q = order.getOrDefault(b.layer(), 0);
+                return p != q ? p - q : Double.compare(a.z, b.z);
+            });
             byOwner.put(owner, l);
         }
         return l;
     }
 
+    // layers (⋯ › Layers): "" is the first one
+    final Map<String, Integer> order = new HashMap<>();
+    final Set<String> hidden = new java.util.HashSet<>(), lockedLayers = new java.util.HashSet<>();
+    String currentLayer = "";
+    void applyLayers(JSONArray l) {
+        boolean h0 = hidden.contains(""), k0 = lockedLayers.contains("");
+        order.clear(); hidden.clear(); lockedLayers.clear();
+        order.put("", 0);
+        if (h0) hidden.add("");
+        if (k0) lockedLayers.add("");
+        for (int i = 0; l != null && i < l.length(); i++) {
+            JSONObject o = l.optJSONObject(i);
+            if (o == null) continue;
+            String id = o.optString("id");
+            order.put(id, i + 1);
+            if (o.optBoolean("hidden")) hidden.add(id);
+            if (o.optBoolean("locked")) lockedLayers.add(id);
+        }
+        byOwner.clear();
+        if (onChange != null) onChange.run(null);
+    }
+    /** can't be picked, erased or moved */
+    boolean fixed(EdObj o) { return o.locked || lockedLayers.contains(o.layer()); }
+
     double nextZ(String owner) {
         double z = 0;
-        for (EdObj o : on(owner)) z = Math.max(z, o.z);
+        for (EdObj o : objs.values()) if (owner.equals(o.owner)) z = Math.max(z, o.z);
         return z + 1;
     }
 
@@ -69,15 +98,24 @@ final class EdModel {
 
     /** change items (null = remove), as one undo step unless inside a gesture */
     void commit(Map<String, EdObj> changes) {
+        if (changes.isEmpty()) return;
         boolean own = gesture == null;
         Step s = own ? new Step() : gesture;
+        List<EdObj> touched = new ArrayList<>();
         for (Map.Entry<String, EdObj> c : changes.entrySet()) {
+            EdObj was = objs.get(c.getKey()), now = c.getValue();
+            if (was != null) touched.add(was);
+            if (now != null) {
+                touched.add(now);
+                // new items go on the layer in use
+                if (was == null && !currentLayer.isEmpty() && now.layer().isEmpty()) try { now.j.getJSONObject("data").put("layer", currentLayer); } catch (Exception ignored) {}
+            }
             if (!s.before.containsKey(c.getKey())) s.before.put(c.getKey(), objs.get(c.getKey()));
             s.after.put(c.getKey(), c.getValue());
             apply(c.getKey(), c.getValue());
         }
-        if (own && !changes.isEmpty()) { undo.add(s); redo.clear(); if (undo.size() > 200) undo.remove(0); }
-        changed();
+        if (own) { undo.add(s); redo.clear(); if (undo.size() > 200) undo.remove(0); }
+        changed(touched);
     }
 
     /** from the web app (another device, a picker): not an undo step, not sent back */
@@ -88,7 +126,25 @@ final class EdModel {
         }
         if (del != null) for (int i = 0; i < del.length(); i++) objs.remove(del.optString(i));
         byOwner.clear();
-        if (onChange != null) onChange.run();
+        if (onChange != null) onChange.run(null);
+    }
+
+    /** something you put on the page that the web app stored (a picture, a sticker): undo takes it away */
+    void applyAdded(JSONArray put, String instead) {
+        Step s = new Step();
+        // (handwriting takes a text box's place: the web app has already let the box go)
+        if (instead != null && objs.containsKey(instead)) { s.before.put(instead, objs.remove(instead)); s.after.put(instead, null); }
+        for (int i = 0; i < put.length(); i++) {
+            JSONObject o = put.optJSONObject(i);
+            if (o == null) continue;
+            EdObj e = EdObj.from(o);
+            if (!objs.containsKey(e.id)) s.before.put(e.id, null);
+            s.after.put(e.id, e);
+            objs.put(e.id, e);
+        }
+        if (!s.before.isEmpty()) { undo.add(s); redo.clear(); }
+        byOwner.clear();
+        if (onChange != null) onChange.run(null);
     }
 
     private void apply(String id, EdObj o) {
@@ -98,34 +154,65 @@ final class EdModel {
         else { objs.put(id, o); byOwner.remove(o.owner); pendingDel.remove(id); pendingPut.put(id, o); }
     }
 
+    private static List<EdObj> both(Step s) {
+        List<EdObj> t = new ArrayList<>();
+        for (EdObj o : s.before.values()) if (o != null) t.add(o);
+        for (EdObj o : s.after.values()) if (o != null) t.add(o);
+        return t;
+    }
+    /** put back by undo / redo: a newer change than the one it undoes (sync and the web keep the newest) */
+    private static EdObj again(EdObj o) {
+        if (o == null) return null;
+        EdObj n = o.dup();
+        n.stamp();
+        return n;
+    }
     boolean canUndo() { return !undo.isEmpty(); }
     boolean canRedo() { return !redo.isEmpty(); }
 
     void undo() {
         if (undo.isEmpty()) return;
         Step s = undo.remove(undo.size() - 1);
-        for (Map.Entry<String, EdObj> b : s.before.entrySet()) apply(b.getKey(), b.getValue());
+        List<EdObj> t = both(s);
+        for (Map.Entry<String, EdObj> b : s.before.entrySet()) apply(b.getKey(), again(b.getValue()));
         redo.add(s);
-        changed();
+        if (s.pageToken != null && onPages != null) onPages.accept("pages-restore", s.pageToken);
+        changed(t);
     }
 
     void redo() {
         if (redo.isEmpty()) return;
         Step s = redo.remove(redo.size() - 1);
-        for (Map.Entry<String, EdObj> a : s.after.entrySet()) apply(a.getKey(), a.getValue());
+        List<EdObj> t = both(s);
+        for (Map.Entry<String, EdObj> a : s.after.entrySet()) apply(a.getKey(), again(a.getValue()));
         undo.add(s);
-        changed();
+        if (s.pageToken != null && onPages != null) onPages.accept("pages-redelete", s.pageToken);
+        changed(t);
     }
 
-    private void changed() {
+    /** removed pages undo too (the web app puts them back) */
+    java.util.function.BiConsumer<String, String> onPages;
+    void addPageStep(String token) {
+        for (Step s : undo) if (token.equals(s.pageToken)) return;
+        for (Step s : redo) if (token.equals(s.pageToken)) return;
+        Step s = new Step();
+        s.pageToken = token;
+        undo.add(s);
+        redo.clear();
+        if (onChange != null) onChange.run(new ArrayList<>());
+    }
+
+    private void changed(List<EdObj> touched) {
         main.removeCallbacks(flushLater);
         main.postDelayed(flushLater, 350);
-        if (onChange != null) onChange.run();
+        if (onChange != null) onChange.run(touched);
     }
 
     /** send what changed to the web app now */
-    void flush() {
+    void flush() { flush(false); }
+    void flush(boolean force) {
         main.removeCallbacks(flushLater);
+        if (gesture != null) { main.postDelayed(flushLater, 350); if (!force) return; }
         if (pendingPut.isEmpty() && pendingDel.isEmpty()) return;
         JSONArray put = new JSONArray(), del = new JSONArray();
         for (EdObj o : pendingPut.values()) put.put(o.json());

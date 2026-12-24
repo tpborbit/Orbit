@@ -6,7 +6,7 @@
 import { setTranscribeLang, transcribe, transcribeLang } from '../recording/transcribe'
 import { db } from '../../db/db'
 import type { Board, CanvasObject, InkTool, OrbitDocument, DocLayer } from '../../db/types'
-import { OrbitNative, WEB_ORIGIN, isIosApp, trail } from '../../native'
+import { OrbitNative, WEB_ORIGIN, isAndroidApp, isIosApp, trail } from '../../native'
 import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
 import { pageFileId, pageLinks } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
@@ -33,7 +33,7 @@ import { useNativeEditorOpen } from './openState'
 import { storeImage } from '../../lib/files'
 import { makeObject } from '../../canvas/store'
 import { toDateKey } from '../../lib/util'
-import { searchPdf } from '../../pdf/search'
+import { pageText, searchPdf } from '../../pdf/search'
 import type { RemoteCanvas } from '../../sync/engine'
 import { newId, nowIso } from '../../lib/util'
 import type { DocPage } from '../../db/types'
@@ -380,7 +380,7 @@ export async function openNativeEditor(
           console.error('[orbit] native editor save failed', e)
           if (!warned) {
             warned = true
-            send({ toast: /quota/i.test(String((e as Error)?.name ?? e)) ? 'Your iPad is out of space — Orbit keeps trying to save your writing' : 'Orbit couldn’t save your writing yet — trying again' })
+            send({ toast: /quota/i.test(String((e as Error)?.name ?? e)) ? 'This device is out of space — Orbit keeps trying to save your writing' : 'Orbit couldn’t save your writing yet — trying again' })
           }
           await new Promise((r) => setTimeout(r, Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5))))
         }
@@ -537,6 +537,32 @@ export async function openNativeEditor(
               if (!boards.has(doc.id) && pid) await db.documents.update(doc.id, { lastPageId: pid })
             }
             break
+          case 'page-words': {
+            // a PDF page's own words and where they are (Android: long-press to choose them)
+            const pid = (c as unknown as { pageId?: string }).pageId
+            const cur = (await db.documents.get(doc.id)) ?? doc
+            const p = cur.pages.find((x) => x.id === pid)
+            const fid = p?.source.kind === 'pdf' ? pageFileId(cur, p) : undefined
+            const pt = p && fid && p.source.kind === 'pdf' ? await pageText(fid, p.source.index).catch(() => null) : null
+            send({ pageWords: { pageId: pid, runs: (pt?.runs ?? []).map((r) => ({ t: r.str, x: r.x, y: r.y, w: r.width, h: r.height })) } })
+            break
+          }
+          case 'page-links': {
+            // one PDF page's links (planner tabs, contents pages), asked for as the page comes into view (Android)
+            const pid = (c as unknown as { pageId?: string }).pageId
+            const cur = (await db.documents.get(doc.id)) ?? doc
+            const p = cur.pages.find((x) => x.id === pid)
+            const fid = p?.source.kind === 'pdf' ? pageFileId(cur, p) : undefined
+            if (!p || !fid || p.source.kind !== 'pdf') break
+            const found = await pageLinks(fid, p.source.index).catch(() => [])
+            const list = found.flatMap((l) => {
+              const target = l.pageIndex !== undefined ? cur.pages.find((pg) => pg.source.kind === 'pdf' && pg.source.index === l.pageIndex && pageFileId(cur, pg) === fid) : undefined
+              if (!l.url && !target) return []
+              return [{ x: l.x, y: l.y, w: l.width, h: l.height, ...(l.url ? { url: l.url } : {}), ...(target ? { pageId: target.id } : {}) }]
+            })
+            send({ links: { [p.id]: list } })
+            break
+          }
           case 'review-page': {
             // "Review this page later": spaced reviews of this page as tasks (1, 3, 7, 14, 30 days)
             const pid = (c as unknown as { pageId?: string }).pageId
@@ -904,6 +930,38 @@ export async function openNativeEditor(
           case 'image-file': {
             // the picture's own file (crop, GIF playback)
             const id = (c as unknown as { fileId: string }).fileId
+            if (isAndroidApp) {
+              // Android's crop: the picture itself (at most 2000 px; its frame is kept in the original's pixels)
+              const f = await db.files.get(id)
+              if (!f?.blob) {
+                send({ toast: 'This picture’s file is missing.' })
+                break
+              }
+              if ((c as unknown as { raw?: boolean }).raw) {
+                // as it is: a GIF to play, a photo to cut out (very big ones would fill the memory)
+                if (f.blob.size > 9_000_000) {
+                  if (f.type !== 'image/gif') send({ toast: 'This picture is too big for that.' })
+                  break
+                }
+                const data = await new Promise<string>((ok, no) => {
+                  const r = new FileReader()
+                  r.onload = () => ok(String(r.result).split(',')[1] ?? '')
+                  r.onerror = () => no(r.error)
+                  r.readAsDataURL(f.blob)
+                })
+                send({ imageFile: { fileId: id, type: f.type, b64: data } })
+                break
+              }
+              const bmp = await createImageBitmap(f.blob)
+              const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height))
+              const cv = document.createElement('canvas')
+              cv.width = Math.max(1, Math.round(bmp.width * k))
+              cv.height = Math.max(1, Math.round(bmp.height * k))
+              cv.getContext('2d')!.drawImage(bmp, 0, 0, cv.width, cv.height)
+              const url = /png|gif|webp|svg/.test(f.type) ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.9)
+              send({ imageFile: { fileId: id, type: f.type, b64: url.split(',')[1] ?? '' } })
+              break
+            }
             // copied in pieces, one picture at a time, straight into the editor's picture files
             trail(`copying picture ${id.slice(0, 8)}`)
             const type = await copyPictureToNative(id).catch(() => '')

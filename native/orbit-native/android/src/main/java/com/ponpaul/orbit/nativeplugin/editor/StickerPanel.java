@@ -107,6 +107,7 @@ final class StickerPanel {
 
     /** the web app's answer: packs and/or My stickers */
     void onData(JSONObject d) {
+        if (d.optJSONObject("giphy") != null) { giphy = d.optJSONObject("giphy"); if (tab == 2) refresh(); }
         JSONArray p = d.optJSONArray("stickerPacks");
         if (p != null) { packs = p; packCache = p; }
         JSONArray m = d.optJSONArray("stickers");
@@ -121,7 +122,7 @@ final class StickerPanel {
         tr.setColor(Color.argb(20, Color.red(ink), Color.green(ink), Color.blue(ink)));
         tr.setCornerRadius(px(10));
         row.setBackground(tr);
-        String[] names = {"Orbit", "My stickers"};
+        String[] names = {"Orbit", "My stickers", "GIFs"};
         for (int i = 0; i < names.length; i++) {
             final int k = i;
             TextView t = text(names[i], 14, tab == i);
@@ -150,6 +151,7 @@ final class StickerPanel {
     private void refresh() {
         if (body == null) return;
         body.removeAllViews();
+        if (tab == 2) { gifs(); return; }
         int cols = Math.max(4, (Math.min(ctx.getResources().getDisplayMetrics().widthPixels - px(24), px(560)) - px(36)) / px(76));
         if (tab == 0) {
             if (packs == null) { status.setText("Getting Orbit’s stickers ready…"); return; }
@@ -209,6 +211,74 @@ final class StickerPanel {
             }
             body.addView(g);
         }
+    }
+
+    // MARK: GIPHY (the same key as on the iPad and the web: Settings keeps it)
+
+    private JSONObject giphy;
+    private String gifQ = "";
+    private boolean gifStickers;
+    private static final java.util.concurrent.ExecutorService NET = java.util.concurrent.Executors.newFixedThreadPool(4);
+    private void ask() { JSONObject c = cmd("giphy-search"); put(c, "q", gifQ); put(c, "kind", gifStickers ? "stickers" : "gifs"); send(c); }
+    private void gifs() {
+        if (giphy == null) { status.setText("Getting GIFs…"); ask(); return; }
+        LinearLayout row = new LinearLayout(ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.EditText f = new android.widget.EditText(ctx);
+        f.setTextColor(ink);
+        f.setHintTextColor(Color.argb(120, Color.red(ink), Color.green(ink), Color.blue(ink)));
+        f.setSingleLine(true);
+        f.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        GradientDrawable b = new GradientDrawable();
+        b.setColor(Color.argb(18, Color.red(ink), Color.green(ink), Color.blue(ink)));
+        b.setCornerRadius(px(12));
+        f.setBackground(b);
+        f.setPadding(px(12), 0, px(12), 0);
+        row.addView(f, new LinearLayout.LayoutParams(0, px(44), 1));
+        TextView go = text("Search", 15, true);
+        go.setTextColor(accent);
+        go.setPadding(px(14), px(10), px(6), px(10));
+        row.addView(go);
+        body.addView(row);
+        if (!giphy.optBoolean("key")) {
+            status.setText("GIFs come from GIPHY and need your own free key (developers.giphy.com). Paste it once here.");
+            f.setHint("GIPHY key");
+            go.setText("Save");
+            go.setOnClickListener(v -> { String k = f.getText().toString().trim(); if (k.isEmpty()) return; JSONObject c = cmd("giphy-key"); put(c, "key", k); send(c); giphy = null; body.postDelayed(this::ask, 400); });
+            return;
+        }
+        status.setText(giphy.optBoolean("error") ? "GIPHY didn't answer. Check the internet and try again." : "Powered by GIPHY");
+        f.setHint("Search GIFs");
+        f.setText(gifQ);
+        Runnable find = () -> { gifQ = f.getText().toString().trim(); ask(); };
+        f.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        f.setOnEditorActionListener((v, a, e) -> { find.run(); return true; });
+        go.setOnClickListener(v -> find.run());
+        TextView kind = text(gifStickers ? "Show GIFs" : "Show see-through stickers", 14, false);
+        kind.setTextColor(accent);
+        kind.setPadding(0, px(8), 0, px(8));
+        kind.setOnClickListener(v -> { gifStickers = !gifStickers; ask(); });
+        body.addView(kind);
+        int w = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - px(24), px(560)) - px(36), n = Math.max(2, w / px(150)), cw = w / n;
+        GridLayout g = grid(n);
+        JSONArray its = giphy.optJSONArray("items");
+        for (int i = 0; its != null && i < its.length(); i++) {
+            JSONObject it = its.optJSONObject(i);
+            ImageView iv = new ImageView(ctx);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setBackgroundColor(Color.argb(20, 127, 127, 127));
+            iv.setContentDescription(it.optString("title", "GIF"));
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+            lp.width = cw - px(6); lp.height = (int) Math.max(px(70), Math.min(px(180), (double) (cw - px(6)) * it.optInt("ph", 150) / Math.max(1, it.optInt("pw", 200))));
+            lp.setMargins(px(3), px(3), px(3), px(3));
+            g.addView(iv, lp);
+            String url = it.optString("preview");
+            NET.execute(() -> {
+                try (java.io.InputStream in = new java.net.URL(url).openStream()) { Bitmap bm = BitmapFactory.decodeStream(in); iv.post(() -> iv.setImageBitmap(bm)); } catch (Exception ignored) {}
+            });
+            iv.setOnClickListener(v -> { JSONObject c = cmd("place-sticker"), q = new JSONObject(); put(q, "url", it.optString("url")); put(q, "title", it.optString("title")); put(q, "w", it.optInt("w")); put(q, "h", it.optInt("h")); put(c, "giphy", q); place(c); });
+        }
+        body.addView(g);
     }
 
     /** where it goes: filled in by the editor (the page in view, its middle) */

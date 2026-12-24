@@ -27,17 +27,18 @@ final class Washi {
         "#cfd8e3", "#9fc3e6", "#7cc4e8", "#d9425f", "#e04557", "#e58fb3", "#7bbf6a", "#b5d56a", "#f5a623", "#8e7cc3", "#5b6470", "#1f2430"};
 
     static final class Part {
-        String pattern = "grid", base = "#ffffff", ink = "#cfd8e3";
+        String pattern = "grid", base = "#ffffff", ink = "#cfd8e3", tile;
         Part() {}
         Part(JSONObject d) {
             if (d == null) return;
             pattern = d.optString("pattern", pattern);
             base = d.optString("base", base);
             ink = d.optString("ink", ink);
+            if (d.has("tile")) tile = d.optString("tile");
         }
         JSONObject json() {
             JSONObject d = new JSONObject();
-            try { d.put("pattern", pattern); d.put("base", base); d.put("ink", ink); } catch (Exception ignored) {}
+            try { d.put("pattern", pattern); d.put("base", base); d.put("ink", ink); if (tile != null) d.put("tile", tile); } catch (Exception ignored) {}
             return d;
         }
     }

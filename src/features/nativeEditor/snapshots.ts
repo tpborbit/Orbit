@@ -16,8 +16,8 @@ import { paperStyle } from '../../canvas/paper'
 import { toDateKey } from '../../lib/util'
 
 /** types the native editor draws itself */
-// (Android's editor draws ink itself; everything else comes to it as these pictures)
-export const NATIVE_TYPES = new Set(isAndroidApp ? ['stroke'] : ['stroke', 'shape', 'connector', 'focus', 'image', 'text'])
+// (Android's editor draws ink, shapes and text itself; pictures, cards and widgets come to it as these pictures)
+export const NATIVE_TYPES = new Set(isAndroidApp ? ['stroke', 'shape', 'connector', 'text'] : ['stroke', 'shape', 'connector', 'focus', 'image', 'text'])
 
 export interface Snapshot {
   /** PNG, base64 */

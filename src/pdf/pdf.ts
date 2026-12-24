@@ -1,5 +1,6 @@
-import '../lib/polyfills'
+import { oldPromises } from '../lib/polyfills'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import oldWorkerUrl from './oldWorker?worker&url'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import { db } from '../db/db'
 import { disableNativePdf, nativePdfAvailable, renderNativePage } from './nativePdf'
@@ -11,7 +12,7 @@ let libP: Promise<PdfLib> | null = null
 /** pdf.js itself (~500 kB): loaded the first time a PDF is needed, not while Orbit starts */
 export function pdfLib(): Promise<PdfLib> {
   libP ??= import('pdfjs-dist/legacy/build/pdf.mjs').then((m) => {
-    m.GlobalWorkerOptions.workerSrc = workerUrl
+    m.GlobalWorkerOptions.workerSrc = oldPromises ? oldWorkerUrl : workerUrl
     return m
   })
   libP.catch(() => (libP = null))

@@ -29,6 +29,11 @@ final class EdConfig {
     final List<Page> pages = new ArrayList<>();
     final Map<String, InkOpt> ink = new HashMap<>();
     final List<String> inkPalette = new ArrayList<>(), highlighterPalette = new ArrayList<>();
+    /** the toolbar's tools in order (Settings › Toolbar), layers, open notebooks */
+    JSONArray toolbar = new JSONArray(), layers = new JSONArray(), openDocs = new JSONArray();
+    String toolbarSide = "top";
+    boolean inputModeChanged;
+    int pageClip;
     JSONObject options = new JSONObject(), text = new JSONObject(), shape = new JSONObject();
 
     static EdConfig parse(JSONObject d) {
@@ -55,6 +60,11 @@ final class EdConfig {
             g.index = p.optInt("index", 0); g.flagged = p.optBoolean("flagged", false);
             c.pages.add(g);
         }
+        if (d.optJSONArray("toolbar") != null) c.toolbar = d.optJSONArray("toolbar");
+        if (d.optJSONArray("layers") != null) c.layers = d.optJSONArray("layers");
+        if (d.optJSONArray("openDocs") != null) c.openDocs = d.optJSONArray("openDocs");
+        c.toolbarSide = d.optString("toolbarSide", "top");
+        c.pageClip = d.optInt("pageClip", 0);
         JSONObject theme = d.optJSONObject("theme");
         c.accent = theme != null ? theme.optString("accent", "#ff5fa2") : "#ff5fa2";
         if (c.accent.isEmpty()) c.accent = "#ff5fa2";
@@ -93,6 +103,16 @@ final class EdConfig {
         else for (String s : def) out.add(s);
     }
 
+    /** the Tape tool lays study tape (covers answers) rather than washi */
+    boolean studyTape() { return "tape".equals(shape.optString("tapeKind", "tape")); }
+    static final double[] UL_SIZES = {1.5, 3, 5};
+    double[] underlineSizes() {
+        JSONObject all = shape.optJSONObject("ulSizes");
+        JSONArray v = all == null ? null : all.optJSONArray(shape.optString("underline", "straight"));
+        return v != null && v.length() == 3 ? new double[] {v.optDouble(0, 1.5), v.optDouble(1, 3), v.optDouble(2, 5)} : UL_SIZES.clone();
+    }
+    double underlineWidth() { return underlineSizes()[Math.max(0, Math.min(2, shape.optInt("ulSize", 1)))]; }
+
     boolean isInk(String t) { for (String k : INKS) if (k.equals(t)) return true; return false; }
 
     /** the tool settings to remember (sent back when the editor closes) */
@@ -113,6 +133,8 @@ final class EdConfig {
             JSONObject r = new JSONObject();
             r.put("tool", tool); r.put("penType", penType); r.put("ink", inkJ); r.put("eraser", er);
             r.put("text", text); r.put("shape", shape); r.put("options", options);
+            if (toolbar.length() > 0) r.put("toolbar", toolbar);
+            if (inputModeChanged) r.put("inputMode", inputMode);
             return r;
         } catch (Exception ex) {
             return new JSONObject();
