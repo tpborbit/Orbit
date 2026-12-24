@@ -1300,6 +1300,12 @@ final class NotebookView extends View {
         }
         if (selBox == null || selPage == null || sel.isEmpty()) return;
         RectF r = screenBox();
+        if (selDragging && selHandle == MOVE && selMoved) {
+            // lined up with something: a line through both
+            line.setPathEffect(null); line.setStyle(Paint.Style.STROKE); line.setStrokeWidth(1.2f * density); line.setColor(Color.rgb(255, 45, 85));
+            if (!Float.isNaN(guideX)) { float[] a = toScreen(selPage, guideX, 0), b = toScreen(selPage, guideX, selPage.h); c.drawLine(a[0], a[1], b[0], b[1], line); }
+            if (!Float.isNaN(guideY)) { float[] a = toScreen(selPage, 0, guideY), b = toScreen(selPage, selPage.w, guideY); c.drawLine(a[0], a[1], b[0], b[1], line); }
+        }
         c.save();
         if (selTurn != 0) c.rotate(selTurn, r.centerX(), r.centerY());
         c.drawRect(r, dash);
@@ -1385,6 +1391,8 @@ final class NotebookView extends View {
         selOrig.clear();
         for (String id : sel) { EdObj o = model.objs.get(id); if (o != null && !"connector".equals(o.type)) selOrig.put(id, o); }
         selOrigBox = new RectF(selBox);
+        guideXs = null;
+        guideX = guideY = Float.NaN;
         if (listener != null) listener.selection(null);
         return true;
     }
@@ -1424,6 +1432,9 @@ final class NotebookView extends View {
             nearDirty = true;
         }
         transform(x, y, s);
+        edgeX = x; edgeY = y;
+        removeCallbacks(edge);
+        if (selHandle == MOVE && (y < topInset + 46 * density || y > getHeight() - bottomInset - 46 * density)) postOnAnimation(edge);
         invalidate();
     }
 
@@ -1529,11 +1540,55 @@ final class NotebookView extends View {
 
     /** lines up with the page's middle and other items' edges as it's dragged */
     private float guideX = Float.NaN, guideY = Float.NaN;
-    private double[] guide(double dx, double dy) { return new double[] {dx, dy}; }
+    private double[] guide(double dx, double dy) {
+        guideX = guideY = Float.NaN;
+        if (!pref("guides", true) || selPage == null) return new double[] {dx, dy};
+        if (guideXs == null) {
+            List<Float> xs = new ArrayList<>(), ys = new ArrayList<>();
+            xs.add((float) selPage.w / 2);
+            ys.add((float) selPage.h / 2);
+            int n = 0;
+            for (EdObj o : model.on(selPage.owner)) {
+                if (o.isStroke() || "connector".equals(o.type) || selOrig.containsKey(o.id) || ++n > 80) continue;
+                RectF b = o.pageBounds();
+                xs.add(b.left); xs.add(b.centerX()); xs.add(b.right);
+                ys.add(b.top); ys.add(b.centerY()); ys.add(b.bottom);
+            }
+            guideXs = xs; guideYs = ys;
+        }
+        double tol = 5 * density / scale(), bx = tol, by = tol, ox = dx, oy = dy;
+        RectF b = selOrigBox;
+        for (float g : guideXs) for (float e : new float[] {b.left, b.centerX(), b.right}) { double d = g - (e + ox); if (Math.abs(d) < bx) { bx = Math.abs(d); dx = ox + d; guideX = g; } }
+        for (float g : guideYs) for (float e : new float[] {b.top, b.centerY(), b.bottom}) { double d = g - (e + oy); if (Math.abs(d) < by) { by = Math.abs(d); dy = oy + d; guideY = g; } }
+        String now = guideX + "|" + guideY;
+        if (!now.equals(guideWas) && !now.equals("NaN|NaN")) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        guideWas = now;
+        return new double[] {dx, dy};
+    }
+    private List<Float> guideXs, guideYs;
+    private String guideWas = "";
+
+    /** dragged to the top or bottom of the screen: the pages scroll along */
+    private float edgeX, edgeY;
+    private final Runnable edge = new Runnable() {
+        @Override public void run() {
+            if (!selDragging || !selMoved || selHandle != MOVE) return;
+            float t = topInset + 46 * density, b = getHeight() - bottomInset - 46 * density, v = edgeY < t ? Math.min(1, (t - edgeY) / (46 * density)) : edgeY > b ? -Math.min(1, (edgeY - b) / (46 * density)) : 0;
+            if (v == 0) return;
+            float was = offY;
+            offY += v * 11 * density;
+            clamp();
+            selSY += offY - was;
+            transform(edgeX, edgeY, scale());
+            invalidate();
+            postOnAnimation(this);
+        }
+    };
 
     private void lassoUp(float x, float y) {
         if (selDragging) {
             selDragging = false;
+            removeCallbacks(edge);
             if (!selMoved) {
                 lifted.clear();
                 // a tap on the only thing selected: type in it, else its menu again
@@ -1563,7 +1618,9 @@ final class NotebookView extends View {
         double[] poly = lasso.toArray();
         lasso.clear();
         // a tap: the item there
-        if (Math.hypot(x - downX, y - downY) < 6 * density && poly.length < 60) {
+        double far = 0;
+        for (int i = 0; i + 1 < poly.length; i += 3) far = Math.max(far, Math.hypot(poly[i] - poly[0], poly[i + 1] - poly[1]) * scale());
+        if (far < 8 * density) {
             EdObj o = itemAt(selPage, poly[0], poly[1], true);
             if (o != null && !model.fixed(o)) select(selPage, withGroup(o)); else invalidate();
             return;
@@ -1734,6 +1791,8 @@ final class NotebookView extends View {
         }
         if (using != null) { using.touch(e); if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) using = null; return true; }
         if (act == MotionEvent.ACTION_POINTER_DOWN) fingers = Math.max(fingers, e.getPointerCount());
+        // (a pen among them, or anything drawn: never an undo tap)
+        for (int i = 0; i < e.getPointerCount(); i++) if (e.getToolType(i) != MotionEvent.TOOL_TYPE_FINGER) fingersMoved = true;
         if (act == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() == 2) { fingerX[0] = e.getX(0); fingerY[0] = e.getY(0); }
         if (act == MotionEvent.ACTION_MOVE && fingers >= 2 && Math.hypot(e.getX(0) - fingerX[0], e.getY(0) - fingerY[0]) > 14 * density) fingersMoved = true;
         if (lasering) {

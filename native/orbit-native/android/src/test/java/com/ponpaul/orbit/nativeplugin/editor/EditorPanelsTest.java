@@ -26,7 +26,7 @@ public class EditorPanelsTest {
         r.tap("This page"); r.shot("page-menu"); r.tap("Change paper…"); r.shot("paper"); r.tap("Grid paper"); assertEquals("grid", r.cmd("page-template").optString("template"));
         r.tap("Close pages");
         assertNull(r.s.pagesPanel);
-        r.tap("Next page"); r.settle(); assertEquals(1, r.s.pages.currentPage());
+        r.tap("Next page"); for (int i = 0; i < 6; i++) r.shot("next"); assertEquals(1, r.s.pages.currentPage());
     }
 
     @Test public void menus() throws Exception {

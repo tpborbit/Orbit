@@ -11,7 +11,7 @@ shot() { d=$(adb shell dumpsys SurfaceFlinger --display-id 2>/dev/null | grep -o
 # a named screenshot whenever the app logs "ORBITTEST snap <name>" (from the start: the editor's own tour, then the pages')
 mkdir -p emu-out/tour
 watch() { n=0; while true; do
-  grep -o "ORBITTEST snap [A-Za-z0-9_-]*" emu-out/logcat.txt 2>/dev/null | awk '{print $3}' > /tmp/snaps.txt || true
+  grep -oE "ORBITTEST:? snap [A-Za-z0-9_-]+" emu-out/logcat.txt 2>/dev/null | awk "{print \$NF}" > /tmp/snaps.txt || true
   while [ "$n" -lt "$(wc -l < /tmp/snaps.txt)" ]; do n=$((n+1)); nm=$(sed -n "${n}p" /tmp/snaps.txt); shot "tour/$(printf %03d $n)-$nm"; done
   sleep 0.3; done; }
 set +x; watch & WATCH=$!; set -x

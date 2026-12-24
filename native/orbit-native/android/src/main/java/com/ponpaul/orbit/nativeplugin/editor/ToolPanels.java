@@ -122,6 +122,8 @@ final class ToolPanels {
         l.add(Ui.LINE);
         l.add(new Ui.Item("text-select", "Select all on this page", s::selectAll));
         if (s.clip.has()) l.add(new Ui.Item("clipboard-paste", "Paste", () -> s.clip.paste(null, 0, 0)));
+        boolean g = s.pages.pref("guides", true);
+        l.add(new Ui.Item("between-horizontal-start", "Line up while moving", () -> s.pages.pref("guides", !g)).on(g));
         ui.menu(anchor, null, l);
     }
 
