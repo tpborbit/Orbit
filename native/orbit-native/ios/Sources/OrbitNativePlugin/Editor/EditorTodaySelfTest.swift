@@ -97,6 +97,6 @@ extension EditorViewController {
                 a.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: a.length)) { v, _, _ in if (v as? UIColor) == .systemBlue { blue = true } }
                 SelfTest.log(blue ? "cards cloze blank PASS" : "cards cloze blank FAIL")
             }),
-        ]
+        ] + studyShellSteps()
     }
 }

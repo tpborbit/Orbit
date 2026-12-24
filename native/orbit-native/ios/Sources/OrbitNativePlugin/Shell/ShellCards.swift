@@ -325,7 +325,9 @@ final class ShellCardStudy: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        preferredContentSize = CGSize(width: 620, height: 640)
+        // (taller when there are pictures to look at)
+        let pictures = queue.contains { $0.num("img") > 0 }
+        preferredContentSize = CGSize(width: 620, height: pictures ? 760 : 640)
         view.backgroundColor = theme.bg
         let close = UIButton(type: .system)
         close.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26)), for: .normal)
@@ -450,8 +452,7 @@ final class ShellCardStudy: UIViewController {
         revealed = false
         front.attributedText = ShellCardPictures.clozed(c.str("front"), font: front.font, color: theme.text, blank: theme.accentText)
         back.text = c.str("back")
-        ShellCardPictures.fill(frontPics, ids: c["fi"] as? [String] ?? [])
-        ShellCardPictures.fill(backPics, ids: c["bi"] as? [String] ?? [])
+        fillPictures(c, shown: false)
         line.isHidden = true
         back.isHidden = true
         backPics.isHidden = true
@@ -462,12 +463,22 @@ final class ShellCardStudy: UIViewController {
         UIAccessibility.post(notification: .layoutChanged, argument: front)
     }
 
-    private func reveal() {
+    /// the card's pictures; one picture alone gets more room, and covered labels show once the answer is asked for
+    private func fillPictures(_ c: [String: Any], shown: Bool) {
+        let f = c["fi"] as? [String] ?? [], b = c["bi"] as? [String] ?? []
+        let tall = f.count + b.count == 1
+        ShellCardPictures.fill(frontPics, ids: f, cover: c["cover"] as? [String: Any], shown: shown, tall: tall)
+        ShellCardPictures.fill(backPics, ids: b, tall: tall)
+    }
+
+    func reveal() {
         guard let c = queue.first, !revealed else { return }
         revealed = true
-        line.isHidden = false
-        back.isHidden = false
+        if c["cover"] is [String: Any] { fillPictures(c, shown: true) }
+        // (a covered label whose word couldn't be read: the picture is the answer)
+        back.isHidden = c.str("back").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         backPics.isHidden = backPics.arrangedSubviews.isEmpty
+        line.isHidden = back.isHidden && backPics.isHidden
         show.isHidden = true
         grades.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let next = (c["next"] as? [NSNumber])?.map { $0.intValue } ?? [0, 1, 1, 3]
@@ -588,7 +599,9 @@ final class ShellDeckCards: UITableViewController {
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.addAction(UIAlertAction(title: "Save", style: .default) { _ in
             let f = a.textFields?[0].text ?? "", b = a.textFields?[1].text ?? ""
-            if !f.trimmingCharacters(in: .whitespaces).isEmpty && !b.trimmingCharacters(in: .whitespaces).isEmpty {
+            // (a picture card's answer can be the picture alone)
+            let answered = !b.trimmingCharacters(in: .whitespaces).isEmpty || card.str("src") == "picture"
+            if !f.trimmingCharacters(in: .whitespaces).isEmpty && answered {
                 OrbitShell.command("cardSave", ["id": card.str("id"), "front": f, "back": b])
             }
         })
@@ -686,7 +699,8 @@ enum ShellCardPictures {
         calls.forEach { $0(i) }
     }
 
-    static func fill(_ box: UIStackView, ids: [String]) {
+    /// `cover`: labels hidden on the picture (cards.ts CardCover); `shown`: the one asked for is uncovered
+    static func fill(_ box: UIStackView, ids: [String], cover: [String: Any]? = nil, shown: Bool = false, tall: Bool = false) {
         box.arrangedSubviews.forEach { $0.removeFromSuperview() }
         box.isHidden = ids.isEmpty
         for id in ids.prefix(3) {
@@ -694,10 +708,44 @@ enum ShellCardPictures {
             v.contentMode = .scaleAspectFit
             v.layer.cornerRadius = 8
             v.clipsToBounds = true
-            v.heightAnchor.constraint(equalToConstant: 150).isActive = true
+            // its usual height, less when the words need the room
+            let h = v.heightAnchor.constraint(equalToConstant: tall ? 260 : 150)
+            h.priority = UILayoutPriority(700)
+            h.isActive = true
+            v.heightAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
+            v.setContentCompressionResistancePriority(UILayoutPriority(200), for: .vertical)
+            v.setContentHuggingPriority(UILayoutPriority(100), for: .vertical)
             v.accessibilityIdentifier = "shell-card-picture"
             box.addArrangedSubview(v)
-            image(id) { [weak v] i in v?.image = i }
+            image(id) { [weak v] (i: UIImage) in
+                if let c = cover { v?.image = covered(i, c, shown: shown) } else { v?.image = i }
+            }
+        }
+    }
+
+    /// the picture with its boxes: the asked one in colour (only its outline once shown), the others grey
+    static func covered(_ img: UIImage, _ cover: [String: Any], shown: Bool) -> UIImage {
+        guard let boxes = cover["boxes"] as? [[NSNumber]] else { return img }
+        let at = Int(cover.num("at"))
+        let size = img.size
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = img.scale
+        let ask = UIColor(red: 0.04, green: 0.52, blue: 1, alpha: 1)
+        let other = UIColor(red: 0.79, green: 0.8, blue: 0.82, alpha: 1)
+        return UIGraphicsImageRenderer(size: size, format: f).image { _ in
+            img.draw(in: CGRect(origin: .zero, size: size))
+            for (i, b) in boxes.enumerated() where b.count == 4 {
+                let v: [CGFloat] = b.map { CGFloat($0.doubleValue) }
+                let r = CGRect(x: v[0] * size.width, y: v[1] * size.height, width: v[2] * size.width, height: v[3] * size.height)
+                let p = UIBezierPath(rect: r)
+                p.lineWidth = max(2, size.width / 300)
+                if i != at || !shown {
+                    (i == at ? ask : other).setFill()
+                    p.fill()
+                }
+                (i == at ? ask : UIColor(white: 0.55, alpha: 1)).setStroke()
+                p.stroke()
+            }
         }
     }
 

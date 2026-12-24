@@ -1477,6 +1477,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 self?.selectionOwner = selPageRef.page.ownerId
                 self?.shareScreenshot(from: bar)
             },
+            b("Flash card", "rectangle.on.rectangle.angled") { [weak self] in self?.makeFlashcard(from: path, on: selPageRef) },
             b("", "xmark") { close() },
         ])
         row.spacing = 2

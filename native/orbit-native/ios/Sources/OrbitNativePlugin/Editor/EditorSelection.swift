@@ -293,6 +293,7 @@ extension EditorViewController {
             UIAction(title: "Bring to front", image: icon("bring-to-front", size: 18)) { [weak self] _ in self?.reorder(front: true) },
             UIAction(title: "Send to back", image: icon("send-to-back", size: 18)) { [weak self] _ in self?.reorder(front: false) },
             UIAction(title: "Lock", image: icon("lock", size: 18)) { [weak self] _ in self?.setLocked(true) },
+            UIAction(title: "Flash card…", image: UIImage(systemName: "rectangle.on.rectangle.angled")) { [weak self] _ in self?.makeFlashcard() },
             UIMenu(title: "Screenshot", image: icon("camera", size: 18), children: [
                 UIAction(title: "Copy", image: icon("copy", size: 18)) { [weak self] _ in if let i = self?.screenshot() { UIPasteboard.general.image = i } },
                 UIAction(title: "Save / Share…", image: icon("share", size: 18)) { [weak self] _ in self?.shareScreenshot(from: self?.selectionBar) },

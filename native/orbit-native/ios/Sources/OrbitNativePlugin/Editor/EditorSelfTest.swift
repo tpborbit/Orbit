@@ -862,6 +862,7 @@ extension EditorViewController {
         ]
         // My handwriting: its notebook steps before the editor closes, its library steps before the last one
         var all = full
+        if let i = all.firstIndex(where: { $0.0 == "close editor → home (pets)" }) { all.insert(contentsOf: flashcardSelfTestSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0 == "close editor → home (pets)" }) { all.insert(contentsOf: handwritingSelfTestSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.handwritingShellSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.todayShellSteps(), at: i) }
