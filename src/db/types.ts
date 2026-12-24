@@ -574,6 +574,8 @@ export interface FocusPrefs {
   autoStartBreak?: boolean
   sound: boolean
   notifications: boolean
+  /** the screen stays on while a focus session runs (missing = on) */
+  keepAwake?: boolean
   preset: '25/5' | '50/10' | 'custom'
 }
 

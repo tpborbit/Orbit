@@ -5,11 +5,11 @@ import { getSettings } from '../db/repo'
 import type { FocusMode, FocusPrefs, FocusSession } from '../db/types'
 import * as T from '../lib/timer'
 import { newId, toDateKey } from '../lib/util'
+import { breakNow, cupFor } from '../lib/focusRooms'
 import { toast } from '../components/glass/toast'
 import { petCheer } from '../features/pets/cheer'
 
-export const modeMinutes = (mode: FocusMode, p: FocusPrefs) =>
-  mode === 'focus' ? p.focusMin : mode === 'short_break' ? p.shortBreakMin : p.longBreakMin
+export const modeMinutes = (mode: FocusMode, p: FocusPrefs) => (mode === 'focus' ? p.focusMin : mode === 'short_break' ? p.shortBreakMin : p.longBreakMin)
 
 export const MODE_LABEL: Record<FocusMode, string> = {
   focus: 'Focus',
@@ -40,6 +40,11 @@ interface FocusStore {
   /** sessions whose "good job" screen was already shown */
   cafeAcked: string | null
   startCafe: (o: Omit<CafeOrder, 'sessionId' | 'orderNo'>) => void
+  /**
+   * The iPad's Start, One more and Start break (the same in every focus room): the wanted mode starts, a break
+   * that is still running is ended first, a running session of that mode carries on.
+   */
+  begin: (o: { mode?: FocusMode | 'break'; noLimit?: boolean; note?: string; cafe?: { drink: DrinkId; name: string } }) => Promise<void>
   /** finish the current session now, counting it as completed */
   finishNow: () => void
   ackCafe: (sessionId: string) => void
@@ -61,7 +66,7 @@ interface FocusStore {
   /** Stop early. Records the partial session if any focus time was spent. */
   reset: () => Promise<void>
   setMode: (mode: FocusMode) => Promise<void>
-  setLink: (link: { taskId?: string; projectId?: string; subject?: string }) => void
+  setLink: (link: { taskId?: string; projectId?: string; subject?: string; note?: string }) => void
   applyPrefs: (p: FocusPrefs) => void
   openVideo: (id: string | null, queue?: string[]) => void
   nextVideo: () => void
@@ -149,6 +154,30 @@ export const useFocus = create<FocusStore>()(
           now,
         }))
       },
+      begin: async (o) => {
+        const prefs = (await getSettings()).focus
+        const was = get().timer
+        const mode = o.mode === 'break' ? (was.mode === 'focus' ? breakNow(was.focusCount, prefs.sessionsBeforeLong) : was.mode) : (o.mode ?? 'focus')
+        const note = o.note ?? was.note
+        if (was.mode !== mode) await get().setMode(mode)
+        const now = Date.now()
+        const t = get().timer
+        if (t.status !== 'idle') {
+          set({ timer: T.start(t, now, newId()), now })
+          return
+        }
+        const id = newId()
+        const focus = mode === 'focus'
+        const planned = focus && o.noLimit ? UNLIMITED_MS : modeMinutes(mode, prefs) * 60_000
+        const prev = get().cafe
+        set({
+          ...(focus && o.cafe
+            ? { cafe: { ...o.cafe, size: cupFor(prefs.focusMin, o.noLimit), intent: note ?? '', taskId: t.taskId, sessionId: id, orderNo: ((prev?.orderNo ?? 400) % 999) + 1 } }
+            : {}),
+          timer: T.start({ ...T.reset(t, planned), note: focus ? note : undefined }, now, id),
+          now,
+        })
+      },
       finishNow: () => {
         const now = Date.now()
         set((s) => {
@@ -218,7 +247,17 @@ export const useFocus = create<FocusStore>()(
     {
       name: 'orbit-focus',
       version: 1,
-      partialize: (s) => ({ cafe: s.cafe, cafeAcked: s.cafeAcked, timer: s.timer, videoId: s.videoId, videoOpen: s.videoOpen, videoCollapsed: s.videoCollapsed, videoSize: s.videoSize, videoPos: s.videoPos, queue: s.queue }),
+      partialize: (s) => ({
+        cafe: s.cafe,
+        cafeAcked: s.cafeAcked,
+        timer: s.timer,
+        videoId: s.videoId,
+        videoOpen: s.videoOpen,
+        videoCollapsed: s.videoCollapsed,
+        videoSize: s.videoSize,
+        videoPos: s.videoPos,
+        queue: s.queue,
+      }),
     },
   ),
 )

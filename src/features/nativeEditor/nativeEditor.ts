@@ -23,11 +23,10 @@ import { PACKS, stickerPng } from '../stickers/packs'
 import type { NativeRequest } from './NativePicker'
 import { usePlayback, useRecorder, deleteRecording } from '../recording/recorder'
 import { getSettings, updateSettings, setTaskDone, createTask, createProject } from '../../db/repo'
-import { useFocus, MODE_LABEL, type CupSize, type DrinkId } from '../../stores/focus'
-import type { FocusMode, FocusPrefs } from '../../db/types'
+import { useFocus, MODE_LABEL } from '../../stores/focus'
+import { nativeFocusAction, type NativeFocusCommand } from '../nativeShell/nativeFocus'
 import { elapsed, remaining } from '../../lib/timer'
-import { activeLayers, onAmbienceChange, setLayer, stopAll, type AmbienceKind } from '../cafe/ambience'
-import { cafeCupPng, cafeRoomPngs } from './cafeArt'
+import { activeLayers, onAmbienceChange } from '../cafe/ambience'
 import { knownPet, petFrames } from './petArt'
 import { toolIconPngs } from './iconPng'
 import { useNativeEditorOpen } from './openState'
@@ -655,104 +654,10 @@ export async function openNativeEditor(
             break
           }
           case 'focus': {
-            // the native Focus page's buttons: the same actions as the web Focus page
-            const a = c as unknown as { action: string; mode?: FocusMode; taskId?: string | null; projectId?: string | null; preset?: FocusPrefs['preset']; prefs?: FocusPrefs; day?: string; videoId?: string }
-            const f = useFocus.getState()
-            const prefs = (await getSettings()).focus
-            switch (a.action) {
-              case 'start': f.start(); break
-              case 'pause': f.pause(); break
-              case 'resume': f.resume(); break
-              case 'reset': await f.reset(); break
-              case 'mode': if (a.mode) await f.setMode(a.mode); break
-              case 'skip': {
-                const t = f.timer
-                await f.setMode(t.mode === 'focus' ? (t.focusCount + 1 >= prefs.sessionsBeforeLong ? 'long_break' : 'short_break') : 'focus')
-                break
-              }
-              case 'link': {
-                if (a.taskId !== undefined) {
-                  const task = a.taskId ? await db.tasks.get(a.taskId) : undefined
-                  f.setLink({ taskId: a.taskId || undefined, projectId: task?.projectId ?? f.timer.projectId, subject: task?.subject ?? f.timer.subject })
-                } else f.setLink({ projectId: a.projectId || undefined })
-                break
-              }
-              case 'preset': {
-                const p = a.preset === '25/5' ? { focusMin: 25, shortBreakMin: 5 } : a.preset === '50/10' ? { focusMin: 50, shortBreakMin: 10 } : {}
-                await updateSettings({ focus: { ...prefs, ...p, preset: a.preset ?? 'custom' } })
-                useFocus.getState().applyPrefs({ ...prefs, ...p, preset: a.preset ?? 'custom' })
-                break
-              }
-              case 'prefs':
-                if (a.prefs) {
-                  await updateSettings({ focus: a.prefs })
-                  useFocus.getState().applyPrefs(a.prefs)
-                }
-                break
-              case 'log-day':
-                if (a.day) logDay = a.day
-                break
-              case 'video':
-                if (a.videoId) f.openVideo(a.videoId, (await db.videos.toArray()).map((v) => v.id))
-                break
-              case 'video-next': f.nextVideo(); break
-              case 'video-prev': f.prevVideo(); break
-              case 'video-close': f.openVideo(null); break
-              case 'video-collapse': f.setVideoCollapsed(!f.videoCollapsed); break
-              case 'video-size': f.setVideoSize(((c as unknown as { size: 's' | 'm' | 'l' }).size) ?? 'm'); break
-            }
-            void sendFocus()
-            break
-          }
-          case 'cafe': {
-            // the native Café: same actions as CafeMode.tsx
-            const a = c as unknown as { action: string; drink?: DrinkId; size?: CupSize; name?: string; intent?: string; taskId?: string; k?: AmbienceKind; vol?: number; w?: number; h?: number; rain?: boolean; fill?: number; cupSize?: number; key?: string }
-            const f = useFocus.getState()
-            switch (a.action) {
-              case 'start':
-                if (!a.drink || !a.size) break
-                try { localStorage.setItem('orbit-cafe-name', (a.name ?? '').trim()) } catch { /* private mode */ }
-                f.startCafe({ drink: a.drink, size: a.size, name: (a.name ?? '').trim(), intent: (a.intent ?? '').trim(), taskId: a.taskId || undefined })
-                break
-              case 'finish': f.finishNow(); break
-              case 'did-it':
-                if (f.cafe?.taskId) {
-                  const tk = await db.tasks.get(f.cafe.taskId)
-                  if (tk && tk.status !== 'done') await setTaskDone(tk.id, true)
-                }
-                break
-              case 'next':
-                if (f.cafe) f.ackCafe(f.cafe.sessionId)
-                if (f.timer.mode !== 'focus') await f.setMode('focus')
-                break
-              case 'break':
-                if (f.cafe) f.ackCafe(f.cafe.sessionId)
-                if (useFocus.getState().timer.status === 'idle') useFocus.getState().start()
-                break
-              case 'leave':
-                if (f.cafe) f.ackCafe(f.cafe.sessionId)
-                stopAll()
-                break
-              case 'ambience':
-                if (a.k) setLayer(a.k, a.vol ?? 0)
-                break
-              case 'room': {
-                try {
-                  const r = await cafeRoomPngs(a.w ?? 1000, a.h ?? 620, activeLayers().includes('rain'))
-                  send({ cafeRoom: { ...r, w: a.w, h: a.h } })
-                } catch (e) {
-                  send({ toast: `The café couldn’t be drawn: ${(e as Error).message}` })
-                }
-                return
-              }
-              case 'cup':
-                try {
-                  if (a.drink) send({ cafeCup: { key: a.key, png: await cafeCupPng(a.drink, a.fill ?? 1, a.name || undefined, a.cupSize ?? 150) } })
-                } catch {
-                  /* the next tick asks again */
-                }
-                return
-            }
+            // the native focus rooms' buttons (the same ones as on the Focus page)
+            const a = c as unknown as NativeFocusCommand & { day?: string }
+            if (a.action === 'log-day') logDay = a.day || logDay
+            else await nativeFocusAction(a)
             void sendFocus()
             break
           }
@@ -1435,7 +1340,9 @@ export async function openNativeEditor(
       const projects = await db.projects.toArray()
       const log = (await db.focusSessions.where('date').equals(logDay).toArray()).sort((a, b) => b.startedAt - a.startedAt)
       const videos = await db.videos.toArray()
-      const title = (id?: string) => (id ? tasks.find((x) => x.id === id)?.title ?? null : null)
+      // (a task ticked off since still names its sessions)
+      const names = new Map((await db.tasks.bulkGet([...new Set([...log, ...today].flatMap((x) => (x.taskId ? [x.taskId] : [])))])).flatMap((x) => (x ? [[x.id, x.title] as const] : [])))
+      const row = (x: (typeof log)[number]) => ({ id: x.id, mode: x.mode, startedAt: x.startedAt, endedAt: x.endedAt, elapsedMs: x.elapsedMs, status: x.status, taskId: x.taskId ?? '', title: names.get(x.taskId ?? '') ?? x.note ?? x.subject ?? MODE_LABEL[x.mode], cafe: !!x.cafe })
       send({
         focus: {
           label: MODE_LABEL[t.mode],
@@ -1453,15 +1360,13 @@ export async function openNativeEditor(
           projects: projects.map((x) => ({ id: x.id, name: x.name, icon: x.icon ?? '' })),
           logDay,
           today: toDateKey(),
-          log: log.map((x) => ({ id: x.id, mode: x.mode, startedAt: x.startedAt, elapsedMs: x.elapsedMs, status: x.status, title: title(x.taskId) ?? x.note ?? MODE_LABEL[x.mode], cafe: !!x.cafe })),
+          subject: t.subject ?? '',
+          note: t.note ?? '',
+          log: log.map(row),
+          todayLog: today.sort((a, b) => b.startedAt - a.startedAt).map(row),
           videos: videos.map((v) => ({ id: v.id, title: v.title, channel: v.channel ?? '' })),
-          cafe: f.cafe,
-          cafeAcked: f.cafeAcked,
-          cafeLast: f.cafe ? ((s) => (s ? { status: s.status, elapsedMs: s.elapsedMs } : null))(await db.focusSessions.get(f.cafe.sessionId)) : null,
-          cafeTask: f.cafe?.taskId ? ((x) => (x ? { title: x.title, status: x.status } : null))(await db.tasks.get(f.cafe.taskId)) : null,
           elapsedMs: elapsed(t, Date.now()),
           ambience: activeLayers(),
-          cafeName: (() => { try { return localStorage.getItem('orbit-cafe-name') ?? '' } catch { return '' } })(),
           sessionId: t.sessionId ?? null,
           // the Study With Me player (drawn natively over the editor)
           study: await (async () => {
@@ -1479,7 +1384,6 @@ export async function openNativeEditor(
     const onCheer = (e: Event) => send({ petCheer: (e as CustomEvent<string>).detail })
     window.addEventListener('orbit:pet-cheer', onCheer)
     let lastTimer = useFocus.getState().timer
-    let lastCafe = useFocus.getState().cafe
     let lastVideo = `${useFocus.getState().videoId}|${useFocus.getState().videoOpen}|${useFocus.getState().videoCollapsed}|${useFocus.getState().videoSize}`
     // files opened from another app while the editor is open: ask there (the web's dialog is hidden behind it)
     let incomingAsked = 0
@@ -1496,9 +1400,8 @@ export async function openNativeEditor(
     askIncoming(useIncoming.getState().files)
     const unFocus = useFocus.subscribe((st) => {
       const v = `${st.videoId}|${st.videoOpen}|${st.videoCollapsed}|${st.videoSize}`
-      if (st.timer === lastTimer && st.cafe === lastCafe && v === lastVideo) return
+      if (st.timer === lastTimer && v === lastVideo) return
       lastTimer = st.timer
-      lastCafe = st.cafe
       lastVideo = v
       void sendFocus()
     })
