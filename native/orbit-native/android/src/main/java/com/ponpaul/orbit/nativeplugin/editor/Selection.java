@@ -120,6 +120,8 @@ final class Selection {
         if (one != null && "image".equals(one.type)) {
             add(l, "crop", "Crop", () -> s.pictures.crop(one));
             add(l, "rotate-cw", "Rotate 90°", this::quarter);
+            if (one.data().optString("originalFileId").isEmpty()) add(l, "wand-2", "Cut out the background", () -> s.pictures.cutOut(one));
+            else add(l, "image", "Put the background back", () -> s.pictures.uncut(one));
             add(l, "replace", "Replace picture", () -> s.pictures.replace(one));
         }
         if (types.contains("image") || shape || tape) add(l, "contrast", "Opacity", this::opacity);

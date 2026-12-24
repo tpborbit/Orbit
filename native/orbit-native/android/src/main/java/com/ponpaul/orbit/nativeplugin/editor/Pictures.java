@@ -190,12 +190,53 @@ final class Pictures {
     private Consumer<Bitmap> wanting;
     private String wantId;
     void file(JSONObject o) {
-        if (wanting == null || !o.optString("fileId").equals(wantId)) return;
         byte[] d = Base64.decode(o.optString("b64"), Base64.DEFAULT);
+        if (wanting == null || !o.optString("fileId").equals(wantId)) { s.pages.gifs.file(o.optString("fileId"), d); return; }
         Bitmap b = BitmapFactory.decodeByteArray(d, 0, d.length);
         Consumer<Bitmap> w = wanting;
         wanting = null;
         if (b == null) ui.toast("This picture's file can't be read"); else w.accept(b);
+    }
+    /** the subject alone, its background gone; the whole picture is kept (Put the background back) */
+    void cutOut(EdObj o) {
+        ui.toast("Finding the subject…");
+        String fid = o.data().optString("fileId"), whole = o.data().optString("originalFileId", fid);
+        wantId = fid;
+        wanting = b -> {
+            try {
+                CutOut.of(b.getConfig() == Bitmap.Config.ARGB_8888 ? b : b.copy(Bitmap.Config.ARGB_8888, false), cut -> {
+                    if (cut == null) { ui.toast("No clear subject in this picture"); return; }
+                    String id = EdObj.newId();
+                    waiting.put(id, r -> swap(o.id, r.optString("fileId"), r.optDouble("width", 0), whole));
+                    s.cmd("store-file", "reqId", id, "data", b64(png(cut)), "name", "Cut-out.png", "type", "image/png");
+                }, e -> ui.toast("The cut-out is being fetched from Google Play services. Try again in a minute"));
+            } catch (Throwable e) { ui.toast("Cutting out needs Google Play services"); }
+        };
+        s.cmd("image-file", "fileId", wantId, "raw", true);
+    }
+    void uncut(EdObj o) {
+        String whole = o.data().optString("originalFileId");
+        wantId = whole;
+        wanting = b -> swap(o.id, whole, b.getWidth(), "");
+        s.cmd("image-file", "fileId", whole, "raw", true);
+    }
+    /** another file for the same picture: its crop and outline stay where they are */
+    private void swap(String id, String fid, double wide, String whole) {
+        EdObj now = s.model.objs.get(id);
+        if (now == null || fid.isEmpty()) return;
+        double nw = now.data().optDouble("naturalWidth", wide), k = wide > 0 && nw > 0 ? wide / nw : 1;
+        EdObj n = now.with(x -> {
+            x.put("fileId", fid);
+            if (whole.isEmpty()) x.remove("originalFileId"); else x.put("originalFileId", whole);
+            if (Math.abs(k - 1) < 0.002) return;
+            x.put("naturalWidth", wide); x.put("naturalHeight", x.optDouble("naturalHeight") * k);
+            JSONObject c = x.optJSONObject("crop");
+            if (c != null) { JSONObject q = new JSONObject(); for (String z : new String[] {"x", "y", "width", "height"}) q.put(z, c.optDouble(z) * k); x.put("crop", q); }
+            JSONArray l = x.optJSONArray("clip");
+            if (l != null) { JSONArray q = new JSONArray(); for (int i = 0; i < l.length(); i++) q.put(l.optDouble(i) * k); x.put("clip", q); }
+        });
+        s.pages.one(n);
+        s.pages.refreshSelection();
     }
     void crop(EdObj o) {
         wantId = o.data().optString("fileId");

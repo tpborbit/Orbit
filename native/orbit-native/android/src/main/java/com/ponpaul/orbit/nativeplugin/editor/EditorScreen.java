@@ -90,6 +90,7 @@ public final class EditorScreen extends FrameLayout {
         setClickable(true);
         OrbitShell.systemBars(a, ui.desk, ui.desk, cfg.dark);
         pages = new NotebookView(a, cfg, model);
+        pages.gifs.ask = id -> cmd("image-file", "fileId", id, "raw", true);
         clip = new Clip(this);
         pictures = new Pictures(this);
         selection = new Selection(this);
@@ -166,7 +167,8 @@ public final class EditorScreen extends FrameLayout {
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
         if (w != ow) post(() -> { buildTop(); layoutBars(); ui.closeAll(); });
-        else post(this::layoutBars);
+        // (some keyboards make the window shorter instead of covering it)
+        else post(() -> { layoutBars(); typing.keyboard(imeBottom); });
     }
 
     /** the bars in their places, and the pages between them */
@@ -174,7 +176,7 @@ public final class EditorScreen extends FrameLayout {
         if (bar == null) return;
         top.setPadding(leftInsetPx, topInsetPx, rightInsetPx, 0);
         top.setVisibility(full ? GONE : VISIBLE);
-        bar.setVisibility(full && !bar.mini || typing.on() && !bar.mini && (ui.phone() || imeBottom > 0 && getHeight() - imeBottom < ui.px(620)) ? GONE : VISIBLE);
+        bar.setVisibility(full && !bar.mini || typing.on() && !bar.mini && (ui.phone() || getHeight() - imeBottom < ui.px(620)) ? GONE : VISIBLE);
         bar.build();
         bar.place();
         float was = pages.topInset;
@@ -637,6 +639,7 @@ public final class EditorScreen extends FrameLayout {
                     NotebookView.Snap x = new NotebookView.Snap();
                     x.bmp = bmp;
                     x.at = s.optString("updatedAt");
+                    x.animated = s.optBoolean("animated");
                     float sx = (float) s.optDouble("x"), sy = (float) s.optDouble("y");
                     x.r = new RectF(sx, sy, sx + (float) s.optDouble("w"), sy + (float) s.optDouble("h"));
                     out.put(id, x);

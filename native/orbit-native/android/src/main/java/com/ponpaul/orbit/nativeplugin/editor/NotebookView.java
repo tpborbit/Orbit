@@ -157,8 +157,10 @@ final class NotebookView extends View {
     private int current = -1;
 
     /** the web's picture of an item it draws, and how the item lay when it was made (it follows the item till a new one comes) */
-    static final class Snap { Bitmap bmp; RectF r; String at = ""; double x, y, w, h, rot; boolean placed; }
+    static final class Snap { Bitmap bmp; RectF r; String at = ""; double x, y, w, h, rot; boolean placed, animated; }
     final Map<String, Snap> snaps = new HashMap<>();
+    final Gifs gifs = new Gifs(this);
+    boolean moving(String id) { return lifted.containsKey(id) || id.equals(hideId); }
 
     // PDF page images (at most ~140 MB of them)
     private final LinkedHashMap<String, Bitmap> pdf = new LinkedHashMap<>(8, 0.75f, true);
@@ -572,6 +574,15 @@ final class NotebookView extends View {
         }
         // zoomed in far: the sharp part on top once things are still
         if (!gesturing && !shown.isEmpty() && tooBig(shown, s)) drawNear(c, shown, s);
+        for (EdConfig.Page p : shown) {
+            if (!quiz.isEmpty()) break;
+            c.save();
+            c.translate((float) (offX + p.left * s), (float) (offY + p.top * s));
+            c.scale(s, s);
+            c.clipRect(0, 0, (float) p.w, (float) p.h);
+            gifs.draw(c, p);
+            c.restore();
+        }
         for (EdConfig.Page p : shown) drawLive(c, p, s);
         if (vis < 0) vis = cfg.pages.size() - 1;
         drawAddPage(c, s);
@@ -826,7 +837,7 @@ final class NotebookView extends View {
         }
     }
 
-    private void drawItem(Canvas c, EdObj o) {
+    void drawItem(Canvas c, EdObj o) {
         switch (o.type) {
             case "stroke": {
                 double op = o.opacity;
@@ -2150,4 +2161,7 @@ final class NotebookView extends View {
         model.commit(ch);
         return ch.size();
     }
+
+    @Override protected void onWindowVisibilityChanged(int vis) { super.onWindowVisibilityChanged(vis); gifs.still(vis != VISIBLE); }
+    @Override protected void onDetachedFromWindow() { gifs.still(true); super.onDetachedFromWindow(); }
 }

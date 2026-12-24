@@ -43,6 +43,8 @@ dependencies {
     implementation 'com.google.mlkit:digital-ink-recognition:18.1.0'
     // Scan pages: Google's document scanner (in Play services; nothing added to the app's size)
     implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1'
+    // Cut out the background (in Play services too)
+    implementation 'com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1'
 }
 
 // screenshots and checks of the native editor on the build machine (src/test, no emulator needed)

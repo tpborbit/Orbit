@@ -937,6 +937,21 @@ export async function openNativeEditor(
                 send({ toast: 'This picture’s file is missing.' })
                 break
               }
+              if ((c as unknown as { raw?: boolean }).raw) {
+                // as it is: a GIF to play, a photo to cut out (very big ones would fill the memory)
+                if (f.blob.size > 9_000_000) {
+                  if (f.type !== 'image/gif') send({ toast: 'This picture is too big for that.' })
+                  break
+                }
+                const data = await new Promise<string>((ok, no) => {
+                  const r = new FileReader()
+                  r.onload = () => ok(String(r.result).split(',')[1] ?? '')
+                  r.onerror = () => no(r.error)
+                  r.readAsDataURL(f.blob)
+                })
+                send({ imageFile: { fileId: id, type: f.type, b64: data } })
+                break
+              }
               const bmp = await createImageBitmap(f.blob)
               const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height))
               const cv = document.createElement('canvas')

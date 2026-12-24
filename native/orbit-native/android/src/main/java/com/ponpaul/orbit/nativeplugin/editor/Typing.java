@@ -49,7 +49,7 @@ final class Typing {
     @SuppressLint("ViewConstructor")
     private final class Box extends EditText {
         Box() { super(s.getContext()); }
-        @Override protected void onSelectionChanged(int a, int b) { super.onSelectionChanged(a, b); if (et == this) { post(Typing.this::fillBar); if (s.imeBottom > 0) inSight(); } }
+        @Override protected void onSelectionChanged(int a, int b) { super.onSelectionChanged(a, b); if (et == this) { post(Typing.this::fillBar); inSight(); } }
         @Override public boolean onKeyPreIme(int k, android.view.KeyEvent e) {
             if (k == android.view.KeyEvent.KEYCODE_ESCAPE && e.getAction() == android.view.KeyEvent.ACTION_DOWN) { finish(); return true; }
             return super.onKeyPreIme(k, e);
@@ -216,6 +216,7 @@ final class Typing {
         if (bar != null) placeBar();
         if (et == null) return;
         s.pages.typingRoom = ime;
+        if (ime == 0) s.pages.nudge(0);
         inSight();
         // (the bars may move with the keyboard; once more when all is still)
         et.postDelayed(this::inSight, 380);
@@ -231,8 +232,7 @@ final class Typing {
             float top = ((FrameLayout.LayoutParams) et.getLayoutParams()).topMargin + et.getPaddingTop();
             float most = s.getHeight() - Math.max(s.imeBottom, s.navBottom) - ui.px(76), least = (s.bar.getVisibility() == android.view.View.GONE ? s.topBarBottom() : s.pages.topInset) + ui.px(8);
             if (top + low > most) s.pages.nudge(Math.max(most - top - low, least - top - high));
-            else if (s.imeBottom > 0 && top + high < least) s.pages.nudge(least - top - high);
-            else if (s.imeBottom == 0) s.pages.nudge(0);
+            else if (top + high < least) s.pages.nudge(least - top - high);
         });
     }
 

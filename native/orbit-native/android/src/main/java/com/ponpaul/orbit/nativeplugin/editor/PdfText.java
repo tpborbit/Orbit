@@ -64,7 +64,7 @@ final class PdfText implements NotebookView.Overlay {
     private final Runnable ask = this::askLinks;
     private final java.util.Set<String> asked = new java.util.HashSet<>();
     void pageShown() { s.removeCallbacks(ask); s.postDelayed(ask, 500); }
-    private void askLinks() { EdConfig.Page q = s.page(); if ("pdf".equals(q.kind) && asked.add(q.id)) s.cmd("page-links", "pageId", q.id); }
+    private void askLinks() { EdConfig.Page q = s.page(); if ("pdf".equals(q.kind) && asked.add(q.id)) { s.cmd("page-links", "pageId", q.id); if (!kept.containsKey(q.id)) s.cmd("page-words", "pageId", q.id); } }
     JSONObject linkAt(EdConfig.Page q, double x, double y) {
         JSONArray l = links.get(q.id);
         for (int i = 0; l != null && i < l.length(); i++) { JSONObject o = l.optJSONObject(i); if (x >= o.optDouble("x") && y >= o.optDouble("y") && x <= o.optDouble("x") + o.optDouble("w") && y <= o.optDouble("y") + o.optDouble("h")) return o; }
