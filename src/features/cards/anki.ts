@@ -11,7 +11,7 @@
  * SQLite (sql.js, WebAssembly) and zstd load only when an Anki file is used.
  */
 import { db } from '../../db/db'
-import type { Flashcard, StoredFile } from '../../db/types'
+import type { CardCover, Flashcard, StoredFile } from '../../db/types'
 import { newId, nowIso, toDateKey } from '../../lib/util'
 import { addDays } from 'date-fns'
 
@@ -404,6 +404,27 @@ async function sha1Int(text: string): Promise<number> {
   return ((h[0] << 24) >>> 0) + (h[1] << 16) + (h[2] << 8) + h[3]
 }
 
+/** a picture with its labels covered, the asked one in colour (PNG); null where pictures can't be drawn */
+async function coveredPicture(blob: Blob, cover: CardCover): Promise<Uint8Array | null> {
+  try {
+    const img = await createImageBitmap(blob)
+    const cv = document.createElement('canvas')
+    cv.width = img.width
+    cv.height = img.height
+    const g = cv.getContext('2d')
+    if (!g) return null
+    g.drawImage(img, 0, 0)
+    cover.boxes.forEach(([x, y, w, h], i) => {
+      g.fillStyle = i === cover.at ? '#0a84ff' : '#c9ccd1'
+      g.fillRect(x * cv.width, y * cv.height, w * cv.width, h * cv.height)
+    })
+    const out = await new Promise<Blob | null>((r) => cv.toBlob(r, 'image/png'))
+    return out ? new Uint8Array(await out.arrayBuffer()) : null
+  } catch {
+    return null
+  }
+}
+
 /** a deck as an Anki .apkg (Basic notes "Front"/"Back", pictures included) */
 export async function exportAnkiDeck(deck: string): Promise<File> {
   const cards = await db.cards.where('deck').equals(deck).toArray()
@@ -481,8 +502,21 @@ export async function exportAnkiDeck(deck: string): Promise<File> {
         }
         return s
       }
-      const front = esc(c.front) + (await pics(c.frontImages))
-      let back = esc(c.back) + (await pics(c.backImages))
+      let front = esc(c.front)
+      let back = esc(c.back)
+      if (c.cover && c.frontImages?.length) {
+        // covered labels: the boxes are drawn into the question's picture; the answer has the whole one
+        const f = await db.files.get(c.frontImages[0])
+        const png = f && (await coveredPicture(f.blob, c.cover))
+        if (png) {
+          const k = String(Object.keys(media).length)
+          media[k] = `${c.id}-covered.png`
+          zipFiles[k] = png
+          front += `<br><img src="${media[k]}">`
+        }
+        back += await pics(c.frontImages)
+      } else front += await pics(c.frontImages)
+      back += await pics(c.backImages)
       for (const id of c.audio ?? []) {
         const n = await mediaName(id)
         if (n) back += `[sound:${n}]`

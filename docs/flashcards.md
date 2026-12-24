@@ -45,3 +45,9 @@ cardsInfo: {
 ## Status (web side)
 - BUILT and tested (src/features/cards/anki.test.ts): Anki import (anki2/anki21/anki21b, Basic, reversed, cloze, sub-decks, pictures, sounds, progress), text/CSV/TSV import (separator guessed, Anki #headers, Quizlet tab, CSV quotes, header row), .apkg and text export, make deck from lines.
 - Shell commands above all implemented in src/features/nativeShell/nativeShell.ts. `examLinkDeck` {id, deck, unlink?}.
+
+## Picture cards, exam plans (24 Dec 2026)
+- `cards.cover?: { boxes: [x, y, w, h][], at }` (0…1 of the picture): labels covered on `frontImages[0]`; `at` = the one the card asks for. One picture file is shared by all its cards (`source: 'picture'`) and goes with the last of them. The Anki export draws the boxes into the question's picture.
+- Editor command `card-picture` {data (JPEG, base64), cards: [{front, back, side?, box?}], boxes} → deck named after the notebook (Editor/EditorFlashcard.swift).
+- Shell `cards[]` gain `src` and `cover`; `cardsInfo.exams[]` gain `missed`, `decks: [{deck, left}]`, `cardsPerDay`.
+- `planExam` takes `decks` too ("Practise cards: …" tasks, tag `deck:<name>`). `examCatchUp` moves study tasks left behind to the emptiest days left (studyPlan.ts `catchUp`); it also runs by itself once a day, after that day's sync (autoCatchUp.ts), with an Undo.

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Check, Layers, ListChecks, Play, Plus, Share, Trash2, X } from 'lucide-react'
 import { db } from '../../db/db'
-import type { Flashcard } from '../../db/types'
+import type { CardCover, Flashcard } from '../../db/types'
 import { GlassButton, GlassDialog, GlassPanel } from '../../components/glass'
 import { toast } from '../../components/glass/toast'
 import { cx, toDateKey } from '../../lib/util'
@@ -242,7 +242,7 @@ function StudyDialog({ deck, cards, onClose }: { deck: string; cards: Flashcard[
         <>
           <button className="glass flex min-h-[240px] w-full flex-col items-center justify-center gap-4 rounded-[20px] p-6 text-center" onClick={() => setShown(true)} data-testid="flashcard">
             <span className="text-[24px] font-semibold whitespace-pre-line">{card.front}</span>
-            <CardPictures ids={card.frontImages} />
+            <CardPictures ids={card.frontImages} cover={card.cover} shown={shown} />
             {shown && (
               <>
                 <span className="h-px w-2/3 bg-[var(--separator)]" />
@@ -302,6 +302,7 @@ function QuizDialog({ deck, cards, onClose }: { deck: string; cards: Flashcard[]
   const [right, setRight] = useState(0)
   const [missed, setMissed] = useState(0)
   const q = questions[at]
+  const asked = q && cards.find((c) => c.id === q.id)
   const choose = (i: number) => {
     if (!q || picked !== null) return
     setPicked(i)
@@ -338,7 +339,10 @@ function QuizDialog({ deck, cards, onClose }: { deck: string; cards: Flashcard[]
             <div className="h-full bg-[var(--accent)] transition-all" style={{ width: `${(at / questions.length) * 100}%` }} />
           </div>
           <div className="glass mb-3 flex min-h-[120px] items-center justify-center rounded-[20px] p-5 text-center text-[21px] font-semibold" data-testid="quiz-front">
-            {q.front}
+            <span className="flex flex-col items-center gap-3">
+              {q.front}
+              <CardPictures ids={asked?.frontImages} cover={asked?.cover} shown={picked !== null} />
+            </span>
           </div>
           <div className="flex flex-col gap-2">
             {q.options.map((o, i) => {
@@ -475,8 +479,8 @@ function DeckDialog({ deck, cards, onAdd, onQuiz, onClose }: { deck: string; car
   )
 }
 
-/** pictures on a card (Anki decks), from the app's files */
-export function CardPictures({ ids }: { ids?: string[] }) {
+/** pictures on a card (Anki decks, notebook pictures), from the app's files; `cover`: labels hidden until `shown` */
+export function CardPictures({ ids, cover, shown }: { ids?: string[]; cover?: CardCover; shown?: boolean }) {
   const urls = useLiveQuery(async () => {
     if (!ids?.length) return []
     const files = await db.files.bulkGet(ids)
@@ -487,7 +491,20 @@ export function CardPictures({ ids }: { ids?: string[] }) {
   return (
     <span className="flex flex-wrap justify-center gap-2" data-testid="card-pictures">
       {urls.map((u) => (
-        <img key={u} src={u} alt="" className="max-h-[200px] max-w-full rounded-[10px] object-contain" />
+        <span key={u} className="relative inline-block overflow-hidden rounded-[10px]">
+          <img src={u} alt="" className={cx('max-w-full object-contain', cover ? 'max-h-[340px]' : 'max-h-[200px]')} />
+          {cover?.boxes.map(([x, y, w, h], i) => {
+            const asks = i === cover.at
+            return (
+              <span
+                key={i}
+                data-testid={asks ? 'card-cover-asked' : 'card-cover'}
+                className={cx('absolute rounded-[3px] border-2', asks ? 'border-[var(--accent)]' : 'border-[#8a8f98]', asks ? !shown && 'bg-[var(--accent)]' : 'bg-[#c9ccd1]')}
+                style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}
+              />
+            )
+          })}
+        </span>
       ))}
     </span>
   )

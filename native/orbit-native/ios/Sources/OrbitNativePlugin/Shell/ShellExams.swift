@@ -73,7 +73,7 @@ extension ShellPage {
     }
 
     func planExam(_ e: [String: Any]) {
-        let pick = ShellExamPlan(exam: e, docs: st.docs.filter { !$0.planner })
+        let pick = ShellExamPlan(exam: e, docs: st.docs.filter { !$0.planner }, decks: ShellPage.cardDecks(st.cards))
         let nav = UINavigationController(rootViewController: pick)
         nav.modalPresentationStyle = .formSheet
         root?.present(nav)
@@ -123,10 +123,7 @@ extension ShellPage {
         b.accessibilityIdentifier = "shell-exam-tile"
         // plan study for it (pick the lecture notebooks), then everything a task can do
         let plan = UIAction(title: "Plan study for this exam…", image: UIImage(systemName: "list.bullet.clipboard")) { [weak self] _ in
-            let pick = ShellExamPlan(exam: e, docs: self?.st.docs.filter { !$0.planner } ?? [])
-            let nav = UINavigationController(rootViewController: pick)
-            nav.modalPresentationStyle = .formSheet
-            self?.root?.present(nav)
+            self?.planExam(e)
         }
         b.menu = UIMenu(children: [UIMenu(options: .displayInline, children: [plan])] + taskMenu(e).children)
         // in Tasks: tap opens the exam, hold for its menu
@@ -149,16 +146,19 @@ extension ShellPage {
     }
 }
 
-/// "Plan study for this exam": tick the notebooks (lectures) it covers; Orbit spreads one "Study …" task per
-/// notebook from tomorrow to two days before, and "Revise everything" the day before (studyPlan.ts planExam)
+/// "Plan study for this exam": tick the notebooks (lectures) and flashcard decks it covers; Orbit spreads one task
+/// for each from tomorrow to two days before, and "Revise everything" the day before (studyPlan.ts planExam)
 final class ShellExamPlan: UITableViewController {
     private let exam: [String: Any]
     private let docs: [ShellDoc]
+    private let decks: [ShellPage.CardDeck]
     private var picked: [String] = []
+    private var pickedDecks: [String] = []
 
-    init(exam: [String: Any], docs: [ShellDoc]) {
+    init(exam: [String: Any], docs: [ShellDoc], decks: [ShellPage.CardDeck] = []) {
         self.exam = exam
         self.docs = docs.sorted { $0.updatedAt > $1.updatedAt }
+        self.decks = decks.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         super.init(style: .insetGrouped)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -170,7 +170,7 @@ final class ShellExamPlan: UITableViewController {
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         let done = UIBarButtonItem(title: "Plan", primaryAction: UIAction { [weak self] _ in
             guard let self = self else { return }
-            OrbitShell.command("planExam", ["id": self.exam.str("id"), "docs": self.picked])
+            OrbitShell.command("planExam", ["id": self.exam.str("id"), "docs": self.picked, "decks": self.pickedDecks])
             self.dismiss(animated: true)
         })
         done.style = .done
@@ -179,36 +179,59 @@ final class ShellExamPlan: UITableViewController {
         preferredContentSize = CGSize(width: 460, height: 620)
     }
 
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { docs.count }
+    /// flashcard decks first (few), then the notebooks
+    private func isDecks(_ section: Int) -> Bool { !decks.isEmpty && section == 0 }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { decks.isEmpty ? 1 : 2 }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { isDecks(section) ? decks.count : docs.count }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        if section == 1 { return "Notebooks" }
         let n = ShellPage.examDays(exam.str("dueDate"))
         return "The exam is in \(n) day\(n == 1 ? "" : "s"). Tick what it covers."
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        docs.isEmpty ? "Import your lecture PDFs or make notebooks first." : "Each one becomes a “Study …” task, spread evenly from tomorrow; the day before the exam is for revising everything. They show in Today and Tasks."
+        if isDecks(section) { return nil }
+        return docs.isEmpty ? "Import your lecture PDFs or make notebooks first." : "Each one becomes a study task, spread evenly from tomorrow; the day before the exam is for revising everything. They show in Today and Tasks. Miss a day, and what’s left moves to the days still free."
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
         let c = tableView.dequeueReusableCell(withIdentifier: "c", for: ip)
-        let d = docs[ip.row]
         var conf = c.defaultContentConfiguration()
-        conf.text = d.title
-        conf.secondaryText = "\(d.pages) page\(d.pages == 1 ? "" : "s")"
-        conf.image = UIImage(systemName: d.kind == "pdf" ? "doc.richtext" : "book.closed")
+        let on: Bool
+        if isDecks(ip.section) {
+            let d = decks[ip.row]
+            conf.text = d.name
+            conf.secondaryText = "\(d.total) card\(d.total == 1 ? "" : "s")"
+            conf.image = UIImage(systemName: "rectangle.on.rectangle.angled")
+            on = pickedDecks.contains(d.name)
+        } else {
+            let d = docs[ip.row]
+            conf.text = d.title
+            conf.secondaryText = "\(d.pages) page\(d.pages == 1 ? "" : "s")"
+            conf.image = UIImage(systemName: d.kind == "pdf" ? "doc.richtext" : "book.closed")
+            on = picked.contains(d.id)
+        }
         c.contentConfiguration = conf
-        c.accessoryType = picked.contains(d.id) ? .checkmark : .none
+        c.accessoryType = on ? .checkmark : .none
         return c
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt ip: IndexPath) {
         tableView.deselectRow(at: ip, animated: true)
-        let id = docs[ip.row].id
-        if let i = picked.firstIndex(of: id) { picked.remove(at: i) } else { picked.append(id) }
+        if isDecks(ip.section) {
+            let name = decks[ip.row].name
+            if let i = pickedDecks.firstIndex(of: name) { pickedDecks.remove(at: i) } else { pickedDecks.append(name) }
+        } else {
+            let id = docs[ip.row].id
+            if let i = picked.firstIndex(of: id) { picked.remove(at: i) } else { picked.append(id) }
+        }
         tableView.reloadRows(at: [ip], with: .none)
-        navigationItem.rightBarButtonItem?.isEnabled = !picked.isEmpty
-        navigationItem.rightBarButtonItem?.title = picked.isEmpty ? "Plan" : "Plan \(picked.count)"
+        let n = picked.count + pickedDecks.count
+        navigationItem.rightBarButtonItem?.isEnabled = n > 0
+        navigationItem.rightBarButtonItem?.title = n == 0 ? "Plan" : "Plan \(n)"
     }
 }
 
@@ -243,6 +266,10 @@ final class ShellExamDetail: UITableViewController {
     private var study: [[String: Any]] = []
     private var docs: [ShellDoc] = []
     private var decks: [ShellPage.CardDeck] = []
+    /// from the web app (summary.ts): cards still to learn in each deck, how many a day that is, study tasks left behind
+    private var left: [String: Int] = [:]
+    private var perDay = 0
+    private var missed = 0
     private var token: NSObjectProtocol?
 
     init(id: String, theme: ShellTheme, plan: @escaping ([String: Any]) -> Void) {
@@ -280,6 +307,17 @@ final class ShellExamDetail: UITableViewController {
             let n = d.name.lowercased()
             return !first.isEmpty && (n.contains(first) || key.contains(n))
         }
+        // a coming exam: the decks chosen for it (or named like it) and what's left of them, worked out by the web app
+        left = [:]
+        perDay = 0
+        missed = 0
+        let info = st.raw["cardsInfo"] as? [String: Any]
+        if let x = (info?["exams"] as? [[String: Any]])?.first(where: { $0.str("id") == id }) {
+            for d in x["decks"] as? [[String: Any]] ?? [] { left[d.str("deck")] = Int(d.num("left")) }
+            perDay = Int(x.num("cardsPerDay"))
+            missed = Int(x.num("missed"))
+            decks = ShellPage.cardDecks(st.cards).filter { left[$0.name] != nil }
+        }
         tableView.reloadData()
     }
 
@@ -288,7 +326,7 @@ final class ShellExamDetail: UITableViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection s: Int) -> Int {
         switch s {
         case 0: return 1
-        case 1: return study.count + 1
+        case 1: return study.count + (missed > 0 ? 2 : 1)
         case 2: return docs.count
         case 3: return decks.count
         default: return 2
@@ -302,7 +340,9 @@ final class ShellExamDetail: UITableViewController {
             let done = study.filter { $0.str("status") == "done" }.count
             return study.isEmpty ? "Study plan" : "Study plan · \(done) of \(study.count) done"
         case 2: return docs.isEmpty ? nil : "Notebooks"
-        case 3: return decks.isEmpty ? nil : "Flashcard decks"
+        case 3:
+            if decks.isEmpty { return nil }
+            return perDay > 0 ? "Flashcard decks · about \(perDay) card\(perDay == 1 ? "" : "s") a day" : "Flashcard decks"
         default: return nil
         }
     }
@@ -326,13 +366,21 @@ final class ShellExamDetail: UITableViewController {
             let task = study[ip.row]
             let done = task.str("status") == "done"
             conf.text = task.str("title")
-            conf.secondaryText = ShellDates.parse(task.str("dueDate")).map { ShellDates.fmt($0, "EEE d MMM") }
+            let day = ShellDates.parse(task.str("dueDate")).map { ShellDates.fmt($0, "EEE d MMM") } ?? ""
+            let late = !done && task.str("dueDate") < ShellDates.key()
+            conf.secondaryText = late ? "Missed · " + day : day
+            if late { conf.secondaryTextProperties.color = .systemOrange }
             conf.image = UIImage(systemName: done ? "checkmark.circle.fill" : "circle")
             conf.imageProperties.tintColor = done ? theme.accent : .tertiaryLabel
             if done { conf.textProperties.color = .secondaryLabel }
+        case 1 where missed > 0 && ip.row == study.count:
+            conf.text = "Fit \(missed == 1 ? "it" : "them") into the days left"
+            conf.secondaryText = missed == 1 ? "1 study task was left behind" : "\(missed) study tasks were left behind"
+            conf.image = UIImage(systemName: "calendar.badge.clock")
+            conf.textProperties.color = theme.accentText
         case 1:
             conf.text = study.isEmpty ? "Plan study…" : "Change the plan…"
-            conf.secondaryText = study.isEmpty ? "Tick the lecture notebooks it covers" : nil
+            conf.secondaryText = study.isEmpty ? "Tick the notebooks and decks it covers" : nil
             conf.image = UIImage(systemName: "list.bullet.clipboard")
             conf.textProperties.color = theme.accentText
         case 2:
@@ -344,7 +392,12 @@ final class ShellExamDetail: UITableViewController {
         case 3:
             let d = decks[ip.row]
             conf.text = d.name
-            conf.secondaryText = d.due > 0 ? "\(d.due) to review · \(d.total) cards" : "\(d.total) cards · nothing due"
+            let toGo = left[d.name] ?? 0
+            if toGo > 0 {
+                conf.secondaryText = "\(toGo) of \(d.total) still to go before the exam"
+            } else {
+                conf.secondaryText = d.due > 0 ? "\(d.due) to review · \(d.total) cards" : "\(d.total) cards · ready"
+            }
             conf.image = UIImage(systemName: "rectangle.on.rectangle.angled")
             c.accessoryType = .disclosureIndicator
         default:
@@ -368,6 +421,8 @@ final class ShellExamDetail: UITableViewController {
         case 1 where ip.row < study.count:
             let task = study[ip.row]
             OrbitShell.command("toggleTask", ["id": task.str("id"), "done": task.str("status") != "done"])
+        case 1 where missed > 0 && ip.row == study.count:
+            OrbitShell.command("examCatchUp", [:])
         case 1:
             let e = exam
             dismiss(animated: true) { [plan] in plan(e) }

@@ -47,6 +47,7 @@ extension EditorViewController {
             count, sep(),
             iconButton("copy", "Copy") { [weak self] in self?.copySelection(); self?.showToast("Copied") },
             iconButton("files", "Duplicate") { [weak self] in self?.duplicateSelection() },
+            iconButton("rectangle.on.rectangle.angled", "Flash card") { [weak self] in self?.makeFlashcard() },
             iconButton("lock", "Lock") { [weak self] in self?.setLocked(true) },
             iconButton("arrow-up", "Bring forward") { [weak self] in self?.stepZ(up: true) },
             iconButton("arrow-down", "Send backward") { [weak self] in self?.stepZ(up: false) },

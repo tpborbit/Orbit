@@ -7,7 +7,7 @@
  */
 import { addDays } from 'date-fns'
 import { db } from '../../db/db'
-import type { Flashcard } from '../../db/types'
+import type { CardCover, Flashcard } from '../../db/types'
 import { newId, nowIso, toDateKey } from '../../lib/util'
 
 export type Grade = 0 | 1 | 2 | 3
@@ -102,23 +102,101 @@ export async function rateCard(id: string, g: Grade) {
 }
 
 export async function saveCard(id: string, front: string, back: string) {
-  if (!front.trim() || !back.trim()) return
+  // a picture card's answer can be the picture alone
+  if (!front.trim() || (!back.trim() && (await db.cards.get(id))?.source !== 'picture')) return
   await db.cards.update(id, { front: front.trim(), back: back.trim(), updatedAt: nowIso() })
 }
 
 export async function deleteCard(id: string) {
-  await db.cards.delete(id)
+  await deleteCards(await db.cards.where('id').equals(id).toArray())
+}
+
+/** cards, and the notebook pictures only they used (one picture is shared by all its covered labels) */
+async function deleteCards(cards: Flashcard[]) {
+  await db.transaction('rw', db.cards, db.files, async () => {
+    await db.cards.bulkDelete(cards.map((c) => c.id))
+    const pics = new Set(cards.filter((c) => c.source === 'picture').flatMap((c) => [...(c.frontImages ?? []), ...(c.backImages ?? [])]))
+    if (!pics.size) return
+    await db.cards.each((c) => [...(c.frontImages ?? []), ...(c.backImages ?? [])].forEach((f) => pics.delete(f)))
+    await db.files.bulkDelete([...pics])
+  })
+}
+
+export interface PictureCard {
+  front: string
+  back: string
+  /** the picture is the question (default) or the answer */
+  side?: 'front' | 'back'
+  /** the covered label this card asks for (its place in `boxes`) */
+  box?: number
+}
+
+/** the covered boxes, kept inside the picture; null when one isn't a box (then nothing is covered by mistake) */
+export function cleanBoxes(boxes: unknown): CardCover['boxes'] | null {
+  if (!Array.isArray(boxes)) return null
+  const out: CardCover['boxes'] = []
+  for (const b of boxes) {
+    if (!Array.isArray(b) || b.length !== 4 || !b.every((v) => typeof v === 'number' && Number.isFinite(v))) return null
+    const [x0, y0] = [Math.max(0, b[0]), Math.max(0, b[1])]
+    const [x1, y1] = [Math.min(1, b[0] + b[2]), Math.min(1, b[1] + b[3])]
+    if (x1 <= x0 || y1 <= y0) return null
+    out.push([x0, y0, x1 - x0, y1 - y0].map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number, number])
+  }
+  return out
+}
+
+/** cards from a picture circled in a notebook (its file is stored already): one card, or one per covered label */
+export async function addPictureCards(deck: string, fileId: string, list: PictureCard[], boxes: unknown, documentId?: string): Promise<number> {
+  const covers = cleanBoxes(boxes) ?? []
+  const now = Date.now()
+  const cards = list
+    .filter((c) => c.box === undefined || !!covers[c.box])
+    .map((c, i): Flashcard => {
+      const at = new Date(now + i).toISOString()
+      return {
+        id: newId(),
+        deck: deck.trim() || 'My cards',
+        front: c.front.trim() || (c.box === undefined ? 'What is this?' : 'What’s covered here?'),
+        back: c.back.trim(),
+        due: toDateKey(),
+        interval: 0,
+        ease: 2.5,
+        reps: 0,
+        lapses: 0,
+        createdAt: at,
+        updatedAt: at,
+        source: 'picture',
+        ...(c.side === 'back' ? { backImages: [fileId] } : { frontImages: [fileId] }),
+        ...(c.box === undefined ? {} : { cover: { boxes: covers, at: c.box } }),
+        ...(documentId ? { documentId } : {}),
+      }
+    })
+  await db.cards.bulkAdd(cards)
+  return cards.length
 }
 
 export async function renameDeck(from: string, to: string) {
   const name = to.trim()
   if (!name || name === from) return
   const now = nowIso()
-  await db.cards.where('deck').equals(from).modify({ deck: name, updatedAt: now })
+  await db.transaction('rw', db.cards, db.tasks, async () => {
+    await db.cards.where('deck').equals(from).modify({ deck: name, updatedAt: now })
+    // the exams and study plans it belongs to follow
+    await db.tasks
+      .filter((t) => (t.tags ?? []).includes(`deck:${from}`))
+      .modify((t) => {
+        t.tags = [...new Set(t.tags.map((x) => (x === `deck:${from}` ? `deck:${name}` : x)))]
+        if (t.title === practiseTitle(from)) t.title = practiseTitle(name)
+        t.updatedAt = now
+      })
+  })
 }
 
+/** the study task for a deck in an exam's plan (studyPlan.ts) */
+export const practiseTitle = (deck: string) => `Practise cards: ${deck}`
+
 export async function deleteDeck(deck: string) {
-  await db.cards.where('deck').equals(deck).delete()
+  await deleteCards(await db.cards.where('deck').equals(deck).toArray())
 }
 
 /** start a deck over: every card new and due today */
@@ -158,7 +236,9 @@ export interface QuizQuestion {
 
 /** a multiple-choice quiz from a deck: up to `n` cards, each with its own answer and three other answers from the
  *  deck (all different). Needs at least 4 different answers. `rand` makes it repeatable in tests. */
-export function makeQuiz(cards: Pick<Flashcard, 'id' | 'front' | 'back'>[], n = 10, rand: () => number = Math.random): QuizQuestion[] {
+export function makeQuiz(all: Pick<Flashcard, 'id' | 'front' | 'back'>[], n = 10, rand: () => number = Math.random): QuizQuestion[] {
+  // (a covered label without its word has no answer to choose)
+  const cards = all.filter((c) => c.back.trim())
   const backs = [...new Map(cards.map((c) => [c.back.trim().toLowerCase(), c.back.trim()])).values()]
   if (backs.length < 4) return []
   const shuffle = <T,>(a: T[]) => {

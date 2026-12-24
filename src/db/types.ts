@@ -712,6 +712,15 @@ export interface Flashcard extends BaseRecord {
   backImages?: string[]
   /** sound clips (db.files ids) played with the answer */
   audio?: string[]
-  /** where it came from: 'anki' (imported), 'text', 'highlights', 'typed' */
+  /** where it came from: 'anki' (imported), 'text', 'highlights', 'typed', 'picture' (circled in a notebook) */
   source?: string
+  /** labels covered on the question's picture: every box, and which one this card asks for */
+  cover?: CardCover
+}
+
+/** boxes over a card's picture, as parts of its width and height (0…1): [x, y, width, height] */
+export interface CardCover {
+  boxes: Array<[number, number, number, number]>
+  /** the box this card asks for */
+  at: number
 }

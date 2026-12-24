@@ -14,6 +14,12 @@ export interface ExamInfo {
   days: number
   studied: number
   planned: number
+  /** study tasks left behind: their day went by, or the exam came before them */
+  missed: number
+  /** its flashcard decks, with the cards still to learn or due before it */
+  decks: Array<{ deck: string; left: number }>
+  /** cards a day to get through those in time */
+  cardsPerDay: number
 }
 
 export interface DeckInfo {
@@ -50,6 +56,20 @@ const daysBetween = (from: string, to: string) => {
 
 const isExamTask = (t: Task) => (t.tags ?? []).includes('exam')
 
+/** the decks for an exam: those chosen for it (tags "deck:<name>"), or the ones named like it ("Pharmacology" →
+ *  "Pharmacology L14 · Autacoids") */
+export function examDecks(exam: Pick<Task, 'title' | 'tags'>, decks: string[]): string[] {
+  const chosen = new Set((exam.tags ?? []).filter((x) => x.startsWith('deck:')).map((x) => x.slice(5)))
+  if (chosen.size) return decks.filter((d) => chosen.has(d))
+  const key = exam.title.toLowerCase().replaceAll('สอบ', '').trim()
+  const first = key.split(' ')[0]
+  if (!first) return []
+  return decks.filter((d) => d.toLowerCase().includes(first) || key.includes(d.toLowerCase()))
+}
+
+/** a card still to work on before the exam: never learnt, or due again by then */
+const needsWork = (c: Pick<Flashcard, 'reps' | 'due'>, examKey: string) => c.reps === 0 || c.due <= examKey
+
 export function cardsInfo(cards: Flashcard[], tasks: Task[], now = new Date()): CardsInfo {
   const today = toDateKey(now)
   const weekAgo = toDateKey(addDays(now, -6))
@@ -80,9 +100,14 @@ export function cardsInfo(cards: Flashcard[], tasks: Task[], now = new Date()): 
   const decks = [...by.values()]
     .map((d) => ({ ...d, learntFraction: d.total ? Math.round((d.learnt / d.total) * 100) / 100 : 0 }))
     .sort((a, b) => b.due - a.due || a.deck.localeCompare(b.deck))
+  const names = decks.map((d) => d.deck).sort((a, b) => a.localeCompare(b))
   const examInfo = (e: Task): ExamInfo => {
+    const mine = new Map(examDecks(e, names).map((d) => [d, 0]))
+    if (e.dueDate) for (const c of cards) if (mine.has(c.deck) && needsWork(c, e.dueDate)) mine.set(c.deck, mine.get(c.deck)! + 1)
+    const left = [...mine.values()].reduce((a, b) => a + b, 0)
+    const days = e.dueDate ? daysBetween(today, e.dueDate) : 0
     const study = tasks.filter((t) => t.description === `exam:${e.id}` && t.status !== 'cancelled')
-    return { id: e.id, title: e.title, dueDate: e.dueDate ?? '', dueTime: e.dueTime ?? '', days: e.dueDate ? daysBetween(today, e.dueDate) : 0, studied: study.filter((t) => t.status === 'done').length, planned: study.length }
+    return { id: e.id, title: e.title, dueDate: e.dueDate ?? '', dueTime: e.dueTime ?? '', days, studied: study.filter((t) => t.status === 'done').length, planned: study.length, missed: study.filter((t) => t.status !== 'done' && !!t.dueDate && (t.dueDate < today || t.dueDate > (e.dueDate ?? ''))).length, decks: [...mine].map(([deck, n]) => ({ deck, left: n })), cardsPerDay: Math.ceil(left / Math.max(1, days)) }
   }
   const coming = exams
     .filter((e) => e.status !== 'done' && (e.dueDate ?? '') >= today)
