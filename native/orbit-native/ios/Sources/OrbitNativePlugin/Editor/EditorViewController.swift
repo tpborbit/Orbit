@@ -256,6 +256,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         buildBars()
         DispatchQueue.main.async { [weak self] in self?.onCommand?(["cmd": "recordings"]) }
         model.onChange = { [weak self] owners in self?.refresh(owners) }
+        model.holdHistory = { [weak self] again in self?.holdHistory(again) ?? false }
         model.onHistory = { [weak self] in
             self?.updateUndo()
             self?.setSaved(false)
@@ -294,6 +295,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             scroll.zoomScale = scroll.zoomScale * fitScale / max(0.0001, oldFit)
             scroll.contentInset.top = top
             centerContent()
+            // the words being typed stay on their place on the page
+            positionTextView()
         } else if abs(scroll.contentInset.top - top) > 0.5 || abs(scroll.contentInset.bottom - bottomInset) > 0.5 {
             // the toolbar moved to another side
             scroll.contentInset.top = top
@@ -427,7 +430,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     @objc func openClassic() { close("classic") }
 
     func close(_ reason: String) {
+        restyleInkNow()
         endTextEditing()
+        letGoOfInk()
         model.flush()
         let pid = config.pages.indices.contains(currentPage) ? config.pages[currentPage].id : nil
         // switching to another notebook (a tab, the Open list): this notebook's picture stays on screen until the
@@ -1322,10 +1327,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
            hypot(selLast.x - selStart.x, selLast.y - selStart.y) * CGFloat(zoom) < 6 {
             clearSelection()
             beginTextEditing(id)
-        } else if kind == .move, tool == .text, hypot(selLast.x - selStart.x, selLast.y - selStart.y) * CGFloat(zoom) < 6, TypedInk.info(selection.compactMap { model.objects[$0] }) != nil {
+        } else if kind == .move, tool == .text, hypot(selLast.x - selStart.x, selLast.y - selStart.y) * CGFloat(zoom) < 6, inkOpens(selection) {
             let ids = selection
             clearSelection()
-            editTypedInk(ids)
+            openInkWords(ids)
         }
     }
 
@@ -1738,6 +1743,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var editingText: String?
     /// typed handwriting whose words are open: the text box standing in for it, and its ink
     var typedEdit: TypedInk.Edit?
+    /// ink being written by the web app, and what each takes the place of; what waits for it (Undo…)
+    var inkWaiting: [String: [String]] = [:]
+    var afterInk: [() -> Void] = []
+    /// a new size, alignment or colour for selected typed handwriting, about to be written
+    var restyle: TypedInk.Restyle?
+    var restyleTimer: Timer?
+    /// what the text bar shows for it meanwhile
+    var restyleShown: [String: Any] = [:]
     /// how the typed text was last laid out (the box's style and zoom), to read the parts' styles back
     var textBuilt: (base: RichText.Base, scale: CGFloat)?
     /// what the text bar last showed while typing (rebuilt only when it changes)
@@ -1809,12 +1822,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func handleTextTap(_ page: PageView, _ p: CGPoint, hadSelection: Bool = false) {
+        // words still being written there: a moment
+        if inkBusy(at: p, on: page) { return }
         // words typed in My handwriting: like a text box — a tap selects them, a tap on them again types
         if let ids = typedInk(at: p, on: page) {
-            if Set(selection) == Set(ids) { clearSelection(); editTypedInk(ids) } else {
+            if Set(selection) == Set(ids) { clearSelection(); openInkWords(ids) } else {
                 selection = ids
                 selectionOwner = page.page.ownerId
                 drawSelection()
+                rebuildTools() // the bar shows its size and colour
             }
             return
         }
@@ -1831,7 +1847,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             return
         }
         // tapping away from a selected box only lets it go (no new empty box)
-        if hadSelection || !selection.isEmpty { clearSelection(); return }
+        if hadSelection || !selection.isEmpty {
+            let ink = selectedInkStyle() != nil
+            clearSelection()
+            if ink { rebuildTools() }
+            return
+        }
         let data = textDefaults()
         let variant = data["variant"] as? String ?? "text"
         let fs = num(data["fontSize"], 20)
@@ -1939,7 +1960,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         tv.removeFromSuperview()
         becomeFirstResponder() // keyboard shortcuts again
         pageViews.forEach { if $0.hideId == id { $0.hideId = nil } }
-        guard let o = model.objects[id] else { return }
+        guard let o = model.objects[id] else {
+            // (the box went away under the words: the ink they came from is back)
+            if typedEdit?.boxId == id { model.closeWords(); typedEdit = nil }
+            return
+        }
         pageViews.first { $0.page.ownerId == o.ownerId }?.layer(for: id)?.isHidden = false
         let text = tv.text ?? ""
         if typedEdit?.boxId == id { endTypedInk(o, text: text, styles: styles); return }
@@ -1983,6 +2008,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 })
                 drawSelection()
             }
+            restyleSelectedInk(key, value)
         }
         if let id = editingText, let o = model.objects[id] {
             if typedEdit?.boxId == id { model.swapQuietly(put: [o.updatingData { $0[key] = value }], del: []) } else {
@@ -3043,7 +3069,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if let c = d["cafeCup"] as? [String: Any] { focusPanel?.cafeView?.setCup(c) }
         if let r = d["refs"] as? [String: Any], let list = r["items"] as? [[String: Any]] { refPicker?.setItems(list) }
         if let r = d["refCreated"] as? [String: Any], let k = r["kind"] as? String, let id = r["id"] as? String { placeRef(k, id) }
-        if let added = d["added"] as? [[String: Any]], !added.isEmpty {
+        if let added = d["added"] as? [[String: Any]], !added.isEmpty, let req = d["handwriting"] as? String {
+            // handwriting: its answer comes next and makes it one step with what it replaces
+            if HandwritingRequests.wants(req) { HandwritingRequests.arrived[req] = added } else { model.applyRemote(put: added, del: []) }
+        } else if let added = d["added"] as? [[String: Any]], !added.isEmpty {
             model.applyRemote(put: added, del: [])
             addObjects(added)
         }
