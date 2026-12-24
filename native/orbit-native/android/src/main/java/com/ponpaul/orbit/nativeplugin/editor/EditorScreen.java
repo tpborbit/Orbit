@@ -733,6 +733,8 @@ public final class EditorScreen extends FrameLayout {
     }
 
     /** back: save, tell the web app, and go */
+    /** another app is in front */
+    public void outOfSight() { study.pause(); }
     public void close(String reason) {
         if (closedOnce) return;
         study.close();

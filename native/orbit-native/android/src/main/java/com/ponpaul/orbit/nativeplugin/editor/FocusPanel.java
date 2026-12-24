@@ -29,7 +29,7 @@ final class FocusPanel {
         s.cmd("focus-state");
         tick();
     }
-    private void tick() { if (c == null) return; if (ring != null) { ring.invalidate(); big.setText(Recordings.clock(s.focusMs())); } s.postDelayed(this::tick, 1000); }
+    private void tick() { if (c == null) return; if (ring != null && s.focus != null && "running".equals(s.focus.optString("status"))) { ring.invalidate(); big.setText(Recordings.clock(s.focusMs())); } s.postDelayed(this::tick, 1000); }
     private View ring;
     private TextView big;
     private void act(Object... kv) { s.cmd("focus", kv); }
