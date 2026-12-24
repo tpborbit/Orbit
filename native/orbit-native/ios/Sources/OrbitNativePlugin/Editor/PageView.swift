@@ -194,6 +194,12 @@ final class PageView: UIView {
     /// the focus timer's state (drawn natively, updated every second while it runs)
     var focus: FocusState?
 
+    /// Hide a colour (EditorColorQuiz.swift): what is covered on this page, asked again whenever it's drawn
+    var covers: (([EdObject]) -> [ColourCover])?
+    private(set) var coverList: [ColourCover] = []
+    private var peeked = Set<String>()
+    private let coverLayer = CALayer()
+
     let searchLayer = CAShapeLayer()
     /// the text box being typed in: hidden (the text view shows it), also after a redraw
     var hideId: String?
@@ -220,6 +226,8 @@ final class PageView: UIView {
         if page.kind == "template" { addTemplate(dark: dark || invert) }
         inkHost.frame = bounds
         layer.addSublayer(inkHost)
+        coverLayer.frame = bounds
+        layer.addSublayer(coverLayer)
         liveLayer.frame = bounds
         layer.addSublayer(liveLayer)
         for l in [livePencil, livePencilShape, livePencilColor, livePencilGrain] { l.frame = bounds }
@@ -378,7 +386,36 @@ final class PageView: UIView {
             layers.removeValue(forKey: id)
             inkDrawn.removeValue(forKey: id)
         }
+        if covers != nil || !coverList.isEmpty { drawCovers(objects) }
         CATransaction.commit()
+    }
+
+    /// covers made, changed or gone
+    func showCovers(peeked p: Set<String>) {
+        peeked = p
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        drawCovers(Array(byId.values))
+        CATransaction.commit()
+    }
+
+    private func drawCovers(_ objects: [EdObject]) {
+        coverList = covers?(objects) ?? []
+        coverLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
+        var hidden = Set<String>()
+        for c in coverList {
+            let open = c.ids.allSatisfy { peeked.contains($0) }
+            if !open { hidden.formUnion(c.ids) }
+            let l = CAShapeLayer()
+            let r = c.rect.insetBy(dx: -4, dy: -3)
+            l.path = UIBezierPath(roundedRect: r, cornerRadius: min(7, r.height / 2)).cgPath
+            l.fillColor = c.color.withAlphaComponent(open ? 0 : 0.20).cgColor
+            l.strokeColor = c.color.withAlphaComponent(open ? 0.35 : 0.55).cgColor
+            l.lineWidth = 1
+            l.lineDashPattern = [4, 3]
+            coverLayer.addSublayer(l)
+        }
+        for (id, l) in layers { l.layer.isHidden = id == hideId || hidden.contains(id) }
     }
 
     /// a page-sized layer whose drawing was made for one place on the page, shown at another

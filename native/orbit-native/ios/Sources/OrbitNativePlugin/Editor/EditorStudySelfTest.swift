@@ -32,6 +32,7 @@ extension EditorViewController {
     /// while the notebook is open
     func flashcardSelfTestSteps() -> [(String, () -> Void)] {
         [
+            ("hide a colour, tap to look", { [weak self] in self?.colourQuizStep() }),
             ("flash card from a circled part of the page", { [weak self] in
                 guard let self = self, let page = self.pageViews.first else { SelfTest.log("flashcard circle FAIL (no page)"); return }
                 self.clearSelection()

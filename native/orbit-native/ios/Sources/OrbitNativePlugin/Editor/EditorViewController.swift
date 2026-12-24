@@ -19,6 +19,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// recording / playback commands for the web app
     var onCommand: (([String: Any]) -> Void)?
 
+    /// Hide a colour (EditorColorQuiz.swift): the hidden colours, and what you've looked at
+    var quizColours = Set<String>()
+    var quizPeeked = Set<String>()
+    weak var quizPill: UIView?
     /// closed: on its way off the screen
     private var leaving = false
     let scroll = UIScrollView()
@@ -353,6 +357,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 keep[p.id] = nil
                 v = PageView(page: p, paper: paper, dark: config.paper == "dark", invert: config.invert) { [weak self] page in self?.pdfPage(page) }
                 content.addSubview(v)
+                if !quizColours.isEmpty { v.covers = { [weak self] list in self?.quizCovers(list) ?? [] } }
             }
             v.frame.origin = CGPoint(x: (maxW - p.width) / 2, y: y)
             pageViews.append(v)
@@ -505,6 +510,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func reuse(_ c: EditorConfig, objects: [[String: Any]], allIds: [String]?) {
         // it was left while switching away: its own tab and pages again
         leaving = false
+        if !quizColours.isEmpty { quizEnd() }
         switchingTo = nil
         view.viewWithTag(EditorViewController.switchingTag)?.removeFromSuperview()
         config.title = c.title
@@ -2897,6 +2903,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                     self.startPresenting(self.config.pages.map { $0.id }, annotations: true, background: true, start: i)
                 },
             ]),
+            quizMenu(),
             UIAction(title: "Invert colours", image: UIImage(systemName: "circle.lefthalf.filled"), state: config.invert ? .on : .off) { [weak self] _ in self?.toggleInvert() },
             UIAction(title: "Add pages…", image: UIImage(systemName: "doc.badge.plus")) { [weak self] _ in self?.openAddPages() },
             UIAction(title: "Copy page", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
@@ -3129,6 +3136,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             onCommand?(["cmd": "focus-toggle"])
             return
         }
+        if quizTap(page, p) { return }
         if toggleTape(page, p) { return }
         if formTap(page, p) { return }
         if tool == .text { handleTextTap(page, p); return }

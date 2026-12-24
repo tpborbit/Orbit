@@ -156,6 +156,7 @@ enum OrbitNews {
         ("cup.and.saucer", "Big rooms for Focus", "The café, the kitchen and the window view fill the screen. Prefer the tabs? Tap the arrows at the top."),
         ("menucard", "Order something", "Choose a drink or a cookie, its size, how sweet, and your name. Every finished session is a stamp, and stamps bring new things to the menu."),
         ("play.rectangle", "Study with me", "A new Focus room: your study video on the big screen. It starts, pauses and carries on with the timer."),
+        ("eye.slash", "Hide a colour, test yourself", "In a notebook, ⋯ › Hide a colour. Everything in that colour is covered; tap a cover to look."),
         ("rectangle.on.rectangle", "Flash cards from your notes", "Circle a diagram with the lasso, cover its labels, and each label becomes a card."),
         ("character.cursor.ibeam", "Edit words in any handwriting", "Circle handwriting with the lasso, then ⋯ › Edit words. Orbit reads it, you check it, and it's written again in your hand."),
         ("calendar.badge.clock", "Exam plans that catch up", "Missed a study day? Its tasks move to the days left before the exam. Add your flash card decks to the plan too."),
