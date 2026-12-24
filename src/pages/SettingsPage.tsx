@@ -26,6 +26,7 @@ import { GlassButton, GlassDialog, GlassPanel, GlassSegmentedControl, confirmDia
 import { useSettings } from '../stores/settings'
 import { PAPER_COLORS, PAPER_PATTERNS } from '../canvas/paper'
 import { deleteAllData, exportBackup, importBackup } from '../lib/backup'
+import { flushNotes } from '../sync/engine'
 import { pickFile } from '../lib/files'
 import { cx, downloadBlob, formatBytes, toDateKey } from '../lib/util'
 
@@ -352,6 +353,7 @@ export function SettingsPage() {
                 try {
                   setBusy('Restoring…')
                   await importBackup(f)
+                  await flushNotes()
                   toast('Backup restored', 'success')
                   setTimeout(() => location.reload(), 600)
                 } catch (e) {

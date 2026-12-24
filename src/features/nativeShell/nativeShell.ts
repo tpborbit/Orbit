@@ -34,15 +34,14 @@ import { nativeFontFiles } from '../../lib/fonts'
 import { useFocus } from '../../stores/focus'
 import { remaining } from '../../lib/timer'
 import { createFolder, deleteFolder } from '../folders/folders'
-import { useSync, syncNow } from '../../sync/engine'
+import { flushNotes, useSync, syncNow } from '../../sync/engine'
 import { signOut } from '../../sync/auth'
 import { writableTargets, savePlannerEvent as saveEv, deletePlannerEvent, useCalendars, connectDeviceCalendars, disconnectDeviceCalendars, setCalendarShown, setAccountShown, accountOf, loadCalendars } from '../calendar/events'
 import { TOOLBAR_ITEM_LABEL } from '../../canvas/ToolbarCustomizer'
 import { importAnyFile, importIntoDoc } from '../../pdf/ImportDialog'
 import { searchEverything } from '../../pdf/searchAll'
-import { Capacitor } from '@capacitor/core'
 import type { ToolbarItem } from '../../db/types'
-import { OrbitNative, isAndroidApp, isIosApp } from '../../native'
+import { OrbitNative, isAndroidApp, isIosApp, readNativeFile } from '../../native'
 import { ensureCopied } from '../../pdf/nativePdf'
 import { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled } from '../nativeEditor/flags'
 import { deleteAllData, exportBackup, importBackup } from '../../lib/backup'
@@ -81,7 +80,7 @@ async function bringIn(f: File, c: Record<string, unknown>): Promise<string> {
   return r.board ? `/board/${r.board.id}` : `/doc/${r.doc.id}`
 }
 
-import { backupChanged, backupPlan, dailyBackup, setBackupPlan } from '../backup/folderBackup'
+import { backupChanged, backupMissed, backupPlan, dailyBackup, resumeBackups, setBackupPlan } from '../backup/folderBackup'
 import { parseTaskEntry } from '../tasks/quickEntry'
 import { restoreVersion, snapshotDoc } from '../versions/versions'
 
@@ -271,7 +270,31 @@ const b64 = (blob: Blob) =>
 let restoredLastRoute = false
 
 /** a day's page as a native notebook (dotted, in the "Day pages" folder): the iPad's day page and Today canvas */
-async function getDayNotebook(date: string) {
+/** commands that say why when they fail */
+const FAILED: Record<string, string> = {
+  backup: 'The backup couldn’t be made',
+  restore: 'Restore failed, nothing was replaced',
+  exportFolder: 'The folder couldn’t be exported',
+  newNotebook: 'The notebook couldn’t be made',
+  duplicateDoc: 'The notebook couldn’t be copied',
+  deleteDoc: 'It couldn’t be moved to the Recycle Bin',
+  deleteFolder: 'The folder couldn’t be deleted',
+  restoreTrash: 'It couldn’t be put back',
+  restoreVersion: 'That version couldn’t be put back',
+  saveEvent: 'The event couldn’t be saved',
+  handwritingSave: 'Your handwriting couldn’t be saved',
+}
+
+const makingDay = new Map<string, Promise<OrbitDocument>>()
+function getDayNotebook(date: string): Promise<OrbitDocument> {
+  // (tapped twice: one notebook, not two)
+  const busy = makingDay.get(date)
+  if (busy) return busy
+  const p = makeDayNotebook(date).finally(() => makingDay.delete(date))
+  makingDay.set(date, p)
+  return p
+}
+async function makeDayNotebook(date: string) {
   const plan = await db.dayPlans.get(date)
   if (plan?.docId) {
     const d = await db.documents.get(plan.docId)
@@ -293,8 +316,11 @@ async function getDayNotebook(date: string) {
     createdAt: now,
     updatedAt: now,
   }
-  await db.documents.add(doc)
-  await db.dayPlans.put({ date, priorityTaskIds: plan?.priorityTaskIds ?? [], notes: plan?.notes ?? '', boardId: plan?.boardId, docId: doc.id, updatedAt: now })
+  await db.transaction('rw', db.documents, db.dayPlans, async () => {
+    await db.documents.add(doc)
+    // the rest of the day stays (what was learned, notes, the board)
+    await db.dayPlans.put({ priorityTaskIds: [], notes: '', ...(await db.dayPlans.get(date)), date, docId: doc.id, updatedAt: now })
+  })
   return doc
 }
 
@@ -448,6 +474,7 @@ export function useNativeShellBridge() {
     const unCal = useCalendars.subscribe(push)
     // once a day: notebooks changed since their last backup go to the backup folders (if any are on)
     dailyBackup()
+    resumeBackups()
     void loadCalendars()
     void toolColors().then((c) => ((toolColorsCache = c), push()))
     void (async () => {
@@ -632,6 +659,8 @@ export function useNativeShellBridge() {
         case 'restore': {
           const bin = Uint8Array.from(atob(s('data')), (x) => x.charCodeAt(0))
           await importBackup(new File([bin], 'backup.zip', { type: 'application/zip' }))
+          // (what the backup brought is uploaded too: the reload used to come before it was noted)
+          await flushNotes()
           location.reload()
           break
         }
@@ -739,7 +768,7 @@ export function useNativeShellBridge() {
           const m = await import('../cards/importFile')
           let preview
           try {
-            const blob = await (await fetch(Capacitor.convertFileSrc(s('path')))).blob()
+            const blob = await readNativeFile(s('path'))
             preview = await m.previewCardsFile(new File([blob], s('name') || 'cards', { type: blob.type }))
           } catch (e) {
             preview = { importId: '', name: s('name'), kind: 'text', total: 0, decks: [], pictures: 0, sounds: 0, rows: [], error: e instanceof Error ? e.message : String(e) }
@@ -1245,7 +1274,7 @@ export function useNativeShellBridge() {
           let last = ''
           for (let i = 0; i < paths.length; i++) {
             try {
-              const blob = await (await fetch(Capacitor.convertFileSrc(paths[i]))).blob()
+              const blob = await readNativeFile(paths[i])
               last = await bringIn(new File([blob], names[i] ?? 'file', { type: blob.type }), c)
               done++
             } catch (e) {
@@ -1315,7 +1344,9 @@ export function useNativeShellBridge() {
           const toast = (text: string) => void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text }) })
           toast('Backing up…')
           const n = await backupChanged(!!c.all)
-          toast(n ? `Backed up ${n} notebook${n === 1 ? '' : 's'}` : 'Everything is already backed up')
+          const missed = backupMissed()
+          if (missed) toast(`${missed} notebook${missed === 1 ? '' : 's'} couldn’t be backed up. Check the backup folder in Files and the free space.`)
+          else toast(n ? `Backed up ${n} notebook${n === 1 ? '' : 's'}` : 'Everything is already backed up')
           break
         }
         // ---- Settings → Icons (native): what can be swapped, Orbit's icons and emoji, and the choice
@@ -1425,7 +1456,13 @@ export function useNativeShellBridge() {
     }
     const h = OrbitNative.addListener('shellCommand', (d) => {
       try {
-        void run(JSON.parse(d.json)).catch((e) => console.warn('shell command', e))
+        const c = JSON.parse(d.json) as Record<string, unknown>
+        void run(c).catch((e) => {
+          console.warn('shell command', e)
+          // what you asked for didn't happen: say so (it used to fail without a word)
+          const what = FAILED[String(c.cmd)]
+          if (what) toast(`${what}: ${e instanceof Error ? e.message : String(e)}`, 'error')
+        })
       } catch {
         /* ignore */
       }
