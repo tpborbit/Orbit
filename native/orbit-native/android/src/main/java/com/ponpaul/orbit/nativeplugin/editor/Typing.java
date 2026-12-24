@@ -49,7 +49,7 @@ final class Typing {
     @SuppressLint("ViewConstructor")
     private final class Box extends EditText {
         Box() { super(s.getContext()); }
-        @Override protected void onSelectionChanged(int a, int b) { super.onSelectionChanged(a, b); if (et == this) post(Typing.this::fillBar); }
+        @Override protected void onSelectionChanged(int a, int b) { super.onSelectionChanged(a, b); if (et == this) { post(Typing.this::fillBar); if (s.imeBottom > 0) inSight(); } }
         @Override public boolean onKeyPreIme(int k, android.view.KeyEvent e) {
             if (k == android.view.KeyEvent.KEYCODE_ESCAPE && e.getAction() == android.view.KeyEvent.ACTION_DOWN) { finish(); return true; }
             return super.onKeyPreIme(k, e);
@@ -161,7 +161,7 @@ final class Typing {
         et.setSelection(et.getText().length());
         openBar();
         ui.keyboard(et, true);
-        if (ui.phone()) s.layoutBars();
+        s.layoutBars();
         s.pages.invalidate();
     }
 
@@ -216,11 +216,23 @@ final class Typing {
         if (bar != null) placeBar();
         if (et == null) return;
         s.pages.typingRoom = ime;
+        inSight();
+        // (the bars may move with the keyboard; once more when all is still)
+        et.postDelayed(this::inSight, 380);
+    }
+    /** the line being typed, between the bars and the keyboard */
+    private void inSight() {
+        if (et == null) return;
         et.post(() -> {
             if (et == null) return;
-            int line = et.getLayout() == null ? 0 : et.getLayout().getLineBottom(et.getLayout().getLineForOffset(Math.max(0, et.getSelectionStart())));
-            float y = ((FrameLayout.LayoutParams) et.getLayoutParams()).topMargin + et.getPaddingTop() + line, most = s.getHeight() - Math.max(ime, s.navBottom) - ui.px(70);
-            if (y > most) s.pages.nudge(most - y); else if (ime == 0) s.pages.nudge(0);
+            android.text.Layout l = et.getLayout();
+            int sel = Math.max(0, et.getSelectionStart());
+            int low = l == null ? 0 : l.getLineBottom(l.getLineForOffset(sel)), high = l == null ? 0 : l.getLineTop(l.getLineForOffset(sel));
+            float top = ((FrameLayout.LayoutParams) et.getLayoutParams()).topMargin + et.getPaddingTop();
+            float most = s.getHeight() - Math.max(s.imeBottom, s.navBottom) - ui.px(76), least = (s.bar.getVisibility() == android.view.View.GONE ? s.topBarBottom() : s.pages.topInset) + ui.px(8);
+            if (top + low > most) s.pages.nudge(Math.max(most - top - low, least - top - high));
+            else if (s.imeBottom > 0 && top + high < least) s.pages.nudge(least - top - high);
+            else if (s.imeBottom == 0) s.pages.nudge(0);
         });
     }
 
@@ -438,6 +450,7 @@ final class Typing {
             p[0] = ui.pop(c, fav, 320);
         });
         r.addView(fav, ui.size(40, 42));
+        if (!lists) r.addView(ui.icon("signature", "Write it in my handwriting", 18, ui.ink, () -> { EdObj o = obj; EdConfig.Page p = page; finish(); if (s.model.objs.containsKey(o.id)) s.selection.toHandwriting(java.util.Collections.singletonList(s.model.objs.get(o.id)), p); }), ui.size(40, 42));
         r.addView(ui.icon("trash-2", "Delete text box", 18, ui.red, () -> { et.setText(""); finish(); }), ui.size(40, 42));
     }
     private void chip(LinearLayout r, View v) { r.addView(v, ui.m(ui.size(-2, 36), 3, 0, 3, 0)); }
@@ -529,7 +542,7 @@ final class Typing {
         s.model.commit(ch);
         s.pages.nudge(0);
         obj = null;
-        if (ui.phone()) s.layoutBars();
+        s.layoutBars();
     }
     /** the pen touched the page while typing: done (it isn't a second text box) */
     void penDown() { if (on() && s.cfg.isInk(s.pages.tool)) finish(); }

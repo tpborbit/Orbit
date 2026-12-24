@@ -25,19 +25,20 @@ export async function prepareSelfTest() {
       updatedAt: now,
     }
     await db.documents.add(doc)
+    if (isAndroidApp) await addPdfPage(id).catch((e) => console.log('ORBITTEST pdf page FAIL', String(e)))
   }
   // the sync folder checks, before the notebook opens
   // (sync folders are iPad only)
   if (isIosApp) setTimeout(() => void import('../sync/folderSync').then((m) => m.selfTestSync()), 1500)
   // Android: after the editor checks, every page (light, then dark) in named screenshots
-  if (isAndroidApp) setTimeout(() => void androidTour(), 96000)
+  if (isAndroidApp) setTimeout(() => void afterEditor().then(androidTour), 40000)
   // study plan + Cornell: an exam, a page review, a Cornell notebook (they show on Today / Notebooks screenshots)
   setTimeout(() => void selfTestStudyPlan().catch((e) => console.log('ORBITTEST plan error FAIL', String(e))), 600)
   setTimeout(() => void selfTestIdeas().catch((e) => console.log('ORBITTEST ideas error FAIL', String(e))), 2200)
   // flashcards: a deck with cards due (shows on Today), one answered
   setTimeout(() => void selfTestCards().catch((e) => console.log('ORBITTEST cards error FAIL', String(e))), 900)
   // the editor's saves are confirmed as they're stored: its journal on disk stays (nearly) empty while writing
-  if (isIosApp) {
+  if (isIosApp || isAndroidApp) {
     let most = 0
     let checks = 0
     const t = setInterval(() => {
@@ -58,6 +59,28 @@ export async function prepareSelfTest() {
   }, 11000)
   window.addEventListener('error', (e) => console.error('ORBITTEST js error', e.message))
   window.addEventListener('unhandledrejection', (e) => console.error('ORBITTEST js rejection', String(e.reason)))
+}
+
+/** the editor has closed (its own tour takes a few minutes) */
+async function afterEditor() {
+  const { useNativeEditorOpen } = await import('./openState')
+  for (let i = 0; i < 400 && useNativeEditorOpen.getState().open; i++) await new Promise((r) => setTimeout(r, 1000))
+  await new Promise((r) => setTimeout(r, 16000))
+}
+
+/** a PDF page with words and a link, for the Android editor's PDF checks */
+async function addPdfPage(docId: string) {
+  const { PDFDocument, StandardFonts } = await import('pdf-lib')
+  const pdf = await PDFDocument.create()
+  const page = pdf.addPage([595.28, 841.89])
+  const font = await pdf.embedFont(StandardFonts.Helvetica)
+  page.drawText('Propranolol is a non-selective beta blocker.', { x: 60, y: 740, size: 18, font })
+  page.drawText('Contraindications: asthma, severe bradycardia, heart block.', { x: 60, y: 700, size: 14, font })
+  const bytes = await pdf.save()
+  const fid = newId()
+  await db.files.add({ id: fid, name: 'Self-test.pdf', type: 'application/pdf', size: bytes.byteLength, blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), createdAt: nowIso() })
+  const d = await db.documents.get(docId)
+  if (d) await db.documents.update(docId, { pages: [...d.pages, { id: newId(), source: { kind: 'pdf', index: 0, fileId: fid }, width: 595.28, height: 841.89, rotation: 0 }] })
 }
 
 /** every page of the app, light then dark; "ORBITTEST snap <name>" asks the workflow for a screenshot */

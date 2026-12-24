@@ -346,12 +346,15 @@ final class Selection {
     /** the page inside the selection's frame */
     Bitmap shot(float k) { RectF r = s.pages.selectionBox(); if (r == null) return null; r.inset(-6, -6); return s.pages.picture(s.pages.selPage, r, k, false); }
 
-    private void toHandwriting(List<EdObj> items) {
-        EdConfig.Page p = s.pages.selPage;
-        s.pages.clearSelection();
+    private void toHandwriting(List<EdObj> items) { EdConfig.Page p = s.pages.selPage; s.pages.clearSelection(); toHandwriting(items, p); }
+    /** text boxes being written by hand: request → the box */
+    final Map<String, String> handwritten = new java.util.HashMap<>();
+    void toHandwriting(List<EdObj> items, EdConfig.Page p) {
         for (EdObj o : items) if ("text".equals(o.type) && !o.data().optString("text").trim().isEmpty()) {
             JSONObject d = o.data();
-            s.cmd("handwrite", "requestId", EdObj.newId(), "text", d.optString("text"), "pageId", p.id, "x", o.x + 4, "y", o.y + 4, "width", o.w - 8, "size", d.optDouble("fontSize", 20) * 1.2, "color", d.optString("color", "#1d1d1f"), "replaceIds", new org.json.JSONArray().put(o.id));
+            String rid = EdObj.newId();
+            handwritten.put(rid, o.id);
+            s.cmd("handwrite", "requestId", rid, "text", d.optString("text"), "pageId", p.id, "x", o.x + 4, "y", o.y + 4, "width", o.w - 8, "size", d.optDouble("fontSize", 20) * 1.2, "color", d.optString("color", "#1d1d1f"), "replaceIds", new org.json.JSONArray().put(o.id));
         }
         ui.toast("Writing it in your hand…");
     }

@@ -40,6 +40,7 @@ final class MoreMenu {
         l.add(new Ui.Item("contrast", "Invert colours", this::invert).on(s.cfg.invert));
         l.add(new Ui.Item("pencil", "Rename…", s::rename));
         l.add(new Ui.Item("sliders-horizontal", "Tool bar…", () -> new BarSettings(s, s.bar).open(at)));
+        if (!board) l.add(new Ui.Item("history", "Earlier versions…", () -> s.close("versions")));
         if (!board) l.add(new Ui.Item("app-window", "Open in the classic editor", () -> s.close("classic")));
         l.add(new Ui.Item("keyboard", "Shortcuts and gestures", this::help));
         ui.menu(at, null, l, 296);

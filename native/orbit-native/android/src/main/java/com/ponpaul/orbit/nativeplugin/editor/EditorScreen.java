@@ -174,7 +174,7 @@ public final class EditorScreen extends FrameLayout {
         if (bar == null) return;
         top.setPadding(leftInsetPx, topInsetPx, rightInsetPx, 0);
         top.setVisibility(full ? GONE : VISIBLE);
-        bar.setVisibility(full && !bar.mini || typing.on() && ui.phone() && !bar.mini ? GONE : VISIBLE);
+        bar.setVisibility(full && !bar.mini || typing.on() && !bar.mini && (ui.phone() || imeBottom > 0 && getHeight() - imeBottom < ui.px(620)) ? GONE : VISIBLE);
         bar.build();
         bar.place();
         float was = pages.topInset;
@@ -572,7 +572,7 @@ public final class EditorScreen extends FrameLayout {
         JSONArray added = d.optJSONArray("added");
         if (added != null) {
             // something you just put there: selected, and undo takes it away again
-            model.applyAdded(added);
+            model.applyAdded(added, d.has("handwriting") ? selection.handwritten.remove(d.optString("handwriting")) : null);
             List<String> ids = new ArrayList<>();
             for (int i = 0; i < added.length(); i++) ids.add(added.optJSONObject(i).optString("id"));
             EdConfig.Page p = added.length() == 0 ? null : pages.pageOf(added.optJSONObject(0).optString("ownerId"));

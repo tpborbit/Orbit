@@ -29,6 +29,22 @@ public class EditorPanelsTest {
         r.tap("Next page"); for (int i = 0; i < 6; i++) r.shot("next"); assertEquals(1, r.s.pages.currentPage());
     }
 
+    /** the line being typed stays above the keyboard (a foldable: little room) */
+    @Test @Config(qualifiers = "w840dp-h700dp-land-mdpi") public void keyboard() throws Exception {
+        for (boolean up : new boolean[]{false, true}) {
+            Rig r = new Rig("keys" + up, false, Rig.config(false));
+            // (the keyboard may be up already, or come after the box)
+            if (up) { r.s.imeBottom = 330; r.s.layoutBars(); }
+            r.s.setTool("text"); r.s.typing.start(r.s.page(), 90, 420, null); r.s.typing.type("Typing on Android"); r.settle();
+            if (!up) { r.s.imeBottom = 330; r.s.layoutBars(); r.s.typing.keyboard(330); r.settle(); r.settle(); }
+            float y = r.s.pages.toScreen(r.s.page(), 90, 440)[1];
+            r.shot("typing");
+            System.out.println("CHECK typing at " + y);
+            assertTrue("behind the keyboard: " + y, y < 700 - 330 - 50);
+            assertTrue("behind the bars: " + y, y > 60);
+        }
+    }
+
     @Test public void menus() throws Exception {
         Rig r = new Rig("menu", false, Rig.config(false));
         r.tap("More"); r.shot("more"); r.tap("Share or export…"); r.shot("export"); r.tap("Orbit file"); r.tap("Share…");

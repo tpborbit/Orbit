@@ -276,6 +276,7 @@ final class EditorSelfTest {
         });
         steps.add(() -> {
             // scratch to erase: a word written, then scribbled out (back and forth over it) — both gone; a wavy line stays
+            s.pages.clearSelection();
             s.pages.tool = s.cfg.penType;
             int b = strokes();
             float y = hgt * 0.62f;
@@ -300,14 +301,16 @@ final class EditorSelfTest {
         steps.add(() -> {
             // stickers: the sheet opens, Orbit's packs come from the web app, one tap puts a sticker on the page
             int b = count("image");
+            waiting++;
             StickerPanel sp = s.openStickers();
             final int[] tries = {0};
             Runnable[] wait = new Runnable[1];
             wait[0] = () -> {
                 if (sp.placeFirstForTest()) {
                     h.postDelayed(() -> log(count("image") == b + 1 ? "sticker PASS" : "sticker FAIL (added " + (count("image") - b) + ")"), 3000);
-                } else if (++tries[0] < 25) h.postDelayed(wait[0], 400);
-                else { log("sticker FAIL (no packs)"); }
+                    waiting--;
+                } else if (++tries[0] < 75) h.postDelayed(wait[0], 400);
+                else { log("sticker FAIL (no packs)"); s.ui.closeAll(); waiting--; }
             };
             h.postDelayed(wait[0], 400);
         });
@@ -318,17 +321,23 @@ final class EditorSelfTest {
             final int[] tries = {0};
             Runnable[] wait = new Runnable[1];
             int tasksBefore = count("task");
+            waiting++;
             wait[0] = () -> {
                 if (rp.pickFirstForTest()) {
-                    h.postDelayed(() -> {
+                    final int[] looks = {0};
+                    Runnable[] look = new Runnable[1];
+                    look[0] = () -> {
                         boolean calOk = cal != null && s.pages.snaps.containsKey(cal);
                         String made = null;
                         for (EdObj o : s.model.objs.values()) if ("task".equals(o.type)) made = o.id;
                         boolean cardOk = count("task") == tasksBefore + 1 && made != null && s.pages.snaps.containsKey(made);
+                        if (!(calOk && cardOk) && ++looks[0] < 40) { h.postDelayed(look[0], 500); return; }
                         log(calOk && cardOk ? "cards and widgets PASS" : "cards and widgets FAIL (calendar " + (cal != null) + " drawn " + calOk + ", task cards +" + (count("task") - tasksBefore) + " drawn " + cardOk + ")");
-                    }, 3500);
-                } else if (++tries[0] < 20) h.postDelayed(wait[0], 400);
-                else log("cards and widgets FAIL (no task list)");
+                        waiting--;
+                    };
+                    h.postDelayed(look[0], 1500);
+                } else if (++tries[0] < 60) h.postDelayed(wait[0], 400);
+                else { log("cards and widgets FAIL (no task list)"); s.ui.closeAll(); waiting--; }
             };
             h.postDelayed(wait[0], 400);
         });
@@ -342,9 +351,16 @@ final class EditorSelfTest {
         });
         steps.add(() -> {
             s.model.flush();
-            tour();
+            tourWhenReady();
         });
         for (int i = 0; i < steps.size(); i++) h.postDelayed(steps.get(i), 9000L + i * 3500L);
+    }
+    /** checks still waiting for the web app (stickers, cards) */
+    private int waiting;
+    private void tourWhenReady() {
+        if (waiting > 0) { h.postDelayed(this::tourWhenReady, 500); return; }
+        s.pages.clearSelection();
+        tour();
     }
     private void finish() {
             log("android editor checks done");
@@ -371,7 +387,7 @@ final class EditorSelfTest {
         "tap:More", "snap:more", "tap:Share or export…", "snap:export", "close", "tap:More", "tap:Layers…", "snap:layers", "close", "tap:More", "tap:Recordings…", "wait", "snap:recordings", "close", "tap:More", "tap:Study…", "snap:study", "close",
         "tap:More", "tap:Focus timer…", "wait", "snap:focus", "close", "tap:More", "tap:Tool bar…", "snap:bar-settings", "close", "tap:More", "tap:Search", "type:hello", "wait", "snap:search", "tap:Close search",
         "tap:More", "tap:Invert colours", "wait", "snap:inverted", "tap:More", "tap:Invert colours", "tap:More", "tap:Present", "snap:present", "back", "tap:More", "tap:Full screen", "snap:full", "tap:Leave full screen",
-        "words", "snap:typing", "back", "zoom", "wait", "snap:zoomed", "fit"};
+        "words", "snap:typing", "back", "zoom", "wait", "snap:zoomed", "fit", "pdf", "wait", "wait", "snap:pdf", "pdfword", "wait", "wait", "snap:pdf-word", "tap:Highlight #ffcc00", "snap:pdf-marked"};
     private int at, pressed, missed;
     private void tour() { at = 0; next(); }
     private void next() {
@@ -390,6 +406,8 @@ final class EditorSelfTest {
             else if (t.equals("words")) { s.setTool("text"); s.typing.start(s.page(), 90, 300, null); s.typing.type("Typing ภาษาไทย on Android"); wait = 1500; }
             else if (t.equals("zoom")) { s.setTool(s.cfg.penType); s.pages.zoomBy(3.4f); }
             else if (t.equals("fit")) s.pages.fitWidth();
+            else if (t.equals("pdf")) { s.pages.clearSelection(); s.pages.goTo(s.cfg.pages.size() - 1, false); }
+            else if (t.equals("pdfword")) s.pdfText.hold(s.cfg.pages.get(s.cfg.pages.size() - 1), 100, 96, () -> log("pdf words FAIL (no word there)"));
             else {
                 boolean maybe = t.startsWith("?");
                 String label = maybe ? t.substring(1) : t.substring(4);

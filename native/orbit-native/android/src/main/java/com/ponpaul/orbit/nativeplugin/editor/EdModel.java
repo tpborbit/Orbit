@@ -130,8 +130,10 @@ final class EdModel {
     }
 
     /** something you put on the page that the web app stored (a picture, a sticker): undo takes it away */
-    void applyAdded(JSONArray put) {
+    void applyAdded(JSONArray put, String instead) {
         Step s = new Step();
+        // (handwriting takes a text box's place: the web app has already let the box go)
+        if (instead != null && objs.containsKey(instead)) { s.before.put(instead, objs.remove(instead)); s.after.put(instead, null); }
         for (int i = 0; i < put.length(); i++) {
             JSONObject o = put.optJSONObject(i);
             if (o == null) continue;
