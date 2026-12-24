@@ -74,15 +74,16 @@ class ShellPage: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private var lastSig: Data?
+    private var lastSig: Int?
     /// draw again even if the state is the same (a page's own filter changed)
     func refresh() { lastSig = nil; apply(OrbitShell.state) }
     func invalidate() { lastSig = nil }
 
     func apply(_ s: ShellState) {
         // nothing changed: keep the page as it is (and whatever you're typing)
-        let sig = try? JSONSerialization.data(withJSONObject: s.raw, options: [.sortedKeys])
-        if let sig = sig, sig == lastSig { st = s; return }
+        // (the state counts its own changes; writing all of it out to compare took longer than drawing the page)
+        let sig = s.rev
+        if sig == lastSig { st = s; return }
         lastSig = sig
         st = s
         // typing in a field: the redrawn page gets your text and the keyboard back

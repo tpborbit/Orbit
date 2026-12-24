@@ -5,10 +5,11 @@
  * did ("shellCommand"). Screens that are not native yet are still the web pages, beside the native sidebar.
  */
 import { useEffect, useRef } from 'react'
+import { StateSender, memo } from './stateSender'
 import { create } from 'zustand'
 import { liveQuery } from 'dexie'
 import type { Handwriting } from '../handwriting/types'
-import { summary as hwSummary } from '../handwriting/store'
+import { defaultHandwritingId, summary as hwSummary } from '../handwriting/store'
 import { useNavigate } from 'react-router-dom'
 import { db } from '../../db/db'
 import type { DocFolder, OrbitDocument, Settings } from '../../db/types'
@@ -83,7 +84,7 @@ async function bringIn(f: File, c: Record<string, unknown>): Promise<string> {
 
 import { backupChanged, backupPlan, dailyBackup, setBackupPlan } from '../backup/folderBackup'
 import { parseTaskEntry } from '../tasks/quickEntry'
-import { restoreVersion, snapshotDoc } from '../versions/versions'
+import { restoreVersion, snapshotDoc, versionList } from '../versions/versions'
 
 let stopCafeWatch: (() => void) | undefined
 const SHELL_OFF_KEY = 'orbit-native-shell-off'
@@ -327,8 +328,9 @@ export function useNativeShellBridge() {
     let videos: StudyVideo[] = []
     let cats: VideoCategory[] = []
     let playlists: Playlist[] = []
-    let trash: TrashItem[] = []
-    let versions: DocVersion[] = []
+    // (the lists only: a deleted notebook's items and a version's packed copy stay in the database)
+    let trash: Pick<TrashItem, 'id' | 'kind' | 'name' | 'deletedAt'>[] = []
+    let versions: Pick<DocVersion, 'id' | 'at' | 'pages' | 'changed'>[] = []
     let boards: Board[] = []
     let cards: Flashcard[] = []
     let handwritings: Handwriting[] = []
@@ -339,10 +341,43 @@ export function useNativeShellBridge() {
     let notOwner = false
     let nativeFontsFor = ''
     let nativeFonts: { heading: Record<string, string> | null; body: Record<string, string> | null } = { heading: null, body: null }
+    const sender = new StateSender()
+    // parts made again only when what they come from changed
+    const themeOnce = memo<Record<string, unknown>>()
+    const focusOnce = memo<Record<string, unknown>>()
+    const docsOnce = memo<ReturnType<typeof docSummary>[]>()
+    const tasksOnce = memo<Record<string, unknown>[]>()
+    const sessionsOnce = memo<Record<string, unknown>[]>()
+    const videosOnce = memo<Record<string, unknown>[]>()
+    const handsOnce = memo<ReturnType<typeof hwSummary>[]>()
+    const cardsOnce = memo<Record<string, unknown>[]>()
+    const cardsInfoOnce = memo<ReturnType<typeof cardsInfo>>()
+    const optionsOnce = memo<Record<string, unknown>>()
+    // Version history: only the versions of the notebook being looked at (each holds a packed copy of the whole
+    // notebook, and all of them were read at every start)
+    let versionsFor = ''
+    let versionsSub: { unsubscribe: () => void } | undefined
+    /** true when a list is on its way (the page shows with it, not empty first) */
+    const watchVersions = () => {
+      const id = location.hash.startsWith('#/versions') ? (new URLSearchParams(location.hash.split('?')[1] ?? '').get('doc') ?? '') : ''
+      if (id === versionsFor) return false
+      versionsSub?.unsubscribe()
+      versionsSub = undefined
+      versionsFor = id
+      versions = []
+      if (!id) return false
+      versionsSub = liveQuery(() => versionList(id)).subscribe(
+        (x) => ((versions = x), push()),
+        () => push(),
+      )
+      return true
+    }
+    let retries = 0
     const push = () => {
       cancelAnimationFrame(pending)
       pending = requestAnimationFrame(() => {
-        if (!settings) return
+        // (a version list on its way: this comes again with it)
+        if (!settings || watchVersions()) return
         const timer = useFocus.getState().timer
         // the chosen app fonts' files, for the native screens (worked out once per choice)
         const fontKey = `${settings.headingFont ?? ''}|${settings.bodyFont ?? ''}`
@@ -354,43 +389,43 @@ export function useNativeShellBridge() {
             push()
           })
         }
+        const look = themeTokens()
         const state = {
-          theme: { ...themeTokens(), fonts: nativeFonts },
+          theme: themeOnce([JSON.stringify(look), nativeFonts], () => ({ ...look, fonts: nativeFonts })),
           route: location.hash.replace(/^#/, '').split('?')[0] || '/',
-          docs: docs.map(docSummary),
+          docs: docsOnce([docs], () => docs.map(docSummary)),
           folders: folders.map((f) => ({ id: f.id, name: f.name, color: f.color, parentId: f.parentId ?? '' })),
           open: useOpenDocs.getState().ids,
-          focus: {
-            status: timer.status,
-            mode: timer.mode,
-            leftMs: remaining(timer, Date.now()),
-            at: Date.now(),
-          },
+          // (the iPad counts down from here by itself: sent again only when the timer changes)
+          focus: focusOnce([timer.status, timer.mode, timer.plannedMs, timer.accumulatedMs, timer.segmentStartedAt], () => {
+            const at = Date.now()
+            return { status: timer.status, mode: timer.mode, leftMs: remaining(timer, at), at }
+          }),
           settings: settingsSummary(settings),
-          tasks: tasks.filter((t) => t.status !== 'cancelled').map((t) => ({ id: t.id, title: t.title, status: t.status, priority: t.priority, dueDate: t.dueDate ?? '', dueTime: t.dueTime ?? '', projectId: t.projectId ?? '', subject: t.subject ?? '', completedAt: t.completedAt ?? '', subtasks: t.subtasks.length, subtasksDone: t.subtasks.filter((x) => x.done).length, subtaskList: t.subtasks, repeat: t.recurrence ? `${t.recurrence.freq}:${t.recurrence.interval}` : '', scheduledStart: t.scheduledStart ?? 0, estimate: t.estimateMinutes ?? 0, updatedAt: t.updatedAt, tags: t.tags ?? [], doc: t.documentId ?? '', page: t.pageId ?? '', review: t.reviewStep ?? -1, forExam: t.description?.startsWith('exam:') ? t.description.slice(5) : '' })),
+          tasks: tasksOnce([tasks], () => tasks.filter((t) => t.status !== 'cancelled').map((t) => ({ id: t.id, title: t.title, status: t.status, priority: t.priority, dueDate: t.dueDate ?? '', dueTime: t.dueTime ?? '', projectId: t.projectId ?? '', subject: t.subject ?? '', completedAt: t.completedAt ?? '', subtasks: t.subtasks.length, subtasksDone: t.subtasks.filter((x) => x.done).length, subtaskList: t.subtasks, repeat: t.recurrence ? `${t.recurrence.freq}:${t.recurrence.interval}` : '', scheduledStart: t.scheduledStart ?? 0, estimate: t.estimateMinutes ?? 0, updatedAt: t.updatedAt, tags: t.tags ?? [], doc: t.documentId ?? '', page: t.pageId ?? '', review: t.reviewStep ?? -1, forExam: t.description?.startsWith('exam:') ? t.description.slice(5) : '' }))),
           projects: projects.map((p) => ({ id: p.id, name: p.name, color: p.color, icon: p.icon, status: p.status, targetDate: p.targetDate ?? '', description: p.description })),
-          sessions: sessions.map((x) => ({ date: x.date, mode: x.mode, elapsedMs: x.elapsedMs, startedAt: x.startedAt, endedAt: x.endedAt, subject: x.subject ?? '', taskId: x.taskId ?? '', projectId: x.projectId ?? '', status: x.status })),
-          videos: videos.map((v) => ({ id: v.id, videoId: v.videoId, title: v.title, channel: v.channel, categoryId: v.categoryId ?? '', favorite: v.favorite, sample: v.sample, durationSec: v.durationSec ?? 0, createdAt: v.createdAt })),
+          sessions: sessionsOnce([sessions], () => sessions.map((x) => ({ date: x.date, mode: x.mode, elapsedMs: x.elapsedMs, startedAt: x.startedAt, endedAt: x.endedAt, subject: x.subject ?? '', taskId: x.taskId ?? '', projectId: x.projectId ?? '', status: x.status }))),
+          videos: videosOnce([videos], () => videos.map((v) => ({ id: v.id, videoId: v.videoId, title: v.title, channel: v.channel, categoryId: v.categoryId ?? '', favorite: v.favorite, sample: v.sample, durationSec: v.durationSec ?? 0, createdAt: v.createdAt }))),
           // flashcards (ShellCards.swift): each with its answers' gaps in days, for the study buttons
           // Study log (ShellStudyLog.swift): what was learned, the last two weeks
           learned,
           // My handwriting (docs/handwriting.md): the list, without strokes (handwritingGet sends one whole)
-          handwritings: handwritings.map(hwSummary),
+          handwritings: handsOnce([handwritings, defaultHandwritingId()], () => handwritings.map(hwSummary)),
           // due ones first, so a big (Anki) library still sends everything there is to study today
-          cards: (cards.length > 3000 ? [...cards].sort((x, y) => x.due.localeCompare(y.due)) : cards)
-            .slice(0, 3000)
-            .map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, created: c.createdAt, reviewedOn: c.reviewedOn ?? '', next: previewDays(c), img: (c.frontImages?.length ?? 0) + (c.backImages?.length ?? 0), fi: c.frontImages ?? [], bi: c.backImages ?? [], au: c.audio ?? [] })),
+          cards: cardsOnce([cards], () =>
+            (cards.length > 3000 ? [...cards].sort((x, y) => x.due.localeCompare(y.due)) : cards)
+              .slice(0, 3000)
+              .map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, created: c.createdAt, reviewedOn: c.reviewedOn ?? '', next: previewDays(c), img: (c.frontImages?.length ?? 0) + (c.backImages?.length ?? 0), fi: c.frontImages ?? [], bi: c.backImages ?? [], au: c.audio ?? [] })),
+          ),
           // Today's flashcards and the exams (docs/flashcards.md)
-          cardsInfo: cardsInfo(cards, tasks),
+          cardsInfo: cardsInfoOnce([cards, tasks, toDateKey()], () => cardsInfo(cards, tasks)),
           categories: cats.map((c) => ({ id: c.id, name: c.name })),
           playlists: playlists.map((p) => ({ id: p.id, name: p.name, videoIds: p.videoIds, favorite: p.favorite })),
-          trash: trash.map((t) => ({ id: t.id, kind: t.kind, name: t.name, deletedAt: t.deletedAt })),
+          trash,
           versions: (() => {
             // the notebook whose history is shown: /versions?doc=<id>
-            const q = location.hash.split('?')[1] ?? ''
-            const versionsFor = location.hash.startsWith('#/versions') ? new URLSearchParams(q).get('doc') ?? '' : ''
             const d = docs.find((x) => x.id === versionsFor)
-            return { docId: versionsFor, title: d?.title ?? '', list: versions.filter((v) => v.docId === versionsFor).sort((a, b) => b.at - a.at).map((v) => ({ id: v.id, at: v.at, pages: v.pages, changed: v.changed })) }
+            return { docId: versionsFor, title: d?.title ?? '', list: versions }
           })(),
           backupPlan: backupPlan(),
           boards: boards.map((b) => ({ id: b.id, name: b.name, updatedAt: b.updatedAt, plannerDate: b.plannerDate ?? '', favorite: b.favorite })),
@@ -409,20 +444,34 @@ export function useNativeShellBridge() {
           toolColors: toolColorsCache,
           toolbar: { items: settings.toolbar, all: Object.entries(TOOLBAR_ITEM_LABEL).map(([k, label]) => ({ k, label })) },
           projectsFull: projects.map((p) => ({ id: p.id, notes: p.notes, startDate: p.startDate ?? '', milestones: p.milestones.map((m) => ({ id: m.id, title: m.title, dueDate: m.dueDate ?? '', done: m.done })) })),
-          options: { ...OPTIONS, pets: OPTIONS.pets.map((p) => ({ ...p, thumb: petThumbs[p.k] ?? '' })) },
+          options: optionsOnce([Object.keys(petThumbs).length], () => ({ ...OPTIONS, pets: OPTIONS.pets.map((p) => ({ ...p, thumb: petThumbs[p.k] ?? '' })) })),
           storage,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           nativeEditorAvailable: nativeEditorAvailable(),
+          // pages that show the time or the day (Today, the planner's now line) draw again when it has moved on, 5 minutes at a time
+          clock: Math.floor(Date.now() / 300_000),
         }
         if (notOwner) return
-        const json = JSON.stringify(state)
         if (!started) {
           started = true
+          const json = sender.whole(state)
           // another Orbit window already has the native layout: this one keeps the web layout
           void OrbitNative.shellStart({ json }).then((r) => {
             if (r && r.owner === false) notOwner = true
           })
-        } else void OrbitNative.shellState({ json })
+          return
+        }
+        // Android reads the whole state every time; the iPad only what changed (nothing changed: nothing is sent)
+        const json = isIosApp ? sender.changes(state) : JSON.stringify(state)
+        if (!json) return
+        const sent = OrbitNative.shellState({ json })
+        if (!isIosApp) return
+        // it couldn't take it in (its window wasn't there yet): everything again, a few times soon, else with the next change
+        const missed = () => {
+          sender.forget()
+          if (retries++ < 5) setTimeout(push, 250)
+        }
+        void sent.then((x) => (x && x.ok === false ? missed() : (retries = 0)), missed)
       })
     }
     const subs = [
@@ -438,8 +487,7 @@ export function useNativeShellBridge() {
       liveQuery(() => db.cards.toArray()).subscribe((x) => ((cards = x), push())),
       liveQuery(() => db.handwritings.orderBy('updatedAt').reverse().toArray()).subscribe((x) => ((handwritings = x), push())),
       liveQuery(() => recentLearned(14)).subscribe((x) => ((learned = x), push())),
-      liveQuery(() => db.trash.toArray()).subscribe((x) => ((trash = x), push())),
-      liveQuery(() => db.versions.toArray()).subscribe((x) => ((versions = x), push())),
+      liveQuery(() => db.trash.toArray().then((l) => l.map(({ id, kind, name, deletedAt }) => ({ id, kind, name, deletedAt })))).subscribe((x) => ((trash = x), push())),
       liveQuery(() => db.boards.orderBy('updatedAt').reverse().limit(60).toArray()).subscribe((x) => ((boards = x), push())),
     ]
     const unOpen = useOpenDocs.subscribe(push)
@@ -469,6 +517,9 @@ export function useNativeShellBridge() {
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-paper', 'style', 'data-ui-style'] })
     const onHash = () => push()
     window.addEventListener('hashchange', onHash)
+    // back in Orbit (maybe the next morning): the day may be another one
+    const onShown = () => document.visibilityState === 'visible' && push()
+    document.addEventListener('visibilitychange', onShown)
     navigator.storage?.estimate?.().then((e) => ((storage = e.usage ?? 0), push()))
 
     const run = async (c: Record<string, unknown>) => {
@@ -1433,6 +1484,7 @@ export function useNativeShellBridge() {
     return () => {
       window.removeEventListener('hashchange', remember)
       subs.forEach((x) => x.unsubscribe())
+      versionsSub?.unsubscribe()
       unOpen()
       unSide()
       unSync()
@@ -1440,6 +1492,7 @@ export function useNativeShellBridge() {
       unFocus()
       mo.disconnect()
       window.removeEventListener('hashchange', onHash)
+      document.removeEventListener('visibilitychange', onShown)
       void h.then((x) => x.remove())
     }
   }, [])

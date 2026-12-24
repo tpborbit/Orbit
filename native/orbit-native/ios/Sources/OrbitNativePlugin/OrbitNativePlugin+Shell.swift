@@ -57,8 +57,8 @@ extension OrbitNativePlugin {
     @objc func shellState(_ call: CAPPluginCall) {
         let d = shellJSON(call) ?? [:]
         DispatchQueue.main.async { [weak self] in
-            OrbitShell.update(json: d, host: self?.bridge?.viewController)
-            call.resolve()
+            let ok = OrbitShell.update(json: d, host: self?.bridge?.viewController)
+            call.resolve(["ok": ok])
         }
     }
 
