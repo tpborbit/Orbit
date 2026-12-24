@@ -19,6 +19,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// recording / playback commands for the web app
     var onCommand: (([String: Any]) -> Void)?
 
+    /// closed: on its way off the screen
+    private var leaving = false
     let scroll = UIScrollView()
     let content = UIView()
     var pageViews: [PageView] = []
@@ -432,6 +434,16 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     @objc func back() { close("back") }
     @objc func openClassic() { close("classic") }
 
+    /// off the screen with whatever is over it (with a panel still going away, only the panel closed and the notebook stayed)
+    private func leave(tries: Int = 4) {
+        (presentingViewController ?? self).dismiss(animated: false)
+        guard tries > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self = self, self.leaving, self.presentingViewController != nil, self.view.window != nil else { return }
+            self.leave(tries: tries - 1)
+        }
+    }
+
     func close(_ reason: String) {
         restyleInkNow()
         endTextEditing()
@@ -452,7 +464,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         if reason == "back" { OrbitZoom.closing(self, id: config.docId) }
         onClose?(reason, pid, config.toolsJSON())
-        dismiss(animated: false)
+        leaving = true
+        leave()
     }
 
     /// kept ready in the background: free every page but the one you were on
@@ -491,6 +504,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// opened again after being kept ready: bring it up to date (tabs, title, what changed while it waited)
     func reuse(_ c: EditorConfig, objects: [[String: Any]], allIds: [String]?) {
         // it was left while switching away: its own tab and pages again
+        leaving = false
         switchingTo = nil
         view.viewWithTag(EditorViewController.switchingTag)?.removeFromSuperview()
         config.title = c.title

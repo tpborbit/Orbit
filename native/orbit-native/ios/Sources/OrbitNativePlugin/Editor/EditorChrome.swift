@@ -713,7 +713,8 @@ extension EditorViewController {
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
         } completion: { _ in
-            self.toolBar.isHidden = on
+            // (as it is now: brought back before this finished, the toolbar stayed hidden)
+            self.toolBar.isHidden = self.toolbarMinimized
         }
         if !on { toolBar.isHidden = false }
     }

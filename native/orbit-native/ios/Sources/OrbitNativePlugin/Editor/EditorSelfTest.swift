@@ -1167,15 +1167,19 @@ extension EditorViewController {
         }
         SelfTest.log("write to text: \(ids.count) strokes written")
         // the first handwriting read after launch loads Apple's recogniser: give it time
-        DispatchQueue.main.asyncAfter(deadline: .now() + 14) { [weak self] in
-            guard let self = self else { return }
+        SelfTest.busy += 1
+        func check(_ tries: Int) {
             let left = ids.filter { self.model.objects[$0] != nil }.count
+            // the reader loads the first time, slowly on a busy Mac
+            if left > 0, tries > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { check(tries - 1) }; return }
+            SelfTest.busy -= 1
             let texts = self.model.on(owner).filter { $0.raw["type"] as? String == "text" }.compactMap { $0.data["text"] as? String }
             let got = texts.first { $0.lowercased().contains("hel") || $0.lowercased().contains("llo") }
             SelfTest.log(got != nil && left == 0 ? "write to text PASS (\"\(got!)\")" : "write to text FAIL (strokes left \(left)/\(ids.count), texts \(texts))")
             if let t = self.model.on(owner).first(where: { ($0.data["text"] as? String) == got }) { self.model.commit([(t.id, nil)]) }
             self.model.commit(ids.filter { self.model.objects[$0] != nil }.map { ($0, nil) })
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { check(16) }
     }
 
     /// letter outlines of `word` as ballpoint strokes, from (x, baseline)
