@@ -13,6 +13,7 @@ import { loadToolOptions } from '../../canvas/store'
 import { useOpenDocs } from '../docs/openDocs'
 import { addManyToDocument, useIncoming } from '../share/incoming'
 import { pushAll } from '../../lib/arr'
+import { videoTimes } from '../study/YouTubePlayer'
 import { uniqueDocTitle } from '../../db/uniqueTitle'
 import { NATIVE_TYPES, canvasData, renderSnapshots } from './snapshots'
 import { canvasToBytes, exportDocumentPdf, renderPageImage } from '../../pdf/export'
@@ -735,7 +736,12 @@ export async function openNativeEditor(
           }
           case 'focus': {
             // the native focus rooms' buttons (the same ones as on the Focus page)
-            const a = c as unknown as NativeFocusCommand & { day?: string }
+            const a = c as unknown as NativeFocusCommand & { day?: string; yt?: string; at?: number }
+            if ((a.action as string) === 'video-at') {
+              // where the video is by now (Android's player): it goes on there after the notebook closes
+              if (a.yt) videoTimes.set(a.yt, Math.floor(a.at ?? 0))
+              break
+            }
             if (a.action === 'log-day') logDay = a.day || logDay
             else await nativeFocusAction(a)
             void sendFocus()
@@ -1526,7 +1532,7 @@ export async function openNativeEditor(
             const v = f.videoId && f.videoOpen ? await db.videos.get(f.videoId) : undefined
             const idx = f.videoId ? f.queue.indexOf(f.videoId) : -1
             return v
-              ? { id: v.id, yt: v.videoId, title: v.title, collapsed: f.videoCollapsed, size: f.videoSize, hasPrev: idx > 0, hasNext: idx >= 0 && idx < f.queue.length - 1, origin: WEB_ORIGIN }
+              ? { id: v.id, yt: v.videoId, title: v.title, collapsed: f.videoCollapsed, size: f.videoSize, at: videoTimes.get(v.videoId) ?? 0, hasPrev: idx > 0, hasNext: idx >= 0 && idx < f.queue.length - 1, origin: WEB_ORIGIN }
               : null
           })(),
         },

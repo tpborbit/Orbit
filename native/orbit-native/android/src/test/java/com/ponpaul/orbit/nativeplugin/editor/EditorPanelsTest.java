@@ -45,6 +45,21 @@ public class EditorPanelsTest {
         }
     }
 
+    /** Study with me over the notebook: a card with its buttons, chosen in the Focus panel */
+    @Test public void video() throws Exception {
+        Rig r = new Rig("video", false, Rig.config(false));
+        String f = "{focus:{status:'idle',prefs:{focusMin:25},ambience:[],videos:[{id:'v1',title:'Study with me 2 h'},{id:'v2',title:'Rain and piano'}],study:";
+        r.s.applyExtras(new JSONObject(f + "null}}"));
+        r.tap("More"); r.tap("Focus timer…"); r.shot("panel"); r.tap("Choose a video"); r.tap("Rain and piano");
+        assertEquals("v2", r.cmd("focus").optString("videoId")); r.s.ui.closeAll(); r.settle();
+        r.s.applyExtras(new JSONObject(f + "{id:'v2',yt:'aaaaaaaaaaa',title:'Rain and piano',size:'m',hasNext:true,origin:'https://localhost'}}}")); r.settle();
+        assertTrue(r.has("Next video")); r.shot("card");
+        r.tap("Bigger video"); assertEquals("l", r.cmd("focus").optString("size"));
+        r.s.applyExtras(new JSONObject(f + "{id:'v2',yt:'aaaaaaaaaaa',title:'Rain and piano',size:'l',collapsed:true,origin:'https://localhost'}}}")); r.settle(); r.shot("folded");
+        r.tap("Close player"); assertEquals("video-close", r.cmd("focus").optString("action"));
+        r.s.applyExtras(new JSONObject(f + "null}}")); r.settle(); assertFalse(r.s.study.on());
+    }
+
     @Test public void menus() throws Exception {
         Rig r = new Rig("menu", false, Rig.config(false));
         r.tap("More"); r.shot("more"); r.tap("Share or export…"); r.shot("export"); r.tap("Orbit file"); r.tap("Share…");

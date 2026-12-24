@@ -10,6 +10,9 @@ interface YTPlayer {
   pauseVideo?: () => void
 }
 
+/** where each video was left (seconds), so it goes on there: on another page, or over an open notebook */
+export const videoTimes = new Map<string, number>()
+
 /** Remote control for a mounted player (used by the minimised dock). */
 export interface PlayerControl {
   play: () => void
@@ -99,7 +102,7 @@ export function YouTubePlayer({
       // the apps' own address (capacitor://localhost) is refused by YouTube (error 153): play it
       // through Orbit's website page instead (public/yt-embed.html), controlled by postMessage
       const frame = document.createElement('iframe')
-      frame.src = `${WEB_ORIGIN}/yt-embed.html?v=${encodeURIComponent(videoId)}`
+      frame.src = `${WEB_ORIGIN}/yt-embed.html?v=${encodeURIComponent(videoId)}${(videoTimes.get(videoId) ?? 0) > 5 ? `&t=${videoTimes.get(videoId)}` : ''}`
       frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
       frame.allowFullscreen = true
       frame.referrerPolicy = 'strict-origin-when-cross-origin'
@@ -112,6 +115,8 @@ export function YouTubePlayer({
         const m = e.data as { source?: string; type?: string; data?: number | string }
         if (m?.source !== 'orbit-yt' || !alive) return
         if (m.type === 'ready' && controlRef) controlRef.current = { play: () => cmd('play'), pause: () => cmd('pause') }
+        if (m.type === 'time') videoTimes.set(videoId, Number(m.data) || 0)
+        if (m.type === 'state' && m.data === 0) videoTimes.delete(videoId)
         if (m.type === 'state') onState(m.data as number)
         if (m.type === 'error') onError(m.data ?? 'network')
       }

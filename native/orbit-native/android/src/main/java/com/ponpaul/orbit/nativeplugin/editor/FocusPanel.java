@@ -105,7 +105,28 @@ final class FocusPanel {
             a.addView(ui.chip(k[1], lit, () -> act("action", "ambience", "k", k[0], "vol", lit ? 0 : 0.6)), ui.m(ui.grow(38), 0, 0, 6, 0));
         }
         c.addView(a, Ui.full());
-        TextView h = ui.hint("The café, the oven and Study with me are on the Focus page.");
+        JSONArray vids = f.optJSONArray("videos");
+        if (vids != null && vids.length() > 0) {
+            c.addView(ui.head("Study with me"), Ui.full());
+            LinearLayout v = ui.row();
+            JSONObject st2 = f.optJSONObject("study");
+            TextView t = ui.chip(st2 != null ? st2.optString("title") : "Choose a video", st2 != null, null);
+            t.setMaxLines(1);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            t.setContentDescription("Choose a video");
+            t.setOnClickListener(x -> {
+                java.util.List<Ui.Item> l = new java.util.ArrayList<>();
+                for (int i = 0; i < Math.min(40, vids.length()); i++) { JSONObject o = vids.optJSONObject(i); l.add(new Ui.Item("circle-play", o.optString("title"), () -> act("action", "video", "videoId", o.optString("id"))).on(st2 != null && o.optString("id").equals(st2.optString("id")))); }
+                ui.menu(t, "Study with me", l, 320);
+            });
+            v.addView(t, ui.grow(40));
+            if (st2 != null) {
+                v.addView(ui.icon(s.study.playing() ? "pause" : "play", s.study.playing() ? "Pause the video" : "Play the video", 18, ui.ink, s.study::toggle), ui.size(42, 40));
+                v.addView(ui.icon("x", "Close the video", 18, ui.ink, () -> act("action", "video-close")), ui.size(42, 40));
+            }
+            c.addView(v, Ui.full());
+        }
+        TextView h = ui.hint(vids != null && vids.length() > 0 ? "The café and the oven are on the Focus page." : "The café, the oven and Study with me are on the Focus page.");
         c.addView(h, Ui.full());
         c.setMinimumWidth(1);
         big.setSingleLine(true);

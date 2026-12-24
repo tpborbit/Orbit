@@ -58,6 +58,7 @@ public final class EditorScreen extends FrameLayout {
     private TextView counter, recTime, timerText;
     private View timerPill, recPill, searchBtn, fullBtn;
     PagesPanel pagesPanel;
+    final StudyPlayer study;
     int topInsetPx, navBottom, imeBottom, leftInsetPx, rightInsetPx;
     boolean full;
     private boolean closedOnce;
@@ -97,6 +98,7 @@ public final class EditorScreen extends FrameLayout {
         typing = new Typing(this);
         search = new SearchPanel(this);
         recordings = new Recordings(this);
+        study = new StudyPlayer(this);
         pdfText = new PdfText(this);
         addView(pages, new LayoutParams(-1, -1));
         model.saver = (put, del) -> {
@@ -191,6 +193,7 @@ public final class EditorScreen extends FrameLayout {
         if (pagesPanel != null) pagesPanel.place();
         selection.follow();
         recordings.place();
+        study.place();
     }
     /** the tool bar again (another tool, colour, size) */
     void rebuild() { if (bar != null) { bar.build(); bar.place(); } }
@@ -591,7 +594,7 @@ public final class EditorScreen extends FrameLayout {
         }
         if (d.has("pageClip")) { cfg.pageClip = d.optInt("pageClip"); ui.toast(cfg.pageClip == 1 ? "Page copied. Paste it in any notebook" : cfg.pageClip + " pages copied. Paste them in any notebook"); }
         String go = d.optString("focus", "");
-        if (d.opt("focus") instanceof JSONObject) { focus = d.optJSONObject("focus"); focusAt = System.currentTimeMillis(); showTimer(); FocusPanel.refresh(this); }
+        if (d.opt("focus") instanceof JSONObject) { focus = d.optJSONObject("focus"); focusAt = System.currentTimeMillis(); showTimer(); study.update(focus.optJSONObject("study")); FocusPanel.refresh(this); }
         else if (!go.isEmpty()) for (int i = 0; i < cfg.pages.size(); i++) if (cfg.pages.get(i).id.equals(go)) { final int k = i; post(() -> pages.goTo(k, true)); }
         JSONObject rec = d.optJSONObject("recording");
         if (rec != null) {
@@ -732,6 +735,7 @@ public final class EditorScreen extends FrameLayout {
     /** back: save, tell the web app, and go */
     public void close(String reason) {
         if (closedOnce) return;
+        study.close();
         typing.finish();
         ui.closeAll();
         closedOnce = true;

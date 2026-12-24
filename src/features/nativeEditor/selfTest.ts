@@ -26,6 +26,7 @@ export async function prepareSelfTest() {
     }
     await db.documents.add(doc)
     if (isAndroidApp) await addPdfPage(id).catch((e) => console.log('ORBITTEST pdf page FAIL', String(e)))
+    if (isAndroidApp) await db.videos.add({ id: 'selftest-video', videoId: 'M7lc1UVf-VE', url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE', title: 'A video for the self-test', category: 'All', tags: [], favorite: false, createdAt: now, updatedAt: now } as never).catch((e) => console.log('ORBITTEST video FAIL', String(e)))
     if (isAndroidApp) await addGif(id).catch((e) => console.log('ORBITTEST gif FAIL', String(e)))
   }
   // the sync folder checks, before the notebook opens

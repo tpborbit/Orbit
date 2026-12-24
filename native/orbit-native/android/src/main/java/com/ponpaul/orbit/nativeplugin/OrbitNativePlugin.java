@@ -89,6 +89,7 @@ public class OrbitNativePlugin extends Plugin {
     @Override
     protected void handleOnPause() {
         super.handleOnPause();
+        if (editor != null) editor.study.pause();
         if (editor != null) editor.saveNow();
         if (!keepSyncing) return;
         try {
