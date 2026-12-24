@@ -31,6 +31,33 @@ export interface HandwriteRequest {
   tool?: 'ballpoint' | 'fountain' | 'pencil'
   /** the typed text box this ink replaces: the ink takes its place, line for line */
   box?: TypedBox
+  /** what the ink takes the place of (the text box, or the ink these words had before): gone in the same moment */
+  replaceIds?: string[]
+  /** the text box kept with the ink, so its words can be opened again */
+  typed?: TypedWords
+  /** the notebook layer it goes on ('' or missing: the first) */
+  layer?: string
+}
+
+/** the words of typed handwriting, as the text box they came from (`data.typed` on a few of the strokes) */
+export interface TypedWords {
+  x: number
+  y: number
+  w: number
+  h: number
+  /** the text box's data */
+  d: Record<string, unknown>
+  /** the handwriting it was written in */
+  hw: string
+}
+
+/** the words on the three biggest strokes, each with its own size and place then (Swift: TypedInk.remember) */
+export function rememberWords(items: CanvasObject[], typed: TypedWords): void {
+  const big = items.filter((o) => o.type === 'stroke').sort((a, b) => b.width + b.height - (a.width + a.height))
+  for (const o of big.slice(0, 3)) {
+    const data = o.data as unknown as { points: number[]; typed?: unknown }
+    data.typed = { ...typed, b: [o.x, o.y, o.width, o.height], n: data.points.length }
+  }
 }
 
 export interface TypedBox {
@@ -219,6 +246,9 @@ export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest
     list.push(o)
     byPage.set(spot.page.id, list)
   }
+  if (req.typed) rememberWords(byPage.get(req.pageId) ?? [], req.typed)
+  if (req.layer) for (const list of byPage.values()) for (const o of list) (o.data as unknown as { layer?: string }).layer = req.layer
+  // all of it or nothing: never both the old and the new, never neither
   await db.transaction('rw', db.documents, db.canvasObjects, async () => {
     if (newPages.length) {
       const cur = (await db.documents.get(doc.id)) ?? fresh
@@ -228,6 +258,7 @@ export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest
       await db.documents.update(doc.id, { pages, updatedAt: now })
     }
     for (const list of byPage.values()) await db.canvasObjects.bulkPut(list)
+    if (byPage.size && req.replaceIds?.length) await db.canvasObjects.bulkDelete(req.replaceIds)
   })
   return { byPage, newPages, missing: r.missing, groupId }
 }
