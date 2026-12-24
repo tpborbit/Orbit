@@ -390,10 +390,14 @@ extension EditorViewController {
                             let inside = OrbitStudy.stage.map { s in abs((dock?.frame.midX ?? 0) - s.midX) < 2 } ?? false
                             SelfTest.picture("focus-study-running")
                             SelfTest.log(open && added && staged && inside ? "focus study room PASS" : "focus study room FAIL settings=\(open) added=\(added) staged=\(staged) inside=\(inside)")
-                            r.tappedSecond()
-                            OrbitStudy.send("video-close", [:])
-                            FocusRoomKind.chosen = .timer
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { r.update(r.info); r.stageVideo(); SelfTest.busy -= 1 }
+                            SelfTest.log("snap focus-study-video")
+                            // (the workflow takes that picture from outside: the player is in a window of its own)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                                r.tappedSecond()
+                                OrbitStudy.send("video-close", [:])
+                                FocusRoomKind.chosen = .timer
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { r.update(r.info); r.stageVideo(); SelfTest.busy -= 1 }
+                            }
                         }
                     }
                 }
