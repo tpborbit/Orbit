@@ -7,6 +7,11 @@ import OrbitInk
 enum HandwritingRequests {
     /// reqId → what to do with the answer
     static var waiting: [String: ([String: Any]) -> Void] = [:]
+    /// reqId → the strokes, which come just before the answer
+    static var arrived: [String: [[String: Any]]] = [:]
+    /// given up on (no answer for 20 s): what should have been replaced, and is still on the page
+    static var late: [String: [String]] = [:]
+    static func wants(_ req: String) -> Bool { waiting[req] != nil || late[req] != nil }
 }
 
 extension EditorViewController {
@@ -54,17 +59,27 @@ extension EditorViewController {
     /// the page id of an owner ("doc:page")
     func pageIdOf(_ ownerId: String) -> String { config.pages.first { $0.ownerId == ownerId }?.id ?? String(ownerId.split(separator: ":").last ?? "") }
 
-    /// asks the web app for the strokes and commits them (or hands them to `preview`)
+    /// asks the web app for the strokes and commits them (or hands them to `preview`). What they take the place of
+    /// (`replaceId`: the text box, `replacing`: ink) goes in the same undo step, and only when they're here
     func handwrite(text: String, ownerId: String, x: Double, y: Double, width: Double, size: Double, color: String, handwritingId hid: String,
-                   replaceId: String?, seed: String, box: [String: Any]? = nil, source: EdObject? = nil, preview: ((_ items: [EdObject], _ missing: [String]) -> Void)? = nil, done: ((Bool) -> Void)? = nil) {
+                   replaceId: String?, replacing: [EdObject] = [], seed: String, box: [String: Any]? = nil, source: EdObject? = nil, preview: ((_ items: [EdObject], _ missing: [String]) -> Void)? = nil, done: ((Bool) -> Void)? = nil) {
         let req = newId()
         // the web app puts it on a ruled page's lines itself (fitLines)
         let lineH = size * 1.35
         let top = y
         var seedN = 0
         for u in seed.unicodeScalars { seedN = (seedN &* 31 &+ Int(u.value)) & 0x7fffffff }
+        let gone: [String] = (replaceId.map { [$0] } ?? []) + replacing.map { $0.id }
+        let turn = source?.rotation ?? 0
+        if preview == nil {
+            // stored first: what it replaces is on its way out in the right order
+            model.flush()
+            inkWaiting[req] = gone
+        }
         HandwritingRequests.waiting[req] = { [weak self] d in
             guard let self = self else { return }
+            defer { self.inkSettled(req) }
+            let came = HandwritingRequests.arrived.removeValue(forKey: req) ?? []
             // not written (no handwriting yet…): the web app says why in a toast; the text box stays
             if d["ok"] as? Bool == false { done?(false); return }
             let missing = d["missing"] as? [String] ?? []
@@ -73,37 +88,131 @@ extension EditorViewController {
                 done?(true)
                 return
             }
-            // the web app stored the strokes and sent them ("added") just before this answer: made one undo step
-            // here with the text box going away, so Undo brings the typed text back
+            // the web app stored the strokes and sent them just before this answer: they come in as one undo step
+            // with what goes away, so Undo brings that back
+            var mine: [EdObject] = came.compactMap { (o: [String: Any]) -> EdObject? in EdObject(o) }
             if let g = d["groupId"] as? String {
-                let mine = self.model.objects.values.filter { $0.groupId == g }
-                if !mine.isEmpty {
-                    self.model.applyRemote(put: [], del: mine.map { $0.id })
-                    // the words stay with the ink, so the Text tool can open them again
-                    let kept = TypedInk.remember(source ?? TypedInk.box(text: text, ownerId: ownerId, x: x, y: y, width: width, size: size, color: color), hid, in: mine, on: ownerId)
-                    var changes: [(String, EdObject?)] = kept.map { o -> (String, EdObject?) in (o.id, o) }
-                    if let e = self.typedEdit, e.boxId == replaceId {
-                        // typed handwriting opened again: the old ink goes in the same step (Undo brings it back)
-                        self.model.swapQuietly(put: e.old, del: [e.boxId])
-                        changes += e.old.map { ($0.id, nil) }
-                        self.typedEdit = nil
-                    } else if let r = replaceId { changes.append((r, nil)) }
-                    self.model.commit(changes)
-                    done?(true)
-                    return
-                }
+                // (on the pages it continues on)
+                let have = Set(mine.map { $0.id })
+                let more: [EdObject] = self.model.objects.values.filter { $0.groupId == g && !have.contains($0.id) }
+                if !more.isEmpty { self.model.applyRemote(put: [], del: more.map { $0.id }) }
+                mine += more
             }
-            if let r = replaceId, num(d["strokes"], 0) > 0 { self.model.commit([(r, nil)]) }
-            done?(num(d["strokes"], 0) > 0)
+            guard !mine.isEmpty || num(d["strokes"], 0) > 0 else { done?(false); return }
+            // the words stay with the ink, so the Text tool can open them again
+            let words = source ?? TypedInk.box(text: text, ownerId: ownerId, x: x, y: y, width: width, size: size, color: color)
+            let kept = self.settled(TypedInk.remember(words, hid, in: mine, on: ownerId), like: replacing, source: source, turn: turn, about: CGPoint(x: x, y: y))
+            var changes: [(String, EdObject?)] = kept.map { (o: EdObject) -> (String, EdObject?) in (o.id, o) }
+            if let e = self.typedEdit, e.boxId == replaceId {
+                // typed handwriting opened again: the ink is back behind its words, and goes in this step
+                self.model.closeWords()
+                self.typedEdit = nil
+            } else if let r = replaceId { changes.append((r, nil)) }
+            for o in replacing { changes.append((o.id, nil)) }
+            // selected ink written again stays selected
+            let away = Set(gone)
+            if self.selection.contains(where: { away.contains($0) }) {
+                let now: [String] = self.selection.filter { !away.contains($0) } + kept.filter { $0.ownerId == ownerId }.map { $0.id }
+                if let r = self.restyle, Set(r.ids) == Set(self.selection) { self.restyle?.ids = now }
+                self.selection = now
+            }
+            self.model.commit(changes)
+            done?(true)
         }
+        let lines = handwritingLines && turn == 0
         var cmd: [String: Any] = ["cmd": "handwrite", "reqId": req, "requestId": req, "replaceId": replaceId ?? "", "preview": preview != nil,
                     "pageId": pageIdOf(ownerId), "ownerId": ownerId, "x": x, "y": top, "width": width, "text": text, "size": size, "color": color,
-                    "tool": "ballpoint", "handwritingId": hid, "messiness": handwritingMess, "spacing": handwritingSpace / 100, "fitLines": handwritingLines, "lineHeight": lineH, "seed": seedN]
+                    "tool": "ballpoint", "handwritingId": hid, "messiness": handwritingMess, "spacing": handwritingSpace / 100, "fitLines": lines, "lineHeight": lineH, "seed": seedN]
         if let b = box { cmd["box"] = b }
-        if preview == nil, let r = replaceId { cmd["replaceIds"] = typedEdit?.boxId == r ? [r] + (typedEdit?.old.map { $0.id } ?? []) : [r] }
+        if preview == nil {
+            if !gone.isEmpty { cmd["replaceIds"] = gone }
+            // stored with the ink over there too: the notebook may close before the answer comes
+            if let w = source ?? TypedInk.box(text: text, ownerId: ownerId, x: x, y: y, width: width, size: size, color: color) { cmd["typed"] = TypedInk.record(w, hid) }
+            if let l = (replacing.first ?? source)?.layer, !l.isEmpty { cmd["layer"] = l }
+        }
         onCommand?(cmd)
         // no answer (an older web app): the text box simply stays
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { if HandwritingRequests.waiting.removeValue(forKey: req) != nil { done?(false) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+            guard HandwritingRequests.waiting.removeValue(forKey: req) != nil else { return }
+            HandwritingRequests.arrived[req] = nil
+            if preview == nil { HandwritingRequests.late[req] = gone }
+            done?(false)
+            self?.inkSettled(req)
+        }
+    }
+
+    /// new ink takes over from what it replaces: its layer, its place among the other items, its group and its turn
+    private func settled(_ ink: [EdObject], like old: [EdObject], source: EdObject?, turn: Double, about p: CGPoint) -> [EdObject] {
+        let from = old.first ?? source
+        let bottom = old.map { $0.z }.min()
+        let ids = Set(old.map { $0.id })
+        var group: String?
+        if let g = from?.groupId, model.objects.values.contains(where: { $0.groupId == g && !ids.contains($0.id) }) { group = g }
+        var out: [EdObject] = []
+        var top: [String: Double] = [:]
+        for (i, o) in ink.enumerated() {
+            var n = turn == 0 ? o : o.rotated(turn, about: p)
+            if let z = bottom, from?.ownerId == o.ownerId { n.z = z + Double(i) * 0.000001 } else {
+                let z = top[o.ownerId] ?? model.nextZ(o.ownerId)
+                n.z = z
+                top[o.ownerId] = z + 1
+            }
+            if let f = from, !f.layer.isEmpty || !model.currentLayer.isEmpty { n.setData("layer", f.layer) }
+            if let g = group { n.raw["groupId"] = g }
+            n.touch()
+            out.append(n)
+        }
+        return out
+    }
+
+    // MARK: while the web app writes
+
+    /// this one is done (or given up): what waited for it goes on
+    func inkSettled(_ req: String) {
+        inkWaiting[req] = nil
+        guard inkWaiting.isEmpty, !afterInk.isEmpty else { return }
+        let run = afterInk
+        afterInk = []
+        for f in run { f() }
+    }
+
+    func whenInkSettled(_ f: @escaping () -> Void) {
+        if inkWaiting.isEmpty { f() } else { afterInk.append(f) }
+    }
+
+    /// Undo and Redo: open words are closed first (what you changed is written, so Undo takes that back and Redo can
+    /// bring it again), and ink on its way comes in first. True: not now, it's done after that
+    func holdHistory(_ again: @escaping () -> Void) -> Bool {
+        if typedEdit != nil, textView != nil { endTextEditing() }
+        restyleInkNow()
+        if inkWaiting.isEmpty { return false }
+        afterInk.append(again)
+        return true
+    }
+
+    /// words are being written here right now
+    func inkBusy(at p: CGPoint, on page: PageView) -> Bool {
+        for ids in inkWaiting.values {
+            var area = CGRect.null
+            for id in ids {
+                if let o = model.objects[id], o.ownerId == page.page.ownerId { area = area.union(o.pageBounds) }
+            }
+            if !area.isNull, area.contains(p) { return true }
+        }
+        return false
+    }
+
+    /// the notebook closes: the web app finishes on its own (it has everything it needs); here everything is as it was
+    /// saved, and what the web app wrote comes in when the notebook opens again
+    func letGoOfInk() {
+        for req in inkWaiting.keys {
+            HandwritingRequests.waiting[req] = nil
+            HandwritingRequests.arrived[req] = nil
+        }
+        inkWaiting = [:]
+        afterInk = []
+        restyleShown = [:]
+        if typedEdit != nil { model.closeWords(); typedEdit = nil }
     }
 
     /// the answer's strokes as editor items, grouped (the lasso moves the words as one) and on top of the page
@@ -150,8 +259,19 @@ extension EditorViewController {
 
     /// answers from the web app (applyExtras)
     func applyHandwriting(_ d: [String: Any]) {
-        guard let h = d["handwritten"] as? [String: Any], let req = (h["requestId"] as? String) ?? (h["reqId"] as? String), let run = HandwritingRequests.waiting.removeValue(forKey: req) else { return }
-        run(h)
+        guard let h = d["handwritten"] as? [String: Any], let req = (h["requestId"] as? String) ?? (h["reqId"] as? String), HandwritingRequests.wants(req) else { return }
+        if let run = HandwritingRequests.waiting.removeValue(forKey: req) { run(h); return }
+        // it came after we gave up and put things back: what's on the page here stays, the late ink goes
+        let gone = HandwritingRequests.late.removeValue(forKey: req) ?? []
+        let came = HandwritingRequests.arrived.removeValue(forKey: req) ?? []
+        guard h["ok"] as? Bool != false, num(h["strokes"], 0) > 0 else { return }
+        var ids: [String] = came.compactMap { (o: [String: Any]) -> String? in o["id"] as? String }
+        if let g = h["groupId"] as? String {
+            let more: [String] = model.objects.values.filter { $0.groupId == g }.map { $0.id }
+            ids += more
+        }
+        model.applyRemote(put: [], del: ids)
+        model.saveAgain(ids + gone)
     }
 
     // MARK: convert a block of text
@@ -394,7 +514,7 @@ extension EditorViewController {
                 if let s = snap { SelfTest.log("snap \(s)") }
             }
         }
-        return [
+        let first: [(String, () -> Void)] = [
             ("handwriting: the test hand", { OrbitShell.command("handwritingTestHand") }),
             ("handwriting: a text box becomes my ink", { [weak self] in
                 guard let self = self else { return }
@@ -433,6 +553,8 @@ extension EditorViewController {
                     self.setTool(.ink(self.config.penType))
                 }
             }),
+        ]
+        let last: [(String, () -> Void)] = [
             ("handwriting: convert a block of text", { [weak self] in
                 guard let self = self else { return }
                 self.handwritingId = "test-hand"
@@ -450,7 +572,8 @@ extension EditorViewController {
                     }
                 }
             }),
-        ] + textPanelSelfTestSteps()
+        ]
+        return first + inkWordsSelfTestSteps() + last + textPanelSelfTestSteps()
     }
 
     /// in the library: the grid (writes a letter, saves it) and its Thai tab

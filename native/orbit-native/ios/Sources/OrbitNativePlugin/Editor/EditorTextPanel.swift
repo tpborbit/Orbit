@@ -182,6 +182,7 @@ final class TextPanel: OptionPanel {
     private var align: String {
         guard let h = host else { return "left" }
         let typed = h.textView != nil ? h.editingText.flatMap { h.model.objects[$0] }?.data["align"] as? String : nil
+        if let k = h.selectedInkStyle() { return k.align }
         return typed ?? h.config.text["align"] as? String ?? "left"
     }
 

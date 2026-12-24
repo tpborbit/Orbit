@@ -19,7 +19,8 @@ extension EditorViewController {
             let ctx = c.cgContext
             ctx.translateBy(x: -b.minX, y: -b.minY)
             for o in strokes {
-                let dark = o.recoloured("#000000")
+                // (an inverted page draws white as black)
+                let dark = o.recoloured(page.invert ? "#ffffff" : "#000000")
                 guard let l = page.makeLayer(dark) else { continue }
                 ctx.saveGState()
                 ctx.translateBy(x: l.frame.minX, y: l.frame.minY)

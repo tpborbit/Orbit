@@ -278,11 +278,12 @@ extension EditorViewController {
                 self.showToast("Moved to \(l["name"] as? String ?? "layer")")
             }
         })] : []
-        let editInk: [UIMenuElement] = TypedInk.info(items) == nil ? [] : [UIAction(title: "Edit words", image: UIImage(systemName: "character.cursor.ibeam")) { [weak self] _ in
+        // words typed in My handwriting open again; other writing is read first, then checked
+        let canEditWords = TypedInk.info(items) != nil || (hasInk && !EditorViewController.handwritings.isEmpty)
+        let editInk: [UIMenuElement] = !canEditWords ? [] : [UIAction(title: "Edit words", image: UIImage(systemName: "character.cursor.ibeam")) { [weak self] _ in
             guard let self = self else { return }
-            let ids = items.first?.groupId.map { g in self.model.objects.values.filter { $0.groupId == g }.map { $0.id } } ?? items.map { $0.id }
             self.clearSelection()
-            self.editTypedInk(ids)
+            self.openInkWords(items.map { $0.id })
         }]
         let more = UIMenu(children: editInk + convert + toHand + layerMove + [
             UIAction(title: "Cut", image: icon("scissors", size: 18)) { [weak self] _ in self?.copySelection(); self?.deleteSelection() },

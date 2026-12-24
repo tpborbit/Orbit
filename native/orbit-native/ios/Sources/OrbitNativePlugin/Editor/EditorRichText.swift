@@ -211,6 +211,8 @@ extension EditorViewController {
             }
             return (b.bold, b.italic, b.underline, b.color, b.size)
         }
+        // typed handwriting selected: its own size and colour
+        if let k = selectedInkStyle() { return (false, false, false, k.color, k.size) }
         let v = config.text["variant"] as? String ?? "text"
         return ((config.text["bold"] as? Bool ?? false) || v == "heading", config.text["italic"] as? Bool ?? false, config.text["underline"] as? Bool ?? false,
                 (config.text["color"] as? String ?? "#1d1d1f").lowercased(), num(config.text["fontSize"], 20))

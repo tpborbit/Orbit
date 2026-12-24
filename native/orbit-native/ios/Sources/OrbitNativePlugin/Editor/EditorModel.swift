@@ -332,6 +332,13 @@ final class EditorModel {
         var owners = Set<String>()
         for d in put {
             guard var o = EdObject(d) else { continue }
+            // ink whose words are open: it changes behind the words, never beside them
+            if o.id == standIn { continue }
+            if let a = away[o.id] {
+                let lu = a.raw["updatedAt"] as? String ?? "", ru = d["updatedAt"] as? String ?? ""
+                if ru > lu { away[o.id] = o }
+                continue
+            }
             // never step back: an item you're moving right now, or one already newer here, keeps its place
             // (an older copy of your own save coming back made pictures jump behind your finger)
             if gesture?[o.id] != nil { continue }
@@ -341,7 +348,10 @@ final class EditorModel {
             store(o)
             owners.insert(o.ownerId)
         }
-        for id in del { if let prev = forget(id) { owners.insert(prev.ownerId) } }
+        for id in del {
+            away.removeValue(forKey: id)
+            if let prev = forget(id) { owners.insert(prev.ownerId) }
+        }
         if !owners.isEmpty { onChange?(owners) }
     }
 
@@ -438,7 +448,8 @@ final class EditorModel {
     }
 
     /// one undoable step (nil = delete)
-    func commit(_ changes: [(String, EdObject?)]) {
+    func commit(_ list: [(String, EdObject?)]) {
+        let changes = notOpenWords(list)
         if changes.isEmpty { return }
         var owners = Set<String>()
         var entry: [(String, EdObject?, EdObject?)] = []
@@ -465,10 +476,57 @@ final class EditorModel {
         if !owners.isEmpty { onChange?(owners) }
     }
 
+    // typed handwriting with its words open: the box you type in stands in for the ink. For the saved page nothing
+    // has happened yet (the ink that's away is saved as it is, the box never), so a crash or a closed window loses nothing
+    private(set) var standIn: String?
+    private var away: [String: EdObject] = [:]
+
+    func openWords(_ box: EdObject, for ink: [EdObject]) {
+        closeWords()
+        for o in ink { away[o.id] = o }
+        standIn = box.id
+        swapQuietly(put: [box], del: ink.map { $0.id })
+    }
+
+    /// the ink back in place of the box
+    func closeWords() {
+        guard let id = standIn else { return }
+        let back: [EdObject] = Array(away.values)
+        standIn = nil
+        away = [:]
+        swapQuietly(put: back, del: [id])
+    }
+
+    /// everything on the pages, as it should be saved
+    var forSaving: [EdObject] {
+        let shown: [EdObject] = objects.values.filter { $0.id != standIn }
+        return shown + Array(away.values)
+    }
+
+    /// the box and the ink behind it change only by closing the words (no step in Undo may bring one back alone)
+    private func notOpenWords(_ list: [(String, EdObject?)]) -> [(String, EdObject?)] {
+        guard let box = standIn else { return list }
+        return list.filter { (c: (String, EdObject?)) -> Bool in c.0 != box && away[c.0] == nil }
+    }
+
+    /// these are stored again as they are here (or removed, if they aren't here)
+    func saveAgain(_ ids: [String]) {
+        for id in ids {
+            if var o = objects[id] { o.touch(); objects[id] = o }
+            dirty.insert(id)
+        }
+        scheduleSave()
+    }
+
+    /// asked before Undo and Redo: true = not now (`again` is called when it can be done)
+    var holdHistory: ((_ again: @escaping () -> Void) -> Bool)?
+
     func beginGesture() { gesture = [:] }
 
     /// a change during a gesture: shown now, undone together with the rest of the gesture
-    func live(_ changes: [(String, EdObject?)]) {
+    func live(_ list: [(String, EdObject?)]) {
+        let changes = notOpenWords(list)
+        if changes.isEmpty { return }
         if gesture == nil { gesture = [:] }
         var owners = Set<String>()
         for (id, after0) in changes {
@@ -495,6 +553,7 @@ final class EditorModel {
     }
 
     func undo() {
+        if let hold = holdHistory, hold({ [weak self] in self?.undo() }) { return }
         guard let e = undoStack.popLast() else { return }
         if let k = e.first?.0, let c = customSteps[k] { c.undo(); redoStack.append(e); onHistory?(); return }
         var owners = Set<String>()
@@ -504,6 +563,7 @@ final class EditorModel {
     }
 
     func redo() {
+        if let hold = holdHistory, hold({ [weak self] in self?.redo() }) { return }
         guard let e = redoStack.popLast() else { return }
         if let k = e.first?.0, let c = customSteps[k] { c.redo(); undoStack.append(e); onHistory?(); return }
         var owners = Set<String>()
@@ -531,9 +591,11 @@ final class EditorModel {
         var puts: [[String: Any]] = []
         var dels: [String] = []
         for id in dirty {
-            if let o = objects[id] { puts.append(o.json()) } else { dels.append(id) }
+            if id == standIn { continue }
+            if let o = objects[id] ?? away[id] { puts.append(o.json()) } else { dels.append(id) }
         }
         dirty.removeAll()
+        if puts.isEmpty && dels.isEmpty { return }
         onSave?(puts, dels)
         // other windows with this notebook open: the changes, stamped now (so they count as newer there)
         let now = isoNow()

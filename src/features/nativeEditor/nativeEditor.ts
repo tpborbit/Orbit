@@ -571,7 +571,7 @@ export async function openNativeEditor(
           case 'handwrite': {
             // My handwriting (docs/handwriting.md): typed text → ink in the person's handwriting, on this page
             // (and new pages after it when it's long)
-            const a = c as unknown as import('../handwriting/place').HandwriteRequest & { requestId?: string; reqId?: string; preview?: boolean; lineHeight?: number; replaceIds?: string[] }
+            const a = c as unknown as import('../handwriting/place').HandwriteRequest & { requestId?: string; reqId?: string; preview?: boolean; lineHeight?: number }
             if (!a.requestId && a.reqId) a.requestId = a.reqId
             if (!a.text?.trim() || !a.pageId) break
             if (a.preview) {
@@ -587,18 +587,28 @@ export async function openNativeEditor(
               send({ handwritten: { requestId: a.requestId ?? '', ok: true, preview: true, strokes: r.strokes, texts: r.texts ?? [], missing: r.missing } })
               break
             }
-            const { placeHandwriting } = await import('../handwriting/place')
-            const r = await placeHandwriting(doc, a)
+            // in line with the saves: what was typed is stored before it, what's changed after it comes after
+            // (a late save of the text box put it back beside its ink); closing waits for it too
+            const job = chain.then(async () => (await import('../handwriting/place')).placeHandwriting(doc, a))
+            chain = job.then(
+              () => undefined,
+              () => undefined,
+            )
+            const r = await job.catch((e) => {
+              console.error('[orbit] handwriting failed', e)
+              return null
+            })
+            if (!r) {
+              // nothing was stored and nothing went: the iPad puts back what was there
+              send({ handwritten: { requestId: a.requestId ?? '', ok: false, reason: 'failed' } })
+              break
+            }
             if (r.noHandwriting) {
               send({ toast: 'Make your handwriting first: Settings › My handwriting', handwritten: { requestId: a.requestId ?? '', ok: false, reason: 'none' } })
               break
             }
-            // what the ink replaces (the text box, or the ink these words had before) goes here too: closing the
-            // notebook right after typing must not leave both
-            if (r.byPage.size && a.replaceIds?.length) {
-              for (const id of a.replaceIds) known.delete(id)
-              await db.canvasObjects.bulkDelete(a.replaceIds)
-            }
+            // (what the ink replaces went in the same moment: closing right after typing never leaves both)
+            if (r.byPage.size) for (const id of a.replaceIds ?? []) known.delete(id)
             const here = r.byPage.get(a.pageId) ?? []
             for (const list of r.byPage.values()) for (const o of list) known.set(o.id, o.updatedAt)
             if (r.newPages.length) {
@@ -606,7 +616,8 @@ export async function openNativeEditor(
               const others = [...r.byPage.entries()].filter(([pid]) => pid !== a.pageId).flatMap(([, l]) => l)
               send({ pages: configPages(next), focus: a.pageId, objects: others })
             }
-            if (here.length) send({ added: here })
+            // (`handwriting`: whose answer this is, so the iPad makes it one undo step with what it replaces)
+            if (here.length) send({ added: here, handwriting: a.requestId ?? '' })
             const n = [...r.byPage.values()].reduce((s, l) => s + l.length, 0)
             send({
               handwritten: { requestId: a.requestId ?? '', ok: true, strokes: n, pages: 1 + r.newPages.length, missing: r.missing, groupId: r.groupId },

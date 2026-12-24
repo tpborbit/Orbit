@@ -168,7 +168,7 @@ extension OrbitNativePlugin {
             if let cur = slot.current, cur.view.window != nil, cur.presentingViewController != nil, !cur.isBeingDismissed {
                 if cur.config.docId == cfg.docId {
                     cur.model.flush()
-                    cur.model.onSave?(cur.model.objects.values.map { $0.json() }, [])
+                    cur.model.onSave?(cur.model.forSaving.map { $0.json() }, [])
                     call.resolve()
                     return
                 }
