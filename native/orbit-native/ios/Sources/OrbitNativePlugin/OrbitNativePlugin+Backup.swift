@@ -66,7 +66,7 @@ enum OrbitBackup {
     static func write(name: String, data: Data) -> Int {
         var n = 0
         let base = safe(name)
-        let stamp: String = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HHmm"; return f.string(from: Date()) }()
+        let stamp: String = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HHmmss"; return f.string(from: Date()) }()
         for s in slots where isOn(s.id) {
             guard let root = folder(s.id) else { continue }
             let ok = root.startAccessingSecurityScopedResource()
@@ -159,7 +159,15 @@ enum OrbitSyncFolder {
         let u = root.appendingPathComponent("Orbit Sync", isDirectory: true).appendingPathComponent(path)
         let placeholder = u.deletingLastPathComponent().appendingPathComponent("." + u.lastPathComponent + ".icloud")
         let cloud = fm.isUbiquitousItem(at: u) || fm.fileExists(atPath: placeholder.path)
-        if !cloud { return fm.fileExists(atPath: u.path) }
+        if !cloud {
+            if fm.fileExists(atPath: u.path) { return true }
+            // Google Drive, OneDrive…: a file their app hasn't brought here yet isn't seen until it's asked for by name
+            // (taken as "not in the folder", this iPad's library was written over it)
+            var found = false
+            var err: NSError?
+            NSFileCoordinator().coordinate(readingItemAt: u, options: [.withoutChanges], error: &err) { r in found = fm.fileExists(atPath: r.path) }
+            return found
+        }
         try? fm.startDownloadingUbiquitousItem(at: u)
         let end = Date().addingTimeInterval(wait)
         repeat {
@@ -221,7 +229,8 @@ extension OrbitNativePlugin {
             }
             let r: [String: Any] = OrbitSyncFolder.with(slot, writing: false) { dir in
                 let u = dir.appendingPathComponent(path)
-                guard let d = try? Data(contentsOf: u) else { return ["exists": false] }
+                // it's there but can't be read right now: "pending", never "not there" (that let it be written over)
+                guard let d = try? Data(contentsOf: u) else { return ["exists": true, "pending": true] }
                 let m = ((try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
                 return binary ? ["exists": true, "b64": d.base64EncodedString(), "modified": m * 1000]
                               : ["exists": true, "text": String(data: d, encoding: .utf8) ?? "", "modified": m * 1000]
@@ -247,8 +256,12 @@ extension OrbitNativePlugin {
                 if toFolder {
                     guard fm.fileExists(atPath: local.path) else { return false }
                     try? fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    // copied beside it first, then put in place: a copy that stops halfway never leaves half a file there
+                    let part = u.deletingLastPathComponent().appendingPathComponent("." + u.lastPathComponent + ".part")
+                    try? fm.removeItem(at: part)
+                    guard (try? fm.copyItem(at: local, to: part)) != nil else { try? fm.removeItem(at: part); return false }
                     try? fm.removeItem(at: u)
-                    return (try? fm.copyItem(at: local, to: u)) != nil
+                    return (try? fm.moveItem(at: part, to: u)) != nil
                 }
                 guard fm.fileExists(atPath: u.path) else { return false }
                 let part = local.appendingPathExtension("in")
@@ -281,10 +294,16 @@ extension OrbitNativePlugin {
         guard let slot = call.getString("slot") else { return call.reject("No slot") }
         let sub = call.getString("dir").flatMap(OrbitSyncFolder.safePath)
         DispatchQueue.global(qos: .utility).async {
-            let names: [String] = OrbitSyncFolder.with(slot, writing: false) { dir in
+            let list: [String]? = OrbitSyncFolder.with(slot, writing: false) { (dir: URL) -> [String]? in
                 let d = sub.map { dir.appendingPathComponent($0, isDirectory: true) } ?? dir
-                return (try? FileManager.default.contentsOfDirectory(atPath: d.path))?.filter { !$0.hasPrefix(".") }
-            } ?? []
+                let all: [String] = (try? FileManager.default.contentsOfDirectory(atPath: d.path)) ?? []
+                return all.compactMap { (n: String) -> String? in
+                    // ".name.icloud": in iCloud, not downloaded here yet. It is in the folder
+                    if n.hasPrefix("."), n.hasSuffix(".icloud"), n.count > 8 { return String(n.dropFirst().dropLast(7)) }
+                    return n.hasPrefix(".") ? nil : n
+                }
+            }
+            guard let names = list else { return call.reject("The folder can't be reached") }
             call.resolve(["names": names])
         }
     }
