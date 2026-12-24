@@ -24,7 +24,12 @@ if (isIosApp) void import('./features/nativeShell/windowSync').then((m) => m.sta
 // iPad simulator / Android emulator self-test (CI only): skip sign-in, open a test notebook
 if (isIosApp || isAndroidApp) {
   const timeout = new Promise<{ on: boolean }>((r) => setTimeout(() => r({ on: false }), 2500))
-  void Promise.race([OrbitNative.selfTest().catch(() => ({ on: false })), timeout]).then(async ({ on }) => {
+  const asked = OrbitNative.selfTest().catch(() => ({ on: false }))
+  let begun = false
+  // a very slow test Mac answers after the app has started without it: start again, now as the test (never on a real iPad)
+  void asked.then(({ on }) => on && begun && location.reload())
+  void Promise.race([asked, timeout]).then(async ({ on }) => {
+    begun = true
     if (on) {
       ;(window as unknown as { __orbitSelfTest?: boolean }).__orbitSelfTest = true
       await import('./features/nativeEditor/selfTest').then((m) => m.prepareSelfTest()).catch((e) => console.error('ORBITTEST prepare failed', e))
