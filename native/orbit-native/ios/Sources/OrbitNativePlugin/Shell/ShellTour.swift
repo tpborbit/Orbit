@@ -21,13 +21,19 @@ enum OrbitTour {
         guard seen < version else { return }
         func tryShow(_ left: Int) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak v] in
-                guard let v = v, v.window != nil else { return }
+                guard let v = v, v.window != nil, UserDefaults.standard.integer(forKey: key) < version else { return }
                 // a notebook (or a sheet) is open on top: wait for it to close, then show
                 if v.window?.rootViewController?.presentedViewController != nil, left > 0 { tryShow(left - 1); return }
                 show(in: v, from: seen)
             }
         }
         tryShow(150)
+    }
+
+    /// closed and counted as seen (the self-test's pictures show the pages, not the card)
+    static func dismiss(in v: UIView) {
+        UserDefaults.standard.set(version, forKey: key)
+        (v.window ?? v).subviews.filter { $0 is TourView }.forEach { $0.removeFromSuperview() }
     }
 
     static func show(in v: UIView, from first: Int = 0) {

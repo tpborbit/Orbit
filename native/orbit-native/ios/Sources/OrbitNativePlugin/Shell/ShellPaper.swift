@@ -10,6 +10,10 @@ final class ShellPaperBar: UIView {
     /// the tabs scroll sideways when they don't fit (portrait, Split View)
     private let tabScroll = UIScrollView()
     private var lastKey = ""
+    private var drawn: (state: ShellState, current: String)?
+    /// a narrow window: 1 = ＋ without its words, 2 = Insights and Settings move into ⋯ too
+    private var tight: Int { bounds.width <= 0 || bounds.width >= 820 ? 0 : bounds.width >= 520 ? 1 : 2 }
+    private var drawnTight = 0
     /// where the left buttons end (the focus pill sits after them)
     var leftEnd: CGFloat { left.frame.maxX }
 
@@ -34,7 +38,9 @@ final class ShellPaperBar: UIView {
 
     func apply(_ s: ShellState, current: String) {
         let t = s.theme
-        let key = "\(current)|\(t.dark)|\(t.pDark)|\(t.pMid)|\(t.pLight)|\(t.pSand)|\(t.accent)|\(ShellSidebar.hidden.sorted())"
+        drawn = (s, current)
+        drawnTight = tight
+        let key = "\(tight)|\(current)|\(t.dark)|\(t.pDark)|\(t.pMid)|\(t.pLight)|\(t.pSand)|\(t.accent)|\(ShellSidebar.hidden.sorted())"
         guard key != lastKey else { return }
         lastKey = key
         left.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -44,19 +50,20 @@ final class ShellPaperBar: UIView {
 
         // + ADD TO TODAY
         var c = UIButton.Configuration.filled()
-        c.attributedTitle = AttributedString("+  ADD TO TODAY", attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .kern: 1.4]))
+        c.attributedTitle = AttributedString(tight > 0 ? "+" : "+  ADD TO TODAY", attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .kern: 1.4]))
         c.baseBackgroundColor = t.accent
         c.baseForegroundColor = t.onAccent
         c.background.cornerRadius = 7
         c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
-        let add = UIButton(configuration: c)
+        let add = ShellHitButton(configuration: c)
         add.accessibilityLabel = "Add to today"
         add.accessibilityIdentifier = "shell-add-today"
         add.addAction(UIAction { [weak self] _ in self?.root?.sidebar.askAddToday() }, for: .touchUpInside)
         left.addArrangedSubview(add)
 
-        func square(_ sym: String, _ label: String, on: Bool = false, _ act: @escaping () -> Void) -> UIButton {
-            let b = UIButton(type: .system)
+        func square(_ sym: String, _ label: String, on: Bool = false, press: Bool = true, _ act: @escaping () -> Void) -> UIButton {
+            let b = ShellHitButton(frame: .zero)
+            if press { OrbitMotion.press(b) }
             b.setImage(UIImage(systemName: sym, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)), for: .normal)
             b.tintColor = on ? t.onAccent : ink.withAlphaComponent(0.8)
             b.backgroundColor = on ? t.accent : chip
@@ -71,14 +78,23 @@ final class ShellPaperBar: UIView {
             self?.root?.go("/documents")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self?.root?.notebooks.focusSearch() }
         })
-        left.addArrangedSubview(square("chart.bar", "Insights", on: current == "/analytics") { [weak self] in self?.root?.go("/analytics") })
-        left.addArrangedSubview(square("gearshape", "Settings", on: current == "/settings") { [weak self] in self?.root?.go("/settings") })
-        let more = square("ellipsis", "More") {}
-        more.menu = UIMenu(children: [
+        var folded: [UIMenuElement] = []
+        if tight < 2 {
+            left.addArrangedSubview(square("chart.bar", "Insights", on: current == "/analytics") { [weak self] in self?.root?.go("/analytics") })
+            left.addArrangedSubview(square("gearshape", "Settings", on: current == "/settings") { [weak self] in self?.root?.go("/settings") })
+        } else {
+            folded.append(UIAction(title: "Insights", image: UIImage(systemName: "chart.bar")) { [weak self] _ in self?.root?.go("/analytics") })
+            folded.append(UIAction(title: "Settings", image: UIImage(systemName: "gearshape")) { [weak self] _ in self?.root?.go("/settings") })
+        }
+        // (a menu button: no press motion, it would stay small while the menu is open)
+        let more = square("ellipsis", "More", press: false) {}
+        let places: [UIMenuElement] = [
             UIAction(title: "My Workspace", image: UIImage(systemName: "square.grid.2x2")) { [weak self] _ in self?.root?.go("/workspace") },
             UIAction(title: "Projects", image: UIImage(systemName: "folder")) { [weak self] _ in self?.root?.go("/projects") },
             UIAction(title: "Recycle Bin", image: UIImage(systemName: "trash")) { [weak self] _ in self?.root?.go("/trash") },
-        ] + s.open.compactMap { id in s.doc(id).map { d in UIAction(title: d.title, image: UIImage(systemName: "book.closed")) { _ in OrbitShell.command("openDoc", ["id": id]) } } })
+        ]
+        let books: [UIMenuElement] = s.open.compactMap { id in s.doc(id).map { d in UIAction(title: d.title, image: UIImage(systemName: "book.closed")) { _ in OrbitShell.command("openDoc", ["id": id]) } } }
+        more.menu = UIMenu(children: folded + places + books)
         more.showsMenuAsPrimaryAction = true
         left.addArrangedSubview(more)
 
@@ -96,7 +112,7 @@ final class ShellPaperBar: UIView {
         for (name, route) in ShellPaperBar.sections where route == "/documents" || route == "/" || !ShellSidebar.hidden.contains(route) {
             let on = route == "/" ? current == "/" : current == route || current.hasPrefix(route + "/") || (route == "/tasks" && current == "/projects")
             let (bg, fg) = colours[route] ?? (chip, ink)
-            let b = UIButton(type: .system)
+            let b = ShellHitButton(frame: .zero)
             b.setAttributedTitle(NSAttributedString(string: name.uppercased(), attributes: [.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .kern: 1.6, .foregroundColor: on && route == "/documents" ? ink : fg]), for: .normal)
             b.backgroundColor = on && route == "/documents" ? page : bg
             b.layer.cornerRadius = 9
@@ -117,6 +133,7 @@ final class ShellPaperBar: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if let d = drawn, tight != drawnTight { apply(d.state, current: d.current) }
         let top = safeAreaInsets.top
         let ls = left.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         left.frame = CGRect(x: 20 + windowControlsInset, y: top + 12, width: ls.width, height: 36)

@@ -24,18 +24,24 @@ final class ShellInsights: ShellPage {
         seg.setTitleTextAttributes([.foregroundColor: t.onAccent], for: .selected)
         seg.setTitleTextAttributes([.foregroundColor: t.text], for: .normal)
         seg.addAction(UIAction { [weak self] _ in self?.days = [14, 30, 90][seg.selectedSegmentIndex]; self?.refresh() }, for: .valueChanged)
-        var out: [UIView] = [header("Insights", nil, buttons: [seg])]
-        out.append(row([
+        var out: [UIView] = [header("Insights", "Last \(days) days", buttons: [seg])]
+        let run = streak()
+        out.append(stats([
             stat("Focused", ShellDates.minutes(total * 60000), action: { [weak self] in self?.root?.go("/focus") }),
-            stat("Daily average", ShellDates.minutes(total / Double(max(1, activeDays)) * 60000), "on days you studied", action: { [weak self] in self?.root?.go("/planner") }),
-            stat("Streak", "\(streak()) days", action: { [weak self] in self?.root?.go("/planner") }),
+            stat("Daily average", ShellDates.minutes(total / Double(max(1, activeDays)) * 60000), "a study day", action: { [weak self] in self?.root?.go("/planner") }),
+            stat("Streak", "\(run) day\(run == 1 ? "" : "s")", action: { [weak self] in self?.root?.go("/planner") }),
             stat("Tasks done", "\(doneTasks)", action: { [weak self] in
                 guard let tasks = self?.root?.pages["/tasks"] as? ShellTasks else { return }
                 tasks.project = ""
                 tasks.filter = "done"
                 self?.root?.go("/tasks")
             }),
-        ], spacing: 12, equal: true))
+        ]))
+        if total == 0 {
+            // no empty charts: what they will show, and how to start
+            out.append(emptyState("chart.bar", "No focus time yet", "Focus on something for a while and you’ll see your minutes each day here, and what they went to.", action: ("Open Focus", "timer", { [weak self] in self?.root?.go("/focus") })))
+            return out
+        }
         let bars = ShellBars()
         bars.theme = t
         bars.color = t.accent
@@ -97,14 +103,19 @@ final class ShellTrash: ShellPage {
             let left = max(0, 30 - (Calendar.current.dateComponents([.day], from: when, to: Date()).day ?? 0))
             let id = it.str("id")
             let name = it.str("name")
-            let restore = button("Restore", symbol: "arrow.uturn.backward") { OrbitShell.command("restoreTrash", ["id": id]) }
-            let delete = button("Delete", symbol: "xmark") { [weak self] in
+            // only the symbols in a narrow window, so the name keeps its room
+            let small = room < 520
+            let restore = button(small ? "" : "Restore", symbol: "arrow.uturn.backward") { OrbitShell.command("restoreTrash", ["id": id]) }
+            let delete = button(small ? "" : "Delete", symbol: "trash") { [weak self] in
                 let a = UIAlertController(title: "Delete “\(name)” for good?", message: "This can’t be undone.", preferredStyle: .alert)
                 a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
                 a.addAction(UIAlertAction(title: "Delete", style: .destructive) { _ in OrbitShell.command("purgeTrash", ["id": id]) })
                 self?.root?.present(a)
             }
-            let info = column([label(name, t.font(15, .medium), t.text), label("\(it.str("kind").capitalized) · \(left) days left", t.font(12), left < 5 ? .systemRed : t.text2)], spacing: 2)
+            restore.accessibilityLabel = "Restore \(name)"
+            delete.accessibilityLabel = "Delete \(name) for good"
+            for b in [restore, delete] { b.setContentCompressionResistancePriority(.required, for: .horizontal) }
+            let info = column([label(name, t.font(15, .medium), t.text, lines: 2), label("\(it.str("kind").capitalized) · \(left) day\(left == 1 ? "" : "s") left", t.font(12), left < 5 ? .systemRed : t.text2)], spacing: 2)
             let parts: [UIView] = [sized(i, w: 24, h: 24), info, spacer(), restore, delete]
             rows.append(row(parts))
         }
@@ -127,7 +138,7 @@ final class ShellWorkspace: ShellPage {
                 self?.ask("New board", placeholder: "Board name", button: "Create") { v in OrbitShell.command("newBoard", ["name": v]) }
             },
         ])]
-        var cells: [UIView] = boards.map { (b: [String: Any]) -> UIView in
+        let cells: [UIView] = boards.map { (b: [String: Any]) -> UIView in
             // a board: a dotted canvas with its mark, then its name and when it changed
             let preview = ShellBoardPreview()
             preview.theme = t
@@ -143,10 +154,7 @@ final class ShellWorkspace: ShellPage {
             })))
             return out
         }
-        while cells.count % 4 != 0 { cells.append(UIView()) }
-        for i in stride(from: 0, to: cells.count, by: 4) {
-            out.append(row(Array(cells[i..<i + 4]), spacing: 14, equal: true, align: .top))
-        }
+        out.append(tiles(cells, across: max(1, min(4, Int(room / 190)))))
         return out
     }
 }
@@ -211,13 +219,17 @@ final class ShellVersions: ShellPage {
             icon.tintColor = t.text2
             let info = column([label(df.string(from: at) + (k == 0 ? " · latest" : ""), t.font(15, .medium), t.text),
                                label("\(rel.localizedString(for: at, relativeTo: Date())) · \(pages) page\(pages == 1 ? "" : "s") · \(changed) change\(changed == 1 ? "" : "s")", t.font(12), t.text2)], spacing: 2)
-            let copy = button("Open as a copy", symbol: "plus.square.on.square") { OrbitShell.command("restoreVersion", ["id": id, "copy": true]) }
-            let restore = button("Restore", symbol: "arrow.uturn.backward") { [weak self] in
+            let small = room < 620
+            let copy = button(small ? "" : "Open as a copy", symbol: "plus.square.on.square") { OrbitShell.command("restoreVersion", ["id": id, "copy": true]) }
+            let restore = button(small ? "" : "Restore", symbol: "arrow.uturn.backward") { [weak self] in
                 let a = UIAlertController(title: "Restore this version?", message: "The notebook goes back to how it was on \(df.string(from: at)). How it is now is saved first, so you can come back to it.", preferredStyle: .alert)
                 a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
                 a.addAction(UIAlertAction(title: "Restore", style: .default) { _ in OrbitShell.command("restoreVersion", ["id": id]) })
                 self?.root?.present(a)
             }
+            copy.accessibilityLabel = "Open as a copy"
+            restore.accessibilityLabel = "Restore this version"
+            for b in [copy, restore] { b.setContentCompressionResistancePriority(.required, for: .horizontal) }
             rows.append(row([sized(icon, w: 24, h: 24), info, spacer(), copy, restore]))
         }
         if rows.isEmpty { rows.append(empty("No versions yet. They're saved while you write, every few minutes.")) }
