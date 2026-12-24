@@ -16,6 +16,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     /// narrow windows show the list or a page, not both
     private var narrowPage = false
     private var narrow: Bool { bounds.width < 700 }
+    /// the left side marks the open page only when both show: drawn again when the window becomes narrow or wide
+    private var indexNarrow: Bool?
     private let index = UIStackView()
     private let indexScroll = UIScrollView()
     private let searchBox = UITextField()
@@ -84,7 +86,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         st = s
         let wait = holdUntil.timeIntervalSinceNow
         if wait > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.02) { [weak self] in guard let self = self, self.holdUntil.timeIntervalSinceNow <= 0 else { return }; self.draw() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.02) { [weak self] in guard let self = self else { return }; self.apply(self.st) }
             return
         }
         draw()
@@ -264,6 +266,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if indexNarrow != narrow, !pages.isEmpty { indexNarrow = narrow; drawIndex() }
         let top = safeAreaInsets.top + 10
         let onPage = !narrow || narrowPage || !query.isEmpty
         let onList = !narrow || !onPage
@@ -1162,7 +1165,11 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let u = urls.first, let data = try? Data(contentsOf: u) else { return }
+        guard let u = urls.first else { return }
+        guard let data = try? Data(contentsOf: u) else {
+            root?.toast("That backup couldn’t be read. Check that it has finished downloading, then try again.")
+            return
+        }
         OrbitShell.command("restore", ["data": data.base64EncodedString()])
     }
 

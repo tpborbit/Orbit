@@ -1474,29 +1474,58 @@ extension EditorViewController {
         config.shape["underline"] = "straight"
     }
 
+    /// (reading handwriting takes the test machine 5 to 70 seconds: waited for, not guessed. The box's word isn't
+    /// "hello": the write to text check, still running beside this one, takes away the first box that says so)
     func selfTestWriteInto() {
         guard let page = pageViews.first else { SelfTest.log("write into FAIL no page"); return }
         let owner = page.page.ownerId
         let now = isoNow()
         var data = textDefaults()
-        data["variant"] = "text"; data["text"] = "hello"; data["fontSize"] = 24.0; data.removeValue(forKey: "items")
+        data["variant"] = "text"; data["text"] = "dear"; data["fontSize"] = 24.0; data.removeValue(forKey: "items")
         let d: [String: Any] = ["id": newId(), "ownerId": owner, "type": "text", "x": 100.0, "y": 560.0, "width": 520.0, "height": 40.0, "rotation": 0,
                                 "z": model.nextZ(owner), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
         guard let box = EdObject(d) else { return }
         model.commit([(box.id, box)])
-        // "world" written starting inside the box, after "hello"
+        // "world" written starting inside the box, after "dear"
         let ids = glyphStrokes("world", x: 200, baseline: 590, size: 40, owner: owner)
-        let starts = ids.compactMap { model.objects[$0] }.map { CGPoint(x: $0.x, y: $0.y + 4) }
+        let picture: UIImage? = inkImage(ids.compactMap { model.objects[$0] }, on: page)?.0
         let hit = textBoxUnder(CGPoint(x: 205, y: 575), on: page)?.id == box.id
         for id in ids { queueWriteInto(id, page, box: box.id) }
-        _ = starts
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+        waitForWriteInto(box.id, ids, hit: hit, picture: picture, since: Date())
+    }
+
+    private func waitForWriteInto(_ box: String, _ ids: [String], hit: Bool, picture: UIImage?, since: Date) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self = self else { return }
-            let t = (self.model.objects[box.id]?.data["text"] as? String ?? "").lowercased()
             let left = ids.filter { self.model.objects[$0] != nil }.count
-            SelfTest.log(hit && t.contains("hello") && t.contains("wor") && left == 0 ? "write into PASS (\"\(t)\")" : "write into FAIL (hit \(hit), text \"\(t)\", strokes left \(left))")
-            self.model.commit([(box.id, nil)] + ids.filter { self.model.objects[$0] != nil }.map { ($0, nil) })
+            let waiting = hit && self.model.objects[box] != nil && left == ids.count
+            if waiting, Date().timeIntervalSince(since) < 25 {
+                self.waitForWriteInto(box, ids, hit: hit, picture: picture, since: since)
+                return
+            }
+            guard waiting, let img = picture else { self.endWriteInto(box, ids, hit: hit, read: nil, since: since); return }
+            // still nothing: the same ink read once more, to tell a slow or missing reader from a fault of Orbit's
+            EditorViewController.recognize(img) { [weak self] lines in
+                self?.endWriteInto(box, ids, hit: hit, read: lines.map { $0.0 }.joined(separator: " "), since: since)
+            }
         }
+    }
+
+    private func endWriteInto(_ box: String, _ ids: [String], hit: Bool, read: String?, since: Date) {
+        let there = model.objects[box] != nil
+        let text = (model.objects[box]?.data["text"] as? String ?? "").lowercased()
+        let left = ids.filter { model.objects[$0] != nil }.count
+        let took = Int(Date().timeIntervalSince(since))
+        if hit && text.contains("dear") && text.contains("wor") && left == 0 {
+            SelfTest.log("write into PASS (\"\(text)\", \(took) s)")
+        } else if hit && there && left == ids.count && read == "" {
+            SelfTest.log("write into SKIP (this machine's handwriting reader found no words in the same ink)")
+        } else {
+            SelfTest.log("write into FAIL (hit \(hit), box there \(there), text \"\(text)\", strokes left \(left), read alone \"\(read ?? "-")\", \(took) s)")
+        }
+        var gone: [(String, EdObject?)] = ids.filter { model.objects[$0] != nil }.map { ($0, nil) }
+        if there { gone.append((box, nil)) }
+        if !gone.isEmpty { model.commit(gone) }
     }
 
     /// a picture: select it → the web's two bars and the Image properties card; arrange, rotate, opacity, lock

@@ -121,8 +121,12 @@ class ShellPage: UIView {
         super.layoutSubviews()
         scroll.frame = bounds
         // turned, or the window resized: laid out again for the new width (buttons beside or under the title)
-        if drawnWidth > 0, abs(drawnWidth - bounds.width) > 40, !isHidden { DispatchQueue.main.async { [weak self] in self?.refresh() } }
-        drawnWidth = bounds.width
+        // (measured from the width it was last drawn for: a window dragged slowly changes a few points at a time)
+        if drawnWidth == 0 { drawnWidth = bounds.width }
+        if abs(drawnWidth - bounds.width) > 40, !isHidden {
+            drawnWidth = bounds.width
+            DispatchQueue.main.async { [weak self] in self?.refresh() }
+        }
         let w = min(maxWidth, bounds.width - 56)
         let h = stack.systemLayoutSizeFitting(CGSize(width: w, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
         let top = safeAreaInsets.top + 12

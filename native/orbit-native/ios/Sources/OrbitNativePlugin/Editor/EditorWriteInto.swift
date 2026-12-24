@@ -123,6 +123,7 @@ extension EditorViewController {
         EditorViewController.recognize(img) { [weak self] lines in
             guard let self = self else { return }
             let words = lines.map { $0.0 }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            SelfTest.log("write into: read \"\(words)\"")
             let still = ids.compactMap { self.model.objects[$0] }
             guard still.count == items.count, let box = self.model.objects[boxId] else { return }
             guard !words.isEmpty else { self.showToast("Couldn't read that writing · it stays as ink"); return }
@@ -144,6 +145,8 @@ extension EditorViewController {
                 if at > 0, !CharacterSet.whitespacesAndNewlines.contains(ns.character(at: at - 1).unicodeScalar) { lead = " " }
                 if at < ns.length, !CharacterSet.whitespacesAndNewlines.contains(ns.character(at: at).unicodeScalar) { trail = " " }
             }
+            // the box was changed while the writing was being read (undo, another window): never past its end
+            at = min(at, ((box.data["text"] as? String ?? "") as NSString).length)
             let n = self.edited(box, range: NSRange(location: at, length: 0), insert: lead + words + trail)
             self.model.commit(still.map { ($0.id, nil) } + [(n.id, n)])
             self.showToast("Added “\(words.count > 30 ? String(words.prefix(30)) + "…" : words)” · Undo puts the ink back")
