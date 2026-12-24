@@ -143,7 +143,7 @@ enum FocusBig {
             let y = win.minY + win.height * 0.80
             FocusScenes.rounded(c, CGRect(x: win.midX - win.width * 0.34, y: y - win.height * 0.075, width: win.width * 0.68, height: win.height * 0.075), 5, FocusScenes.hx(0xB9A898))
             FocusScenes.ellipse(c, win.midX, y - win.height * 0.07, win.width * 0.33, win.height * 0.055, FocusScenes.hx(0xE9D9C4))
-            CookieKinds.draw(s.cookie, p: s.phase == .ready ? 0 : s.progress, at: CGPoint(x: win.midX, y: y - win.height * 0.15), r: win.height * 0.27, seed: s.seed, in: c)
+            CookieKinds.draw(s.cookie, p: s.phase == .ready ? 0 : s.progress, at: CGPoint(x: win.midX, y: y - win.height * 0.17), r: win.height * 0.38, seed: s.seed, in: c)
         }
         // the shine of the glass
         c.saveGState()

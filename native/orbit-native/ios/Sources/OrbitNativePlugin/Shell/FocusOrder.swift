@@ -117,7 +117,7 @@ final class FocusOrderController: UIViewController {
         size = noLimit ? 3 : known ?? 4
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .formSheet
-        preferredContentSize = CGSize(width: 600, height: room == .cookie ? 680 : 860)
+        preferredContentSize = CGSize(width: 600, height: room == .cookie ? 750 : 940)
     }
     required init?(coder: NSCoder) { fatalError() }
 
