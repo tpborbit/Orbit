@@ -64,6 +64,8 @@ struct FocusSceneState: Equatable {
     /// Study with me: the video whose picture is on the screen (and when that picture has arrived)
     var video = ""
     var pictured = false
+    /// that video is playing now (the screen shows a pause button)
+    var playing = false
 }
 
 enum FocusScenes {

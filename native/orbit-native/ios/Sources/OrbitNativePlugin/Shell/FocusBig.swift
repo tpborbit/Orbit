@@ -191,6 +191,11 @@ enum FocusBig {
         // play
         let k = min(inside.width, inside.height) * 0.13
         FocusScenes.ellipse(c, inside.midX, inside.midY, k, k, UIColor(white: 1, alpha: 0.92))
+        if s.playing {
+            for x in [-0.36, 0.10] as [CGFloat] { FocusScenes.rounded(c, CGRect(x: inside.midX + k * x, y: inside.midY - k * 0.42, width: k * 0.26, height: k * 0.84), k * 0.06, FocusScenes.hx(0x2A2440)) }
+            c.restoreGState()
+            return
+        }
         let p = CGMutablePath()
         p.move(to: CGPoint(x: inside.midX - k * 0.30, y: inside.midY - k * 0.46))
         p.addLine(to: CGPoint(x: inside.midX + k * 0.52, y: inside.midY))

@@ -188,6 +188,7 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         for b in [work, line, corners[0], corners[1]] as [FocusMenuButton] { b.onMenu = { [weak self] open in self?.menuOpen = open; self?.stageVideo() } }
         NotificationCenter.default.addObserver(self, selector: #selector(pictureCame), name: FocusBig.ready, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: FocusThumbs.ready, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: OrbitStudy.turned, object: nil)
         for b in [main, second] { OrbitMotion.press(b, to: 0.96) }
         for b in [corners[0], corners[1], work, line, todayLine] as [UIControl] {
             b.addAction(UIAction { [weak self] _ in self?.stayAwake(12) }, for: [.menuActionTriggered, .touchDown])
@@ -289,6 +290,7 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         s.hour = Calendar.current.component(.hour, from: Date())
         s.video = StudyRoom.chosen?.str("videoId") ?? ""
         s.pictured = s.room == .video && FocusThumbs.kept(s.video) != nil
+        s.playing = s.room == .video && OrbitStudy.window?.dock.hasVideo == true && OrbitStudy.window?.dock.playing == true
         return s
     }
 
@@ -714,6 +716,8 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
+        // the study's screen: play or pause the video, whatever the timer is doing
+        if FocusRoomKind.chosen == .video, scene.frame.contains(g.location(in: self)), !calm { toggleVideo(); stayAwake(); return }
         if scene.frame.contains(g.location(in: self)), phase.isBreak { tappedScene() }
         if phase == .ready, scene.frame.contains(g.location(in: self)) { tappedFirst(); return }
         guard phase == .running else { return }
@@ -781,15 +785,27 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         if let l = length { x["patch"] = l }
         if orders { FocusOrder.place(FocusRoomKind.chosen) }
         StudyRoom.follows = FocusRoomKind.chosen == .video
-        if StudyRoom.follows, StudyRoom.starts, let v = StudyRoom.chosen {
-            // (the same one is already there: it carries on)
-            if OrbitStudy.window?.dock.shows(v.str("videoId")) == true { OrbitStudy.control("play") }
-            else { send("video", ["videoId": v.str("id"), "queue": StudyRoom.queue]) }
-        }
+        if StudyRoom.follows, StudyRoom.starts { playVideo() }
         if FocusRoomKind.chosen == .cafe { x["drink"] = Cafe.drink; x["name"] = Cafe.name }
         if phase == .finished, info.taskId.isEmpty, !FocusRoomView.words.isEmpty { x["note"] = FocusRoomView.words }
         answered()
         send("start", x)
+    }
+
+    /// your video plays: the one already there carries on, another one opens
+    private func playVideo() {
+        guard let v = StudyRoom.chosen else { return }
+        StudyRoom.follows = true
+        // (another one chosen meanwhile has already opened; in a playlist the later ones carry on too)
+        if OrbitStudy.window?.dock.hasVideo == true { OrbitStudy.control("play") }
+        else { send("video", ["videoId": v.str("id"), "queue": StudyRoom.queue]) }
+    }
+
+    /// ▶ or ❚❚ on the study's screen (no video yet: choose one)
+    func toggleVideo() {
+        guard StudyRoom.chosen != nil else { openStudy(settings: false); return }
+        let dock = OrbitStudy.window?.dock
+        if dock?.hasVideo == true, dock?.playing == true { OrbitStudy.control("pause") } else { playVideo() }
     }
 
     private func answered() { if let l = info.lastDone { FocusRoomView.seen = l.str("id") } }
@@ -798,7 +814,10 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         switch phase {
         case .ready: start()
         case .running, .onBreak: send("pause")
-        case .paused, .breakPaused: send("resume")
+        case .paused, .breakPaused:
+            send("resume")
+            // a session begun in another room: the video joins in here too
+            if phase == .paused, FocusRoomKind.chosen == .video, StudyRoom.starts { playVideo() }
         case .finished:
             let begun = info.status == "running"
             answered()

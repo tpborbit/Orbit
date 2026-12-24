@@ -22,7 +22,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     private var current: String?
     /// a video is loaded (playing or paused)
     var hasVideo: Bool { current != nil }
-    private var playing = false
+    private(set) var playing = false { didSet { if playing != oldValue { NotificationCenter.default.post(name: OrbitStudy.turned, object: nil) } } }
     private var info: [String: Any] = [:]
     private var pos: CGPoint?
     /// the app's colour (Settings → theme)
@@ -279,6 +279,8 @@ enum OrbitStudy {
         }
     }
     static let changed = Notification.Name("OrbitStudyChanged")
+    /// it started or stopped playing
+    static let turned = Notification.Name("OrbitStudyTurned")
     /// the Focus page's big screen, in the window (Shell/FocusRoom.swift stageVideo)
     static var stage: CGRect? { didSet { if stage != oldValue { window?.dock.place() } } }
     static weak var stageOwner: UIView?
