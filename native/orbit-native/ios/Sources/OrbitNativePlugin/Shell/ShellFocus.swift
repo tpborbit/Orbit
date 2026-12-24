@@ -6,19 +6,25 @@ import UserNotifications
 final class ShellFocus: ShellPage, FocusRoomHost {
     let stage = FocusRoomView(small: false)
     private var headKey = ""
+    private var headBig = false
+    private var big: Bool { FocusBig.on && bounds.height >= 640 && bounds.width >= 360 }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         scroll.alwaysBounceVertical = false
+        scroll.contentInsetAdjustmentBehavior = .never
         scroll.addSubview(stage)
         stage.host = self
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// gone to another page: the video leaves the big screen at once
+    override var isHidden: Bool { didSet { if isHidden != oldValue { stage.stageVideo() } } }
+
     /// (not rebuilt like the other pages: the frame stays and only what changed is drawn)
     override func apply(_ s: ShellState) {
         st = s
-        let key = "\(t.dark)|\(t.style)|\(t.accent)|\(t.text)|\(t.pInk)|\(t.title(32).fontName)|\(Int(bounds.width))"
+        let key = "\(t.dark)|\(t.style)|\(t.accent)|\(t.text)|\(t.pInk)|\(t.title(32).fontName)|\(Int(bounds.width))|\(FocusBig.on)"
         if key != headKey {
             headKey = key
             buildHeader()
@@ -27,7 +33,41 @@ final class ShellFocus: ShellPage, FocusRoomHost {
         setNeedsLayout()
     }
 
+    /// on a big room: leave, tabs back, settings
+    private func bigHeader() -> UIView {
+        func disc(_ symbol: String, _ words: String, _ act: @escaping (UIView) -> Void) -> UIButton {
+            var c = UIButton.Configuration.filled()
+            c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold))
+            c.cornerStyle = .capsule
+            c.baseBackgroundColor = UIColor(white: 0.08, alpha: 0.62)
+            c.baseForegroundColor = .white
+            let b = UIButton(configuration: c)
+            b.accessibilityLabel = words
+            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            b.addAction(UIAction { [weak b] _ in if let v = b { act(v) } }, for: .touchUpInside)
+            OrbitMotion.press(b)
+            return b
+        }
+        let leave = disc("xmark", "Leave Focus") { [weak self] _ in if let r = self?.root { r.go(r.beforeFocus) } }
+        leave.accessibilityIdentifier = "shell-focus-leave"
+        let less = disc("arrow.down.right.and.arrow.up.left", "Show the tabs") { [weak self] _ in self?.fill(false) }
+        let gear = disc("gearshape", "Focus settings") { [weak self] v in self?.stage.openSettings(from: v) }
+        gear.accessibilityIdentifier = "shell-focus-settings"
+        let h = UIStackView(arrangedSubviews: [leave, UIView(), less, gear])
+        h.spacing = 10
+        h.alignment = .center
+        return h
+    }
+
+    private func fill(_ on: Bool) {
+        FocusBig.on = on
+        root?.apply(OrbitShell.state)
+    }
+
     private func buildHeader() {
+        headBig = big
+        if headBig { stage.header = bigHeader(); return }
         var c = UIButton.Configuration.gray()
         c.image = UIImage(systemName: "gearshape", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
         c.cornerStyle = .capsule
@@ -42,7 +82,14 @@ final class ShellFocus: ShellPage, FocusRoomHost {
         // the title leaves no room for the floating pill here: it's never on this page
         let real = st
         st.focusStatus = "idle"
-        let h = header("Focus", nil, buttons: [b])
+        var f = c
+        f.image = UIImage(systemName: "arrow.up.left.and.arrow.down.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium))
+        let more = UIButton(configuration: f)
+        more.accessibilityLabel = "Full screen"
+        more.widthAnchor.constraint(equalToConstant: 42).isActive = true
+        more.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        more.addAction(UIAction { [weak self] _ in self?.fill(true) }, for: .touchUpInside)
+        let h = header("Focus", nil, buttons: [more, b])
         st = real
         stage.header = h
     }
@@ -51,6 +98,14 @@ final class ShellFocus: ShellPage, FocusRoomHost {
         super.layoutSubviews()
         let w = bounds.width
         guard w > 0 else { return }
+        if headBig != big { buildHeader() }
+        if big {
+            stage.safe = safeAreaInsets
+            stage.frame = bounds
+            stage.setNeedsLayout()
+            scroll.contentSize = bounds.size
+            return
+        }
         if let h = stage.header {
             let inner = w - max(28, (w - 1100) / 2) * 2
             stage.headerHeight = h.systemLayoutSizeFitting(CGSize(width: inner, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
@@ -130,6 +185,7 @@ extension FocusInfo {
 enum FocusKeeper {
     static func update(_ s: ShellState) {
         CookieKinds.keep(s.sessions)
+        StudyRoom.follow(s)
         // (Split View: any window's session counts)
         let awake = OrbitShell.instances.contains { (i: ShellInstance) -> Bool in
             let p = i.state
@@ -221,6 +277,7 @@ extension EditorViewController {
             room.layoutIfNeeded()
             if first.isEmpty { first = room.places } else if room.places != first { wrong.append(k.rawValue) }
         }
+        room.go(to: .cafe)
         SelfTest.picture("focus-panel-cafe")
         SelfTest.log(wrong.isEmpty && !first.isEmpty ? "focus panel rooms PASS" : "focus panel rooms FAIL moved in \(wrong)")
         room.go(to: .timer)
@@ -275,6 +332,84 @@ extension EditorViewController {
                             SelfTest.log(skipped && going && ended ? "focus skip and end PASS" : "focus skip and end FAIL skipped=\(skipped) going=\(going) ended=\(ended)")
                             send("prefs", ["patch": ["autoStartBreak": true]])
                         }
+                    }
+                }
+            }),
+            ("native shell: order a drink", {
+                FocusRoomKind.chosen = .cafe
+                guard let r = room() else { return }
+                r.update(r.info)
+                let was = FocusOrder.number
+                SelfTest.busy += 1
+                r.openOrder()
+                func top() -> UIViewController? { r.host?.focusPresenter }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    let sheet = top() as? FocusOrderController
+                    SelfTest.picture("focus-order-drink")
+                    sheet?.order()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                        let going = r.phase == .running && FocusOrder.number == was + 1
+                        SelfTest.picture("focus-order-running")
+                        r.tappedSecond()
+                        FocusRoomKind.chosen = .cookie
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                            r.update(r.info)
+                            r.openOrder()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                SelfTest.picture("focus-order-cookie")
+                                let second = top() is FocusOrderController
+                                if second { top()?.dismiss(animated: false) }
+                                SelfTest.log(sheet != nil && going && second ? "focus order PASS" : "focus order FAIL sheet=\(sheet != nil) going=\(going) cookies=\(second)")
+                                SelfTest.busy -= 1
+                            }
+                        }
+                    }
+                }
+            }),
+            ("native shell: study with me room", {
+                FocusRoomKind.chosen = .video
+                guard let r = room() else { return }
+                SelfTest.busy += 1
+                r.update(r.info)
+                r.openStudy(settings: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    let nav = r.host?.focusPresenter as? UINavigationController
+                    let open = nav?.topViewController is StudyRoomController
+                    SelfTest.picture("focus-study-settings")
+                    if open { nav?.dismiss(animated: false) }
+                    let had = StudyRoom.videos.count
+                    OrbitShell.command("addVideo", ["url": "https://www.youtube.com/watch?v=jfKfPfyJRdk"])
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                        let added = StudyRoom.videos.count > had
+                        r.update(r.info)
+                        r.tappedMain()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                            r.stageVideo()
+                            let dock = OrbitStudy.window?.dock
+                            let staged = OrbitStudy.stage != nil && dock?.hasVideo == true
+                            let inside = OrbitStudy.stage.map { s in abs((dock?.frame.midX ?? 0) - s.midX) < 2 } ?? false
+                            SelfTest.picture("focus-study-running")
+                            SelfTest.log(open && added && staged && inside ? "focus study room PASS" : "focus study room FAIL settings=\(open) added=\(added) staged=\(staged) inside=\(inside)")
+                            r.tappedSecond()
+                            OrbitStudy.send("video-close", [:])
+                            FocusRoomKind.chosen = .timer
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { r.update(r.info); r.stageVideo(); SelfTest.busy -= 1 }
+                        }
+                    }
+                }
+            }),
+            ("native shell: focus with the tabs", {
+                guard let r = OrbitShell.root else { return }
+                FocusBig.on = false
+                r.apply(OrbitShell.state)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    let bars = !r.paperBar.isHidden || !r.sidebar.isHidden
+                    SelfTest.picture("focus-with-tabs")
+                    FocusBig.on = true
+                    r.apply(OrbitShell.state)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        let gone = r.paperBar.isHidden && r.sidebar.isHidden
+                        SelfTest.log(bars && gone ? "focus full screen PASS" : "focus full screen FAIL bars=\(bars) gone=\(gone)")
                     }
                 }
             }),

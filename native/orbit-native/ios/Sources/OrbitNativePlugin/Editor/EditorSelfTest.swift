@@ -691,7 +691,7 @@ extension EditorViewController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                     func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
                     let cafe = find(r, "cafe")
-                    let ok = !r.paperBar.isHidden && !r.content.isHidden && cafe?.window != nil
+                    let ok = (r.focusFull || !r.paperBar.isHidden) && !r.content.isHidden && cafe?.window != nil
                     SelfTest.log(ok ? "shell cafe native PASS" : "shell cafe native FAIL bar=\(!r.paperBar.isHidden) page=\(!r.content.isHidden) cafe=\(cafe?.window != nil)")
                     UserDefaults.standard.set("timer", forKey: "orbit-focus-look")
                 }

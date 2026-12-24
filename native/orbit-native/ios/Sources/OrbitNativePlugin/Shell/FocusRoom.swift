@@ -96,13 +96,21 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
     /// in a notebook: the same frame, smaller
     let small: Bool
 
+    /// the room fills the page behind everything (FocusBig.swift); never in a notebook's panel
+    var fills: Bool { !small && FocusBig.on && bounds.height >= 640 && bounds.width >= 360 }
+    /// the edges of the screen the controls keep away from
+    var safe = UIEdgeInsets.zero
+    private let backdrop = UIImageView()
+    private var backdropKey = ""
+    private let panel = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+    private let roomsBack = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
     private let glow = FocusGlow()
     private let rooms = FocusRoomSwitch()
     let scene = FocusSceneView()
     private let corners = [FocusCornerButton(), FocusCornerButton()]
     private let time = UILabel()
-    private let work = UIButton(type: .system)
-    private let line = UIButton(type: .system)
+    private let work = FocusMenuButton(type: .system)
+    private let line = FocusMenuButton(type: .system)
     private let main = UIButton(configuration: .filled())
     private let second = UIButton(configuration: .gray())
     private let todayLine = UIButton(type: .system)
@@ -125,14 +133,37 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
     private weak var opened: UIViewController?
     private var shownOnce = false
     private var waitUntil: Date?
-    private var t: ShellTheme { host?.focusTheme ?? ShellTheme() }
+    private var own: ShellTheme { host?.focusTheme ?? ShellTheme() }
+    /// on a big room everything is light on dark glass, whatever the theme
+    private var t: ShellTheme {
+        var th = own
+        guard fills else { return th }
+        th.dark = true
+        th.bg = UIColor(white: 0.1, alpha: 1)
+        th.text = .white
+        th.text2 = UIColor(white: 1, alpha: 0.84)
+        th.text3 = UIColor(white: 1, alpha: 0.7)
+        th.panel = UIColor(white: 0.17, alpha: 1)
+        th.accent = .white
+        th.onAccent = UIColor(white: 0.1, alpha: 1)
+        return th
+    }
 
     init(small: Bool) {
         self.small = small
         super.init(frame: .zero)
         accessibilityIdentifier = "shell-focus-room"
         glow.isUserInteractionEnabled = false
-        for v in [glow, rooms, scene, corners[0], corners[1], time, work, line, main, second, todayLine] as [UIView] { addSubview(v) }
+        backdrop.contentMode = .scaleAspectFill
+        backdrop.clipsToBounds = true
+        for v in [panel, roomsBack] {
+            v.isUserInteractionEnabled = false
+            v.clipsToBounds = true
+            v.layer.cornerCurve = .continuous
+            // a little of its own: white words stay readable over a bright room
+            v.contentView.backgroundColor = UIColor(white: 0.05, alpha: 0.42)
+        }
+        for v in [backdrop, glow, scene, panel, roomsBack, rooms, corners[0], corners[1], time, work, line, main, second, todayLine] as [UIView] { addSubview(v) }
         time.textAlignment = .center
         time.adjustsFontSizeToFitWidth = true
         time.minimumScaleFactor = 0.5
@@ -152,7 +183,11 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         main.addAction(UIAction { [weak self] _ in self?.tappedMain() }, for: .touchUpInside)
         second.addAction(UIAction { [weak self] _ in self?.tappedSecond() }, for: .touchUpInside)
         todayLine.addAction(UIAction { [weak self] _ in self?.openToday() }, for: .touchUpInside)
+        corners[0].addAction(UIAction { [weak self] _ in self?.tappedFirst() }, for: .touchUpInside)
         corners[1].addAction(UIAction { [weak self] _ in self?.tappedTray() }, for: .touchUpInside)
+        for b in [work, line, corners[0], corners[1]] as [FocusMenuButton] { b.onMenu = { [weak self] open in self?.menuOpen = open; self?.stageVideo() } }
+        NotificationCenter.default.addObserver(self, selector: #selector(pictureCame), name: FocusBig.ready, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: FocusThumbs.ready, object: nil)
         for b in [main, second] { OrbitMotion.press(b, to: 0.96) }
         for b in [corners[0], corners[1], work, line, todayLine] as [UIControl] {
             b.addAction(UIAction { [weak self] _ in self?.stayAwake(12) }, for: [.menuActionTriggered, .touchDown])
@@ -171,7 +206,7 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         super.didMoveToWindow()
         clock?.invalidate()
         clock = nil
-        guard window != nil else { hide?.invalidate(); return }
+        guard window != nil else { hide?.invalidate(); stageVideo(); return }
         let c = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(c, forMode: .common)
         clock = c
@@ -208,7 +243,9 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func tick() {
+        stageVideo()
         guard window != nil, !isHiddenNow else { return }
+        showBackdrop()
         if info.phase(seen: FocusRoomView.seen) != phase { update(info); return }
         guard info.status == "running" else { return }
         showTime()
@@ -241,6 +278,7 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         if phase != .ready { s.progress = s.room == .timer ? p : step }
         s.cookie = CookieKinds.chosen
         s.sprinkles = sprinkles
+        if phase == .finished || phase.isBreak, FocusOrder.topping == 1 { s.sprinkles = max(0.75, sprinkles) }
         // the same cookie from the oven to the plate (the count goes up when it's done)
         let count = Int(num(info.d["focusCount"])) - (info.mode == "focus" ? 0 : 1)
         s.seed = count * 31 + 7
@@ -249,6 +287,8 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         s.rain = info.sounds.contains("rain")
         s.fire = info.sounds.contains("fire")
         s.hour = Calendar.current.component(.hour, from: Date())
+        s.video = StudyRoom.chosen?.str("videoId") ?? ""
+        s.pictured = s.room == .video && FocusThumbs.kept(s.video) != nil
         return s
     }
 
@@ -256,10 +296,11 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
     private func draw(changed: Bool) {
         let th = t
         let room = FocusRoomKind.chosen
-        rooms.apply(room, theme: th)
+        rooms.apply(room, theme: th, video: sceneState.video)
+        rooms.isHidden = false
         scene.show(sceneState, theme: th, fade: changed)
         scene.accessibilityLabel = sceneWords
-        scene.accessibilityIdentifier = room == .timer ? "shell-focus-ring" : room == .cookie ? "shell-focus-oven" : "cafe"
+        scene.accessibilityIdentifier = room == .timer ? "shell-focus-ring" : room == .cookie ? "shell-focus-oven" : room == .cafe ? "cafe" : "study-room"
         glow.show(room.glow(th).withAlphaComponent(th.dark ? 0.17 : 0.13))
         time.textColor = th.text
         showTime()
@@ -269,6 +310,9 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         showToday(th)
         showCorners(room, th)
         buildMenus()
+        glow.isHidden = fills
+        showBackdrop()
+        stageVideo()
         setNeedsLayout()
     }
 
@@ -280,6 +324,7 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
             if phase.isBreak { return sprinkles > 0 ? "Your cookie, decorated" : "Your cookie is cooling. Tap to decorate it" }
             let p = info.progress
             return "Cookie oven: " + (p > 0.75 ? "turning well done" : p > 0.4 ? "golden edges" : p > 0.05 ? "spreading" : "raw dough")
+        case .video: return "Study with me: " + (StudyRoom.chosen?.str("title") ?? "no video yet")
         case .cafe:
             let empty = phase == .finished || phase.isBreak
             return "Café: \(Cafe.label(Cafe.drink)), " + (empty ? "finished" : "\(Int((1 - info.progress) * 100)) percent left")
@@ -362,11 +407,13 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         case .ready:
             words = noLimit ? "No limit" : "\(info.focusMin) min  ·  \(Int(num(info.prefs["shortBreakMin"], 5))) min break"
             arrow = true
-        case .running: words = ""
+        case .running:
+            words = orders ? FocusOrder.ticket(FocusRoomKind.chosen) : FocusRoomKind.chosen == .video ? StudyRoom.chosen?.str("title") ?? "" : ""
         case .paused, .breakPaused: words = "Paused"
         case .finished:
             let did = ShellDates.minutes(max(60_000, info.lastDone?.num("elapsedMs") ?? 0))
             words = info.status == "running" ? "\(did)  ·  your break has started, \(info.clock)" : "\(did)  ·  a \(info.breakMin) min break is next"
+            if orders, let g = FocusOrder.newGift { words = "New on the menu: \(g)" }
         case .onBreak:
             let cards = host?.focusCards ?? ""
             words = cards.isEmpty ? "Look up, stretch, drink some water" : cards
@@ -414,7 +461,9 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
     private func showToday(_ th: ShellTheme) {
         let ms = info.today.reduce(0) { $0 + $1.num("elapsedMs") }
         let n = info.today.count
-        let words = n == 0 ? "No sessions yet today" : "\(ShellDates.minutes(ms)) today  ·  \(n) session\(n == 1 ? "" : "s")"
+        var words = n == 0 ? "No sessions yet today" : "\(ShellDates.minutes(ms)) today  ·  \(n) session\(n == 1 ? "" : "s")"
+        let streak = FocusOrder.streak(OrbitShell.state.sessions)
+        if streak > 1 { words += "  ·  \(streak) days in a row" }
         quiet(todayLine, words, font: th.font(14), color: th.text2)
         todayLine.accessibilityLabel = words
         todayLine.accessibilityHint = "Shows the list"
@@ -426,17 +475,18 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         case .timer: items = [("circle.circle", "Colour")]
         case .cookie:
             let n = info.today.count
-            items = [("circle.grid.2x1.fill", "Cookie"), ("tray", n == 0 ? "Tray" : "Tray · \(n)")]
-        case .cafe: items = [("cup.and.saucer", "Drink"), (info.sounds.isEmpty ? "speaker.slash" : "speaker.wave.2", "Sound")]
+            items = [("circle.grid.2x1.fill", "Order"), ("tray", n == 0 ? "Tray" : "Tray · \(n)")]
+        case .video: items = [("play.rectangle.on.rectangle", "Video"), ("slider.horizontal.3", "Settings")]
+        case .cafe: items = [("cup.and.saucer", "Order"), (info.sounds.isEmpty ? "speaker.slash" : "speaker.wave.2", "Sound")]
         }
         for (i, b) in corners.enumerated() {
             guard i < items.count else { b.isHidden = true; continue }
             b.isHidden = false
-            let picture = room == .cookie && i == 0 ? CookieKinds.image(CookieKinds.chosen, p: 1, size: 30) : nil
+            let picture = i == 0 && orders ? FocusOrder.picture(room, FocusOrder.chosen(room), size: 32) : nil
             b.show(items[i].0, items[i].1, picture: picture, theme: th)
         }
-        corners[0].accessibilityLabel = room == .timer ? "Ring colour" : room == .cookie ? "Choose the cookie" : "Choose the drink"
-        corners[1].accessibilityLabel = room == .cookie ? "Today's tray, \(info.today.count) cookie\(info.today.count == 1 ? "" : "s")" : "Café sounds"
+        corners[0].accessibilityLabel = room == .timer ? "Ring colour" : room == .cookie ? "Order a cookie" : room == .cafe ? "Order a drink" : "Choose the video"
+        corners[1].accessibilityLabel = room == .cookie ? "Today's tray, \(info.today.count) cookie\(info.today.count == 1 ? "" : "s")" : room == .cafe ? "Café sounds" : "Study with me settings"
     }
 
     // MARK: places
@@ -456,6 +506,11 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         super.layoutSubviews()
         let w = bounds.width, h = bounds.height
         guard w > 0, h > 0 else { return }
+        defer { stageVideo() }
+        if filled != fills { filled = fills; draw(changed: false) }
+        if fills { layoutBig(w, h); return }
+        scene.big = nil
+        for v in [backdrop, panel, roomsBack] as [UIView] { v.isHidden = true }
         // low and wide (landscape): the rooms sit beside the title
         let short = !small && h < 860 && w >= 640
         let d = max(150, min(small ? 420 : 560, w - 110, h - rest(short: short)))
@@ -464,7 +519,7 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         let pad: CGFloat = small ? 22 : max(28, (w - 1100) / 2)
         header?.frame = CGRect(x: pad, y: headerTop, width: w - pad * 2, height: headerHeight)
         var y = headerTop + headerHeight
-        let rw = min(270, w - 24)
+        let rw = min(348, w - 24)
         if short { rooms.frame = CGRect(x: cx - rw / 2, y: headerTop + max(0, (headerHeight - 78) / 2), width: rw, height: 78); y = max(y, rooms.frame.maxY) + 8 }
         else {
             y += (small ? 10 : 18) + min(24, spare * 0.15)
@@ -499,6 +554,102 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         showTimeSize()
     }
 
+    /// drawn for the big room (or not)
+    private var filled = false
+    /// the picture's line, from the top of the page
+    private var base: CGFloat = 0
+    /// what's between the rooms at the top and the panel at the bottom
+    private var middle = CGRect.zero
+
+    /// the room fills the page: the rooms at the top, everything you need in one panel at the bottom
+    private func layoutBig(_ w: CGFloat, _ h: CGFloat) {
+        let cx = w / 2
+        for v in [backdrop, panel, roomsBack] as [UIView] { v.isHidden = false }
+        let top = safe.top + 10
+        header?.frame = CGRect(x: 20, y: top, width: w - 40, height: 44)
+        let rw = min(348, w - 40)
+        // beside the round buttons when there's room, else under them
+        let ry = w >= 640 ? top : top + 52
+        rooms.frame = CGRect(x: cx - rw / 2, y: ry + 9, width: rw, height: 78)
+        roomsBack.frame = CGRect(x: cx - rw / 2 - 10, y: ry, width: rw + 20, height: 94)
+        roomsBack.layer.cornerRadius = 30
+        let pw = min(600, w - 24), ph: CGFloat = 258
+        let p = CGRect(x: cx - pw / 2, y: h - max(safe.bottom, 8) - 10 - ph, width: pw, height: ph)
+        panel.frame = p
+        panel.layer.cornerRadius = 34
+        base = (p.minY - 30).rounded()
+        FocusBig.place(base: base)
+        let u = min(w, h) / 1000
+        let from = roomsBack.frame.maxY + 12
+        let mw = min(w - 12, max(760 * u, 560))
+        middle = CGRect(x: cx - mw / 2, y: from, width: mw, height: base - from)
+        // (a little under the line: shadows and saucers)
+        place(scene, CGRect(x: middle.minX, y: from, width: mw, height: base - from + 26))
+        scene.big = (foot: base - from, page: CGSize(width: w, height: h))
+        backdrop.frame = CGRect(x: 0, y: 0, width: w, height: h)
+        var y = p.minY + 8
+        let side: CGFloat = pw < 420 ? 84 : 112
+        time.frame = CGRect(x: p.minX + side, y: y, width: pw - side * 2, height: 82)
+        for (i, b) in corners.enumerated() {
+            let x = i == 0 ? p.minX + side / 2 : p.maxX - side / 2
+            place(b, CGRect(x: x - 32, y: y + 14, width: 64, height: 66))
+        }
+        y += 82
+        work.frame = CGRect(x: p.minX + 16, y: y, width: pw - 32, height: 32)
+        y += 32
+        line.frame = CGRect(x: p.minX + 16, y: y, width: pw - 32, height: 30)
+        y += 38
+        let k: CGFloat = pw < 380 ? 0.86 : 1
+        let bw = 190 * k, sw = 134 * k, gap: CGFloat = 12
+        let x0 = second.isHidden ? cx - bw / 2 : cx - (bw + gap + sw) / 2
+        place(main, CGRect(x: x0, y: y, width: bw, height: 52))
+        place(second, CGRect(x: x0 + bw + gap, y: y, width: sw, height: 52))
+        y += 56
+        todayLine.frame = CGRect(x: p.minX + 16, y: y, width: pw - 32, height: 34)
+        showTimeSize()
+        showBackdrop()
+    }
+
+    /// the room's picture for this page, this hour and this weather
+    private func showBackdrop() {
+        guard fills, base > 0, window != nil else { return }
+        let room = FocusRoomKind.chosen
+        let hour = Calendar.current.component(.hour, from: Date())
+        let got = FocusBig.picture(room, size: bounds.size, base: base, hour: hour, rain: info.sounds.contains("rain"))
+        guard got.key != backdropKey || (backdrop.image == nil && got.image != nil) else { return }
+        guard let img = got.image else {
+            // still being drawn: the room's colour, only when there's nothing yet
+            if backdrop.image == nil { backdrop.backgroundColor = FocusBig.tint(room, hour: hour) }
+            return
+        }
+        backdropKey = got.key
+        if backdrop.image == nil || OrbitMotion.reduced { backdrop.image = img; return }
+        UIView.transition(with: backdrop, duration: 0.4, options: [.transitionCrossDissolve, .allowUserInteraction], animations: { self.backdrop.image = img })
+    }
+    @objc private func pictureCame() { showBackdrop() }
+
+    // MARK: the video on the big screen
+
+    private var menuOpen = false
+    /// the player sits on the study's screen while you're there; anywhere else it's the small one you can move
+    func stageVideo() {
+        let here = window != nil && !isHiddenNow && fills && FocusRoomKind.chosen == .video && StudyRoom.onStage
+        guard here else {
+            if OrbitStudy.stageOwner === self { OrbitStudy.stageOwner = nil; OrbitStudy.stage = nil; OrbitStudy.covered = false }
+            return
+        }
+        OrbitStudy.stageOwner = self
+        var r = FocusBig.screenRect(in: CGRect(origin: .zero, size: scene.bounds.size), foot: middle.height)
+        r = r.offsetBy(dx: scene.center.x - scene.bounds.width / 2, dy: scene.center.y - scene.bounds.height / 2)
+        // its bar goes over the screen's top edge
+        r = CGRect(x: r.minX, y: r.minY - 30, width: r.width, height: r.height + 30)
+        OrbitStudy.stage = convert(r, to: nil)
+        var top = window?.rootViewController
+        while let p = top?.presentedViewController, !p.isBeingDismissed { top = p }
+        // a list or a sheet is open: it must not be under the video
+        OrbitStudy.covered = menuOpen || top !== window?.rootViewController
+    }
+
     /// (bounds and centre: it may be under a finger, a little smaller)
     private func place(_ v: UIView, _ r: CGRect) {
         v.bounds.size = r.size
@@ -531,7 +682,13 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         let want = on && phase == .running && !UIAccessibility.isVoiceOverRunning
         guard want != calm else { return }
         calm = want
-        var all: [UIView] = [rooms, corners[0], corners[1], line, main, second, todayLine]
+        var all: [UIView] = [rooms, corners[0], corners[1], line, main, second, todayLine, panel, roomsBack]
+        for l in [time, work] as [UIView] {
+            l.layer.shadowColor = UIColor.black.cgColor
+            l.layer.shadowRadius = 8
+            l.layer.shadowOffset = .zero
+            l.layer.shadowOpacity = want && fills ? 0.75 : 0
+        }
         if let h = header { all.append(h) }
         OrbitMotion.fade(want ? 0.6 : 0.2, { for v in all { v.alpha = want ? 0 : 1 } })
         for v in all { v.isUserInteractionEnabled = !want }
@@ -558,6 +715,7 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
         if scene.frame.contains(g.location(in: self)), phase.isBreak { tappedScene() }
+        if phase == .ready, scene.frame.contains(g.location(in: self)) { tappedFirst(); return }
         guard phase == .running else { return }
         if calm { setCalm(false); stayAwake() } else { setCalm(true) }
     }
@@ -574,6 +732,43 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         stayAwake()
     }
 
+    /// the café and the kitchen take orders
+    private var orders: Bool { FocusRoomKind.chosen == .cafe || FocusRoomKind.chosen == .cookie }
+
+    private func tappedFirst() {
+        if orders { openOrder() } else if FocusRoomKind.chosen == .video { openStudy(settings: false) }
+    }
+
+    func openOrder() {
+        let room = FocusRoomKind.chosen
+        guard orders, let from = host?.focusPresenter else { return }
+        stayAwake()
+        let rest = Int(num(info.prefs["shortBreakMin"], 5))
+        let ready = phase == .ready
+        let c = FocusOrderController(room: room, theme: own, focus: info.focusMin, rest: rest, noLimit: noLimit) { [weak self] o in
+            guard let self = self else { return }
+            self.noLimit = o.noLimit
+            // in the middle of a session: the new one is for the next time
+            if ready { self.start(["focusMin": o.focus, "shortBreakMin": o.rest]) } else { self.send("prefs", ["patch": ["focusMin": o.focus, "shortBreakMin": o.rest]]) }
+            self.draw(changed: true)
+        }
+        opened = c
+        from.present(c, animated: true)
+    }
+
+    func openStudy(settings: Bool) {
+        stayAwake()
+        let c = StudyRoomController(settings: settings, changed: { [weak self] in
+            self?.draw(changed: false)
+            self?.stageVideo()
+        }, play: { [weak self] id in
+            // while it runs (or something is already playing) the choice plays at once
+            guard let self = self, !id.isEmpty else { return }
+            if self.phase == .running || OrbitStudy.window?.dock.hasVideo == true { self.send("video", ["videoId": id, "queue": StudyRoom.queue]) }
+        })
+        open(UINavigationController(rootViewController: c), from: corners[settings ? 1 : 0])
+    }
+
     private func tappedScene() {
         guard phase.isBreak, FocusRoomKind.chosen == .cookie else { return }
         sprinkles = min(1, sprinkles + 0.25)
@@ -581,8 +776,16 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         scene.accessibilityLabel = sceneWords
     }
 
-    private func start() {
+    private func start(_ length: [String: Any]? = nil) {
         var x: [String: Any] = ["mode": "focus", "noLimit": noLimit]
+        if let l = length { x["patch"] = l }
+        if orders { FocusOrder.place(FocusRoomKind.chosen) }
+        StudyRoom.follows = FocusRoomKind.chosen == .video
+        if StudyRoom.follows, StudyRoom.starts, let v = StudyRoom.chosen {
+            // (the same one is already there: it carries on)
+            if OrbitStudy.window?.dock.shows(v.str("videoId")) == true { OrbitStudy.control("play") }
+            else { send("video", ["videoId": v.str("id"), "queue": StudyRoom.queue]) }
+        }
         if FocusRoomKind.chosen == .cafe { x["drink"] = Cafe.drink; x["name"] = Cafe.name }
         if phase == .finished, info.taskId.isEmpty, !FocusRoomView.words.isEmpty { x["note"] = FocusRoomView.words }
         answered()
@@ -636,6 +839,7 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
     private func tappedLine() { if phase == .onBreak { host?.focusOpenCards() } }
 
     private func tappedTray() {
+        if FocusRoomKind.chosen == .video { openStudy(settings: true); return }
         guard FocusRoomKind.chosen == .cookie else { return }
         let kinds = CookieKinds.baked
         var cookies: [(kind: String, done: Bool)] = []
@@ -643,7 +847,7 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
             let kind = kinds[x.str("id")] ?? CookieKinds.chosen
             cookies.append((kind: kind, done: x.str("status") == "completed"))
         }
-        open(FocusTrayController(cookies, theme: t), from: corners[1])
+        open(FocusTrayController(cookies, theme: own), from: corners[1])
     }
 
     func openToday() {
@@ -661,8 +865,8 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
     private func open(_ vc: UIViewController, from v: UIView) {
         guard let p = host?.focusPresenter else { return }
         vc.modalPresentationStyle = .popover
-        vc.overrideUserInterfaceStyle = t.dark ? .dark : .light
-        vc.view.tintColor = t.accentText
+        vc.overrideUserInterfaceStyle = own.dark ? .dark : .light
+        vc.view.tintColor = own.accentText
         vc.popoverPresentationController?.sourceView = v
         vc.popoverPresentationController?.sourceRect = v.bounds
         opened = vc
@@ -702,8 +906,8 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         work.showsMenuAsPrimaryAction = ready
         line.menu = ready ? lengthMenu() : nil
         line.showsMenuAsPrimaryAction = ready
-        corners[0].menu = room == .timer ? colourMenu() : room == .cookie ? cookieMenu() : drinkMenu()
-        corners[0].showsMenuAsPrimaryAction = true
+        corners[0].menu = room == .timer ? colourMenu() : nil
+        corners[0].showsMenuAsPrimaryAction = room == .timer
         corners[1].menu = room == .cafe ? soundMenu() : nil
         corners[1].showsMenuAsPrimaryAction = room == .cafe
     }
@@ -786,39 +990,6 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         draw(changed: true)
     }
 
-    private func cookieMenu() -> UIMenu {
-        let have = CookieKinds.total(OrbitShell.state.sessions)
-        let list: [UIMenuElement] = CookieKinds.all.map { k -> UIMenuElement in
-            let id = k.id
-            let open = have >= k.unlockAt
-            let more: String? = open ? nil : "Bake \(k.unlockAt - have) more to unlock"
-            let picture = CookieKinds.image(id, p: open ? 1 : 0, size: 32).withRenderingMode(.alwaysOriginal)
-            let attributes: UIMenuElement.Attributes = open ? [] : .disabled
-            return UIAction(title: k.name, subtitle: more, image: picture, attributes: attributes, state: id == CookieKinds.chosen ? .on : .off) { [weak self] _ in
-                CookieKinds.chosen = id
-                self?.draw(changed: true)
-            }
-        }
-        return UIMenu(title: "Which cookie?", children: list)
-    }
-
-    private func drinkMenu() -> UIMenu {
-        let list: [UIMenuElement] = Cafe.drinks.map { d -> UIMenuElement in
-            let id = d.id
-            return UIAction(title: d.label, subtitle: d.note, image: CafeCup.image(id, size: 34).withRenderingMode(.alwaysOriginal), state: id == Cafe.drink ? .on : .off) { [weak self] _ in
-                Cafe.drink = id
-                self?.draw(changed: true)
-            }
-        }
-        let name = UIAction(title: Cafe.name.isEmpty ? "Your name on the cup…" : "Name on the cup: \(Cafe.name)", image: UIImage(systemName: "pencil")) { [weak self] _ in
-            self?.ask("Name on the cup", nil, [("Your name", Cafe.name, false)], "Set") { [weak self] v in
-                Cafe.name = (v.first ?? "").trimmingCharacters(in: .whitespaces)
-                self?.draw(changed: true)
-            }
-        }
-        return UIMenu(children: list + [UIMenu(options: .displayInline, children: [name])])
-    }
-
     private func soundMenu() -> UIMenu {
         let on = info.sounds
         let list: [UIMenuElement] = Cafe.sounds.map { s -> UIMenuElement in
@@ -894,9 +1065,9 @@ final class FocusRoomSwitch: UIView {
 
     func redraw() { drawnFor = "" }
 
-    func apply(_ on: FocusRoomKind, theme t: ShellTheme) {
+    func apply(_ on: FocusRoomKind, theme t: ShellTheme, video: String) {
         let hour = Calendar.current.component(.hour, from: Date())
-        let key = "\(t.dark)\(t.accent)\(t.text)\(t.bg)\(hour)\(FocusDial.chosen)"
+        let key = "\(t.dark)\(t.accent)\(t.text)\(t.bg)\(hour)\(FocusDial.chosen)\(video)\(FocusThumbs.kept(video) != nil)"
         let fresh = key != drawnFor
         drawnFor = key
         for (k, b) in tiles {
@@ -906,6 +1077,7 @@ final class FocusRoomSwitch: UIView {
                 s.phase = .running
                 s.progress = k == .cookie ? 0.6 : 0.3
                 s.hour = hour
+                s.video = video
                 b.picture.image = FocusScenes.image(s, size: 48, theme: t)
             }
             b.show(k == on, theme: t)
@@ -914,7 +1086,7 @@ final class FocusRoomSwitch: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = bounds.width / 3
+        let w = bounds.width / CGFloat(FocusRoomKind.allCases.count)
         for (i, k) in FocusRoomKind.allCases.enumerated() {
             guard let b = tiles[k] else { continue }
             b.bounds.size = CGSize(width: w, height: bounds.height)
@@ -933,6 +1105,8 @@ final class FocusRoomTile: UIControl {
         isAccessibilityElement = true
         accessibilityTraits = .button
         name.textAlignment = .center
+        name.adjustsFontSizeToFitWidth = true
+        name.minimumScaleFactor = 0.8
         ring.layer.borderWidth = 2.5
         ring.layer.cornerRadius = 28
         for v in [ring, picture, name] as [UIView] { v.isUserInteractionEnabled = false; addSubview(v) }
@@ -951,12 +1125,26 @@ final class FocusRoomTile: UIControl {
         super.layoutSubviews()
         ring.frame = CGRect(x: bounds.midX - 28, y: 0, width: 56, height: 56)
         picture.frame = CGRect(x: bounds.midX - 24, y: 4, width: 48, height: 48)
-        name.frame = CGRect(x: 0, y: 59, width: bounds.width, height: 18)
+        name.frame = CGRect(x: -2, y: 59, width: bounds.width + 4, height: 18)
+    }
+}
+
+/// a button that says when its list opens
+class FocusMenuButton: UIButton {
+    /// its list opened or closed (the video on the big screen makes way for it)
+    var onMenu: ((Bool) -> Void)?
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willDisplayMenuFor configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionAnimating?) {
+        super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+        onMenu?(true)
+    }
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionAnimating?) {
+        super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+        onMenu?(false)
     }
 }
 
 /// a room's own small button, at a lower corner of the window: a round picture with its name
-final class FocusCornerButton: UIButton {
+final class FocusCornerButton: FocusMenuButton {
     private let disc = UIView()
     private let symbol = UIImageView()
     private let name = UILabel()
@@ -1130,7 +1318,6 @@ final class FocusLogController: UITableViewController {
 final class FocusSettingsController: UITableViewController {
     private weak var host: FocusRoomHost?
     private var p: [String: Any]
-    private let videos: [[String: Any]]
     private let switches: [(key: String, title: String, on: Bool)] = [
         ("autoStartBreak", "Start the break by itself", true), ("autoStartNext", "Start the next session by itself", false),
         ("sound", "Sound when a session ends", true), ("notifications", "Notification when a session ends", false),
@@ -1140,7 +1327,6 @@ final class FocusSettingsController: UITableViewController {
     init(host: FocusRoomHost, info: FocusInfo) {
         self.host = host
         p = info.prefs
-        videos = info.videos
         super.init(style: .insetGrouped)
         title = "Focus settings"
         preferredContentSize = CGSize(width: 400, height: 500)
@@ -1187,27 +1373,20 @@ final class FocusSettingsController: UITableViewController {
             c.text = "Length"
             cell.accessoryView = picker("longBreakMin", 15, [10, 15, 20, 25, 30], "min")
         default:
-            c.text = "Study With Me video"
-            let list: [UIMenuElement] = videos.prefix(30).map { (v: [String: Any]) -> UIMenuElement in
-                let id = v.str("id")
-                return UIAction(title: v.str("title").isEmpty ? "Video" : v.str("title")) { [weak self] _ in
-                    self?.host?.focusSend("video", ["videoId": id])
-                    self?.dismiss(animated: true)
-                }
-            }
-            cell.accessoryView = list.isEmpty ? note("None added yet") : menuButton("Play…", UIMenu(children: list))
+            c.text = "Full-screen rooms"
+            c.secondaryText = "On the Focus page"
+            let sw = UISwitch()
+            sw.isOn = FocusBig.on
+            sw.onTintColor = host?.focusTheme.accent
+            sw.accessibilityLabel = "Full-screen rooms"
+            sw.addAction(UIAction { [weak self, weak sw] _ in
+                let on = sw?.isOn ?? true
+                self?.dismiss(animated: true) { FocusBig.on = on; OrbitShell.root?.apply(OrbitShell.state) }
+            }, for: .valueChanged)
+            cell.accessoryView = sw
         }
         cell.contentConfiguration = c
         return cell
-    }
-
-    private func note(_ text: String) -> UIView {
-        let l = UILabel()
-        l.text = text
-        l.textColor = .secondaryLabel
-        l.font = .systemFont(ofSize: 15)
-        l.sizeToFit()
-        return l
     }
 
     private func menuButton(_ title: String, _ menu: UIMenu) -> UIView {

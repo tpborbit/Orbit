@@ -81,7 +81,10 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         }
     }
 
-    private func command(_ c: String) {
+    /// this video is the one loaded
+    func shows(_ yt: String) -> Bool { current == yt }
+
+    func command(_ c: String) {
         web.evaluateJavaScript("window.postMessage({ source: 'orbit-yt', cmd: '\(c)' }, '*')", completionHandler: nil)
     }
 
@@ -169,6 +172,8 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     /// size and place (kept on screen); collapsed: just the bar, the video keeps playing out of sight
     func place() {
         guard let sup = superview else { return }
+        alpha = OrbitStudy.covered ? 0 : 1
+        isUserInteractionEnabled = !OrbitStudy.covered
         if OrbitStudy.minimized {
             // in a notebook: inside the timer button (nothing here); elsewhere: a small round button
             isHidden = EditorViewController.onScreen > 0
@@ -190,6 +195,16 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         let collapsed = info["collapsed"] as? Bool ?? false
         let vb = sup.bounds
         let safe = sup.safeAreaInsets
+        // Study with me on the Focus page: on the room's big screen, its buttons along the top edge
+        if let s = OrbitStudy.stage, !collapsed {
+            frame = s
+            layer.cornerRadius = 14
+            pill.isHidden = true
+            head.frame = CGRect(x: 8, y: 1, width: s.width - 16, height: 30)
+            web.frame = CGRect(x: 5, y: 32, width: s.width - 10, height: s.height - 37)
+            web.alpha = 1
+            return
+        }
         let w = min(collapsed ? 280 : StudyDockView.widths[info["size"] as? String ?? "m"] ?? 420, vb.width - 24)
         // a thin frame: 4 pt round the video
         let videoH = collapsed ? 0 : (w - 8) * 9 / 16
@@ -209,7 +224,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     }
 
     @objc private func drag(_ g: UIPanGestureRecognizer) {
-        guard let sup = superview else { return }
+        guard let sup = superview, OrbitStudy.stage == nil else { return }
         let t = g.translation(in: sup)
         g.setTranslation(.zero, in: sup)
         pos = CGPoint(x: frame.minX + t.x, y: frame.minY + t.y)
@@ -264,6 +279,13 @@ enum OrbitStudy {
         }
     }
     static let changed = Notification.Name("OrbitStudyChanged")
+    /// the Focus page's big screen, in the window (Shell/FocusRoom.swift stageVideo)
+    static var stage: CGRect? { didSet { if stage != oldValue { window?.dock.place() } } }
+    static weak var stageOwner: UIView?
+    /// a list is open over the big screen: the video lets it be seen (its sound goes on)
+    static var covered = false { didSet { if covered != oldValue { window?.dock.place() } } }
+    /// play or pause what's loaded
+    static func control(_ what: String) { window?.dock.command(what) }
     /// a video is loaded and tucked away
     static var tucked: Bool { minimized && (window?.dock.hasVideo ?? false) }
     static var send: (String, [String: Any]) -> Void = { _, _ in }

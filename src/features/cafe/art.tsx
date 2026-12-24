@@ -23,6 +23,11 @@ export const DRINKS: Record<DrinkId, DrinkInfo> = {
   latte: { label: 'Latte', vessel: 'glass', layers: [{ color: '#5a3520', to: 0.3 }, { color: '#c89a6e', to: 0.55 }, { color: '#efdcc4', to: 1 }], note: 'smooth & milky' },
   mocha: { label: 'Mocha', vessel: 'mug', layers: [{ color: '#4a2a1d', to: 1 }], top: '#fff6ec', body: '#c9a27e', note: 'chocolatey' },
   blacktea: { label: 'Black Tea', vessel: 'cup', layers: [{ color: '#a5521b', to: 1 }], body: '#eaf2f6', note: 'warm & clear' },
+  thaitea: { label: 'Thai tea', vessel: 'glass', layers: [{ color: '#c8581f', to: 0.7 }, { color: '#f2c79a', to: 1 }], note: 'sweet & orange' },
+  cocoa: { label: 'Cocoa', vessel: 'mug', layers: [{ color: '#5a3322', to: 1 }], top: '#f7e6d4', body: '#c65b4e', note: 'a warm hug' },
+  bluepea: { label: 'Blue pea lemonade', vessel: 'glass', layers: [{ color: '#3b4fb8', to: 0.45 }, { color: '#7a62c9', to: 0.72 }, { color: '#d9a6d8', to: 1 }], note: 'blue turns purple' },
+  strawberry: { label: 'Strawberry milk', vessel: 'glass', layers: [{ color: '#e4586b', to: 0.35 }, { color: '#f6a9b6', to: 0.7 }, { color: '#fdebec', to: 1 }], note: 'pink & creamy' },
+  lemontea: { label: 'Iced lemon tea', vessel: 'glass', layers: [{ color: '#b0561c', to: 0.6 }, { color: '#e39a3b', to: 1 }], note: 'bright & cool' },
 }
 
 export const SIZE_LABEL = { tall: 'Tall', grande: 'Grande', venti: 'Venti', unlimited: 'Unlimited' } as const

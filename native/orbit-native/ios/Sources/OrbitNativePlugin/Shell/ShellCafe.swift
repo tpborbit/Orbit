@@ -3,7 +3,11 @@ import UIKit
 /// The Café room's drinks. Which one is on the table is remembered on this iPad; the timer is the same as in the other rooms.
 enum Cafe {
     static let drinks: [(id: String, label: String, note: String)] = [("americano", "Americano", "Bold and simple"), ("latte", "Latte", "Smooth and milky"), ("cappuccino", "Cappuccino", "A foamy classic"),
-                                                                       ("mocha", "Mocha", "Chocolatey"), ("matcha", "Matcha", "Calm and green"), ("blacktea", "Black tea", "Warm and clear")]
+                                                                       ("mocha", "Mocha", "Chocolatey"), ("matcha", "Matcha", "Calm and green"), ("blacktea", "Black tea", "Warm and clear"),
+                                                                       ("thaitea", "Thai tea", "Sweet and orange"), ("cocoa", "Cocoa", "A warm hug"), ("bluepea", "Blue pea lemonade", "Blue turns purple"),
+                                                                       ("strawberry", "Strawberry milk", "Pink and creamy"), ("lemontea", "Iced lemon tea", "Bright and cool")]
+    /// stamps (finished sessions) until it's on the menu; the others always are
+    static let unlock: [String: Int] = ["cocoa": 4, "bluepea": 8, "strawberry": 13, "lemontea": 18]
     /// the café's sounds, made by the web app (features/cafe/ambience.ts)
     static let sounds: [(id: String, label: String, symbol: String)] = [("cafe", "Café", "cup.and.saucer"), ("rain", "Rain", "cloud.rain"), ("fire", "Fire", "flame")]
     static var drink: String {
@@ -32,10 +36,18 @@ enum CafeCup {
         case "matcha": return Drink(shape: .glass, layers: [(0x7FAE62, 0.62), (0xD5E7BD, 1)], top: 0xEAF3DA)
         case "cappuccino": return Drink(shape: .cup, layers: [(0x7A4A2B, 0.6), (0xD9B48C, 1)], top: 0xFBF1E3)
         case "mocha": return Drink(shape: .mug, layers: [(0x43251A, 0.7), (0x7C4C33, 1)], top: 0xFFF6EC)
+        case "thaitea": return Drink(shape: .glass, layers: [(0xC8581F, 0.7), (0xF2C79A, 1)], top: 0xFBE9D3)
+        case "cocoa": return Drink(shape: .mug, layers: [(0x5A3322, 1)], top: 0xF7E6D4)
+        case "bluepea": return Drink(shape: .glass, layers: [(0x3B4FB8, 0.45), (0x7A62C9, 0.72), (0xD9A6D8, 1)], top: 0xF0DDF2)
+        case "strawberry": return Drink(shape: .glass, layers: [(0xE4586B, 0.35), (0xF6A9B6, 0.7), (0xFDEBEC, 1)], top: 0xFFF5F6)
+        case "lemontea": return Drink(shape: .glass, layers: [(0xB0561C, 0.6), (0xE39A3B, 1)], top: 0xF6C871)
         case "blacktea": return Drink(shape: .cup, layers: [(0xB05A1E, 1)], top: 0xC9742F)
         default: return Drink(shape: .glass, layers: [(0x5F3A22, 0.26), (0xC4966A, 0.55), (0xECD6BA, 1)], top: 0xFDF6EA)
         }
     }
+
+    /// iced: no steam
+    static func cold(_ id: String) -> Bool { ["thaitea", "bluepea", "strawberry", "lemontea"].contains(id) }
 
     private struct Size { let w: CGFloat; let b: CGFloat; let h: CGFloat; let k: CGFloat }
     /// half the rim, half the foot, the height, and how big it stands on the table

@@ -8,13 +8,14 @@ import UIKit
 
 /// the three rooms (the stored names are the ones the Focus page has always used)
 enum FocusRoomKind: String, CaseIterable {
-    case timer, cookie, cafe
+    case timer, cookie, cafe, video
 
     var title: String {
         switch self {
         case .timer: return "Timer"
         case .cookie: return "Cookie oven"
         case .cafe: return "Café"
+        case .video: return "Study with me"
         }
     }
 
@@ -35,6 +36,7 @@ enum FocusRoomKind: String, CaseIterable {
         case .timer: return FocusDial.color(t)
         case .cookie: return UIColor(red: 0.90, green: 0.59, blue: 0.31, alpha: 1)
         case .cafe: return UIColor(red: 0.59, green: 0.43, blue: 0.27, alpha: 1)
+        case .video: return UIColor(red: 0.45, green: 0.38, blue: 0.78, alpha: 1)
         }
     }
 }
@@ -59,6 +61,9 @@ struct FocusSceneState: Equatable {
     var rain = false
     var fire = false
     var hour = 12
+    /// Study with me: the video whose picture is on the screen (and when that picture has arrived)
+    var video = ""
+    var pictured = false
 }
 
 enum FocusScenes {
@@ -137,6 +142,7 @@ enum FocusScenes {
         case .timer: FocusDial.draw(s, t, c)
         case .cookie: if s.phase == .finished || s.phase.isBreak { counter(s, c) } else { oven(s, c) }
         case .cafe: cafe(s, c)
+        case .video: study(s, c)
         }
         c.restoreGState()
     }
@@ -149,7 +155,7 @@ enum FocusScenes {
     /// where steam rises in this picture (in the 1000 box), or nil
     static func steam(_ s: FocusSceneState) -> (at: CGPoint, height: CGFloat)? {
         switch s.room {
-        case .timer: return nil
+        case .timer, .video: return nil
         case .cookie:
             if s.phase == .finished || (s.phase.isBreak && s.sprinkles == 0) { return (at: pt(500, 580), height: 250) }
             guard s.phase == .running, s.progress > 0.03 else { return nil }
@@ -157,6 +163,20 @@ enum FocusScenes {
         case .cafe:
             guard s.phase == .running, s.progress < 0.92 else { return nil }
             return (at: pt(520, 836 - CafeCup.height(s.drink)), height: 170)
+        }
+    }
+
+    /// Study with me: a screen in an evening room
+    private static func study(_ s: FocusSceneState, _ c: CGContext) {
+        window(c, rim: hx(0x3B3352)) {
+            shade(c, box(0, 0, 1000, 1000), 0, 1000, [(0, hx(0x2A2146)), (1, hx(0x43305A))])
+            light(c, 500, 430, 560, [(0, hx(0x8F7BFF, 0.55)), (1, hx(0x8F7BFF, 0))])
+            shade(c, box(0, 730, 1000, 270), 730, 1000, [(0, hx(0x7A4F38)), (1, hx(0x412820))])
+            FocusBig.screen(s, CGRect(x: 170, y: 270, width: 660, height: 371), c)
+            rounded(c, CGRect(x: 120, y: 770, width: 170, height: 34), 8, hx(0x5B86AD))
+            rounded(c, CGRect(x: 134, y: 738, width: 150, height: 32), 8, hx(0xE0B25C))
+            rounded(c, CGRect(x: 736, y: 716, width: 92, height: 92), 16, hx(0xF4EADB))
+            ellipse(c, 782, 718, 44, 11, hx(0x6B4027))
         }
     }
 
@@ -483,6 +503,15 @@ final class FocusSceneView: UIView {
     var theme = ShellTheme()
     private var steamKey = ""
     private var steamLayers: [CAShapeLayer] = []
+    /// in a big room: the line the cup stands on (from this view's top) and the whole room's size
+    var big: (foot: CGFloat, page: CGSize)? {
+        didSet {
+            if big?.foot == oldValue?.foot, big?.page == oldValue?.page { return }
+            steamKey = ""
+            setNeedsDisplay()
+            steam()
+        }
+    }
     /// the cookie was tapped (on a break it gets sprinkles)
     var onTap: (() -> Void)?
 
@@ -520,6 +549,7 @@ final class FocusSceneView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let c = UIGraphicsGetCurrentContext() else { return }
+        if let g = big { FocusBig.draw(state, in: bounds, foot: g.foot, page: g.page, theme: theme, c); return }
         FocusScenes.draw(state, in: bounds, theme: theme, c)
     }
 
@@ -529,14 +559,20 @@ final class FocusSceneView: UIView {
     }
 
     private func steam() {
-        let from = FocusScenes.steam(state)
+        var k = min(bounds.width, bounds.height) / 1000
+        var from = FocusScenes.steam(state)
+        if let g = big {
+            // (worked out in this view's own points: put into the same thousandths)
+            let f = FocusBig.steam(state, in: bounds, foot: g.foot, page: g.page)
+            k = max(0.2, f?.scale ?? 1)
+            from = f.map { (at: CGPoint(x: $0.at.x / k, y: $0.at.y / k), height: $0.height / k) }
+        }
         let key = from.map { "\(Int(bounds.width))|\($0.at)|\($0.height)|\(OrbitMotion.reduced)" } ?? ""
         guard key != steamKey else { return }
         steamKey = key
         steamLayers.forEach { $0.removeFromSuperlayer() }
         steamLayers = []
         guard let f = from, bounds.width > 0 else { return }
-        let k = min(bounds.width, bounds.height) / 1000
         for i in 0..<3 {
             let h = f.height * (i == 1 ? 1 : 0.8)
             let x = f.at.x + CGFloat(i - 1) * 70

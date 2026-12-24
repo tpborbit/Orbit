@@ -432,7 +432,7 @@ export function useNativeShellBridge() {
           settings: settingsSummary(settings),
           tasks: tasksOnce([tasks], () => tasks.filter((t) => t.status !== 'cancelled').map((t) => ({ id: t.id, title: t.title, status: t.status, priority: t.priority, dueDate: t.dueDate ?? '', dueTime: t.dueTime ?? '', projectId: t.projectId ?? '', subject: t.subject ?? '', completedAt: t.completedAt ?? '', subtasks: t.subtasks.length, subtasksDone: t.subtasks.filter((x) => x.done).length, subtaskList: t.subtasks, repeat: t.recurrence ? `${t.recurrence.freq}:${t.recurrence.interval}` : '', scheduledStart: t.scheduledStart ?? 0, estimate: t.estimateMinutes ?? 0, updatedAt: t.updatedAt, tags: t.tags ?? [], doc: t.documentId ?? '', page: t.pageId ?? '', review: t.reviewStep ?? -1, forExam: t.description?.startsWith('exam:') ? t.description.slice(5) : '' }))),
           projects: projects.map((p) => ({ id: p.id, name: p.name, color: p.color, icon: p.icon, status: p.status, targetDate: p.targetDate ?? '', description: p.description })),
-          sessions: sessionsOnce([sessions], () => sessions.map((x) => ({ id: x.id, note: x.note ?? '', cafe: !!x.cafe, date: x.date, mode: x.mode, elapsedMs: x.elapsedMs, startedAt: x.startedAt, endedAt: x.endedAt, subject: x.subject ?? '', taskId: x.taskId ?? '', projectId: x.projectId ?? '', status: x.status }))),
+          sessions: sessionsOnce([sessions], () => sessions.map((x) => ({ id: x.id, note: x.note ?? '', cafe: !!x.cafe, drink: x.cafe?.drink ?? '', date: x.date, mode: x.mode, elapsedMs: x.elapsedMs, startedAt: x.startedAt, endedAt: x.endedAt, subject: x.subject ?? '', taskId: x.taskId ?? '', projectId: x.projectId ?? '', status: x.status }))),
           videos: videosOnce([videos], () => videos.map((v) => ({ id: v.id, videoId: v.videoId, title: v.title, channel: v.channel, categoryId: v.categoryId ?? '', favorite: v.favorite, sample: v.sample, durationSec: v.durationSec ?? 0, createdAt: v.createdAt }))),
           // flashcards (ShellCards.swift): each with its answers' gaps in days, for the study buttons
           // Study log (ShellStudyLog.swift): what was learned, the last two weeks
@@ -1499,6 +1499,13 @@ export function useNativeShellBridge() {
           ;(await import('../../components/glass/toast')).runNativeToastAction(s('id'))
           break
         // ---- the focus rooms (Timer, Cookie oven, Café): the same actions as in a notebook
+        case 'bigRoom': {
+          // the Focus page's big room, drawn for this screen (features/cafe/bigRooms.ts)
+          const { bigRoomJpeg } = await import('../cafe/bigRoomPicture')
+          const jpg = await bigRoomJpeg(c as unknown as Parameters<typeof bigRoomJpeg>[0])
+          await OrbitNative.shellReply({ json: JSON.stringify({ kind: 'bigRoom', key: s('key'), jpg }) })
+          break
+        }
         case 'focusDo':
           await nativeFocusAction(c as unknown as NativeFocusCommand)
           break

@@ -17,7 +17,7 @@ export const MODE_LABEL: Record<FocusMode, string> = {
   long_break: 'Long break',
 }
 
-export type DrinkId = 'americano' | 'matcha' | 'cappuccino' | 'latte' | 'mocha' | 'blacktea'
+export type DrinkId = 'americano' | 'matcha' | 'cappuccino' | 'latte' | 'mocha' | 'blacktea' | 'thaitea' | 'cocoa' | 'bluepea' | 'strawberry' | 'lemontea'
 export type CupSize = 'tall' | 'grande' | 'venti' | 'unlimited'
 export const CUP_MINUTES: Record<CupSize, number> = { tall: 25, grande: 45, venti: 60, unlimited: 0 }
 /** "Unlimited" cups run until you finish them (capped so a forgotten session can't run for days). */

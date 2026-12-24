@@ -361,6 +361,8 @@ enum OrbitShell {
                 if let b = d["data"] as? String, let data = Data(base64Encoded: b) { ShellCardPictures.loaded(id, data: data) }
                 else if let path = d["path"] as? String { ShellCardPictures.loaded(id, path: path) }
             }
+        case "bigRoom":
+            FocusBig.got(d)
         case "deckMade":
             root?.refreshPage()
         case "handwriting":
@@ -546,8 +548,12 @@ final class ShellRootView: UIView {
     let paperBar = ShellPaperBar()
     /// (web pages too: the tab bar stays on top and the page sits under it)
     var paperLayout: Bool { OrbitShell.state.theme.paper }
-    var paperBarH: CGFloat { paperLayout ? safeAreaInsets.top + 58 : 0 }
-    var sideW: CGFloat { paperLayout ? 0 : ShellRootView.sidebarWidth }
+    var paperBarH: CGFloat { paperLayout && !focusFull ? safeAreaInsets.top + 58 : 0 }
+    var sideW: CGFloat { paperLayout || focusFull ? 0 : ShellRootView.sidebarWidth }
+    /// Focus fills the whole screen: no tabs, no sidebar (its own buttons leave it)
+    var focusFull: Bool { section == "/focus" && FocusBig.on }
+    /// where the Focus page's × goes back to
+    private(set) var beforeFocus = "/"
 
     func apply(_ s: ShellState) {
         var r = s.route
@@ -568,6 +574,7 @@ final class ShellRootView: UIView {
         immersive = r.hasPrefix("/board/") || r.hasPrefix("/doc/")
         section = forceWeb ? "web" : r == "/documents" ? "notebooks" : r == "/settings" ? "settings" : pages[r] != nil ? r : "web"
         isHidden = immersive || !active
+        if section != "/focus", !immersive { beforeFocus = section == "notebooks" ? "/documents" : section == "settings" ? "/settings" : section == "web" ? "/" : section }
         // system controls on the pages (date pills, switches, menus) follow the theme's light or dark
         overrideUserInterfaceStyle = s.theme.dark ? .dark : .light
         let paper = s.theme.paper
@@ -576,10 +583,10 @@ final class ShellRootView: UIView {
         backgroundColor = paper && section != "web" ? paperBg : .clear
         paperBar.backgroundColor = paper ? paperBg : .clear
         content.backgroundColor = paper ? (s.theme.dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.973, blue: 0.957, alpha: 1)) : s.theme.bg
-        content.layer.cornerRadius = paper ? 14 : 0
+        content.layer.cornerRadius = paper && !focusFull ? 14 : 0
         content.layer.maskedCorners = [.layerMaxXMinYCorner]
-        sidebar.isHidden = paper
-        paperBar.isHidden = !paper
+        sidebar.isHidden = paper || focusFull
+        paperBar.isHidden = !paper || focusFull
         if paper && !immersive { paperBar.apply(s, current: r) }
         content.isHidden = section == "web"
         notebooks.isHidden = section != "notebooks"

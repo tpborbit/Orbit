@@ -21,6 +21,8 @@ export interface NativeFocusCommand {
   k?: AmbienceKind
   vol?: number
   videoId?: string
+  /** the videos that follow it (a playlist); missing: the whole library */
+  queue?: string[]
   size?: 's' | 'm' | 'l'
   id?: string
 }
@@ -48,6 +50,8 @@ export async function nativeFocusAction(a: NativeFocusCommand) {
   const f = useFocus.getState()
   switch (a.action) {
     case 'start':
+      // an order brings its own length: set first, then the session starts with it
+      if (a.patch) await nativeFocusAction({ action: 'prefs', patch: a.patch })
       await f.begin({ mode: a.mode ?? f.timer.mode, noLimit: a.noLimit, note: a.note, cafe: a.drink ? { drink: a.drink, name: a.name ?? '' } : undefined })
       break
     case 'pause':
@@ -89,7 +93,7 @@ export async function nativeFocusAction(a: NativeFocusCommand) {
       if (a.videoId)
         f.openVideo(
           a.videoId,
-          (await db.videos.toArray()).map((v) => v.id),
+          a.queue?.length ? a.queue : (await db.videos.toArray()).map((v) => v.id),
         )
       break
     case 'video-next':
