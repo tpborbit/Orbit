@@ -83,7 +83,8 @@ function note(tx: Transaction | undefined, table: string, key: unknown, op: 'put
   flushTimer = window.setTimeout(() => void flushNotes(), 0)
 }
 
-async function flushNotes() {
+/** changes noted so far go into the upload list now (also before Orbit reloads itself: a restored backup) */
+export async function flushNotes() {
   if (!pendingNotes.size) return
   const entries = [...pendingNotes.entries()].map(([k, v]) => ({ k, ...v, at: ++stamp }))
   pendingNotes.clear()

@@ -1677,22 +1677,25 @@ final class ShellImportPicker: NSObject, UIDocumentPickerDelegate {
         let dir = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         var staged: [URL] = [], skipped: [String] = [], failed: [String] = []
-        for u in urls {
+        for (i, u) in urls.enumerated() {
             let name = u.lastPathComponent
+            // a folder each: two files with the same name (from two folders) both come in
+            let own = dir.appendingPathComponent("\(i)", isDirectory: true)
+            try? fm.createDirectory(at: own, withIntermediateDirectories: true)
             if ["gdoc", "gsheet", "gslides", "gdraw", "gform", "gmap", "gsite", "gjam"].contains(u.pathExtension.lowercased()) { skipped.append(name); continue }
             let scoped = u.startAccessingSecurityScopedResource()
             defer { if scoped { u.stopAccessingSecurityScopedResource() } }
             var err: NSError?
             var copied: URL?
             NSFileCoordinator().coordinate(readingItemAt: u, options: [.forUploading], error: &err) { readable in
-                let to = dir.appendingPathComponent(name)
+                let to = own.appendingPathComponent(name)
                 try? fm.removeItem(at: to)
                 if (try? fm.copyItem(at: readable, to: to)) != nil { copied = to }
             }
             // .forUploading zips folders; a plain read for anything that didn't copy
             if copied == nil {
                 NSFileCoordinator().coordinate(readingItemAt: u, options: [], error: &err) { readable in
-                    let to = dir.appendingPathComponent(name)
+                    let to = own.appendingPathComponent(name)
                     try? fm.removeItem(at: to)
                     if (try? fm.copyItem(at: readable, to: to)) != nil { copied = to }
                 }

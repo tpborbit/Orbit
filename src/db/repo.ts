@@ -164,12 +164,10 @@ export async function getDayBoard(date: string) {
     name: `Plan · ${format(fromDateKey(date), 'EEE d MMM yyyy')}`,
     plannerDate: date,
   })
-  await db.dayPlans.put({
-    date,
-    priorityTaskIds: plan?.priorityTaskIds ?? [],
-    notes: plan?.notes ?? '',
-    boardId: board.id,
-    updatedAt: nowIso(),
+  // the rest of the day stays as it is now (its notebook, what was learned, notes typed meanwhile)
+  await db.transaction('rw', db.dayPlans, async () => {
+    const now = await db.dayPlans.get(date)
+    await db.dayPlans.put({ priorityTaskIds: [], notes: '', ...now, date, boardId: board.id, updatedAt: nowIso() })
   })
   return board
 }

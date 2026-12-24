@@ -1,3 +1,4 @@
+import Dexie, { type Transaction } from 'dexie'
 import { db } from '../../db/db'
 import { Capacitor } from '@capacitor/core'
 import { OrbitNative, isIosApp, trail } from '../../native'
@@ -17,7 +18,9 @@ import type { CanvasObject } from '../../db/types'
  * it opens and written when it closes (as asked: no work in between). Merging: for each record the newest wins
  * (updatedAt); a deletion wins over anything older than it.
  */
-const LIB_TABLES = ['workspaces', 'boards', 'documents', 'tasks', 'projects', 'goals', 'events', 'habits', 'habitLogs', 'dayPlans', 'focusSessions', 'notes', 'videoCategories', 'videos', 'playlists', 'folders', 'cards'] as const
+const LIB_TABLES = ['workspaces', 'boards', 'documents', 'tasks', 'projects', 'goals', 'events', 'habits', 'habitLogs', 'dayPlans', 'focusSessions', 'notes', 'videoCategories', 'videos', 'playlists', 'folders', 'cards', 'handwritings', 'trash'] as const
+/** a table's key: a day's plan has no id, its date is its key (kept by id they all fell onto one another) */
+const keyOf = (r: Rec): string => r.id ?? String(r.date ?? '')
 type Rec = { id: string; updatedAt?: string; createdAt?: string; ownerId?: string } & Record<string, unknown>
 type Tomb = Record<string, Record<string, string>> // table → id → when deleted
 interface LibraryFile {
@@ -36,57 +39,75 @@ interface ItemsFile {
 const stamp = (r: Rec | undefined) => r?.updatedAt ?? r?.createdAt ?? ''
 const nowIso = () => new Date().toISOString()
 
-// ---- deletions made here, remembered until written to the folders
+// ---- deletions made here, and records made or changed here, remembered until every sync folder has them
 
 const TOMB_KEY = 'folderSyncDeleted'
-let tombs: Tomb | undefined
-async function localTombs(): Promise<Tomb> {
-  if (!tombs) tombs = ((await db.syncMeta.get(TOMB_KEY))?.value as Tomb | undefined) ?? {}
-  return tombs
-}
-let tombTimer: ReturnType<typeof setTimeout> | undefined
-function noteDeleted(table: string, id: string) {
-  if (!slotsOn.length) return // no sync folder: nothing to tell one
-  void localTombs().then((t) => {
-    ;(t[table] ??= {})[id] = nowIso()
-    clearTimeout(tombTimer)
-    tombTimer = setTimeout(() => void db.syncMeta.put({ key: TOMB_KEY, value: t }), 500)
-  })
-}
-/** while the merge itself writes, its deletions aren't "made here" */
-let merging = false
-
-// ---- records made or changed here and not yet written to every sync folder: no sync removes them
-
 const NEW_KEY = 'folderSyncNew'
-let fresh: Tomb | undefined
-async function localNew(): Promise<Tomb> {
-  if (!fresh) fresh = ((await db.syncMeta.get(NEW_KEY))?.value as Tomb | undefined) ?? {}
-  return fresh
+
+/** A list kept in syncMeta, read once and then changed in memory (saved a moment later). Called from the tables'
+ *  hooks, which run inside the app's own transaction: syncMeta isn't part of that one, so it's read and written
+ *  outside it (inside, every read failed with "object store was not found" and the note was lost). */
+function remembered(key: string, wait: number) {
+  let list: Tomb | undefined
+  let loading: Promise<Tomb> | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const load = (): Promise<Tomb> => {
+    if (list) return Promise.resolve(list)
+    // (one read, however many ask at once: a second one used to replace the list the first had already added to)
+    loading ??= Dexie.ignoreTransaction(async () => {
+      try {
+        return (list = ((await db.syncMeta.get(key))?.value as Tomb | undefined) ?? {})
+      } finally {
+        loading = undefined
+      }
+    })
+    return loading
+  }
+  const save = () => db.syncMeta.put({ key, value: list ?? {} })
+  const note = (table: string, id: string, tries = 0) => {
+    const at = nowIso()
+    load().then(
+      (t) => {
+        ;(t[table] ??= {})[id] = at
+        clearTimeout(timer)
+        timer = setTimeout(() => void save().catch((e) => console.warn('[orbit] sync folder: note not saved', e)), wait)
+      },
+      // the database is busy: a moment later again
+      () => tries < 5 && setTimeout(() => note(table, id, tries + 1), 1000),
+    )
+  }
+  /** everything in the list from before `since` is in the folders now (newer notes wait for the next time) */
+  const forget = async (tables: string[], since: string) => {
+    const t = await load()
+    for (const k of tables) for (const [id, at] of Object.entries(t[k] ?? {})) if (at <= since) delete t[k][id]
+    await save()
+  }
+  const clear = async () => {
+    clearTimeout(timer)
+    list = {}
+    await db.syncMeta.delete(key)
+  }
+  return { load, note, forget, clear }
 }
-let newTimer: ReturnType<typeof setTimeout> | undefined
-function noteNew(table: string, id: string) {
-  if (!slotsOn.length) return // no sync folder (the default): every stroke would grow this list for nothing
-  void localNew().then((t) => {
-    ;(t[table] ??= {})[id] = nowIso()
-    clearTimeout(newTimer)
-    newTimer = setTimeout(() => void db.syncMeta.put({ key: NEW_KEY, value: t }), 300)
-  })
-}
-async function forgetNew(tables: string[], since: string) {
-  const t = await localNew()
-  // only what was already there when the write started (newer changes wait for the next one)
-  for (const k of tables) for (const [id, at] of Object.entries(t[k] ?? {})) if (at <= since) delete t[k][id]
-  await db.syncMeta.put({ key: NEW_KEY, value: t })
-}
+const tombs = remembered(TOMB_KEY, 500)
+const news = remembered(NEW_KEY, 300)
+const localTombs = tombs.load
+const localNew = news.load
+
+/** (until the iPad has said which folders are on, changes are noted: they may matter) */
+const watching = () => !slotsKnown || slotsOn.length > 0
+/** what the merge itself writes isn't "made here" */
+const mergeTx = new WeakSet<Transaction>()
 
 let started = false
 let slotsOn: string[] = []
+let slotsKnown = false
 
 export async function syncSlotsOn(): Promise<string[]> {
   if (!isIosApp) return []
   try {
     slotsOn = (await OrbitNative.syncSlots()).on
+    slotsKnown = true
   } catch {
     slotsOn = []
   }
@@ -98,24 +119,22 @@ export async function startFolderSync() {
   if (started || !isIosApp) return
   started = true
   for (const t of [...LIB_TABLES, 'canvasObjects'] as const) {
-    db.table(t).hook('deleting', (pk, obj) => {
-      if (merging) return
-      const o = obj as Rec | undefined
-      // notebook items are remembered under their notebook
-      if (t === 'canvasObjects') noteDeleted(`items:${notebookOf(o?.ownerId ?? '')}`, String(pk))
-      else noteDeleted(t, String(pk))
+    // notebook items are remembered under their notebook
+    const listOf = (o: Rec | undefined) => (t === 'canvasObjects' ? `items:${notebookOf(o?.ownerId ?? '')}` : t)
+    const skip = (tx: Transaction) => !watching() || mergeTx.has(tx)
+    db.table(t).hook('deleting', (pk, obj, tx) => {
+      if (!skip(tx)) tombs.note(listOf(obj as Rec | undefined), String(pk))
     })
-    const made = (pk: unknown, obj: unknown) => {
-      if (merging) return
-      const o = obj as Rec | undefined
-      noteNew(t === 'canvasObjects' ? `items:${notebookOf(o?.ownerId ?? '')}` : t, String(pk ?? o?.id))
-    }
-    db.table(t).hook('creating', (pk, obj) => made(pk ?? (obj as Rec).id, obj))
-    db.table(t).hook('updating', (_m, pk, obj) => made(pk, obj))
+    db.table(t).hook('creating', (pk, obj, tx) => {
+      if (!skip(tx)) news.note(listOf(obj as Rec), String(pk ?? keyOf(obj as Rec)))
+    })
+    db.table(t).hook('updating', (_m, pk, obj, tx) => {
+      if (!skip(tx)) news.note(listOf(obj as Rec), String(pk))
+    })
   }
   if (!(await syncSlotsOn()).length) {
     // nothing syncs: drop what an earlier build noted while sync was off
-    await db.syncMeta.delete(NEW_KEY).catch(() => {})
+    await news.clear().catch(() => {})
     return
   }
   await syncLibrary(false).catch((e) => console.warn('[orbit] sync folder: library', e))
@@ -142,14 +161,16 @@ async function readJson<T>(slot: string, path: string): Promise<T | null | 'wait
 
 /** merge the folder's records into here; returns what the folder should hold afterwards */
 async function mergeRecords(table: string, remote: Record<string, Rec>, remoteDeleted: Record<string, string>, localRows: Rec[], localDeleted: Record<string, string>, put: (r: Rec[]) => Promise<unknown>, del: (ids: string[]) => Promise<unknown>, madeHere: Record<string, string> = {}) {
-  const local = new Map(localRows.map((r) => [r.id, r]))
+  const local = new Map(localRows.map((r) => [keyOf(r), r]))
   const deleted: Record<string, string> = { ...remoteDeleted }
   for (const [id, at] of Object.entries(localDeleted)) if (!deleted[id] || deleted[id] < at) deleted[id] = at
   // made or changed here and not in the folders yet: kept, whatever the folder says
   for (const id of Object.keys(madeHere)) if (local.has(id)) delete deleted[id]
   const toPut: Rec[] = []
   const toDel: string[] = []
-  for (const [id, r] of Object.entries(remote)) {
+  for (const r of Object.values(remote)) {
+    // (by its own key: an older Orbit wrote the day plans under "undefined")
+    const id = keyOf(r)
     const mine = local.get(id)
     if (deleted[id] !== undefined && deleted[id] >= stamp(r)) continue
     if (!mine || stamp(r) > stamp(mine)) toPut.push(r)
@@ -158,25 +179,47 @@ async function mergeRecords(table: string, remote: Record<string, Rec>, remoteDe
     const mine = local.get(id)
     if (mine && at >= stamp(mine)) toDel.push(id)
   }
-  merging = true
-  try {
-    if (toPut.length) await put(toPut)
-    if (toDel.length) await del(toDel)
-  } finally {
-    merging = false
-  }
+  if (toPut.length) await put(toPut)
+  if (toDel.length) await del(toDel)
   void table
   // what the folder holds now: everything here that isn't deleted, and the deletions
   const out: Record<string, Rec> = {}
-  for (const r of [...localRows.filter((r) => !toDel.includes(r.id)), ...toPut]) if (!(deleted[r.id] !== undefined && deleted[r.id] >= stamp(r))) out[r.id] = r
+  const gone = new Set(toDel)
+  for (const r of [...localRows.filter((r) => !gone.has(keyOf(r))), ...toPut]) {
+    const id = keyOf(r)
+    if (!(deleted[id] !== undefined && deleted[id] >= stamp(r))) out[id] = r
+  }
   // forget deletions older than 60 days (every device has seen them by then)
   const old = new Date(Date.now() - 60 * 864e5).toISOString()
   for (const id of Object.keys(deleted)) if (deleted[id] < old) delete deleted[id]
-  return { out, deleted, changed: toPut.length + toDel.length }
+  return { out, deleted, changed: toPut.length + toDel.length, toPut, toDel }
+}
+
+/** read this iPad's rows, merge, write: one step, so a change made meanwhile is never overwritten by the folder's */
+function mergeTable<T>(table: string, work: () => Promise<T>): Promise<T> {
+  return db.transaction('rw', db.table(table), (tx) => {
+    mergeTx.add(tx)
+    return work()
+  })
 }
 
 /** the library: read every sync folder, merge, and (write) put the merged library back */
-export async function syncLibrary(write: boolean) {
+export function syncLibrary(write: boolean): Promise<void> {
+  return inTurn('library', () => libraryPass(write))
+}
+
+/** the library's passes one after another, and each notebook's: two at once (a notebook closing while the library is
+ *  still being read) wrote each other's work away. A notebook never waits for the library's files. */
+const turns = new Map<string, Promise<unknown>>()
+function inTurn<T>(what: string, work: () => Promise<T>): Promise<T> {
+  const p = (turns.get(what) ?? Promise.resolve()).then(work)
+  const quiet = p.catch(() => {})
+  turns.set(what, quiet)
+  void quiet.then(() => turns.get(what) === quiet && turns.delete(what))
+  return p
+}
+
+async function libraryPass(write: boolean) {
   trail(`sync folders: library ${write ? 'write' : 'read'}`)
   const slots = slotsOn.length ? slotsOn : await syncSlotsOn()
   if (!slots.length) return
@@ -193,8 +236,9 @@ export async function syncLibrary(write: boolean) {
     const next: LibraryFile = { v: 1, at: nowIso(), tables: {}, deleted: {} }
     for (const t of LIB_TABLES) {
       const table = db.table(t)
-      const rows = (await table.toArray()) as Rec[]
-      const { out, deleted } = await mergeRecords(t, remote?.tables?.[t] ?? {}, remote?.deleted?.[t] ?? {}, rows, lt[t] ?? {}, (r) => table.bulkPut(r), (ids) => table.bulkDelete(ids), { ...(mine[t] ?? {}) })
+      const { out, deleted } = await mergeTable(t, async () =>
+        mergeRecords(t, remote?.tables?.[t] ?? {}, remote?.deleted?.[t] ?? {}, (await table.toArray()) as Rec[], lt[t] ?? {}, (r) => table.bulkPut(r), (ids) => table.bulkDelete(ids), { ...(mine[t] ?? {}) }),
+      )
       next.tables[t] = out
       next.deleted[t] = deleted
     }
@@ -207,14 +251,17 @@ export async function syncLibrary(write: boolean) {
   }
   // only once every folder has it: forget what was deleted and made here
   if (write && all) {
-    for (const t of LIB_TABLES) delete lt[t]
-    await db.syncMeta.put({ key: TOMB_KEY, value: lt })
-    await forgetNew([...LIB_TABLES], since)
+    await tombs.forget([...LIB_TABLES], since)
+    await news.forget([...LIB_TABLES], since)
   }
 }
 
 /** a notebook's (or whiteboard's) items: before it opens (read) and when it closes (write) */
-export async function syncNotebook(id: string, write: boolean): Promise<number> {
+export function syncNotebook(id: string, write: boolean): Promise<number> {
+  return inTurn(id, () => notebookPass(id, write))
+}
+
+async function notebookPass(id: string, write: boolean): Promise<number> {
   trail(`sync folders: notebook ${write ? 'write' : 'read'}`)
   const slots = slotsOn.length ? slotsOn : await syncSlotsOn()
   if (!slots.length) return 0
@@ -234,26 +281,29 @@ export async function syncNotebook(id: string, write: boolean): Promise<number> 
       continue
     }
     if (!remote && !write) continue
-    const { out, deleted, changed } = await mergeRecords(
-      key,
-      remote?.items ?? {},
-      remote?.deleted ?? {},
-      await ownedHere(),
-      lt[key] ?? {},
-      (r) => db.canvasObjects.bulkPut(r as unknown as CanvasObject[]),
-      (ids) => db.canvasObjects.bulkDelete(ids),
-      { ...(mine[key] ?? {}) },
+    const { out, deleted, changed, toPut, toDel } = await mergeTable('canvasObjects', async () =>
+      mergeRecords(
+        key,
+        remote?.items ?? {},
+        remote?.deleted ?? {},
+        await ownedHere(),
+        lt[key] ?? {},
+        (r) => db.canvasObjects.bulkPut(r as unknown as CanvasObject[]),
+        (ids) => db.canvasObjects.bulkDelete(ids),
+        { ...(mine[key] ?? {}) },
+      ),
     )
     changes += changed
+    // the notebook opened before a slow folder answered: it shows them now, like another device's ink
+    if (changed) window.dispatchEvent(new CustomEvent('orbit:remote-canvas', { detail: { changed: toPut, deleted: toDel } }))
     if (write) {
       const w = await OrbitNative.syncWrite({ slot, path, text: JSON.stringify({ v: 1, at: nowIso(), items: out, deleted } satisfies ItemsFile) }).catch(() => ({ ok: false }))
       if (!w.ok) all = false
     }
   }
   if (write && all) {
-    delete lt[key]
-    await db.syncMeta.put({ key: TOMB_KEY, value: lt })
-    await forgetNew([key], since)
+    await tombs.forget([key], since)
+    await news.forget([key], since)
   }
   return changes
 }
@@ -273,12 +323,7 @@ async function syncFiles(slot: string, write: boolean) {
     if (!r.ok || !r.path) continue
     const blob = await fetch(Capacitor.convertFileSrc(r.path)).then((x) => (x.ok ? x.blob() : null)).catch(() => null)
     if (!blob) continue
-    merging = true
-    try {
-      await db.files.put({ id, name: m.name, type: m.type, size: m.size, createdAt: m.createdAt, blob: new Blob([blob], { type: m.type }) })
-    } finally {
-      merging = false
-    }
+    await db.files.put({ id, name: m.name, type: m.type, size: m.size, createdAt: m.createdAt, blob: new Blob([blob], { type: m.type }) })
   }
   if (!write) return
   // this device's files the folder doesn't have (each written once)

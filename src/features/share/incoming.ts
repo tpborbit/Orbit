@@ -77,10 +77,13 @@ export async function addToDocument(doc: OrbitDocument, file: File, where: Where
     added = [page]
     objects.push(obj)
   }
-  const i = doc.pages.findIndex((p) => p.id === pageId)
-  const at = where === 'end' || i < 0 ? doc.pages.length : where === 'before' ? i : i + 1
-  const pages = [...doc.pages.slice(0, at), ...added, ...doc.pages.slice(at)]
   await db.transaction('rw', db.documents, db.canvasObjects, async () => {
+    // the pages as they are now (reading a big file takes a while: some may have been added meanwhile)
+    const cur = await db.documents.get(doc.id)
+    if (!cur) throw new Error('That notebook is gone')
+    const i = cur.pages.findIndex((p) => p.id === pageId)
+    const at = where === 'end' || i < 0 ? cur.pages.length : where === 'before' ? i : i + 1
+    const pages = [...cur.pages.slice(0, at), ...added, ...cur.pages.slice(at)]
     if (objects.length) await db.canvasObjects.bulkAdd(objects)
     await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
   })
@@ -95,14 +98,15 @@ export async function addManyToDocument(docId: string, files: File[], where: Whe
   for (const f of files) {
     const doc = await db.documents.get(docId)
     if (!doc) break
+    const before = new Set(doc.pages.map((p) => p.id))
     const id = await addToDocument(doc, f, w, anchor)
     first ??= id
     // the next file goes right after the one just added (before / after keep their order)
     if (w !== 'end') {
       const now = await db.documents.get(docId)
-      const pdfCount = now ? now.pages.length - doc.pages.length : 1
-      const i = now?.pages.findIndex((p) => p.id === id) ?? -1
-      anchor = now && i >= 0 ? now.pages[i + pdfCount - 1].id : anchor
+      let i = now?.pages.findIndex((p) => p.id === id) ?? -1
+      while (now && i >= 0 && i + 1 < now.pages.length && !before.has(now.pages[i + 1].id)) i++
+      anchor = now && i >= 0 ? now.pages[i].id : anchor
       w = 'after'
     }
   }

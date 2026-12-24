@@ -45,7 +45,12 @@ enum OrbitSaveJournal {
             let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
                 .compactMap { n -> (Int, String)? in Int(n.split(separator: ".").first ?? "").map { ($0, n) } }
                 .sorted { $0.0 < $1.0 }
-            let bodies = names.compactMap { try? String(contentsOf: dir.appendingPathComponent($0.1), encoding: .utf8) }
+            // (one that doesn't read whole is left out: it used to make the whole list unreadable, so none came back)
+            let bodies = names.compactMap { (n: (Int, String)) -> String? in
+                guard let d = try? Data(contentsOf: dir.appendingPathComponent(n.1)),
+                      (try? JSONSerialization.jsonObject(with: d)) != nil else { return nil }
+                return String(data: d, encoding: .utf8)
+            }
             return "[" + bodies.joined(separator: ",") + "]"
         }
     }

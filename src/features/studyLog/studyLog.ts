@@ -6,9 +6,11 @@ import { nowIso, toDateKey } from '../../lib/util'
 export async function addLearned(text: string, date = toDateKey()) {
   const line = text.replace(/\s+/g, ' ').trim().slice(0, 300)
   if (!line) return
-  const plan = await db.dayPlans.get(date)
-  const learned = [...(plan?.learned ?? []), line]
-  await db.dayPlans.put({ date, priorityTaskIds: plan?.priorityTaskIds ?? [], notes: plan?.notes ?? '', ...(plan?.boardId ? { boardId: plan.boardId } : {}), ...(plan?.docId ? { docId: plan.docId } : {}), learned, updatedAt: nowIso() })
+  // read and written as one step: two lines added quickly are both kept
+  await db.transaction('rw', db.dayPlans, async () => {
+    const plan = await db.dayPlans.get(date)
+    await db.dayPlans.put({ priorityTaskIds: [], notes: '', ...plan, date, learned: [...(plan?.learned ?? []), line], updatedAt: nowIso() })
+  })
 }
 
 export async function removeLearned(date: string, index: number) {

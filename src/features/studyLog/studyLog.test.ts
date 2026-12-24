@@ -38,4 +38,16 @@ describe('study log', () => {
     const r = await recentLearned()
     expect(r.map((d) => d.items[0])).toEqual(['newer', 'older'])
   })
+
+  it('the day’s board keeps what was learned, the notes and the day’s notebook', async () => {
+    const { getDayBoard } = await import('../../db/repo')
+    await db.dayPlans.put({ date: '2026-12-24', priorityTaskIds: ['t'], notes: 'n', docId: 'nb', learned: ['one'], updatedAt: '' })
+    const b = await getDayBoard('2026-12-24')
+    expect(await db.dayPlans.get('2026-12-24')).toMatchObject({ priorityTaskIds: ['t'], notes: 'n', docId: 'nb', learned: ['one'], boardId: b.id })
+  })
+
+  it('two lines added at once are both kept', async () => {
+    await Promise.all([addLearned('a', '2026-12-23'), addLearned('b', '2026-12-23')])
+    expect((await db.dayPlans.get('2026-12-23'))?.learned).toEqual(['a', 'b'])
+  })
 })

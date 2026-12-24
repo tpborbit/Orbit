@@ -205,13 +205,18 @@ export async function applyNativeSave(json: string): Promise<CanvasObject[]> {
   const { put, del } = JSON.parse(json) as { put: CanvasObject[]; del: string[] }
   // a resized text box gets the height its text needs, like in the classic editor
   for (const o of put) if (o.type === 'text') o.height = measureTextHeight(o.data, o.width)
+  const owners = put.map((o) => o.ownerId)
   await db.transaction('rw', db.canvasObjects, async () => {
     if (put.length) await db.canvasObjects.bulkPut(put)
-    if (del.length) await db.canvasObjects.bulkDelete(del)
+    if (del.length) {
+      // (erasing changes the notebook too: without this, one only erased in was never backed up again)
+      for (const o of await db.canvasObjects.bulkGet(del)) if (o) owners.push(o.ownerId)
+      await db.canvasObjects.bulkDelete(del)
+    }
   })
   // writing in a notebook counts as changing it (Notebooks lists the latest change first) — at most every 10 s
   const now = Date.now()
-  for (const id of new Set(put.map((o) => o.ownerId.split(':')[0]))) {
+  for (const id of new Set(owners.map((o) => o.split(':')[0]))) {
     if (now - (touched.get(id) ?? 0) < 10_000) continue
     touched.set(id, now)
     void db.documents.update(id, { updatedAt: nowIso() })
@@ -280,6 +285,14 @@ function cachedIcons(icons: Parameters<typeof toolIconPngs>[0]) {
  */
 const warmAt = new Map<string, number>()
 const WARM_FRESH = 30 * 60_000
+// ink from another device can be older than "since" (written offline, sent later): a notebook kept ready would
+// never be told of it, so it gets everything again
+if (typeof window !== 'undefined')
+  window.addEventListener('orbit:remote-canvas', (ev) => {
+    const { changed, deleted } = (ev as CustomEvent<RemoteCanvas>).detail
+    for (const o of changed) warmAt.delete(o.ownerId.split(':')[0])
+    if (deleted.length && !changed.length) warmAt.clear()
+  })
 /** notebooks opened, newest first (what to load ahead) */
 const recentDocs: string[] = []
 
@@ -499,8 +512,22 @@ export async function openNativeEditor(
       const p = usePlayback.getState()
       send({ playback: p.rec ? { id: p.rec.id, title: p.rec.title, startedAt: p.rec.startedAt, durationMs: p.rec.durationMs, at: p.at, playing: p.playing, rate: p.rate } : null })
     }
+    // page commands one after another, each after the writing before it is stored: two at once (＋ tapped twice) both
+    // started from the same list of pages, and the first new page was lost
+    let pageWork = Promise.resolve()
     const command = (json: string) => {
-      void (async () => {
+      const pages = /^(pages?-|scan-pages$)/.test((JSON.parse(json) as { cmd: string }).cmd)
+      if (!pages) return void runCommand(json).catch((e) => console.error('[orbit] native editor command failed', e))
+      pageWork = pageWork
+        .then(() => chain)
+        .then(() => runCommand(json))
+        .catch((e) => {
+          console.error('[orbit] native editor command failed', e)
+          send({ toast: 'Orbit couldn’t change the pages. Please try again.' })
+        })
+    }
+    const runCommand = (json: string): Promise<void> => {
+      return (async () => {
         const c = JSON.parse(json) as { cmd: string; id?: string; ms?: number; q?: string }
         const rec = useRecorder.getState()
         const play = usePlayback.getState()
@@ -1389,7 +1416,7 @@ export async function openNativeEditor(
             sendPlayback()
             break
         }
-      })().catch((e) => console.error('[orbit] native editor command failed', e))
+      })()
     }
     // changes from your OTHER devices while the native editor is open: only what cloud sync downloads is
     // passed on, never what this iPad wrote itself (and only if newer than what the iPad already has)
