@@ -33,7 +33,7 @@ import { useToolbarSide, type ToolbarSide } from '../../canvas/toolbarPosition'
 import { useOpenDocs } from '../docs/openDocs'
 import { nativeFontFiles } from '../../lib/fonts'
 import { useFocus } from '../../stores/focus'
-import { elapsed, remaining } from '../../lib/timer'
+import { remaining } from '../../lib/timer'
 import { activeLayers, onAmbienceChange } from '../cafe/ambience'
 import { patchFocusPrefs } from '../../lib/focusRooms'
 import { nativeFocusAction, type NativeFocusCommand } from './nativeFocus'
@@ -458,7 +458,7 @@ export function useNativeShellBridge() {
           backupPlan: backupPlan(),
           boards: boards.map((b) => ({ id: b.id, name: b.name, updatedAt: b.updatedAt, plannerDate: b.plannerDate ?? '', favorite: b.favorite })),
           focusPrefs: { ...settings.focus },
-          focusLink: { taskId: timer.taskId ?? '', subject: timer.subject ?? '', planned: timer.plannedMs, focusCount: timer.focusCount, projectId: timer.projectId ?? '', note: timer.note ?? '', sessionId: timer.sessionId ?? '', elapsed: elapsed(timer, Date.now()), ambience: activeLayers() },
+          focusLink: { taskId: timer.taskId ?? '', subject: timer.subject ?? '', planned: timer.plannedMs, focusCount: timer.focusCount, projectId: timer.projectId ?? '', note: timer.note ?? '', sessionId: timer.sessionId ?? '', ambience: activeLayers() },
           video: { id: useFocus.getState().videoId ?? '', queue: useFocus.getState().queue },
           account: (() => {
             const y = useSync.getState()

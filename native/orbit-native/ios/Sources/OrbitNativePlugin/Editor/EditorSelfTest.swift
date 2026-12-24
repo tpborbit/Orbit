@@ -624,7 +624,7 @@ extension EditorViewController {
                 r.go("/focus")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
-                    let oven = find(r, "shell-focus-oven") != nil, p50 = (r.pages["/focus"] as? ShellFocus)?.room.lengthMenu().children.count == 5, look = find(r, "shell-focus-look") != nil
+                    let oven = find(r, "shell-focus-oven") != nil, p50 = (r.pages["/focus"] as? ShellFocus)?.stage.lengthMenu().children.count == 5, look = find(r, "shell-focus-look") != nil
                     UserDefaults.standard.set("timer", forKey: "orbit-focus-look")
                     SelfTest.log(oven && p50 && look ? "shell cookie oven PASS" : "shell cookie oven FAIL oven=\(oven) p50=\(p50) look=\(look)")
                     r.go("/documents")

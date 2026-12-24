@@ -4,14 +4,14 @@ import UserNotifications
 /// Focus: the title, the gear, and the room you're in (FocusRoom.swift). The timer, sounds and records stay the web
 /// app's (so they sync).
 final class ShellFocus: ShellPage, FocusRoomHost {
-    let room = FocusRoomView(small: false)
+    let stage = FocusRoomView(small: false)
     private var headKey = ""
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         scroll.alwaysBounceVertical = false
-        scroll.addSubview(room)
-        room.host = self
+        scroll.addSubview(stage)
+        stage.host = self
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -23,7 +23,7 @@ final class ShellFocus: ShellPage, FocusRoomHost {
             headKey = key
             buildHeader()
         }
-        room.update(FocusInfo(shell: s))
+        stage.update(FocusInfo(shell: s))
         setNeedsLayout()
     }
 
@@ -38,28 +38,28 @@ final class ShellFocus: ShellPage, FocusRoomHost {
         b.accessibilityIdentifier = "shell-focus-settings"
         b.widthAnchor.constraint(equalToConstant: 42).isActive = true
         b.heightAnchor.constraint(equalToConstant: 42).isActive = true
-        b.addAction(UIAction { [weak self, weak b] _ in if let b = b { self?.room.openSettings(from: b) } }, for: .touchUpInside)
+        b.addAction(UIAction { [weak self, weak b] _ in if let b = b { self?.stage.openSettings(from: b) } }, for: .touchUpInside)
         // the title leaves no room for the floating pill here: it's never on this page
         let real = st
         st.focusStatus = "idle"
         let h = header("Focus", nil, buttons: [b])
         st = real
-        room.header = h
+        stage.header = h
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width
         guard w > 0 else { return }
-        if let h = room.header {
+        if let h = stage.header {
             let inner = w - max(28, (w - 1100) / 2) * 2
-            room.headerHeight = h.systemLayoutSizeFitting(CGSize(width: inner, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+            stage.headerHeight = h.systemLayoutSizeFitting(CGSize(width: inner, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
         }
-        room.headerTop = safeAreaInsets.top + 12
-        let least = room.leastHeight(w)
-        room.frame = CGRect(x: 0, y: 0, width: w, height: max(bounds.height - safeAreaInsets.bottom, least))
-        room.setNeedsLayout()
-        scroll.contentSize = room.frame.size
+        stage.headerTop = safeAreaInsets.top + 12
+        let least = stage.leastHeight(w)
+        stage.frame = CGRect(x: 0, y: 0, width: w, height: max(bounds.height - safeAreaInsets.bottom, least))
+        stage.setNeedsLayout()
+        scroll.contentSize = stage.frame.size
     }
 
     // MARK: the room's host
@@ -228,7 +228,7 @@ extension EditorViewController {
 
     /// the Focus page: every room ready, running, paused, finished and on a break
     static func focusShellSteps() -> [(String, () -> Void)] {
-        func room() -> FocusRoomView? { (OrbitShell.root?.pages["/focus"] as? ShellFocus)?.room }
+        func room() -> FocusRoomView? { (OrbitShell.root?.pages["/focus"] as? ShellFocus)?.stage }
         func send(_ a: String, _ x: [String: Any] = [:]) {
             var d = x
             d["action"] = a
