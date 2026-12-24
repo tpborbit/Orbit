@@ -128,6 +128,8 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         return b
     }
 
+    /// the buttons drawn now are the ones for the study room's screen
+    private var headOnStage = false
     private func rebuildHead() {
         head.arrangedSubviews.forEach { $0.removeFromSuperview() }
         // minimized (outside a notebook): one round button that brings the player back
@@ -150,7 +152,10 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         t.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         head.addArrangedSubview(t)
         let collapsed = info["collapsed"] as? Bool ?? false
-        if !collapsed {
+        // (on the study room's screen the room decides its size: nothing to choose or fold there)
+        let onStage = OrbitStudy.stage != nil && !collapsed
+        headOnStage = onStage
+        if !collapsed, !onStage {
             let seg = UISegmentedControl(items: ["S", "M", "L"])
             seg.selectedSegmentIndex = ["s": 0, "m": 1, "l": 2][info["size"] as? String ?? "m"] ?? 1
             seg.selectedSegmentTintColor = accent.withAlphaComponent(0.32)
@@ -165,7 +170,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         if info["hasNext"] as? Bool == true { head.addArrangedSubview(button("forward.end.fill", "Next video") { [weak self] in self?.send("video-next", [:]) }) }
         // minimize: it tucks into the focus timer button (the video keeps playing)
         head.addArrangedSubview(button("minus", "Minimize into the timer") { OrbitStudy.minimized = true })
-        head.addArrangedSubview(button(collapsed ? "chevron.up" : "chevron.down", collapsed ? "Expand player" : "Collapse player") { [weak self] in self?.send("video-collapse", [:]) })
+        if !onStage { head.addArrangedSubview(button(collapsed ? "chevron.up" : "chevron.down", collapsed ? "Expand player" : "Collapse player") { [weak self] in self?.send("video-collapse", [:]) }) }
         head.addArrangedSubview(button("xmark", "Close player") { [weak self] in self?.send("video-close", [:]) })
     }
 
@@ -196,6 +201,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         let vb = sup.bounds
         let safe = sup.safeAreaInsets
         // Study with me on the Focus page: on the room's big screen, its buttons along the top edge
+        if headOnStage != (OrbitStudy.stage != nil && !collapsed) { rebuildHead() }
         if let s = OrbitStudy.stage, !collapsed {
             frame = s
             layer.cornerRadius = 14
