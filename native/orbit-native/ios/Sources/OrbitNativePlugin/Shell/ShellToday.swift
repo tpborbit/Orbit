@@ -125,7 +125,8 @@ final class ShellToday: ShellPage {
         let planned = max(1, st.focusLink.num("planned"))
         ring.progress = st.focusStatus == "idle" ? 0 : CGFloat(1 - st.focusLeft * 1000 / planned)
         let secs = Int(st.focusStatus == "idle" ? st.focusPrefs.num("focusMin") * 60 : st.focusLeft)
-        let time = label(String(format: "%02d:%02d", secs / 60, secs % 60), .monospacedDigitSystemFont(ofSize: 30, weight: .bold), t.text)
+        let clock = st.focusStatus == "idle" ? String(format: "%02d:%02d", secs / 60, secs % 60) : FocusInfo(shell: st).clock
+        let time = label(clock, .monospacedDigitSystemFont(ofSize: 30, weight: .bold), t.text)
         time.textAlignment = .center
         let ringBox = sized(UIView(), w: 150, h: 150)
         ringBox.addSubview(ring)

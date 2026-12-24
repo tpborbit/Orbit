@@ -33,7 +33,10 @@ import { useToolbarSide, type ToolbarSide } from '../../canvas/toolbarPosition'
 import { useOpenDocs } from '../docs/openDocs'
 import { nativeFontFiles } from '../../lib/fonts'
 import { useFocus } from '../../stores/focus'
-import { remaining } from '../../lib/timer'
+import { elapsed, remaining } from '../../lib/timer'
+import { activeLayers, onAmbienceChange } from '../cafe/ambience'
+import { patchFocusPrefs } from '../../lib/focusRooms'
+import { nativeFocusAction, type NativeFocusCommand } from './nativeFocus'
 import { createFolder, deleteFolder } from '../folders/folders'
 import { flushNotes, useSync, syncNow } from '../../sync/engine'
 import { signOut } from '../../sync/auth'
@@ -85,7 +88,6 @@ import { backupChanged, backupMissed, backupPlan, dailyBackup, resumeBackups, se
 import { parseTaskEntry } from '../tasks/quickEntry'
 import { restoreVersion, snapshotDoc, versionList } from '../versions/versions'
 
-let stopCafeWatch: (() => void) | undefined
 const SHELL_OFF_KEY = 'orbit-native-shell-off'
 export function nativeShellAvailable() {
   // iPad, and Android (its own native sidebar and Notebooks, beside the web pages)
@@ -430,7 +432,7 @@ export function useNativeShellBridge() {
           settings: settingsSummary(settings),
           tasks: tasksOnce([tasks], () => tasks.filter((t) => t.status !== 'cancelled').map((t) => ({ id: t.id, title: t.title, status: t.status, priority: t.priority, dueDate: t.dueDate ?? '', dueTime: t.dueTime ?? '', projectId: t.projectId ?? '', subject: t.subject ?? '', completedAt: t.completedAt ?? '', subtasks: t.subtasks.length, subtasksDone: t.subtasks.filter((x) => x.done).length, subtaskList: t.subtasks, repeat: t.recurrence ? `${t.recurrence.freq}:${t.recurrence.interval}` : '', scheduledStart: t.scheduledStart ?? 0, estimate: t.estimateMinutes ?? 0, updatedAt: t.updatedAt, tags: t.tags ?? [], doc: t.documentId ?? '', page: t.pageId ?? '', review: t.reviewStep ?? -1, forExam: t.description?.startsWith('exam:') ? t.description.slice(5) : '' }))),
           projects: projects.map((p) => ({ id: p.id, name: p.name, color: p.color, icon: p.icon, status: p.status, targetDate: p.targetDate ?? '', description: p.description })),
-          sessions: sessionsOnce([sessions], () => sessions.map((x) => ({ date: x.date, mode: x.mode, elapsedMs: x.elapsedMs, startedAt: x.startedAt, endedAt: x.endedAt, subject: x.subject ?? '', taskId: x.taskId ?? '', projectId: x.projectId ?? '', status: x.status }))),
+          sessions: sessionsOnce([sessions], () => sessions.map((x) => ({ id: x.id, note: x.note ?? '', cafe: !!x.cafe, date: x.date, mode: x.mode, elapsedMs: x.elapsedMs, startedAt: x.startedAt, endedAt: x.endedAt, subject: x.subject ?? '', taskId: x.taskId ?? '', projectId: x.projectId ?? '', status: x.status }))),
           videos: videosOnce([videos], () => videos.map((v) => ({ id: v.id, videoId: v.videoId, title: v.title, channel: v.channel, categoryId: v.categoryId ?? '', favorite: v.favorite, sample: v.sample, durationSec: v.durationSec ?? 0, createdAt: v.createdAt }))),
           // flashcards (ShellCards.swift): each with its answers' gaps in days, for the study buttons
           // Study log (ShellStudyLog.swift): what was learned, the last two weeks
@@ -456,7 +458,7 @@ export function useNativeShellBridge() {
           backupPlan: backupPlan(),
           boards: boards.map((b) => ({ id: b.id, name: b.name, updatedAt: b.updatedAt, plannerDate: b.plannerDate ?? '', favorite: b.favorite })),
           focusPrefs: { ...settings.focus },
-          focusLink: { taskId: timer.taskId ?? '', subject: timer.subject ?? '', planned: timer.plannedMs, focusCount: timer.focusCount },
+          focusLink: { taskId: timer.taskId ?? '', subject: timer.subject ?? '', planned: timer.plannedMs, focusCount: timer.focusCount, projectId: timer.projectId ?? '', note: timer.note ?? '', sessionId: timer.sessionId ?? '', elapsed: elapsed(timer, Date.now()), ambience: activeLayers() },
           video: { id: useFocus.getState().videoId ?? '', queue: useFocus.getState().queue },
           account: (() => {
             const y = useSync.getState()
@@ -540,9 +542,10 @@ export function useNativeShellBridge() {
     let lastStatus = ''
     const unFocus = useFocus.subscribe((s) => {
       // the shell runs its own clock; only changes of state are sent
-      const k = `${s.timer.status}|${s.timer.mode}|${s.timer.plannedMs}|${s.timer.accumulatedMs}|${s.timer.segmentStartedAt ?? ''}|${s.timer.taskId ?? ''}|${s.timer.subject ?? ''}|${s.videoId ?? ''}|${s.queue.length}`
+      const k = `${s.timer.status}|${s.timer.mode}|${s.timer.plannedMs}|${s.timer.accumulatedMs}|${s.timer.segmentStartedAt ?? ''}|${s.timer.taskId ?? ''}|${s.timer.projectId ?? ''}|${s.timer.note ?? ''}|${s.timer.subject ?? ''}|${s.videoId ?? ''}|${s.queue.length}`
       if (k !== lastStatus) ((lastStatus = k), push())
     })
+    const unSounds = onAmbienceChange(push)
     // the theme can change without a settings change (system light/dark)
     const mo = new MutationObserver(push)
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-paper', 'style', 'data-ui-style'] })
@@ -1316,7 +1319,7 @@ export function useNativeShellBridge() {
           break
         case 'focusDurations': {
           const f = (await getSettings()).focus
-          await updateSettings({ focus: { ...f, ...((c.patch ?? {}) as Partial<typeof f>) } })
+          await updateSettings({ focus: patchFocusPrefs(f, (c.patch ?? {}) as Partial<typeof f>) })
           break
         }
         case 'projectMilestones':
@@ -1495,19 +1498,10 @@ export function useNativeShellBridge() {
         case 'toastAction':
           ;(await import('../../components/glass/toast')).runNativeToastAction(s('id'))
           break
-        // ---- the native Café (Focus page)
-        case 'cafeAction': {
-          const { cafeAction } = await import('./shellCafe')
-          await cafeAction(c, (d) => void OrbitNative.shellReply({ json: JSON.stringify(d) }))
+        // ---- the focus rooms (Timer, Cookie oven, Café): the same actions as in a notebook
+        case 'focusDo':
+          await nativeFocusAction(c as unknown as NativeFocusCommand)
           break
-        }
-        case 'focusInfo': {
-          const m = await import('./shellCafe')
-          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'focusInfo', focus: await m.focusInfo() }) })
-          stopCafeWatch?.()
-          stopCafeWatch = m.watchCafe((d) => void OrbitNative.shellReply({ json: JSON.stringify(d) }))
-          break
-        }
         case 'webSettings':
           nav(`/settings${c.section ? `?section=${s('section')}` : ''}`)
           break
@@ -1540,6 +1534,7 @@ export function useNativeShellBridge() {
       gone = true
       unExams()
       unFocus()
+      unSounds()
       mo.disconnect()
       window.removeEventListener('hashchange', onHash)
       document.removeEventListener('visibilitychange', onShown)

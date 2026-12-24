@@ -2857,7 +2857,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // a whiteboard: no page commands
         if config.board {
             pageMenuButton.menu = UIMenu(title: config.title, children: [UIMenu(options: .displayInline, children: [status])] + compactItems + [
-                UIAction(title: "Focus timer & Café", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
+                UIAction(title: "Focus", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
                 UIAction(title: "Calculator", image: UIImage(systemName: "plus.forwardslash.minus")) { [weak self] _ in self?.toggleCalculator() },
             ])
             return
@@ -2872,7 +2872,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                     } + [UIAction(title: "Custom colour…", image: UIImage(systemName: "paintpalette")) { [weak self] _ in self?.pickDeskColour(dark: dk) }])
                 }),
                 UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus"), attributes: UIApplication.shared.supportsMultipleScenes ? [] : .disabled) { [weak self] _ in self?.onCommand?(["cmd": "new-window"]) },
-                UIAction(title: "Focus timer & Café", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
+                UIAction(title: "Focus", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
                 UIAction(title: "Calculator", image: UIImage(systemName: "plus.forwardslash.minus")) { [weak self] _ in self?.toggleCalculator() },
                 UIAction(title: "Present", image: UIImage(systemName: "play.rectangle")) { [weak self] _ in
                     guard let self = self else { return }
@@ -3066,8 +3066,6 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if let sr = d["search"] as? [String: Any] { showSearchResults(sr) }
         if let sa = d["searchAll"] as? [String: Any] { searchPanel?.allResults(sa) }
         if let f = d["focus"] as? [String: Any] { applyFocus(f) }
-        if let r = d["cafeRoom"] as? [String: Any] { focusPanel?.cafeView?.setRoom(r) }
-        if let c = d["cafeCup"] as? [String: Any] { focusPanel?.cafeView?.setCup(c) }
         if let r = d["refs"] as? [String: Any], let list = r["items"] as? [[String: Any]] { refPicker?.setItems(list) }
         if let r = d["refCreated"] as? [String: Any], let k = r["kind"] as? String, let id = r["id"] as? String { placeRef(k, id) }
         if let added = d["added"] as? [[String: Any]], !added.isEmpty, let req = d["handwriting"] as? String {

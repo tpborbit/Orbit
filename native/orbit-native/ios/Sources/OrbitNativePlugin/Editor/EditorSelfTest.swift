@@ -68,10 +68,11 @@ extension EditorViewController {
             ("invert colours on", { [weak self] in self?.toggleInvert() }),
             ("invert colours off", { [weak self] in self?.toggleInvert() }),
             ("focus start", { [weak self] in self?.focusAction("start") }),
-            ("focus panel (timer)", { [weak self] in self?.openFocusPanel(tab: 0) }),
+            ("focus panel (timer)", { [weak self] in self?.openFocusPanel(room: .timer) }),
             ("focus pause", { [weak self] in self?.focusAction("pause") }),
             ("focus resume", { [weak self] in self?.focusAction("resume") }),
-            ("focus panel (café)", { [weak self] in self?.openFocusPanel(tab: 1) }),
+            ("focus panel (café)", { [weak self] in self?.openFocusPanel(room: .cafe) }),
+            ("focus panel: rooms keep their places", { [weak self] in self?.focusPanelStep() }),
             ("focus mode short break", { [weak self] in self?.focusAction("mode", ["mode": "short_break"]) }),
             ("focus reset", { [weak self] in self?.focusAction("reset") }),
             ("focus start again (pill)", { [weak self] in self?.focusAction("mode", ["mode": "focus"]); self?.focusAction("start") }),
@@ -623,7 +624,7 @@ extension EditorViewController {
                 r.go("/focus")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
-                    let oven = find(r, "shell-focus-oven") != nil, p50 = find(r, "shell-focus-preset-50") != nil, look = find(r, "shell-focus-look") != nil
+                    let oven = find(r, "shell-focus-oven") != nil, p50 = (r.pages["/focus"] as? ShellFocus)?.room.lengthMenu().children.count == 5, look = find(r, "shell-focus-look") != nil
                     UserDefaults.standard.set("timer", forKey: "orbit-focus-look")
                     SelfTest.log(oven && p50 && look ? "shell cookie oven PASS" : "shell cookie oven FAIL oven=\(oven) p50=\(p50) look=\(look)")
                     r.go("/documents")
@@ -686,7 +687,8 @@ extension EditorViewController {
                 UserDefaults.standard.set("cafe", forKey: "orbit-focus-look")
                 r.go("/focus")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-                    let cafe = ShellCafeHost.shared.view
+                    func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
+                    let cafe = find(r, "cafe")
                     let ok = !r.paperBar.isHidden && !r.content.isHidden && cafe?.window != nil
                     SelfTest.log(ok ? "shell cafe native PASS" : "shell cafe native FAIL bar=\(!r.paperBar.isHidden) page=\(!r.content.isHidden) cafe=\(cafe?.window != nil)")
                     UserDefaults.standard.set("timer", forKey: "orbit-focus-look")
@@ -867,6 +869,7 @@ extension EditorViewController {
         if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.handwritingShellSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.todayShellSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0 == "native shell: collapse the sidebar" }) { all.insert(contentsOf: EditorViewController.designPictureSteps(), at: i) }
+        if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.focusShellSteps(), at: i) }
         let steps = SelfTest.tour ? paperTour() : all
         selfTestFirstTool = tool
         // heartbeat: when these stop, the main thread froze
@@ -884,7 +887,7 @@ extension EditorViewController {
                 // native shell pages stay long enough for the workflow's screenshot (one every few seconds)
                 DispatchQueue.main.asyncAfter(deadline: .now() + (SelfTest.tour ? 4.5 : name.hasPrefix("native shell") ? 9 : 3)) { next() }
             }
-            let keep = i < steps.count && ["focus pause", "focus resume", "focus panel (café)", "focus mode short break"].contains(steps[i].0)
+            let keep = i < steps.count && ["focus pause", "focus resume", "focus panel (café)", "focus panel: rooms keep their places", "focus mode short break"].contains(steps[i].0)
             if let p = presentedViewController, !p.isBeingDismissed, !keep {
                 SelfTest.log("dismiss \(type(of: p))")
                 p.dismiss(animated: false) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { go() } }
