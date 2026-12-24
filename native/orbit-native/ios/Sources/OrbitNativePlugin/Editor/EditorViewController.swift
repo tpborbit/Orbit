@@ -131,7 +131,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// paper + invert the page views were made with (a change makes new ones)
     var pagesLook = ""
 
-    init(config: EditorConfig, objects: [[String: Any]]) {
+    init(config: EditorConfig, objects: [EdObject]) {
         self.config = config
         TextDraw.accentHex = config.accent
         model = EditorModel(docId: config.docId, objects: objects)

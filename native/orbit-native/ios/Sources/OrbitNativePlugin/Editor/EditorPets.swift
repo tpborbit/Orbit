@@ -32,7 +32,7 @@ final class PetsView: UIView {
         guard link == nil else { return }
         last = CACurrentMediaTime()
         link = CADisplayLink(target: self, selector: #selector(step))
-        link?.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        setRate(true)
         link?.add(to: .main, forMode: .common)
     }
 
@@ -43,6 +43,15 @@ final class PetsView: UIView {
         let dt = min(0.05, now - last)
         last = now
         pets.forEach { $0.step(dt, now: now, in: bounds) }
+        // all of them napping or sitting: a look now and then is enough (this woke the iPad 60 times a second, all day)
+        let busy = pets.contains { $0.moving }
+        if busy != fast { setRate(busy) }
+    }
+
+    private var fast = true
+    private func setRate(_ on: Bool) {
+        fast = on
+        link?.preferredFrameRateRange = on ? CAFrameRateRange(minimum: 24, maximum: 30, preferred: 30) : CAFrameRateRange(minimum: 4, maximum: 10, preferred: 5)
     }
 }
 
@@ -162,6 +171,9 @@ final class PetView: UIView {
             extra = f
         }
     }
+
+    /// walking, carried, or still swinging after being put down
+    var moving: Bool { mode == "walk" || mode == "held" || abs(swing) > 0.5 }
 
     func step(_ dt: Double, now: CFTimeInterval, in box: CGRect) {
         let maxX = max(0, box.width - bounds.width)
