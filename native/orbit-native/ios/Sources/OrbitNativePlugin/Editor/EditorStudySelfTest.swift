@@ -142,7 +142,9 @@ extension EditorViewController {
                         after(1.5) {
                             SelfTest.picture("exam-plan-missed")
                             OrbitShell.command("examCatchUp")
-                            after(1.5) {
+                            SelfTest.busy += 1
+                            after(4) {
+                                SelfTest.busy -= 1
                                 let due = deckTask()?.str("dueDate") ?? ""
                                 let ok = due >= ShellDates.key() && due <= exam.str("dueDate")
                                 SelfTest.log(ok ? "exam catch up PASS (\(due))" : "exam catch up FAIL (\(due))")

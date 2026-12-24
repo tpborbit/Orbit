@@ -143,6 +143,8 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
           nav(`/doc/${doc.id}?classic=1${r.pageId ? `&page=${r.pageId}` : ''}`, { replace: true })
           setClassic(true)
         }
+        // another page was chosen while the notebook was still opening: stay on it (one step back would open this again)
+        else if (!location.hash.startsWith(`#/doc/${doc.id}`)) return
         else if (window.history.length > 1) nav(-1)
         else nav('/documents')
       })
