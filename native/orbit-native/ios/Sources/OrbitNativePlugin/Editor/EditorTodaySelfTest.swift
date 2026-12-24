@@ -9,6 +9,8 @@ extension EditorViewController {
         /// the first thing drawn past the page's right edge (what scrolls sideways may)
         func sticksOut(_ v: UIView, _ page: UIView) -> UIView? {
             if v.isHidden || v is UIScrollView { return nil }
+            // (iPadOS's own parts inside a control reach past it)
+            if String(describing: type(of: v)).hasPrefix("_UI") { return nil }
             if v.bounds.width > 0, v.convert(v.bounds, to: page).maxX > page.bounds.width + 1 { return v }
             for s in v.subviews { if let bad = sticksOut(s, page) { return bad } }
             return nil
@@ -24,13 +26,14 @@ extension EditorViewController {
                 guard i < routes.count else {
                     r.frame = full
                     r.setNeedsLayout()
+                    SelfTest.busy -= 1
                     SelfTest.log(wide.isEmpty ? "design \(tag) PASS" : "design \(tag) FAIL (wider than the page: \(wide.joined(separator: ", ")))")
                     return
                 }
                 let (route, name) = routes[i]
                 i += 1
                 r.go(route)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     if let p = r.pages[route] {
                         p.layoutIfNeeded()
                         if let v = sticksOut(p.stack, p) { wide.append("\(name): \(type(of: v))") }
@@ -39,6 +42,7 @@ extension EditorViewController {
                     visit()
                 }
             }
+            SelfTest.busy += 1
             visit()
         }
         let first: [(String, String)] = [("/", "today"), ("/planner", "planner"), ("/tasks", "tasks"), ("/projects", "projects")]

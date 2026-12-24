@@ -13,6 +13,8 @@ enum SelfTest {
     static var shot = 0
     /// runs once, from the first editor (later editors opened by a step don't start it again)
     static var started = false
+    /// steps still checking something: the next step waits for them (on a slow Mac they ran into each other)
+    static var busy = 0
 
     static func log(_ s: String) {
         guard on else { return }
@@ -453,7 +455,7 @@ extension EditorViewController {
                 r.go("/focus")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     let p = r.pages["/focus"]
-                    SelfTest.log(r.section == "/focus" && p?.isHidden == false && (p?.stack.arrangedSubviews.count ?? 0) > 1 ? "shell Focus PASS" : "shell Focus FAIL \(r.section)")
+                    SelfTest.log(r.section == "/focus" && p?.isHidden == false && (p as? ShellFocus)?.stage.window != nil ? "shell Focus PASS" : "shell Focus FAIL \(r.section)")
                 }
             }),
             ("native shell: Study With Me", {
@@ -856,6 +858,14 @@ extension EditorViewController {
                     SelfTest.log(ok ? "rp30 import PASS (still running after opening)" : "rp30 import FAIL (not in the library)")
                 }
             }),
+            ("native shell: the imported PDF opens below the toolbar, then closes", {
+                var vc = OrbitShell.root?.window?.rootViewController
+                while let v = vc, !(v is EditorViewController) { vc = v.presentedViewController }
+                guard let e = vc as? EditorViewController else { SelfTest.log("page below toolbar SKIP (not open)"); return }
+                let y = e.scroll.contentOffset.y, top = e.scroll.contentInset.top
+                SelfTest.log(abs(y + top) < 1 ? "page below toolbar PASS" : "page below toolbar FAIL (at \(y), room \(top))")
+                e.close("back")
+            }),
             ("native shell: Notebooks (stays for the last picture)", {
                 guard let r = OrbitShell.root else { return }
                 r.go("/documents")
@@ -876,7 +886,15 @@ extension EditorViewController {
         var beat = 0
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in beat += 1; SelfTest.log("alive \(beat * 2)s") }
         var i = 0
+        var waited = 0
         func next() {
+            if SelfTest.busy > 0, waited < 40 {
+                waited += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { next() }
+                return
+            }
+            SelfTest.busy = 0
+            waited = 0
             // close what the last step opened (sheets, popovers), then the next step
             let go = {
                 guard i < steps.count else { SelfTest.log("done"); return }

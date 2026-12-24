@@ -298,9 +298,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             // the words being typed stay on their place on the page
             positionTextView()
         } else if abs(scroll.contentInset.top - top) > 0.5 || abs(scroll.contentInset.bottom - bottomInset) > 0.5 {
-            // the toolbar moved to another side
+            // the toolbar moved to another side, or the room at the top became known after the first layout:
+            // a notebook at its very top stays there (its first page sat partly under the toolbar)
+            let atTop = abs(scroll.contentOffset.y + scroll.contentInset.top) < 1
             scroll.contentInset.top = top
             scroll.contentInset.bottom = bottomInset
+            if atTop, !scroll.isDragging { scroll.contentOffset.y = -top }
         }
         let sx: CGFloat = toolbarSide == "left" ? toolBar.frame.maxX + 10 : 12
         let sBottom = toolbarSide == "bottom" ? toolBar.frame.minY - 10 : view.bounds.height - 12 - view.safeAreaInsets.bottom

@@ -371,6 +371,7 @@ extension EditorViewController {
                 let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
                 let lines = TypedInk.lines(read: [("Mast cells", whole)], in: frame, ink: old.map { TypedInk.inkArea($0) })
                 let sheet = self.showInkWords(old, picture: img, lines: lines)
+                SelfTest.busy += 1
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
                     let filled = sheet.field.text == "Mast cells" && sheet.hand != nil
                     let kept = self?.allHere(old) ?? false
@@ -378,6 +379,7 @@ extension EditorViewController {
                     sheet.field.text = "Mast cell"
                     sheet.write()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+                        SelfTest.busy -= 1
                         guard let self = self else { return }
                         let new = self.inkSaying("Mast cell")
                         let size = (TypedInk.info(new)?.box["data"] as? [String: Any]).map { num($0["fontSize"], 0) } ?? 0
@@ -415,7 +417,9 @@ extension EditorViewController {
                 let box3 = self.model.standIn ?? ""
                 self.textView?.text = "Renin acts now"
                 self.model.undo()
+                SelfTest.busy += 1
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.3) { [weak self] in
+                    SelfTest.busy -= 1
                     guard let self = self else { return }
                     let undone = self.allHere(old) && self.model.objects[box3] == nil && self.inkSaying("Renin acts now").isEmpty
                     let calm = self.typedEdit == nil && self.model.standIn == nil && self.inkWaiting.isEmpty && self.textView == nil

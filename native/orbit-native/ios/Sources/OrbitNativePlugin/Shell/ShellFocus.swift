@@ -239,7 +239,8 @@ extension EditorViewController {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 guard let r = room(), r.window != nil else { SelfTest.log("focus \(name) FAIL no page"); return }
                 guard r.phase == want else { SelfTest.log("focus \(name) FAIL it is \(r.phase), \(OrbitShell.state.focusStatus) \(OrbitShell.state.focusMode)"); return }
-                r.selfTestRooms(name, calm: calm) { wrong in SelfTest.log(wrong.isEmpty ? "focus \(name) PASS" : "focus \(name) FAIL \(wrong)") }
+                SelfTest.busy += 1
+                r.selfTestRooms(name, calm: calm) { wrong in SelfTest.busy -= 1; SelfTest.log(wrong.isEmpty ? "focus \(name) PASS" : "focus \(name) FAIL \(wrong)") }
             }
         }
         return [

@@ -153,12 +153,12 @@ final class SettingsIndexRow: UIControl {
 /// Settings › About › What's new: the latest changes, newest first
 enum OrbitNews {
     static let items: [(String, String, String)] = [
-        ("character.cursor.ibeam", "Edit handwriting you typed", "With the Text tool, tap words typed in My handwriting, then tap again: the words open and you can change them."),
-        ("lasso", "A simpler lasso", "Whatever the loop touches is selected. Corners keep your writing's shape, the sides stretch it, and small writing can get much smaller."),
-        ("signature", "My handwriting, closer to yours", "Learn from my words copies how your letters sit together. Every letter can have three versions, changed one by one."),
-        ("textformat", "A new Text panel", "Everything on one screen with a live preview, and your own styles with names. Tap T again to open it."),
-        ("gearshape", "Settings you can search", "Short pages instead of one long list, each showing what it's set to."),
-        ("sparkles", "Smoother everywhere", "Notebooks open out of their cover. Prefer it calm? Settings › Theme & fonts › Reduce motion."),
+        ("timer", "A calmer Focus", "Timer, Cookie oven and Café now share one screen: the same buttons in the same places, only the picture changes."),
+        ("rectangle.on.rectangle", "Flash cards from your notes", "Circle a diagram with the lasso, cover its labels, and each label becomes a card."),
+        ("character.cursor.ibeam", "Edit words in any handwriting", "Circle handwriting with the lasso, then ⋯ › Edit words. Orbit reads it, you check it, and it's written again in your hand."),
+        ("calendar.badge.clock", "Exam plans that catch up", "Missed a study day? Its tasks move to the days left before the exam. Add your flash card decks to the plan too."),
+        ("checkmark.shield", "Safer files", "Fixes for the study log, sync folders and backups, and for importing files with # or % in the name."),
+        ("hare", "Quicker and tidier", "Less work behind the scenes, pages that fit Split View, and larger buttons."),
     ]
 
     static func show(from root: ShellRootView) {
