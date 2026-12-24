@@ -1147,6 +1147,7 @@ extension EditorViewController {
             w(id, num(s["width"], 400), num(s["height"], 300))
         }
         if let t = d["toast"] as? String { showToast(t) }
+        if let id = d["openDoc"] as? String, id != config.docId { close("open:" + id) }
         if let inc = d["incoming"] as? [String: Any] { showIncoming(inc) }
         if d["stickers"] != nil || d["stickerPacks"] != nil || d["giphy"] != nil { stickerPanel?.handle(d) }
     }

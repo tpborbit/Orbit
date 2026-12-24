@@ -36,6 +36,7 @@ export async function prepareSelfTest() {
   // study plan + Cornell: an exam, a page review, a Cornell notebook (they show on Today / Notebooks screenshots)
   setTimeout(() => void selfTestStudyPlan().catch((e) => console.log('ORBITTEST plan error FAIL', String(e))), 600)
   setTimeout(() => void selfTestIdeas().catch((e) => console.log('ORBITTEST ideas error FAIL', String(e))), 2200)
+  setTimeout(() => void selfTestHandout(id).catch((e) => console.log('ORBITTEST handout FAIL', String(e))), 5000)
   // flashcards: a deck with cards due (shows on Today), one answered
   setTimeout(() => void selfTestCards().catch((e) => console.log('ORBITTEST cards error FAIL', String(e))), 900)
   // the editor's saves are confirmed as they're stored: its journal on disk stays (nearly) empty while writing
@@ -92,6 +93,18 @@ async function addGif(docId: string) {
   const img = await storeImage(new File([bytes], 'Self-test.gif', { type: 'image/gif' }))
   const d = await db.documents.get(docId)
   if (d) await db.canvasObjects.add(makeObject('image', `${docId}:${d.pages[1].id}`, 1, { x: 60, y: 90, width: 220, height: 220 }, { fileId: img.id, naturalWidth: 80, naturalHeight: 80 }))
+}
+
+/** the notebook as a handout: 3 slides a page, its words still there */
+async function selfTestHandout(docId: string) {
+  const { handoutOf } = await import('../../pdf/handout')
+  const { canvasData } = await import('./snapshots')
+  const d = await db.documents.get(docId)
+  if (!d) return
+  const bytes = await handoutOf(d, await canvasData(d), 3, 'Handout')
+  const { PDFDocument } = await import('pdf-lib')
+  const n = (await PDFDocument.load(bytes)).getPageCount()
+  console.log(`ORBITTEST handout ${n === Math.ceil(d.pages.length / 3) ? 'PASS' : 'FAIL'} (${d.pages.length} pages on ${n}, ${Math.round(bytes.length / 1024)} kB)`)
 }
 
 /** every page of the app, light then dark; "ORBITTEST snap <name>" asks the workflow for a screenshot */

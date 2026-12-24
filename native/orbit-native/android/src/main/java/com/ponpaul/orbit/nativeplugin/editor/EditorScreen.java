@@ -613,6 +613,8 @@ public final class EditorScreen extends FrameLayout {
         if (d.optJSONObject("pageWords") != null) pdfText.words(d.optJSONObject("pageWords"));
         if (d.optJSONObject("links") != null) pdfText.links(d.optJSONObject("links"));
         if (d.has("exportProgress")) ExportSheet.progress(this, d.optDouble("exportProgress"));
+        String next = d.optString("openDoc", "");
+        if (!next.isEmpty() && !next.equals(cfg.docId)) { close("open:" + next); return; }
         String tst = d.optString("toast", "");
         if (!tst.isEmpty()) ui.toast(tst.replace("iPad", "tablet"));
         if (StickerPanel.open != null && (d.has("stickerPacks") || d.has("stickers") || d.has("giphy"))) { final StickerPanel sp = StickerPanel.open; post(() -> sp.onData(d)); }

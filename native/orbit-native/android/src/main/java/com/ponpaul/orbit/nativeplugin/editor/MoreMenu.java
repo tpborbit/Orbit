@@ -30,6 +30,7 @@ final class MoreMenu {
         if (!board) {
             l.add(new Ui.Item("file-text", "This page…", () -> ui.menu(at, "Page " + (s.pages.currentPage() + 1), PagesPanel.items(s, s.pages.currentPage()), 280)));
             l.add(new Ui.Item("plus", "Add pages…", () -> new AddPages(s).open()));
+            l.add(new Ui.Item("notebook-text", "Make a handout…", () -> handout(at)));
         }
         l.add(new Ui.Item("layers", "Layers…", () -> layers(at)));
         l.add(new Ui.Item("mic", "Recordings…", s.recordings::open));
@@ -44,6 +45,14 @@ final class MoreMenu {
         if (!board) l.add(new Ui.Item("app-window", "Open in the classic editor", () -> s.close("classic")));
         l.add(new Ui.Item("keyboard", "Shortcuts and gestures", this::help));
         ui.menu(at, null, l, 296);
+    }
+
+    /** the slides made smaller, with ruled lines for notes: a new notebook */
+    void handout(View at) {
+        List<Ui.Item> l = new ArrayList<>();
+        String[] t = {"1 slide, lines below", "2 slides, lines beside", "3 slides, lines beside"};
+        for (int i = 0; i < 3; i++) { int per = i + 1; l.add(new Ui.Item("notebook-text", t[i], () -> { s.model.flush(); s.cmd("handout", "per", per); })); }
+        ui.menu(at, "On each handout page", l, 280);
     }
 
     void view(View at) {

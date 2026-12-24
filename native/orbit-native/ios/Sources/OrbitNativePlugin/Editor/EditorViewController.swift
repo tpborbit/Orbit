@@ -2906,6 +2906,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             quizMenu(),
             UIAction(title: "Invert colours", image: UIImage(systemName: "circle.lefthalf.filled"), state: config.invert ? .on : .off) { [weak self] _ in self?.toggleInvert() },
             UIAction(title: "Add pages…", image: UIImage(systemName: "doc.badge.plus")) { [weak self] _ in self?.openAddPages() },
+            UIMenu(title: "Make a handout", image: UIImage(systemName: "text.below.photo"), children: [(1, "1 slide, lines below"), (2, "2 slides, lines beside"), (3, "3 slides, lines beside")].map { n, t in
+                UIAction(title: t) { [weak self] _ in self?.makeHandout(n) }
+            }),
             UIAction(title: "Copy page", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
                 guard let self = self, self.config.pages.indices.contains(i) else { return }
                 self.model.flush()
@@ -2921,6 +2924,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             UIAction(title: "Move page down", image: UIImage(systemName: "arrow.down"), attributes: i >= config.pages.count - 1 ? .disabled : []) { [weak self] _ in self?.pageCommand("page-move", ["to": i + 1]) },
             UIAction(title: "Delete page", image: UIImage(systemName: "trash"), attributes: config.pages.count <= 1 ? [.disabled, .destructive] : .destructive) { [weak self] _ in self?.confirmDeletePage() },
         ])
+    }
+
+    /// the slides made smaller, with ruled lines for notes: a new notebook, opened when it's ready
+    func makeHandout(_ per: Int) {
+        model.flush()
+        onCommand?(["cmd": "handout", "per": per])
     }
 
     /// ⋯ on a page thumbnail: what can be done to that page

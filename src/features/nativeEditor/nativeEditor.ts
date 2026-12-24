@@ -13,6 +13,7 @@ import { loadToolOptions } from '../../canvas/store'
 import { useOpenDocs } from '../docs/openDocs'
 import { addManyToDocument, useIncoming } from '../share/incoming'
 import { pushAll } from '../../lib/arr'
+import { uniqueDocTitle } from '../../db/uniqueTitle'
 import { NATIVE_TYPES, canvasData, renderSnapshots } from './snapshots'
 import { canvasToBytes, exportDocumentPdf, renderPageImage } from '../../pdf/export'
 import { paperSize } from '../../pdf/pageSizes'
@@ -1333,6 +1334,47 @@ export async function openNativeEditor(
             for (const f of new Set(configPages(next).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f).catch(() => {})
             send({ pages: configPages(next), focus, objects: added })
             if (added.length) void renderSnapshots(next, added, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+            break
+          }
+          case 'handout': {
+            // slides made smaller with ruled lines for notes: a new notebook beside this one, opened when it's ready
+            const a = c as unknown as { per?: number }
+            await chain
+            const cur = (await db.documents.get(doc.id)) ?? doc
+            if (boards.has(doc.id) || !cur.pages.length) break
+            const { handoutOf, sourceBytes } = await import('../../pdf/handout')
+            if ((await sourceBytes(cur)) > 90_000_000) {
+              send({ toast: 'This PDF is too big for a handout. Export the pages you need first, then try with those.' })
+              break
+            }
+            const per = a.per === 1 || a.per === 2 ? a.per : 3
+            send({ toast: 'Making the handout…' })
+            try {
+              const name = `${cur.title} (handout)`
+              const bytes = await handoutOf(cur, await canvasData(cur), per, name)
+              const { PDFDocument } = await import('pdf-lib')
+              const n = (await PDFDocument.load(bytes, { updateMetadata: false })).getPageCount()
+              const fid = newId()
+              const at = nowIso()
+              await db.files.add({ id: fid, name: `${name}.pdf`, type: 'application/pdf', size: bytes.byteLength, blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), createdAt: at })
+              const made: OrbitDocument = {
+                id: newId(),
+                title: await uniqueDocTitle(name, cur.folderId),
+                kind: 'notebook',
+                pages: Array.from({ length: n }, (_, index) => ({ id: newId(), source: { kind: 'pdf', index, fileId: fid }, width: 595.28, height: 841.89, rotation: 0 })),
+                favorite: false,
+                paper: 'white',
+                isPlanner: false,
+                folderId: cur.folderId,
+                createdAt: at,
+                updatedAt: at,
+              }
+              await db.documents.add(made)
+              send({ openDoc: made.id })
+            } catch (e) {
+              console.error('[orbit] handout', e)
+              send({ toast: 'The handout couldn’t be made from this notebook.' })
+            }
             break
           }
           case 'export': {
