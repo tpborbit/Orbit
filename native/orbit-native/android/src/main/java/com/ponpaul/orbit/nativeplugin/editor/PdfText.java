@@ -103,7 +103,19 @@ final class PdfText implements NotebookView.Overlay {
             if (d < bd) { bd = d; best = r; }
         }
         if (best == null || tol > 0 && bd > tol) return -1;
-        return best.at + (int) Math.max(0, Math.min(best.t.length() - 1, Math.floor((x - best.x) / Math.max(1, best.w) * best.t.length())));
+        double f = (x - best.x) / Math.max(1, best.w);
+        int i = 0;
+        while (i < best.t.length() - 1 && part(best, i + 1) <= f) i++;
+        return best.at + i;
+    }
+    /** how far along a run its first n letters reach (0…1): letters are not equally wide */
+    private static final Paint WIDE = new Paint();
+    static { WIDE.setTextSize(100); }
+    private static float part(Run r, int n) {
+        if (n <= 0) return 0;
+        if (n >= r.t.length()) return 1;
+        float all = WIDE.measureText(r.t);
+        return all <= 0 ? (float) n / r.t.length() : WIDE.measureText(r.t, 0, n) / all;
     }
     /** the chosen words as boxes, one for each line */
     List<RectF> rects() {
@@ -113,7 +125,7 @@ final class PdfText implements NotebookView.Overlay {
         for (Run r : w.runs) {
             int st = Math.max(a, r.at), e = Math.min(b, r.at + r.t.length());
             if (st >= e) continue;
-            float n = r.t.length(), x0 = r.x + r.w * (st - r.at) / n, x1 = r.x + r.w * (e - r.at) / n;
+            float x0 = r.x + r.w * part(r, st - r.at), x1 = r.x + r.w * part(r, e - r.at);
             RectF q = l.isEmpty() ? null : l.get(l.size() - 1);
             if (q != null && Math.abs(q.centerY() - (r.y + r.h / 2)) < r.h * 0.5 && x0 - q.right < r.h * 1.2 && x0 >= q.left - 1) q.union(x0, r.y, x1, r.y + r.h);
             else l.add(new RectF(x0, r.y, x1, r.y + r.h));
