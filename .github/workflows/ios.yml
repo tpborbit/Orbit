@@ -168,6 +168,17 @@ jobs:
             | tail -n 200
           exit ${PIPESTATUS[0]}
 
+      # the app and its widgets talk through one keychain group: both must be signed for it, under the same name
+      - name: Check that the app and its widgets share their store
+        run: |
+          A="$RUNNER_TEMP/Orbit.xcarchive/Products/Applications/App.app"
+          for x in "$A" "$A/PlugIns/OrbitWidgetsExtension.appex"; do
+            p=$(/usr/libexec/PlistBuddy -c "Print :AppIdentifierPrefix" "$x/Info.plist")
+            test -n "$p" || { echo "::error::no team prefix in $x"; exit 1; }
+            codesign -d --entitlements - --xml "$x" 2>/dev/null | grep -qF "${p}com.ponpaul.orbit.shared" || { echo "::error::$x is not signed for the shared store"; exit 1; }
+            echo "$(basename "$x"): fine"
+          done
+
       - name: Keep this build's symbols (to read crash reports)
         if: ${{ inputs.upload }}
         uses: actions/upload-artifact@v4
