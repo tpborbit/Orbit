@@ -380,7 +380,7 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
 
     func collectionView(_ cv: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {
         let cell = cv.dequeueReusableCell(withReuseIdentifier: "p", for: ip) as! PageThumbCell
-        if let host = host { cell.configure(host: host, page: host.config.pages[ip.item], number: ip.item + 1, current: false, selecting: true, picked: chosen.contains(ip.item)) }
+        if let host = host { cell.configure(host: host, page: host.config.pages[ip.item], number: ip.item + 1, current: false, selecting: true, picked: chosen.contains(ip.item), ink: .label) }
         cell.accessibilityLabel = "Page \(ip.item + 1)"
         cell.accessibilityTraits = chosen.contains(ip.item) ? [.button, .selected] : .button
         return cell
