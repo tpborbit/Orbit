@@ -78,6 +78,11 @@ async function backupOne(id: string, force: boolean): Promise<boolean> {
     localStorage.setItem(DONE_KEY, JSON.stringify(m))
     return true
   }
+  if (only.length && !r.missed?.length) {
+    // that folder is off by now: nothing left to make up for
+    setMissed(id, [])
+    return false
+  }
   // no folder took it (iCloud not reachable, no space): not backed up yet
   throw new Error(NOT_WRITTEN)
 }

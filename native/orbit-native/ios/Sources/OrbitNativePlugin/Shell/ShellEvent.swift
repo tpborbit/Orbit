@@ -126,15 +126,20 @@ final class ShellEventEditor: UITableViewController {
                 guard ok else { return }
                 var times: [Date] = []
                 var d = start
+                var n = 0
                 let cal = Calendar.current
+                let day = cal.component(.day, from: start)
                 let stop = until.map { cal.startOfDay(for: $0).addingTimeInterval(86400) } ?? Date().addingTimeInterval(86400 * 400)
                 for _ in 0..<200 where times.count < 8 && d < stop {
-                    if d > Date() && !(repeatRule == "weekdays" && cal.isDateInWeekend(d)) { times.append(d) }
+                    // (a month without that day has no event then, so no reminder either)
+                    let skipped = (repeatRule == "weekdays" && cal.isDateInWeekend(d)) || (repeatRule == "monthly" && cal.component(.day, from: d) != day)
+                    if d > Date() && !skipped { times.append(d) }
+                    n += 1
                     switch repeatRule {
                     case "daily", "weekdays": d = cal.date(byAdding: .day, value: 1, to: d)!
                     case "weekly": d = cal.date(byAdding: .day, value: 7, to: d)!
                     case "biweekly": d = cal.date(byAdding: .day, value: 14, to: d)!
-                    case "monthly": d = cal.date(byAdding: .month, value: 1, to: d)!
+                    case "monthly": d = cal.date(byAdding: .month, value: n, to: start)!
                     case "yearly": d = cal.date(byAdding: .year, value: 1, to: d)!
                     default: d = stop
                     }

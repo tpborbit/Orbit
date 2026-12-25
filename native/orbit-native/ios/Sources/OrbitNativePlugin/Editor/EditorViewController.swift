@@ -523,6 +523,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         config.accent = c.accent // ("Theme" bar colours follow a theme change)
         config.themePalette = c.themePalette
         applyChromeLook()
+        if !(config.layers as NSArray).isEqual(to: c.layers) {
+            // layers changed on another device
+            config.layers = c.layers
+            model.applyLayers(c.layers)
+            for v in pageViews where v.loaded { v.render(model.on(v.page.ownerId), snaps: model.snaps) }
+        }
         let gone = allIds.map { Set($0) }.map { keep in model.objects.keys.filter { !keep.contains($0) } } ?? []
         model.applyRemote(put: objects, del: gone)
         if c.pages.map({ $0.id }) != config.pages.map({ $0.id }) {
@@ -538,6 +544,17 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // the pages around where you were draw again
         loadVisible()
         onCommand?(["cmd": "focus-state"])
+    }
+
+    /// Orbit is being left: the stroke under the Pencil (iPadOS takes the touch away, and the line went with it) and the
+    /// words in an open text box are saved like everything else
+    func keepBeforeLeaving() {
+        if live != nil { commitStroke() }
+        model.flush()
+        guard let tv = textView, let id = editingText, typedEdit == nil, let o = model.objects[id] else { return }
+        let text = tv.text ?? ""
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        model.saveAside(typed(o, text: text, styles: currentTextStyles()))
     }
 
     static let switchCoverTag = 0x0B17C0
@@ -631,7 +648,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 if let self = self {
                     var task: UIBackgroundTaskIdentifier = .invalid
                     task = UIApplication.shared.beginBackgroundTask(withName: "Orbit save") { UIApplication.shared.endBackgroundTask(task) }
-                    self.model.flush()
+                    self.keepBeforeLeaving()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 4) { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
                 }
                 guard let self = self, self.view.window != nil, self.config.pages.indices.contains(self.currentPage) else { return }
@@ -1365,8 +1382,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         guard let to = pageViews.first(where: { $0.frame.contains(center) }), to !== from else { return }
         let dx = Double(from.frame.minX - to.frame.minX), dy = Double(from.frame.minY - to.frame.minY)
         var changes: [(String, EdObject?)] = []
-        for id in selection {
-            guard let o = model.objects[id] else { continue }
+        // the lowest first: they kept no order, so ink could end up behind the picture it was written on
+        let ordered: [EdObject] = selection.compactMap { model.objects[$0] }.sorted { $0.z < $1.z }
+        for o in ordered {
+            let id = o.id
             var d = o.json()
             d["ownerId"] = to.page.ownerId
             d["x"] = o.x + dx
@@ -1996,13 +2015,19 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             model.commit([(id, nil)])
             return
         }
+        let n = typed(o, text: text, styles: styles)
+        model.commit([(id, n)])
+        // My handwriting on: the box becomes ink in the person's own hand
+        if handwritingId != nil { handwriteTextBox(n) }
+    }
+
+    /// the box with these words in it
+    private func typed(_ o: EdObject, text: String, styles: [CharStyle]) -> EdObject {
         let variant = o.data["variant"] as? String ?? "text"
         var n = o.updatingData { d in
             if variant == "checklist" {
                 let old = (d["items"] as? [[String: Any]]) ?? []
-                d["items"] = text.components(separatedBy: "\n").enumerated().map { i, line -> [String: Any] in
-                    ["id": i < old.count ? (old[i]["id"] as? String ?? newId()) : newId(), "text": line, "done": i < old.count ? (old[i]["done"] as? Bool ?? false) : false]
-                }
+                d["items"] = EditorViewController.checklist(text.components(separatedBy: "\n"), from: old)
             } else {
                 d["text"] = text
                 let sp = RichText.spans(styles, base: RichText.base(d))
@@ -2011,9 +2036,26 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         // exactly as tall as the text drawn here needs
         n.height = TextDraw.fitHeight(n)
-        model.commit([(id, n)])
-        // My handwriting on: the box becomes ink in the person's own hand
-        if handwritingId != nil { handwriteTextBox(n) }
+        return n
+    }
+
+    /// a checklist's lines after typing: each keeps its own tick (they went by place, so taking out the first line
+    /// moved every tick below it to the wrong one)
+    static func checklist(_ lines: [String], from old: [[String: Any]]) -> [[String: Any]] {
+        let was: [String] = old.map { $0["text"] as? String ?? "" }
+        let most = min(lines.count, was.count)
+        var top = 0
+        while top < most, lines[top] == was[top] { top += 1 }
+        var tail = 0
+        while tail < most - top, lines[lines.count - 1 - tail] == was[was.count - 1 - tail] { tail += 1 }
+        var out: [[String: Any]] = []
+        for (i, line) in lines.enumerated() {
+            var from: Int?
+            if i >= lines.count - tail { from = was.count - (lines.count - i) } else if i < was.count - tail { from = i }
+            let item: [String: Any] = from.map { old[$0] } ?? [:]
+            out.append(["id": item["id"] as? String ?? newId(), "text": line, "done": item["done"] as? Bool ?? false])
+        }
+        return out
     }
 
     /// text tool options: kind, font, size, colour, bold / italic, alignment (also change the text being edited)

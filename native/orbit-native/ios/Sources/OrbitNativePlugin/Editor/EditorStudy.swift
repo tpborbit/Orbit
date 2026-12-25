@@ -25,6 +25,10 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     private(set) var playing = false { didSet { if playing != oldValue { NotificationCenter.default.post(name: OrbitStudy.turned, object: nil) } } }
     private var info: [String: Any] = [:]
     private var pos: CGPoint?
+    /// where each video was left (seconds): closed and chosen again, it goes on there
+    private static var times: [String: Int] = [:]
+    /// the page of the video chosen now has answered (a time still on its way from the one before isn't this one's)
+    private var heard = false
     /// the app's colour (Settings → theme)
     private var accent: UIColor { parseColor(info["accent"] as? String ?? "#ff5fa2") }
     static let widths: [String: CGFloat] = ["s": 300, "m": 420, "l": 620]
@@ -74,10 +78,14 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         if type == "state" {
             let s = Int(num(m["data"], -1))
             playing = s == 1 || s == 3
+            if s == 0, heard, let yt = current { StudyDockView.times[yt] = nil }
             if s == 0, info["hasNext"] as? Bool == true, info["last"] as? Bool != true { send("video-next", [:]) } // ended: the next one
             rebuildHead()
         } else if type == "ready" {
+            heard = true
             command("play")
+        } else if type == "time", heard, let yt = current {
+            StudyDockView.times[yt] = Int(num(m["data"], 0))
         }
     }
 
@@ -93,9 +101,12 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         guard let d = d else { stopVideo(); return }
         info = d
         applyLook()
+        let left = StudyDockView.times[d["yt"] as? String ?? ""] ?? 0
+        let from = left > 5 ? "&t=\(left)" : ""
         if let yt = d["yt"] as? String, yt != current, let origin = d["origin"] as? String,
-           let url = URL(string: "\(origin)/yt-embed.html?v=\(yt.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? yt)") {
+           let url = URL(string: "\(origin)/yt-embed.html?v=\(yt.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? yt)\(from)") {
             current = yt
+            heard = false
             playing = false
             web.load(URLRequest(url: url))
         }

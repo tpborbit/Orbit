@@ -94,7 +94,7 @@ final class LayersPanel: UITableViewController {
         guard let h = host, let first = rows.last else { return }
         save()
         if first["hidden"] as? Bool == true { h.model.hiddenLayers.insert("") } else { h.model.hiddenLayers.remove("") }
-        if first["locked"] as? Bool == true { EdObject.lockedLayers.insert("") } else { EdObject.lockedLayers.remove("") }
+        if first["locked"] as? Bool == true { EdObject.lockedLayers[h.config.docId, default: []].insert("") } else { EdObject.lockedLayers[h.config.docId]?.remove("") }
         for v in h.pageViews where v.loaded { v.render(h.model.on(v.page.ownerId), snaps: h.model.snaps) }
     }
 
