@@ -10,6 +10,7 @@ let others: Record<string, string[]> = {}
 let refuse = ''
 let up = 0
 let folderOn = true
+let lost = false
 const copiedIn: string[] = []
 vi.stubGlobal('window', globalThis)
 vi.mock('../../pdf/nativePdf', () => ({ copyPictureToNative: async () => '', ensureCopied: async () => {} }))
@@ -19,7 +20,7 @@ vi.mock('../../native', () => ({
   isNativeApp: true,
   trail: () => {},
   OrbitNative: {
-    syncSlots: async () => ({ slots: [], on: folderOn ? ['other'] : [], wanted: folderOn ? ['other'] : [] }),
+    syncSlots: async () => ({ slots: [], on: folderOn && !lost ? ['other'] : [], wanted: folderOn ? ['other'] : [] }),
     syncSet: async ({ on }: { on: boolean }) => ({ on: (folderOn = on) }),
     syncRead: async ({ path }: { path: string }) => {
       await onRead?.(path)
@@ -273,5 +274,61 @@ describe('sync folders', () => {
     await fillFolders()
     expect(await db.documents.get('restored')).toBeTruthy()
     expect(library().tables.documents).toHaveProperty('restored')
+  })
+
+  const book = (id: string) => JSON.parse(files.get(`notebooks/${id}.json`)!)
+
+  it('a notebook that couldn’t be written after the folder went on again isn’t forgotten', async () => {
+    await db.documents.put(doc('failed', at(1)))
+    await db.canvasObjects.put(ink('f1', 'failed'))
+    await fillFolders()
+    await chooseFolder('other', false)
+    await db.canvasObjects.put(ink('f2', 'failed', at(9)))
+    refuse = 'notebooks/failed.json'
+    await chooseFolder('other', true)
+    await wait(50)
+    await fillFolders()
+    expect(useFolders.getState().phase).toBe('waiting')
+    refuse = ''
+    await fillFolders()
+    expect(book('failed').items).toHaveProperty('f2')
+    expect(useFolders.getState().phase).toBe('done')
+  })
+
+  it('restored handwriting stays, though its notebook in the folder came down late and says it was deleted', async () => {
+    await db.documents.put(doc('late', at(1)))
+    await db.canvasObjects.put(ink('l1', 'late'))
+    await fillFolders()
+    await chooseFolder('other', false)
+    await foldersOff(true) // restored while no folder was on
+    const f = book('late')
+    delete f.items.l1
+    f.deleted.l1 = at(600)
+    files.set('notebooks/late.json', JSON.stringify(f))
+    unreadable = 'notebooks/late.json'
+    await chooseFolder('other', true)
+    await wait(50)
+    await fillFolders()
+    expect(useFolders.getState().phase).toBe('waiting')
+    unreadable = ''
+    await syncNotebook('late', false)
+    expect(await db.canvasObjects.get('l1')).toBeTruthy()
+    await fillFolders()
+    expect(book('late').items).toHaveProperty('l1')
+    expect(useFolders.getState().phase).toBe('done')
+  })
+
+  it('written while the folder couldn’t be found: it goes there once it’s back', async () => {
+    await db.documents.put(doc('away', at(1)))
+    await db.canvasObjects.put(ink('w1', 'away'))
+    await fillFolders()
+    lost = true
+    await fillFolders()
+    expect(useFolders.getState()).toMatchObject({ phase: 'waiting', problem: 'folder', on: ['other'] })
+    await db.canvasObjects.put(ink('w2', 'away', at(9)))
+    await wait(400)
+    lost = false
+    await fillFolders()
+    expect(book('away').items).toHaveProperty('w2')
   })
 })

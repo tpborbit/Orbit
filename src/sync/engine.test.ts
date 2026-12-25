@@ -196,3 +196,36 @@ it('a bin emptied elsewhere takes the handwriting only where the notebook is gon
   expect(await db.canvasObjects.get('go')).toBeUndefined()
   stopSync()
 })
+
+it('signed out, changed, signed in again: newer work from another device isn’t replaced', async () => {
+  onPull = async () => []
+  await startSync()
+  const T = '2026-12-20T00:00:00.000Z'
+  stopSync()
+  await db.documents.add({ id: 'out', title: 'Here, old', kind: 'notebook', pages: [], createdAt: T, updatedAt: T } as never)
+  await new Promise((r) => setTimeout(r, 50))
+  pushed.length = 0
+  once([{ tbl: 'documents', key: 'out', data: { id: 'out', title: 'There, newer', kind: 'notebook', pages: [], createdAt: T, updatedAt: '2026-12-25T00:00:00.000Z' }, deleted: false, rev: 60 }])
+  await startSync()
+  await syncNow()
+  expect((await db.documents.get('out'))?.title).toBe('There, newer')
+  expect(pushed.some((r) => (r.data as { title?: string } | null)?.title === 'Here, old')).toBe(false)
+  stopSync()
+})
+
+it('a PDF removed from the bin elsewhere together with its notebook doesn’t come back', async () => {
+  onPull = async () => []
+  await startSync()
+  const T = '2026-12-20T00:00:00.000Z'
+  await db.files.add({ id: 'binpdf', name: 'x', type: 'application/pdf', size: 1, blob: new Blob(['x']), createdAt: T } as never)
+  await db.trash.add({ id: 'tr', type: 'document', itemId: 'gonedoc', title: 'x', deletedAt: T, payload: { document: { id: 'gonedoc', fileId: 'binpdf', pages: [] } } } as never)
+  await new Promise((r) => setTimeout(r, 50))
+  await syncNow()
+  pushed.length = 0
+  once([{ tbl: 'files', key: 'binpdf', data: null, deleted: true, rev: 70 }, { tbl: 'trash', key: 'tr', data: null, deleted: true, rev: 71 }])
+  await syncNow()
+  await syncNow()
+  expect(await db.files.get('binpdf')).toBeUndefined()
+  expect(pushed.some((r) => r.key === 'binpdf')).toBe(false)
+  stopSync()
+})

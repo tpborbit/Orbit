@@ -750,10 +750,15 @@ export function useNativeShellBridge() {
         }
         case 'restore': {
           const bin = Uint8Array.from(atob(s('data')), (x) => x.charCodeAt(0))
-          await importBackup(new File([bin], 'backup.zip', { type: 'application/zip' }))
           // Your own cloud folder waits until you switch it on again: then what was restored stays, newer work from
           // your other devices comes back too, and nothing is deleted for them
-          await foldersOff(true)
+          const was = await foldersOff(true)
+          try {
+            await importBackup(new File([bin], 'backup.zip', { type: 'application/zip' }))
+          } catch (e) {
+            for (const slot of was) await chooseFolder(slot, true)
+            throw e
+          }
           // (what the backup brought is uploaded too: the reload used to come before it was noted)
           await flushNotes()
           location.reload()

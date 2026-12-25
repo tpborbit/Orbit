@@ -138,8 +138,8 @@ interface OrbitNativePlugin {
   shellState(o: { json: string }): Promise<{ ok?: boolean } | void>
   /** sync folders (iCloud Drive, Google Drive, OneDrive, any folder): see features/sync/folderSync.ts */
   syncSlots(): Promise<{ slots: Array<{ id: string; name: string; folder: string; on: boolean }>; on: string[]; wanted?: string[] }>
-  syncRead(o: { slot: string; path: string; binary?: boolean }): Promise<{ exists: boolean; pending?: boolean; text?: string; b64?: string; modified?: number; error?: string; /** other versions iCloud kept of it, and when they were read (ms) */ others?: string[]; at?: number }>
-  /** `settled`: the other versions read by then are in this one */
+  syncRead(o: { slot: string; path: string; binary?: boolean }): Promise<{ exists: boolean; pending?: boolean; text?: string; b64?: string; modified?: number; error?: string; /** other versions iCloud kept of it, and the number of this read */ others?: string[]; at?: number }>
+  /** `settled`: the other versions of that read (`at`) are in this one */
   syncWrite(o: { slot: string; path: string; text?: string; b64?: string; settled?: number }): Promise<{ ok: boolean }>
   syncList(o: { slot: string; dir?: string }): Promise<{ names: string[] }>
   syncSet(o: { slot: string; on: boolean }): Promise<{ on: boolean }>

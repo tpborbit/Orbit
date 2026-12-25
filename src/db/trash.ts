@@ -126,8 +126,9 @@ export async function fileInUse(fid: string, ignoreTrashId: string, ignoreDocId 
 }
 
 /** which of these files does anything here still use? (PDFs, pictures, stickers, recordings, flash card pictures and
- *  sounds, also in the bin). One look through the handwriting for all of them. */
-export async function filesNeeded(ids: string[]): Promise<Set<string>> {
+ *  sounds, also in the bin). One look through the handwriting for all of them. `leaving`: records ("trash:id") about
+ *  to be removed as well, which don't count */
+export async function filesNeeded(ids: string[], leaving: ReadonlySet<string> = new Set()): Promise<Set<string>> {
   const need = new Set<string>()
   const rest = () => ids.filter((id) => !need.has(id))
   if (!ids.length) return need
@@ -135,15 +136,19 @@ export async function filesNeeded(ids: string[]): Promise<Set<string>> {
     const s = JSON.stringify(x) ?? ''
     for (const id of rest()) if (s.includes(id)) need.add(id)
   }
-  for (const id of ids) if (await fileInUse(id, '')) need.add(id)
-  await db.recordings.each((r) => ids.includes(r.fileId) && need.add(r.fileId))
-  await db.stickers.each((s) => ids.includes(s.fileId) && need.add(s.fileId))
-  await db.cards.each((c) => [...(c.frontImages ?? []), ...(c.backImages ?? []), ...(c.audio ?? [])].forEach((f) => ids.includes(f) && need.add(f)))
-  await db.trash.each((t) => inText(t.payload))
-  await db.documents.each((d) => d.cover && inText(d.cover))
+  const stays = (table: string, id: string) => !leaving.has(`${table}:${id}`)
+  await db.documents.each((d) => {
+    if (!stays('documents', d.id)) return
+    for (const f of [d.fileId, ...d.pages.map((p) => (p.source?.kind === 'pdf' ? p.source.fileId : undefined))]) if (f && ids.includes(f)) need.add(f)
+    if (d.cover) inText(d.cover)
+  })
+  await db.recordings.each((r) => stays('recordings', r.id) && ids.includes(r.fileId) && need.add(r.fileId))
+  await db.stickers.each((s) => stays('stickers', s.id) && ids.includes(s.fileId) && need.add(s.fileId))
+  await db.cards.each((c) => stays('cards', c.id) && [...(c.frontImages ?? []), ...(c.backImages ?? []), ...(c.audio ?? [])].forEach((f) => ids.includes(f) && need.add(f)))
+  await db.trash.each((t) => stays('trash', t.id) && inText(t.payload))
   await db.folders.each((f) => f.icon && inText(f.icon))
   // (strokes are the many, and never have a file)
-  if (rest().length) await db.canvasObjects.filter((o) => o.type !== 'stroke').each((o) => inText(o.data))
+  if (rest().length) await db.canvasObjects.filter((o) => o.type !== 'stroke' && stays('canvasObjects', o.id)).each((o) => inText(o.data))
   return need
 }
 

@@ -265,6 +265,7 @@ export async function deleteAccount() {
 }
 
 export function stopSync() {
+  lookFirst = true
   keepSyncingInBackground(false)
   unsubscribeLive?.()
   unsubscribeLive = null
@@ -376,14 +377,29 @@ export function syncNow(): Promise<void> {
   return running
 }
 
+/** What waits here may be old (signed in again, notebooks let back into this cloud, offline for long): the cloud is
+ *  looked at first and the newer of the two counts. Sent straight away it would replace newer work from elsewhere */
+let lookFirst = true
+let looked = 0
+
 async function runOnce() {
   if (!backend || !useSync.getState().user || useSync.getState().access !== 'approved') return
   if (!navigator.onLine) return void useSync.setState({ state: 'offline' })
   useSync.setState({ state: 'syncing', error: null })
   try {
     await flushNotes()
+    if (lookFirst || Date.now() - looked > 10 * 60_000) {
+      lookFirst = false
+      try {
+        await pull(true)
+      } catch (e) {
+        lookFirst = true
+        throw e
+      }
+    }
     await push()
     await pull()
+    looked = Date.now()
     await fetchMissingFiles()
     useSync.setState({ state: 'idle', lastSync: Date.now(), pending: await waitingCount(), notice: fileNotes() })
   } catch (e) {
@@ -400,7 +416,10 @@ const waitingCount = async () => {
   return counted.n
 }
 let counted = { at: 0, n: 0 }
-onHeldChange(() => schedule(300))
+onHeldChange(() => {
+  lookFirst = true
+  schedule(300)
+})
 /** Supabase free plan: 50 MB per file */
 export const MAX_FILE_BYTES = 50 * 1024 * 1024
 const tooBig = new Set<string>()
@@ -561,10 +580,21 @@ async function pull(first = false): Promise<Set<string>> {
     await saveMissing()
     // deleted for good elsewhere, but something here still uses it (a copy of the notebook): it stays, and goes back up
     const goneFiles = rows.filter((r) => r.tbl === 'files' && r.deleted).map((r) => r.key)
-    const stillUsed = await filesNeeded(goneFiles)
     const tables = [...new Set(rows.map((r) => r.tbl).filter((t) => (SYNCED_TABLES as readonly string[]).includes(t)))]
     const alive = new Set([...(await db.documents.toCollection().primaryKeys()), ...(await db.boards.toCollection().primaryKeys())] as string[])
     for (const r of rows) if (r.deleted && (r.tbl === 'documents' || r.tbl === 'boards') && !(await db.syncOutbox.get(`${r.tbl}:${r.key}`))) alive.delete(r.key)
+    // (what goes away in this very step doesn't count: the bin item, or the picture on a page of its notebook)
+    const leaving = new Set<string>()
+    if (goneFiles.length)
+      for (const r of rows) {
+        if (!r.deleted || (await db.syncOutbox.get(`${r.tbl}:${r.key}`))) continue
+        if (r.tbl === 'canvasObjects' && (r.data as { purged?: boolean } | null)?.purged) {
+          const o = await db.canvasObjects.get(r.key)
+          if (o && alive.has(o.ownerId.split(':')[0])) continue
+        }
+        leaving.add(`${r.tbl}:${r.key}`)
+      }
+    const stillUsed = await filesNeeded(goneFiles, leaving)
     await db.transaction('rw', [...tables.map(tableOf), db.syncOutbox], async (tx) => {
       remoteTx.add(tx as unknown as Transaction)
       for (const r of rows) {

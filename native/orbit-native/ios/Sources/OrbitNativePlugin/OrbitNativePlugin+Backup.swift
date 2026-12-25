@@ -150,6 +150,24 @@ extension OrbitNativePlugin {
 /// OneDrive or anywhere in Files, read when Orbit or a notebook opens and written when a notebook closes. The web
 /// app does the merging (features/sync/folderSync.ts); this reads and writes the files in "Orbit Sync" there.
 enum OrbitSyncFolder {
+    /// iCloud's other versions of a file, by the read that handed them to the web app
+    private static let versionLock = NSLock()
+    private static var versionReads: [Int: [NSObject]] = [:]
+    private static var versionCount = 0
+    static func remember(_ versions: [NSFileVersion]) -> Int {
+        versionLock.lock()
+        defer { versionLock.unlock() }
+        versionCount += 1
+        if versionReads.count > 200 { versionReads.removeAll() }
+        versionReads[versionCount] = versions.compactMap { $0.persistentIdentifier as? NSObject }
+        return versionCount
+    }
+    static func remembered(_ read: Double) -> [NSObject] {
+        versionLock.lock()
+        defer { versionLock.unlock() }
+        return versionReads.removeValue(forKey: Int(read)) ?? []
+    }
+
     static func isOn(_ id: String) -> Bool { _ = offOnce; return UserDefaults.standard.bool(forKey: "orbit-sync-\(id)-on") }
     /// sync folders start off: once, every folder that was switched on before is switched off (the owner's choice)
     private static let offOnce: Void = {
@@ -256,7 +274,7 @@ extension OrbitNativePlugin {
                         others.append(t)
                     }
                     out["others"] = others
-                    out["at"] = Date().timeIntervalSince1970 * 1000
+                    out["at"] = OrbitSyncFolder.remember(kept)
                 }
                 return out
             } ?? ["exists": false, "error": "The folder can't be reached"]
@@ -310,9 +328,13 @@ extension OrbitNativePlugin {
                 let u = dir.appendingPathComponent(path)
                 try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
                 guard (try? data.write(to: u, options: .atomic)) != nil else { return false }
-                // the other versions that were read are in this one now (a newer one, come since, stays for next time)
+                // the other versions that were read are in this one now (one that came since stays for next time)
                 if let at = settled {
-                    for v in NSFileVersion.unresolvedConflictVersionsOfItem(at: u) ?? [] where (v.modificationDate ?? .distantFuture).timeIntervalSince1970 * 1000 <= at { v.isResolved = true }
+                    let read: [NSObject] = OrbitSyncFolder.remembered(at)
+                    for v in NSFileVersion.unresolvedConflictVersionsOfItem(at: u) ?? [] {
+                        guard let id = v.persistentIdentifier as? NSObject, read.contains(where: { $0.isEqual(id) }) else { continue }
+                        v.isResolved = true
+                    }
                 }
                 return true
             } ?? false
