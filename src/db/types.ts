@@ -292,6 +292,8 @@ export interface OrbitDocument extends BaseRecord {
   fileName?: string
   fileSize?: number
   pages: DocPage[]
+  /** ids of pages taken out of it (sync: a page missing on one device but not in here is put back) */
+  gonePages?: string[]
   workspaceId?: string
   projectId?: string
   /** yyyy-MM-dd the planner is linked to */

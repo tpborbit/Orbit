@@ -72,6 +72,20 @@ describe('sync folders', () => {
     expect(Object.keys(library().tables.trash)).toHaveLength(1)
   })
 
+  it('pages added here and on another iPad are both kept', async () => {
+    const pages = (ids: string) => [...ids].map((id) => ({ id })) as never[]
+    await db.documents.add({ ...(doc('two', at(1)) as object), pages: pages('ab') } as never)
+    await syncLibrary(true)
+    const lib = library()
+    lib.tables.documents.two = { ...lib.tables.documents.two, pages: pages('abT'), gonePages: [], updatedAt: at(20) }
+    files.set('library.json', JSON.stringify(lib))
+    await db.documents.update('two', { pages: pages('aMb'), updatedAt: at(10) })
+    await syncLibrary(true)
+    const ids = (d: { pages: Array<{ id: string }> }) => d.pages.map((p) => p.id).join('')
+    expect(ids((await db.documents.get('two'))!)).toBe('aMbT')
+    expect(ids(library().tables.documents.two)).toBe('aMbT')
+  })
+
   it('something deleted while the folder is being written is told to it next time', async () => {
     await db.documents.add(doc('later', at(1)))
     await syncLibrary(true)

@@ -11,7 +11,8 @@
 import type { Transaction } from 'dexie'
 import { create } from 'zustand'
 import { db } from '../db/db'
-import type { CanvasObject } from '../db/types'
+import { withPagesOf } from '../db/pagesMerge'
+import type { CanvasObject, OrbitDocument } from '../db/types'
 import { backgroundSyncPreferred, finishInBackground, isAndroidApp, isNativeApp, keepSyncingInBackground } from '../native'
 import { OfflineError, getBackend, isOffline, type AccessStatus, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
 
@@ -504,6 +505,12 @@ async function pull(): Promise<Set<string>> {
             const cur = await table.get(r.key)
             if (cur) await table.put({ ...(r.data as object), blob: (cur as { blob: Blob }).blob })
           }
+        } else if (r.tbl === 'documents') {
+          // pages added here that the other device didn't know about are kept, and it's told
+          const doc = r.data as OrbitDocument
+          const both = withPagesOf(doc, (await table.get(r.key)) as OrbitDocument | undefined)
+          await table.put(both)
+          if (both !== doc) await db.syncOutbox.put({ k: `documents:${r.key}`, table: 'documents', key: r.key, op: 'put', at: ++stamp })
         } else await table.put(r.data)
       }
     })

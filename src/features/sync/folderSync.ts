@@ -3,7 +3,8 @@ import { db } from '../../db/db'
 import { Capacitor } from '@capacitor/core'
 import { OrbitNative, isIosApp, trail } from '../../native'
 import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
-import type { CanvasObject } from '../../db/types'
+import { withPagesOf } from '../../db/pagesMerge'
+import type { CanvasObject, OrbitDocument } from '../../db/types'
 
 /**
  * Sync folders: Orbit's library kept in a folder you pick in iCloud Drive, Google Drive, OneDrive or anywhere in
@@ -173,6 +174,14 @@ async function mergeRecords(table: string, remote: Record<string, Rec>, remoteDe
     const id = keyOf(r)
     const mine = local.get(id)
     if (deleted[id] !== undefined && deleted[id] >= stamp(r)) continue
+    if (table === 'documents' && mine) {
+      // the newest, with the pages only the other one has
+      const newer = stamp(r) > stamp(mine)
+      const best = newer ? r : mine
+      const both = withPagesOf(best as unknown as OrbitDocument, (newer ? mine : r) as unknown as OrbitDocument) as unknown as Rec
+      if (newer || both !== best) toPut.push(both)
+      continue
+    }
     if (!mine || stamp(r) > stamp(mine)) toPut.push(r)
   }
   for (const [id, at] of Object.entries(deleted)) {
@@ -181,7 +190,6 @@ async function mergeRecords(table: string, remote: Record<string, Rec>, remoteDe
   }
   if (toPut.length) await put(toPut)
   if (toDel.length) await del(toDel)
-  void table
   // what the folder holds now: everything here that isn't deleted, and the deletions
   const out: Record<string, Rec> = {}
   const gone = new Set(toDel)

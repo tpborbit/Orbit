@@ -56,3 +56,39 @@ it('keeps a change whose note is still being written when the download is applie
   })
   stopSync()
 })
+
+it('pages added on two devices while both were offline are all kept', async () => {
+  onPull = async () => []
+  await startSync()
+  const T = '2026-12-25T00:00:00.000Z'
+  const pg = (id: string) => ({ id, source: { kind: 'template', template: 'ruled' }, width: 595, height: 842, rotation: 0 })
+  const base = { id: 'nb', title: 'L9', kind: 'notebook', favorite: false, paper: 'white', isPlanner: false, createdAt: T, updatedAt: T }
+  await db.documents.add({ ...base, pages: [pg('a'), pg('b'), pg('c')] } as never)
+  // here: a page after a, and b taken out
+  await db.documents.update('nb', { pages: [pg('a'), pg('mine'), pg('c')] as never, updatedAt: '2026-12-25T01:00:00.000Z' })
+  await syncNow()
+  expect((await db.documents.get('nb'))?.gonePages).toEqual(['b'])
+  // the other device only knew a, b, c: it took out c and added one at the end, and uploaded last
+  let sent = false
+  onPull = async () => {
+    if (sent) return []
+    sent = true
+    return [
+      {
+        tbl: 'documents',
+        key: 'nb',
+        data: { ...base, title: 'Renamed', pages: [pg('a'), pg('b'), pg('theirs')], gonePages: ['c'], updatedAt: '2026-12-25T02:00:00.000Z' },
+        deleted: false,
+        rev: 9,
+      } as RemoteRow,
+    ]
+  }
+  await syncNow()
+  const d = await db.documents.get('nb')
+  expect(d?.title).toBe('Renamed')
+  expect(d?.pages.map((p) => p.id)).toEqual(['a', 'mine', 'b', 'theirs'])
+  // and the other device hears about it
+  await syncNow()
+  expect((pushed.filter((r) => r.key === 'nb').at(-1)?.data as { pages: { id: string }[] }).pages.map((p) => p.id)).toEqual(['a', 'mine', 'b', 'theirs'])
+  stopSync()
+})

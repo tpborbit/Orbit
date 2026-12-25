@@ -1,3 +1,4 @@
+import { watchPages } from './pagesMerge'
 import type { Handwriting } from '../features/handwriting/types'
 import Dexie, { type EntityTable } from 'dexie'
 import type {
@@ -128,3 +129,4 @@ export class OrbitDB extends Dexie {
 }
 
 export const db = new OrbitDB()
+watchPages(db.documents)
