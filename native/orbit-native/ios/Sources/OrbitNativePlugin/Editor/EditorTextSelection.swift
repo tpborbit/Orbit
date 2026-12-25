@@ -515,7 +515,10 @@ extension EditorViewController {
     func showToast(_ text: String, action: (String, () -> Void)? = nil, more: [(String, () -> Void)] = []) {
         SelfTest.log("toast \(text)")
         let actions = (action.map { [$0] } ?? []) + more
+        // (one message at a time: they lay on top of each other)
+        view.subviews.filter { $0.accessibilityIdentifier == "message" }.forEach { $0.removeFromSuperview() }
         let v = glass(18)
+        v.accessibilityIdentifier = "message"
         let l = UILabel()
         l.text = text
         l.textColor = headerInk

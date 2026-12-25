@@ -137,7 +137,8 @@ final class PressTest {
         while true {
             let there = await reach(p)
             if !there {
-                if p.spent, !last.isEmpty { r.left = "it closed too often"; break }
+                // (a panel that closes itself for good: the colour it was about is gone, or the button it hung from)
+                if p.isSheet, !last.isEmpty, p.spent || !onChainNow(p) { r.left = "it closed itself after \(last)"; break }
                 let up = front().map { PressTest.name($0) } ?? "nothing"
                 r.wrong.append(last.isEmpty ? "didn't open (\(up) in front)" : "\(last): couldn't be closed or gone back from (\(up) in front)")
                 failPicture(p.name)
@@ -340,6 +341,8 @@ final class PressTest {
         let box = vc.navigationController
         return chain().contains { $0 === vc || (box != nil && $0 === box) }
     }
+
+    private func onChainNow(_ p: PressPlace) -> Bool { p.sheet.map { onChain($0) } ?? false }
 
     private func isAbove(_ now: UIViewController, _ was: UIViewController?) -> Bool {
         guard let was = was else { return true }
