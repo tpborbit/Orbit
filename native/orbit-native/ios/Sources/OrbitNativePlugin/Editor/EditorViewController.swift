@@ -450,6 +450,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func close(_ reason: String) {
+        if live != nil { commitStroke() } // (a tab tapped with the Pencil still down: that line too)
         restyleInkNow()
         endTextEditing()
         letGoOfInk()
