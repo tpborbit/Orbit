@@ -94,6 +94,43 @@ describe('native editor: saves and page commands', () => {
       },
     ))
 
+  it('pages brought in from another app arrive with what is on them', () => {
+    const got: Array<{ pages?: Array<{ id: string }>; objects?: Array<{ id: string }> }> = []
+    return session(
+      async () => {
+        editor.snapshots = (json) => got.push(JSON.parse(json))
+        await db.canvasObjects.add({ ...stroke('new', 5, 'p3') } as never)
+        await db.documents.update('d', { pages: [page('p1'), page('p3'), page('p2')] as never })
+        window.dispatchEvent(new CustomEvent('orbit:doc-pages', { detail: { docId: 'd', focus: 'p3' } }))
+      },
+      async () => {
+        const m = got.find((x) => x.pages)
+        expect(m?.pages?.map((p) => p.id)).toEqual(['p1', 'p3', 'p2'])
+        expect(m?.objects?.map((o) => o.id)).toEqual(['new'])
+      },
+    )
+  })
+
+  it('a removed page comes back with Undo after the notebook was closed and opened again', async () => {
+    await db.canvasObjects.add(stroke('s', 100) as never)
+    let token = ''
+    await session(
+      () => {
+        editor.snapshots = (json) => (token = (JSON.parse(json) as { removed?: { token: string } }).removed?.token ?? token)
+        editor.command!(JSON.stringify({ cmd: 'page-delete', pageId: 'p1' }))
+      },
+      async () => expect(token).not.toBe(''),
+    )
+    expect(await db.canvasObjects.get('s')).toBeUndefined()
+    await session(
+      () => editor.command!(JSON.stringify({ cmd: 'pages-restore', token })),
+      async () => {
+        expect((await db.documents.get('d'))!.pages.map((p) => p.id)).toEqual(['p1', 'p2'])
+        expect(await db.canvasObjects.get('s')).toBeTruthy()
+      },
+    )
+  })
+
   it('erasing counts as changing the notebook', async () => {
     await db.documents.add({ ...doc(), id: 'e' } as never)
     await db.canvasObjects.add({ ...stroke('gone', 1), ownerId: 'e:p1' } as never)

@@ -84,7 +84,7 @@ async function bringIn(f: File, c: Record<string, unknown>): Promise<string> {
   return r.board ? `/board/${r.board.id}` : `/doc/${r.doc.id}`
 }
 
-import { backupChanged, backupMissed, backupPlan, dailyBackup, resumeBackups, setBackupPlan } from '../backup/folderBackup'
+import { backupChanged, backupLong, backupMissed, backupPlan, dailyBackup, resumeBackups, setBackupPlan } from '../backup/folderBackup'
 import { parseTaskEntry } from '../tasks/quickEntry'
 import { restoreVersion, snapshotDoc, versionList } from '../versions/versions'
 
@@ -1026,7 +1026,7 @@ export function useNativeShellBridge() {
         case 'moveEvent': {
           const start = Number(c.start), end = Number(c.end)
           if (s('eventId')) {
-            await savePlannerEvent({ id: s('id'), title: s('title'), start, end, allDay: false, color: '', notes: s('notes'), createdAt: '', updatedAt: '', ext: { provider: 'device', eventId: s('eventId'), calendarId: s('calendarId'), calendarName: '', editable: true, recurring: false } })
+            await savePlannerEvent({ id: s('id'), title: s('title'), start, end, allDay: false, color: '', notes: s('notes'), createdAt: '', updatedAt: '', ext: { provider: 'device', eventId: s('eventId'), calendarId: s('calendarId'), calendarName: '', editable: true, recurring: false } }, ORBIT, Number(s('id').split(':').pop()) || undefined)
           } else {
             const [bid, occ] = s('id').split('@')
             const e = await db.events.get(bid)
@@ -1410,7 +1410,9 @@ export function useNativeShellBridge() {
           toast('Backing up…')
           const n = await backupChanged(!!c.all)
           const missed = backupMissed()
-          if (missed) toast(`${missed} notebook${missed === 1 ? '' : 's'} couldn’t be backed up. Check the backup folder in Files and the free space.`)
+          const long = backupLong()
+          if (long.length) toast(`${long.length === 1 ? `“${long[0]}” is` : `${long.length} notebooks are`} too long to back up (over 400 pages). Keep a copy with Export › Orbit file.`)
+          else if (missed) toast(`${missed} notebook${missed === 1 ? '' : 's'} couldn’t be backed up. Check the backup folder in Files and the free space.`)
           else toast(n ? `Backed up ${n} notebook${n === 1 ? '' : 's'}` : 'Everything is already backed up')
           break
         }

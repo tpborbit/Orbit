@@ -179,7 +179,8 @@ export function usePlannerEvents(from: number, to: number): PlannerEvent[] {
   return shownCalendars({ connected, calendars, hidden, accounts }).length ? [...own, ...ext] : own
 }
 
-const deviceInput = (e: PlannerEvent, calendarId: string, id?: string, occurrence?: number) => ({
+/** `keep`: what this event doesn't say about place, link, repeat and alerts stays as the calendar has it */
+const deviceInput = (e: PlannerEvent, calendarId: string, id?: string, occurrence?: number, keep = false) => ({
   id,
   calendarId,
   title: e.title,
@@ -189,11 +190,11 @@ const deviceInput = (e: PlannerEvent, calendarId: string, id?: string, occurrenc
   end: e.end,
   startDay: e.allDay ? toDateKey(e.start) : undefined,
   endDay: e.allDay ? toDateKey(e.end) : undefined,
-  location: e.location ?? '',
-  url: e.url ?? '',
-  repeat: e.repeat ?? '',
-  repeatUntil: e.repeatUntil ?? '',
-  alerts: e.alerts ?? [],
+  location: e.location ?? (keep ? undefined : ''),
+  url: e.url ?? (keep ? undefined : ''),
+  repeat: e.repeat ?? (keep ? undefined : ''),
+  repeatUntil: e.repeatUntil ?? (keep ? undefined : ''),
+  alerts: e.alerts ?? (keep ? undefined : []),
   occurrence,
 })
 
@@ -227,10 +228,12 @@ export function expandOwn(list: CalendarEvent[], from: number, to: number): Cale
       }
       return d.getTime()
     }
-    const period = e.repeat === 'weekly' ? 7 : e.repeat === 'biweekly' ? 14 : e.repeat === 'monthly' ? 28 : e.repeat === 'yearly' ? 365 : 1
+    const period = e.repeat === 'weekly' ? 7 : e.repeat === 'biweekly' ? 14 : e.repeat === 'monthly' ? 31 : e.repeat === 'yearly' ? 366 : 1
     let n = Math.max(0, Math.floor((from - len - e.start) / (period * DAY)) - 2)
     for (let guard = 0; guard < 800; guard++, n++) {
       const s = at(n)
+      // a month (or year) without that day: not this time, as in the iPad's calendar (the 31st landed on the 1st to 3rd)
+      if ((e.repeat === 'monthly' || e.repeat === 'yearly') && new Date(s).getDate() !== base.getDate()) continue
       if (s >= to || s >= until) break
       if (e.repeat === 'weekdays' && (new Date(s).getDay() === 0 || new Date(s).getDay() === 6)) continue
       if (s + len <= from) continue
@@ -241,10 +244,11 @@ export function expandOwn(list: CalendarEvent[], from: number, to: number): Cale
 }
 
 /** save an event where it belongs (`target` only matters for a new event) */
-export async function savePlannerEvent(e: PlannerEvent, target: string = ORBIT) {
+export async function savePlannerEvent(e: PlannerEvent, target: string = ORBIT, occurrence?: number) {
   const { ext, ...own } = e
   if (ext) {
-    await saveDeviceEvent(deviceInput(e, ext.calendarId, ext.eventId))
+    // (dragged in the day, it said nothing of its alerts or repeat: they used to be wiped from the calendar)
+    await saveDeviceEvent(deviceInput(e, ext.calendarId, ext.eventId, occurrence, true))
     return refreshCalendars()
   }
   if (target !== ORBIT) {
