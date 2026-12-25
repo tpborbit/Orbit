@@ -201,6 +201,13 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
     private var buttons: [UIButton] = []
     private var pending: ((URL, Data, String) -> Void)?
     private var modeRow: UIView!
+    /// tapes in the file: as they are, all covered or all removed. Always starts "as they are" (a remembered
+    /// "All removed" could hand out the answers); the notebook itself never changes
+    static let tapeModes = ["as", "covered", "removed"]
+    private(set) var tapes = "as"
+    private var tapeRow: UIView!
+    private let tapeNote = UILabel()
+    private var taped = Set<String>()
     private var selectedIds: [String]
     private var rangeError = UILabel()
 
@@ -303,6 +310,16 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         inc.axis = .vertical
         inc.spacing = 10
         group("Include", inc)
+        // only when a chosen page has a tape
+        taped = host.pagesWithTape
+        let tapeSeg = segmented(["As they are", "All covered", "All removed"], 0) { [weak self] i in self?.setTapes(ExportController.tapeModes[i]) }
+        tapeSeg.accessibilityIdentifier = "export-tapes"
+        tapeRow = tapeSeg
+        tapeNote.font = .systemFont(ofSize: 12)
+        tapeNote.textColor = .secondaryLabel
+        tapeNote.numberOfLines = 0
+        group("Tapes", tapeSeg, note: tapeNote)
+        setTapes("as")
         let formats = ["pdf", "png", "orbit"]
         group("Format", segmented(["PDF", "Images (PNG)", "Orbit file"], formats.firstIndex(of: format) ?? 0) { [weak self] i in
             self?.format = formats[i]
@@ -408,6 +425,22 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         refresh()
     }
 
+    func setTapes(_ mode: String) {
+        tapes = mode
+        switch mode {
+        case "covered": tapeNote.text = "A practice sheet: every tape is covered. Pages with tape become pictures, so nothing under it can be read or copied."
+        case "removed": tapeNote.text = "An answer sheet: no tapes. Your notebook keeps them."
+        default: tapeNote.text = "Tapes you opened stay open. Words under a tape can still be copied from an editable PDF; choose All covered to hide them."
+        }
+    }
+
+    /// a chosen page has a tape (an Orbit file always keeps them as they are)
+    private func tapesMatter(_ format: String, _ ids: [String]) -> Bool {
+        guard format != "orbit", !taped.isEmpty, let pages = host?.config.pages else { return false }
+        let wanted = Set(ids)
+        return pages.contains { (p: EdPage) -> Bool in wanted.contains(p.id) && taped.contains(p.ownerId) }
+    }
+
     /// the chosen pages, in document order (nil = invalid custom range)
     private func pageIds() -> [String]? {
         guard let host = host else { return nil }
@@ -451,6 +484,7 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         let st = n > 0 && view.bounds.width >= 460 ? "Share / Save \(n) page\(n == 1 ? "" : "s")" : "Share / Save"
         if !narrowFooter, share?.configuration?.title != st { share?.configuration?.title = st }
         modeRow.superview?.isHidden = format != "pdf"
+        tapeRow.superview?.isHidden = !tapesMatter(format, ids ?? [])
         buttons.forEach { $0.isEnabled = ok && pending == nil }
     }
 
@@ -464,7 +498,20 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         progress.progress = 0
         refresh()
         host.model.flush()
-        host.onCommand?(["cmd": "export", "pageIds": ids, "format": format, "mode": mode, "annotations": annotations, "background": background, "invert": invert && format != "orbit"])
+        let cmd: [String: Any] = ["cmd": "export", "pageIds": ids, "format": format, "mode": mode, "annotations": annotations, "background": background,
+                                  "invert": invert && format != "orbit", "tapes": tapesMatter(format, ids) ? tapes : "as"]
+        host.onCommand?(cmd)
+    }
+
+    /// the simulator's checks: the PDF Share would make of the chosen pages
+    func selfTestMake(_ tapes: String, _ then: @escaping (URL) -> Void) {
+        format = "pdf"
+        mode = "vector"
+        annotations = true
+        background = true
+        setTapes(tapes)
+        refresh()
+        run { url, _, _ in then(url) }
     }
 
     /// from the web: progress, then the file

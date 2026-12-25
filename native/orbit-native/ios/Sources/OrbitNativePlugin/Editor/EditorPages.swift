@@ -10,6 +10,8 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     private let header = UIStackView()
     private var collection: UICollectionView!
     private let openList = UIStackView()
+    /// a PDF's own chapters (EditorContents.swift); its tab is there only when a PDF has them
+    let contents: ContentsList
     private let openScroll = UIScrollView()
     private let selectBar = UIStackView()
     var selecting = false
@@ -19,17 +21,20 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
 
     init(host: EditorViewController) {
         self.host = host
+        contents = ContentsList(editor: host)
         super.init(frame: .zero)
         let blur = host.glass(22)
         blur.frame = bounds
         blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(blur)
-        tabs.selectedSegmentIndex = PagePanel.lastTab
+        tabs.selectedSegmentIndex = PagePanel.lastTab == 1 ? 1 : 0
         tabs.selectedSegmentTintColor = host.accentSoft
-        tabs.setTitleTextAttributes([.foregroundColor: host.chromeInk, .font: UIFont.systemFont(ofSize: 12, weight: .semibold)], for: .normal)
+        tabs.setTitleTextAttributes([.foregroundColor: host.headerInk, .font: UIFont.systemFont(ofSize: 12, weight: .semibold)], for: .normal)
         tabs.addAction(UIAction { [weak self] _ in
-            PagePanel.lastTab = self?.tabs.selectedSegmentIndex ?? 0
+            PagePanel.lastTab = self?.tab ?? 0
             self?.showTab()
+            self?.host?.view.setNeedsLayout()
+            if self?.tab == 2 { self?.host?.view.layoutIfNeeded(); self?.contents.showHere() }
         }, for: .valueChanged)
         addSubview(tabs)
         header.spacing = 0
@@ -60,6 +65,8 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             openList.widthAnchor.constraint(equalTo: openScroll.frameLayoutGuide.widthAnchor),
         ])
         addSubview(openScroll)
+        contents.changed = { [weak self] in self?.contentsChanged() }
+        addSubview(contents)
         selectBar.distribution = .fillEqually
         addSubview(selectBar)
         // swipe left on the panel hides it
@@ -84,6 +91,7 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         selectBar.isHidden = !selecting
         collection.frame = CGRect(x: 0, y: 80, width: bounds.width, height: bounds.height - 84 - barH)
         openScroll.frame = CGRect(x: 6, y: 44, width: bounds.width - 12, height: bounds.height - 50)
+        contents.frame = CGRect(x: 6, y: 46, width: bounds.width - 12, height: bounds.height - 52)
         (collection.collectionViewLayout as? UICollectionViewFlowLayout)?.itemSize = itemSize()
         (collection.collectionViewLayout as? UICollectionViewFlowLayout)?.sectionInset = UIEdgeInsets(top: 4, left: 12, bottom: 12, right: 12)
     }
@@ -95,19 +103,57 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         return CGSize(width: w, height: w * ratio + 18)
     }
 
+    /// 0 Pages, 1 Open, 2 Contents (between them, when there is one)
+    var tab: Int { tabs.selectedSegmentIndex == 0 ? 0 : tabs.selectedSegmentIndex == tabs.numberOfSegments - 1 ? 1 : 2 }
+    /// chapter names need more room than thumbnails
+    var wantedWidth: CGFloat { tab == 2 ? 260 : 150 }
+
+    private func contentsChanged() {
+        let has = !contents.lines.isEmpty
+        guard has != (tabs.numberOfSegments == 3) else { return }
+        // (an answer that comes later keeps the tab you're on, or goes back to Contents if you were there last)
+        var t = tab
+        if has {
+            let ink = host?.headerInk ?? .label
+            let sym = UIImage(systemName: "list.bullet.indent", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
+            let pic = sym?.withTintColor(ink, renderingMode: .alwaysOriginal)
+            pic?.accessibilityLabel = "Contents"
+            tabs.apportionsSegmentWidthsByContent = true
+            tabs.insertSegment(with: pic, at: 1, animated: false)
+            if PagePanel.lastTab == 2, t == 0 { t = 2 }
+        } else {
+            tabs.removeSegment(at: 1, animated: false)
+            if t == 2 { t = 0 }
+        }
+        tabs.selectedSegmentIndex = t == 0 ? 0 : t == 1 ? tabs.numberOfSegments - 1 : 1
+        showTab()
+        host?.view.setNeedsLayout()
+    }
+
+    /// (also for the simulator's checks)
+    func showContents() {
+        guard tabs.numberOfSegments == 3 else { return }
+        tabs.selectedSegmentIndex = 1
+        PagePanel.lastTab = 2
+        showTab()
+        host?.view.setNeedsLayout()
+    }
+
     func showTab() {
         guard let host = host else { return }
-        let pages = tabs.selectedSegmentIndex == 0
+        contents.refresh()
+        let pages = tab == 0
         collection.isHidden = !pages
         header.isHidden = !pages
-        openScroll.isHidden = pages
+        openScroll.isHidden = tab != 1
+        contents.isHidden = tab != 2
         let n = host.config.openDocs.count
-        tabs.setTitle(n > 1 ? "Open \(n)" : "Open", forSegmentAt: 1)
+        tabs.setTitle(n > 1 ? "Open \(n)" : "Open", forSegmentAt: tabs.numberOfSegments - 1)
         header.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let label = UILabel()
         label.text = selecting ? "\(picked.count) selected" : ""
         label.font = .systemFont(ofSize: 12, weight: .semibold)
-        label.textColor = host.chromeInk.withAlphaComponent(0.7)
+        label.textColor = host.headerInk.withAlphaComponent(0.7)
         header.addArrangedSubview(label)
         header.addArrangedSubview(UIView())
         header.addArrangedSubview(small(host, "square-check-big", "Select pages", active: selecting) { [weak self] in self?.toggleSelect() })
@@ -145,7 +191,7 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     private func small(_ host: EditorViewController, _ ic: String, _ label: String, active: Bool = false, _ act: @escaping () -> Void) -> UIButton {
         let b = UIButton(type: .custom)
         b.setImage(host.icon(ic, size: 16), for: .normal)
-        b.tintColor = host.chromeInk
+        b.tintColor = host.headerInk
         b.backgroundColor = active ? host.accentSoft : .clear
         b.layer.cornerRadius = 15
         b.accessibilityLabel = label
@@ -225,10 +271,10 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         guard !st.docs.isEmpty else { return false }
         openList.arrangedSubviews.filter { $0 !== treeSearch }.forEach { $0.removeFromSuperview() }
         if treeSearch.superview !== openList { openList.insertArrangedSubview(treeSearch, at: 0) }
-        treeSearch.textColor = host.chromeInk
-        treeSearch.backgroundColor = host.chromeInk.withAlphaComponent(0.1)
+        treeSearch.textColor = host.headerInk
+        treeSearch.backgroundColor = host.headerInk.withAlphaComponent(0.1)
         openList.setCustomSpacing(10, after: treeSearch)
-        let ink = host.chromeInk
+        let ink = host.headerInk
         let openIds = Set(host.config.openDocs.map { $0.id })
         let ids = Set(st.folders.map { $0.id })
         // the folders above the notebook you're in start open
@@ -329,7 +375,7 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             let l = UILabel()
             l.text = "Documents you open appear here."
             l.font = .systemFont(ofSize: 12)
-            l.textColor = host.chromeInk.withAlphaComponent(0.6)
+            l.textColor = host.headerInk.withAlphaComponent(0.6)
             l.numberOfLines = 0
             openList.addArrangedSubview(l)
         }
@@ -341,7 +387,7 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             row.backgroundColor = d.id == host.config.docId ? host.accentSoft : .clear
             var c = UIButton.Configuration.plain()
             c.title = d.title
-            c.baseForegroundColor = host.chromeInk
+            c.baseForegroundColor = host.headerInk
             c.titleLineBreakMode = .byTruncatingTail
             c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 4)
             c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 13, weight: .medium); return a }
@@ -353,7 +399,7 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             }, for: .touchUpInside)
             let x = UIButton(type: .system)
             x.setImage(host.icon("x", size: 14), for: .normal)
-            x.tintColor = host.chromeInk.withAlphaComponent(0.6)
+            x.tintColor = host.headerInk.withAlphaComponent(0.6)
             x.widthAnchor.constraint(equalToConstant: 28).isActive = true
             x.accessibilityLabel = "Close \(d.title)"
             x.addAction(UIAction { [weak self, weak host] _ in

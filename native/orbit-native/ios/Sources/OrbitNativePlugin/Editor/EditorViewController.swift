@@ -313,7 +313,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         let sx: CGFloat = toolbarSide == "left" ? toolBar.frame.maxX + 10 : 12
         let sBottom = toolbarSide == "bottom" ? toolBar.frame.minY - 10 : view.bounds.height - 12 - view.safeAreaInsets.bottom
-        sidebar?.frame = CGRect(x: sx, y: chromeTop + 10, width: 150, height: sBottom - chromeTop - 10)
+        sidebar?.frame = CGRect(x: sx, y: chromeTop + 10, width: min(sidebar?.wantedWidth ?? 150, view.bounds.width * 0.6), height: sBottom - chromeTop - 10)
         layoutSelectionBar()
     }
 
@@ -753,6 +753,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         if best != currentPage || pageLabel.text == nil {
             currentPage = best
+            sidebar?.contents.moved()
             recentPages.removeAll { $0 == best }
             recentPages.append(best)
             if recentPages.count > 6 { recentPages.removeFirst(recentPages.count - 6) }
@@ -1804,6 +1805,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var textBuilt: (base: RichText.Base, scale: CGFloat)?
     /// what the text bar last showed while typing (rebuilt only when it changes)
     var textBarSig: String?
+    /// the strip of symbols, and whether what's typed next is raised (1) or lowered (-1) (EditorSymbols.swift)
+    var symbolStrip: SymbolStrip?
+    var symbolShift = 0
     /// grows the box as lines are added (Return makes a new line) and keeps the caret in view
     lazy var textDelegate = TextBoxDelegate(host: self)
 
@@ -1955,6 +1959,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         styleTextView()
         positionTextView()
         tv.becomeFirstResponder()
+        if EditorViewController.symbolsOpen { showSymbols() }
         typedSelectionMoved() // the bar shows "Whole box" / "Selection"
     }
 
@@ -2000,6 +2005,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func endTextEditing() {
         guard let tv = textView, let id = editingText else { return }
         let styles = currentTextStyles()
+        hideSymbols()
         textView = nil
         editingText = nil
         textBuilt = nil
@@ -3146,6 +3152,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             loadVisible()
             sidebar?.reload()
         }
+        if let n = d["pdfNames"] as? [String: String] { sidebar?.contents.named(n) }
         if let sr = d["search"] as? [String: Any] { showSearchResults(sr) }
         if let sa = d["searchAll"] as? [String: Any] { searchPanel?.allResults(sa) }
         if let f = d["focus"] as? [String: Any] { applyFocus(f) }
@@ -3229,6 +3236,7 @@ final class TextBoxDelegate: NSObject, UITextViewDelegate {
     func textViewDidChangeSelection(_ tv: UITextView) { host?.typedSelectionMoved() }
     func textView(_ tv: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
         // Return in a one-line PDF form field goes to the next field
+        if let host = host, host.typeShifted(tv, at: range, text) { return false }
         if text == "\n", let host = host, host.formReturn() { return false }
         if text == "\n", let host = host, host.continueList(tv, at: range) { return false }
         return true
@@ -3243,6 +3251,7 @@ final class TextBoxDelegate: NSObject, UITextViewDelegate {
             let caret = tv.convert(tv.caretRect(for: r.end), to: host.scroll)
             host.scroll.scrollRectToVisible(caret.insetBy(dx: 0, dy: -60), animated: true)
         }
+        host.liftCaret()
     }
 }
 

@@ -17,6 +17,7 @@ import { goalProgress, projectProgress } from '../lib/metrics'
 import { useFocus, MODE_LABEL } from '../stores/focus'
 import { remaining } from '../lib/timer'
 import { objectBounds } from './geometry'
+import { WashiNode } from './washi'
 
 type Obj<T extends CanvasObject['type']> = Extract<CanvasObject, { type: T }>
 
@@ -258,6 +259,8 @@ export const ShapeNode = memo(function ShapeNode({ o }: { o: Obj<'shape'> }) {
         <Rect width={o.width} height={o.height} cornerRadius={4} fill={c} perfectDrawEnabled={false} shadowColor="black" shadowOpacity={0.12} shadowBlur={3} shadowOffsetY={1} />
       )
     }
+    case 'washi':
+      return <WashiNode o={o} />
     case 'ellipse':
       return <Ellipse x={o.width / 2} y={o.height / 2} radiusX={o.width / 2} radiusY={o.height / 2} {...common} />
     case 'line':

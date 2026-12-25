@@ -17,6 +17,7 @@ import { videoTimes } from '../study/YouTubePlayer'
 import { uniqueDocTitle } from '../../db/uniqueTitle'
 import { NATIVE_TYPES, canvasData, renderSnapshots } from './snapshots'
 import { canvasToBytes, exportDocumentPdf, renderPageImage } from '../../pdf/export'
+import { tapeLabel, type TapeMode } from '../../pdf/tapes'
 import { paperSize } from '../../pdf/pageSizes'
 import { useToolbarSide } from '../../canvas/toolbarPosition'
 import { copyPages, pageClipboard, preparePaste } from '../../pdf/pageClipboard'
@@ -65,7 +66,7 @@ export interface NativeEditorConfig {
   title: string
   paper: string
   startPageId?: string
-  pages: Array<{ id: string; width: number; height: number; kind: 'pdf' | 'template'; template?: string; fileId?: string; index?: number; flagged?: boolean; owner?: string }>
+  pages: Array<{ id: string; width: number; height: number; kind: 'pdf' | 'template'; template?: string; fileId?: string; index?: number; from?: { fileId: string; index: number }; flagged?: boolean; owner?: string }>
   invert?: boolean
   /** Settings: how fingers behave, and the toolbar's tools in order */
   inputMode?: string
@@ -130,7 +131,7 @@ function configPages(doc: OrbitDocument): NativeEditorConfig['pages'] {
   if (b) return [{ id: '', width: doc.pages[0].width, height: doc.pages[0].height, kind: 'template', template: doc.pages[0].source.kind === 'template' ? doc.pages[0].source.template : 'blank', owner: b.id }]
   return doc.pages.map((p) =>
     p.source.kind === 'pdf'
-      ? { id: p.id, width: p.width, height: p.height, kind: 'pdf' as const, fileId: p.source.fileId ?? doc.fileId, index: p.source.index }
+      ? { id: p.id, width: p.width, height: p.height, kind: 'pdf' as const, fileId: p.source.fileId ?? doc.fileId, index: p.source.index, ...(p.source.from ? { from: p.source.from } : {}) }
       : { id: p.id, width: p.width, height: p.height, kind: 'template' as const, template: p.source.template, flagged: !!p.flagged },
   ).map((x, i) => ({ ...x, flagged: !!doc.pages[i].flagged }))
 }
@@ -576,6 +577,12 @@ export async function openNativeEditor(
               return [{ x: l.x, y: l.y, w: l.width, h: l.height, ...(l.url ? { url: l.url } : {}), ...(target ? { pageId: target.id } : {}) }]
             })
             send({ links: { [p.id]: list } })
+            break
+          }
+          case 'pdf-names': {
+            // several PDFs in one notebook: their names, for the Contents list
+            const files = await db.files.bulkGet((c as unknown as { ids?: string[] }).ids ?? [])
+            send({ pdfNames: Object.fromEntries(files.flatMap((f) => (f ? [[f.id, f.name.replace(/\.pdf$/i, '')]] : []))) })
             break
           }
           case 'review-page': {
@@ -1346,7 +1353,7 @@ export async function openNativeEditor(
                 const bytes = await out.save()
                 const nid = newId()
                 await db.files.add({ id: nid, name: `${f.name.replace(/\.pdf$/i, '')} (page ${p0.source.index + 1}).pdf`, type: 'application/pdf', size: bytes.byteLength, blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), createdAt: nowIso() })
-                source = { kind: 'pdf', index: 0, fileId: nid }
+                source = { kind: 'pdf', index: 0, fileId: nid, ...(fid ? { from: p0.source.from ?? { fileId: fid, index: p0.source.index } } : {}) }
               }
               pages[i] = { ...p0, source, width: p0.height, height: p0.width, rotation: ((p0.rotation ?? 0) + 90) % 360 }
               const objs = (await db.canvasObjects.where('ownerId').equals(`${doc.id}:${a.pageId}`).toArray()) as CanvasObject[]
@@ -1409,7 +1416,8 @@ export async function openNativeEditor(
           }
           case 'export': {
             // Export / share / print from the native sheet: the same files the web's Export dialog makes
-            const a = c as unknown as { pageIds: string[]; format: 'pdf' | 'png'; mode: 'vector' | 'flatten'; annotations: boolean; background: boolean; invert?: boolean }
+            const a = c as unknown as { pageIds: string[]; format: 'pdf' | 'png'; mode: 'vector' | 'flatten'; annotations: boolean; background: boolean; invert?: boolean; tapes?: TapeMode }
+            const tapes = a.tapes ?? 'as'
             await chain
             const cur = (await db.documents.get(doc.id)) ?? doc
             const sub = { ...cur, pages: cur.pages.filter((p) => a.pageIds.includes(p.id)) }
@@ -1418,7 +1426,7 @@ export async function openNativeEditor(
             const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-')
             const all = sub.pages.length === cur.pages.length
             const label = all ? '' : sub.pages.length === 1 ? ` (p. ${cur.pages.indexOf(sub.pages[0]) + 1})` : ` (${sub.pages.length} pages)`
-            const base = safe(cur.title) + label + (!a.background ? ' (annotations only)' : !a.annotations ? ' (clean)' : '') + (a.invert ? ' (inverted)' : '')
+            const base = safe(cur.title) + label + (!a.background ? ' (annotations only)' : !a.annotations ? ' (clean)' : '') + (a.invert ? ' (inverted)' : '') + tapeLabel(tapes)
             try {
               let name: string
               let bytes: Uint8Array
@@ -1432,19 +1440,20 @@ export async function openNativeEditor(
               } else if (a.format === 'pdf' && a.mode === 'vector' && !a.invert && a.background && sub.pages.some((p) => p.source.kind === 'pdf')) {
                 // large PDFs: only the annotations are made here; the app puts them over the original pages
                 // one page at a time from the file on disk (the whole PDF in memory ran the app out of memory)
-                const overlay = await exportDocumentPdf(sub, data, { mode: 'vector', annotations: a.annotations, background: true, overlay: true, onProgress: (d, t) => send({ exportProgress: (d / t) * 0.5 }) })
-                const merge = sub.pages.map((p) => (p.source.kind === 'pdf' ? { fileId: p.source.fileId ?? cur.fileId ?? '', index: p.source.index } : null))
+                const pictured = new Set<string>()
+                const overlay = await exportDocumentPdf(sub, data, { tapes, pictured, mode: 'vector', annotations: a.annotations, background: true, overlay: true, onProgress: (d, t) => send({ exportProgress: (d / t) * 0.5 }) })
+                const merge = sub.pages.map((p) => (p.source.kind === 'pdf' && !pictured.has(p.id) ? { fileId: p.source.fileId ?? cur.fileId ?? '', index: p.source.index } : null))
                 send({ exported: { name: `${base}.pdf`, mime: 'application/pdf', b64: bytesToBase64(overlay), merge } })
                 break
               } else if (a.format === 'pdf') {
-                bytes = await exportDocumentPdf(sub, data, { mode: a.mode, annotations: a.annotations, background: a.background, invert: a.invert, onProgress: (d, t) => send({ exportProgress: d / t }) })
+                bytes = await exportDocumentPdf(sub, data, { tapes, mode: a.mode, annotations: a.annotations, background: a.background, invert: a.invert, onProgress: (d, t) => send({ exportProgress: d / t }) })
                 name = `${base}${a.mode === 'flatten' ? ' (flattened)' : ''}.pdf`
                 mime = 'application/pdf'
               } else {
                 const images: Array<{ name: string; bytes: Uint8Array }> = []
                 for (let k = 0; k < sub.pages.length; k++) {
-                  const cv = await renderPageImage(sub, sub.pages[k], data, 200 / 72, { annotations: a.annotations, background: a.background, invert: a.invert })
-                  images.push({ name: `${safe(cur.title)} - page ${cur.pages.indexOf(sub.pages[k]) + 1}.png`, bytes: await canvasToBytes(cv, 'image/png') })
+                  const cv = await renderPageImage(sub, sub.pages[k], data, 200 / 72, { annotations: a.annotations, background: a.background, invert: a.invert, tapes })
+                  images.push({ name: `${safe(cur.title)}${tapeLabel(tapes)} - page ${cur.pages.indexOf(sub.pages[k]) + 1}.png`, bytes: await canvasToBytes(cv, 'image/png') })
                   send({ exportProgress: (k + 1) / sub.pages.length })
                 }
                 if (images.length === 1) ({ name, bytes } = images[0]), (mime = 'image/png')

@@ -35,6 +35,8 @@ import { CanvasDataContext, ViewScaleContext, type CanvasData } from '../canvas/
 import { ObjectNode, TemplateLines } from '../canvas/nodes'
 import { objectBounds, unionRects } from '../canvas/geometry'
 import { invertRgb, renderPage } from './pdf'
+import { loadWashi } from '../canvas/washi'
+import { covers, isTape, needsPicture, withTapes, type TapeMode } from './tapes'
 
 /** Object types drawn as true vectors in the standard export. Everything else is embedded as a high-res image. */
 const VECTOR_TYPES = new Set<CanvasObject['type']>(['stroke', 'shape', 'image'])
@@ -53,6 +55,10 @@ export interface ExportOptions {
   /** Invert colours as on screen (dark pages, light ink; pictures keep their colours) — pages are drawn as
    * pictures then, since a PDF's own drawing can't be inverted */
   invert?: boolean
+  /** tapes as they are (default), all covered or all removed; only the file, never the notebook */
+  tapes?: TapeMode
+  /** filled in: the pages that became one picture (their original page must not go into the file) */
+  pictured?: Set<string>
 }
 
 const RASTER_SCALE = 3 // ~216 dpi for text/widgets
@@ -342,6 +348,7 @@ async function renderOffscreen(opts: {
   const root = createRoot(host)
   let stage: Konva.Stage | null = null
   const { region } = opts
+  await loadWashi(opts.objects)
   const sorted = [...opts.objects].sort((a, b) => a.z - b.z)
   root.render(
     createElement(
@@ -393,10 +400,16 @@ const canvasToBytes = (c: HTMLCanvasElement, type: 'image/png' | 'image/jpeg', q
 
 /* ---------------------------------- Export -------------------------------- */
 
-function pageObjects(all: CanvasObject[], doc: OrbitDocument, p: DocPage) {
+function ownObjects(all: CanvasObject[], doc: OrbitDocument, p: DocPage) {
   const owner = `${doc.id}:${p.id}`
   // comments are notes for you, not part of the page
   return all.filter((o) => o.ownerId === owner && o.type !== 'connector' && o.type !== 'comment')
+}
+
+/** what of a page's items goes into the file. Covered tapes go in even without the writing: a practice sheet never shows an answer */
+function pageObjects(all: CanvasObject[], doc: OrbitDocument, p: DocPage, annotations: boolean, tapes: TapeMode = 'as') {
+  const objs = ownObjects(all, doc, p)
+  return withTapes(annotations ? objs : tapes === 'covered' ? objs.filter(isTape) : [], tapes, doc.layers)
 }
 
 const PAPER_FILL: Record<string, string> = { white: '#ffffff', cream: '#fbf6e9', dark: '#1c1d21', transparent: '#ffffff' }
@@ -422,12 +435,17 @@ async function exportPdf(doc: OrbitDocument, data: CanvasData, opts: ExportOptio
     if (opts.signal?.cancelled) throw new Error('Export cancelled')
   }
 
-  if (opts.mode === 'flatten' || opts.invert) {
+  const tapes = opts.tapes ?? 'as'
+  const pictured = opts.pictured ?? new Set<string>()
+  for (const p of doc.pages) if (needsPicture(ownObjects(all, doc, p), tapes)) pictured.add(p.id)
+  // (a file built from the original PDF still holds the pages taken out of it, words and all: every page a picture then)
+  const original = !opts.overlay && withBg && doc.pages.some((p) => p.source.kind === 'pdf')
+  if (opts.mode === 'flatten' || opts.invert || (pictured.size && original)) {
     const out = await PDFDocument.create()
     for (let i = 0; i < doc.pages.length; i++) {
       check()
       const p = doc.pages[i]
-      const canvas = await renderPageImage(doc, p, data, FLATTEN_SCALE, { annotations: withAnn, background: withBg, invert: opts.invert }, all)
+      const canvas = await renderPageImage(doc, p, data, FLATTEN_SCALE, { annotations: withAnn, background: withBg, invert: opts.invert, tapes }, all)
       const jpg = await out.embedJpg(await canvasToBytes(canvas, 'image/jpeg', 0.88))
       const page = out.addPage([p.width, p.height])
       page.drawImage(jpg, { x: 0, y: 0, width: p.width, height: p.height })
@@ -454,7 +472,7 @@ async function exportPdf(doc: OrbitDocument, data: CanvasData, opts: ExportOptio
   const used = new Set<PDFPage>()
   const foreign = new Map<string, PDFDocument>()
   for (const p of doc.pages) {
-    if (!withBg || (opts.overlay && p.source.kind === 'pdf')) {
+    if (!withBg || pictured.has(p.id) || (opts.overlay && p.source.kind === 'pdf')) {
       // annotations only: a plain page of the same size (overlay: see-through, laid over the original)
       finalPages.push(pdf.addPage([p.width, p.height]))
       continue
@@ -519,16 +537,38 @@ async function exportPdf(doc: OrbitDocument, data: CanvasData, opts: ExportOptio
     check()
     const p = doc.pages[i]
     const page = finalPages[i]
-    const objs = withAnn ? pageObjects(all, doc, p).sort((a, b) => a.z - b.z) : []
+    if (pictured.has(p.id)) {
+      const canvas = await renderPageImage(doc, p, data, FLATTEN_SCALE, { annotations: withAnn, background: withBg, tapes }, all)
+      page.drawImage(await pdf.embedJpg(await canvasToBytes(canvas, 'image/jpeg', 0.88)), { x: 0, y: 0, width: p.width, height: p.height })
+      opts.onProgress?.(i + 1, total)
+      continue
+    }
+    const objs = [...pageObjects(all, doc, p, withAnn, tapes)].sort((a, b) => a.z - b.z)
     if (!objs.length) {
       opts.onProgress?.(i + 1, total)
       continue
     }
     const ops: PDFOperator[] = [pushGraphicsState(), concatTransformationMatrix(...displayToUserMatrix(page))]
-    const raster = objs.filter((o) => !VECTOR_TYPES.has(o.type))
     // Vector objects in z-order; raster objects are composited on top as one image
+    // (but before a tape laid over them: typed answers stood on top of it)
+    let raster: CanvasObject[] = []
+    const drawRaster = async () => {
+      if (!raster.length) return
+      const region = unionRects(raster.map(objectBounds))!
+      const pad = 4
+      const r = { x: Math.floor(region.x - pad), y: Math.floor(region.y - pad), width: Math.ceil(region.width + pad * 2), height: Math.ceil(region.height + pad * 2) }
+      const canvas = await renderOffscreen({ data, objects: raster, region: r, scale: RASTER_SCALE })
+      const png = await pdf.embedPng(await canvasToBytes(canvas, 'image/png'))
+      const name = page.node.newXObject('OrbitRaster', png.ref).asString().slice(1)
+      ops.push(pushGraphicsState(), concatTransformationMatrix(r.width, 0, 0, -r.height, r.x, r.y + r.height), drawObject(name), popGraphicsState())
+      raster = []
+    }
     for (const o of objs) {
-      if (!VECTOR_TYPES.has(o.type)) continue
+      if (!VECTOR_TYPES.has(o.type)) {
+        raster.push(o)
+        continue
+      }
+      if (covers(o)) await drawRaster()
       ops.push(pushGraphicsState(), concatTransformationMatrix(...objectMatrix(o)))
       // (pushAll, not push(...x): a long stroke has tens of thousands of drawing steps — spreading them overflowed
       // the stack: "Maximum call stack size exceeded")
@@ -537,15 +577,7 @@ async function exportPdf(doc: OrbitDocument, data: CanvasData, opts: ExportOptio
       else pushAll(ops, vectorOps(pdf, page, o))
       ops.push(popGraphicsState())
     }
-    if (raster.length) {
-      const region = unionRects(raster.map(objectBounds))!
-      const pad = 4
-      const r = { x: Math.floor(region.x - pad), y: Math.floor(region.y - pad), width: Math.ceil(region.width + pad * 2), height: Math.ceil(region.height + pad * 2) }
-      const canvas = await renderOffscreen({ data, objects: raster, region: r, scale: RASTER_SCALE })
-      const png = await pdf.embedPng(await canvasToBytes(canvas, 'image/png'))
-      const name = page.node.newXObject('OrbitRaster', png.ref).asString().slice(1)
-      ops.push(pushGraphicsState(), concatTransformationMatrix(r.width, 0, 0, -r.height, r.x, r.y + r.height), drawObject(name), popGraphicsState())
-    }
+    await drawRaster()
     ops.push(popGraphicsState())
     // in chunks: pdf-lib spreads them again inside, and one page can hold hundreds of thousands of steps
     for (let k = 0; k < ops.length; k += 4000) page.pushOperators(...ops.slice(k, k + 4000))
@@ -596,13 +628,16 @@ export async function renderPageImage(
   p: DocPage,
   data: CanvasData,
   scale: number,
-  opts: { annotations?: boolean; background?: boolean; invert?: boolean } = {},
+  opts: { annotations?: boolean; background?: boolean; invert?: boolean; tapes?: TapeMode } = {},
   all?: CanvasObject[],
 ): Promise<HTMLCanvasElement> {
   const withAnn = opts.annotations !== false
   const withBg = opts.background !== false
   const inv = !!opts.invert
-  let objs = withAnn ? pageObjects(all ?? ((await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()) as CanvasObject[]), doc, p) : []
+  // hidden layers stay out of pictures and Present too
+  const hidden = new Set((doc.layers ?? []).filter((l) => l.hidden).map((l) => l.id))
+  const stored = all ?? ((await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()) as CanvasObject[]).filter((o) => !hidden.has(String((o.data as { layer?: string } | undefined)?.layer ?? '')))
+  let objs = pageObjects(stored, doc, p, withAnn, opts.tapes)
   if (inv) objs = objs.map(invertObject)
   const fid = p.source.kind === 'pdf' ? (p.source.fileId ?? doc.fileId) : undefined
   const bg = withBg && p.source.kind === 'pdf' && fid ? await renderPage(fid, p.source.index, scale, inv) : null

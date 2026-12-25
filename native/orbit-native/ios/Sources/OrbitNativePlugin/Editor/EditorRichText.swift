@@ -137,8 +137,11 @@ enum RichText {
                 // the font was changed under us (B / I in the iPad's menu): follow it
                 let expect = EditorViewController.uiFont(base.font, size: f.pointSize, bold: bold, italic: italic).fontDescriptor.symbolicTraits
                 let has = f.fontDescriptor.symbolicTraits
-                if has.contains(.traitBold) != expect.contains(.traitBold) { bold.toggle() }
-                if has.contains(.traitItalic) != expect.contains(.traitItalic) { italic.toggle() }
+                // (a symbol usually comes from another font, which has no bold: that isn't a choice)
+                if !TextSymbols.only((a.string as NSString).substring(with: r)) {
+                    if has.contains(.traitBold) != expect.contains(.traitBold) { bold.toggle() }
+                    if has.contains(.traitItalic) != expect.contains(.traitItalic) { italic.toggle() }
+                }
                 let size = (Double(f.pointSize / max(0.01, scale)) * 2).rounded() / 2
                 if abs(size - base.size) >= 0.25 { st.z = size }
             }

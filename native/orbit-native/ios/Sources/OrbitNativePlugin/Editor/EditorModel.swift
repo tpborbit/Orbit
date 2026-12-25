@@ -15,6 +15,9 @@ struct EdPage {
     let fileId: String?
     let pdfIndex: Int
     let flagged: Bool
+    /// the PDF page it came from, for Contents (a turned page is a copy in a file of its own)
+    let contentsFile: String?
+    let contentsIndex: Int
 
     init?(_ d: [String: Any], docId: String) {
         guard let id = d["id"] as? String else { return nil }
@@ -28,6 +31,9 @@ struct EdPage {
         fileId = d["fileId"] as? String
         pdfIndex = Int(num(d["index"], 0))
         flagged = d["flagged"] as? Bool ?? false
+        let from = d["from"] as? [String: Any]
+        contentsFile = from?["fileId"] as? String ?? fileId
+        contentsIndex = from == nil ? pdfIndex : Int(num(from?["index"], 0))
     }
 }
 
