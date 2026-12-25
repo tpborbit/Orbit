@@ -965,7 +965,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         head("Orbit", y: 0)
         let looks: [(String, String, String, UIColor, UIColor, UIColor)] = [
             ("original", "Original", "Frosted glass", UIColor(red: 0.93, green: 0.94, blue: 0.96, alpha: 1), .white, UIColor(red: 0.04, green: 0.52, blue: 1, alpha: 1)),
-            ("cute", "Cute", "Rounded, pastels", UIColor(red: 0.99, green: 0.95, blue: 0.97, alpha: 1), .white, UIColor(red: 1, green: 0.62, blue: 0.78, alpha: 1)),
+            ("cute", "Cute", "Soft & round", UIColor(red: 0.99, green: 0.95, blue: 0.97, alpha: 1), .white, UIColor(red: 1, green: 0.62, blue: 0.78, alpha: 1)),
             ("minimal", "Minimal", "Black & white", .white, UIColor(white: 0.95, alpha: 1), UIColor(white: 0.07, alpha: 1)),
             ("midnight", "Midnight", "Always dark", UIColor(red: 0.035, green: 0.035, blue: 0.045, alpha: 1), UIColor(white: 0.12, alpha: 1), UIColor(red: 0.55, green: 0.36, blue: 0.96, alpha: 1)),
         ]
@@ -1027,6 +1027,9 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         l.text = title
         l.font = t.font(13, .semibold)
         l.textColor = t.text
+        // six Paper colours in a row: the whole name, a little smaller if it must
+        l.adjustsFontSizeToFitWidth = true
+        l.minimumScaleFactor = 0.75
         let h = UILabel()
         h.text = hint
         h.font = t.font(11)
@@ -1038,9 +1041,9 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             prev.frame = CGRect(x: 0, y: 0, width: box.width, height: 72)
             side.frame = CGRect(x: 8, y: 8, width: box.width * 0.28, height: 56)
             page.frame = CGRect(x: box.width * 0.28 + 14, y: 8, width: box.width * 0.72 - 22, height: 56)
-            btn.frame = CGRect(x: page.frame.minX + 8, y: page.frame.maxY - 18, width: 34, height: 10)
-            l.frame = CGRect(x: 10, y: 78, width: box.width - 20, height: 18)
-            h.frame = CGRect(x: 10, y: 96, width: box.width - 20, height: 16)
+            btn.frame = CGRect(x: page.frame.minX + 6, y: page.frame.maxY - 16, width: max(8, min(34, page.frame.width - 12)), height: 10)
+            l.frame = CGRect(x: 8, y: 78, width: box.width - 16, height: 18)
+            h.frame = CGRect(x: 8, y: 96, width: box.width - 16, height: 16)
         }
         b.addSubview(lay)
         lay.frame = b.bounds

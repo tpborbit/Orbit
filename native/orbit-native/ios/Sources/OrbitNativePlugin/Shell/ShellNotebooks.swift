@@ -68,6 +68,9 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// the white at each side, the same as every other page's (less in a narrow window)
+    static func margin(_ width: CGFloat) -> CGFloat { width < 500 ? 16 : 28 }
+
     private var lastW: CGFloat = 0
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -78,7 +81,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
                 self.top.set(self.st, folder: self.folder, favourites: self.favourites, query: self.query)
             }
         }
-        let th: CGFloat = 158
+        let th: CGFloat = 164
         let paper = st.theme.paper
         top.frame = CGRect(x: 0, y: safeAreaInsets.top + 8, width: bounds.width, height: th)
         let y = top.frame.maxY
@@ -394,7 +397,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         let h = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: "head", for: ip) as! ShellLabelHeader
         let text: String
         switch ip.section {
-        case 0: text = "Today canvas & continue where you left off"
+        case 0: text = "Continue where you left off"
         case 1: text = query.isEmpty ? "Folders" : "Folders found"
         case 3: text = "Inside your notebooks: text, handwriting and pictures"
         default: text = !query.isEmpty ? "Notebooks found" : favourites ? "Favourites" : folder.isEmpty ? "Notebooks" : "In this folder"
@@ -411,14 +414,14 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, insetForSectionAt section: Int) -> UIEdgeInsets {
         let n = self.collectionView(collectionView, numberOfItemsInSection: section)
         if section == 0 { return n == 0 ? .zero : UIEdgeInsets(top: 4, left: 0, bottom: 18, right: 0) }
-        return n == 0 ? .zero : UIEdgeInsets(top: 4, left: 28, bottom: 18, right: 28)
+        return n == 0 ? .zero : UIEdgeInsets(top: 4, left: ShellNotebooks.margin(bounds.width), bottom: 18, right: ShellNotebooks.margin(bounds.width))
     }
 
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, minimumInteritemSpacingForSectionAt section: Int) -> CGFloat { 16 }
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, minimumLineSpacingForSectionAt section: Int) -> CGFloat { section == 3 ? 8 : 18 }
 
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt ip: IndexPath) -> CGSize {
-        let w = collectionView.bounds.width - 56
+        let w = collectionView.bounds.width - ShellNotebooks.margin(bounds.width) * 2
         if ip.section == 0 { return CGSize(width: collectionView.bounds.width, height: 96) }
         if ip.section == 3 { return CGSize(width: w, height: 64) }
         if ip.section == 1 {
@@ -879,7 +882,7 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
     private let back = ShellHitButton(frame: .zero)
     private let title = UILabel()
     private let buttons = UIStackView()
-    private let field = UISearchTextField()
+    private let field = ShellSearchField()
     private let chips = UIScrollView()
     private let chipRow = UIStackView()
     private let rule = UIView()
@@ -901,10 +904,8 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
             guard let o = self?.owner else { return }
             o.open(folder: o.path(o.folder).dropLast().last?.id ?? "")
         }, for: .touchUpInside)
-        field.placeholder = "Search notebooks and folders"
         field.accessibilityIdentifier = "shell-search"
         field.addAction(UIAction { [weak self] _ in self?.owner?.search(self?.field.text ?? "") }, for: .editingChanged)
-        field.returnKeyType = .search
         field.delegate = self
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -974,11 +975,17 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         nb.accessibilityIdentifier = "shell-new-notebook"
         buttons.addArrangedSubview(nb)
         }
+        // each button as wide as its own words, like on the other pages (they were all as wide as the longest)
+        for v in buttons.arrangedSubviews {
+            guard let b = v as? UIButton else { continue }
+            b.configuration?.titleLineBreakMode = .byTruncatingTail
+            let snug = b.widthAnchor.constraint(equalToConstant: ceil(b.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width))
+            snug.priority = UILayoutPriority(999)
+            snug.isActive = true
+        }
         // never touch the text while you're typing
         if !field.isFirstResponder && field.text != query { field.text = query }
-        field.textColor = t.text
-        field.backgroundColor = t.hover
-        field.font = t.font(15)
+        field.style("Search notebooks and folders", theme: t)
         chipRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
         func chip(_ text: String, symbol: String?, on: Bool, tint: UIColor? = nil, action: @escaping () -> Void) -> UIButton {
             var c = UIButton.Configuration.filled()
@@ -992,7 +999,7 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
             }
             c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = t.font(13, .medium); return a }
             c.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)
-            let b = UIButton(configuration: c)
+            let b = ShellHitButton(configuration: c)
             b.addAction(UIAction { _ in action() }, for: .touchUpInside)
             return b
         }
@@ -1059,18 +1066,19 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let x: CGFloat = 28, w = bounds.width - 56
+        let x: CGFloat = ShellNotebooks.margin(bounds.width)
+        let w: CGFloat = bounds.width - x * 2
         let bs = buttons.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         let bw: CGFloat = back.isHidden ? 0 : 36
         back.frame = CGRect(x: x - 8, y: 10, width: 36, height: 40)
         title.frame = CGRect(x: x + bw, y: 6, width: w - bs.width - 12 - bw - pillRoom, height: 48)
         buttons.frame = CGRect(x: x + w - bs.width - pillRoom, y: 10, width: bs.width, height: bs.height)
         rule.frame = CGRect(x: x, y: 57, width: w, height: 1)
-        field.frame = CGRect(x: x, y: 66, width: min(w, 460), height: 36)
-        chips.frame = CGRect(x: 0, y: 112, width: bounds.width, height: 40)
+        field.frame = CGRect(x: x, y: 70, width: min(w, 460), height: 40)
+        chips.frame = CGRect(x: 0, y: 118, width: bounds.width, height: 40)
         let cs = chipRow.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         chipRow.frame = CGRect(x: x, y: 2, width: cs.width, height: 34)
-        chips.contentSize = CGSize(width: cs.width + 56, height: 38)
+        chips.contentSize = CGSize(width: cs.width + x * 2, height: 38)
     }
 }
 
@@ -1083,13 +1091,20 @@ final class ShellLabelHeader: UICollectionReusableView {
     }
     required init?(coder: NSCoder) { fatalError() }
     func set(_ text: String, theme t: ShellTheme) {
+        if t.paper {
+            // Paper's section titles, as on every other page (and as FOLDERS beside it)
+            label.attributedText = NSAttributedString(string: text.uppercased(), attributes: [.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .kern: 1.6, .foregroundColor: t.pInk])
+            return
+        }
+        label.attributedText = nil
         label.text = text
         label.font = t.font(15, .semibold)
         label.textColor = t.text2
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        label.frame = CGRect(x: 28, y: bounds.height - 32, width: bounds.width - 56, height: 26)
+        let x: CGFloat = ShellNotebooks.margin(bounds.width)
+        label.frame = CGRect(x: x, y: bounds.height - 32, width: bounds.width - x * 2, height: 26)
     }
 }
 
@@ -2076,7 +2091,7 @@ final class ShellFolderDrop: UIDropInteraction {
 }
 
 
-/// "Today canvas & continue where you left off": the Today canvas, then up to 15 recent notebooks, scrolling sideways
+/// "Continue where you left off": the Today canvas, then up to 15 recent notebooks, scrolling sideways
 final class ShellRecentStrip: UICollectionViewCell, UIContextMenuInteractionDelegate {
     private let scroll = UIScrollView()
     private let row = UIStackView()
@@ -2145,6 +2160,11 @@ final class ShellRecentStrip: UICollectionViewCell, UIContextMenuInteractionDele
     override func layoutSubviews() {
         super.layoutSubviews()
         scroll.frame = contentView.bounds
+        let side: CGFloat = ShellNotebooks.margin(bounds.width)
+        if scroll.contentInset.left != side {
+            scroll.contentInset = UIEdgeInsets(top: 0, left: side, bottom: 0, right: side)
+            scroll.contentOffset.x = -side
+        }
         let n = CGFloat(row.arrangedSubviews.count)
         let w = n * 260 + max(0, n - 1) * 16
         row.frame = CGRect(x: 0, y: 2, width: w, height: 92)

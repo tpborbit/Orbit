@@ -15,17 +15,20 @@ extension EditorViewController {
             for s in v.subviews { if let bad = sticksOut(s, page) { return bad } }
             return nil
         }
-        func walk(_ routes: [(String, String)], width: CGFloat?, tag: String) {
+        func walk(_ routes: [(String, String)], width: CGFloat?, tag: String, dark: Bool = false) {
             guard let r = OrbitShell.root else { SelfTest.log("design \(tag) FAIL (no shell)"); return }
             OrbitTour.dismiss(in: r)
             let full = r.superview?.bounds ?? r.bounds
             if let w = width { r.frame = CGRect(x: 0, y: 0, width: w, height: full.height) }
+            let light = OrbitShell.state.setting("theme", "system")
+            if dark { OrbitShell.command("settings", ["patch": ["theme": "dark"]]) }
             var wide: [String] = []
             var i = 0
             func visit() {
                 guard i < routes.count else {
                     r.frame = full
                     r.setNeedsLayout()
+                    if dark { OrbitShell.command("settings", ["patch": ["theme": light]]) }
                     SelfTest.busy -= 1
                     SelfTest.log(wide.isEmpty ? "design \(tag) PASS" : "design \(tag) FAIL (wider than the page: \(wide.joined(separator: ", ")))")
                     return
@@ -52,6 +55,7 @@ extension EditorViewController {
             ("native shell: design pictures 2", { walk(second, width: nil, tag: "wide2") }),
             ("native shell: design pictures 1 (Split View)", { walk(first, width: 375, tag: "narrow") }),
             ("native shell: design pictures 2 (Split View)", { walk(second, width: 375, tag: "narrow2") }),
+            ("native shell: design pictures (dark)", { walk([("/", "today"), ("/planner", "planner"), ("/tasks", "tasks"), ("/documents", "notebooks")], width: nil, tag: "dark", dark: true) }),
         ]
     }
 

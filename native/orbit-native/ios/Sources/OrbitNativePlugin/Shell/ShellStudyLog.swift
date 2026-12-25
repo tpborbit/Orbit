@@ -41,13 +41,10 @@ extension ShellPage {
         let dot = label("•", t.font(15, .bold), t.accentText)
         dot.setContentHuggingPriority(.required, for: .horizontal)
         let l = label(text, t.font(15), t.text, lines: 4)
-        let x = UIButton(type: .system)
-        x.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)), for: .normal)
-        x.tintColor = t.text3
-        x.accessibilityLabel = "Remove “\(text)”"
-        x.setContentHuggingPriority(.required, for: .horizontal)
+        // (beside the words, not on their first line's baseline: there it was squashed to a hairline)
+        let x = iconButton("xmark", "Remove “\(text)”", tint: t.text3, size: 12)
         x.addAction(UIAction { _ in OrbitShell.command("learnRemove", ["date": date, "index": index]) }, for: .touchUpInside)
-        return row([dot, l, x], spacing: 8, align: .firstBaseline)
+        return row([row([dot, l], spacing: 8, align: .firstBaseline), x], spacing: 8)
     }
 
     /// the last two weeks' lines, newest first

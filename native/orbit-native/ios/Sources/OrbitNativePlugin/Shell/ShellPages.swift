@@ -251,20 +251,43 @@ class ShellPage: UIView {
     /// button's words stay on one line, never squashed into a tall strip
     private func headerRow(_ col: UIView, _ title: String, _ font: UIFont, _ buttons: [UIView], less: CGFloat) -> UIStackView {
         var need: CGFloat = 0
+        var sizes: [CGFloat] = []
         for b in buttons {
-            if let u = b as? UIButton, var c = u.configuration {
+            // (‹ Today › in the Planner is one group, so it stays together)
+            let parts: [UIView] = (b as? UIStackView)?.arrangedSubviews ?? [b]
+            for p in parts {
+                guard let u = p as? UIButton, var c = u.configuration else { continue }
                 c.titleLineBreakMode = .byTruncatingTail
                 u.configuration = c
                 u.setContentCompressionResistancePriority(.required, for: .horizontal)
             }
-            need += b.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width + 8
+            let wide = b.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width
+            // one longer than the whole line (an exam's name) shortens its words
+            if wide > room - less { b.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+            sizes.append(wide)
+            need += wide + 8
         }
         let words = (title as NSString).size(withAttributes: [.font: font]).width
         if buttons.isEmpty { return row([col, spacer()], spacing: 8, align: .bottom) }
         if words + need + 16 > room - less {
-            // under the title; more than fits even there scrolls sideways
-            let bar: UIView = need > room - less ? strip(buttons) : row(buttons + [spacer()], spacing: 8)
-            return column([row([col, spacer()], spacing: 8, align: .bottom), bar], spacing: 12)
+            // under the title, on as many lines as they need: every button is in sight (scrolled sideways, Planner's
+            // Add event and Today's Plan were past the edge of a narrow window)
+            var lines: [UIView] = [row([col, spacer()], spacing: 8, align: .bottom)]
+            var line: [UIView] = []
+            var used: CGFloat = 0
+            for (i, b) in buttons.enumerated() {
+                if !line.isEmpty, used + sizes[i] > room - less {
+                    lines.append(row(line + [spacer()], spacing: 8))
+                    line = []
+                    used = 0
+                }
+                line.append(b)
+                used += sizes[i] + 8
+            }
+            lines.append(row(line + [spacer()], spacing: 8))
+            let all = column(lines, spacing: 8)
+            all.setCustomSpacing(12, after: lines[0])
+            return all
         }
         // (their own line, so controls of different heights sit on one middle)
         return row([col, spacer(), row(buttons, spacing: 8)], spacing: 8, align: .bottom)
@@ -391,9 +414,10 @@ class ShellPage: UIView {
         if action != nil {
             let c = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)))
             c.tintColor = t.text3
-            top.append(c)
+            // Paper has no box around it: at the far end the arrow looked like the next number's, so it follows the words
+            if t.paper { top.insert(c, at: 1) } else { top.append(c) }
         }
-        let box = card(nil, [row(top), row([label(value, t.font(26, .bold), t.text), n, spacer()], align: .lastBaseline)], padding: 14)
+        let box = card(nil, [row(top, spacing: t.paper ? 5 : 10), row([label(value, t.font(26, .bold), t.text), n, spacer()], align: .lastBaseline)], padding: 14)
         guard let a = action else { return box }
         let tap = ShellTap(box, action: a)
         tap.accessibilityLabel = "\(title): \(value)" + (note.isEmpty ? "" : ", \(note)")
@@ -745,6 +769,40 @@ final class ShellRow: UIStackView {
     }
 }
 
+/// the search box of every page, drawn like the one in Settings: flat, a magnifying glass, grey words you can read
+/// (the iPad's own search field floats on a shadow and its words are very faint)
+final class ShellSearchField: UITextField {
+    private let glass = UIImageView(image: UIImage(systemName: "magnifyingglass", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)))
+
+    init() {
+        super.init(frame: .zero)
+        glass.contentMode = .center
+        // (a box around it: a text field shrinks a bare picture to its own size)
+        let box = UIView(frame: CGRect(x: 0, y: 0, width: 36, height: 38))
+        glass.frame = CGRect(x: 4, y: 0, width: 28, height: 38)
+        box.addSubview(glass)
+        box.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        box.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        leftView = box
+        leftViewMode = .always
+        clearButtonMode = .whileEditing
+        returnKeyType = .search
+        autocorrectionType = .no
+        layer.cornerRadius = 11
+        layer.cornerCurve = .continuous
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func style(_ words: String, theme t: ShellTheme) {
+        font = t.font(15)
+        textColor = t.text
+        tintColor = t.accent
+        glass.tintColor = t.text3
+        backgroundColor = t.hover
+        attributedPlaceholder = NSAttributedString(string: words, attributes: [.foregroundColor: t.text3, .font: t.font(15)])
+    }
+}
+
 /// a text field that runs a closure on Return
 final class ShellEntry: UITextField, UITextFieldDelegate {
     let submit: (String) -> Void
@@ -858,9 +916,19 @@ final class ShellTimeline: UIView {
         }
         if blocks.isEmpty, !quiet.isEmpty {
             let a: [NSAttributedString.Key: Any] = [.font: theme.font(13), .foregroundColor: theme.text2]
-            let words = quiet as NSString
-            let size = words.size(withAttributes: a)
-            if size.width < bounds.width - 16 { words.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (barH - size.height) / 2), withAttributes: a) }
+            // clear of the line that marks now: in the middle, else on the longer side of it, else in fewer words
+            let now: CGFloat = showNow && Calendar.current.isDateInToday(day) ? x(Date()) : -20
+            let from: CGFloat = now > bounds.width / 2 ? 0 : max(0, now)
+            let to: CGFloat = now > bounds.width / 2 ? now : bounds.width
+            for text in [quiet, "Nothing planned yet"] {
+                let words = text as NSString
+                let size = words.size(withAttributes: a)
+                if size.width > to - from - 20 { continue }
+                var at: CGFloat = (bounds.width - size.width) / 2
+                if at < from + 10 || at + size.width > to - 10 { at = (from + to - size.width) / 2 }
+                words.draw(at: CGPoint(x: at, y: (barH - size.height) / 2), withAttributes: a)
+                break
+            }
         }
         if !tapAdded {
             tapAdded = true

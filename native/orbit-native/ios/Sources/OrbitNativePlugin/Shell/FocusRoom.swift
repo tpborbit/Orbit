@@ -886,6 +886,9 @@ final class FocusRoomView: UIView, UIGestureRecognizerDelegate {
         vc.modalPresentationStyle = .popover
         vc.overrideUserInterfaceStyle = own.dark ? .dark : .light
         vc.view.tintColor = own.accentText
+        // solid: on clear glass the clock's hand and ring ran through the words
+        vc.popoverPresentationController?.backgroundColor = .systemGroupedBackground
+        vc.view.backgroundColor = .systemGroupedBackground
         vc.popoverPresentationController?.sourceView = v
         vc.popoverPresentationController?.sourceRect = v.bounds
         opened = vc
