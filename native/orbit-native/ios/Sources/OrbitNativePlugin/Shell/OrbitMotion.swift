@@ -153,6 +153,7 @@ final class SettingsIndexRow: UIControl {
 /// Settings › About › What's new: the latest changes, newest first
 enum OrbitNews {
     static let items: [(String, String, String)] = [
+        ("square.grid.2x2", "Widgets", "Seven for the Home Screen, each in several sizes, and small ones for the Lock Screen. Tick tasks and start the focus timer right there. Hold the Home Screen, tap Edit, Add Widget, then Orbit."),
         ("rectangle.on.rectangle", "Flash cards at your pace", "New cards come a few at a time, paced to your exam. Undo an answer, skip a card, and practise the ones you forgot."),
         ("book", "Where is this from?", "A card made from a notebook shows its page. Tap it on the answer side to go there."),
         ("text.below.photo", "Handouts from slides", "In a notebook, ⋯ › Make a handout. Your slides get smaller, with lines beside them for notes."),
