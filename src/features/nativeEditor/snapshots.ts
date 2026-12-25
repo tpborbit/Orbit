@@ -9,7 +9,7 @@ import { createRoot } from 'react-dom/client'
 import { Layer, Stage } from 'react-konva'
 import type Konva from 'konva'
 import { db } from '../../db/db'
-import type { CanvasObject, OrbitDocument } from '../../db/types'
+import type { CanvasObject, CanvasObjectType, OrbitDocument } from '../../db/types'
 import { CanvasDataContext, InvertContext, ViewScaleContext, type CanvasData } from '../../canvas/context'
 import { ObjectNode } from '../../canvas/nodes'
 import { paperStyle } from '../../canvas/paper'
@@ -35,11 +35,46 @@ export interface Snapshot {
 
 const noop = () => {}
 
-export async function canvasData(doc: OrbitDocument): Promise<CanvasData> {
-  const [tasks, projects, goals, notes, documents, habits] = await Promise.all([db.tasks.toArray(), db.projects.toArray(), db.goals.toArray(), db.notes.toArray(), db.documents.toArray(), db.habits.toArray()])
-  const today = toDateKey()
-  const habitLogs = await db.habitLogs.toArray()
-  const sessionsToday = await db.focusSessions.where('date').equals(today).toArray()
+/** which stored lists each kind of card shows (see canvas/nodes.tsx); ink, text, shapes and pictures need none */
+type Lists = 'tasks' | 'projects' | 'goals' | 'notes' | 'documents' | 'habits' | 'sessions'
+const NEEDS: Record<CanvasObjectType, Lists[]> = {
+  stroke: [],
+  text: [],
+  shape: [],
+  image: [],
+  connector: [],
+  comment: [],
+  task: ['tasks', 'projects'],
+  project: ['tasks', 'projects'],
+  goal: ['tasks', 'goals'],
+  note: ['notes'],
+  // (a page put on a board shows that page's own cards too)
+  pdfPage: ['tasks', 'projects', 'goals', 'notes', 'documents', 'habits', 'sessions'],
+  document: ['documents'],
+  calendar: ['tasks'],
+  focus: ['tasks', 'sessions'],
+  habits: ['habits'],
+}
+const ALL = NEEDS.pdfPage
+export const listsFor = (objects?: Array<{ type: string }>): Set<Lists> => new Set(objects ? objects.flatMap((o) => NEEDS[o.type as CanvasObjectType] ?? ALL) : ALL)
+
+/**
+ * What the cards on a page show. `objects`: the items about to be drawn, so only the lists they need are read (a
+ * notebook's cover of plain ink read every notebook, task and note first).
+ */
+export async function canvasData(doc: OrbitDocument, objects?: Array<{ type: string }>): Promise<CanvasData> {
+  const need = listsFor(objects)
+  const read = <T>(k: Lists, get: () => PromiseLike<T[]>): PromiseLike<T[]> => (need.has(k) ? get() : Promise.resolve([]))
+  const [tasks, projects, goals, notes, documents, habits, habitLogs, sessionsToday] = await Promise.all([
+    read('tasks', () => db.tasks.toArray()),
+    read('projects', () => db.projects.toArray()),
+    read('goals', () => db.goals.toArray()),
+    read('notes', () => db.notes.toArray()),
+    read('documents', () => db.documents.toArray()),
+    read('habits', () => db.habits.toArray()),
+    read('habits', () => db.habitLogs.toArray()),
+    read('sessions', () => db.focusSessions.where('date').equals(toDateKey()).toArray()),
+  ])
   return {
     allTasks: tasks,
     tasks: new Map(tasks.map((t) => [t.id, t])),
@@ -132,7 +167,7 @@ export async function renderSnapshots(doc: OrbitDocument, objects: CanvasObject[
   const rich = objects.filter((o) => !NATIVE_TYPES.has(o.type))
   if (!rich.length) return
   trail(`drawing ${rich.length} items as pictures`)
-  const data = await canvasData(doc)
+  const data = await canvasData(doc, rich)
   const byPage = new Map<string, CanvasObject[]>()
   for (const o of rich) {
     const pid = o.ownerId.slice(doc.id.length + 1)

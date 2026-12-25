@@ -66,8 +66,8 @@ function Boot({ children }: { children: ReactNode }) {
     ;(async () => {
       try {
         await ensureSeeded()
-        // Ask the browser to keep IndexedDB data even under storage pressure.
-        await navigator.storage?.persist?.().catch(() => false)
+        // Ask the browser to keep IndexedDB data even under storage pressure (Orbit opens without waiting for the answer).
+        void navigator.storage?.persist?.().catch(() => false)
         const s = await getSettings()
         useFocus.getState().applyPrefs(s.focus)
         startFocusTicker()
