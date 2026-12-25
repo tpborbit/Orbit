@@ -44,7 +44,7 @@ import { deleteMyAccount, signOut } from '../../sync/auth'
 import { notebooksInCloud, onHeldChange, setNotebooksInCloud } from '../../sync/held'
 import { setNoAccount } from '../../sync/noAccount'
 import { ACCOUNT_DELETE_READY } from '../../sync/backend'
-import { checkFolders, chooseFolder, fillFolders, foldersOff, useFolders } from '../sync/folderSync'
+import { checkFolders, chooseFolder, fillFolders, foldersOff, forgetFolderNotes, useFolders } from '../sync/folderSync'
 import { writableTargets, savePlannerEvent as saveEv, deletePlannerEvent, useCalendars, connectDeviceCalendars, disconnectDeviceCalendars, setCalendarShown, setAccountShown, accountOf, loadCalendars } from '../calendar/events'
 import { TOOLBAR_ITEM_LABEL } from '../../canvas/ToolbarCustomizer'
 import { importAnyFile, importIntoDoc } from '../../pdf/ImportDialog'
@@ -755,6 +755,7 @@ export function useNativeShellBridge() {
           const was = await foldersOff(true)
           try {
             await importBackup(new File([bin], 'backup.zip', { type: 'application/zip' }))
+            await forgetFolderNotes()
           } catch (e) {
             for (const slot of was) await chooseFolder(slot, true)
             throw e

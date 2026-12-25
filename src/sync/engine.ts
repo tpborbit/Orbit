@@ -485,6 +485,8 @@ async function push() {
 
 async function pushBatches(markPushed: () => void) {
   for (;;) {
+    // (notebooks let back into this cloud meanwhile: it is looked at before they go up)
+    if (lookFirst) return void (again = true)
     const batch = await db.syncOutbox
       .orderBy('at')
       .filter((e) => !heldBack(e.table) && (stuck.get(e.k) ?? 0) < Date.now())

@@ -354,10 +354,16 @@ export async function foldersOff(keep = false): Promise<string[]> {
   while (turns.size) await Promise.all(turns.values())
   unfinished.clear()
   setNotebooksInCloud(true)
-  await tombs.clear()
-  await news.clear()
+  // (before a restore they are kept until it worked: forgetFolderNotes)
+  if (!keep) await forgetFolderNotes()
   useFolders.setState({ on: [], phase: 'off', out: 0, in: 0, up: 0, problem: '' })
   return was
+}
+
+/** what was noted for the folder (made and deleted here) no longer counts */
+export async function forgetFolderNotes() {
+  await tombs.clear()
+  await news.clear()
 }
 
 function notebookOf(ownerId: string) {
