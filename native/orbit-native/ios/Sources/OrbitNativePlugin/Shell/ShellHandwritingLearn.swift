@@ -238,12 +238,7 @@ final class HandwritingLearnController: UIViewController {
             let dy = CGFloat(y) - (lows.isEmpty ? 0 : lows[lows.count / 2])
             self.pad.write(all.map { s in s.enumerated().map { $0.offset % 3 == 1 ? $0.element + dy : $0.element } })
             self.take()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
-                guard let self = self else { return }
-                let f = self.found[0] ?? (0, 0)
-                SelfTest.log(f.0 == 16 && f.1 == 16 && self.after.strokeCount > 4 ? "hw learn PASS (16 letters)" : "hw learn FAIL (found \(f), preview \(self.after.strokeCount))")
-                SelfTest.picture("hw-learn")
-            }
+            self.testAnswer(0)
         })
     }
 }
@@ -259,6 +254,18 @@ enum ShellHandwritingRead {
             try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
             let t = (req.results ?? []).sorted { $0.boundingBox.minX < $1.boundingBox.minX }.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
             DispatchQueue.main.async { done(t.isEmpty ? nil : t) }
+        }
+    }
+
+    /// (a busy Mac takes a few seconds)
+    private func testAnswer(_ tries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self = self else { return }
+            let f = self.found[0] ?? (0, 0)
+            let good = f.0 == 16 && f.1 == 16 && self.after.strokeCount > 4
+            if !good && tries < 14 { self.testAnswer(tries + 1); return }
+            SelfTest.log(good ? "hw learn PASS (16 letters)" : "hw learn FAIL (found \(f), preview \(self.after.strokeCount))")
+            SelfTest.picture("hw-learn")
         }
     }
 }

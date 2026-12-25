@@ -70,6 +70,8 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         OrbitTrail.start()
         // this window joins the others (they tell each other what changed)
         joinWindows()
+        // the web part may be ended by iPadOS before its first page came
+        watchStart()
         // build 1058's extra notebook copies (no longer used; the notebooks themselves are in the app's database)
         DispatchQueue.global(qos: .background).async {
             let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

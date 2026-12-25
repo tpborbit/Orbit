@@ -93,3 +93,11 @@ jobs:
         with:
           name: simtest
           path: out
+      # green only when the app went through all of it and nothing failed
+      - name: Did it pass?
+        run: |
+          grep -h "ORBITTEST" out/console.log | grep -v "ORBITTEST step" > r.txt || true
+          echo "passed: $(grep -c PASS r.txt)  failed: $(grep -c FAIL r.txt)"
+          grep FAIL r.txt | cut -c1-300 || true
+          grep -q "ORBITTEST done" r.txt || { echo "::error::the self-test did not finish"; exit 1; }
+          ! grep -q FAIL r.txt || { echo "::error::some checks failed"; exit 1; }
