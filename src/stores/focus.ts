@@ -82,18 +82,13 @@ let completing: string | null = null
 /** the store saves itself on every change, each tick of the clock too: what is already stored isn't written again
  * (the timer's text only changes when it starts, pauses or ends, but the disk was written four times a second) */
 export function writtenOnce(to: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) {
-  let last: string | null = null
   return {
-    getItem: (k: string) => (last = to.getItem(k)),
+    getItem: (k: string) => to.getItem(k),
+    // (compared with what is there now: another Orbit window may have written since)
     setItem: (k: string, v: string) => {
-      if (v === last) return
-      to.setItem(k, v)
-      last = v
+      if (to.getItem(k) !== v) to.setItem(k, v)
     },
-    removeItem: (k: string) => {
-      last = null
-      to.removeItem(k)
-    },
+    removeItem: (k: string) => to.removeItem(k),
   }
 }
 

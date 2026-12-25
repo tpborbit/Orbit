@@ -127,7 +127,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
 
     func apply(_ s: ShellState) {
         st = s
-        SavedCovers.tidy(s.docs.map { $0.id })
+        SavedCovers.tidy(s.docs.filter { !$0.locked }.map { $0.id }, any: !s.docs.isEmpty)
         if !folder.isEmpty && !st.folders.contains(where: { $0.id == folder }) { folder = "" }
         recompute()
         top.set(st, folder: folder, favourites: favourites, query: query)
@@ -966,9 +966,9 @@ enum SavedCovers {
     }
 
     private static var tidied = false
-    /// once a start: covers of notebooks that are gone (main thread)
-    static func tidy(_ ids: [String]) {
-        guard !tidied, !ids.isEmpty else { return }
+    /// once a start: covers of notebooks that are gone, or locked now (main thread)
+    static func tidy(_ ids: [String], any: Bool) {
+        guard !tidied, any else { return }
         tidied = true
         let keep = Set(ids.map { name($0) })
         queue.async {
