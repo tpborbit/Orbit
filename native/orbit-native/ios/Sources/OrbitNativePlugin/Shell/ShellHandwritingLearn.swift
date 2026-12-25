@@ -256,9 +256,11 @@ enum ShellHandwritingRead {
             DispatchQueue.main.async { done(t.isEmpty ? nil : t) }
         }
     }
+}
 
+extension HandwritingLearnController {
     /// (a busy Mac takes a few seconds)
-    private func testAnswer(_ tries: Int) {
+    fileprivate func testAnswer(_ tries: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self = self else { return }
             let f = self.found[0] ?? (0, 0)
