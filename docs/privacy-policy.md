@@ -22,7 +22,7 @@ If you choose a folder in iCloud Drive, Google Drive or another service, the app
 ## If you sign in
 
 - **Your account:** your email address and an account number. If you use Sign in with Apple or Google, they tell us your email address (Apple can hide it).
-- **What syncs:** tasks, planner, cards and focus history. Notebooks, PDFs, pictures and recordings sync too, unless you choose to keep them out of our cloud in Settings › Where your notes are kept.
+- **What syncs:** tasks, planner, cards and focus history. Notebooks, PDFs, pictures and recordings sync too, unless you choose to keep them out of our cloud in Settings › Where notes are kept.
 
 This is stored by Supabase, our hosting provider, on servers in Singapore. It is sent encrypted (HTTPS) and each account can only reach its own data. It is not end-to-end encrypted: the developer could technically read it. We only do so if you ask us for help with it or the law requires it.
 
@@ -55,7 +55,7 @@ These receive what is needed, and only when you use the feature:
 - Your own cloud folder: until you delete it there.
 - Crash reports: [90 days].
 
-You can delete your account and everything stored with it [in Settings › Where your notes are kept, or by writing to us].
+You can delete your account and everything stored with it [in Settings › Where notes are kept, or by writing to us].
 
 ## Your rights
 

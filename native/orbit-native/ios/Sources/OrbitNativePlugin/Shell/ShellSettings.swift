@@ -404,7 +404,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         let pHandwriting = Page(id: "handwriting", title: "My handwriting", hint: "Type, and it comes out in your hand: Text tool › My handwriting", symbol: "signature", tint: col(140, 98, 206),
              status: handStatus,
              groups: [Group(title: nil, rows: ShellHandwriting.settingsRows(root), footer: "It syncs and is backed up with your notes.")])
-        let pKeep = Page(id: "keep", title: "Where your notes are kept", hint: "Always on this iPad. Your own iCloud, Google Drive or OneDrive brings them to your other iPads", symbol: "tray.full.fill", tint: col(62, 146, 204),
+        let pKeep = Page(id: "keep", title: "Where notes are kept", hint: "On this iPad, and in your own cloud if you like", symbol: "tray.full.fill", tint: col(62, 146, 204),
              status: keepStatus.short, groups: keepGroups())
         let pStorage = Page(id: "storage", title: "Backup & files", hint: "Copies on this iPad and in your cloud folders", symbol: "externaldrive.fill", tint: col(62, 146, 204),
              status: backupStatus, groups: [
