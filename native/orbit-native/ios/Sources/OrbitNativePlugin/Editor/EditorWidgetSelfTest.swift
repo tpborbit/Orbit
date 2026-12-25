@@ -1,0 +1,145 @@
+import SwiftUI
+import UIKit
+
+/// The Home Screen widgets in the simulator's self-test: a picture of every widget in every size (sizes of the big
+/// and the small iPads, light and dark, a full day, long names, nothing at all), and what a press on one does.
+extension EditorViewController {
+    static func widgetShellSteps() -> [(String, () -> Void)] {
+        guard #available(iOS 17.0, *) else { return [] }
+        return [
+            ("native shell: widgets' pictures", {
+                MainActor.assumeIsolated {
+                    var bad: [String] = []
+                    let day = OWSample.day()
+                    let scenes: [(String, OWSnapshot?, Bool, Bool)] = [
+                        ("light", day, false, false), ("dark", day, true, false), ("mini", WidgetPictures.long(day), false, true),
+                        ("empty", OWSnapshot(), false, false), ("real", OWStore.read(), false, false),
+                    ]
+                    for (name, s, dark, mini) in scenes where !WidgetPictures.sheet(name, s, dark: dark, mini: mini) { bad.append(name) }
+                    var run = day
+                    let now = Date().timeIntervalSince1970 * 1000
+                    run.apply(OWAct(at: now - 560_000, kind: "focus", what: "start", minutes: 25))
+                    if !WidgetPictures.sheet("running", run, dark: false, mini: false) { bad.append("running") }
+                    SelfTest.log(bad.isEmpty ? "widgets pictures PASS" : "widgets pictures FAIL (\(bad.joined(separator: ", ")))")
+                }
+            }),
+            ("native shell: widgets show what Today shows", {
+                let s = OrbitWidgets.snapshot(OrbitShell.state)
+                let st = OrbitShell.state
+                let today = ShellDates.key()
+                let mine = st.tasks.filter { let d = $0.str("dueDate"); return !d.isEmpty && (d == today || (d < today && $0.str("status") != "done")) || ($0.str("status") == "done" && OrbitWidgets.doneToday($0.str("completedAt"))) }
+                let due = ShellPage.cardDecks(st.cards).reduce(0) { $0 + $1.due }
+                let streak = OrbitShell.root?.pages["/"]?.streak() ?? -1
+                let locked = Set(st.docs.filter { $0.locked }.map { $0.id })
+                var bad: [String] = []
+                if s.plan(Date()).count != min(120, mine.count) { bad.append("plan \(s.plan(Date()).count) not \(mine.count)") }
+                if s.cardsDue(Date()) != due { bad.append("cards \(s.cardsDue(Date())) not \(due)") }
+                if s.streak(Date()) != streak { bad.append("streak \(s.streak(Date())) not \(streak)") }
+                if s.docs.contains(where: { locked.contains($0.id) }) { bad.append("a locked notebook") }
+                SelfTest.log(bad.isEmpty ? "widgets same numbers PASS (\(mine.count) tasks, \(due) cards, \(s.events.count) events, \(s.docs.count) notebooks)" : "widgets same numbers FAIL (\(bad.joined(separator: "; ")))")
+                SelfTest.log(OWStore.isShared ? "widgets shared store PASS" : "widgets shared store FAIL")
+            }),
+            ("native shell: a tick on a widget", {
+                let title = "Widget tick \(Int(Date().timeIntervalSince1970))"
+                OrbitShell.command("addToday", ["title": title])
+                WidgetPictures.wait(12, { OrbitShell.state.tasks.contains { $0.str("title") == title } }) { there in
+                    guard there, let id = OrbitShell.state.tasks.first(where: { $0.str("title") == title })?.str("id") else { SelfTest.log("widgets tick FAIL (no task)"); return }
+                    // (pressed a moment after it was made)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        OWStore.add(OWAct(kind: "task", task: id, done: true))
+                        let at = OWStore.read()?.tasks.first { $0.id == id }?.done == true
+                        WidgetPictures.wait(12, { OrbitShell.state.tasks.first { $0.str("id") == id }?.str("status") == "done" && OWStore.actions().isEmpty }) { ok in
+                            SelfTest.log(ok ? "widgets tick PASS (shown at once: \(at))" : "widgets tick FAIL (\(OWStore.actions().count) waiting)")
+                            OrbitShell.command("deleteTask", ["id": id])
+                        }
+                    }
+                }
+            }),
+            ("native shell: the focus widget's buttons", {
+                OrbitShell.command("focusStop")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    let now = Date().timeIntervalSince1970 * 1000
+                    OWStore.add(OWAct(at: now - 60_000, kind: "focus", what: "start", minutes: 50))
+                    WidgetPictures.wait(8, { OrbitShell.state.focusStatus == "running" }) { ran in
+                        let left = OrbitShell.state.focusLeft
+                        OWStore.add(OWAct(kind: "focus", what: "pause"))
+                        WidgetPictures.wait(8, { OrbitShell.state.focusStatus == "paused" }) { paused in
+                            let ok = ran && paused && abs(left - 49 * 60) < 15
+                            SelfTest.log(ok ? "widgets focus PASS" : "widgets focus FAIL (ran \(ran), paused \(paused), left \(Int(left)))")
+                            OrbitShell.command("focusStop")
+                        }
+                    }
+                }
+            }),
+            ("native shell: a tap on a widget opens its page", {
+                OrbitShell.root?.go("/")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    OrbitShell.command("widgetOpen", ["place": "week", "id": ""])
+                    WidgetPictures.wait(6, { OrbitShell.root?.section == "/analytics" }) { ok in
+                        SelfTest.log(ok ? "widgets open PASS" : "widgets open FAIL (\(OrbitShell.root?.section ?? "nothing"))")
+                        OrbitShell.root?.go("/")
+                    }
+                }
+            }),
+        ]
+    }
+}
+
+@available(iOS 17.0, *)
+enum WidgetPictures {
+    static func wait(_ seconds: Double, _ test: @escaping () -> Bool, _ done: @escaping (Bool) -> Void) {
+        if test() { done(true); return }
+        if seconds <= 0 { done(false); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { wait(seconds - 0.25, test, done) }
+    }
+
+    /// long names, many of everything
+    static func long(_ day: OWSnapshot) -> OWSnapshot {
+        var s = day
+        s.tasks = s.tasks.map { var t = $0; t.title += " and everything about the autonomic nervous system"; return t }
+        for i in 0..<9 { s.tasks.append(OWTask(id: "x\(i)", title: "อ่านบทที่ \(i + 1) ยาที่ใช้รักษาโรคหัวใจและหลอดเลือด", due: s.day)) }
+        s.exams = s.exams.map { var e = $0; e.title = "Integrated cardiovascular and respiratory " + e.title; return e }
+        s.docs = s.docs.map { var d = $0; d.title = "Lecture 8 · " + d.title + " with notes from the review class"; d.pages = 1248; return d }
+        s.decks = (0..<9).map { OWDeck(name: "Pharmacology of the autonomic nervous system \($0)", due: 120 - $0) }
+        s.week = [1240, 88, 96, 104, 57, 61, 43]
+        s.events = s.events.map { var e = $0; e.title += " with Professor Somchai"; e.place = "Lecture theatre 2, Building 14"; return e }
+        s.subjects = [OWSubject(name: "Pharmacology of the autonomic nervous system", minutes: 1185)]
+        return s
+    }
+
+    /// every widget in every size on one picture (Documents/tour/widgets-<name>.png)
+    @MainActor static func sheet(_ name: String, _ s: OWSnapshot?, dark: Bool, mini: Bool) -> Bool {
+        let m = OWMoment(date: Date(), snapshot: s)
+        let t = OWTheme(look: m.s.look, dark: dark || m.s.look.night)
+        let a: CGFloat = mini ? 141 : 170, b: CGFloat = mini ? 305.5 : 378.5, c: CGFloat = mini ? 634.5 : 795
+        func box<V: View>(_ v: V, _ w: CGFloat, _ h: CGFloat) -> some View {
+            v.frame(width: w, height: h).background(t.bg).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        func column<V: View>(@ViewBuilder _ make: @escaping (OWSize) -> V) -> some View {
+            VStack(alignment: .leading, spacing: 18) { box(make(.small), a, a); box(make(.medium), b, a); box(make(.large), b, b) }
+        }
+        let all = VStack(alignment: .leading, spacing: 24) {
+            HStack(alignment: .top, spacing: 18) { column { OWToday(m: m, t: t, size: $0) }; column { OWPlan(m: m, t: t, size: $0) }; column { OWExamView(m: m, t: t, size: $0) }; column { OWCards(m: m, t: t, size: $0) } }
+            HStack(alignment: .top, spacing: 18) {
+                column { OWContinue(m: m, t: t, size: $0) }; column { OWFocusView(m: m, t: t, size: $0) }; column { OWWeek(m: m, t: t, size: $0) }
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 14) { OWExamLock(m: m, kind: .round).frame(width: 76, height: 76); OWCardsLock(m: m).frame(width: 76, height: 76); OWFocusLock(m: m).frame(width: 76, height: 76) }
+                    OWTodayLock(m: m, line: false).frame(width: 172, height: 76)
+                    OWExamLock(m: m, kind: .box).frame(width: 172, height: 76)
+                    OWTodayLock(m: m, line: true).frame(width: 260, alignment: .leading)
+                    OWExamLock(m: m, kind: .line).frame(width: 260, alignment: .leading)
+                }.foregroundStyle(.white)
+            }
+            box(OWToday(m: m, t: t, size: .wide), c, b)
+        }
+        .padding(30)
+        .background(Color(ow: dark ? "#33404a" : "#8b9a94"))
+        .environment(\.colorScheme, dark ? .dark : .light)
+        let r = ImageRenderer(content: all)
+        r.scale = 1.5
+        guard let img = r.uiImage, let d = img.pngData() else { return false }
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("tour", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return (try? d.write(to: dir.appendingPathComponent("widgets-\(name).png"))) != nil
+    }
+}

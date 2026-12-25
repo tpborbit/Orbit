@@ -265,6 +265,27 @@ export function handleOpenedFiles(h: OpenHandler) {
   for (const f of waiting.splice(0)) h(f)
 }
 
+export interface WidgetPlace {
+  place: string
+  id: string
+}
+/** com.ponpaul.orbit://open/<place>?id=… (Widgets/WidgetLook.swift OWLink), else null */
+export function widgetPlace(url: string): WidgetPlace | null {
+  const m = /^com\.ponpaul\.orbit:\/\/open\/([a-z]+)(?:\?id=([^&#]*))?$/.exec(url)
+  return m ? { place: m[1], id: plainName(m[2] ?? '') } : null
+}
+let onWidgetOpen: ((w: WidgetPlace) => void) | null = null
+let widgetWaiting: WidgetPlace | null = null
+/** the native layout is ready to go where a widget points (null: it's gone) */
+export function handleWidgetOpen(h: ((w: WidgetPlace) => void) | null) {
+  onWidgetOpen = h
+  if (h && widgetWaiting) {
+    const w = widgetWaiting
+    widgetWaiting = null
+    h(w)
+  }
+}
+
 let started = false
 /** call once at start (does nothing on the website) */
 export async function initNative() {
@@ -276,6 +297,15 @@ export async function initNative() {
   const seen = new Map<string, number>()
   const route = async (url: string) => {
     const now = Date.now()
+    // a tap on a Home Screen widget (it may be tapped again soon; at start the address arrives twice)
+    const w = widgetPlace(url)
+    if (w) {
+      if (now - (seen.get(url) ?? 0) < 1500) return
+      seen.set(url, now)
+      if (onWidgetOpen) onWidgetOpen(w)
+      else widgetWaiting = w
+      return
+    }
     if (now - (seen.get(url) ?? 0) < 8000) return
     seen.set(url, now)
     // Android "Open with": the OrbitNative plugin copies the file and sends 'openFile' instead

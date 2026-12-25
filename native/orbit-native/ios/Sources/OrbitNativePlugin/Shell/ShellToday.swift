@@ -57,7 +57,7 @@ final class ShellToday: ShellPage {
         let by = focusByDay()
         let focusToday = by[today] ?? 0
         let tasks = st.tasks
-        let mine = tasks.filter { let d = $0.str("dueDate"); return !d.isEmpty && (d == today || (d < today && $0.str("status") != "done")) || ($0.str("status") == "done" && $0.str("completedAt").hasPrefix(today)) }
+        let mine = tasks.filter { let d = $0.str("dueDate"); return !d.isEmpty && (d == today || (d < today && $0.str("status") != "done")) || ($0.str("status") == "done" && OrbitWidgets.doneToday($0.str("completedAt"))) }
             .sorted { ($0.str("status") == "done" ? 1 : 0, $0.str("dueTime")) < ($1.str("status") == "done" ? 1 : 0, $1.str("dueTime")) }
         let doneCount = mine.filter { $0.str("status") == "done" }.count
         let weekStart = ShellDates.startOfWeek(Date())

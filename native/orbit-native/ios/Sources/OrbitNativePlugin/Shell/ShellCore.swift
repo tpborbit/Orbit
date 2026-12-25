@@ -322,6 +322,7 @@ enum OrbitShell {
         }
         if let th = json["theme"] as? [String: Any] { ShellGate.remember(theme: th) }
         inst.root?.apply(inst.state)
+        OrbitWidgets.started()
     }
 
     /// what changed (or, without "partial", everything); false: it couldn't be taken in, the web app sends it all again
@@ -333,6 +334,7 @@ enum OrbitShell {
         let quiet = ShellState.quiet(json)
         if let root = inst.root, !(quiet && root.section != "settings"), !(root.covered && json["route"] == nil && json["theme"] == nil) { root.apply(inst.state) }
         if quiet { return true }
+        OrbitWidgets.changed()
         NotificationCenter.default.post(name: OrbitShell.changed, object: nil)
         // the study reminder follows what's due (only when it's on)
         if ShellStudyReminder.minute != nil { ShellStudyReminder.schedule(inst.state) }
@@ -374,10 +376,17 @@ enum OrbitShell {
             if let id = d["fileId"] as? String { root?.notebooks.fileReady(id) }
         case "events":
             ShellEvents.store(d)
+            OrbitWidgets.changed()
             root?.refreshPage()
         case "eventsChanged":
             ShellEvents.clear()
+            OrbitWidgets.changed()
             root?.refreshPage()
+        case "widgetDone":
+            // what was pressed on the widgets is carried out
+            OrbitWidgets.done(d["ids"] as? [String] ?? [])
+        case "widgetOpen":
+            OrbitWidgets.open(d.str("place"), d.str("id"))
         case "icons":
             ShellIconsController.shown?.load(d)
         case "access":
@@ -416,7 +425,10 @@ enum OrbitShell {
                 // (a locked notebook's page is never kept on the disk)
                 let now: ShellState = instance(for: host)?.state ?? OrbitShell.state
                 let locked = now.doc(id)?.locked ?? true
-                SavedCovers.take(id, key: key, base64: b, save: !locked) { [weak root] in root?.notebooks.coverReady(id) }
+                SavedCovers.take(id, key: key, base64: b, save: !locked) { [weak root] in
+                    root?.notebooks.coverReady(id)
+                    if !locked { OrbitWidgets.coverReady(id, key: key) }
+                }
             }
         default: break
         }

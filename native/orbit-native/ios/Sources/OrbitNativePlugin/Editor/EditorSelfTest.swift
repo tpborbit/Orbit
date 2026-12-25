@@ -883,6 +883,7 @@ extension EditorViewController {
         if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.focusShellSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0 == "close editor → home (pets)" }) { all.insert(contentsOf: speedSelfTestSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.speedShellSteps(), at: i) }
+        if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.widgetShellSteps(), at: i) }
         let steps = SelfTest.tour ? paperTour() : all
         selfTestFirstTool = tool
         // heartbeat: when these stop, the main thread froze

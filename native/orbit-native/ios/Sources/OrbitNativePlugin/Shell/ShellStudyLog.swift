@@ -9,7 +9,7 @@ extension ShellPage {
         let yesterday = ShellDates.key(Date().addingTimeInterval(-86400))
         let focused = focusByDay()[today] ?? 0
         let cardsToday = st.cards.filter { $0.str("reviewedOn") == today }.count
-        let doneToday = st.tasks.filter { $0.str("status") == "done" && $0.str("completedAt").hasPrefix(today) }.count
+        let doneToday = st.tasks.filter { $0.str("status") == "done" && OrbitWidgets.doneToday($0.str("completedAt")) }.count
         var body: [UIView] = []
         func fact(_ value: String, _ what: String, _ symbol: String) -> UIView {
             let iv = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))

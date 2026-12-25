@@ -46,7 +46,8 @@ import { TOOLBAR_ITEM_LABEL } from '../../canvas/ToolbarCustomizer'
 import { importAnyFile, importIntoDoc } from '../../pdf/ImportDialog'
 import { searchEverything } from '../../pdf/searchAll'
 import type { ToolbarItem } from '../../db/types'
-import { OrbitNative, isAndroidApp, isIosApp, readNativeFile } from '../../native'
+import { OrbitNative, handleWidgetOpen, isAndroidApp, isIosApp, readNativeFile } from '../../native'
+import { runWidgetActions, type WidgetAction } from './widgets'
 import { ensureCopied } from '../../pdf/nativePdf'
 import { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled } from '../nativeEditor/flags'
 import { deleteAllData, exportBackup, importBackup } from '../../lib/backup'
@@ -486,6 +487,8 @@ export function useNativeShellBridge() {
           // another Orbit window already has the native layout: this one keeps the web layout
           void OrbitNative.shellStart({ json }).then((r) => {
             if (r && r.owner === false) notOwner = true
+            // opened from a Home Screen widget: there now
+            else handleWidgetOpen((w) => void run({ cmd: 'widgetOpen', ...w }))
           })
           return
         }
@@ -1059,6 +1062,26 @@ export function useNativeShellBridge() {
         case 'dayBoard':
           nav(`/board/${(await getDayBoard(s('date') || toDateKey())).id}`)
           break
+        // ---- Home Screen widgets (Shell/OrbitWidgets.swift)
+        case 'widgetActions': {
+          const ids = await runWidgetActions((c.list as WidgetAction[] | undefined) ?? [])
+          if (ids.length) void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'widgetDone', ids }) })
+          break
+        }
+        case 'widgetOpen': {
+          const place = s('place')
+          const to: Record<string, string> = { today: '/', cards: '/', addtask: '/', tasks: '/tasks', exam: '/tasks', addexam: '/tasks', planexam: '/tasks', focus: '/focus', week: '/analytics', notebooks: '/documents' }
+          if (place === 'quicknote') nav(`/doc/${(await getDayNotebook(toDateKey())).id}`)
+          else if (place === 'doc' || place === 'last') {
+            // the notebook on the widget; gone meanwhile: the library
+            const d = place === 'doc' ? await db.documents.get(s('id')) : docs.filter((x) => !x.isPlanner && !x.locked).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+            nav(d ? `/doc/${d.id}` : '/documents')
+          } else if (to[place]) {
+            nav(to[place])
+            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'widgetOpen', place, id: s('id') }) })
+          }
+          break
+        }
         // ---- focus
         case 'focusStart':
           if (c.taskId !== undefined || c.subject !== undefined) useFocus.getState().setLink({ taskId: s('taskId') || undefined, subject: s('subject') || undefined })
@@ -1550,6 +1573,7 @@ export function useNativeShellBridge() {
       }
     })
     return () => {
+      handleWidgetOpen(null)
       window.removeEventListener('hashchange', remember)
       subs.forEach((x) => x.unsubscribe())
       versionsSub?.unsubscribe()

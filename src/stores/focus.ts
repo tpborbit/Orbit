@@ -48,6 +48,8 @@ interface FocusStore {
   /** finish the current session now, counting it as completed */
   finishNow: () => void
   ackCafe: (sessionId: string) => void
+  /** the Home Screen widget's buttons, each pressed at its own moment (maybe hours ago), oldest first */
+  pressed: (list: Array<{ what: string; at: number; minutes: number }>) => Promise<void>
   timer: T.TimerState
   now: number
   /** Study With Me video (StudyVideo.id) docked alongside the session */
@@ -78,6 +80,7 @@ interface FocusStore {
 }
 
 let completing: string | null = null
+let holding = 0
 
 /** the store saves itself on every change, each tick of the clock too: what is already stored isn't written again
  * (the timer's text only changes when it starts, pauses or ends, but the disk was written four times a second) */
@@ -203,13 +206,42 @@ export const useFocus = create<FocusStore>()(
       },
       ackCafe: (id) => set({ cafeAcked: id }),
 
+      pressed: async (list) => {
+        // (meanwhile the clock doesn't end a session by itself: a pause may still be coming)
+        holding++
+        try {
+          for (const { what, at, minutes } of list) {
+            // (a clock set back: never in the future)
+            const then = Math.min(at, Date.now())
+            await settleUntil(then)
+            const t = get().timer
+            if (what === 'start') {
+              if (t.mode === 'focus' && t.status !== 'idle') continue
+              // a break still going on ends here
+              if (t.mode !== 'focus') await get().setMode('focus')
+              const planned = Math.max(1, Math.min(600, minutes || 25)) * 60_000
+              set((s) => ({ timer: T.start({ ...T.reset(s.timer, planned), note: undefined }, then, newId()), now: Date.now() }))
+            } else if (what === 'pause') set({ timer: T.pause(t, then) })
+            else if (what === 'resume') set({ timer: T.resume(t, then) })
+            else if (what === 'finish' && t.status !== 'idle') {
+              const going = t.status === 'paused' ? T.resume(t, then) : t
+              set({ timer: { ...going, plannedMs: Math.max(1000, T.elapsed(going, then)) } })
+              await settleUntil(then)
+            }
+          }
+          await settleUntil(Date.now())
+        } finally {
+          holding--
+        }
+      },
+
       tick: (now) => {
         const t = get().timer
         // nothing counts down: `now` moves on once a minute (the pages' greeting and day), not four times a second
         const since = now - get().now
         if (t.status !== 'running' && since >= 0 && since < 60_000) return
         set({ now })
-        if (T.isFinished(t, now) && t.sessionId && completing !== t.sessionId) {
+        if (!holding && T.isFinished(t, now) && t.sessionId && completing !== t.sessionId) {
           completing = t.sessionId
           void complete(t)
         }
@@ -278,6 +310,21 @@ export const useFocus = create<FocusStore>()(
     },
   ),
 )
+
+/** sessions (and the breaks after them) that had ended by then, one after the other */
+async function settleUntil(at: number) {
+  for (let i = 0; i < 50; i++) {
+    const t = useFocus.getState().timer
+    if (!T.isFinished(t, at) || !t.sessionId) return
+    if (completing === t.sessionId) {
+      // the clock's own tick is storing it
+      await new Promise((r) => setTimeout(r, 20))
+      continue
+    }
+    completing = t.sessionId
+    await complete(t)
+  }
+}
 
 async function complete(t: T.TimerState) {
   // The session ended exactly when its time ran out — even if the app was closed then.
