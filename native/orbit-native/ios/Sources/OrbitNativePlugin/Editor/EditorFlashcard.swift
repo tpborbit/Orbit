@@ -25,8 +25,9 @@ extension EditorViewController {
         captureArea = CGPath(rect: area.insetBy(dx: -6, dy: -6), transform: nil)
         let shot = screenshot()
         captureArea = keep
+        let from = selPage?.page.id ?? ""
         guard let img = shot else { showToast("Couldn’t take that part of the page"); return }
-        openFlashcardMaker(img, pageId: lassoPage?.page.id ?? "")
+        openFlashcardMaker(img, pageId: from)
     }
 
     /// `pageId`: the page the picture is from ("Where is this from?" while studying)

@@ -591,7 +591,7 @@ export async function openNativeEditor(
             const a = c as unknown as { front?: string; back?: string; pageId?: string }
             if (!a.front?.trim() || !a.back?.trim()) break
             const deck = doc.title || 'My cards'
-            const n = await import('../cards/cards').then((m) => m.addCards(deck, [{ front: a.front!.trim(), back: a.back!.trim(), pageId: a.pageId }], doc.id))
+            const n = await import('../cards/cards').then((m) => m.addCards(deck, [{ front: a.front!.trim(), back: a.back!.trim(), pageId: boards.has(doc.id) ? undefined : a.pageId }], doc.id))
             send({ toast: n ? `Flashcard added to “${deck}” · study it on Today` : 'That card is already in the deck (answer updated)' })
             break
           }
@@ -603,7 +603,7 @@ export async function openNativeEditor(
             try {
               const bytes = Uint8Array.from(atob(a.data), (ch) => ch.charCodeAt(0))
               const img = await storeImage(new File([bytes], 'Flashcard.jpg', { type: 'image/jpeg' }))
-              const n = await import('../cards/cards').then((m) => m.addPictureCards(deck, img.id, a.cards!, a.boxes, doc.id, a.pageId))
+              const n = await import('../cards/cards').then((m) => m.addPictureCards(deck, img.id, a.cards!, a.boxes, doc.id, boards.has(doc.id) ? undefined : a.pageId))
               send({ toast: `${n} flashcard${n === 1 ? '' : 's'} added to “${deck}” · study ${n === 1 ? 'it' : 'them'} on Today` })
             } catch (e) {
               send({ toast: `Couldn’t make the flashcard: ${e instanceof Error ? e.message : String(e)}` })

@@ -45,7 +45,7 @@ extension EditorViewController {
             }),
             ("flash cards: cover the labels", { [weak self] in
                 guard let self = self else { return }
-                self.openFlashcardMaker(EditorViewController.selfTestDiagram())
+                self.openFlashcardMaker(EditorViewController.selfTestDiagram(), pageId: self.pageViews.first?.page.id ?? "")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
                     guard let maker = (self.presentedViewController as? UINavigationController)?.viewControllers.first as? FlashcardMaker else {
                         SelfTest.log("flashcard cover FAIL (no sheet)")
@@ -93,6 +93,175 @@ extension EditorViewController {
                     after(1) {
                         SelfTest.picture("card-uncovered")
                         study.dismiss(animated: false)
+                    }
+                }
+            }),
+            ("native shell: a card's page, where is this from?", {
+                guard let r = OrbitShell.root, let page = r.pages["/"] else { return }
+                r.go("/")
+                let covered: [[String: Any]] = OrbitShell.state.cards.filter { $0["cover"] is [String: Any] }
+                guard let real = covered.first(where: { !$0.str("page").isEmpty }) else { SelfTest.log("card page kept FAIL (no page on \(covered.count) cards)"); return }
+                SelfTest.log("card page kept PASS")
+                // the same card with its notebook gone, then the real one
+                var gone = real
+                gone["page"] = "selftest-gone"
+                gone["doc"] = "selftest-gone"
+                let lost = ShellCardStudy(deck: "Selftest page", cards: [gone], theme: OrbitShell.state.theme)
+                lost.modalPresentationStyle = .formSheet
+                r.present(lost)
+                SelfTest.busy += 1
+                after(1.5) {
+                    lost.reveal()
+                    lost.openSource()
+                    let said = (find(lost.view, "shell-card-source") as? UIButton)?.accessibilityLabel ?? ""
+                    SelfTest.log(said.contains("any more") && lost.view.window != nil ? "card page gone PASS" : "card page gone FAIL (\(said))")
+                    after(0.6) {
+                        SelfTest.picture("card-source-gone")
+                        lost.dismiss(animated: false)
+                        page.openCardStudy(deck: real.str("deck"), all: true)
+                        after(2) {
+                            guard let study = top() as? ShellCardStudy else { SelfTest.log("card page link FAIL (no sheet)"); SelfTest.busy -= 1; return }
+                            study.reveal()
+                            let link = find(study.view, "shell-card-source") as? UIButton
+                            let label = link?.accessibilityLabel ?? ""
+                            let shown = link.map { !$0.isHidden } ?? false
+                            SelfTest.log(shown && label.contains("Page ") ? "card page link PASS (\(label))" : "card page link FAIL (shown \(shown), \(label))")
+                            after(0.8) {
+                                SelfTest.picture("card-source")
+                                study.openSource()
+                                after(5) {
+                                    var vc = r.window?.rootViewController
+                                    while let v = vc, !(v is EditorViewController) { vc = v.presentedViewController }
+                                    let opened = vc as? EditorViewController
+                                    SelfTest.log(opened != nil ? "card page opens PASS" : "card page opens FAIL (route \(OrbitShell.state.route))")
+                                    opened?.close("back")
+                                    after(2) {
+                                        r.go("/")
+                                        SelfTest.busy -= 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }),
+            ("native shell: flash cards, undo and skip", {
+                guard let r = OrbitShell.root, let page = r.pages["/"] else { return }
+                r.go("/")
+                let deck = "Selftest study"
+                OrbitShell.command("cardsAdd", ["deck": deck, "text": "Aspirin :: COX inhibitor\nLosartan :: ARB\nEnalapril :: ACE inhibitor\nFurosemide :: loop diuretic"])
+                func card(_ id: String) -> [String: Any] { OrbitShell.state.cards.first { $0.str("id") == id } ?? [:] }
+                SelfTest.busy += 1
+                after(2) {
+                    page.openCardStudy(deck: deck)
+                    after(1.5) {
+                        guard let study = top() as? ShellCardStudy, let first = study.queue.first else { SelfTest.log("card undo FAIL (no sheet)"); SelfTest.busy -= 1; return }
+                        let id = first.str("id")
+                        study.reveal()
+                        after(0.6) {
+                            SelfTest.picture("card-answers")
+                            study.grade(3)
+                            after(1.5) {
+                                let rated = card(id).num("interval")
+                                study.undo()
+                                after(1.5) {
+                                    let back = card(id)
+                                    let same = back.num("interval") == 0 && back.str("due") == first.str("due") && ShellPage.neverStudied(back)
+                                    let shown = study.queue.first?.str("id") == id && study.queue.count == 4
+                                    SelfTest.log(rated == 3 && same && shown ? "card undo PASS" : "card undo FAIL (rated \(rated), schedule back \(same), card back \(shown))")
+                                    study.skip()
+                                    let last = study.queue.last?.str("id") == id && study.queue.count == 4
+                                    after(1) {
+                                        let kept = ShellPage.neverStudied(card(id))
+                                        SelfTest.log(last && kept ? "card skip PASS" : "card skip FAIL (last \(last), schedule kept \(kept))")
+                                        SelfTest.picture("card-skip")
+                                        study.dismiss(animated: false)
+                                        SelfTest.busy -= 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }),
+            ("native shell: flash cards, the finish and practice", {
+                guard let r = OrbitShell.root, let page = r.pages["/"] else { return }
+                let deck = "Selftest study"
+                func schedule() -> [String] {
+                    OrbitShell.state.cards.filter { $0.str("deck") == deck }.map { "\($0.str("id")) \($0.str("due")) \($0.num("interval")) \($0.num("reps")) \($0.num("lapses"))" }.sorted()
+                }
+                func text(_ v: UIView, _ id: String) -> String { (find(v, id) as? UILabel)?.text ?? "" }
+                page.openCardStudy(deck: deck)
+                SelfTest.busy += 1
+                after(1.5) {
+                    guard let study = top() as? ShellCardStudy, study.queue.count == 4 else { SelfTest.log("card finish FAIL (no sheet of 4)"); SelfTest.busy -= 1; return }
+                    // one forgotten (it comes round again), the rest known
+                    for i in 0..<5 {
+                        study.reveal()
+                        study.grade(i == 0 ? 0 : 2)
+                    }
+                    after(1.5) {
+                        let tally = text(study.view, "shell-card-tally")
+                        let practise = find(study.view, "shell-card-practise") != nil
+                        SelfTest.log(tally == "3 remembered · 1 forgotten" && practise ? "card finish PASS" : "card finish FAIL (\(tally), practise \(practise))")
+                        SelfTest.picture("card-finish")
+                        let before = schedule()
+                        study.practiseForgotten()
+                        let one = study.queue.count == 1 && study.practice
+                        study.reveal()
+                        after(0.8) {
+                            SelfTest.picture("card-practice")
+                            study.grade(2)
+                            after(1.5) {
+                                let same = schedule() == before && before.count == 4
+                                SelfTest.log(one && same ? "card practice PASS" : "card practice FAIL (one card \(one), schedule the same \(same))")
+                                SelfTest.picture("card-practice-done")
+                                study.dismiss(animated: false)
+                                OrbitShell.command("deckDelete", ["deck": deck])
+                                SelfTest.busy -= 1
+                            }
+                        }
+                    }
+                }
+            }),
+            ("native shell: new cards a day, study more, the next 7 days", {
+                guard let r = OrbitShell.root, let page = r.pages["/"] else { return }
+                r.go("/")
+                let deck = "Selftest pace"
+                let lines: [String] = (1...30).map { "Question \($0) :: answer \($0)" }
+                OrbitShell.command("cardsAdd", ["deck": deck, "text": lines.joined(separator: "\n")])
+                func mine() -> ShellPage.CardDeck? { ShellPage.cardDecks(OrbitShell.state.cards).first { $0.name == deck } }
+                SelfTest.busy += 1
+                after(2) {
+                    let usual = mine()
+                    let ok = usual?.due == 20 && usual?.more == 10
+                    SelfTest.log(ok ? "cards share PASS" : "cards share FAIL (\(usual?.due ?? -1) today, \(usual?.more ?? -1) more)")
+                    OrbitShell.command("deckPace", ["deck": deck, "n": 5])
+                    after(2) {
+                        let own = mine()
+                        let five = own?.due == 5 && own?.more == 25 && own?.pace == "set"
+                        SelfTest.log(five ? "cards own pace PASS" : "cards own pace FAIL (\(own?.due ?? -1) today, \(own?.more ?? -1) more)")
+                        let week = find(page, "shell-cards-week") as? ShellCardWeek
+                        let all: Int = ShellPage.cardDecks(OrbitShell.state.cards).reduce(0) { $0 + $1.due }
+                        let seven = week?.values.count == 7 && week?.values.first == all
+                        SelfTest.log(seven ? "cards week PASS" : "cards week FAIL (\(week?.values ?? []), \(all) today)")
+                        let bottom = max(0, page.scroll.contentSize.height - page.scroll.bounds.height + page.scroll.adjustedContentInset.bottom)
+                        page.scroll.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+                        after(0.8) {
+                            SelfTest.picture("cards-share")
+                            page.openCardStudy(deck: deck, more: true, answerFirst: true)
+                            after(1.5) {
+                                let study = top() as? ShellCardStudy
+                                let line = find(page, "shell-cards-more") != nil
+                                SelfTest.log(study?.queue.count == 30 && line ? "cards study more PASS" : "cards study more FAIL (\(study?.queue.count ?? 0) cards, line \(line))")
+                                let asked = (study.flatMap { find($0.view, "shell-card-front") } as? UILabel)?.text ?? ""
+                                SelfTest.log(asked.hasPrefix("answer") ? "cards answer first PASS" : "cards answer first FAIL (\(asked))")
+                                SelfTest.picture("card-answer-first")
+                                study?.dismiss(animated: false)
+                                OrbitShell.command("deckDelete", ["deck": deck])
+                                SelfTest.busy -= 1
+                            }
+                        }
                     }
                 }
             }),
