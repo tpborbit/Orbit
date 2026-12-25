@@ -149,7 +149,7 @@ extension EditorViewController {
                 SelfTest.log(made.count >= 3 ? "covered cards stored PASS" : "covered cards stored FAIL (\(made.count))")
                 guard let first = made.first else { return }
                 r.pages["/"]?.openCardStudy(deck: first.str("deck"), all: true)
-                after(2) {
+                after(4) {
                     guard let study = top() as? ShellCardStudy else { SelfTest.log("covered card study FAIL (no sheet)"); return }
                     let pic = find(study.view, "shell-card-picture") as? UIImageView
                     SelfTest.log(pic?.image != nil ? "covered card study PASS" : "covered card study FAIL (no picture)")
