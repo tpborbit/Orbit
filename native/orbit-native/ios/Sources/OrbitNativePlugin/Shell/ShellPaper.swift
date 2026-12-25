@@ -3,12 +3,17 @@ import UIKit
 /// Paper's planner layout: the top of the screen, like a paper planner's folder tabs. On the left: + Add to today,
 /// Search, Insights, Settings, More (and the focus pill after them); on the right, the section tabs in your palette's
 /// colours (Notebooks · Today · Planner · Tasks · Focus · Study With Me). The tab you're on stands taller and joins the page.
-final class ShellPaperBar: UIView {
+final class ShellPaperBar: UIView, UIScrollViewDelegate {
     weak var root: ShellRootView?
     private let left = UIStackView()
     private let tabs = UIStackView()
     /// the tabs scroll sideways when they don't fit (portrait, Split View)
     private let tabScroll = UIScrollView()
+    /// around them: the tabs fade out at a side where there are more, instead of being cut through a word
+    private let tabBox = UIView()
+    private let fade = CAGradientLayer()
+    /// what the tabs were last moved into view for (your own scrolling stays until the page or the width changes)
+    private var placed = ""
     private var lastKey = ""
     private var drawn: (state: ShellState, current: String)?
     /// a narrow window: 1 = ＋ without its words, 2 = Insights and Settings move into ⋯ too
@@ -24,8 +29,13 @@ final class ShellPaperBar: UIView {
         tabs.spacing = 4
         tabs.alignment = .bottom
         addSubview(left)
-        addSubview(tabScroll)
+        addSubview(tabBox)
+        tabBox.addSubview(tabScroll)
         tabScroll.addSubview(tabs)
+        tabScroll.delegate = self
+        fade.startPoint = CGPoint(x: 0, y: 0.5)
+        fade.endPoint = CGPoint(x: 1, y: 0.5)
+        tabBox.layer.mask = fade
         tabScroll.showsHorizontalScrollIndicator = false
         tabScroll.alwaysBounceHorizontal = true
         accessibilityIdentifier = "paper-bar"
@@ -143,12 +153,38 @@ final class ShellPaperBar: UIView {
         let x0 = left.frame.maxX + 16 + pillW
         let room = max(120, bounds.width - x0 - 12)
         let vw = min(ts.width, room)
-        tabScroll.frame = CGRect(x: bounds.width - vw - 12, y: bounds.height - 40, width: vw, height: 40)
+        tabBox.frame = CGRect(x: bounds.width - vw - 12, y: bounds.height - 40, width: vw, height: 40)
+        tabScroll.frame = tabBox.bounds
         tabs.frame = CGRect(x: 0, y: 0, width: ts.width, height: 40)
         tabScroll.contentSize = CGSize(width: ts.width, height: 40)
-        // keep the tab you're on in view
-        if let on = tabs.arrangedSubviews.first(where: { $0.accessibilityTraits.contains(.selected) }), ts.width > vw {
-            tabScroll.scrollRectToVisible(on.frame.insetBy(dx: -30, dy: 0), animated: false)
+        // the tab you're on, in the middle of what fits (the new tabs need their places first: without them a narrow
+        // window stayed at Notebooks whatever page it showed)
+        let place = "\(lastKey)|\(Int(vw))|\(Int(ts.width))"
+        if place != placed {
+            placed = place
+            tabs.layoutIfNeeded()
+            if let on = tabs.arrangedSubviews.first(where: { $0.accessibilityTraits.contains(.selected) }) {
+                let far: CGFloat = max(0, ts.width - vw)
+                let x: CGFloat = min(far, max(0, on.frame.midX - vw / 2))
+                tabScroll.setContentOffset(CGPoint(x: x, y: 0), animated: false)
+            }
         }
+        drawFade()
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { drawFade() }
+
+    private func drawFade() {
+        let w = tabBox.bounds.width
+        guard w > 0 else { return }
+        let more: CGFloat = tabScroll.contentSize.width - w - tabScroll.contentOffset.x
+        let solid = UIColor.black.cgColor, none = UIColor.clear.cgColor
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade.frame = tabBox.bounds
+        fade.colors = [tabScroll.contentOffset.x > 1 ? none : solid, solid, solid, more > 1 ? none : solid]
+        let edge = NSNumber(value: Double(min(0.3, 22 / w)))
+        fade.locations = [0, edge, NSNumber(value: 1 - edge.doubleValue), 1]
+        CATransaction.commit()
     }
 }

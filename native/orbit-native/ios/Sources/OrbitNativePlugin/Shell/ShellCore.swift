@@ -820,11 +820,18 @@ enum ShellToast {
         let size = box.systemLayoutSizeFitting(CGSize(width: maxW, height: 0), withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .fittingSizeLevel)
         let w = min(maxW, size.width)
         let h = box.systemLayoutSizeFitting(CGSize(width: w, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
-        box.frame = CGRect(x: (target.bounds.width - w) / 2, y: target.bounds.height - target.safeAreaInsets.bottom - h - 36, width: w, height: h)
-        box.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin]
+        // on a full-screen focus room the bottom is the timer's own panel (Start break was under the message): there it
+        // comes in below the rooms at the top
+        let room: Bool = OrbitShell.instances.contains { (i: ShellInstance) -> Bool in
+            guard let r = i.root, r.window === target else { return false }
+            return r.focusFull && !r.isHidden && r.bounds.height >= 640
+        }
+        let y: CGFloat = room ? target.safeAreaInsets.top + 120 : target.bounds.height - target.safeAreaInsets.bottom - h - 36
+        box.frame = CGRect(x: (target.bounds.width - w) / 2, y: y, width: w, height: h)
+        box.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, room ? .flexibleBottomMargin : .flexibleTopMargin]
         box.alpha = 0
         target.addSubview(box)
-        if !OrbitMotion.reduced { box.transform = CGAffineTransform(translationX: 0, y: 18); OrbitMotion.spring { box.transform = .identity } }
+        if !OrbitMotion.reduced { box.transform = CGAffineTransform(translationX: 0, y: room ? -18 : 18); OrbitMotion.spring { box.transform = .identity } }
         // the fade starts only after the wait: a fade with a delay makes the toast count as gone at once, so its
         // button (Copy report, Undo…) took no taps
         UIView.animate(withDuration: 0.2) { box.alpha = 1 } completion: { _ in

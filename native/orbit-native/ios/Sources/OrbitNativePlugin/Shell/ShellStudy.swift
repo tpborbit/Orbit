@@ -103,6 +103,8 @@ final class ShellStudy: ShellPage {
                 parts.append(v)
             }
             let l = label(name, t.font(14, on ? .semibold : .regular), on ? t.accentText : t.text)
+            // a long name shortens; the number beside it always shows
+            l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             parts += [l, spacer(), label("\(count)", t.font(12), t.text3)]
             let r = row(parts, spacing: 10)
             r.isLayoutMarginsRelativeArrangement = true
@@ -134,12 +136,9 @@ final class ShellStudy: ShellPage {
         if wide { sideCard.widthAnchor.constraint(equalToConstant: 240).isActive = true }
 
         // the videos on the right
-        let search = UISearchTextField()
-        search.placeholder = "Search title, creator or group"
+        let search = ShellSearchField()
+        search.style("Search title, creator or group", theme: t)
         search.text = query
-        search.font = t.font(15)
-        search.textColor = t.text
-        search.backgroundColor = t.hover
         search.accessibilityIdentifier = "shell-study-search"
         search.addAction(UIAction { [weak self, weak search] _ in
             self?.query = search?.text ?? ""
@@ -302,7 +301,7 @@ final class ShellStudy: ShellPage {
         return card(nil, [countL, strip(parts)], padding: 12)
     }
 
-    private weak var searchField: UISearchTextField?
+    private weak var searchField: ShellSearchField?
     private var videosBox: UIStackView?
     private var currentShown: [[String: Any]] = []
     private var currentTitle = ""

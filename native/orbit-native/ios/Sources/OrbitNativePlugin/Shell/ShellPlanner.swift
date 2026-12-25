@@ -29,7 +29,7 @@ final class ShellPlanner: ShellPage {
         let todayB = button("Today") { [weak self] in self?.anchor = Date(); self?.refresh() }
         let addB = button("Add event", symbol: "plus", primary: true) { [weak self] in self?.addEvent() }
         let sub = mode == 0 ? ShellDates.fmt(anchor, "EEEE d MMMM yyyy") : month ? ShellDates.fmt(anchor, "MMMM yyyy") : weekTitle()
-        var out: [UIView] = [header("Planner", sub, buttons: [range, prev, todayB, next, addB])]
+        var out: [UIView] = [header("Planner", sub, buttons: [range, row([prev, todayB, next], spacing: 4), addB])]
 
         let by = focusByDay()
         monthEvents = [:]
