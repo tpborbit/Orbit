@@ -313,7 +313,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         let sx: CGFloat = toolbarSide == "left" ? toolBar.frame.maxX + 10 : 12
         let sBottom = toolbarSide == "bottom" ? toolBar.frame.minY - 10 : view.bounds.height - 12 - view.safeAreaInsets.bottom
-        sidebar?.frame = CGRect(x: sx, y: chromeTop + 10, width: 150, height: sBottom - chromeTop - 10)
+        sidebar?.frame = CGRect(x: sx, y: chromeTop + 10, width: min(sidebar?.wantedWidth ?? 150, view.bounds.width * 0.6), height: sBottom - chromeTop - 10)
         layoutSelectionBar()
     }
 
@@ -730,6 +730,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         if best != currentPage || pageLabel.text == nil {
             currentPage = best
+            sidebar?.contents.moved()
             recentPages.removeAll { $0 == best }
             recentPages.append(best)
             if recentPages.count > 6 { recentPages.removeFirst(recentPages.count - 6) }
@@ -3096,6 +3097,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             loadVisible()
             sidebar?.reload()
         }
+        if let n = d["pdfNames"] as? [String: String] { sidebar?.contents.named(n) }
         if let sr = d["search"] as? [String: Any] { showSearchResults(sr) }
         if let sa = d["searchAll"] as? [String: Any] { searchPanel?.allResults(sa) }
         if let f = d["focus"] as? [String: Any] { applyFocus(f) }
