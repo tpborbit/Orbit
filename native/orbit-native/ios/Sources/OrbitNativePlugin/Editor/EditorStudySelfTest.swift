@@ -188,7 +188,12 @@ extension EditorViewController {
                 guard let r = OrbitShell.root, let page = r.pages["/"] else { return }
                 let deck = "Selftest study"
                 func schedule() -> [String] {
-                    OrbitShell.state.cards.filter { $0.str("deck") == deck }.map { "\($0.str("id")) \($0.str("due")) \($0.num("interval")) \($0.num("reps")) \($0.num("lapses"))" }.sorted()
+                    let own: [[String: Any]] = OrbitShell.state.cards.filter { $0.str("deck") == deck }
+                    let lines: [String] = own.map { (c: [String: Any]) -> String in
+                        let numbers: [String] = ["interval", "reps", "lapses"].map { (k: String) -> String in String(Int(c.num(k))) }
+                        return c.str("id") + " " + c.str("due") + " " + numbers.joined(separator: " ")
+                    }
+                    return lines.sorted()
                 }
                 func text(_ v: UIView, _ id: String) -> String { (find(v, id) as? UILabel)?.text ?? "" }
                 page.openCardStudy(deck: deck)
