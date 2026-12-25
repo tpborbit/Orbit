@@ -40,19 +40,39 @@ export async function backupName(doc: OrbitDocument): Promise<string> {
 }
 
 const NOT_WRITTEN = 'not written'
+const MISSED_KEY = 'orbit-folder-backup-missed' // docId → the folders its last copy didn't reach
+const missedMap = (): Record<string, string[]> => {
+  try {
+    return JSON.parse(localStorage.getItem(MISSED_KEY) || '{}') as Record<string, string[]>
+  } catch {
+    return {}
+  }
+}
+const setMissed = (id: string, slots: string[]) => {
+  const m = missedMap()
+  if (slots.length) m[id] = slots
+  else delete m[id]
+  localStorage.setItem(MISSED_KEY, JSON.stringify(m))
+}
 /** one notebook into the backup folders (skipped when nothing changed since the last time, unless `force`) */
 async function backupOne(id: string, force: boolean): Promise<boolean> {
   const doc = await db.documents.get(id)
   if (!doc) return false
   const done = doneMap()
-  if (!force && done[id] === doc.updatedAt) return false
+  // unchanged, but a folder didn't take the last copy (iCloud out of reach while "On this iPad" was fine): only that one
+  const only = !force && done[id] === doc.updatedAt ? (missedMap()[id] ?? []) : []
+  if (!force && done[id] === doc.updatedAt && !only.length) return false
   // very long notebooks are left to "Back up everything" (the whole file at once is too much memory)
-  if (doc.pages.length > 400) return false
+  if (doc.pages.length > 400) {
+    if (!long.includes(doc.title)) long.push(doc.title)
+    return false
+  }
   const { exportOrbitPdf } = await import('../../import/orbitFile')
   const { canvasData } = await import('../nativeEditor/snapshots')
   const f = await exportOrbitPdf(doc, await canvasData(doc))
-  const r = await OrbitNative.backupWrite({ name: await backupName(doc), data: b64(new Uint8Array(await f.arrayBuffer())) })
+  const r = await OrbitNative.backupWrite({ name: await backupName(doc), data: b64(new Uint8Array(await f.arrayBuffer())), ...(only.length ? { only } : {}) })
   if (r.written > 0) {
+    setMissed(id, r.missed ?? [])
     const m = doneMap()
     m[id] = doc.updatedAt
     localStorage.setItem(DONE_KEY, JSON.stringify(m))
@@ -157,6 +177,9 @@ export function backupAfterClose(id: string) {
 /** how many notebooks the last "Back up now" couldn't write */
 let missedLast = 0
 export const backupMissed = () => missedLast
+/** the notebooks it left out because they're too long */
+const long: string[] = []
+export const backupLong = () => [...long]
 
 /** every notebook changed since its last backup (`all`: every notebook); returns how many were written */
 export function backupChanged(all = false, progress?: (done: number, total: number) => void): Promise<number> {
@@ -164,12 +187,16 @@ export function backupChanged(all = false, progress?: (done: number, total: numb
     if (!(await backupTargetsOn())) return 0
     const docs = await db.documents.toArray()
     const done = doneMap()
-    const todo = all ? docs : docs.filter((d) => done[d.id] !== d.updatedAt)
+    const todo = all ? docs : docs.filter((d) => done[d.id] !== d.updatedAt || missedMap()[d.id])
     let n = 0
     missedLast = 0
+    long.length = 0
     for (let i = 0; i < todo.length; i++) {
       progress?.(i, todo.length)
-      if (await backupOne(todo[i].id, all).catch(() => (missedLast++, false))) n++
+      if (await backupOne(todo[i].id, all).catch(() => (missedLast++, false))) {
+        n++
+        if (missedMap()[todo[i].id]) missedLast++
+      }
       await new Promise((r) => setTimeout(r, 50))
     }
     localStorage.setItem(DAY_KEY, String(Date.now()))
