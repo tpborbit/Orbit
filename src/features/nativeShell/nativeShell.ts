@@ -446,7 +446,7 @@ export function useNativeShellBridge() {
             return { status: timer.status, mode: timer.mode, leftMs: remaining(timer, at), at }
           }),
           settings: settingsSummary(settings),
-          tasks: tasksOnce([tasks], () => tasks.filter((t) => t.status !== 'cancelled').map((t) => ({ id: t.id, title: t.title, status: t.status, priority: t.priority, dueDate: t.dueDate ?? '', dueTime: t.dueTime ?? '', projectId: t.projectId ?? '', subject: t.subject ?? '', completedAt: t.completedAt ?? '', subtasks: t.subtasks.length, subtasksDone: t.subtasks.filter((x) => x.done).length, subtaskList: t.subtasks, repeat: t.recurrence ? `${t.recurrence.freq}:${t.recurrence.interval}` : '', scheduledStart: t.scheduledStart ?? 0, estimate: t.estimateMinutes ?? 0, updatedAt: t.updatedAt, tags: t.tags ?? [], doc: t.documentId ?? '', page: t.pageId ?? '', review: t.reviewStep ?? -1, forExam: t.description?.startsWith('exam:') ? t.description.slice(5) : '' }))),
+          tasks: tasksOnce([tasks], () => tasks.filter((t) => t.status !== 'cancelled').map((t) => ({ id: t.id, title: t.title, status: t.status, priority: t.priority, dueDate: t.dueDate ?? '', dueTime: t.dueTime ?? '', projectId: t.projectId ?? '', subject: t.subject ?? '', completedAt: t.completedAt ?? '', subtasks: t.subtasks.length, subtasksDone: t.subtasks.filter((x) => x.done).length, subtaskList: t.subtasks, repeat: t.recurrence ? `${t.recurrence.freq}:${t.recurrence.interval}` : '', repeatDays: t.recurrence?.days?.join(',') ?? '', scheduledStart: t.scheduledStart ?? 0, estimate: t.estimateMinutes ?? 0, updatedAt: t.updatedAt, tags: t.tags ?? [], doc: t.documentId ?? '', page: t.pageId ?? '', review: t.reviewStep ?? -1, forExam: t.description?.startsWith('exam:') ? t.description.slice(5) : '' }))),
           projects: projects.map((p) => ({ id: p.id, name: p.name, color: p.color, icon: p.icon, status: p.status, targetDate: p.targetDate ?? '', description: p.description })),
           sessions: sessionsOnce([sessions], () => sessions.map((x) => ({ id: x.id, note: x.note ?? '', cafe: !!x.cafe, drink: x.cafe?.drink ?? '', date: x.date, mode: x.mode, elapsedMs: x.elapsedMs, startedAt: x.startedAt, endedAt: x.endedAt, subject: x.subject ?? '', taskId: x.taskId ?? '', projectId: x.projectId ?? '', status: x.status }))),
           videos: videosOnce([videos], () => videos.map((v) => ({ id: v.id, videoId: v.videoId, title: v.title, channel: v.channel, categoryId: v.categoryId ?? '', favorite: v.favorite, sample: v.sample, durationSec: v.durationSec ?? 0, createdAt: v.createdAt }))),
@@ -603,7 +603,7 @@ export function useNativeShellBridge() {
           // "lab report fri 3pm" lands on Friday, as it does in Tasks; without a date it's for today
           if (s('title').trim()) {
             const e = parseTaskEntry(s('title'))
-            await createTask({ title: e.title, dueDate: e.dueDate ?? toDateKey(), ...(e.dueTime ? { dueTime: e.dueTime } : {}) })
+            await createTask({ title: e.title, dueDate: e.dueDate ?? toDateKey(), ...(e.dueTime ? { dueTime: e.dueTime } : {}), ...(e.recurrence ? { recurrence: e.recurrence } : {}) })
             if (e.dueDate && e.dueDate !== toDateKey())
               void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `Added for ${new Date(`${e.dueDate}T12:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}` }) })
           }
@@ -778,6 +778,7 @@ export function useNativeShellBridge() {
               title: qe.title,
               dueDate: qe.dueDate || s('dueDate') || undefined,
               ...(qe.dueTime ? { dueTime: qe.dueTime } : {}),
+              ...(qe.recurrence ? { recurrence: qe.recurrence } : {}),
               projectId: s('projectId') || undefined,
               ...(Number(c.scheduledStart) > 0 ? { scheduledStart: Number(c.scheduledStart), estimateMinutes: Number(c.estimateMinutes) || 30 } : {}),
             })

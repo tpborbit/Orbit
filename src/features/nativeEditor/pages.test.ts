@@ -127,6 +127,8 @@ describe('native editor: saves and page commands', () => {
       async () => {
         expect((await db.documents.get('d'))!.pages.map((p) => p.id)).toEqual(['p1', 'p2'])
         expect(await db.canvasObjects.get('s')).toBeTruthy()
+        // newer than when it was removed: it wins on other devices too
+        expect((await db.canvasObjects.get('s'))!.updatedAt > T).toBe(true)
       },
     )
   })
