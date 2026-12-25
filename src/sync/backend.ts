@@ -201,7 +201,12 @@ class SupabaseBackend implements SyncBackend {
   async deleteAccount() {
     const u = await this.user()
     if (!u) throw new Error('Not signed in')
-    // the files first (the account's own right to remove them goes with the account)
+    // Asked first: with files still there the server says so and does nothing; if it can't delete accounts (yet),
+    // not one file is touched
+    const { error: e0 } = await this.sb.rpc('delete_my_account')
+    if (!e0) return
+    if (!/files are still there/i.test(e0.message)) throw new Error(e0.message)
+    // the files (the account's own right to remove them goes with the account)
     for (let round = 0; ; round++) {
       const { data, error } = await this.sb.storage.from(BUCKET).list(u.id, { limit: 500 })
       if (error) throw new Error(error.message)
@@ -214,6 +219,9 @@ class SupabaseBackend implements SyncBackend {
     if (error) throw new Error(error.message)
   }
 }
+
+/** the server side of "Delete my account" (supabase/migrations/20261226_delete_my_account.sql) is in place */
+export const ACCOUNT_DELETE_READY = false
 
 /** Tests can install their own backend on window before the app starts. */
 export function getBackend(): SyncBackend | null {

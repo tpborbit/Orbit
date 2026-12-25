@@ -508,7 +508,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             } else { status = "Up to date" }
         }
         if a.num("pending") > 0 { status += " · \(Int(a.num("pending"))) waiting" }
-        return [
+        let rows: [Row] = [
             .info("Signed in as", email),
             .button("Sync", status, "Sync now", false, { OrbitShell.command("syncNow") }),
             .button("Sign out", "Your notebooks stay on this iPad", "Sign out", true, { [weak self] in
@@ -518,8 +518,9 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
                 self?.root?.present(al)
             }),
             .link("Access requests", "People asking to join", { [weak self] in self?.web("account") }),
-            .link("Delete my account…", "Everything in Orbit’s cloud goes; this iPad keeps its notes", { [weak self] in self?.deleteAccount(email) }),
         ]
+        guard a.bool("canDelete") else { return rows }
+        return rows + [.link("Delete my account…", "Everything in Orbit’s cloud goes; this iPad keeps its notes", { [weak self] in self?.deleteAccount(email) })]
     }
 
     // MARK: where your notes are kept (features/sync/folderSync.ts says how far it is)

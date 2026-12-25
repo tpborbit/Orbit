@@ -77,6 +77,19 @@ extension EditorViewController {
                     }
                 }
             }),
+            ("native shell: where your notes are kept", {
+                // (the test folder is on since the sync checks: the page says how far it is)
+                guard let r = OrbitShell.root else { return }
+                r.go("/settings")
+                r.settings.open("keep")
+                OrbitShell.command("keepCheck")
+                WidgetPictures.wait(20, { ((OrbitShell.state.raw["keep"] as? [String: Any])?.str("phase") ?? "") == "done" }) { ok in
+                    let k = OrbitShell.state.raw["keep"] as? [String: Any] ?? [:]
+                    SelfTest.log(ok ? "keep folder filled PASS" : "keep folder filled FAIL (\(k.str("phase")) \(k.str("problem")), \(Int(k.num("out"))) out, \(Int(k.num("in"))) in)")
+                    SelfTest.log(r.settings.pageId == "keep" && r.settings.rowCount > 1 ? "keep page PASS" : "keep page FAIL")
+                    SelfTest.picture("settings-keep")
+                }
+            }),
             ("native shell: a tap on a widget opens its page", {
                 OrbitShell.root?.go("/")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {

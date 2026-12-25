@@ -43,6 +43,7 @@ import { flushNotes, useSync, syncNow } from '../../sync/engine'
 import { deleteMyAccount, signOut } from '../../sync/auth'
 import { notebooksInCloud, onHeldChange, setNotebooksInCloud } from '../../sync/held'
 import { setNoAccount } from '../../sync/noAccount'
+import { ACCOUNT_DELETE_READY } from '../../sync/backend'
 import { checkFolders, chooseFolder, fillFolders, useFolders } from '../sync/folderSync'
 import { writableTargets, savePlannerEvent as saveEv, deletePlannerEvent, useCalendars, connectDeviceCalendars, disconnectDeviceCalendars, setCalendarShown, setAccountShown, accountOf, loadCalendars } from '../calendar/events'
 import { TOOLBAR_ITEM_LABEL } from '../../canvas/ToolbarCustomizer'
@@ -476,7 +477,7 @@ export function useNativeShellBridge() {
           video: { id: useFocus.getState().videoId ?? '', queue: useFocus.getState().queue },
           account: (() => {
             const y = useSync.getState()
-            return { email: y.user?.email ?? '', state: y.state, pending: y.pending, lastSync: y.lastSync ?? 0, error: y.error ?? '' }
+            return { canDelete: ACCOUNT_DELETE_READY, email: y.user?.email ?? '', state: y.state, pending: y.pending, lastSync: y.lastSync ?? 0, error: y.error ?? '' }
           })(),
           // Settings › Where your notes are kept
           keep: { ...useFolders.getState(), cloud: notebooksInCloud() },
