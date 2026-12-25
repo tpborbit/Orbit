@@ -153,15 +153,16 @@ final class SettingsIndexRow: UIControl {
 /// Settings › About › What's new: the latest changes, newest first
 enum OrbitNews {
     static let items: [(String, String, String)] = [
-        ("cup.and.saucer", "Big rooms for Focus", "The café, the kitchen and the window view fill the screen. Prefer the tabs? Tap the arrows at the top."),
-        ("menucard", "Order something", "Choose a drink or a cookie, its size, how sweet, and your name. Every finished session is a stamp, and stamps bring new things to the menu."),
-        ("play.rectangle", "Study with me", "A new Focus room: your study video on the big screen. It starts, pauses and carries on with the timer."),
-        ("eye.slash", "Hide a colour, test yourself", "In a notebook, ⋯ › Hide a colour. Everything in that colour is covered; tap a cover to look."),
-        ("rectangle.on.rectangle", "Flash cards from your notes", "Circle a diagram with the lasso, cover its labels, and each label becomes a card."),
-        ("character.cursor.ibeam", "Edit words in any handwriting", "Circle handwriting with the lasso, then ⋯ › Edit words. Orbit reads it, you check it, and it's written again in your hand."),
-        ("calendar.badge.clock", "Exam plans that catch up", "Missed a study day? Its tasks move to the days left before the exam. Add your flash card decks to the plan too."),
-        ("checkmark.shield", "Safer files", "Fixes for the study log, sync folders and backups, and for importing files with # or % in the name."),
-        ("hare", "Quicker and tidier", "Less work behind the scenes, pages that fit Split View, and larger buttons."),
+        ("rectangle.on.rectangle", "Flash cards at your pace", "New cards come a few at a time, paced to your exam. Undo an answer, skip a card, and practise the ones you forgot."),
+        ("book", "Where is this from?", "A card made from a notebook shows its page. Tap it on the answer side to go there."),
+        ("text.below.photo", "Handouts from slides", "In a notebook, ⋯ › Make a handout. Your slides get smaller, with lines beside them for notes."),
+        ("eye.slash", "Cover every tape", "Cover or reveal the tapes on every page at once, and export a practice sheet or an answer sheet."),
+        ("list.bullet.indent", "A PDF's own contents", "When a PDF has chapters, they're a tab in the pages panel."),
+        ("x.squareroot", "Symbols while typing", "The x² button in the text bar: raised and lowered letters, Greek, arrows and pharmacy signs."),
+        ("play.rectangle", "Study with me", "Tap the big screen to play or pause. A video goes on where you left it."),
+        ("lock.open", "Locked PDFs", "Orbit asks for the password, and lecture slides that are protected against editing can be exported."),
+        ("arrow.triangle.2.circlepath", "Safer sync", "Pages added on two devices are all kept, and one bad file no longer stops the rest."),
+        ("hare", "Quicker and tidier", "Notebook covers show at once, less battery when idle, and pages that fit a narrow window."),
     ]
 
     static func show(from root: ShellRootView) {

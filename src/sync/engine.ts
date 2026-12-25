@@ -364,6 +364,10 @@ const tableOf = (t: string) => db.table(t)
 /** Supabase free plan: 50 MB per file */
 export const MAX_FILE_BYTES = 50 * 1024 * 1024
 const tooBig = new Set<string>()
+/** files that couldn't be read here, or that the server refused: tried again later. One of them used to stop
+ *  everything after it from syncing (outbox key → when to try again) */
+const stuck = new Map<string, number>()
+const STUCK_FOR = 10 * 60_000
 /** files whose bytes couldn't be downloaded yet (id → their record), kept on the device and
  * retried on every sync until each one is here — so every device ends up with an offline copy */
 const missing = new Map<string, object>()
@@ -405,6 +409,7 @@ async function fetchMissingFiles() {
 const fileNotes = () => {
   const out: string[] = []
   if (tooBig.size) out.push(`${tooBig.size} file${tooBig.size === 1 ? ' is' : 's are'} over 50 MB and stay${tooBig.size === 1 ? 's' : ''} on this device only`)
+  if (stuck.size) out.push(`${stuck.size} file${stuck.size === 1 ? '' : 's'} couldn’t be uploaded yet (tried again every 10 minutes)`)
   if (missing.size) out.push(`${missing.size} file${missing.size === 1 ? '' : 's'} still downloading for offline use`)
   return out.length ? out.join(' · ') : null
 }
@@ -421,11 +426,26 @@ async function push() {
 
 async function pushBatches(markPushed: () => void) {
   for (;;) {
-    const batch = await db.syncOutbox.orderBy('at').limit(200).toArray()
+    const batch = await db.syncOutbox
+      .orderBy('at')
+      .filter((e) => (stuck.get(e.k) ?? 0) < Date.now())
+      .limit(200)
+      .toArray()
     if (!batch.length) return
     const rows: RemoteRow[] = []
     for (const e of batch) {
-      const rec = e.op === 'put' ? ((await tableOf(e.table).get(e.key)) as Record<string, unknown> | undefined) : undefined
+      const later = (why: unknown) => {
+        console.warn('[orbit] sync: a file waits', e.key, why)
+        stuck.set(e.k, Date.now() + STUCK_FOR)
+      }
+      let rec: Record<string, unknown> | undefined
+      try {
+        rec = e.op === 'put' ? ((await tableOf(e.table).get(e.key)) as Record<string, unknown> | undefined) : undefined
+      } catch (err) {
+        if (e.table !== 'files') throw err
+        later(err)
+        continue
+      }
       if (!rec) {
         rows.push({ tbl: e.table, key: e.key, data: null, deleted: true })
         continue
@@ -437,7 +457,17 @@ async function pushBatches(markPushed: () => void) {
           tooBig.add(e.key)
           continue
         }
-        if (blob) await backend!.uploadFile(e.key, blob)
+        if (blob) {
+          try {
+            await backend!.uploadFile(e.key, blob)
+          } catch (err) {
+            // the connection, not this file: the whole sync tries again
+            if (!navigator.onLine || isOffline(err) || /failed to fetch|network|load failed|timed? ?out|connection/i.test(String((err as Error)?.message))) throw err
+            later(err)
+            continue
+          }
+          stuck.delete(e.k)
+        }
         rows.push({ tbl: e.table, key: e.key, data: metaOnly, deleted: false })
       } else rows.push({ tbl: e.table, key: e.key, data: rec, deleted: false })
     }
@@ -448,6 +478,7 @@ async function pushBatches(markPushed: () => void) {
     // clear what was sent — unless it changed again while uploading
     await db.transaction('rw', db.syncOutbox, async () => {
       for (const e of batch) {
+        if (stuck.has(e.k)) continue // (still to be sent)
         const cur = await db.syncOutbox.get(e.k)
         if (cur && cur.at === e.at) await db.syncOutbox.delete(e.k)
       }

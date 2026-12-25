@@ -1655,7 +1655,10 @@ export async function openNativeEditor(
     clearInterval(playTimer)
     usePlayback.getState().close()
     if (useRecorder.getState().status !== 'idle') await useRecorder.getState().stop().catch(() => null)
-    await chain
+    // the last saves, then on. With no room left they can't be stored: they go on being tried in the background (and the
+    // iPad keeps them on its disk until they are), but the notebook closes: waiting here, Orbit was stuck
+    const stored = await Promise.race([chain.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 8000))])
+    if (!stored) void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: 'Your last writing isn’t stored yet. Free some space on this device and keep Orbit open: it keeps trying.', error: true }) }).catch(() => {})
     // sync folders: this notebook and the library saved to them (in the background)
     void import('../sync/folderSync').then((m) => m.syncAfterClose(doc.id))
     // kept ready natively (not for the classic editor): up to date as of now

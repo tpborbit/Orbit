@@ -22,7 +22,9 @@ vi.mock('./backend', () => ({
     user: async () => ({ id: 'u', email: null }),
     push: async (rows: RemoteRow[]) => void pushed.push(...rows),
     pull: () => onPull(),
-    uploadFile: async () => {},
+    uploadFile: async (id: string) => {
+      if (id === 'bad') throw new Error('The object could not be read')
+    },
     downloadFile: async () => new Blob(),
   }),
 }))
@@ -90,5 +92,23 @@ it('pages added on two devices while both were offline are all kept', async () =
   // and the other device hears about it
   await syncNow()
   expect((pushed.filter((r) => r.key === 'nb').at(-1)?.data as { pages: { id: string }[] }).pages.map((p) => p.id)).toEqual(['a', 'mine', 'b', 'theirs'])
+  stopSync()
+})
+
+it('a file that can’t be uploaded doesn’t hold up the rest', async () => {
+  onPull = async () => []
+  await startSync()
+  const T = '2026-12-25T00:00:00.000Z'
+  await db.files.add({ id: 'bad', name: 'x.pdf', type: 'application/pdf', size: 1, blob: new Blob(['x']), createdAt: T } as never)
+  await db.files.add({ id: 'good', name: 'y.pdf', type: 'application/pdf', size: 1, blob: new Blob(['y']), createdAt: T } as never)
+  await db.notes.add({ id: 'after', title: 'After it', createdAt: T, updatedAt: T } as never)
+  await syncNow()
+  const keys = pushed.map((r) => r.key)
+  expect(keys).toContain('after')
+  expect(keys).toContain('good')
+  expect(keys).not.toContain('bad')
+  // still waiting to be sent, not forgotten
+  expect(await db.syncOutbox.get('files:bad')).toBeTruthy()
+  expect(await db.syncOutbox.count()).toBe(1)
   stopSync()
 })
