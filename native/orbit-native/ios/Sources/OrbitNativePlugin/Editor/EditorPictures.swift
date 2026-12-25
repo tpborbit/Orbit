@@ -424,14 +424,31 @@ final class CropController: OrbitSheet {
 // MARK: GIFs that play
 
 enum Gif {
+    /// the longest side of a GIF's frames in pixels: 1024, less when all of them together would pass 160 MB
+    static func frameSide(width: Double, height: Double, frames: Int) -> Int {
+        let long = max(1, max(width, height))
+        let shown = min(1024, long)
+        let k = shown / long
+        let bytes = width * k * height * k * 4 * Double(frames)
+        let most = Double(160 << 20)
+        guard bytes > most else { return 1024 }
+        return max(240, Int(shown * (most / bytes).squareRoot()))
+    }
+
     static func frames(_ data: Data) -> (frames: [CGImage], durations: [Double])? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let n = CGImageSourceGetCount(src)
         guard n > 1 else { return nil }
         var frames: [CGImage] = [], durs: [Double] = []
+        // a long, big GIF took over a gigabyte (300 frames at 4 MB) and iPadOS could close Orbit: its frames are
+        // made as large as fits in 160 MB (most GIFs are far below that and stay as they are)
+        let first = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let pw = (first?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 1024
+        let ph = (first?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 1024
+        let side = Gif.frameSide(width: pw, height: ph, frames: min(n, 300))
         // decoded now (off the main thread) and at most 1024 px, so playing and moving never decode
         let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                                     kCGImageSourceThumbnailMaxPixelSize: 1024, kCGImageSourceShouldCacheImmediately: true]
+                                     kCGImageSourceThumbnailMaxPixelSize: side, kCGImageSourceShouldCacheImmediately: true]
         for i in 0..<min(n, 300) {
             guard let img = CGImageSourceCreateThumbnailAtIndex(src, i, opts as CFDictionary) else { continue }
             let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]

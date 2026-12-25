@@ -12,7 +12,7 @@ import type { Handwriting } from '../handwriting/types'
 import { defaultHandwritingId, summary as hwSummary } from '../handwriting/store'
 import { useNavigate } from 'react-router-dom'
 import { db } from '../../db/db'
-import type { DocFolder, OrbitDocument, Settings } from '../../db/types'
+import type { CanvasObject, DocFolder, OrbitDocument, Settings } from '../../db/types'
 import { toast } from '../../components/glass/toast'
 import { storeImage } from '../../lib/files'
 import { createBoard, createProject, createTask, deleteProject, deleteTask, getDayBoard, getSettings, setTaskDone, updateSettings, updateTask, duplicateDocument } from '../../db/repo'
@@ -1363,7 +1363,9 @@ export function useNativeShellBridge() {
             try {
               const { renderPageImage } = await import('../../pdf/export')
               const { canvasData } = await import('../nativeEditor/snapshots')
-              const cv = await renderPageImage(d, p, await canvasData(d), Math.min(0.6, 300 / Math.max(1, p.width)), { annotations: true, background: true })
+              // (its items first: a cover of ink and pictures needs no tasks, notes or other notebooks read)
+              const items = (await db.canvasObjects.where('ownerId').equals(`${d.id}:${p.id}`).toArray()) as CanvasObject[]
+              const cv = await renderPageImage(d, p, await canvasData(d, items), Math.min(0.6, 300 / Math.max(1, p.width)), { annotations: true, background: true }, items)
               const data = cv.toDataURL('image/jpeg', 0.75).split(',')[1] ?? ''
               cv.width = cv.height = 0
               void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'cover', id: d.id, key: s('key'), data }) })

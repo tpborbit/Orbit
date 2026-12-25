@@ -104,12 +104,15 @@ struct EdObject {
 
     static func newStroke(ownerId: String, z: Double, abs: [Double], tool: InkTool, color: String, size: Double, pressure: Bool) -> EdObject {
         let g = Ink.geometry(abs, size: size)
+        // a thousandth of a point is far finer than any screen: the full 17 digits only made notebooks slower to open
+        // and sync (two and a half times the text)
+        let points: [Double] = g.points.map { (v: Double) -> Double in (v * 1000).rounded() / 1000 }
         let now = isoNow()
         let d: [String: Any] = [
             "id": newId(), "ownerId": ownerId, "type": "stroke",
             "x": g.x, "y": g.y, "width": g.width, "height": g.height,
             "rotation": 0, "z": z, "locked": false,
-            "data": ["tool": tool.rawValue, "color": color, "size": size, "opacity": Ink.preset(tool).opacity, "points": g.points, "pressure": pressure],
+            "data": ["tool": tool.rawValue, "color": color, "size": size, "opacity": Ink.preset(tool).opacity, "points": points, "pressure": pressure],
             "createdAt": now, "updatedAt": now,
         ]
         return EdObject(d)!

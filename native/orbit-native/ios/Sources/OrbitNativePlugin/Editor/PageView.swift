@@ -832,6 +832,11 @@ extension PageView {
 }
 
 
+extension UIImage {
+    /// about how much memory it takes once drawn, for the limits of the picture caches
+    var memoryCost: Int { Int(size.width * scale * size.height * scale) * 4 }
+}
+
 /// Small saved pictures of PDF pages (in the app's Caches folder): a page shows at once from its picture,
 /// then the sharp tiles draw over it. Made once per page, kept between launches, removed by iOS when space is short.
 enum PagePreviews {

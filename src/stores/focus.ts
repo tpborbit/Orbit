@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
 import { db } from '../db/db'
 import { getSettings } from '../db/repo'
 import type { FocusMode, FocusPrefs, FocusSession } from '../db/types'
@@ -78,6 +78,24 @@ interface FocusStore {
 }
 
 let completing: string | null = null
+
+/** the store saves itself on every change, each tick of the clock too: what is already stored isn't written again
+ * (the timer's text only changes when it starts, pauses or ends, but the disk was written four times a second) */
+export function writtenOnce(to: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) {
+  let last: string | null = null
+  return {
+    getItem: (k: string) => (last = to.getItem(k)),
+    setItem: (k: string, v: string) => {
+      if (v === last) return
+      to.setItem(k, v)
+      last = v
+    },
+    removeItem: (k: string) => {
+      last = null
+      to.removeItem(k)
+    },
+  }
+}
 
 async function recordSession(t: T.TimerState, status: FocusSession['status'], endedAt: number) {
   if (!t.sessionId || t.startedAt === null) return
@@ -191,8 +209,11 @@ export const useFocus = create<FocusStore>()(
       ackCafe: (id) => set({ cafeAcked: id }),
 
       tick: (now) => {
-        set({ now })
         const t = get().timer
+        // nothing counts down: `now` moves on once a minute (the pages' greeting and day), not four times a second
+        const since = now - get().now
+        if (t.status !== 'running' && since >= 0 && since < 60_000) return
+        set({ now })
         if (T.isFinished(t, now) && t.sessionId && completing !== t.sessionId) {
           completing = t.sessionId
           void complete(t)
@@ -247,6 +268,7 @@ export const useFocus = create<FocusStore>()(
     {
       name: 'orbit-focus',
       version: 1,
+      storage: createJSONStorage(() => writtenOnce(localStorage)),
       partialize: (s) => ({
         cafe: s.cafe,
         cafeAcked: s.cafeAcked,
@@ -298,12 +320,24 @@ async function complete(t: T.TimerState) {
 }
 
 let started = false
-/** Single global ticker (guarded so it can never be started twice). */
+/** Single global ticker (guarded so it can never be started twice): four times a second while the timer runs,
+ * else once a minute (it used to wake the iPad four times a second all day, timer or not). */
 export function startFocusTicker() {
   if (started) return
   started = true
   const run = () => useFocus.getState().tick(Date.now())
-  setInterval(run, 250)
+  let fast: ReturnType<typeof setInterval> | undefined
+  const pace = () => {
+    const running = useFocus.getState().timer.status === 'running'
+    if (running && !fast) fast = setInterval(run, 250)
+    if (!running && fast) {
+      clearInterval(fast)
+      fast = undefined
+    }
+  }
+  useFocus.subscribe(pace)
+  setInterval(run, 60_000)
   document.addEventListener('visibilitychange', run)
   run()
+  pace()
 }

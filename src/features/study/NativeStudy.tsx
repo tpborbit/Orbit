@@ -27,7 +27,9 @@ export function NativeStudy() {
     }
     let last = key()
     void send()
-    const un = useFocus.subscribe(() => {
+    const un = useFocus.subscribe((a, b) => {
+      // (only the clock moved on: the colours needn't be looked up)
+      if (a.videoId === b.videoId && a.videoOpen === b.videoOpen && a.videoCollapsed === b.videoCollapsed && a.videoSize === b.videoSize && a.queue === b.queue) return
       const k = key()
       if (k === last) return
       last = k

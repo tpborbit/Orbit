@@ -1443,7 +1443,8 @@ export async function openNativeEditor(
             const cur = (await db.documents.get(doc.id)) ?? doc
             const p = cur.pages.find((x) => x.id === a.pageId)
             if (!p) break
-            const cv = await renderPageImage(cur, p, await canvasData(cur), Math.min(4, Math.max(1, a.scale)), { annotations: a.annotations, background: a.background })
+            const items = (await db.canvasObjects.where('ownerId').equals(`${cur.id}:${p.id}`).toArray()) as CanvasObject[]
+            const cv = await renderPageImage(cur, p, await canvasData(cur, items), Math.min(4, Math.max(1, a.scale)), { annotations: a.annotations, background: a.background }, items)
             send({ rendered: { pageId: p.id, png: cv.toDataURL('image/png').split(',')[1] ?? '' } })
             break
           }

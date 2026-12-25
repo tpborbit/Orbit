@@ -127,6 +127,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
 
     func apply(_ s: ShellState) {
         st = s
+        SavedCovers.tidy(s.docs.map { $0.id })
         if !folder.isEmpty && !st.folders.contains(where: { $0.id == folder }) { folder = "" }
         recompute()
         top.set(st, folder: folder, favourites: favourites, query: query)
@@ -774,28 +775,52 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
 
     /// covers at the size the grid shows (a full 700 px preview is ~2.7 MB decoded; a library of lecture PDFs
     /// kept hundreds of them before) — and at most 200 at a time
-    private static var covers: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 200; return c }()
+    private static var covers: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 200; c.totalCostLimit = 64 << 20; return c }()
     /// PDF covers being made (main thread only)
     private static var coversPending = Set<NSString>()
 
     /// the first page: the PDF's own page (a saved picture) or the paper with its lines
     /// the first page as it looks now, your writing included (drawn by the app, kept per change)
-    static let inkCovers: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 200; return c }()
+    static let inkCovers: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 200; c.totalCostLimit = 64 << 20; return c }()
+    /// covers on their way ("<id>|<updatedAt>")
     private var coverAsked = Set<String>()
+    private var coversSoon = false
 
     func coverReady(_ id: String) {
-        guard !isHidden else { return }
-        UIView.performWithoutAnimation { grid.reloadData() }
+        // here now: asked again only if memory ran short and it was let go
+        coverAsked = coverAsked.filter { !$0.hasPrefix(id + "|") }
+        showCovers()
+    }
+
+    /// the covers that have come, all at once (each one drew the whole grid and the strip on top again)
+    private func showCovers() {
+        guard !isHidden, !coversSoon else { return }
+        coversSoon = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self = self else { return }
+            self.coversSoon = false
+            guard !self.isHidden else { return }
+            UIView.performWithoutAnimation { self.grid.reloadData() }
+        }
     }
 
     func cover(_ d: ShellDoc) -> UIImage? {
         // locked: a padlock, not the page
+        if d.locked { SavedCovers.forget(d.id) }
         if d.locked && !NotebookLock.unlocked.contains(d.id) { return NotebookLock.cover(aspect: CGFloat(d.h / max(1, d.w))) }
         let ink = "\(d.id)|\(d.updatedAt)"
         if let c = ShellNotebooks.inkCovers.object(forKey: ink as NSString) { return c }
         if !coverAsked.contains(ink) {
             coverAsked.insert(ink)
-            OrbitShell.command("cover", ["id": d.id, "key": ink])
+            let id = d.id
+            // the one kept from last time, else (or when it may have been drawn a moment too early) a new one
+            SavedCovers.load(id, key: ink) { [weak self] (img: UIImage?, settled: Bool) in
+                if let i = img {
+                    ShellNotebooks.inkCovers.setObject(i, forKey: ink as NSString, cost: i.memoryCost)
+                    if settled { self?.coverReady(id) } else { self?.showCovers() }
+                }
+                if img == nil || !settled { OrbitShell.command("cover", ["id": id, "key": ink]) }
+            }
         }
         return plainCover(d)
     }
@@ -814,9 +839,10 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
                     guard let img = img else { return }
                     let w: CGFloat = 360
                     img.prepareThumbnail(of: CGSize(width: w, height: (w * img.size.height / max(1, img.size.width)).rounded())) { small in
-                        ShellNotebooks.covers.setObject(small ?? img, forKey: key)
+                        let made: UIImage = small ?? img
+                        ShellNotebooks.covers.setObject(made, forKey: key, cost: made.memoryCost)
                         // (may arrive straight away, while the grid is asking for cells)
-                        DispatchQueue.main.async { self?.grid.reloadData() }
+                        DispatchQueue.main.async { self?.showCovers() }
                     }
                 }
                 return nil
@@ -870,8 +896,85 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
             default: break
             }
         }
-        ShellNotebooks.covers.setObject(img, forKey: key)
+        ShellNotebooks.covers.setObject(img, forKey: key, cost: img.memoryCost)
         return img
+    }
+}
+
+/// Covers with your writing on them, kept in the app's Caches folder. The web app draws each one from the notebook's
+/// first page; all of them were drawn again at every start, one after another. One small file per notebook: its key
+/// (the notebook and when it last changed), then the JPEG. Locked notebooks are never kept here.
+enum SavedCovers {
+    private static let queue = DispatchQueue(label: "orbit.covers", qos: .userInitiated)
+    private static let folder: URL = {
+        let u = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("OrbitCovers", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }()
+    /// (main thread) notebooks whose file was already taken away
+    private static var forgotten = Set<String>()
+
+    private static func name(_ id: String) -> String { id.replacingOccurrences(of: "/", with: "_") + ".cover" }
+
+    /// `done` (main thread): the picture, and whether it can be trusted. It can't when it was drawn within two minutes
+    /// of the last change (the last strokes may not have been in yet), or more than a week ago: it shows, and is
+    /// drawn once more.
+    static func load(_ id: String, key: String, done: @escaping (UIImage?, Bool) -> Void) {
+        queue.async {
+            let url = folder.appendingPathComponent(name(id))
+            var img: UIImage?
+            var settled = false
+            if let d = try? Data(contentsOf: url), let cut = d.firstIndex(of: 10), String(data: d.prefix(upTo: cut), encoding: .utf8) == key {
+                let jpeg = Data(d.suffix(from: d.index(after: cut)))
+                if let i = UIImage(data: jpeg) { img = i.preparingForDisplay() ?? i }
+                let stamp = String(key.dropFirst(id.count + 1))
+                let info = try? FileManager.default.attributesOfItem(atPath: url.path)
+                if let made = info?[.modificationDate] as? Date, let changed = isoParser.date(from: stamp) ?? isoParserPlain.date(from: stamp) {
+                    settled = made.timeIntervalSince(changed) > 120 && Date().timeIntervalSince(made) < 7 * 86400
+                }
+            }
+            let out = img
+            let sure = settled
+            DispatchQueue.main.async { done(out, sure) }
+        }
+    }
+
+    /// a cover from the web app: decoded and saved off the main thread, then `done` on it
+    static func take(_ id: String, key: String, base64: String, save: Bool, done: @escaping () -> Void) {
+        if save { forgotten.remove(id) }
+        queue.async {
+            guard let jpeg = Data(base64Encoded: base64), let raw = UIImage(data: jpeg) else { return }
+            let img = raw.preparingForDisplay() ?? raw
+            if save {
+                var d = Data(key.utf8)
+                d.append(10)
+                d.append(jpeg)
+                try? d.write(to: folder.appendingPathComponent(name(id)), options: .atomic)
+            }
+            DispatchQueue.main.async {
+                ShellNotebooks.inkCovers.setObject(img, forKey: key as NSString, cost: img.memoryCost)
+                done()
+            }
+        }
+    }
+
+    /// a notebook that is locked now: its picture goes from the disk
+    static func forget(_ id: String) {
+        guard !forgotten.contains(id) else { return }
+        forgotten.insert(id)
+        queue.async { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name(id))) }
+    }
+
+    private static var tidied = false
+    /// once a start: covers of notebooks that are gone (main thread)
+    static func tidy(_ ids: [String]) {
+        guard !tidied, !ids.isEmpty else { return }
+        tidied = true
+        let keep = Set(ids.map { name($0) })
+        queue.async {
+            let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            for f in files where !keep.contains(f) { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) }
+        }
     }
 }
 
