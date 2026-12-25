@@ -450,6 +450,11 @@ export interface CalendarEvent extends BaseRecord {
   start: number // epoch ms
   end: number
   allDay: boolean
+  /** all-day events: the calendar days (yyyy-MM-dd, endDay = the day after the last), the same in every time zone */
+  startDay?: string
+  endDay?: string
+  /** the start and end those days were saved with: if they differ, an older Orbit moved the event since */
+  daysFor?: string
   color: string
   notes: string
   location?: string

@@ -9,12 +9,12 @@ import { OrbitNative, WEB_ORIGIN } from '../../native'
 const isDark = () => document.documentElement.classList.contains('dark') || matchMedia('(prefers-color-scheme: dark)').matches
 const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff5fa2'
 
-async function send() {
+export async function sendStudy() {
   const f = useFocus.getState()
   const v = f.videoId && f.videoOpen ? await db.videos.get(f.videoId) : undefined
   const idx = f.videoId ? f.queue.indexOf(f.videoId) : -1
   const study = v
-    ? { id: v.id, yt: v.videoId, title: v.title, collapsed: f.videoCollapsed, size: f.videoSize, hasPrev: idx >= 0 && f.queue.length > 1, hasNext: idx >= 0 && f.queue.length > 1, last: idx === f.queue.length - 1, origin: WEB_ORIGIN, accent: accent(), dark: isDark() }
+    ? { id: v.id, yt: v.videoId, title: v.title, collapsed: f.videoCollapsed, size: f.videoSize, hasPrev: idx >= 0 && f.queue.length > 1, hasNext: idx >= 0 && f.queue.length > 1, last: idx === f.queue.length - 1, origin: WEB_ORIGIN, autoplay: f.videoAuto, accent: accent(), dark: isDark() }
     : null
   await OrbitNative.studySet({ json: JSON.stringify({ study }) }).catch(() => {})
 }
@@ -23,24 +23,24 @@ export function NativeStudy() {
   useEffect(() => {
     const key = () => {
       const s = useFocus.getState()
-      return `${s.videoId}|${s.videoOpen}|${s.videoCollapsed}|${s.videoSize}|${s.queue.join(',')}|${accent()}|${isDark()}`
+      return `${s.videoId}|${s.videoOpen}|${s.videoAuto}|${s.videoCollapsed}|${s.videoSize}|${s.queue.join(',')}|${accent()}|${isDark()}`
     }
     let last = key()
-    void send()
+    void sendStudy()
     const un = useFocus.subscribe((a, b) => {
       // (only the clock moved on: the colours needn't be looked up)
-      if (a.videoId === b.videoId && a.videoOpen === b.videoOpen && a.videoCollapsed === b.videoCollapsed && a.videoSize === b.videoSize && a.queue === b.queue) return
+      if (a.videoId === b.videoId && a.videoOpen === b.videoOpen && a.videoAuto === b.videoAuto && a.videoCollapsed === b.videoCollapsed && a.videoSize === b.videoSize && a.queue === b.queue) return
       const k = key()
       if (k === last) return
       last = k
-      void send()
+      void sendStudy()
     })
     // the app's colour changed (Settings → theme)
     const mo = new MutationObserver(() => {
       const k = key()
       if (k !== last) {
         last = k
-        void send()
+        void sendStudy()
       }
     })
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] })

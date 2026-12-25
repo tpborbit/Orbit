@@ -132,7 +132,7 @@ function startWatching() {
 
 /** Orbit's events plus the shown device calendars' events that overlap [from, to) */
 export function usePlannerEvents(from: number, to: number): PlannerEvent[] {
-  const own = useLiveQuery(async () => expandOwn(await db.events.where('start').below(to).filter((e) => e.end > from || !!e.repeat).toArray(), from, to), [from, to]) ?? []
+  const own = useLiveQuery(() => ownEvents(from, to), [from, to]) ?? []
   const connected = useCalendars((s) => s.connected)
   const calendars = useCalendars((s) => s.calendars)
   const hidden = useCalendars((s) => s.hidden)
@@ -205,6 +205,42 @@ export async function saveToDevice(e: PlannerEvent, calendarId: string, eventId?
 }
 
 const DAY = 86_400_000
+
+/* All-day events belong to calendar days, not to moments: start and end are local midnight where they were saved,
+ * which is another day in another time zone. So the days are saved too, and start and end worked out from them. */
+
+/** (two hours on: a day that began or ended an hour off midnight, at a clock change, is still the right one) */
+const dayOf = (ms: number) => toDateKey(ms + 2 * 3_600_000)
+
+/** an Orbit event as it is saved: an all-day one with its days */
+export function withDays(e: CalendarEvent): CalendarEvent {
+  const { startDay: _s, endDay: _e, daysFor: _f, ...rest } = e
+  if (!e.allDay) return rest
+  const startDay = dayOf(e.start)
+  let endDay = dayOf(e.end)
+  if (endDay <= startDay) {
+    const next = fromDateKey(startDay)
+    next.setDate(next.getDate() + 1)
+    endDay = toDateKey(next)
+  }
+  return { ...rest, startDay, endDay, daysFor: `${e.start}|${e.end}` }
+}
+
+/** a saved event as it is shown here: an all-day one on its own days, whatever the time zone */
+export function onItsDays(e: CalendarEvent): CalendarEvent {
+  if (!e.allDay || !e.startDay || !e.endDay || e.daysFor !== `${e.start}|${e.end}`) return e
+  const start = fromDateKey(e.startDay).getTime()
+  const end = fromDateKey(e.endDay).getTime()
+  return { ...e, start, end, daysFor: `${start}|${end}` }
+}
+
+/** Orbit's own events (every repeat) that overlap [from, to) */
+export async function ownEvents(from: number, to: number): Promise<CalendarEvent[]> {
+  // (the stored times of an all-day event can be a day off here: look a little wider, expandOwn then keeps to the range)
+  const rows = await db.events.where('start').below(to + 2 * DAY).filter((e) => e.end > from - 2 * DAY || !!e.repeat).toArray()
+  return expandOwn(rows.map(onItsDays), from, to)
+}
+
 /** a repeating event of Orbit's own: each time it happens between from and to (ids: base id, or id@start) */
 export function expandOwn(list: CalendarEvent[], from: number, to: number): CalendarEvent[] {
   const out: CalendarEvent[] = []
@@ -258,14 +294,15 @@ export async function savePlannerEvent(e: PlannerEvent, target: string = ORBIT, 
   // one repeat of a repeating event: the whole series moves by the same amount
   if (own.id.includes('@')) {
     const [bid, occ] = own.id.split('@')
-    const b = await db.events.get(bid)
-    if (b) {
+    const stored = await db.events.get(bid)
+    if (stored) {
+      const b = onItsDays(stored)
       const start = b.start + (own.start - Number(occ))
-      await db.events.put({ ...b, ...own, id: bid, start, end: start + (own.end - own.start), createdAt: b.createdAt, updatedAt: nowIso() })
+      await db.events.put(withDays({ ...b, ...own, id: bid, start, end: start + (own.end - own.start), createdAt: b.createdAt, updatedAt: nowIso() }))
       return
     }
   }
-  await db.events.put({ ...own, updatedAt: nowIso() })
+  await db.events.put(withDays({ ...own, updatedAt: nowIso() }))
 }
 
 export async function deletePlannerEvent(e: PlannerEvent) {

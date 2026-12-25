@@ -25,8 +25,10 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     private(set) var playing = false { didSet { if playing != oldValue { NotificationCenter.default.post(name: OrbitStudy.turned, object: nil) } } }
     private var info: [String: Any] = [:]
     private var pos: CGPoint?
-    /// where each video was left (seconds): closed and chosen again, it goes on there
-    private static var times: [String: Int] = [:]
+    /// where each video was left (seconds): closed and chosen again, or Orbit opened again, it goes on there
+    private static var times: [String: Int] = (UserDefaults.standard.dictionary(forKey: "orbit-study-times") as? [String: Int]) ?? [:] {
+        didSet { UserDefaults.standard.set(times, forKey: "orbit-study-times") }
+    }
     /// the page of the video chosen now has answered (a time still on its way from the one before isn't this one's)
     private var heard = false
     /// the app's colour (Settings → theme)
@@ -83,7 +85,8 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
             rebuildHead()
         } else if type == "ready" {
             heard = true
-            command("play")
+            // (the video left open last time waits for a tap: the web app says so)
+            if info["autoplay"] as? Bool ?? true { command("play") }
         } else if type == "time", heard, let yt = current {
             StudyDockView.times[yt] = Int(num(m["data"], 0))
         }
@@ -99,6 +102,8 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     /// new player state from the web app (nil = closed)
     func update(_ d: [String: Any]?) {
         guard let d = d else { stopVideo(); return }
+        // the video that was waiting has now been chosen by hand: play it
+        let asked = info["autoplay"] as? Bool == false && d["autoplay"] as? Bool == true
         info = d
         applyLook()
         let left = StudyDockView.times[d["yt"] as? String ?? ""] ?? 0
@@ -109,6 +114,8 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
             heard = false
             playing = false
             web.load(URLRequest(url: url))
+        } else if asked {
+            command("play")
         }
         rebuildHead()
         place()
