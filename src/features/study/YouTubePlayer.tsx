@@ -8,10 +8,42 @@ interface YTPlayer {
   loadVideoById?: (id: string) => void
   playVideo?: () => void
   pauseVideo?: () => void
+  getPlayerState?: () => number
+  getCurrentTime?: () => number
 }
 
-/** where each video was left (seconds), so it goes on there: on another page, or over an open notebook */
-export const videoTimes = new Map<string, number>()
+const TIMES = 'orbit-video-times'
+/** a Map that is also kept on the device, so a video is still where it was after Orbit was closed */
+class KeptTimes extends Map<string, number> {
+  constructor() {
+    super()
+    try {
+      for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(TIMES) ?? '{}') as Record<string, number>)) super.set(k, v)
+    } catch {
+      /* nothing kept */
+    }
+  }
+  set(k: string, v: number) {
+    super.set(k, v)
+    this.keep()
+    return this
+  }
+  delete(k: string) {
+    const had = super.delete(k)
+    this.keep()
+    return had
+  }
+  private keep() {
+    try {
+      localStorage.setItem(TIMES, JSON.stringify(Object.fromEntries(this)))
+    } catch {
+      /* storage full: it is still known while Orbit is open */
+    }
+  }
+}
+
+/** where each video was left (seconds), so it goes on there: on another page, over an open notebook, or next time */
+export const videoTimes = new KeptTimes()
 
 /** Remote control for a mounted player (used by the minimised dock). */
 export interface PlayerControl {
@@ -98,6 +130,7 @@ export function YouTubePlayer({
     const onError = (code: number | string) =>
       alive && setError(code === 'network' ? 'Could not reach YouTube. Check your connection, or open the video on YouTube.' : (YT_ERRORS[code as number] ?? `YouTube could not play this video (code ${code}).`))
     let detach = () => {}
+    let clock: ReturnType<typeof setInterval> | undefined
     if (isNativeApp) {
       // the apps' own address (capacitor://localhost) is refused by YouTube (error 153): play it
       // through Orbit's website page instead (public/yt-embed.html), controlled by postMessage
@@ -126,13 +159,21 @@ export function YouTubePlayer({
       loadApi()
         .then((YT) => {
           if (!alive) return
+          // (the apps' page tells the time itself; here it is asked)
+          clock = setInterval(() => {
+            if (player?.getPlayerState?.() === 1) videoTimes.set(videoId, Math.floor(player.getCurrentTime?.() ?? 0))
+          }, 2000)
+          const from = videoTimes.get(videoId) ?? 0
           player = new YT.Player(mount, {
             videoId,
             host: 'https://www.youtube-nocookie.com',
-            playerVars: { autoplay: 0, playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
+            playerVars: { autoplay: 0, playsinline: 1, rel: 0, modestbranding: 1, start: from > 5 ? from : 0, origin: location.origin },
             events: {
               onError: (e) => onError(e.data),
-              onStateChange: (e) => onState(e.data),
+              onStateChange: (e) => {
+                if (e.data === 0) videoTimes.delete(videoId)
+                onState(e.data)
+              },
               onReady: () => {
                 if (alive && controlRef) controlRef.current = { play: () => player?.playVideo?.(), pause: () => player?.pauseVideo?.() }
               },
@@ -143,6 +184,7 @@ export function YouTubePlayer({
     return () => {
       alive = false
       detach()
+      clearInterval(clock)
       if (controlRef) controlRef.current = null
       playRef.current?.(false)
       try {

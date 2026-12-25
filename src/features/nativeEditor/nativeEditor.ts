@@ -760,6 +760,8 @@ export async function openNativeEditor(
             if ((a.action as string) === 'video-at') {
               // where the video is by now (Android's player): it goes on there after the notebook closes
               if (a.yt) videoTimes.set(a.yt, Math.floor(a.at ?? 0))
+              // (it is playing, so the person pressed play: it may carry on in the next notebook)
+              if (!useFocus.getState().videoAuto) useFocus.setState({ videoAuto: true })
               break
             }
             if (a.action === 'log-day') logDay = a.day || logDay
@@ -1566,7 +1568,7 @@ export async function openNativeEditor(
             const v = f.videoId && f.videoOpen ? await db.videos.get(f.videoId) : undefined
             const idx = f.videoId ? f.queue.indexOf(f.videoId) : -1
             return v
-              ? { id: v.id, yt: v.videoId, title: v.title, collapsed: f.videoCollapsed, size: f.videoSize, at: videoTimes.get(v.videoId) ?? 0, hasPrev: idx > 0, hasNext: idx >= 0 && idx < f.queue.length - 1, origin: WEB_ORIGIN }
+              ? { id: v.id, yt: v.videoId, title: v.title, collapsed: f.videoCollapsed, size: f.videoSize, at: videoTimes.get(v.videoId) ?? 0, hasPrev: idx > 0, hasNext: idx >= 0 && idx < f.queue.length - 1, origin: WEB_ORIGIN, autoplay: f.videoAuto }
               : null
           })(),
         },
@@ -1577,7 +1579,7 @@ export async function openNativeEditor(
     const onCheer = (e: Event) => send({ petCheer: (e as CustomEvent<string>).detail })
     window.addEventListener('orbit:pet-cheer', onCheer)
     let lastTimer = useFocus.getState().timer
-    let lastVideo = `${useFocus.getState().videoId}|${useFocus.getState().videoOpen}|${useFocus.getState().videoCollapsed}|${useFocus.getState().videoSize}`
+    let lastVideo = `${useFocus.getState().videoId}|${useFocus.getState().videoOpen}|${useFocus.getState().videoAuto}|${useFocus.getState().videoCollapsed}|${useFocus.getState().videoSize}`
     // files opened from another app while the editor is open: ask there (the web's dialog is hidden behind it)
     let incomingAsked = 0
     const askIncoming = (files: File[]) => {
@@ -1592,7 +1594,7 @@ export async function openNativeEditor(
     const unIncoming = useIncoming.subscribe((st) => askIncoming(st.files))
     askIncoming(useIncoming.getState().files)
     const unFocus = useFocus.subscribe((st) => {
-      const v = `${st.videoId}|${st.videoOpen}|${st.videoCollapsed}|${st.videoSize}`
+      const v = `${st.videoId}|${st.videoOpen}|${st.videoAuto}|${st.videoCollapsed}|${st.videoSize}`
       if (st.timer === lastTimer && v === lastVideo) return
       lastTimer = st.timer
       lastVideo = v

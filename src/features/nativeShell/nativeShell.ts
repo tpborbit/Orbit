@@ -22,7 +22,7 @@ import { cardsToSend } from '../cards/pace'
 import { cardsInfo } from '../cards/summary'
 import { recentLearned } from '../studyLog/studyLog'
 import { emptyTrash, purgeTrash, restoreTrash, trashDocument } from '../../db/trash'
-import { ORBIT, savePlannerEvent, shownCalendars, expandOwn, saveToDevice, refreshCalendars } from '../calendar/events'
+import { ORBIT, savePlannerEvent, shownCalendars, ownEvents, withDays, saveToDevice, refreshCalendars } from '../calendar/events'
 import { deleteDeviceEvent } from '../calendar/device'
 import { listEvents } from '../calendar/device'
 import { fetchOEmbed, parseYouTubeId, watchUrl } from '../../lib/youtube'
@@ -971,7 +971,7 @@ export function useNativeShellBridge() {
         // ---- planner
         case 'events': {
           const from = Number(c.from), to = Number(c.to)
-          const own = expandOwn((await db.events.where('start').below(to).filter((e) => e.end > from || !!e.repeat).toArray()) as CalendarEvent[], from, to)
+          const own = await ownEvents(from, to)
           const extra = (e: { location?: string; url?: string; repeat?: string; repeatUntil?: string; alerts?: number[] }) => ({ location: e.location ?? '', url: e.url ?? '', repeat: e.repeat ?? '', repeatUntil: e.repeatUntil ?? '', alerts: e.alerts ?? [] })
           let ext: Array<Record<string, unknown>> = []
           const shown = shownCalendars()
@@ -1025,7 +1025,7 @@ export function useNativeShellBridge() {
           const id = s('id') || s('newId') || newId()
           if (from && from !== target) {
             // moved to another calendar: made there, then taken off the old one
-            if (target === ORBIT) await db.events.put({ ...fields, id: s('newId') || newId(), createdAt: nowIso(), updatedAt: nowIso() })
+            if (target === ORBIT) await db.events.put(withDays({ ...fields, id: s('newId') || newId(), createdAt: nowIso(), updatedAt: nowIso() }))
             else await saveToDevice({ ...fields, id, createdAt: '', updatedAt: '' }, target)
             if (s('eventId')) await deleteDeviceEvent(s('eventId')).catch(() => {})
             else await db.events.delete(id.split('@')[0])

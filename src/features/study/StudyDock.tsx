@@ -161,7 +161,11 @@ function StudyDockInner({ bottomOffset }: { bottomOffset: number }) {
       {/* Kept mounted (height 0) while collapsed so audio keeps playing */}
       <div className={cx('px-2 pb-2', videoCollapsed && 'pointer-events-none h-0 overflow-hidden p-0 opacity-0')} style={videoCollapsed ? { width: WIDTH[videoSize] } : undefined} aria-hidden={videoCollapsed}>
         {video ? (
-          <YouTubePlayer videoId={video.videoId} onEnded={hasNext && !last ? nextVideo : undefined} controlRef={control} onPlayingChange={setPlaying} />
+          <YouTubePlayer videoId={video.videoId} onEnded={hasNext && !last ? nextVideo : undefined} controlRef={control} onPlayingChange={(p) => {
+            setPlaying(p)
+            // (played by hand: it may carry on where another player takes over, as in an Android notebook)
+            if (p) useFocus.setState({ videoAuto: true })
+          }} />
         ) : video === undefined ? (
           <div className="aspect-video" />
         ) : (

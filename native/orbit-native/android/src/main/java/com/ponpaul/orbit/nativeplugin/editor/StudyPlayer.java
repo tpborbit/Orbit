@@ -35,6 +35,8 @@ final class StudyPlayer {
 
     void update(JSONObject d) {
         if (d == null) { close(); return; }
+        // the video that was waiting has now been chosen by hand: play it
+        boolean asked = !info.optBoolean("autoplay", true) && d.optBoolean("autoplay", true);
         info = d;
         String yt = d.optString("yt");
         if (yt.isEmpty()) return;
@@ -44,7 +46,7 @@ final class StudyPlayer {
             playing = false;
             at = d.optDouble("at", 0);
             web.loadUrl(d.optString("origin") + "/yt-embed.html?v=" + android.net.Uri.encode(yt) + (at > 5 ? "&t=" + (int) at : ""));
-        }
+        } else if (asked && !playing) command("play");
         fill();
         place();
     }
@@ -71,7 +73,7 @@ final class StudyPlayer {
         web.setWebViewClient(new WebViewClient() {
             private static final String RELAY = "if(!window.__orbit){window.__orbit=1;window.addEventListener('message',function(e){var m=e.data;if(m&&m.source==='orbit-yt'&&m.type)orbitYT.tell(String(m.type),typeof m.data==='number'?m.data:-1)})}";
             @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap f) { v.evaluateJavascript(RELAY, null); }
-            @Override public void onPageFinished(WebView v, String u) { v.evaluateJavascript(RELAY, null); v.postDelayed(() -> { if (!playing) command("play"); }, 1500); }
+            @Override public void onPageFinished(WebView v, String u) { v.evaluateJavascript(RELAY, null); v.postDelayed(() -> { if (!playing && info.optBoolean("autoplay", true)) command("play"); }, 1500); }
             // YouTube's own links open outside
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 if (!r.isForMainFrame()) return false;
@@ -92,7 +94,7 @@ final class StudyPlayer {
     }
     private void told(String type, double data) {
         if (card == null) return;
-        if (type.equals("ready")) command("play");
+        if (type.equals("ready") && info.optBoolean("autoplay", true)) command("play");
         if (type.equals("time") && data > 0) { at = data; s.cmd("focus", "action", "video-at", "yt", current, "at", at); }
         if (type.equals("state")) {
             boolean was = playing;

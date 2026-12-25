@@ -56,6 +56,9 @@ interface FocusStore {
   /** Study With Me video (StudyVideo.id) docked alongside the session */
   videoId: string | null
   videoOpen: boolean
+  /** the person asked for the video since Orbit was opened, so a player may start it by itself. Not stored: the
+   * video that was left open last time waits, paused, until play is tapped */
+  videoAuto: boolean
   videoCollapsed: boolean
   videoSize: 's' | 'm' | 'l'
   /** where the user dragged the floating player (top-left, px); null = default corner */
@@ -153,6 +156,7 @@ export const useFocus = create<FocusStore>()(
       now: Date.now(),
       videoId: null,
       videoOpen: false,
+      videoAuto: false,
       videoCollapsed: false,
       videoSize: 'm',
       videoPos: null,
@@ -278,18 +282,18 @@ export const useFocus = create<FocusStore>()(
         if (t.status === 'idle') set({ timer: { ...t, plannedMs: modeMinutes(t.mode, p) * 60_000 } })
       },
 
-      openVideo: (id, queue) => set({ videoId: id, videoOpen: !!id, videoCollapsed: false, queue: queue ?? [] }),
+      openVideo: (id, queue) => set({ videoId: id, videoOpen: !!id, videoAuto: !!id, videoCollapsed: false, queue: queue ?? [] }),
       nextVideo: () => {
         const { queue, videoId } = get()
         const i = queue.indexOf(videoId ?? '')
         // wraps around: after the last comes the first
-        if (i >= 0 && queue.length > 1) set({ videoId: queue[(i + 1) % queue.length] })
+        if (i >= 0 && queue.length > 1) set({ videoId: queue[(i + 1) % queue.length], videoAuto: true })
       },
       prevVideo: () => {
         const { queue, videoId } = get()
         const i = queue.indexOf(videoId ?? '')
         // wraps around: before the first comes the last
-        if (i >= 0 && queue.length > 1) set({ videoId: queue[(i - 1 + queue.length) % queue.length] })
+        if (i >= 0 && queue.length > 1) set({ videoId: queue[(i - 1 + queue.length) % queue.length], videoAuto: true })
       },
       setVideoCollapsed: (c) => set({ videoCollapsed: c }),
       setVideoSize: (videoSize) => set({ videoSize }),
