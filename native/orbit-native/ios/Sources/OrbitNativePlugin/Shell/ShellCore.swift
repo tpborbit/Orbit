@@ -538,12 +538,12 @@ final class ShellRootView: UIView {
 
     /// sidebar tap: native pages show here; web pages are the web app's
     /// a page asked for here, until the web app has caught up (older states still on their way don't undo it)
-    private var pending: (route: String, at: Date)?
+    private var pending: (route: String, at: Date, from: String)?
 
     func go(_ route: String) {
         forceWeb = false
         pages[route]?.invalidate()
-        pending = (route, Date())
+        pending = (route, Date(), OrbitShell.state.route)
         OrbitShell.command("nav", ["to": route])
         // show the native page at once (the web app's state follows)
         var s = OrbitShell.state
@@ -572,7 +572,8 @@ final class ShellRootView: UIView {
     func apply(_ s: ShellState) {
         var r = s.route
         if let p = pending {
-            if p.route == r || Date().timeIntervalSince(p.at) > 2 { pending = nil } else { r = p.route }
+            // (a notebook opened meanwhile wins)
+            if p.route == r || Date().timeIntervalSince(p.at) > 2 || (r.hasPrefix("/doc/") && p.from != r) { pending = nil } else { r = p.route }
         }
         let look = "\(s.theme.dark)|\(s.theme.style)|\(s.theme.accent)|\(s.theme.bg)|\(s.theme.pDark)"
         let old = !themeKey.isEmpty && look != themeKey && !isHidden && window != nil ? snapshotView(afterScreenUpdates: false) : nil

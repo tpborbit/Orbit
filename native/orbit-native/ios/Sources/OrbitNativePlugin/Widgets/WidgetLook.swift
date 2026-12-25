@@ -10,10 +10,10 @@ struct OWTheme {
     var full = true // false: iPadOS tints the Home Screen, or the Lock Screen: no colours of our own
 
     var bg: Color { look.night ? Color(ow: "#0f0f12") : look.paper ? Color(ow: dark ? "#212020" : "#faf8f4") : Color(ow: dark ? "#1c1c1e" : "#ffffff") }
-    var ink: Color { full ? Color(ow: dark ? "#f1ede7" : "#2b211b") : .primary }
-    var sub: Color { full ? Color(ow: dark ? "#a69d94" : "#6f635a") : .secondary }
-    var line: Color { full ? Color(ow: dark ? "#45403b" : "#d9d2c7") : .secondary.opacity(0.4) }
-    var soft: Color { full ? Color(ow: dark ? "#302d2b" : "#efebe3") : .primary.opacity(0.15) }
+    var ink: Color { full ? Color(ow: look.paper ? (dark ? "#f1ede7" : "#2b211b") : dark ? "#f2f2f4" : "#1d1d1f") : .primary }
+    var sub: Color { full ? Color(ow: look.paper ? (dark ? "#a69d94" : "#6f635a") : dark ? "#a1a1a8" : "#6a6a70") : .secondary }
+    var line: Color { full ? Color(ow: look.paper ? (dark ? "#45403b" : "#d9d2c7") : dark ? "#434347" : "#d6d6db") : .secondary.opacity(0.4) }
+    var soft: Color { full ? Color(ow: look.paper ? (dark ? "#302d2b" : "#efebe3") : dark ? "#2d2d30" : "#eeeef1") : .primary.opacity(0.15) }
     var accent: Color { full ? Color(ow: dark ? look.accentDark : look.accent) : .primary }
     var onAccent: Color { OWTheme.light(dark ? look.accentDark : look.accent) ? Color(ow: "#211a16") : .white }
     var rose: Color { full ? Color(ow: dark ? "#4a2a28" : "#f6dedb") : .primary.opacity(0.15) }

@@ -32,7 +32,10 @@ extension EditorViewController {
                 let today = ShellDates.key()
                 let mine = st.tasks.filter { let d = $0.str("dueDate"); return !d.isEmpty && (d == today || (d < today && $0.str("status") != "done")) || ($0.str("status") == "done" && OrbitWidgets.doneToday($0.str("completedAt"))) }
                 let due = ShellPage.cardDecks(st.cards).reduce(0) { $0 + $1.due }
-                let streak = OrbitShell.root?.pages["/"]?.streak() ?? -1
+                // (as Today counts it, from what Orbit has now: a hidden page may still hold an older state)
+                let fresh = ShellPage(frame: .zero)
+                fresh.st = st
+                let streak = fresh.streak()
                 let locked = Set(st.docs.filter { $0.locked }.map { $0.id })
                 var bad: [String] = []
                 if s.plan(Date()).count != min(120, mine.count) { bad.append("plan \(s.plan(Date()).count) not \(mine.count)") }

@@ -248,6 +248,8 @@ enum OrbitWidgets {
 
     static func open(_ place: String, _ id: String) {
         guard let root = OrbitShell.root else { return }
+        let page = ["tasks": "/tasks", "exam": "/tasks", "addexam": "/tasks", "planexam": "/tasks", "focus": "/focus", "week": "/analytics", "notebooks": "/documents"][place] ?? "/"
+        root.go(page)
         // (the page behind it first)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
             switch place {

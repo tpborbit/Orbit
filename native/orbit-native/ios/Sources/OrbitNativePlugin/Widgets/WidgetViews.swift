@@ -62,14 +62,15 @@ struct OWTaskRow: View {
 struct OWEventRow: View {
     let t: OWTheme
     let e: OWEvent
+    var narrow = false
     private var detail: String {
         let m = (e.end - e.start) / 60_000
         let long = m <= 0 ? "" : m.truncatingRemainder(dividingBy: 60) == 0 ? "\(Int(m / 60)) h" : OWDay.minutes(m)
-        return [e.place, long].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [narrow ? OWDay.time(e.from) : "", e.place, narrow ? "" : long].filter { !$0.isEmpty }.joined(separator: " · ")
     }
     var body: some View {
         HStack(spacing: 9) {
-            Text(OWDay.time(e.from)).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(t.sub).fixedSize()
+            if !narrow { Text(OWDay.time(e.from)).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(t.sub).fixedSize() }
             Capsule().fill(t.full ? Color(ow: e.color.hasPrefix("#") ? e.color : "#8e8e93") : Color.primary).frame(width: 3, height: 30)
             VStack(alignment: .leading, spacing: 1) {
                 Text(e.title).font(.system(size: 14, weight: .semibold))
@@ -272,7 +273,7 @@ struct OWToday: View {
                 VStack(alignment: .leading, spacing: 0) {
                     OWHead(t: t, left: "Next")
                     VStack(alignment: .leading, spacing: 0) {
-                        if let e = next.first { OWEventRow(t: t, e: e).padding(.top, 8) }
+                        if let e = next.first { OWEventRow(t: t, e: e, narrow: true).padding(.top, 8) }
                         else { Text("No more classes today").font(.system(size: 12)).foregroundStyle(t.sub).padding(.top, 9) }
                     }
                     Spacer(minLength: 4)
@@ -293,10 +294,11 @@ struct OWToday: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(OWDay.text(m.date, "EEEE d MMMM").uppercased()).font(.system(size: 10, weight: .semibold)).kerning(0.9).foregroundStyle(t.sub).lineLimit(1)
-                Text("Today").font(t.title(32))
+                Text("Today").font(t.title(32)).lineLimit(1)
             }
-            Spacer(minLength: 8)
-            if let e = m.s.exams(m.date).first { Link(destination: OWLink.to("exam")) { OWPill(t: t, m: m, e: e) } }
+            .fixedSize()
+            Spacer(minLength: 8).layoutPriority(-1)
+            if let e = m.s.exams(m.date).first { Link(destination: OWLink.to("exam")) { OWPill(t: t, m: m, e: e) }.layoutPriority(1) }
         }
     }
 
@@ -494,7 +496,7 @@ struct OWExamView: View {
                         }.lineLimit(1)
                         Spacer(minLength: 8)
                         Text(owPlural(m.days(x), "day")).font(.system(size: 14, weight: .semibold)).monospacedDigit().fixedSize()
-                    }.frame(height: 38)
+                    }.frame(height: 38).padding(.top, 2)
                 }
             }
         }
@@ -567,7 +569,7 @@ struct OWCards: View {
     }
     private var number: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(due == 0 ? "0" : "\(due)").font(.system(size: 44, weight: .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).widgetAccentable()
+            Text(verbatim: "\(due)").font(.system(size: 44, weight: .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).widgetAccentable()
             Text(due == 0 ? "All caught up" : due == 1 ? "card today" : "cards today").font(.system(size: 12)).foregroundStyle(t.sub).lineLimit(1)
         }
     }
@@ -580,7 +582,7 @@ struct OWCards: View {
     private func left(ring: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
-            HStack(alignment: .center) { number; if ring { Spacer(minLength: 4); circle(50) } }
+            HStack(alignment: .center) { number; if ring, due < 100 { Spacer(minLength: 4); circle(50) } }
             Spacer(minLength: 4)
             if size == .small { look } else { study }
         }
@@ -625,11 +627,10 @@ struct OWContinue: View {
                                 Link(destination: OWLink.to("doc", d.id)) {
                                     HStack(alignment: .top, spacing: 11) {
                                         OWThumb(t: t, d: d, w: h * 0.77, h: h)
-                                        words(d).padding(.top, 3)
-                                        Spacer(minLength: 0)
+                                        words(d).padding(.top, 3).frame(maxWidth: .infinity, alignment: .leading)
                                     }
                                 }
-                                ForEach(m.s.docs.dropFirst().prefix(2)) { x in Link(destination: OWLink.to("doc", x.id)) { OWThumb(t: t, d: x, w: h * 0.72, h: h * 0.94) }.accessibilityLabel(x.title) }
+                                ForEach(m.s.docs.dropFirst().prefix(2)) { x in Link(destination: OWLink.to("doc", x.id)) { OWThumb(t: t, d: x, w: h * 0.54, h: h * 0.7) }.accessibilityLabel(x.title) }
                             }
                         }
                     }
@@ -680,8 +681,8 @@ struct OWContinue: View {
     }
     private func words(_ d: OWDoc) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(d.title).font(.system(size: size == .large ? 16 : 14, weight: .semibold)).foregroundStyle(t.ink).lineLimit(2)
-            Text("Page \(d.page) of \(d.pages)").font(.system(size: 12)).foregroundStyle(t.sub)
+            Text(d.title).font(.system(size: size == .large ? 16 : 14, weight: .semibold)).foregroundStyle(t.ink).lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.leading)
+            Text(verbatim: "Page \(d.page) of \(d.pages)").font(.system(size: 12)).foregroundStyle(t.sub).lineLimit(1).minimumScaleFactor(0.8)
             if let e = edited(d) { Text(e).font(.system(size: 12)).foregroundStyle(t.sub).lineLimit(1) }
         }
     }
