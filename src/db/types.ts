@@ -648,6 +648,10 @@ export interface SyncOutboxEntry {
   op: 'put' | 'delete'
   /** increasing local stamp; an entry is cleared after upload only if it wasn't changed meanwhile */
   at: number
+  /** when it was noted (ISO) */
+  when?: string
+  /** its notebook was removed from the bin: elsewhere this goes only if the notebook isn't there either */
+  purged?: boolean
 }
 
 /* ------------------------------ Recycle Bin ------------------------------ */

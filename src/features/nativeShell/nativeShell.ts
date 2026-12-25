@@ -44,7 +44,7 @@ import { deleteMyAccount, signOut } from '../../sync/auth'
 import { notebooksInCloud, onHeldChange, setNotebooksInCloud } from '../../sync/held'
 import { setNoAccount } from '../../sync/noAccount'
 import { ACCOUNT_DELETE_READY } from '../../sync/backend'
-import { checkFolders, chooseFolder, fillFolders, useFolders } from '../sync/folderSync'
+import { checkFolders, chooseFolder, fillFolders, foldersOff, useFolders } from '../sync/folderSync'
 import { writableTargets, savePlannerEvent as saveEv, deletePlannerEvent, useCalendars, connectDeviceCalendars, disconnectDeviceCalendars, setCalendarShown, setAccountShown, accountOf, loadCalendars } from '../calendar/events'
 import { TOOLBAR_ITEM_LABEL } from '../../canvas/ToolbarCustomizer'
 import { importAnyFile, importIntoDoc } from '../../pdf/ImportDialog'
@@ -745,6 +745,9 @@ export function useNativeShellBridge() {
         case 'restore': {
           const bin = Uint8Array.from(atob(s('data')), (x) => x.charCodeAt(0))
           await importBackup(new File([bin], 'backup.zip', { type: 'application/zip' }))
+          // Your own cloud folder waits until you switch it on again: then what was restored stays, newer work from
+          // your other devices comes back too, and nothing is deleted for them
+          await foldersOff(true)
           // (what the backup brought is uploaded too: the reload used to come before it was noted)
           await flushNotes()
           location.reload()

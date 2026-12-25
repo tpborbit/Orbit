@@ -12,8 +12,9 @@ import type { Transaction } from 'dexie'
 import { create } from 'zustand'
 import { db } from '../db/db'
 import { withPagesOf } from '../db/pagesMerge'
-import { wipeTx } from '../db/wipe'
-import { heldBack, onHeldChange } from './held'
+import { purgeTx, wipeTx } from '../db/wipe'
+import { filesNeeded } from '../db/trash'
+import { heldBack, notebooksInCloud, onHeldChange, setNotebooksInCloud } from './held'
 import type { CanvasObject, OrbitDocument } from '../db/types'
 import { backgroundSyncPreferred, finishInBackground, isAndroidApp, isNativeApp, keepSyncingInBackground } from '../native'
 import { OfflineError, getBackend, isOffline, type AccessStatus, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
@@ -73,14 +74,15 @@ export const useSync = create<{
 
 const remoteTx = new WeakSet<Transaction>()
 let stamp = Date.now()
-const pendingNotes = new Map<string, { table: string; key: string; op: 'put' | 'delete' }>()
+const pendingNotes = new Map<string, { table: string; key: string; op: 'put' | 'delete'; when: string; purged?: boolean }>()
 let flushTimer = 0
 
 function note(tx: Transaction | undefined, table: string, key: unknown, op: 'put' | 'delete') {
   if (key === undefined || key === null) return
   if (tx && remoteTx.has(tx)) return // applying a download — not a local change
   const k = `${table}:${String(key)}`
-  pendingNotes.set(k, { table, key: String(key), op })
+  const purged = op === 'delete' && table === 'canvasObjects' && !!tx && purgeTx.has(tx)
+  pendingNotes.set(k, { table, key: String(key), op, when: new Date().toISOString(), ...(purged ? { purged } : {}) })
   // write the note once the app's own transaction has finished (it may not include our table)
   window.clearTimeout(flushTimer)
   flushTimer = window.setTimeout(() => void flushNotes(), 0)
@@ -212,6 +214,8 @@ export async function startSync(choice?: 'upload' | 'fresh') {
   // A different account than before: ask first — never mix someone else's notebooks into it.
   const linked = await meta<string | null>('linkedUser', null)
   if (linked !== user.id) {
+    // (another account: what was kept out of the last one's cloud says nothing about this one)
+    if (linked) setNotebooksInCloud(true)
     if (linked && !choice && (await hasLocalData())) return void useSync.setState({ state: 'choose' })
     if (choice === 'fresh') await clearLocal()
     // download the account first (so a new device never overwrites it with its defaults),
@@ -219,7 +223,7 @@ export async function startSync(choice?: 'upload' | 'fresh') {
     await setMeta('cursor', 0)
     try {
       useSync.setState({ state: 'syncing' })
-      const seen = await pull()
+      const seen = await pull(true)
       await enqueueAll(seen)
       await setMeta('linkedUser', user.id)
     } catch (e) {
@@ -321,6 +325,8 @@ export async function keptBeforeSwitch(): Promise<{ at: string; blob: Blob } | n
  *  first (changes not yet uploaded to the other account would otherwise be gone for good); if it can't be kept,
  *  nothing is removed. */
 async function clearLocal() {
+  // (the sync folder holds the other account's notebooks: left on, it would bring them back into this one)
+  await import('../features/sync/folderSync').then((m) => m.foldersOff()).catch(() => {})
   if (await hasLocalData()) {
     try {
       const { exportBackup } = await import('../lib/backup')
@@ -387,7 +393,13 @@ async function runOnce() {
 
 const tableOf = (t: string) => db.table(t)
 /** changes on their way (not those kept in the person's own storage) */
-const waitingCount = () => db.syncOutbox.filter((e) => !heldBack(e.table)).count()
+const waitingCount = async () => {
+  if (notebooksInCloud()) return db.syncOutbox.count()
+  // (kept back, it can be a very long list: counted at most every few seconds)
+  if (Date.now() - counted.at > 5000) counted = { at: Date.now(), n: await db.syncOutbox.filter((e) => !heldBack(e.table)).count() }
+  return counted.n
+}
+let counted = { at: 0, n: 0 }
 onHeldChange(() => schedule(300))
 /** Supabase free plan: 50 MB per file */
 export const MAX_FILE_BYTES = 50 * 1024 * 1024
@@ -475,7 +487,7 @@ async function pushBatches(markPushed: () => void) {
         continue
       }
       if (!rec) {
-        rows.push({ tbl: e.table, key: e.key, data: null, deleted: true })
+        rows.push({ tbl: e.table, key: e.key, data: e.purged ? { purged: true } : null, deleted: true })
         continue
       }
       if (e.table === 'files') {
@@ -525,7 +537,7 @@ export interface RemoteCanvas {
 let remoteCanvas: RemoteCanvas = { changed: [], deleted: [] }
 
 /** apply changes from other devices; returns the records the server sent */
-async function pull(): Promise<Set<string>> {
+async function pull(first = false): Promise<Set<string>> {
   const seen = new Set<string>()
   let cursor = await meta<number>('cursor', 0)
   for (;;) {
@@ -547,14 +559,42 @@ async function pull(): Promise<Set<string>> {
       }
     }
     await saveMissing()
+    // deleted for good elsewhere, but something here still uses it (a copy of the notebook): it stays, and goes back up
+    const goneFiles = rows.filter((r) => r.tbl === 'files' && r.deleted).map((r) => r.key)
+    const stillUsed = await filesNeeded(goneFiles)
     const tables = [...new Set(rows.map((r) => r.tbl).filter((t) => (SYNCED_TABLES as readonly string[]).includes(t)))]
+    const alive = new Set([...(await db.documents.toCollection().primaryKeys()), ...(await db.boards.toCollection().primaryKeys())] as string[])
+    for (const r of rows) if (r.deleted && (r.tbl === 'documents' || r.tbl === 'boards') && !(await db.syncOutbox.get(`${r.tbl}:${r.key}`))) alive.delete(r.key)
     await db.transaction('rw', [...tables.map(tableOf), db.syncOutbox], async (tx) => {
       remoteTx.add(tx as unknown as Transaction)
       for (const r of rows) {
         if (!tables.includes(r.tbl)) continue
         // a newer local change to this record is waiting to upload (or about to be noted): keep it
-        if (pendingNotes.has(`${r.tbl}:${r.key}`) || (await db.syncOutbox.get(`${r.tbl}:${r.key}`))) continue
+        const k = `${r.tbl}:${r.key}`
+        if (pendingNotes.has(k)) continue
         const table = tableOf(r.tbl)
+        const waiting = await db.syncOutbox.get(k)
+        if (waiting) {
+          // It may have waited for long (notebooks kept out of this cloud, or used without an account): then the
+          // newer of the two counts, not simply the one here
+          const old = first || heldBack(r.tbl) || waiting.when === undefined || Date.now() - Date.parse(waiting.when) > 10 * 60_000
+          const theirs = r.deleted ? '' : String((r.data as { updatedAt?: string } | null)?.updatedAt ?? '')
+          const mine = waiting.op === 'put' ? String(((await table.get(r.key)) as { updatedAt?: string } | undefined)?.updatedAt ?? '') : (waiting.when ?? '')
+          if (!old || !theirs || theirs <= mine) continue
+          await db.syncOutbox.delete(k)
+        }
+        if (r.deleted && r.tbl === 'files' && stillUsed.has(r.key)) {
+          if (await table.get(r.key)) await db.syncOutbox.put({ k, table: r.tbl, key: r.key, op: 'put', at: ++stamp, when: new Date().toISOString() })
+          continue
+        }
+        if (r.deleted && r.tbl === 'canvasObjects' && (r.data as { purged?: boolean } | null)?.purged) {
+          // its notebook was removed from the bin over there; here it is still a notebook: the handwriting stays
+          const mine = (await table.get(r.key)) as CanvasObject | undefined
+          if (mine && alive.has(mine.ownerId.split(':')[0])) {
+            await db.syncOutbox.put({ k, table: r.tbl, key: r.key, op: 'put', at: ++stamp, when: new Date().toISOString() })
+            continue
+          }
+        }
         if (r.tbl === 'canvasObjects') {
           if (r.deleted) remoteCanvas.deleted.push(r.key)
           else remoteCanvas.changed.push(r.data as CanvasObject)
@@ -572,7 +612,7 @@ async function pull(): Promise<Set<string>> {
           const doc = r.data as OrbitDocument
           const both = withPagesOf(doc, (await table.get(r.key)) as OrbitDocument | undefined)
           await table.put(both)
-          if (both !== doc) await db.syncOutbox.put({ k: `documents:${r.key}`, table: 'documents', key: r.key, op: 'put', at: ++stamp })
+          if (both !== doc) await db.syncOutbox.put({ k: `documents:${r.key}`, table: 'documents', key: r.key, op: 'put', at: ++stamp, when: new Date().toISOString() })
         } else await table.put(r.data)
       }
     })

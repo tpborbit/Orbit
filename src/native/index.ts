@@ -137,9 +137,10 @@ interface OrbitNativePlugin {
   /** `ok: false`: the iPad couldn't take the changes in, so it needs the whole state */
   shellState(o: { json: string }): Promise<{ ok?: boolean } | void>
   /** sync folders (iCloud Drive, Google Drive, OneDrive, any folder): see features/sync/folderSync.ts */
-  syncSlots(): Promise<{ slots: Array<{ id: string; name: string; folder: string; on: boolean }>; on: string[] }>
-  syncRead(o: { slot: string; path: string; binary?: boolean }): Promise<{ exists: boolean; pending?: boolean; text?: string; b64?: string; modified?: number; error?: string }>
-  syncWrite(o: { slot: string; path: string; text?: string; b64?: string }): Promise<{ ok: boolean }>
+  syncSlots(): Promise<{ slots: Array<{ id: string; name: string; folder: string; on: boolean }>; on: string[]; wanted?: string[] }>
+  syncRead(o: { slot: string; path: string; binary?: boolean }): Promise<{ exists: boolean; pending?: boolean; text?: string; b64?: string; modified?: number; error?: string; /** other versions iCloud kept of it, and when they were read (ms) */ others?: string[]; at?: number }>
+  /** `settled`: the other versions read by then are in this one */
+  syncWrite(o: { slot: string; path: string; text?: string; b64?: string; settled?: number }): Promise<{ ok: boolean }>
   syncList(o: { slot: string; dir?: string }): Promise<{ names: string[] }>
   syncSet(o: { slot: string; on: boolean }): Promise<{ on: boolean }>
   /** has the cloud's own app said the storage is full? (iCloud Drive) */

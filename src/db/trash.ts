@@ -5,6 +5,7 @@
  * device shows the same bin). Its ink, pages, thumbnails and PDF file stay in their tables,
  * unreachable, so a restore is instant and nothing large is copied; removing it for good deletes
  * them too. */
+import { purgeTx } from './wipe'
 import { db } from './db'
 import { newId, nowIso } from '../lib/util'
 import type { DocFolder, Note, OrbitDocument, Recording, TrashItem } from './types'
@@ -124,6 +125,28 @@ export async function fileInUse(fid: string, ignoreTrashId: string, ignoreDocId 
   return binned > 0
 }
 
+/** which of these files does anything here still use? (PDFs, pictures, stickers, recordings, flash card pictures and
+ *  sounds, also in the bin). One look through the handwriting for all of them. */
+export async function filesNeeded(ids: string[]): Promise<Set<string>> {
+  const need = new Set<string>()
+  const rest = () => ids.filter((id) => !need.has(id))
+  if (!ids.length) return need
+  const inText = (x: unknown) => {
+    const s = JSON.stringify(x) ?? ''
+    for (const id of rest()) if (s.includes(id)) need.add(id)
+  }
+  for (const id of ids) if (await fileInUse(id, '')) need.add(id)
+  await db.recordings.each((r) => ids.includes(r.fileId) && need.add(r.fileId))
+  await db.stickers.each((s) => ids.includes(s.fileId) && need.add(s.fileId))
+  await db.cards.each((c) => [...(c.frontImages ?? []), ...(c.backImages ?? []), ...(c.audio ?? [])].forEach((f) => ids.includes(f) && need.add(f)))
+  await db.trash.each((t) => inText(t.payload))
+  await db.documents.each((d) => d.cover && inText(d.cover))
+  await db.folders.each((f) => f.icon && inText(f.icon))
+  // (strokes are the many, and never have a file)
+  if (rest().length) await db.canvasObjects.filter((o) => o.type !== 'stroke').each((o) => inText(o.data))
+  return need
+}
+
 /** still a notebook, or in the bin a second time: its ink isn't this bin item's to erase (deleted on one device while
  *  it was written in on another, it's in the library and in the bin at once) */
 async function documentKept(id: string, trashId: string) {
@@ -145,7 +168,8 @@ async function eraseDocumentData(doc: OrbitDocument, trashId: string) {
 /** remove one item from the bin for good (its ink, pages and unused PDF files too) */
 export async function purgeTrash(t: TrashItem) {
   const erased: string[] = []
-  await db.transaction('rw', [db.trash, db.documents, db.boards, db.files, db.canvasObjects, db.thumbs, db.dayPlans, db.recordings], async () => {
+  await db.transaction('rw', [db.trash, db.documents, db.boards, db.files, db.canvasObjects, db.thumbs, db.dayPlans, db.recordings], async (tx) => {
+    purgeTx.add(tx)
     const p = t.payload
     for (const d of [p.document, ...(p.documents ?? [])]) {
       if (!d || (await documentKept(d.id, t.id))) continue

@@ -223,7 +223,8 @@ extension OrbitNativePlugin {
         let list: [[String: Any]] = OrbitBackup.slots.filter { $0.id != "local" }.map { s in
             ["id": s.id, "name": s.name, "folder": OrbitBackup.folderName(s.id) ?? "", "on": OrbitSyncFolder.isOn(s.id) && OrbitBackup.folder(s.id) != nil]
         }
-        call.resolve(["slots": list, "on": OrbitSyncFolder.on])
+        let wanted: [String] = OrbitBackup.slots.map { $0.id }.filter { $0 != "local" && OrbitSyncFolder.isOn($0) }
+        call.resolve(["slots": list, "on": OrbitSyncFolder.on, "wanted": wanted])
     }
 
     /// { slot, path } → { exists, text? | b64?, modified }
@@ -243,8 +244,21 @@ extension OrbitNativePlugin {
                 // it's there but can't be read right now: "pending", never "not there" (that let it be written over)
                 guard let d = try? Data(contentsOf: u) else { return ["exists": true, "pending": true] }
                 let m = ((try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-                return binary ? ["exists": true, "b64": d.base64EncodedString(), "modified": m * 1000]
-                              : ["exists": true, "text": String(data: d, encoding: .utf8) ?? "", "modified": m * 1000]
+                if binary { return ["exists": true, "b64": d.base64EncodedString(), "modified": m * 1000] }
+                var out: [String: Any] = ["exists": true, "text": String(data: d, encoding: .utf8) ?? "", "modified": m * 1000]
+                // two iPads wrote it while offline: iCloud shows one and keeps the other. The web app joins them
+                let kept: [NSFileVersion] = NSFileVersion.unresolvedConflictVersionsOfItem(at: u) ?? []
+                if !kept.isEmpty {
+                    var others: [String] = []
+                    for v in kept {
+                        // (one that can't be read yet: nothing is written over it meanwhile)
+                        guard let t = (try? Data(contentsOf: v.url)).flatMap({ String(data: $0, encoding: .utf8) }) else { return ["exists": true, "pending": true] }
+                        others.append(t)
+                    }
+                    out["others"] = others
+                    out["at"] = Date().timeIntervalSince1970 * 1000
+                }
+                return out
             } ?? ["exists": false, "error": "The folder can't be reached"]
             call.resolve(r)
         }
@@ -290,11 +304,17 @@ extension OrbitNativePlugin {
         guard let slot = call.getString("slot"), let path = call.getString("path").flatMap(OrbitSyncFolder.safePath) else { return call.reject("Bad path") }
         let data: Data? = call.getString("b64").flatMap { Data(base64Encoded: $0) } ?? call.getString("text")?.data(using: .utf8)
         guard let data = data else { return call.reject("No data") }
+        let settled = call.getDouble("settled")
         DispatchQueue.global(qos: .utility).async {
             let ok: Bool = OrbitSyncFolder.with(slot, writing: true) { dir in
                 let u = dir.appendingPathComponent(path)
                 try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
-                return (try? data.write(to: u, options: .atomic)) != nil
+                guard (try? data.write(to: u, options: .atomic)) != nil else { return false }
+                // the other versions that were read are in this one now (a newer one, come since, stays for next time)
+                if let at = settled {
+                    for v in NSFileVersion.unresolvedConflictVersionsOfItem(at: u) ?? [] where (v.modificationDate ?? .distantFuture).timeIntervalSince1970 * 1000 <= at { v.isResolved = true }
+                }
+                return true
             } ?? false
             call.resolve(["ok": ok])
         }

@@ -15,6 +15,11 @@ vi.mock('../native', () => ({ backgroundSyncPreferred: () => false, finishInBack
 
 let onPull: () => Promise<RemoteRow[]> = async () => []
 const pushed: RemoteRow[] = []
+const removed: string[] = []
+const once = (rows: RemoteRow[]) => {
+  let sent = false
+  onPull = async () => (sent ? [] : ((sent = true), rows))
+}
 vi.mock('./backend', () => ({
   OfflineError: class extends Error {},
   isOffline: () => false,
@@ -26,6 +31,7 @@ vi.mock('./backend', () => ({
       if (id === 'bad') throw new Error('The object could not be read')
     },
     downloadFile: async () => new Blob(),
+    removeFiles: async (ids: string[]) => void removed.push(...ids),
   }),
 }))
 const { db } = await import('../db/db')
@@ -130,5 +136,63 @@ it('notebooks in your own storage stay out of Orbit’s cloud, and nothing is fo
   setNotebooksInCloud(true)
   await syncNow()
   expect(pushed.some((r) => r.key === 'own')).toBe(true)
+  stopSync()
+})
+
+it('kept out of the cloud for long: newer work from another device isn’t replaced by the old copy here', async () => {
+  const { setNotebooksInCloud } = await import('./held')
+  onPull = async () => []
+  await startSync()
+  setNotebooksInCloud(false)
+  const T = '2026-12-20T00:00:00.000Z'
+  await db.documents.add({ id: 'held', title: 'Here, old', kind: 'notebook', pages: [], createdAt: T, updatedAt: T } as never)
+  await new Promise((r) => setTimeout(r, 50))
+  await syncNow()
+  once([{ tbl: 'documents', key: 'held', data: { id: 'held', title: 'There, newer', kind: 'notebook', pages: [], createdAt: T, updatedAt: '2026-12-25T00:00:00.000Z' }, deleted: false, rev: 30 }])
+  await syncNow()
+  expect((await db.documents.get('held'))?.title).toBe('There, newer')
+  setNotebooksInCloud(true)
+  await syncNow()
+  expect(pushed.filter((r) => r.key === 'held').some((r) => (r.data as { title?: string })?.title === 'Here, old')).toBe(false)
+  stopSync()
+})
+
+it('a PDF deleted for good elsewhere stays while a copy of the notebook here uses it, and goes back up', async () => {
+  onPull = async () => []
+  await startSync()
+  const T = '2026-12-20T00:00:00.000Z'
+  await db.files.bulkAdd([{ id: 'pdf', name: 'x', type: 'application/pdf', size: 1, blob: new Blob(['x']), createdAt: T }, { id: 'alone', name: 'y', type: 'application/pdf', size: 1, blob: new Blob(['y']), createdAt: T }] as never)
+  await db.documents.add({ id: 'copy', title: 'Copy', kind: 'pdf', fileId: 'pdf', pages: [], createdAt: T, updatedAt: T } as never)
+  await new Promise((r) => setTimeout(r, 50))
+  await syncNow()
+  pushed.length = 0
+  once([{ tbl: 'files', key: 'pdf', data: null, deleted: true, rev: 40 }, { tbl: 'files', key: 'alone', data: null, deleted: true, rev: 41 }])
+  await syncNow()
+  await syncNow()
+  expect(await db.files.get('pdf')).toBeTruthy()
+  expect(await db.files.get('alone')).toBeUndefined()
+  expect(pushed.some((r) => r.key === 'pdf' && !r.deleted)).toBe(true)
+  // deleted for good here: its bytes leave the cloud
+  await db.files.delete('pdf')
+  await vi.waitFor(async () => {
+    await syncNow()
+    expect(removed).toContain('pdf')
+  })
+  stopSync()
+})
+
+it('a bin emptied elsewhere takes the handwriting only where the notebook is gone too', async () => {
+  onPull = async () => []
+  await startSync()
+  const T = '2026-12-20T00:00:00.000Z'
+  const ink = (id: string, owner: string) => ({ id, ownerId: `${owner}:p`, type: 'stroke', data: {}, createdAt: T, updatedAt: T }) as never
+  await db.documents.add({ id: 'back', title: 'Taken out of the bin', kind: 'notebook', pages: [], createdAt: T, updatedAt: T } as never)
+  await db.canvasObjects.bulkAdd([ink('keep', 'back'), ink('go', 'nowhere')])
+  await new Promise((r) => setTimeout(r, 50))
+  await syncNow()
+  once(['keep', 'go'].map((key, i) => ({ tbl: 'canvasObjects', key, data: { purged: true }, deleted: true, rev: 50 + i })))
+  await syncNow()
+  expect(await db.canvasObjects.get('keep')).toBeTruthy()
+  expect(await db.canvasObjects.get('go')).toBeUndefined()
   stopSync()
 })

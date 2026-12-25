@@ -535,7 +535,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         guard let slot = keepSlot else { return ("On this iPad", "") }
         let out = Int(keep.num("out")), into = Int(keep.num("in"))
         switch keep.str("problem") {
-        case "full": return ("\(slot.name) is full", "\(slot.name) is full, so new notes wait on this iPad. Free some space there; Orbit goes on by itself.")
+        case "full": return ("\(slot.name) is full", "\(slot.name) is full, so new notes wait on this iPad. Free some space there, and Orbit tries again.")
         case "folder": return ("Can’t reach the folder", "Orbit can’t reach the folder right now. Your notes are safe on this iPad and go when it can.")
         default: break
         }
@@ -543,8 +543,10 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             let n = Int(keep.num("total"))
             return ("Copying…", n > 0 ? "Copying your notebooks: \(Int(keep.num("done"))) of \(n)" : "Copying your notebooks…")
         }
-        if out > 0 || into > 0 {
+        let up = Int(keep.num("up"))
+        if out > 0 || into > 0 || up > 0 {
             var words: [String] = []
+            if up > 0, out == 0 { words.append("\(slot.name) is still taking up \(up) file\(up == 1 ? "" : "s")") }
             if out > 0 { words.append("\(out) still to go to \(slot.name)") }
             if into > 0 { words.append("\(into) still to come here") }
             return ("Not finished yet", words.joined(separator: " · "))
@@ -570,7 +572,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             let cloud = keep["cloud"] as? Bool ?? true
             if sure || !cloud {
                 out.append(Group(title: "Orbit’s cloud", rows: [
-                    .toggle("Keep notebooks there too", cloud ? "They go to your Orbit account as well" : "Only tasks, planner, cards and focus history go with your account", cloud, { [weak self] v in self?.keepCloud(v) }),
+                    .toggle("Keep notebooks there too", cloud ? "They go to your Orbit account as well" : "Only tasks, planner, cards (without pictures) and focus history go with your account", cloud, { [weak self] v in self?.keepCloud(v) }),
                 ], footer: "What is there already stays there."))
             } else {
                 out.append(Group(title: "Orbit’s cloud", rows: [.info("Signed in", "Notebooks, tasks and planner go with your account")]))

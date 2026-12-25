@@ -1,3 +1,4 @@
+import { wipeTx } from '../db/wipe'
 import { strToU8, strFromU8, unzip, zip } from 'fflate'
 import { db } from '../db/db'
 import { SCHEMA_VERSION, type DocVersion } from '../db/types'
@@ -64,7 +65,9 @@ export async function importBackup(file: File) {
   }
   if (manifest.app !== 'orbit') throw new Error('This is not an Orbit backup file.')
   if (manifest.schemaVersion > SCHEMA_VERSION) throw new Error('This backup was made by a newer version of Orbit.')
-  await db.transaction('rw', [...TABLES.map((t) => db.table(t)), db.files, db.thumbs, db.versions], async () => {
+  await db.transaction('rw', [...TABLES.map((t) => db.table(t)), db.files, db.thumbs, db.versions], async (tx) => {
+    // (a sync folder must not take this for the person deleting everything)
+    wipeTx.add(tx)
     for (const t of TABLES) {
       await db.table(t).clear()
       const rows = manifest.data[t] ?? []
