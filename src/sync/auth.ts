@@ -1,7 +1,8 @@
 /* Sign-in for cloud sync (Supabase Auth). */
 import { create } from 'zustand'
 import { supabase } from './backend'
-import { startSync, stopSync } from './engine'
+import { deleteAccount, startSync, stopSync } from './engine'
+import { setNoAccount } from './noAccount'
 import { AUTH_CALLBACK, closeInAppBrowser, isNativeApp, openInAppBrowser } from '../native'
 
 /** true after opening a password-reset link: show "set a new password" */
@@ -81,6 +82,14 @@ export async function sendPasswordReset(email: string) {
   if (error) throw new Error(friendly(error.message))
 }
 
+/** Settings › Account › Delete my account: Orbit goes on without one */
+export async function deleteMyAccount() {
+  await deleteAccount()
+  setNoAccount(true)
+  // (the account is gone: only this device's sign-in is left to forget)
+  await supabase()?.auth.signOut({ scope: 'local' })
+}
+
 export async function signOut() {
   stopSync()
   await supabase()?.auth.signOut()
@@ -94,6 +103,7 @@ export function initCloud() {
   if (!c || watching) return
   watching = true
   c.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_IN') setNoAccount(false)
     if (event === 'PASSWORD_RECOVERY') useRecovery.setState({ active: true })
     if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') setTimeout(() => void startSync(), 0)
   })

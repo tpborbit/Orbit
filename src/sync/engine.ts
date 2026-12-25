@@ -12,6 +12,8 @@ import type { Transaction } from 'dexie'
 import { create } from 'zustand'
 import { db } from '../db/db'
 import { withPagesOf } from '../db/pagesMerge'
+import { wipeTx } from '../db/wipe'
+import { heldBack, onHeldChange } from './held'
 import type { CanvasObject, OrbitDocument } from '../db/types'
 import { backgroundSyncPreferred, finishInBackground, isAndroidApp, isNativeApp, keepSyncingInBackground } from '../native'
 import { OfflineError, getBackend, isOffline, type AccessStatus, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
@@ -101,7 +103,7 @@ export async function flushNotes() {
     console.warn('[orbit] sync: could not note a change', e)
     return
   }
-  useSync.setState({ pending: await db.syncOutbox.count() })
+  useSync.setState({ pending: await waitingCount() })
   // upload quickly so other devices see the writing almost live
   schedule(400)
 }
@@ -197,7 +199,7 @@ export async function startSync(choice?: 'upload' | 'fresh') {
     }
     return void useSync.setState({ user, access, state: 'off', authChecked: true })
   }
-  useSync.setState({ user, access, state: user ? 'idle' : 'off', pending: await db.syncOutbox.count(), authChecked: true })
+  useSync.setState({ user, access, state: user ? 'idle' : 'off', pending: await waitingCount(), authChecked: true })
   // remembered so a signed-in person can still open Orbit offline (sign-in can't be refreshed then)
   try {
     if (user) localStorage.setItem(LAST_USER, JSON.stringify(user))
@@ -235,6 +237,28 @@ export async function startSync(choice?: 'upload' | 'fresh') {
 
 /** Android with "Keep syncing in the background" on */
 export const syncsInBackground = () => isAndroidApp && backgroundSyncPreferred()
+
+/** everything this account has in Orbit's cloud, and the account, gone for good. This device keeps its notes. */
+export async function deleteAccount() {
+  if (!backend?.deleteAccount || !useSync.getState().user) throw new Error('Sign in first')
+  if (!navigator.onLine) throw new Error('Connect to the internet first')
+  window.clearInterval(interval)
+  window.clearTimeout(timer)
+  await running?.catch(() => {})
+  const was = useSync.getState()
+  // (nothing goes up meanwhile)
+  useSync.setState({ access: null })
+  try {
+    await backend.deleteAccount()
+  } catch (e) {
+    useSync.setState({ access: was.access })
+    void startSync()
+    throw e
+  }
+  stopSync()
+  await setMeta('linkedUser', null)
+  await setMeta('cursor', 0)
+}
 
 export function stopSync() {
   keepSyncingInBackground(false)
@@ -314,6 +338,7 @@ async function clearLocal() {
   }
   await db.transaction('rw', [...SYNCED_TABLES.map(tableOf), db.syncOutbox, db.thumbs], async (tx) => {
     remoteTx.add(tx as unknown as Transaction)
+    wipeTx.add(tx as unknown as Transaction)
     for (const t of SYNCED_TABLES) await tableOf(t).clear()
     await db.syncOutbox.clear()
     await db.thumbs.clear()
@@ -354,13 +379,16 @@ async function runOnce() {
     await push()
     await pull()
     await fetchMissingFiles()
-    useSync.setState({ state: 'idle', lastSync: Date.now(), pending: await db.syncOutbox.count(), notice: fileNotes() })
+    useSync.setState({ state: 'idle', lastSync: Date.now(), pending: await waitingCount(), notice: fileNotes() })
   } catch (e) {
-    useSync.setState({ state: navigator.onLine ? 'error' : 'offline', error: (e as Error).message, pending: await db.syncOutbox.count() })
+    useSync.setState({ state: navigator.onLine ? 'error' : 'offline', error: (e as Error).message, pending: await waitingCount() })
   }
 }
 
 const tableOf = (t: string) => db.table(t)
+/** changes on their way (not those kept in the person's own storage) */
+const waitingCount = () => db.syncOutbox.filter((e) => !heldBack(e.table)).count()
+onHeldChange(() => schedule(300))
 /** Supabase free plan: 50 MB per file */
 export const MAX_FILE_BYTES = 50 * 1024 * 1024
 const tooBig = new Set<string>()
@@ -428,7 +456,7 @@ async function pushBatches(markPushed: () => void) {
   for (;;) {
     const batch = await db.syncOutbox
       .orderBy('at')
-      .filter((e) => (stuck.get(e.k) ?? 0) < Date.now())
+      .filter((e) => !heldBack(e.table) && (stuck.get(e.k) ?? 0) < Date.now())
       .limit(200)
       .toArray()
     if (!batch.length) return
@@ -474,6 +502,9 @@ async function pushBatches(markPushed: () => void) {
     if (rows.length) {
       await backend!.push(rows)
       markPushed()
+      // PDFs and pictures deleted for good leave the cloud too (if it can't be done now, nothing else waits for it)
+      const gone = rows.filter((r) => r.tbl === 'files' && r.deleted).map((r) => r.key)
+      if (gone.length) await backend!.removeFiles?.(gone).catch((e) => console.warn('[orbit] sync: file not removed', e))
     }
     // clear what was sent — unless it changed again while uploading
     await db.transaction('rw', db.syncOutbox, async () => {
@@ -483,7 +514,7 @@ async function pushBatches(markPushed: () => void) {
         if (cur && cur.at === e.at) await db.syncOutbox.delete(e.k)
       }
     })
-    useSync.setState({ pending: await db.syncOutbox.count() })
+    useSync.setState({ pending: await waitingCount() })
   }
 }
 

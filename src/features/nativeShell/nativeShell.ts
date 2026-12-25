@@ -40,7 +40,10 @@ import { patchFocusPrefs } from '../../lib/focusRooms'
 import { nativeFocusAction, type NativeFocusCommand } from './nativeFocus'
 import { createFolder, deleteFolder } from '../folders/folders'
 import { flushNotes, useSync, syncNow } from '../../sync/engine'
-import { signOut } from '../../sync/auth'
+import { deleteMyAccount, signOut } from '../../sync/auth'
+import { notebooksInCloud, onHeldChange, setNotebooksInCloud } from '../../sync/held'
+import { setNoAccount } from '../../sync/noAccount'
+import { checkFolders, chooseFolder, fillFolders, useFolders } from '../sync/folderSync'
 import { writableTargets, savePlannerEvent as saveEv, deletePlannerEvent, useCalendars, connectDeviceCalendars, disconnectDeviceCalendars, setCalendarShown, setAccountShown, accountOf, loadCalendars } from '../calendar/events'
 import { TOOLBAR_ITEM_LABEL } from '../../canvas/ToolbarCustomizer'
 import { importAnyFile, importIntoDoc } from '../../pdf/ImportDialog'
@@ -279,6 +282,8 @@ let restoredLastRoute = false
 /** commands that say why when they fail */
 const FAILED: Record<string, string> = {
   backup: 'The backup couldn’t be made',
+  deleteAccount: 'The account couldn’t be deleted',
+  keepIn: 'The folder couldn’t be used',
   restore: 'Restore failed, nothing was replaced',
   exportFolder: 'The folder couldn’t be exported',
   newNotebook: 'The notebook couldn’t be made',
@@ -473,6 +478,8 @@ export function useNativeShellBridge() {
             const y = useSync.getState()
             return { email: y.user?.email ?? '', state: y.state, pending: y.pending, lastSync: y.lastSync ?? 0, error: y.error ?? '' }
           })(),
+          // Settings › Where your notes are kept
+          keep: { ...useFolders.getState(), cloud: notebooksInCloud() },
           eventTargets: writableTargets(),
           calendars: (() => {
             const c = useCalendars.getState()
@@ -533,6 +540,8 @@ export function useNativeShellBridge() {
     const unSide = useToolbarSide.subscribe(push)
     const unSync = useSync.subscribe((a, b) => { if (a.state !== b.state || a.pending !== b.pending || a.user?.email !== b.user?.email || a.lastSync !== b.lastSync) push() })
     const unCal = useCalendars.subscribe(push)
+    const unKeep = useFolders.subscribe(push)
+    const unHeld = onHeldChange(push)
     // a study day missed: its tasks move to the days left before the exam
     let unExams = () => {}
     let gone = false
@@ -1533,19 +1542,31 @@ export function useNativeShellBridge() {
         case 'signInNow':
           // back online: the sign-in screen comes up by itself; offline: say so
           if (!navigator.onLine) toast('Connect to the internet to sign in.', 'error')
-          else void (await import('../../sync/engine')).startSync()
+          else {
+            // (it was put away with "without an account")
+            setNoAccount(false)
+            void (await import('../../sync/engine')).startSync()
+          }
           break
-        // ---- Settings → Storage: a sync folder on / off (the folder is picked first when there's none)
-        case 'syncSet': {
-          const r = await OrbitNative.syncSet({ slot: s('slot'), on: !!c.on })
-          const fs = await import('../sync/folderSync')
-          await fs.syncSlotsOn()
-          if (r.on) {
-            toast('Syncing — your library is being shared through that folder')
-            await fs.syncLibrary(true).catch((e) => toast(`Sync folder: ${(e as Error).message}`, 'error'))
-          } else if (c.on) toast('No folder chosen, so sync stays off')
+        case 'deleteAccount':
+          await deleteMyAccount()
+          toast('Your account and everything in Orbit’s cloud are deleted. This iPad keeps its notes.', 'success', { duration: 8000 })
+          break
+        // ---- Settings → Where your notes are kept: your own cloud folder (it's picked first when there's none)
+        case 'keepIn': {
+          const on = await chooseFolder(s('slot'), !!c.on)
+          if (c.on) toast(on ? 'Copying your notebooks to that folder. You can go on working.' : 'No folder chosen, so nothing changed')
           break
         }
+        case 'keepCheck':
+          await fillFolders()
+          await checkFolders()
+          break
+        case 'keepCloud':
+          // only once everything is safely in the folder
+          if (!c.on && (await checkFolders()).phase !== 'done') toast('Not everything is in your folder yet. Try again when it is.', 'error')
+          else setNotebooksInCloud(!!c.on)
+          break
         case 'toastAction':
           ;(await import('../../components/glass/toast')).runNativeToastAction(s('id'))
           break
@@ -1590,6 +1611,8 @@ export function useNativeShellBridge() {
       unSide()
       unSync()
       unCal()
+      unKeep()
+      unHeld()
       gone = true
       unExams()
       unFocus()

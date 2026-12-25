@@ -112,3 +112,23 @@ it('a file that can’t be uploaded doesn’t hold up the rest', async () => {
   expect(await db.syncOutbox.count()).toBe(1)
   stopSync()
 })
+
+it('notebooks in your own storage stay out of Orbit’s cloud, and nothing is forgotten', async () => {
+  const { setNotebooksInCloud } = await import('./held')
+  onPull = async () => []
+  await startSync()
+  setNotebooksInCloud(false)
+  const T = '2026-12-26T00:00:00.000Z'
+  await db.documents.add({ id: 'own', title: 'Mine', kind: 'notebook', pages: [], favorite: false, paper: 'white', isPlanner: false, createdAt: T, updatedAt: T } as never)
+  await db.tasks.add({ id: 'task', title: 'Read', createdAt: T, updatedAt: T } as never)
+  await vi.waitFor(async () => {
+    await syncNow()
+    expect(pushed.some((r) => r.key === 'task')).toBe(true)
+  })
+  expect(pushed.some((r) => r.key === 'own')).toBe(false)
+  // back to Orbit's cloud: it goes now
+  setNotebooksInCloud(true)
+  await syncNow()
+  expect(pushed.some((r) => r.key === 'own')).toBe(true)
+  stopSync()
+})

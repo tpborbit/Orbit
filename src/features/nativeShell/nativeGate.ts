@@ -12,6 +12,8 @@ export interface GateState {
   providers?: string[]
   msg?: { ok: boolean; text: string } | null
   busy?: boolean
+  /** "Use Orbit without an account" is offered */
+  canSkip?: boolean
   error?: string
   theme?: Record<string, unknown>
 }

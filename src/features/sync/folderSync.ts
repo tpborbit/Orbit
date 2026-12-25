@@ -4,6 +4,10 @@ import { Capacitor } from '@capacitor/core'
 import { OrbitNative, isIosApp, trail } from '../../native'
 import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
 import { withPagesOf } from '../../db/pagesMerge'
+import { create } from 'zustand'
+import { setNotebooksInCloud } from '../../sync/held'
+import { wipeTx } from '../../db/wipe'
+import { fileInUse } from '../../db/trash'
 import type { CanvasObject, OrbitDocument } from '../../db/types'
 
 /**
@@ -19,7 +23,7 @@ import type { CanvasObject, OrbitDocument } from '../../db/types'
  * it opens and written when it closes (as asked: no work in between). Merging: for each record the newest wins
  * (updatedAt); a deletion wins over anything older than it.
  */
-const LIB_TABLES = ['workspaces', 'boards', 'documents', 'tasks', 'projects', 'goals', 'events', 'habits', 'habitLogs', 'dayPlans', 'focusSessions', 'notes', 'videoCategories', 'videos', 'playlists', 'folders', 'cards', 'handwritings', 'trash'] as const
+const LIB_TABLES = ['workspaces', 'boards', 'documents', 'tasks', 'projects', 'goals', 'events', 'habits', 'habitLogs', 'dayPlans', 'focusSessions', 'notes', 'videoCategories', 'videos', 'playlists', 'folders', 'cards', 'handwritings', 'recordings', 'stickers', 'trash'] as const
 /** a table's key: a day's plan has no id, its date is its key (kept by id they all fell onto one another) */
 const keyOf = (r: Rec): string => r.id ?? String(r.date ?? '')
 type Rec = { id: string; updatedAt?: string; createdAt?: string; ownerId?: string } & Record<string, unknown>
@@ -119,10 +123,17 @@ export async function syncSlotsOn(): Promise<string[]> {
 export async function startFolderSync() {
   if (started || !isIosApp) return
   started = true
+  // a PDF or picture deleted for good: the folder must not bring it back
+  db.files.hook('deleting', (pk, _obj, tx) => {
+    if (watching() && !mergeTx.has(tx) && !wipeTx.has(tx)) tombs.note('files', String(pk))
+  })
+  db.files.hook('creating', (pk, obj, tx) => {
+    if (watching() && !mergeTx.has(tx)) news.note('files', String(pk ?? obj.id))
+  })
   for (const t of [...LIB_TABLES, 'canvasObjects'] as const) {
     // notebook items are remembered under their notebook
     const listOf = (o: Rec | undefined) => (t === 'canvasObjects' ? `items:${notebookOf(o?.ownerId ?? '')}` : t)
-    const skip = (tx: Transaction) => !watching() || mergeTx.has(tx)
+    const skip = (tx: Transaction) => !watching() || mergeTx.has(tx) || wipeTx.has(tx)
     db.table(t).hook('deleting', (pk, obj, tx) => {
       if (!skip(tx)) tombs.note(listOf(obj as Rec | undefined), String(pk))
     })
@@ -136,9 +147,136 @@ export async function startFolderSync() {
   if (!(await syncSlotsOn()).length) {
     // nothing syncs: drop what an earlier build noted while sync was off
     await news.clear().catch(() => {})
+    useFolders.setState({ on: [], phase: 'off' })
     return
   }
   await syncLibrary(false).catch((e) => console.warn('[orbit] sync folder: library', e))
+  // whatever didn't get across last time (Orbit closed too soon, the folder out of reach), once Orbit has settled
+  setTimeout(() => void fillFolders(), 15_000)
+}
+
+// ---- the whole library in the folder
+
+export interface FoldersState {
+  on: string[]
+  /** waiting: something couldn't get across yet (it's tried again) */
+  phase: 'off' | 'working' | 'waiting' | 'done'
+  /** notebooks and files looked at, of how many */
+  done: number
+  total: number
+  /** still to go to the folder, and still to come from it */
+  out: number
+  in: number
+  problem: '' | 'folder' | 'full'
+  /** when everything was last seen to be in the folder */
+  at: number
+}
+export const useFolders = create<FoldersState>(() => ({ on: [], phase: 'off', done: 0, total: 0, out: 0, in: 0, problem: '', at: 0 }))
+
+let filling: Promise<void> | undefined
+/** Every notebook into the folder, and those only the folder has into here. (A notebook's own file is written when it
+ *  closes: the ones made before the folder was chosen, and never opened since, were missing from it.) */
+export function fillFolders(): Promise<void> {
+  return (filling ??= fill()
+    .catch((e) => {
+      console.warn('[orbit] sync folder: fill', e)
+      useFolders.setState({ phase: 'waiting', problem: 'folder' })
+    })
+    .finally(() => (filling = undefined)))
+}
+
+/** the notebooks and whiteboards that have something on their pages */
+async function drawnOn(): Promise<Set<string>> {
+  const owners = (await db.canvasObjects.orderBy('ownerId').uniqueKeys()) as string[]
+  const here = new Set([...(await db.documents.toCollection().primaryKeys()), ...(await db.boards.toCollection().primaryKeys())] as string[])
+  return new Set(owners.map(notebookOf).filter((id) => here.has(id)))
+}
+
+async function fill() {
+  const slots = await syncSlotsOn()
+  if (!slots.length) return void useFolders.setState({ on: [], phase: 'off' })
+  useFolders.setState({ on: slots, phase: 'working', done: 0, total: 0, problem: '' })
+  await syncLibrary(true)
+  const drawn = await drawnOn()
+  const here = new Set([...(await db.documents.toCollection().primaryKeys()), ...(await db.boards.toCollection().primaryKeys())] as string[])
+  // true: written (and read), false: only read
+  const todo = new Map<string, boolean>()
+  for (const slot of slots) {
+    const have = new Set((await OrbitNative.syncList({ slot, dir: 'notebooks' })).names.map((n) => n.replace(/\.json$/, '')))
+    for (const id of drawn) if (!have.has(id)) todo.set(id, true)
+    for (const id of have) if (here.has(id) && !drawn.has(id) && !todo.has(id)) todo.set(id, false)
+  }
+  // changed since they last got there
+  for (const list of [await localNew(), await localTombs()])
+    for (const [k, v] of Object.entries(list)) if (k.startsWith('items:') && Object.keys(v).length && here.has(k.slice(6))) todo.set(k.slice(6), true)
+  useFolders.setState({ total: todo.size })
+  for (const [id, write] of todo) {
+    await syncNotebook(id, write)
+    useFolders.setState((s) => ({ done: s.done + 1 }))
+    // (never in the way of writing)
+    await new Promise((r) => setTimeout(r, 30))
+  }
+  await checkFolders()
+}
+
+/** is everything there, and everything here? */
+export async function checkFolders(): Promise<FoldersState> {
+  const slots = slotsOn.length ? slotsOn : await syncSlotsOn()
+  if (!slots.length) {
+    useFolders.setState({ on: [], phase: 'off' })
+    return useFolders.getState()
+  }
+  let out = 0
+  let into = 0
+  let problem: FoldersState['problem'] = ''
+  const drawn = await drawnOn()
+  const files = new Set((await db.files.toCollection().primaryKeys()) as string[])
+  const here = new Set([...(await db.documents.toCollection().primaryKeys()), ...(await db.boards.toCollection().primaryKeys())] as string[])
+  const waiting = await localNew()
+  for (const slot of slots) {
+    try {
+      const books = new Set((await OrbitNative.syncList({ slot, dir: 'notebooks' })).names.map((n) => n.replace(/\.json$/, '')))
+      for (const id of drawn) if (!books.has(id) || Object.keys(waiting[`items:${id}`] ?? {}).length) out++
+      for (const id of books) if (here.has(id) && !drawn.has(id)) {
+        // (an emptied notebook has a file without anything in it)
+        const r = await readJson<ItemsFile>(slot, `notebooks/${id}.json`)
+        if (r === 'wait' || Object.keys(r?.items ?? {}).length) into++
+      }
+      const there = new Set((await OrbitNative.syncList({ slot, dir: 'files' })).names)
+      const index = await readJson<Record<string, unknown>>(slot, 'files.json')
+      const gone = await goneFiles(slot)
+      if (index === 'wait' || gone === 'wait') out++
+      else {
+        for (const id of files) if (!there.has(id) && !gone[id]) out++
+        for (const id of Object.keys(index ?? {})) if (!files.has(id) && !gone[id]) into++
+      }
+      const h = await OrbitNative.syncHealth({ slot }).catch(() => ({ full: false }))
+      if (h.full) problem = 'full'
+    } catch {
+      problem ||= 'folder'
+    }
+  }
+  const all = !out && !problem
+  useFolders.setState((s) => ({ on: slots, out, in: into, problem, phase: all && !into ? 'done' : 'waiting', at: all ? Date.now() : s.at }))
+  return useFolders.getState()
+}
+
+/** PDFs and pictures deleted for good on one of the devices (id → when) */
+async function goneFiles(slot: string): Promise<Record<string, string> | 'wait'> {
+  const r = await readJson<Record<string, string>>(slot, 'files-deleted.json')
+  return r === 'wait' ? r : (r ?? {})
+}
+
+/** Settings › Where your notes are kept: this folder on (it's picked first when there's none) or off */
+export async function chooseFolder(slot: string, on: boolean): Promise<boolean> {
+  const r = await OrbitNative.syncSet({ slot, on })
+  await syncSlotsOn()
+  if (!slotsOn.length) {
+    // no folder of their own any more: Orbit's cloud (when signed in) carries the notebooks again
+    setNotebooksInCloud(true)
+    useFolders.setState({ on: [], phase: 'off', out: 0, in: 0, problem: '' })
+  } else void fillFolders()
+  return r.on
 }
 
 function notebookOf(ownerId: string) {
@@ -235,6 +373,7 @@ async function libraryPass(write: boolean) {
   const mine = await localNew()
   const since = nowIso()
   let all = true
+  let filesTold = true
   for (const slot of slots) {
     const remote = await readJson<LibraryFile>(slot, 'library.json')
     if (remote === 'wait') {
@@ -251,7 +390,7 @@ async function libraryPass(write: boolean) {
       next.deleted[t] = deleted
     }
     // the PDFs and pictures: missing ones come from the folder; new ones go there (once each)
-    await syncFiles(slot, write).catch((e) => console.warn('[orbit] sync folder: files', e))
+    if (!(await syncFiles(slot, write).catch((e) => (console.warn('[orbit] sync folder: files', e), false)))) filesTold = false
     if (write || !remote) {
       const w = await OrbitNative.syncWrite({ slot, path: 'library.json', text: JSON.stringify(next) }).catch(() => ({ ok: false }))
       if (!w.ok) all = false
@@ -260,6 +399,10 @@ async function libraryPass(write: boolean) {
   // only once every folder has it: forget what was deleted and made here
   if (write && all) {
     await tombs.forget([...LIB_TABLES], since)
+    if (filesTold) {
+      await tombs.forget(['files'], since)
+      await news.forget(['files'], since)
+    }
     await news.forget([...LIB_TABLES], since)
   }
 }
@@ -316,16 +459,29 @@ async function notebookPass(id: string, write: boolean): Promise<number> {
   return changes
 }
 
-async function syncFiles(slot: string, write: boolean) {
+/** does anything here still use this file? (asked only about files another device deleted for good) */
+async function neededHere(id: string): Promise<boolean> {
+  if (await fileInUse(id, '')) return true
+  if ((await db.recordings.filter((r) => r.fileId === id).count()) || (await db.stickers.filter((s) => s.fileId === id).count())) return true
+  if (await db.cards.filter((c) => !!(c.frontImages?.includes(id) || c.backImages?.includes(id) || c.audio?.includes(id))).count()) return true
+  if (await db.trash.filter((t) => JSON.stringify(t.payload).includes(id)).count()) return true
+  return (await db.canvasObjects.filter((o) => JSON.stringify(o.data).includes(id)).count()) > 0
+}
+
+/** true: the folder's lists of files (and of deleted ones) are as this device knows them */
+async function syncFiles(slot: string, write: boolean): Promise<boolean> {
   trail(`sync folders: files ${write ? 'write' : 'read'}`)
   const there = new Set((await OrbitNative.syncList({ slot, dir: 'files' })).names)
   const read = await readJson<Record<string, { name: string; type: string; size: number; createdAt: string }>>(slot, 'files.json')
-  if (read === 'wait') return // iCloud hasn't brought the folder's list yet: never written over
+  if (read === 'wait') return false // iCloud hasn't brought the folder's list yet: never written over
   const index = read ?? {}
+  const goneRead = await goneFiles(slot)
+  if (goneRead === 'wait') return false
+  const gone = { ...goneRead, ...((await localTombs()).files ?? {}) }
   // the folder's files this device doesn't have: copied file to file by the iPad into its own storage, then read
   // from there as a file (never as text, which ran the app out of memory on big PDFs)
   for (const id of Object.keys(index)) {
-    if (!there.has(id) || (await db.files.get(id))) continue
+    if (!there.has(id) || gone[id] || (await db.files.get(id))) continue
     const m = index[id]
     const r = await OrbitNative.syncCopy({ slot, path: `files/${id}`, fileId: id, pdf: m.type === 'application/pdf', toFolder: false }).catch(() => ({ ok: false, path: undefined }))
     if (!r.ok || !r.path) continue
@@ -333,17 +489,31 @@ async function syncFiles(slot: string, write: boolean) {
     if (!blob) continue
     await db.files.put({ id, name: m.name, type: m.type, size: m.size, createdAt: m.createdAt, blob: new Blob([blob], { type: m.type }) })
   }
-  if (!write) return
+  if (!write) return false
   // this device's files the folder doesn't have (each written once)
   let changed = false
+  const madeAgain = (await localNew()).files ?? {}
+  let goneChanged = Object.keys(gone).length !== Object.keys(goneRead).length
+  const here = new Set((await db.files.toCollection().primaryKeys()) as string[])
+  for (const id of Object.keys(gone)) {
+    // still used in here (a copy of the notebook): it stays, and the others may have it again
+    if (here.has(id) && ((madeAgain[id] ?? '') > gone[id] || (await neededHere(id)))) {
+      delete gone[id]
+      goneChanged = true
+    } else if (index[id]) {
+      delete index[id]
+      changed = true
+    }
+  }
+  if (goneChanged && !(await OrbitNative.syncWrite({ slot, path: 'files-deleted.json', text: JSON.stringify(gone) }).catch(() => ({ ok: false }))).ok) return false
   await db.files.each((f) => {
-    if (!index[f.id]) {
+    if (!index[f.id] && !gone[f.id]) {
       index[f.id] = { name: f.name, type: f.type, size: f.size, createdAt: f.createdAt }
       changed = true
     }
   })
   for (const id of Object.keys(index)) {
-    if (there.has(id)) continue
+    if (there.has(id) || gone[id]) continue
     const f = await db.files.get(id)
     if (!f) continue
     // the iPad's own copy (made once, in small pieces), then copied file to file into the folder
@@ -352,7 +522,8 @@ async function syncFiles(slot: string, write: boolean) {
     else await copyPictureToNative(id).catch(() => '')
     await OrbitNative.syncCopy({ slot, path: `files/${id}`, fileId: id, pdf, toFolder: true }).catch(() => {})
   }
-  if (changed) await OrbitNative.syncWrite({ slot, path: 'files.json', text: JSON.stringify(index) })
+  if (changed) return (await OrbitNative.syncWrite({ slot, path: 'files.json', text: JSON.stringify(index) })).ok
+  return true
 }
 
 /** a notebook closed: its items, then the library (and new files), to every sync folder — in the background */
@@ -361,6 +532,7 @@ export function syncAfterClose(id: string) {
   setTimeout(() => {
     void syncNotebook(id, true)
       .then(() => syncLibrary(true))
+      .then(() => (filling ? undefined : checkFolders()))
       .catch((e) => console.warn('[orbit] sync folder after close', e))
   }, 1500)
 }

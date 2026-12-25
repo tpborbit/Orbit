@@ -118,7 +118,7 @@ export async function restoreTrash(t: TrashItem) {
 /** a PDF file is still needed by a document, or by a document waiting in the bin (leaving out one document,
  *  the one being removed) */
 export async function fileInUse(fid: string, ignoreTrashId: string, ignoreDocId = '') {
-  const uses = (d: OrbitDocument) => d.id !== ignoreDocId && (d.fileId === fid || d.pages.some((p) => p.source.kind === 'pdf' && p.source.fileId === fid))
+  const uses = (d: OrbitDocument) => d.id !== ignoreDocId && (d.fileId === fid || d.pages.some((p) => p.source?.kind === 'pdf' && p.source.fileId === fid))
   if ((await db.documents.filter(uses).count()) > 0) return true
   const binned = await db.trash.filter((t) => t.id !== ignoreTrashId && [t.payload.document, ...(t.payload.documents ?? [])].some((d) => !!d && uses(d))).count()
   return binned > 0

@@ -311,7 +311,7 @@ export function SettingsPage() {
 
       <Section title="Data & privacy" id="data">
         <GlassPanel>
-          <Row title="Storage" hint={`Everything is stored only in this browser on this device. Nothing is uploaded and nothing syncs between devices yet.${persisted === false ? ' The browser may clear data under storage pressure — keep backups.' : ''}`}>
+          <Row title="Storage" hint={`Everything you make is stored on this device first. When you’re signed in, a copy is kept in Orbit’s cloud so your other devices have it too.${persisted === false ? ' The browser may clear data under storage pressure — keep backups.' : ''}`}>
             <span className="flex items-center gap-2 text-[13px] text-[var(--text-2)]">
               <HardDrive size={16} />
               {usage ? `${formatBytes(usage.used)} used` : '—'}

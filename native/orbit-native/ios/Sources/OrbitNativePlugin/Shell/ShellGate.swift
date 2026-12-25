@@ -259,6 +259,14 @@ final class ShellGate: UIView, UITextFieldDelegate {
         }
         row.addArrangedSubview(UIView())
         cardStack.addArrangedSubview(row)
+        if state["canSkip"] as? Bool ?? false {
+            let line = UIView()
+            line.backgroundColor = t.separator
+            line.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
+            cardStack.addArrangedSubview(line)
+            cardStack.addArrangedSubview(button("Use Orbit without an account", style: .plain) { [weak self] in self?.act("noAccount") })
+            cardStack.addArrangedSubview(label("Everything stays on this iPad. You can sign in later.", t.font(12), t.text2, lines: 0))
+        }
     }
 
     private func buildRecovery() {

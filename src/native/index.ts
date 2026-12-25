@@ -142,6 +142,8 @@ interface OrbitNativePlugin {
   syncWrite(o: { slot: string; path: string; text?: string; b64?: string }): Promise<{ ok: boolean }>
   syncList(o: { slot: string; dir?: string }): Promise<{ names: string[] }>
   syncSet(o: { slot: string; on: boolean }): Promise<{ on: boolean }>
+  /** has the cloud's own app said the storage is full? (iCloud Drive) */
+  syncHealth(o: { slot: string }): Promise<{ full: boolean; uploading?: number }>
   /** iPad windows: tell the other Orbit windows what changed ({ tables }) */
   windowsBroadcast(o: { json: string }): Promise<void>
   addListener(e: 'windowsMessage', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>

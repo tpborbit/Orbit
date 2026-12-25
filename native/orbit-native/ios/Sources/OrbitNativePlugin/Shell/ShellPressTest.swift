@@ -44,7 +44,7 @@ final class PressTest {
     static let stopped: Set<String> = [
         "deleteAll", "deleteDoc", "deleteFolder", "deleteTask", "deleteProject", "deleteEvent", "deleteVideo", "deletePlaylist", "deckDelete", "deckReset", "cardDelete",
         "handwritingDelete", "purgeTrash", "emptyTrash", "restore", "restoreVersion", "restoreTrash", "backup", "backupNow", "exportFolder", "deckExport", "deckShare",
-        "signOut", "signInNow", "syncNow", "syncSet", "calConnect", "connectCalendars", "calAccount", "accessReview", "importLink", "newWindow", "webSettings", "shellOff",
+        "signOut", "signInNow", "syncNow", "syncSet", "keepIn", "keepCheck", "keepCloud", "deleteAccount", "calConnect", "connectCalendars", "calAccount", "accessReview", "importLink", "newWindow", "webSettings", "shellOff",
         "lockDoc", "openDoc", "newNotebook", "openBoard", "newBoard", "todayCanvas", "dayPage", "dayBoard", "cafe", "playVideo", "play", "nextVideo",
     ]
 

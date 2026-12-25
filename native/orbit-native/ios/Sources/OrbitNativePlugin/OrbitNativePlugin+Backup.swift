@@ -319,6 +319,29 @@ extension OrbitNativePlugin {
         }
     }
 
+    /// { slot } → { full, uploading }: what iCloud says about the folder's files. A file is written here at once and goes
+    /// up later, so a full iCloud only shows on the files themselves (other clouds don't tell)
+    @objc func syncHealth(_ call: CAPPluginCall) {
+        guard let slot = call.getString("slot") else { return call.reject("No slot") }
+        DispatchQueue.global(qos: .utility).async {
+            var full = false
+            var uploading = 0
+            guard let root = OrbitBackup.folder(slot) else { return call.reject("The folder can't be reached") }
+            let ok = root.startAccessingSecurityScopedResource()
+            defer { if ok { root.stopAccessingSecurityScopedResource() } }
+            let dir = root.appendingPathComponent("Orbit Sync", isDirectory: true)
+            let keys: [URLResourceKey] = [.isUbiquitousItemKey, .ubiquitousItemIsUploadedKey, .ubiquitousItemUploadingErrorKey]
+            if let list = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: keys) {
+                for case let u as URL in list {
+                    guard let v = try? u.resourceValues(forKeys: Set(keys)), v.isUbiquitousItem == true else { continue }
+                    if v.ubiquitousItemIsUploaded == false { uploading += 1 }
+                    if let e = v.ubiquitousItemUploadingError, e.code == NSUbiquitousFileNotUploadedDueToQuotaError { full = true }
+                }
+            }
+            call.resolve(["full": full, "uploading": uploading])
+        }
+    }
+
     /// { slot, on }: sync with that folder on/off (picks the folder first when there's none)
     @objc func syncSet(_ call: CAPPluginCall) {
         guard let slot = call.getString("slot") else { return call.reject("No slot") }

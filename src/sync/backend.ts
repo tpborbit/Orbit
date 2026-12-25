@@ -52,6 +52,10 @@ export interface SyncBackend {
   pull(since: number, limit: number): Promise<RemoteRow[]>
   uploadFile(id: string, blob: Blob): Promise<void>
   downloadFile(id: string): Promise<Blob>
+  /** files deleted for good */
+  removeFiles?(ids: string[]): Promise<void>
+  /** everything of this account in the cloud, and the account itself */
+  deleteAccount?(): Promise<void>
 }
 
 /* Orbit's Supabase project. Both values are public by design (the publishable key only allows
@@ -187,6 +191,27 @@ class SupabaseBackend implements SyncBackend {
     const { data, error } = await this.sb.storage.from(BUCKET).download(`${u.id}/${id}`)
     if (error || !data) throw new Error(error?.message ?? 'download failed')
     return data
+  }
+  async removeFiles(ids: string[]) {
+    const u = await this.user()
+    if (!u || !ids.length) return
+    const { error } = await this.sb.storage.from(BUCKET).remove(ids.map((id) => `${u.id}/${id}`))
+    if (error) throw new Error(error.message)
+  }
+  async deleteAccount() {
+    const u = await this.user()
+    if (!u) throw new Error('Not signed in')
+    // the files first (the account's own right to remove them goes with the account)
+    for (let round = 0; ; round++) {
+      const { data, error } = await this.sb.storage.from(BUCKET).list(u.id, { limit: 500 })
+      if (error) throw new Error(error.message)
+      if (!data?.length) break
+      if (round > 400) throw new Error('Some files couldn’t be removed')
+      const { error: e2 } = await this.sb.storage.from(BUCKET).remove(data.map((f) => `${u.id}/${f.name}`))
+      if (e2) throw new Error(e2.message)
+    }
+    const { error } = await this.sb.rpc('delete_my_account')
+    if (error) throw new Error(error.message)
   }
 }
 

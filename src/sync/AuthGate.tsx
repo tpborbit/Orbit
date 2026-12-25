@@ -4,6 +4,8 @@
  * - A different account on a device holding someone else's notebooks chooses before seeing anything.
  * Note: this is a web app running on the user's device — the gate stops normal use; the data itself
  * is protected by the database (each account can only read its own records and files). */
+import { isNativeApp } from '../native'
+import { setNoAccount, useNoAccount } from './noAccount'
 import { useEffect, useState, type ReactNode } from 'react'
 import { LogOut } from 'lucide-react'
 import { GlassButton, GlassPanel } from '../components/glass'
@@ -34,7 +36,7 @@ function useOnline() {
 }
 
 /** which screen: the app itself, or one of the sign-in screens */
-function gateKind(s: ReturnType<typeof useSync.getState>, recovery: boolean, online: boolean): GateKind | 'app' {
+function gateKind(s: ReturnType<typeof useSync.getState>, recovery: boolean, online: boolean, noAccount: boolean): GateKind | 'app' {
   if (!cloudConfigured || (window as unknown as { __orbitSelfTest?: boolean }).__orbitSelfTest) return 'app'
   if (recovery) return 'recovery'
   if (!s.authChecked) return 'boot'
@@ -44,6 +46,7 @@ function gateKind(s: ReturnType<typeof useSync.getState>, recovery: boolean, onl
     return 'app'
   }
   if (!online && lastSignedInUser()) return 'app'
+  if (noAccount) return 'app'
   return 'signin'
 }
 
@@ -66,7 +69,7 @@ function useNativeGate(kind: GateKind | 'app', email: string | undefined, online
   useEffect(() => setMsg(null), [kind])
   useEffect(() => {
     if (!nativeGate || kind === 'app') return
-    setGate({ kind, email, online, providers, msg, busy })
+    setGate({ kind, email, online, providers, msg, busy, canSkip: true })
   }, [kind, email, online, providers, msg, busy])
   // waiting for approval: check again when you come back to Orbit, and every 30 s
   useEffect(() => {
@@ -112,6 +115,9 @@ function useNativeGate(kind: GateKind | 'app', email: string | undefined, online
             case 'newPassword':
               await setNewPassword(pw)
               break
+            case 'noAccount':
+              setNoAccount(true)
+              break
             case 'check':
               await startSync()
               break
@@ -140,7 +146,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const s = useSync()
   const recovery = useRecovery((r) => r.active)
   const online = useOnline()
-  const kind = gateKind(s, recovery, online)
+  const noAccount = useNoAccount((x) => x.on) && isNativeApp
+  const kind = gateKind(s, recovery, online, noAccount)
   useNativeGate(kind, s.user?.email ?? undefined, online)
   // iPad: the native screens are over this (nothing of the web's shows through)
   if (nativeGate && kind !== 'app') {
@@ -182,12 +189,20 @@ export function AuthGate({ children }: { children: ReactNode }) {
     )
   }
   // offline: let the person who was signed in here keep working
-  if (!online && lastSignedInUser()) return <>{children}</>
+  if ((!online && lastSignedInUser()) || noAccount) return <>{children}</>
   rememberApproveLink() // admin opened a request link while signed out: continue there after sign-in
   return (
     <Screen>
       {!online && <p className="px-5 pt-4 text-[13px] text-[var(--danger)]">You’re offline. Connect to the internet to sign in.</p>}
       <SignInForm bare />
+      {isNativeApp && (
+        <div className="flex flex-col gap-1 border-t border-[var(--separator)] p-5">
+          <GlassButton variant="ghost" onClick={() => setNoAccount(true)}>
+            Use Orbit without an account
+          </GlassButton>
+          <p className="text-center text-[12px] text-[var(--text-2)]">Everything stays on this device. You can sign in later.</p>
+        </div>
+      )}
     </Screen>
   )
 }

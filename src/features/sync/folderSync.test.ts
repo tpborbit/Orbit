@@ -6,6 +6,7 @@ const files = new Map<string, string>()
 let onRead: ((path: string) => Promise<void> | void) | undefined
 let onWrite: ((path: string) => Promise<void> | void) | undefined
 let unreadable = ''
+const copiedIn: string[] = []
 vi.stubGlobal('window', globalThis)
 vi.mock('../../pdf/nativePdf', () => ({ copyPictureToNative: async () => '', ensureCopied: async () => {} }))
 vi.mock('../../native', () => ({
@@ -25,13 +26,14 @@ vi.mock('../../native', () => ({
       files.set(path, text)
       return { ok: true }
     },
-    syncList: async () => ({ names: [] }),
-    syncCopy: async () => ({ ok: true }),
+    syncList: async ({ dir }: { dir?: string }) => ({ names: [...files.keys()].filter((k) => k.startsWith(`${dir}/`)).map((k) => k.slice(dir!.length + 1)) }),
+    syncCopy: async ({ path, toFolder }: { path: string; toFolder: boolean }) => (toFolder ? (files.set(path, 'bytes'), { ok: true }) : (copiedIn.push(path), { ok: false })),
+    syncHealth: async () => ({ full: false }),
   },
 }))
 
 const { db } = await import('../../db/db')
-const { startFolderSync, syncLibrary, syncNotebook } = await import('./folderSync')
+const { checkFolders, fillFolders, startFolderSync, syncLibrary, syncNotebook, useFolders } = await import('./folderSync')
 const { trashDocument } = await import('../../db/trash')
 
 const rejections: string[] = []
@@ -144,5 +146,42 @@ describe('sync folders', () => {
     expect(heard).toEqual(['theirs'])
     await syncNotebook('nb', true)
     expect(Object.keys(JSON.parse(files.get('notebooks/nb.json')!).items).sort()).toEqual(['both', 'mine', 'theirs'])
+  })
+
+  it('notebooks made before the folder was chosen all go into it, and those only it has come here', async () => {
+    const item = (id: string, owner: string) => ({ id, ownerId: `${owner}:p1`, type: 'stroke', x: 1, y: 0, width: 1, height: 1, rotation: 0, z: 1, locked: false, data: {}, createdAt: at(0), updatedAt: at(1) }) as never
+    await db.documents.bulkPut([doc('never-opened', at(1)), doc('theirs', at(1))])
+    await db.canvasObjects.put(item('ink1', 'never-opened'))
+    files.set('notebooks/theirs.json', JSON.stringify({ v: 1, at: at(8), items: { ink2: item('ink2', 'theirs') }, deleted: {} }))
+    await db.recordings.put({ id: 'rec', ownerKey: 'never-opened', fileId: 'audio', title: 'Lecture', startedAt: 0, durationMs: 1, createdAt: at(0), updatedAt: at(1) } as never)
+    await db.files.put({ id: 'audio', name: 'a.m4a', type: 'audio/mp4', size: 1, createdAt: at(0), blob: new Blob(['x']) })
+    await fillFolders()
+    expect(Object.keys(JSON.parse(files.get('notebooks/never-opened.json')!).items)).toEqual(['ink1'])
+    expect(await db.canvasObjects.get('ink2')).toBeTruthy()
+    expect(library().tables.recordings).toHaveProperty('rec')
+    expect(files.has('files/audio')).toBe(true)
+    expect(useFolders.getState()).toMatchObject({ phase: 'done', out: 0, in: 0, problem: '' })
+  })
+
+  it('says so when something isn’t there yet', async () => {
+    unreadable = 'files.json'
+    expect((await checkFolders()).phase).toBe('waiting')
+  })
+
+  it('a file deleted for good isn’t brought back by the folder; one still used is', async () => {
+    await db.files.put({ id: 'old.pdf', name: 'o', type: 'application/pdf', size: 1, createdAt: at(0), blob: new Blob(['x']) })
+    await syncLibrary(true)
+    await db.files.delete('old.pdf')
+    await wait(600)
+    copiedIn.length = 0
+    await syncLibrary(true)
+    await syncLibrary(true)
+    expect(copiedIn).not.toContain('files/old.pdf')
+    expect(JSON.parse(files.get('files.json')!)).not.toHaveProperty('old.pdf')
+    // another iPad deleted the audio, but the recording is still here
+    files.set('files-deleted.json', JSON.stringify({ audio: at(500) }))
+    await syncLibrary(true)
+    expect(JSON.parse(files.get('files-deleted.json')!)).not.toHaveProperty('audio')
+    expect(JSON.parse(files.get('files.json')!)).toHaveProperty('audio')
   })
 })

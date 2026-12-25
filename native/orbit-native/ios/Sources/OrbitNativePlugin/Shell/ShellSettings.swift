@@ -404,10 +404,11 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         let pHandwriting = Page(id: "handwriting", title: "My handwriting", hint: "Type, and it comes out in your hand: Text tool › My handwriting", symbol: "signature", tint: col(140, 98, 206),
              status: handStatus,
              groups: [Group(title: nil, rows: ShellHandwriting.settingsRows(root), footer: "It syncs and is backed up with your notes.")])
-        let pStorage = Page(id: "storage", title: "Sync & backup", hint: "Copies on this iPad and in your cloud folders", symbol: "externaldrive.fill", tint: col(62, 146, 204),
+        let pKeep = Page(id: "keep", title: "Where your notes are kept", hint: "Always on this iPad. Your own iCloud, Google Drive or OneDrive brings them to your other iPads", symbol: "tray.full.fill", tint: col(62, 146, 204),
+             status: keepStatus.short, groups: keepGroups())
+        let pStorage = Page(id: "storage", title: "Backup & files", hint: "Copies on this iPad and in your cloud folders", symbol: "externaldrive.fill", tint: col(62, 146, 204),
              status: backupStatus, groups: [
             Group(title: "Automatic backup", rows: store.backup, footer: "A copy of every notebook is kept on this iPad (Files → On My iPad → Orbit → Orbit Backups), and in any cloud folder you turn on."),
-            Group(title: "Sync through a cloud folder", rows: store.sync, footer: "Off unless you turn it on. Notebooks are always saved on this iPad first."),
             Group(title: "Everything in one file", rows: [
         .button("Back up everything", "One .zip with all records plus your PDFs and pictures", "Back up", false, { [weak self] in self?.backup() }),
         .button("Restore from backup", "Replaces all data on this iPad", "Restore…", false, { [weak self] in self?.restore() }),
@@ -446,7 +447,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             (nil, [pAccount]),
             ("Look", [pAppearance, pBars, pMenu, pPets]),
             ("Notes", [pPencil, pPaper, pHandwriting]),
-            ("Library", [pStorage, pCalendars, pData]),
+            ("Library", [pKeep, pStorage, pCalendars, pData]),
             ("Orbit", [pAbout]),
         ]
     }
@@ -517,12 +518,103 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
                 self?.root?.present(al)
             }),
             .link("Access requests", "People asking to join", { [weak self] in self?.web("account") }),
+            .link("Delete my account…", "Everything in Orbit’s cloud goes; this iPad keeps its notes", { [weak self] in self?.deleteAccount(email) }),
         ]
     }
 
+    // MARK: where your notes are kept (features/sync/folderSync.ts says how far it is)
+
+    private var keep: [String: Any] { st.raw["keep"] as? [String: Any] ?? [:] }
+    private var keepSlot: OrbitBackup.Slot? {
+        let on = keep.strs("on")
+        return OrbitBackup.slots.first { on.contains($0.id) }
+    }
+
+    private var keepStatus: (short: String, long: String) {
+        guard let slot = keepSlot else { return ("On this iPad", "") }
+        let out = Int(keep.num("out")), into = Int(keep.num("in"))
+        switch keep.str("problem") {
+        case "full": return ("\(slot.name) is full", "\(slot.name) is full, so new notes wait on this iPad. Free some space there; Orbit goes on by itself.")
+        case "folder": return ("Can’t reach the folder", "Orbit can’t reach the folder right now. Your notes are safe on this iPad and go when it can.")
+        default: break
+        }
+        if keep.str("phase") == "working" {
+            let n = Int(keep.num("total"))
+            return ("Copying…", n > 0 ? "Copying your notebooks: \(Int(keep.num("done"))) of \(n)" : "Copying your notebooks…")
+        }
+        if out > 0 || into > 0 {
+            var words: [String] = []
+            if out > 0 { words.append("\(out) still to go to \(slot.name)") }
+            if into > 0 { words.append("\(into) still to come here") }
+            return ("Not finished yet", words.joined(separator: " · "))
+        }
+        return (slot.name, "All your notes are on this iPad and in \(slot.name).")
+    }
+
+    private func keepGroups() -> [Group] {
+        var out: [Group] = [Group(title: nil, rows: [.info("On this iPad", "Always, also without internet")])]
+        if let slot = keepSlot {
+            out.append(Group(title: "Your own cloud", rows: [
+                .button(slot.name, keepStatus.long, "Check now", false, { OrbitShell.command("keepCheck") }),
+                .link("Stop using \(slot.name)", "Your notes stay on this iPad and in the folder", { OrbitShell.command("keepIn", ["slot": slot.id, "on": false]) }),
+            ], footer: "In the folder “Orbit Sync” in \(OrbitBackup.folderName(slot.id) ?? slot.name). Choose the same folder on your other iPad. A notebook goes across when you close it."))
+        } else {
+            out.append(Group(title: "Your own cloud", rows: [
+                .button("iCloud Drive", "Your notebooks on all your iPads, in your own storage", "Use iCloud", false, { [weak self] in self?.keepChoose("icloud") }),
+                .link("Google Drive, OneDrive or another folder", nil, { [weak self] in self?.keepOther() }),
+            ], footer: "Only you can open them there. Orbit’s maker can’t."))
+        }
+        if !st.account.str("email").isEmpty {
+            let sure = keepSlot != nil && keep.str("phase") == "done"
+            let cloud = keep["cloud"] as? Bool ?? true
+            if sure || !cloud {
+                out.append(Group(title: "Orbit’s cloud", rows: [
+                    .toggle("Keep notebooks there too", cloud ? "They go to your Orbit account as well" : "Only tasks, planner, cards and focus history go with your account", cloud, { [weak self] v in self?.keepCloud(v) }),
+                ], footer: "What is there already stays there."))
+            } else {
+                out.append(Group(title: "Orbit’s cloud", rows: [.info("Signed in", "Notebooks, tasks and planner go with your account")]))
+            }
+        }
+        return out
+    }
+
+    private func keepChoose(_ slot: String) {
+        let name = OrbitBackup.slots.first { $0.id == slot }?.name ?? "the folder"
+        if OrbitBackup.folder(slot) != nil { OrbitShell.command("keepIn", ["slot": slot, "on": true]); return }
+        let a = UIAlertController(title: "Choose a folder in \(name)", message: slot == "icloud" ? "In the next window, tap iCloud Drive on the left, then Open at the top. Orbit makes its own folder there." : "In the next window, go to the folder you want, then tap Open. Orbit makes its own folder there.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Continue", style: .default) { _ in OrbitShell.command("keepIn", ["slot": slot, "on": true]) })
+        root?.present(a)
+    }
+
+    private func keepOther() {
+        let a = UIAlertController(title: "Keep notes in", message: nil, preferredStyle: .alert)
+        for s in OrbitBackup.slots where s.id != "local" && s.id != "icloud" { a.addAction(UIAlertAction(title: s.name, style: .default) { [weak self] _ in self?.keepChoose(s.id) }) }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        root?.present(a)
+    }
+
+    private func keepCloud(_ on: Bool) {
+        if on { OrbitShell.command("keepCloud", ["on": true]); return }
+        let a = UIAlertController(title: "Keep notebooks out of Orbit’s cloud?", message: "They go on through \(keepSlot?.name ?? "your folder"). A device that doesn’t use that folder (an Android tablet, the website) stops getting new notes. Nothing is deleted.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in guard let self = self else { return }; self.apply(self.st) })
+        a.addAction(UIAlertAction(title: "Keep them out", style: .default) { _ in OrbitShell.command("keepCloud", ["on": false]) })
+        root?.present(a)
+    }
+
+    private func deleteAccount(_ email: String) {
+        let a = UIAlertController(title: "Delete your Orbit account?", message: "Everything in Orbit’s cloud for \(email) is deleted for good: notebooks, files, tasks and the account itself. What is on this iPad stays here. Other devices stop syncing. Type DELETE to confirm.", preferredStyle: .alert)
+        a.addTextField { f in f.placeholder = "DELETE"; f.autocapitalizationType = .allCharacters }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Delete account", style: .destructive) { [weak a] _ in
+            if a?.textFields?.first?.text == "DELETE" { OrbitShell.command("deleteAccount") }
+        })
+        root?.present(a)
+    }
+
     /// Storage: backup folders (iCloud Drive, Google Drive, OneDrive, any folder), Back up now, Import from
-    private func storageRows() -> (backup: [Row], bring: [Row], sync: [Row]) {
-        var rows: [Row] = [], bring: [Row] = [], sync: [Row] = []
+    private func storageRows() -> (backup: [Row], bring: [Row]) {
+        var rows: [Row] = [], bring: [Row] = []
         for slot in OrbitBackup.slots {
             let has = OrbitBackup.folder(slot.id) != nil
             let sub = has ? (OrbitBackup.folderName(slot.id) ?? "Folder chosen") : "Off · turn on to choose a folder"
@@ -571,17 +663,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             self?.root?.go("/documents")
             self?.root?.notebooks.importFiles()
         }))
-        // sync folders: the library shared through iCloud Drive / Google Drive / OneDrive / any folder
-        for slot in OrbitBackup.slots where slot.id != "local" {
-            let on = OrbitSyncFolder.isOn(slot.id) && OrbitBackup.folder(slot.id) != nil
-            let sub = on ? "Syncing with " + (OrbitBackup.folderName(slot.id) ?? slot.name) + " · read when Orbit or a notebook opens, saved when a notebook closes"
-                         : "Your notebooks, tasks and planner shared through \(slot.name) with your other devices"
-            sync.append(.toggle("Sync with \(slot.name)", sub, on, { [weak self] v in
-                OrbitShell.command("syncSet", ["slot": slot.id, "on": v])
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { guard let self = self else { return }; self.apply(self.st) }
-            }))
-        }
-        return (rows, bring, sync)
+        return (rows, bring)
     }
 
     private func calendarRows() -> [Row] {
