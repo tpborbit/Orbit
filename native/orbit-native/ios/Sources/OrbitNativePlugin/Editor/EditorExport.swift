@@ -503,6 +503,17 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         host.onCommand?(cmd)
     }
 
+    /// the simulator's checks: the PDF Share would make of the chosen pages
+    func selfTestMake(_ tapes: String, _ then: @escaping (URL) -> Void) {
+        format = "pdf"
+        mode = "vector"
+        annotations = true
+        background = true
+        setTapes(tapes)
+        refresh()
+        run { url, _, _ in then(url) }
+    }
+
     /// from the web: progress, then the file
     func handle(_ d: [String: Any]) {
         if let p = d["exportProgress"] as? Double { progress.setProgress(Float(p), animated: true) }

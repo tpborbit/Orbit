@@ -158,6 +158,12 @@ extension EditorViewController {
             biu.tag = 7701
             optionStack.addArrangedSubview(biu)
         }
+        // while typing: the strip of symbols (x², α, →…)
+        if textView != nil {
+            let symbols = optionIconButton(nil, title: "x²", font: .systemFont(ofSize: 16, weight: .medium), label: "Symbols", on: symbolStrip != nil, width: 38) { [weak self] in self?.toggleSymbols() }
+            symbols.accessibilityIdentifier = "text-symbols"
+            optionStack.addArrangedSubview(symbols)
+        }
         // everything else: the Text tool's panel (also: tap Text again)
         optionStack.addArrangedSubview(moreButton("Text options") { [weak self] b in self?.openTextToolPanel(from: b) })
         foldOptionsToFit()
