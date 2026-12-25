@@ -100,6 +100,49 @@ extension OrbitNativePlugin {
             }
         }
     }
+
+    /// { data, name } → { data }: the same, asking for the password here, over the library or an open notebook
+    /// (data "" = cancelled)
+    @objc func unlockPdfAsk(_ call: CAPPluginCall) {
+        guard let b64 = call.getString("data"), let data = Data(base64Encoded: b64) else { return call.reject("Bad file data") }
+        let name = call.getString("name") ?? "This PDF"
+        DispatchQueue.main.async { [weak self] in self?.askPdfPassword(data, name: name, again: false, call: call) }
+    }
+
+    private func askPdfPassword(_ data: Data, name: String, again: Bool, call: CAPPluginCall) {
+        guard var top: UIViewController = bridge?.viewController else { return call.reject("No window") }
+        while let p = top.presentedViewController {
+            if p.isBeingDismissed {
+                // a sheet is still going away: right after it (now, nothing would show)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.askPdfPassword(data, name: name, again: again, call: call) }
+                return
+            }
+            top = p
+        }
+        let a = UIAlertController(title: again ? "That password didn’t work" : "Locked PDF", message: "“\(name)” is locked. Type its password to import it.", preferredStyle: .alert)
+        a.addTextField { (f: UITextField) in
+            f.isSecureTextEntry = true
+            f.placeholder = "Password"
+            f.accessibilityIdentifier = "pdf-password"
+        }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in call.resolve(["data": ""]) })
+        a.addAction(UIAlertAction(title: "Unlock", style: .default) { [weak self, weak a] _ in
+            let typed = a?.textFields?.first?.text ?? ""
+            DispatchQueue.global(qos: .userInitiated).async {
+                switch PdfUnlock.unlock(data, password: typed) {
+                case .success(let out):
+                    call.resolve(["data": out.base64EncodedString()])
+                case .failure(let e):
+                    if e.message == "wrong-password", let me = self {
+                        DispatchQueue.main.async { me.askPdfPassword(data, name: name, again: true, call: call) }
+                    } else {
+                        call.reject(e.message)
+                    }
+                }
+            }
+        })
+        top.present(a, animated: true)
+    }
 }
 
 enum PdfUnlock {

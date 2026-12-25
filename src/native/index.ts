@@ -95,12 +95,14 @@ interface OrbitNativePlugin {
   /** speech to text on the iPad (on-device when the language allows): lines with their times */
   transcribe(o: { data: string; type: string; lang: string }): Promise<{ lines: { t: number; text: string }[]; lang: string }>
   /** one notebook's Orbit file (base64) into every backup folder that's on */
-  backupWrite(o: { name: string; data: string }): Promise<{ written: number }>
+  backupWrite(o: { name: string; data: string; only?: string[] }): Promise<{ written: number; missed?: string[] }>
   deleteCalendarEvent(o: { id: string }): Promise<void>
   /** iPad: Word / PowerPoint (.doc .docx .ppt .pptx) → PDF with iPadOS's Office viewer */
   officeToPdf(o: { data: string; name: string }): Promise<{ data: string }>
   /** iPad: a password-protected PDF → the same pages without the lock (wrong password: rejects "wrong-password") */
   unlockPdf(o: { data: string; password: string }): Promise<{ data: string }>
+  /** the same, asking for the password on the iPad's own screen, over whatever is open; '' = cancelled */
+  unlockPdfAsk(o: { data: string; name: string }): Promise<{ data: string }>
   /** iPad: a web page (e.g. a GoodNotes share link) in Orbit's own browser; resolves with the file downloaded there
    * (data '' when closed without one) */
   openWebImport(o: { url: string }): Promise<{ data: string; name: string; mime: string }>
@@ -224,9 +226,18 @@ export async function readNativeFile(path: string): Promise<Blob> {
   }
 }
 
+/** a name out of an address (a plain name with a % in it, "50% dextrose.pdf", stays as it is) */
+export function plainName(s: string): string {
+  try {
+    return decodeURIComponent(s)
+  } catch {
+    return s
+  }
+}
+
 /** a file another app handed to Orbit (file:// in the iPad app's Inbox, or Android's cache copy) */
 async function openedFile(url: string, givenName?: string, givenType?: string): Promise<File> {
-  const name = givenName || decodeURIComponent(url.split('/').pop() || 'File')
+  const name = givenName || plainName(url.split('/').pop() || 'File')
   const blob = await readNativeFile(url)
   const type = /\.pdf$/i.test(name) ? 'application/pdf' : givenType || blob.type || guessImageType(name)
   return new File([blob], name, { type })
@@ -283,7 +294,7 @@ export async function initNative() {
             failed()
             return // the iPad already said why
           }
-          f = await openedFile(staged.path, decodeURIComponent(staged.name))
+          f = await openedFile(staged.path, staged.name)
         } else {
           f = await openedFile(url)
         }

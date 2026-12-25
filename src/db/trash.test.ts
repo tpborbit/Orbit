@@ -45,6 +45,44 @@ describe('deleting and the Recycle Bin', () => {
     expect(await db.files.get('pdf1')).toBeTruthy()
   })
 
+  it('a notebook deleted here but written in on another device keeps its ink when the bin is emptied', async () => {
+    await pdf()
+    await db.documents.add(doc('a'))
+    await db.canvasObjects.add(item('i1', 'a:ap1'))
+    await trashDocument(doc('a'))
+    // sync brings the other device's newer notebook back: it's in the library and in the bin
+    await db.documents.add({ ...doc('a'), title: 'Written in since' })
+    const t = (await db.trash.toArray())[0]
+    await purgeExpired(Date.now() + 40 * 864e5)
+    expect(await db.trash.get(t.id)).toBeUndefined()
+    expect(await db.canvasObjects.get('i1')).toBeTruthy()
+    // and Restore never puts the older copy over it
+    await db.trash.add(t)
+    await restoreTrash(t)
+    expect((await db.documents.get('a'))?.title).toBe('Written in since')
+  })
+
+  it('in the bin twice (deleted on two devices): erasing one entry leaves the other whole', async () => {
+    await pdf()
+    await db.documents.add(doc('a'))
+    await db.canvasObjects.add(item('i1', 'a:ap1'))
+    await trashDocument(doc('a'))
+    const [t] = await db.trash.toArray()
+    await db.trash.add({ ...t, id: 'other' })
+    await purgeTrash(t)
+    expect(await db.canvasObjects.get('i1')).toBeTruthy()
+    await purgeTrash((await db.trash.get('other'))!)
+    expect(await db.canvasObjects.count()).toBe(0)
+  })
+
+  it('deleting keeps the pages added since the list was read', async () => {
+    const old = doc('a')
+    await db.documents.add({ ...old, pages: [...old.pages, { id: 'ap3', source: { kind: 'template', template: 'lined' }, width: 600, height: 800, rotation: 0 }] })
+    await trashDocument(old)
+    await restoreTrash((await db.trash.toArray())[0])
+    expect((await db.documents.get('a'))?.pages).toHaveLength(3)
+  })
+
   it('erasing one notebook keeps a PDF that a notebook in the bin still uses', async () => {
     await pdf()
     const a = doc('a')

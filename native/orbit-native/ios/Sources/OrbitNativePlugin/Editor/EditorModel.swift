@@ -95,11 +95,17 @@ struct EdObject {
         guard let s = raw["createdAt"] as? String, let d = isoParser.date(from: s) ?? isoParserPlain.date(from: s) else { return 0 }
         return d.timeIntervalSince1970 * 1000
     }
-    var locked: Bool { (raw["locked"] as? Bool ?? false) || (!EdObject.lockedLayers.isEmpty && EdObject.lockedLayers.contains(layer)) }
+    var locked: Bool {
+        if raw["locked"] as? Bool ?? false { return true }
+        if EdObject.lockedLayers.isEmpty { return false }
+        let doc = String(ownerId.prefix { $0 != ":" })
+        return EdObject.lockedLayers[doc]?.contains(layer) ?? false
+    }
     /// its layer ("" = the first)
     var layer: String { (raw["data"] as? [String: Any])?["layer"] as? String ?? "" }
-    /// layers locked in the Layers panel: their items can't be changed
-    static var lockedLayers = Set<String>()
+    /// layers locked in the Layers panel: their items can't be changed. Each notebook its own: one loaded ahead (or
+    /// open in the other window) used to unlock the layers of the one you're writing in
+    static var lockedLayers: [String: Set<String>] = [:]
     var groupId: String? { raw["groupId"] as? String }
 
     static func newStroke(ownerId: String, z: Double, abs: [Double], tool: InkTool, color: String, size: Double, pressure: Bool) -> EdObject {
@@ -398,7 +404,7 @@ final class EditorModel {
             if l["hidden"] as? Bool == true { hiddenLayers.insert(id) }
             if l["locked"] as? Bool == true { locked.insert(id) }
         }
-        EdObject.lockedLayers = locked
+        EdObject.lockedLayers[docId] = locked.isEmpty ? nil : locked
         if !currentLayer.isEmpty && layerOrder[currentLayer] == nil { currentLayer = "" }
     }
 
@@ -585,6 +591,9 @@ final class EditorModel {
         saveTimer?.invalidate()
         saveTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in self?.flush() }
     }
+
+    /// saved as it is now, though it's still being changed here (not an undo step, nothing redrawn)
+    func saveAside(_ o: EdObject) { onSave?([o.json()], []) }
 
     /// send what changed to the web app (it stores it and syncs it)
     func flush() {

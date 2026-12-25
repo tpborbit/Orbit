@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import initSqlJs from 'sql.js'
 import { zipSync } from 'fflate'
 import { db } from '../../db/db'
-import { readAnkiPackage, exportAnkiDeck, renderCloze } from './anki'
+import { readAnkiPackage, exportAnkiDeck, htmlToText, renderCloze } from './anki'
 import { parseCardsText, previewCardsFile, confirmCardsImport, deckAsText, makeDeckFromLines } from './importFile'
 
 const SCHEMA = `
@@ -53,6 +53,15 @@ async function makeApkg(): Promise<Uint8Array> {
 }
 
 describe('Anki import', () => {
+  it('picture names with spaces, a % or & come through (one of them stopped the whole deck)', () => {
+    const f = (h: string) => htmlToText(h).images
+    expect(f('<img src="50% dextrose.png">')).toEqual(['50% dextrose.png'])
+    expect(f('<img alt="x" src="beta blocker 1.jpg" class="a">')).toEqual(['beta blocker 1.jpg'])
+    expect(f("<img src='a%20b.png'><img src=plain.gif>")).toEqual(['a b.png', 'plain.gif'])
+    expect(f('<img src="A &amp; B.png">')).toEqual(['A & B.png'])
+    expect(htmlToText('&#x3b1; and &#946; &#99999999;').text).toBe('α and β')
+  })
+
   it('reads Basic, reversed, cloze, sub-decks, pictures and progress', async () => {
     const pkg = await readAnkiPackage(await makeApkg(), 'Pharm.apkg', new Date(Date.UTC(2026, 11, 22)))
     expect(pkg.cards).toHaveLength(6)

@@ -23,7 +23,9 @@ function entry(kind: TrashItem['kind'], itemId: string, name: string, payload: T
 
 export async function trashDocument(doc: OrbitDocument) {
   await db.transaction('rw', db.documents, db.trash, async () => {
-    await db.trash.add(entry('document', doc.id, doc.title || 'Untitled', { document: doc }))
+    // (as it is now: pages may have been added since this copy of it was read)
+    const now = (await db.documents.get(doc.id)) ?? doc
+    await db.trash.add(entry('document', doc.id, now.title || 'Untitled', { document: now }))
     await db.documents.delete(doc.id)
   })
 }
@@ -90,7 +92,8 @@ export async function restoreTrash(t: TrashItem) {
   await db.transaction('rw', [db.documents, db.folders, db.notes, db.boards, db.recordings, db.handwritings, db.trash], async () => {
     const folderExists = async (id?: string) => !id || !!(await db.folders.get(id))
     const p = t.payload
-    if (p.document) {
+    // (written in on another device since: it's back already, newer than the copy in the bin)
+    if (p.document && !(await db.documents.get(p.document.id))) {
       const d = p.document
       await db.documents.put({ ...d, folderId: (await folderExists(d.folderId)) ? d.folderId : undefined, updatedAt: nowIso() })
     }
@@ -104,7 +107,7 @@ export async function restoreTrash(t: TrashItem) {
         const parentId = f.id === top?.id && !(await folderExists(f.parentId)) ? undefined : f.parentId
         await db.folders.put({ ...f, parentId, updatedAt: nowIso() })
       }
-      for (const d of p.documents ?? []) await db.documents.put({ ...d, updatedAt: nowIso() })
+      for (const d of p.documents ?? []) if (!(await db.documents.get(d.id))) await db.documents.put({ ...d, updatedAt: nowIso() })
     }
     await db.trash.delete(t.id)
   })
@@ -121,6 +124,13 @@ export async function fileInUse(fid: string, ignoreTrashId: string, ignoreDocId 
   return binned > 0
 }
 
+/** still a notebook, or in the bin a second time: its ink isn't this bin item's to erase (deleted on one device while
+ *  it was written in on another, it's in the library and in the bin at once) */
+async function documentKept(id: string, trashId: string) {
+  if (await db.documents.get(id)) return true
+  return (await db.trash.filter((t) => t.id !== trashId && [t.payload.document, ...(t.payload.documents ?? [])].some((d) => d?.id === id)).count()) > 0
+}
+
 async function eraseDocumentData(doc: OrbitDocument, trashId: string) {
   for (const p of doc.pages) {
     await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).delete()
@@ -134,16 +144,21 @@ async function eraseDocumentData(doc: OrbitDocument, trashId: string) {
 
 /** remove one item from the bin for good (its ink, pages and unused PDF files too) */
 export async function purgeTrash(t: TrashItem) {
-  await db.transaction('rw', [db.trash, db.documents, db.files, db.canvasObjects, db.thumbs, db.dayPlans, db.recordings], async () => {
+  const erased: string[] = []
+  await db.transaction('rw', [db.trash, db.documents, db.boards, db.files, db.canvasObjects, db.thumbs, db.dayPlans, db.recordings], async () => {
     const p = t.payload
-    for (const d of [p.document, ...(p.documents ?? [])]) if (d) await eraseDocumentData(d, t.id)
+    for (const d of [p.document, ...(p.documents ?? [])]) {
+      if (!d || (await documentKept(d.id, t.id))) continue
+      await eraseDocumentData(d, t.id)
+      erased.push(d.id)
+    }
     // the audio goes only when no other recording (a duplicated notebook's, or one in the bin) still plays it
     if (p.recording) {
       const fid = p.recording.fileId
       const others = (await db.recordings.filter((r) => r.fileId === fid).count()) + (await db.trash.filter((x) => x.id !== t.id && x.payload.recording?.fileId === fid).count())
       if (!others) await db.files.delete(fid)
     }
-    if (p.board) {
+    if (p.board && !(await db.boards.get(p.board.id)) && !(await db.trash.filter((x) => x.id !== t.id && x.payload.board?.id === p.board!.id).count())) {
       const id = p.board.id
       await db.canvasObjects.where('ownerId').equals(id).delete()
       await db.dayPlans.toCollection().modify((plan) => {
@@ -153,7 +168,7 @@ export async function purgeTrash(t: TrashItem) {
     await db.trash.delete(t.id)
   })
   // its Version history goes too
-  for (const d of [t.payload.document, ...(t.payload.documents ?? [])]) if (d) await db.versions.where('docId').equals(d.id).delete()
+  for (const id of erased) await db.versions.where('docId').equals(id).delete()
 }
 
 export async function emptyTrash() {

@@ -107,7 +107,7 @@ export async function restoreVersion(id: string, asCopy: boolean): Promise<strin
     if (gone.length) await db.canvasObjects.bulkDelete(gone)
     if (objects.length) await db.canvasObjects.bulkPut(objects.map((o) => ({ ...o, updatedAt: now })))
     const live = await db.documents.get(v.docId)
-    await db.documents.put({ ...doc, favorite: live?.favorite ?? doc.favorite, folderId: live?.folderId ?? doc.folderId, updatedAt: now })
+    await db.documents.put({ ...doc, favorite: live?.favorite ?? doc.favorite, folderId: live ? live.folderId : doc.folderId, locked: live ? live.locked : doc.locked, updatedAt: now })
   })
   return v.docId
 }

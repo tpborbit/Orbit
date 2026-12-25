@@ -61,14 +61,16 @@ enum OrbitBackup {
         return t.isEmpty ? "Untitled" : String(t.prefix(120))
     }
 
-    /// writes one notebook into every folder that's on; returns how many folders it reached
-    @discardableResult
-    static func write(name: String, data: Data) -> Int {
+    /// writes one notebook into every folder that's on (`only`: just these); how many it reached, and which it didn't
+    static func write(name: String, data: Data, only: [String]? = nil) -> (reached: Int, missed: [String]) {
         var n = 0
+        var missed: [String] = []
         let base = safe(name)
         let stamp: String = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HHmmss"; return f.string(from: Date()) }()
         for s in slots where isOn(s.id) {
-            guard let root = folder(s.id) else { continue }
+            if let o = only, !o.contains(s.id) { continue }
+            guard let root = folder(s.id) else { missed.append(s.id); continue }
+            var wrote = false
             let ok = root.startAccessingSecurityScopedResource()
             defer { if ok { root.stopAccessingSecurityScopedResource() } }
             var err: NSError?
@@ -76,18 +78,26 @@ enum OrbitBackup {
                 let fm = FileManager.default
                 let file = dir.appendingPathComponent(base + ".pdf")
                 // the copy that was there goes into Versions (the last 10 kept)
+                var aside: URL?
                 if fm.fileExists(atPath: file.path) {
                     let vdir = dir.appendingPathComponent("Versions", isDirectory: true).appendingPathComponent(base, isDirectory: true)
                     try? fm.createDirectory(at: vdir, withIntermediateDirectories: true)
-                    try? fm.moveItem(at: file, to: vdir.appendingPathComponent("\(base) \(stamp).pdf"))
+                    let kept = vdir.appendingPathComponent("\(base) \(stamp).pdf")
+                    if (try? fm.moveItem(at: file, to: kept)) != nil { aside = kept }
                     let old = ((try? fm.contentsOfDirectory(at: vdir, includingPropertiesForKeys: [.creationDateKey])) ?? []).sorted { $0.lastPathComponent > $1.lastPathComponent }
                     for u in old.dropFirst(keep) { try? fm.removeItem(at: u) }
                 }
-                if (try? data.write(to: file, options: .atomic)) != nil { n += 1 }
+                if (try? data.write(to: file, options: .atomic)) != nil {
+                    wrote = true
+                } else if let a = aside {
+                    // no room: the copy that was there goes back to its place
+                    try? fm.moveItem(at: a, to: file)
+                }
             }
+            if wrote { n += 1 } else { missed.append(s.id) }
         }
         if n > 0 { last = Date() }
-        return n
+        return (n, missed)
     }
 
     /// Settings → Storage: pick the folder for a slot (the Files picker opens there if it can)
@@ -128,9 +138,10 @@ extension OrbitNativePlugin {
     @objc func backupWrite(_ call: CAPPluginCall) {
         guard let b64 = call.getString("data"), let data = Data(base64Encoded: b64) else { return call.reject("No data") }
         let name = call.getString("name") ?? "Notebook"
+        let only = call.getArray("only", String.self)
         DispatchQueue.global(qos: .utility).async {
-            let n = OrbitBackup.write(name: name, data: data)
-            call.resolve(["written": n])
+            let r = OrbitBackup.write(name: name, data: data, only: only)
+            call.resolve(["written": r.reached, "missed": r.missed])
         }
     }
 }

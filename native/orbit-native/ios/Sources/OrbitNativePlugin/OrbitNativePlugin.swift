@@ -46,6 +46,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "studySet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "officeToPdf", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "unlockPdf", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "unlockPdfAsk", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openWindow", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openWebImport", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setDragTargets", returnType: CAPPluginReturnPromise),

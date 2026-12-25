@@ -81,13 +81,25 @@ const pbInt = (f: PbField[], no: number) => {
 
 // ---- notes → text
 
+function mediaName(src: string) {
+  const s = src.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&')
+  try {
+    return decodeURIComponent(s)
+  } catch {
+    return s
+  }
+}
+
+const letter = (n: number) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '')
+
 /** Anki HTML → Orbit's plain text: line breaks and list bullets kept, pictures and sounds taken out */
 export function htmlToText(html: string): { text: string; images: string[]; sounds: string[] } {
   const images: string[] = []
   const sounds: string[] = []
   let s = html
     .replace(/\[sound:([^\]]+)\]/g, (_m, f: string) => (sounds.push(f.trim()), ''))
-    .replace(/<img[^>]*src\s*=\s*["']?([^"' >]+)["']?[^>]*>/gi, (_m, f: string) => (images.push(decodeURIComponent(f)), ''))
+    // (names with spaces, quotes around them, or a % that isn't an address's)
+    .replace(/<img[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^"' >]+))[^>]*>/gi, (_m, a?: string, b?: string, c?: string) => (images.push(mediaName(a ?? b ?? c ?? '')), ''))
     .replace(/<\s*(script|style)[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, '')
     .replace(/<\s*br\s*\/?>/gi, '\n')
     .replace(/<\s*li[^>]*>/gi, '\n• ')
@@ -100,7 +112,8 @@ export function htmlToText(html: string): { text: string; images: string[]; soun
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_m, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&#(\d+);/g, (_m, n: string) => letter(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, n: string) => letter(parseInt(n, 16)))
     .replace(/&amp;/g, '&')
   s = s
     .split('\n')

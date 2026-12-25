@@ -266,6 +266,10 @@ function saveTools(tools: Record<string, unknown> | undefined) {
   }
 }
 
+/** pages removed since Orbit started, by their undo step (kept past closing: the notebook kept ready on the iPad still
+ *  has its Undo, which used to find nothing here) */
+const removedPages = new Map<string, { removed: Array<{ pg: DocPage; i: number }>; objs: CanvasObject[] }>()
+
 let opening = false
 /** notebooks open in the native editor in this window (backups wait for none) */
 let openCount = 0
@@ -428,7 +432,17 @@ export async function openNativeEditor(
         const cur = await db.documents.get(doc.id)
         if (!cur) return
         for (const f of new Set(configPages(cur).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f).catch(() => {})
-        send({ pages: configPages(cur), focus: d.focus })
+        // with what's on them (a picture's page, an Orbit file's writing): they came up empty until much later
+        const had = new Set(doc.pages.map((p) => p.id))
+        const owners = cur.pages.filter((p) => !had.has(p.id)).map((p) => `${doc.id}:${p.id}`)
+        const items = ((await db.canvasObjects.where('ownerId').anyOf(owners).toArray()) as CanvasObject[]).filter((o) => !known.has(o.id))
+        for (const o of items) known.set(o.id, o.updatedAt)
+        send({ pages: configPages(cur), focus: d.focus, objects: items.filter((o) => NATIVE_TYPES.has(o.type)) })
+        const rich = items.filter((o) => !NATIVE_TYPES.has(o.type))
+        if (rich.length) {
+          send({ remote: { put: rich, del: [] } })
+          void renderSnapshots(cur, rich, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+        }
       })()
     }
     window.addEventListener('orbit:doc-pages', onPages)
@@ -440,7 +454,6 @@ export async function openNativeEditor(
       else void OrbitNative.editorSnapshots({ json }).catch(() => {})
     }
     /** remove pages with their items — undoable from the native editor (its Undo, or the toast's Undo) */
-    const removedPages = new Map<string, { removed: Array<{ pg: DocPage; i: number }>; objs: CanvasObject[] }>()
     const removePages = async (ids: string[], token = newId()) => {
       const d0 = await db.documents.get(doc.id)
       if (!d0) return
@@ -783,7 +796,7 @@ export async function openNativeEditor(
           }
           case 'layers':
             // the Layers panel: names, order, hidden / locked
-            await db.documents.update(doc.id, { layers: (c as unknown as { layers: DocLayer[] }).layers ?? [] })
+            await db.documents.update(doc.id, { layers: (c as unknown as { layers: DocLayer[] }).layers ?? [], updatedAt: nowIso() })
             break
           case 'transcribe-lang':
             setTranscribeLang((c as { lang?: string }).lang ?? '')
@@ -1185,7 +1198,9 @@ export async function openNativeEditor(
             if (!files.length) break
             try {
               const before = new Set((await db.documents.get(doc.id))?.pages.map((p) => p.id) ?? [])
-              const first = await addManyToDocument(doc.id, files, a.where ?? 'after', a.pageId ?? null)
+              let failed: unknown
+              const first = await addManyToDocument(doc.id, files, a.where ?? 'after', a.pageId ?? null).catch((e) => ((failed = e), null))
+              // (one of several couldn't be read: the ones before it are in and show; none is asked about again)
               inc.clear()
               const next = await db.documents.get(doc.id)
               if (!next) break
@@ -1193,7 +1208,7 @@ export async function openNativeEditor(
               const objs: CanvasObject[] = []
               for (const p of fresh) pushAll(objs, (await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()) as CanvasObject[])
               for (const f of new Set(configPages(next).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f).catch(() => {})
-              send({ pages: configPages(next), focus: first ?? undefined, objects: objs.filter((o) => NATIVE_TYPES.has(o.type)), toast: files.length > 1 ? `${files.length} files added` : 'Added to this notebook' })
+              send({ pages: configPages(next), focus: first ?? undefined, objects: objs.filter((o) => NATIVE_TYPES.has(o.type)), toast: failed ? (failed instanceof Error ? failed.message : 'Couldn’t add that file.') : files.length > 1 ? `${files.length} files added` : 'Added to this notebook' })
               const rich = objs.filter((o) => !NATIVE_TYPES.has(o.type))
               if (rich.length) void renderSnapshots(next, rich, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
             } catch (e) {
@@ -1314,7 +1329,16 @@ export async function openNativeEditor(
                 const f = fid ? await db.files.get(fid) : undefined
                 if (!f) break
                 const { PDFDocument, degrees } = await import('pdf-lib')
-                const src = await PDFDocument.load(await f.blob.arrayBuffer(), { ignoreEncryption: true, updateMetadata: false })
+                const { ProtectedPdf, loadPdf } = await import('../../pdf/loadPdf')
+                const src = await loadPdf(f.blob).catch((e) => {
+                  if (e instanceof ProtectedPdf) return null
+                  throw e
+                })
+                if (!src) {
+                  // (its copy would be an empty page)
+                  send({ toast: 'This PDF is protected against changes, so its pages can’t be turned.' })
+                  break
+                }
                 const out = await PDFDocument.create()
                 const [cp] = await out.copyPages(src, [p0.source.index])
                 cp.setRotation(degrees((cp.getRotation().angle + 90) % 360))

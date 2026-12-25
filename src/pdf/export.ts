@@ -23,6 +23,7 @@ import {
   LineCapStyle,
   LineJoinStyle,
 } from 'pdf-lib'
+import { ProtectedPdf, loadPdf } from './loadPdf'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Layer, Stage, Image as KImage, Rect } from 'react-konva'
@@ -401,6 +402,16 @@ function pageObjects(all: CanvasObject[], doc: OrbitDocument, p: DocPage) {
 const PAPER_FILL: Record<string, string> = { white: '#ffffff', cream: '#fbf6e9', dark: '#1c1d21', transparent: '#ffffff' }
 
 export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, opts: ExportOptions): Promise<Uint8Array> {
+  try {
+    return await exportPdf(doc, data, opts)
+  } catch (e) {
+    // a PDF locked against changes: its pages as pictures, with the writing on them
+    if (!(e instanceof ProtectedPdf)) throw e
+    return exportPdf(doc, data, { ...opts, mode: 'flatten' })
+  }
+}
+
+async function exportPdf(doc: OrbitDocument, data: CanvasData, opts: ExportOptions): Promise<Uint8Array> {
   // hidden layers stay out of the export
   const hiddenLayers = new Set((doc.layers ?? []).filter((l) => l.hidden).map((l) => l.id))
   const all = ((await db.canvasObjects.where('ownerId').startsWith(`${doc.id}:`).toArray()) as CanvasObject[]).filter((o) => !hiddenLayers.has(String((o.data as { layer?: string } | undefined)?.layer ?? '')))
@@ -433,7 +444,7 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
   if (doc.fileId && withBg && !opts.overlay) {
     const f = await db.files.get(doc.fileId)
     if (!f) throw new Error('The original PDF is missing from local storage.')
-    pdf = await PDFDocument.load(await f.blob.arrayBuffer(), { ignoreEncryption: true, updateMetadata: false })
+    pdf = await loadPdf(f.blob)
     originals = pdf.getPages()
   } else pdf = await PDFDocument.create()
 
@@ -455,7 +466,7 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
         if (!src) {
           const f = await db.files.get(fid)
           if (!f) throw new Error('A pasted page’s original PDF is missing from local storage.')
-          src = await PDFDocument.load(await f.blob.arrayBuffer(), { ignoreEncryption: true, updateMetadata: false })
+          src = await loadPdf(f.blob)
           foreign.set(fid, src)
         }
         if (!src.getPages()[p.source.index]) throw new Error(`Page ${p.source.index + 1} is missing from a pasted page’s PDF.`)

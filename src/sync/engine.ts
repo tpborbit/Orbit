@@ -86,13 +86,15 @@ function note(tx: Transaction | undefined, table: string, key: unknown, op: 'put
 /** changes noted so far go into the upload list now (also before Orbit reloads itself: a restored backup) */
 export async function flushNotes() {
   if (!pendingNotes.size) return
-  const entries = [...pendingNotes.entries()].map(([k, v]) => ({ k, ...v, at: ++stamp }))
-  pendingNotes.clear()
+  const notes = [...pendingNotes.entries()]
+  const entries = notes.map(([k, v]) => ({ k, ...v, at: ++stamp }))
   try {
+    // (each note stays until it's written: a download applied in between looked in neither place and put the old
+    // version back over the change)
     await db.syncOutbox.bulkPut(entries)
+    for (const [k, v] of notes) if (pendingNotes.get(k) === v) pendingNotes.delete(k)
   } catch (e) {
-    // storage full / busy: keep the notes (a change never written here would be overwritten by the next download)
-    for (const { k, table, key, op } of entries) if (!pendingNotes.has(k)) pendingNotes.set(k, { table, key, op })
+    // storage full / busy: the notes are kept (a change never written here would be overwritten by the next download)
     window.clearTimeout(flushTimer)
     flushTimer = window.setTimeout(() => void flushNotes(), 3000)
     console.warn('[orbit] sync: could not note a change', e)

@@ -176,7 +176,10 @@ extension OrbitNativePlugin {
             let vc: EditorViewController
             if let w = slot.take(cfg.docId) {
                 // kept ready: only what changed since comes in
-                w.reuse(cfg, objects: objects, allIds: d["allIds"] as? [String])
+                // (everything was sent: what isn't in it was removed meanwhile, on another device or by a restored
+                // version. It stayed on the page, and came back for good once it was touched)
+                let there: [String] = d["allIds"] as? [String] ?? objects.compactMap { $0["id"] as? String }
+                w.reuse(cfg, objects: objects, allIds: there)
                 vc = w
             } else if d["allIds"] != nil {
                 // the web app sent only changes, but it isn't here any more: ask for the whole notebook
@@ -186,7 +189,12 @@ extension OrbitNativePlugin {
                 vc = EditorViewController(config: cfg, objects: items)
             }
             vc.model.onSave = { [weak self] puts, dels in
-                let payload: [String: Any] = ["put": puts, "del": dels]
+                var payload: [String: Any] = ["put": puts, "del": dels]
+                if !JSONSerialization.isValidJSONObject(payload) {
+                    // one item with a size that isn't a number: only that one is left out, not everything written with it
+                    payload["put"] = puts.filter { JSONSerialization.isValidJSONObject($0) }
+                    OrbitTrail.note("an item couldn't be saved")
+                }
                 guard JSONSerialization.isValidJSONObject(payload),
                       let out = try? JSONSerialization.data(withJSONObject: payload),
                       let s = String(data: out, encoding: .utf8) else { return }
