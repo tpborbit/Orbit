@@ -417,8 +417,8 @@ extension EditorViewController {
         let cust = optionPill(UIImage(systemName: "slider.horizontal.3"), "Customise", label: "Customise washi") { [weak self] b in self?.openTapePanel(from: b) }
         cust.accessibilityIdentifier = "tape-customise"
         optionStack.addArrangedSubview(cust)
-        optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye.slash"), "Cover all", label: "Cover all washi on this page") { [weak self] _ in self?.setAllTape(revealed: false) })
-        optionStack.addArrangedSubview(optionPill(UIImage(systemName: "eye"), "Reveal all", label: "Reveal all washi on this page") { [weak self] _ in self?.setAllTape(revealed: true) })
+        optionStack.addArrangedSubview(tapeAllPill(revealed: false))
+        optionStack.addArrangedSubview(tapeAllPill(revealed: true))
         optionStack.addArrangedSubview(hint("Drag to lay washi"))
     }
 

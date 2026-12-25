@@ -262,7 +262,8 @@ export type PageTemplate = 'blank' | 'lined' | 'dotted' | 'grid' | 'cornell'
 export type PageSource =
   // 0-based index in the original PDF. `fileId` is set when the page was pasted from another
   // document's PDF; otherwise the document's own file is used.
-  | { kind: 'pdf'; index: number; fileId?: string }
+  // `from`: a turned page is a one-page copy in a file of its own; this is the PDF page it was (for Contents).
+  | { kind: 'pdf'; index: number; fileId?: string; from?: { fileId: string; index: number } }
   | { kind: 'template'; template: PageTemplate }
 
 export interface DocPage {

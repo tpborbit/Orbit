@@ -209,7 +209,7 @@ export async function importOrbitBundle(b: Bundle, folderId?: string): Promise<O
   const pages: DocPage[] = b.doc.pages.map((p) => {
     const id = newId()
     pageMap.set(p.id, id)
-    const source = p.source.kind === 'pdf' && p.source.fileId ? { ...p.source, fileId: fileMap.get(p.source.fileId) ?? p.source.fileId } : p.source
+    const source = p.source.kind === 'pdf' && p.source.fileId ? { ...p.source, fileId: fileMap.get(p.source.fileId) ?? p.source.fileId, ...(p.source.from ? { from: { ...p.source.from, fileId: fileMap.get(p.source.from.fileId) ?? p.source.from.fileId } } : {}) } : p.source
     return { ...p, id, source }
   })
   const doc: OrbitDocument = {

@@ -94,6 +94,29 @@ describe('native editor: saves and page commands', () => {
       },
     ))
 
+  it('a turned PDF page remembers which page it was, and the PDFs’ names are sent', async () => {
+    const { PDFDocument } = await import('pdf-lib')
+    const pdf = await PDFDocument.create()
+    for (let i = 0; i < 3; i++) pdf.addPage([400, 300]).drawSquare({ size: 5 })
+    const bytes = await pdf.save()
+    await db.files.add({ id: 'f', name: 'Lecture 4.pdf', type: 'application/pdf', size: bytes.length, blob: new Blob([bytes as BlobPart]), createdAt: T } as never)
+    await db.documents.update('d', { pages: [{ ...page('p1'), source: { kind: 'pdf', index: 2, fileId: 'f' } }, page('p2')] } as never)
+    const sent: { pages?: Array<{ from?: unknown }>; pdfNames?: unknown }[] = []
+    editor.snapshots = (json) => void sent.push(JSON.parse(json))
+    const pages = async () => (await db.documents.get('d'))!.pages
+    await session(
+      async () => {
+        for (let i = 0; i < 2; i++) editor.command!(JSON.stringify({ cmd: 'page-rotate', pageId: 'p1' }))
+        editor.command!(JSON.stringify({ cmd: 'pdf-names', ids: ['f', 'gone'] }))
+      },
+      async () => {
+        expect((await pages())[0]).toMatchObject({ rotation: 180, source: { index: 0, from: { fileId: 'f', index: 2 } } })
+        expect(sent.find((e) => e.pdfNames)?.pdfNames).toEqual({ f: 'Lecture 4' })
+        expect(sent.filter((e) => e.pages).at(-1)?.pages?.[0].from).toEqual({ fileId: 'f', index: 2 })
+      },
+    )
+  })
+
   it('erasing counts as changing the notebook', async () => {
     await db.documents.add({ ...doc(), id: 'e' } as never)
     await db.canvasObjects.add({ ...stroke('gone', 1), ownerId: 'e:p1' } as never)
