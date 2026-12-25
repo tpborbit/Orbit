@@ -58,6 +58,7 @@ final class ShellCardQuiz: UIViewController {
     private let weakScroll = UIScrollView()
     private let practiseButton = UIButton(type: .system)
     private weak var doneButton: UIButton?
+    private let doneButtons = UIStackView()
 
     init(deck: String, questions: [Question], theme: ShellTheme) {
         self.deck = deck
@@ -156,8 +157,8 @@ final class ShellCardQuiz: UIViewController {
         practiseButton.accessibilityIdentifier = "shell-quiz-practise"
         practiseButton.addAction(UIAction { [weak self] _ in self?.practise() }, for: .touchUpInside)
         self.doneButton = doneButton
-        let buttons = UIStackView(arrangedSubviews: [againButton, doneButton, practiseButton])
-        buttons.spacing = 12
+        [againButton, doneButton, practiseButton].forEach { doneButtons.addArrangedSubview($0) }
+        doneButtons.spacing = 12
         weakList.axis = .vertical
         weakList.spacing = 10
         weakList.accessibilityIdentifier = "shell-quiz-weak"
@@ -175,7 +176,7 @@ final class ShellCardQuiz: UIViewController {
             weakList.bottomAnchor.constraint(equalTo: weakScroll.contentLayoutGuide.bottomAnchor),
             weakList.widthAnchor.constraint(equalTo: weakScroll.frameLayoutGuide.widthAnchor),
         ])
-        [score, weakScroll, buttons].forEach { doneBox.addArrangedSubview($0) }
+        [score, weakScroll, doneButtons].forEach { doneBox.addArrangedSubview($0) }
         weakScroll.widthAnchor.constraint(equalTo: doneBox.widthAnchor).isActive = true
         doneBox.axis = .vertical
         doneBox.spacing = 18
@@ -330,7 +331,7 @@ final class ShellCardQuiz: UIViewController {
             let f = UILabel()
             f.text = q.lapses == 1 ? "Forgotten once before" : "Forgotten \(q.lapses) times before"
             f.font = theme.font(12, .medium)
-            f.textColor = .systemOrange
+            f.textColor = theme.cardInk(.systemOrange)
             col.addArrangedSubview(f)
         }
         col.isLayoutMarginsRelativeArrangement = true
@@ -363,6 +364,15 @@ final class ShellCardQuiz: UIViewController {
             // one filled button at a time
             doneButton?.configuration?.baseBackgroundColor = theme.panel
             doneButton?.configuration?.baseForegroundColor = theme.text
+        }
+        // each on one line, as wide as its words; under each other in a narrow window
+        let narrow = view.bounds.width < 480
+        doneButtons.axis = narrow ? .vertical : .horizontal
+        for v in doneButtons.arrangedSubviews {
+            guard let b = v as? UIButton, !b.isHidden else { continue }
+            b.configuration?.titleLineBreakMode = .byTruncatingTail
+            b.setContentCompressionResistancePriority(.required, for: .horizontal)
+            b.heightAnchor.constraint(greaterThanOrEqualToConstant: 46).isActive = true
         }
         (doneBox.viewWithTag(9) as? UILabel)?.text = text
         doneBox.isHidden = false

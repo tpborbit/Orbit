@@ -388,6 +388,9 @@ final class TextSelectionController {
     private func makeCard() {
         guard let host = host else { return }
         let answer = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000))
+        // the page it's from, for "Where is this from?" while studying
+        let at = parts.first?.page ?? anchor.page
+        let pageId = host.config.pages.indices.contains(at) ? host.config.pages[at].id : ""
         clear()
         let a = UIAlertController(title: "New flashcard", message: "The selected text is the answer. Write the question; the card goes in the deck “\(host.config.title)”.", preferredStyle: .alert)
         a.addTextField { f in
@@ -403,7 +406,7 @@ final class TextSelectionController {
             let q = (a.textFields?[0].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let ans = (a.textFields?[1].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !q.isEmpty, !ans.isEmpty else { return }
-            host?.onCommand?(["cmd": "card-add", "front": q, "back": ans])
+            host?.onCommand?(["cmd": "card-add", "front": q, "back": ans, "pageId": pageId])
         })
         host.present(a, animated: true)
     }

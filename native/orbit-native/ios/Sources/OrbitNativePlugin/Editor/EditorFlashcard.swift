@@ -25,15 +25,18 @@ extension EditorViewController {
         captureArea = CGPath(rect: area.insetBy(dx: -6, dy: -6), transform: nil)
         let shot = screenshot()
         captureArea = keep
+        let from = selPage?.page.id ?? ""
         guard let img = shot else { showToast("Couldn’t take that part of the page"); return }
-        openFlashcardMaker(img)
+        openFlashcardMaker(img, pageId: from)
     }
 
-    func openFlashcardMaker(_ img: UIImage) {
+    /// `pageId`: the page the picture is from ("Where is this from?" while studying)
+    func openFlashcardMaker(_ img: UIImage, pageId: String = "") {
         let vc = FlashcardMaker(image: FlashcardMaker.fitted(img), deck: config.title, accent: accent)
         vc.onMake = { [weak self] d in
             var cmd = d
             cmd["cmd"] = "card-picture"
+            cmd["pageId"] = pageId
             self?.onCommand?(cmd)
         }
         let nav = UINavigationController(rootViewController: vc)

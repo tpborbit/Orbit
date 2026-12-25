@@ -394,9 +394,10 @@ final class ShellExamDetail: UITableViewController {
             conf.text = d.name
             let toGo = left[d.name] ?? 0
             if toGo > 0 {
-                conf.secondaryText = "\(toGo) of \(d.total) still to go before the exam"
+                let now = d.newToday > 0 ? " · \(d.newToday) new today" : ""
+                conf.secondaryText = "\(toGo) of \(d.total) still to go before the exam" + now
             } else {
-                conf.secondaryText = d.due > 0 ? "\(d.due) to review · \(d.total) cards" : "\(d.total) cards · ready"
+                conf.secondaryText = d.due > 0 ? "\(d.due) to study today · \(d.total) cards" : "\(d.total) cards · ready"
             }
             conf.image = UIImage(systemName: "rectangle.on.rectangle.angled")
             c.accessoryType = .disclosureIndicator
@@ -430,8 +431,11 @@ final class ShellExamDetail: UITableViewController {
             let d = docs[ip.row]
             dismiss(animated: true) { OrbitShell.command("openDoc", ["id": d.id]) }
         case 3:
-            let name = decks[ip.row].name
-            dismiss(animated: true) { (OrbitShell.root?.pages["/"] as? ShellPage)?.openCardStudy(deck: name, all: (self.decks.first { $0.name == name }?.due ?? 0) == 0) }
+            // today's cards, else the new ones waiting, else all of them
+            let d = decks[ip.row]
+            let more = d.due == 0 && d.more > 0
+            let all = d.due == 0 && d.more == 0
+            dismiss(animated: true) { OrbitShell.root?.pages["/"]?.openCardStudy(deck: d.name, all: all, more: more) }
         default:
             if ip.row == 0 {
                 OrbitShell.command("toggleTask", ["id": id, "done": exam.str("status") != "done"])

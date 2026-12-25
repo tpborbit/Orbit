@@ -53,15 +53,17 @@ extension ShellPage {
         } else {
             body.append(studyNowRow(decks))
             body.append(deckShelf(decks))
+            if let w = weekRow() { body.append(w) }
             body.append(reminderLine())
         }
         return card("Flashcards", action: ("Import", { [weak self] in self?.openCardsImport() }), body)
     }
 
-    /// "24 cards to review today · about 6 min · from 3 decks" with a ring and Study now
+    /// "24 cards to study today · about 6 min · from 3 decks" with a ring and Study now
     private func studyNowRow(_ decks: [CardDeck]) -> UIView {
         let today = ShellDates.key()
         let due = decks.reduce(0) { $0 + $1.due }
+        let more: Int = decks.reduce(0) { $0 + $1.more }
         let done = st.cards.filter { $0.str("reviewedOn") == today }.count
         let learnt = decks.reduce(0) { $0 + $1.learnt }
         let ring = ShellRing()
@@ -79,7 +81,7 @@ extension ShellPage {
         pct.frame = ring.frame
         let ringBox = sized(rb, w: 46, h: 46)
         let from = decks.filter { $0.due > 0 }.count
-        let head = due == 0 ? "All caught up for today" : "\(due) card\(due == 1 ? "" : "s") to review today"
+        let head = due == 0 ? "All caught up for today" : "\(due) card\(due == 1 ? "" : "s") to study today"
         var sub: [String] = []
         if due > 0 { sub.append("About \(max(1, Int((Double(due) * 12 / 60).rounded()))) min"); sub.append("from \(from) deck\(from == 1 ? "" : "s")") }
         if done > 0 { sub.append("\(done) studied today") }
@@ -89,8 +91,49 @@ extension ShellPage {
         let go = button("Study now", symbol: "play.fill", primary: true) { [weak self] in self?.openCardStudyAll() }
         go.isEnabled = due > 0
         go.accessibilityIdentifier = "shell-cards-study-now"
-        if room < 480 { return boxed(column([row([ringBox, texts, spacer()], spacing: 14), go], spacing: 12)) }
-        return boxed(row([ringBox, texts, spacer(), go], spacing: 14))
+        var lines: [UIView] = []
+        if room < 480 {
+            lines.append(row([ringBox, texts, spacer()], spacing: 14))
+            lines.append(go)
+        } else {
+            lines.append(row([ringBox, texts, spacer(), go], spacing: 14))
+        }
+        if more > 0 { lines.append(studyMoreLine(more)) }
+        return boxed(column(lines, spacing: 10))
+    }
+
+    /// new cards beyond today's share: nothing is hidden, they can all be studied now
+    private func studyMoreLine(_ n: Int) -> UIView {
+        let text = label(n == 1 ? "1 new card is waiting for another day" : "\(n) new cards are waiting for the next days", t.font(12), t.text2, lines: 2)
+        var c = UIButton.Configuration.plain()
+        var words = AttributedString("Study more")
+        words.font = t.font(13, .semibold)
+        c.attributedTitle = words
+        c.baseForegroundColor = t.accentText
+        c.titleLineBreakMode = .byTruncatingTail
+        c.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 2)
+        let b = ShellHitButton(configuration: c)
+        b.setContentCompressionResistancePriority(.required, for: .horizontal)
+        b.accessibilityIdentifier = "shell-cards-more"
+        b.addAction(UIAction { [weak self] _ in self?.openCardStudyAll(more: true) }, for: .touchUpInside)
+        return row([text, spacer(), b], spacing: 8)
+    }
+
+    /// the next 7 days at a glance: how many cards each one brings (summary.ts week)
+    private func weekRow() -> UIView? {
+        let info = st.raw["cardsInfo"] as? [String: Any]
+        let today = ShellDates.key()
+        let days = (info?["week"] as? [[String: Any]] ?? []).filter { $0.str("date") >= today }
+        guard days.count > 1, days.contains(where: { $0.num("due") > 0 }) else { return nil }
+        let bars = ShellCardWeek()
+        bars.theme = t
+        for d in days {
+            let date = ShellDates.parse(d.str("date"))
+            bars.values.append(Int(d.num("due")))
+            bars.labels.append(d.str("date") == today ? "Today" : date.map { ShellDates.fmt($0, "EEE") } ?? "")
+        }
+        bars.accessibilityIdentifier = "shell-cards-week"
+        return column([label("Next 7 days", t.font(12, .semibold), t.text2), sized(bars, h: 74)], spacing: 6)
     }
 
     /// a light box inside the section (a panel in Paper, a soft fill elsewhere)
@@ -143,10 +186,21 @@ extension ShellPage {
     /// hold a deck: Quiz, Edit, Share, Export as Anki, Export as text, Delete (and the rest)
     private func deckMenu(_ d: CardDeck) -> UIMenu {
         let name = d.name
-        return UIMenu(title: name, children: [
+        var study: [UIMenuElement] = [
             UIAction(title: "Study", image: UIImage(systemName: "play.fill"), attributes: d.due > 0 ? [] : .disabled) { [weak self] _ in self?.openCardStudy(deck: name) },
-            UIAction(title: "Study all now", image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in self?.openCardStudy(deck: name, all: true) },
-            UIAction(title: "Quiz (multiple choice)", image: UIImage(systemName: "list.bullet.circle"), attributes: d.total < 4 ? .disabled : []) { [weak self] _ in self?.openCardQuiz(deck: name) },
+        ]
+        if d.more > 0 {
+            study.append(UIAction(title: "Study more (\(d.more) new)", image: UIImage(systemName: "plus.circle")) { [weak self] _ in self?.openCardStudy(deck: name, more: true) })
+        }
+        // (nothing due: every card, the other way round)
+        let nothingDue = d.due == 0
+        study.append(UIAction(title: "Study answer first", image: UIImage(systemName: "arrow.left.arrow.right")) { [weak self] _ in self?.openCardStudy(deck: name, all: nothingDue, answerFirst: true) })
+        study.append(UIAction(title: "Study all now", image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in self?.openCardStudy(deck: name, all: true) })
+        study.append(UIAction(title: "Quiz (multiple choice)", image: UIImage(systemName: "list.bullet.circle"), attributes: d.total < 4 ? .disabled : []) { [weak self] _ in self?.openCardQuiz(deck: name) })
+        study.append(paceMenu(d))
+        let first = UIMenu(options: .displayInline, children: study)
+        return UIMenu(title: name, children: [
+            first,
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Edit cards", image: UIImage(systemName: "list.bullet")) { [weak self] _ in self?.openDeckCards(deck: name) },
                 UIAction(title: "Add cards…", image: UIImage(systemName: "plus")) { [weak self] _ in self?.openCardsAdd(deck: name) },
@@ -161,6 +215,23 @@ extension ShellPage {
                 UIAction(title: "Delete deck", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.confirmDeleteDeck(name, count: d.total) },
             ]),
         ])
+    }
+
+    /// New cards a day: paced to the exam (or the usual 20), or a number of your own
+    private func paceMenu(_ d: CardDeck) -> UIMenu {
+        let name = d.name
+        let own = d.pace == "set"
+        let auto = d.examTitle.isEmpty ? "Orbit’s pace" : "Paced to \(d.examTitle)"
+        var items: [UIMenuElement] = [
+            UIAction(title: own ? auto : "\(auto) · \(d.perDay)", state: own ? .off : .on) { _ in OrbitShell.command("deckPace", ["deck": name]) },
+        ]
+        for n in [5, 10, 15, 20, 30, 50] {
+            let on = own && d.perDay == n
+            items.append(UIAction(title: "\(n)", state: on ? .on : .off) { _ in OrbitShell.command("deckPace", ["deck": name, "n": n]) })
+        }
+        let all = own && d.perDay > 999
+        items.append(UIAction(title: "All at once", state: all ? .on : .off) { _ in OrbitShell.command("deckPace", ["deck": name, "n": 0]) })
+        return UIMenu(title: "New cards a day", image: UIImage(systemName: "speedometer"), children: items)
     }
 
     /// first time: a sample card that flips, a line to type cards into, Make deck and Import Anki…
@@ -225,18 +296,60 @@ extension ShellPage {
         return row([b, spacer()])
     }
 
-    /// everything due today, all decks, in one go
-    func openCardStudyAll() {
-        let decks = ShellPage.cardDecks(st.cards).filter { $0.due > 0 }
-        let list = decks.flatMap { ShellPage.dueCards(st.cards, deck: $0.name) }
+    /// everything for today, all decks, in one go; `more`: with every new card that's waiting
+    func openCardStudyAll(more: Bool = false) {
+        let decks = ShellPage.cardDecks(st.cards).filter { $0.due > 0 || (more && $0.more > 0) }
+        let list = decks.flatMap { ShellPage.dueCards(st.cards, deck: $0.name, more: more) }
         guard !list.isEmpty else { return }
-        let vc = ShellCardStudy(deck: decks.count == 1 ? decks[0].name : "Today’s review", cards: list, theme: t)
+        let vc = ShellCardStudy(deck: decks.count == 1 ? decks[0].name : "Today’s cards", cards: list, theme: t)
         vc.modalPresentationStyle = .formSheet
         root?.present(vc)
     }
 }
 
-/// a deck drawn as a small stack of cards: its name, how many cards, how much is learnt, and a red badge with
+/// seven small bars with their numbers: today in the theme colour, the rest pale
+final class ShellCardWeek: UIView {
+    var values: [Int] = []
+    var labels: [String] = []
+    var theme = ShellTheme()
+    override var isAccessibilityElement: Bool { get { true } set {} }
+    override var accessibilityLabel: String? {
+        get {
+            var parts: [String] = []
+            for (i, v) in values.enumerated() where i < labels.count { parts.append("\(labels[i]) \(v)") }
+            return "Cards to study in the next 7 days: " + parts.joined(separator: ", ")
+        }
+        set {}
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard !values.isEmpty else { return }
+        let top = CGFloat(max(1, values.max() ?? 1))
+        let w = bounds.width / CGFloat(values.count)
+        // the number above each bar, the day under it
+        let above: CGFloat = 15, under: CGFloat = 16
+        let room = bounds.height - above - under
+        let color = theme.paper ? theme.pDark : theme.accent
+        for (i, v) in values.enumerated() {
+            let h = max(2, room * CGFloat(v) / top)
+            let mid = CGFloat(i) * w + w / 2
+            let bw = min(34, w * 0.5)
+            let bar = CGRect(x: mid - bw / 2, y: above + room - h, width: bw, height: h)
+            (i == 0 ? color : color.withAlphaComponent(0.32)).setFill()
+            UIBezierPath(roundedRect: bar, cornerRadius: min(4, h / 2)).fill()
+            if v > 0 { text("\(v)", i == 0 ? theme.text : theme.text2, mid: mid, y: bar.minY - 14, bold: i == 0) }
+            if i < labels.count { text(labels[i], theme.text3, mid: mid, y: bounds.height - 13, bold: false) }
+        }
+    }
+
+    private func text(_ s: String, _ color: UIColor, mid: CGFloat, y: CGFloat, bold: Bool) {
+        let a: [NSAttributedString.Key: Any] = [.font: theme.font(10, bold ? .semibold : .regular), .foregroundColor: color]
+        let size = (s as NSString).size(withAttributes: a)
+        (s as NSString).draw(at: CGPoint(x: mid - size.width / 2, y: y), withAttributes: a)
+    }
+}
+
+/// a deck drawn as a small stack of cards: its name, how many cards, how much is learnt, and a badge with
 /// how many are due. Also the dashed "＋ New deck" stack, and the first-time sample card that flips.
 final class ShellDeckStack: UIControl {
     static let size = CGSize(width: 156, height: 116)
@@ -344,8 +457,8 @@ final class ShellDeckStack: UIControl {
             badge.textAlignment = .center
             if due > 0 {
                 badge.text = due > 999 ? "999+" : "\(due)"
-                badge.textColor = .white
-                badge.backgroundColor = UIColor(red: 0.75, green: 0.33, blue: 0.24, alpha: 1)
+                badge.textColor = t.onAccent
+                badge.backgroundColor = t.accent
             } else {
                 badge.text = "✓"
                 badge.textColor = t.paper ? t.pDark : t.accentText
@@ -356,7 +469,7 @@ final class ShellDeckStack: UIControl {
             badge.layer.cornerRadius = 10
             badge.clipsToBounds = true
             front.addSubview(badge)
-            accessibilityLabel = "\(name), \(count) cards" + (due > 0 ? ", \(due) to review" : ", nothing due")
+            accessibilityLabel = "\(name), \(count) cards" + (due > 0 ? ", \(due) to study" : ", nothing due")
             accessibilityHint = "Hold for Quiz, Edit, Share and more"
             accessibilityIdentifier = "shell-deck-stack"
         }

@@ -173,7 +173,12 @@ export interface AnkiCard {
   sounds: string[]
   /** Anki's progress: interval days, ease, reps, lapses, due date (yyyy-MM-dd); null for new cards */
   progress: { interval: number; ease: number; reps: number; lapses: number; due: string } | null
+  /** Orbit's own field: the notebook page it was made from ("<notebook id>/<page id>") */
+  page?: string
 }
+
+/** a third field on exported notes, on neither side of the card: the page survives a trip through Anki */
+const PAGE_FIELD = 'Orbit page'
 
 export interface AnkiPackage {
   cards: AnkiCard[]
@@ -329,7 +334,7 @@ export async function readAnkiPackage(bytes: Uint8Array, name = 'Anki deck', tod
       if (Number(c.type) === 2 && Number(c.queue) !== -1)
         progress = { interval: Math.max(1, Number(c.ivl)), ease: Math.max(1.3, Number(c.factor) / 1000 || 2.5), reps: Math.max(1, Number(c.reps)), lapses: Number(c.lapses) || 0, due: toDateKey(addDays(dayZero, Number(c.due))) }
       else if (Number(c.type) === 1 || Number(c.type) === 3) progress = { interval: 0, ease: Math.max(1.3, Number(c.factor) / 1000 || 2.5), reps: 0, lapses: Number(c.lapses) || 0, due: toDateKey(today) }
-      out.push({ deck, front: q.text || ' ', back: a.text || ' ', frontImages: q.images, backImages: a.images.filter((x) => !q.images.includes(x)), sounds: [...new Set([...q.sounds, ...a.sounds])], progress })
+      out.push({ deck, front: q.text || ' ', back: a.text || ' ', frontImages: q.images, backImages: a.images.filter((x) => !q.images.includes(x)), sounds: [...new Set([...q.sounds, ...a.sounds])], progress, ...(fields[PAGE_FIELD] ? { page: htmlToText(fields[PAGE_FIELD]).text } : {}) })
     }
     const counts = new Map<string, number>()
     for (const c of out) counts.set(c.deck, (counts.get(c.deck) ?? 0) + 1)
@@ -363,6 +368,10 @@ export async function importAnkiCards(
   for (let i = 0; i < fileRows.length; i += 50) await db.files.bulkAdd(fileRows.slice(i, i + 50))
   const today = toDateKey()
   const ids = (xs: string[]) => xs.map((x) => fileIds.get(x)).filter((x): x is string => !!x)
+  // the page a card came from, when that notebook is here (a classmate's deck: it isn't)
+  const pages = new Set<string>()
+  for (const id of new Set(pkg.cards.flatMap((c) => (c.page ? [c.page.split('/')[0]] : [])))) for (const p of (await db.documents.get(id))?.pages ?? []) pages.add(`${id}/${p.id}`)
+  const from = (page?: string) => (page && pages.has(page) ? { documentId: page.split('/')[0], pageId: page.split('/')[1] } : {})
   const rows: Flashcard[] = pkg.cards.map((c, i) => {
     const at = new Date(Date.parse(now) + i).toISOString()
     const p = opts.keepProgress ? c.progress : null
@@ -382,6 +391,7 @@ export async function importAnkiCards(
       ...(c.frontImages.length ? { frontImages: ids(c.frontImages) } : {}),
       ...(c.backImages.length ? { backImages: ids(c.backImages) } : {}),
       ...(c.sounds.length ? { audio: ids(c.sounds) } : {}),
+      ...from(c.page),
     }
   })
   for (let i = 0; i < rows.length; i += 500) {
@@ -440,7 +450,7 @@ async function coveredPicture(blob: Blob, cover: CardCover): Promise<Uint8Array 
 
 /** a deck as an Anki .apkg (Basic notes "Front"/"Back", pictures included) */
 export async function exportAnkiDeck(deck: string): Promise<File> {
-  const cards = await db.cards.where('deck').equals(deck).toArray()
+  const cards = await db.cards.where('deck').equals(deck).sortBy('createdAt')
   const SQL = await sqlite()
   const sdb = new SQL.Database()
   try {
@@ -448,6 +458,7 @@ export async function exportAnkiDeck(deck: string): Promise<File> {
     const nowS = Math.floor(Date.now() / 1000)
     const mid = 1700000000000 + Math.floor(Math.random() * 1e6)
     const did = mid + 7
+    const withPages = cards.some((c) => c.documentId && c.pageId)
     const model = {
       [mid]: {
         id: mid,
@@ -461,6 +472,7 @@ export async function exportAnkiDeck(deck: string): Promise<File> {
         flds: [
           { name: 'Front', ord: 0, sticky: false, rtl: false, font: 'Arial', size: 20, media: [] },
           { name: 'Back', ord: 1, sticky: false, rtl: false, font: 'Arial', size: 20, media: [] },
+          ...(withPages ? [{ name: PAGE_FIELD, ord: 2, sticky: false, rtl: false, font: 'Arial', size: 12, media: [] }] : []),
         ],
         css: '.card { font-family: arial; font-size: 20px; text-align: center; color: black; background-color: white; }',
         latexPre: '\\documentclass[12pt]{article}\n\\special{papersize=3in,5in}\n\\usepackage[utf8]{inputenc}\n\\usepackage{amssymb,amsmath}\n\\pagestyle{empty}\n\\setlength{\\parindent}{0in}\n\\begin{document}\n',
@@ -535,7 +547,7 @@ export async function exportAnkiDeck(deck: string): Promise<File> {
         if (n) back += `[sound:${n}]`
       }
       const guid = newId().slice(0, 10)
-      sdb.run('insert into notes values (?, ?, ?, ?, -1, ?, ?, ?, ?, 0, ?)', [nid, guid, mid, nowS, '', `${front}\x1f${back}`, c.front, await sha1Int(c.front), ''])
+      sdb.run('insert into notes values (?, ?, ?, ?, -1, ?, ?, ?, ?, 0, ?)', [nid, guid, mid, nowS, '', `${front}\x1f${back}${withPages ? `\x1f${c.documentId && c.pageId ? `${c.documentId}/${c.pageId}` : ''}` : ''}`, c.front, await sha1Int(c.front), ''])
       // progress goes with it: a card Orbit has learnt is a review card in Anki
       const learnt = c.interval > 0 && c.reps > 0
       const dueDays = learnt ? Math.max(0, Math.round((Date.parse(c.due) - dayStart * 1000) / 864e5)) : i + 1

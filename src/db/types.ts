@@ -627,6 +627,8 @@ export interface Settings {
   pets?: string[]
   /** replaced app icons: "nav:/tasks", "tool:pen" … */
   customIcons?: Record<string, IconChoice>
+  /** flashcards: new cards a day for a deck, by its name (0 = all of them at once); missing = Orbit's own pace */
+  newCardsPerDay?: Record<string, number>
   seeded: boolean
 }
 
@@ -705,10 +707,13 @@ export interface Flashcard extends BaseRecord {
   reps: number
   /** times forgotten after it was learnt */
   lapses: number
-  /** the notebook it was made from, if any */
+  /** the notebook it was made from, if any, and the page in it ("Where is this from?") */
   documentId?: string
+  pageId?: string
   /** the day it was last studied (yyyy-MM-dd) */
   reviewedOn?: string
+  /** the day it was studied for the first time (yyyy-MM-dd): what counts against the day's share of new cards */
+  startedOn?: string
   /** pictures on the question / answer side (db.files ids), e.g. from an Anki deck */
   frontImages?: string[]
   backImages?: string[]

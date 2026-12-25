@@ -5,27 +5,73 @@ import UserNotifications
 /// "question :: answer" lines, studying them one at a time (Show answer → Again / Hard / Good / Easy, which
 /// sets when each comes back: features/cards/cards.ts), and a deck's list of cards to change or remove.
 extension ShellPage {
-    struct CardDeck { var name: String; var total = 0; var due = 0; var fresh = 0; var learnt = 0 }
+    /// `due`: what Study offers now (every review that's due, and today's share of new cards); `more`: the new cards
+    /// waiting behind "Study more"
+    struct CardDeck {
+        var name: String
+        var total = 0, due = 0, fresh = 0, learnt = 0
+        var more = 0
+        /// new cards: a day, how many of them are offered now, and what sets the pace ("set", "exam" or "usual")
+        var perDay = 20, newToday = 0
+        var pace = "usual", examTitle = ""
+        init(name: String) { self.name = name }
+    }
 
+    /// never answered yet; a forgotten card is a review, not a new card (features/cards/pace.ts neverStudied)
+    static func neverStudied(_ c: [String: Any]) -> Bool {
+        guard c.num("reps") == 0, c.num("interval") == 0, c.num("lapses") == 0 else { return false }
+        return c.str("reviewedOn").isEmpty && c.str("started").isEmpty
+    }
+
+    /// each deck's counts today: the same rules as pace.ts, counted here so they're right the moment the day changes
     static func cardDecks(_ cards: [[String: Any]]) -> [CardDeck] {
         let today = ShellDates.key()
         var by: [String: CardDeck] = [:]
+        var waiting: [String: Int] = [:]
+        var started: [String: Int] = [:]
         for c in cards {
-            var d = by[c.str("deck")] ?? CardDeck(name: c.str("deck"))
+            let name = c.str("deck")
+            var d = by[name] ?? CardDeck(name: name)
             d.total += 1
-            if c.str("due") <= today { d.due += 1 }
-            if c.num("reps") == 0 && c.num("interval") == 0 { d.fresh += 1 }
+            let isNew = neverStudied(c)
+            if c.str("due") <= today {
+                if isNew { waiting[name, default: 0] += 1 } else { d.due += 1 }
+            }
+            if c.str("started") == today { started[name, default: 0] += 1 }
+            if isNew { d.fresh += 1 }
             if c.num("interval") >= 21 { d.learnt += 1 }
-            by[d.name] = d
+            by[name] = d
+        }
+        let info = OrbitShell.state.raw["cardsInfo"] as? [String: Any]
+        for x in info?["decks"] as? [[String: Any]] ?? [] {
+            let name = x.str("deck")
+            guard var d = by[name], x["perDay"] != nil else { continue }
+            d.perDay = Int(x.num("perDay"))
+            d.pace = x.str("pace")
+            d.examTitle = x.str("examTitle")
+            by[name] = d
+        }
+        for (name, n) in waiting {
+            guard var d = by[name] else { continue }
+            d.newToday = max(0, min(n, d.perDay - (started[name] ?? 0)))
+            d.due += d.newToday
+            d.more = n - d.newToday
+            by[name] = d
         }
         return by.values.sorted { ($0.due, $1.name) > ($1.due, $0.name) }
     }
 
-    static func dueCards(_ cards: [[String: Any]], deck: String) -> [[String: Any]] {
+    /// the cards to study in a deck: reviews first (the longest waiting first), then today's share of new ones in the
+    /// order they were added; `more`: every new card that's waiting
+    static func dueCards(_ cards: [[String: Any]], deck: String, more: Bool = false) -> [[String: Any]] {
         let today = ShellDates.key()
-        // cards to review first (oldest due first), new ones after
-        let due = cards.filter { $0.str("deck") == deck && $0.str("due") <= today }
-        return due.filter { $0.num("reps") > 0 || $0.num("interval") > 0 }.sorted { $0.str("due") < $1.str("due") } + due.filter { $0.num("reps") == 0 && $0.num("interval") == 0 }.sorted { $0.str("created") < $1.str("created") }
+        let mine = cards.filter { $0.str("deck") == deck }
+        let due = mine.filter { $0.str("due") <= today }
+        let reviews = due.filter { !neverStudied($0) }.sorted { $0.str("due") < $1.str("due") }
+        let fresh = due.filter { neverStudied($0) }.sorted { $0.str("created") < $1.str("created") }
+        if more { return reviews + fresh }
+        let share = cardDecks(mine).first?.newToday ?? 0
+        return reviews + Array(fresh.prefix(share))
     }
 
     func flashcardsCard() -> UIView {
@@ -125,10 +171,11 @@ extension ShellPage {
         root?.present(nav)
     }
 
-    func openCardStudy(deck: String, all: Bool = false) {
-        let list = all ? st.cards.filter { $0.str("deck") == deck } : ShellPage.dueCards(st.cards, deck: deck)
+    /// `more`: today's cards and every new card still waiting; `answerFirst`: the answer is shown and you say the question
+    func openCardStudy(deck: String, all: Bool = false, more: Bool = false, answerFirst: Bool = false) {
+        let list = all ? st.cards.filter { $0.str("deck") == deck } : ShellPage.dueCards(st.cards, deck: deck, more: more)
         guard !list.isEmpty else { return }
-        let vc = ShellCardStudy(deck: deck, cards: list, theme: t)
+        let vc = ShellCardStudy(deck: deck, cards: list, theme: t, scope: deck, answerFirst: answerFirst)
         vc.modalPresentationStyle = .formSheet
         root?.present(vc)
     }
@@ -280,47 +327,118 @@ final class ShellCardsAdd: UIViewController, UITextViewDelegate {
     }
 }
 
-/// studying a deck: the question; Show answer (or space); then Again / Hard / Good / Easy (or 1–4)
+extension ShellTheme {
+    /// a system colour as words on its own pale tint: orange or green alone is too faint to read there
+    func cardInk(_ c: UIColor) -> UIColor {
+        let k: UIColor = c.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light))
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard !dark, k.getRed(&r, green: &g, blue: &b, alpha: &a) else { return k }
+        return UIColor(red: r * 0.58, green: g * 0.58, blue: b * 0.58, alpha: a)
+    }
+}
+
+/// studying a deck: the question; Show answer (or space); then Again / Hard / Good / Easy (or 1–4). Undo takes back
+/// the last answer, Skip puts a card at the end without answering it. At the end: how it went, and the forgotten
+/// ones to practise (practice changes no card's schedule).
 final class ShellCardStudy: UIViewController {
-    private var queue: [[String: Any]]
+    /// where things stood before an answer or a skip
+    private struct Step {
+        let queue: [[String: Any]]
+        let reviewed: Int
+        let forgot: [String]
+        let revealed: Bool
+        /// the card whose answer Orbit was told
+        let rated: String?
+    }
+
+    private(set) var queue: [[String: Any]]
     private let deck: String
+    /// the deck "Study more" looks in (nil: all of them)
+    private let scope: String?
+    private let answerFirst: Bool
     private let theme: ShellTheme
-    private let total: Int
+    private var total: Int
+    /// all of this session's cards, for practising some of them again
+    private var cards: [[String: Any]]
+    /// cards seen since the sheet opened: not offered as "more"
+    private var seen: Set<String>
     private var reviewed = 0
+    private(set) var forgot: [String] = []
+    private(set) var practice = false
     private var revealed = false
+    private var history: [Step] = []
+    /// time spent on the cards (a card left open for a phone call counts a minute at most)
+    private var spent: TimeInterval = 0
+    private var shownAt = Date()
     private let progress = UIProgressView(progressViewStyle: .default)
     private let counter = UILabel()
     private let panel = UIView()
+    private let inner = UIStackView()
     private let front = UILabel()
     private let line = UIView()
     private let back = UILabel()
     /// pictures on the card (Anki decks often have them), under each side's text
     private let frontPics = UIStackView()
     private let backPics = UIStackView()
+    /// the notebook page it was made from, on the answer side
+    private let sourceButton = ShellHitButton(frame: .zero)
     private let show = UIButton(type: .system)
     private let grades = UIStackView()
+    private let undoButton = ShellHitButton(frame: .zero)
+    private let skipButton = ShellHitButton(frame: .zero)
     private let doneBox = UIStackView()
+    /// while studying, the card takes all the room there is
+    private var fills: NSLayoutConstraint?
 
-    init(deck: String, cards: [[String: Any]], theme: ShellTheme) {
+    init(deck: String, cards: [[String: Any]], theme: ShellTheme, scope: String? = nil, answerFirst: Bool = false) {
         self.deck = deck
         self.queue = cards
+        self.cards = cards
         self.total = cards.count
         self.theme = theme
+        self.scope = scope
+        self.answerFirst = answerFirst
+        self.seen = Set(cards.map { $0.str("id") })
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
 
     override var canBecomeFirstResponder: Bool { true }
     override var keyCommands: [UIKeyCommand]? {
-        [UIKeyCommand(input: " ", modifierFlags: [], action: #selector(key(_:)))] + (1...4).map { UIKeyCommand(input: "\($0)", modifierFlags: [], action: #selector(key(_:))) }
+        var keys: [UIKeyCommand] = [UIKeyCommand(input: " ", modifierFlags: [], action: #selector(key(_:)))]
+        for i in 1...4 { keys.append(UIKeyCommand(input: "\(i)", modifierFlags: [], action: #selector(key(_:)))) }
+        let undoKey = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(undoPressed))
+        undoKey.discoverabilityTitle = "Undo the last answer"
+        let skipKey = UIKeyCommand(input: "s", modifierFlags: [], action: #selector(skipPressed))
+        skipKey.discoverabilityTitle = "Skip for now"
+        keys.append(undoKey)
+        keys.append(skipKey)
+        return keys
     }
 
+    @objc private func undoPressed() { undo() }
+    @objc private func skipPressed() { skip() }
     @objc private func key(_ k: UIKeyCommand) {
         if k.input == " " {
             if revealed { grade(2) } else { reveal() }
         } else if revealed, let n = Int(k.input ?? "") {
-            grade(n - 1)
+            grade(practice ? (n == 1 ? 0 : 2) : n - 1)
         }
+    }
+
+    /// Undo and Skip: words with a small symbol, quiet beside the answers
+    private func quiet(_ b: UIButton, _ title: String, _ symbol: String, _ id: String, _ run: @escaping () -> Void) {
+        var c = UIButton.Configuration.plain()
+        var words = AttributedString(title)
+        words.font = theme.font(14, .medium)
+        c.attributedTitle = words
+        c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+        c.imagePadding = 6
+        c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4)
+        c.baseForegroundColor = theme.text2
+        b.configuration = c
+        b.accessibilityIdentifier = id
+        b.addAction(UIAction { _ in run() }, for: .touchUpInside)
     }
 
     override func viewDidLoad() {
@@ -329,17 +447,21 @@ final class ShellCardStudy: UIViewController {
         let pictures = queue.contains { $0.num("img") > 0 }
         preferredContentSize = CGSize(width: 620, height: pictures ? 760 : 640)
         view.backgroundColor = theme.bg
+        view.accessibilityIdentifier = "shell-card-study"
         let close = UIButton(type: .system)
         close.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26)), for: .normal)
         close.tintColor = theme.text3
         close.accessibilityLabel = "Close"
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+        close.setContentCompressionResistancePriority(.required, for: .horizontal)
         let title = UILabel()
-        title.text = deck
+        title.text = answerFirst ? deck + " · answer first" : deck
         title.font = theme.font(17, .semibold)
         title.textColor = theme.text
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         counter.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         counter.textColor = theme.text2
+        counter.accessibilityIdentifier = "shell-card-counter"
         progress.progressTintColor = theme.accent
         progress.trackTintColor = theme.separator
 
@@ -369,12 +491,17 @@ final class ShellCardStudy: UIViewController {
             p.alignment = .center
             p.distribution = .fillProportionally
         }
-        let inner = UIStackView(arrangedSubviews: [front, frontPics, line, back, backPics])
+        [front, frontPics, line, back, backPics].forEach { inner.addArrangedSubview($0) }
         inner.axis = .vertical
         inner.spacing = 22
         inner.alignment = .fill
         inner.translatesAutoresizingMaskIntoConstraints = false
         panel.addSubview(inner)
+        sourceButton.accessibilityIdentifier = "shell-card-source"
+        sourceButton.isHidden = true
+        sourceButton.translatesAutoresizingMaskIntoConstraints = false
+        sourceButton.addAction(UIAction { [weak self] _ in self?.openSource() }, for: .touchUpInside)
+        panel.addSubview(sourceButton)
         panel.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapPanel)))
 
         var cfg = UIButton.Configuration.filled()
@@ -391,51 +518,67 @@ final class ShellCardStudy: UIViewController {
         grades.spacing = 10
         grades.distribution = .fillEqually
 
-        let done = UILabel()
-        done.text = "🎉"
-        done.font = .systemFont(ofSize: 54)
-        done.textAlignment = .center
-        let doneText = UILabel()
-        doneText.font = theme.font(20, .semibold)
-        doneText.textColor = theme.text
-        doneText.textAlignment = .center
-        doneText.numberOfLines = 0
-        doneText.tag = 9
-        var dc = UIButton.Configuration.filled()
-        dc.title = "Done"
-        dc.baseBackgroundColor = theme.accent
-        dc.baseForegroundColor = theme.onAccent
-        dc.cornerStyle = .large
-        let doneButton = UIButton(configuration: dc, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
-        [done, doneText, doneButton].forEach { doneBox.addArrangedSubview($0) }
+        quiet(undoButton, "Undo", "arrow.uturn.backward", "shell-card-undo") { [weak self] in self?.undo() }
+        undoButton.accessibilityLabel = "Undo the last answer"
+        quiet(skipButton, "Skip for now", "arrow.right.to.line", "shell-card-skip") { [weak self] in self?.skip() }
+        let bar = UIStackView(arrangedSubviews: [undoButton, UIView(), skipButton])
+        bar.alignment = .center
+        bar.translatesAutoresizingMaskIntoConstraints = false
+
         doneBox.axis = .vertical
-        doneBox.spacing = 14
+        doneBox.spacing = 10
         doneBox.alignment = .center
         doneBox.isHidden = true
+        doneBox.accessibilityIdentifier = "shell-card-done"
+        doneBox.translatesAutoresizingMaskIntoConstraints = false
 
         let top = UIStackView(arrangedSubviews: [title, UIView(), counter, close])
         top.spacing = 10
         top.alignment = .center
-        let main = UIStackView(arrangedSubviews: [top, progress, panel, show, grades, doneBox])
+        let main = UIStackView(arrangedSubviews: [top, progress, panel, show, grades])
         main.axis = .vertical
         main.spacing = 16
         main.setCustomSpacing(22, after: progress)
         main.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(main)
+        view.addSubview(bar)
+        view.addSubview(doneBox)
+        // the finish sits in the middle of what the card leaves free
+        let free = UILayoutGuide()
+        view.addLayoutGuide(free)
+        let tall = panel.heightAnchor.constraint(greaterThanOrEqualToConstant: 260)
+        tall.priority = UILayoutPriority(900)
+        let fills = main.bottomAnchor.constraint(equalTo: bar.topAnchor, constant: -8)
+        self.fills = fills
+        let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            main.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
-            main.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
-            main.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 18),
-            main.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20),
-            panel.heightAnchor.constraint(greaterThanOrEqualToConstant: 300),
-            panel.heightAnchor.constraint(lessThanOrEqualTo: view.heightAnchor, multiplier: 0.62),
+            main.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 24),
+            main.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -24),
+            main.topAnchor.constraint(equalTo: safe.topAnchor, constant: 18),
+            top.heightAnchor.constraint(equalToConstant: 34),
+            fills,
+            bar.leadingAnchor.constraint(equalTo: main.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: main.trailingAnchor),
+            bar.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
+            bar.heightAnchor.constraint(equalToConstant: 36),
+            tall,
+            show.heightAnchor.constraint(equalToConstant: 60),
+            grades.heightAnchor.constraint(equalToConstant: 60),
+        ])
+        NSLayoutConstraint.activate([
             inner.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 28),
             inner.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -28),
             inner.centerYAnchor.constraint(equalTo: panel.centerYAnchor),
-            inner.topAnchor.constraint(greaterThanOrEqualTo: panel.topAnchor, constant: 24),
+            inner.bottomAnchor.constraint(lessThanOrEqualTo: panel.bottomAnchor, constant: -48),
             line.heightAnchor.constraint(equalToConstant: 1),
-            show.heightAnchor.constraint(equalToConstant: 52),
-            grades.heightAnchor.constraint(equalToConstant: 60),
+            sourceButton.centerXAnchor.constraint(equalTo: panel.centerXAnchor),
+            sourceButton.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -10),
+            sourceButton.leadingAnchor.constraint(greaterThanOrEqualTo: panel.leadingAnchor, constant: 20),
+            free.topAnchor.constraint(equalTo: progress.bottomAnchor, constant: 12),
+            free.bottomAnchor.constraint(equalTo: bar.topAnchor, constant: -8),
+            doneBox.leadingAnchor.constraint(equalTo: main.leadingAnchor),
+            doneBox.trailingAnchor.constraint(equalTo: main.trailingAnchor),
+            doneBox.centerYAnchor.constraint(equalTo: free.centerYAnchor),
         ])
         showCard()
     }
@@ -447,19 +590,43 @@ final class ShellCardStudy: UIViewController {
 
     @objc private func tapPanel() { if !revealed { reveal() } }
 
-    private func showCard() {
+    /// answer first: words on both sides, and no blank to fill in (those only make sense from the front)
+    static func canTurn(_ c: [String: Any]) -> Bool {
+        if c["cover"] is [String: Any] || c.num("img") > 0 { return false }
+        if c.str("back").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
+        let blank = "_{3,}|\\[(…|\\.\\.\\.|[^\\]]{0,40}\\?)\\]"
+        return c.str("front").range(of: blank, options: .regularExpression) == nil
+    }
+
+    private func sides(_ c: [String: Any]) -> (ask: String, answer: String) {
+        if answerFirst, ShellCardStudy.canTurn(c) { return (c.str("back"), c.str("front")) }
+        return (c.str("front"), c.str("back"))
+    }
+
+    /// `from`: the side the next card comes in from (0: it's just there)
+    private func showCard(from dx: CGFloat = 0) {
+        undoButton.isEnabled = !history.isEmpty
         guard let c = queue.first else { return finish() }
         revealed = false
-        front.attributedText = ShellCardPictures.clozed(c.str("front"), font: front.font, color: theme.text, blank: theme.accentText)
-        back.text = c.str("back")
+        shownAt = Date()
+        doneBox.isHidden = true
+        panel.isHidden = false
+        fills?.isActive = true
+        let s = sides(c)
+        front.attributedText = ShellCardPictures.clozed(s.ask, font: front.font, color: theme.text, blank: theme.accentText)
+        back.text = s.answer
         fillPictures(c, shown: false)
         line.isHidden = true
         back.isHidden = true
         backPics.isHidden = true
+        sourceButton.isHidden = true
         show.isHidden = false
         grades.isHidden = true
+        skipButton.isHidden = false
+        skipButton.isEnabled = queue.count > 1
         counter.text = "\(min(reviewed + 1, total)) of \(total)"
         progress.setProgress(Float(reviewed) / Float(max(1, total)), animated: true)
+        if dx != 0 { OrbitMotion.arrive(inner, dx: dx, dy: 0) }
         UIAccessibility.post(notification: .layoutChanged, argument: front)
     }
 
@@ -476,39 +643,56 @@ final class ShellCardStudy: UIViewController {
         revealed = true
         if c["cover"] is [String: Any] { fillPictures(c, shown: true) }
         // (a covered label whose word couldn't be read: the picture is the answer)
-        back.isHidden = c.str("back").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        back.isHidden = (back.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         backPics.isHidden = backPics.arrangedSubviews.isEmpty
         line.isHidden = back.isHidden && backPics.isHidden
         show.isHidden = true
-        grades.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let next = (c["next"] as? [NSNumber])?.map { $0.intValue } ?? [0, 1, 1, 3]
-        let tints: [UIColor] = [.systemRed, .systemOrange, .systemGreen, .systemBlue]
-        for (i, name) in ["Again", "Hard", "Good", "Easy"].enumerated() {
-            var cfg = UIButton.Configuration.tinted()
-            cfg.title = name
-            cfg.subtitle = ShellPage.cardGap(i < next.count ? next[i] : 1)
-            cfg.titleAlignment = .center
-            cfg.baseBackgroundColor = tints[i]
-            cfg.baseForegroundColor = tints[i]
-            cfg.cornerStyle = .large
-            let b = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in self?.grade(i) })
-            b.accessibilityIdentifier = "shell-card-grade-\(i)"
-            b.accessibilityLabel = "\(name), back in \(cfg.subtitle ?? "")"
-            grades.addArrangedSubview(b)
-        }
+        fillGrades(c)
         grades.isHidden = false
-        if !UIAccessibility.isReduceMotionEnabled {
-            back.alpha = 0
-            UIView.animate(withDuration: 0.2) { self.back.alpha = 1 }
-        }
+        showSource(c)
+        if !back.isHidden { OrbitMotion.arrive(back, dy: 6) }
         UIAccessibility.post(notification: .layoutChanged, argument: back)
     }
 
-    private func grade(_ g: Int) {
+    /// Again / Hard / Good / Easy with when the card comes back; practising: Not yet / Got it
+    private func fillGrades(_ c: [String: Any]) {
+        grades.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let next: [Int] = (c["next"] as? [NSNumber])?.map { $0.intValue } ?? [0, 1, 1, 3]
+        let names: [String] = practice ? ["Not yet", "Got it"] : ["Again", "Hard", "Good", "Easy"]
+        let tints: [UIColor] = practice ? [.systemRed, .systemGreen] : [.systemRed, .systemOrange, .systemGreen, .systemBlue]
+        for (i, name) in names.enumerated() {
+            let gap: String = ShellPage.cardGap(i < next.count ? next[i] : 1)
+            var cfg = UIButton.Configuration.tinted()
+            cfg.title = name
+            if !practice { cfg.subtitle = gap }
+            cfg.titleAlignment = .center
+            cfg.baseBackgroundColor = tints[i]
+            cfg.baseForegroundColor = theme.cardInk(tints[i])
+            cfg.cornerStyle = .large
+            let g: Int = practice && i == 1 ? 2 : i
+            let b = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in self?.grade(g) })
+            b.accessibilityIdentifier = "shell-card-grade-\(g)"
+            b.accessibilityLabel = practice ? name : "\(name), back in \(gap)"
+            grades.addArrangedSubview(b)
+        }
+    }
+
+    // MARK: answering
+
+    private func remember(rated: String?) {
+        history.append(Step(queue: queue, reviewed: reviewed, forgot: forgot, revealed: revealed, rated: rated))
+        if history.count > 50 { history.removeFirst() }
+        spent += min(60, Date().timeIntervalSince(shownAt))
+    }
+
+    func grade(_ g: Int) {
         guard revealed, var c = queue.first else { return }
-        OrbitShell.command("cardRate", ["id": c.str("id"), "grade": g])
+        let id = c.str("id")
+        remember(rated: practice ? nil : id)
+        if !practice { OrbitShell.command("cardRate", ["id": id, "grade": g]) }
         queue.removeFirst()
         if g == 0 {
+            if !forgot.contains(id) { forgot.append(id) }
             // forgotten: again at the end of this session, as a new card
             c["next"] = [0, 1, 1, 3].map { NSNumber(value: $0) }
             c["reps"] = NSNumber(value: 0)
@@ -517,17 +701,208 @@ final class ShellCardStudy: UIViewController {
             reviewed += 1
         }
         UISelectionFeedbackGenerator().selectionChanged()
-        showCard()
+        showCard(from: 16)
+    }
+
+    /// to the end of this session; nothing about the card changes
+    func skip() {
+        guard queue.count > 1 else { return }
+        remember(rated: nil)
+        let c = queue.removeFirst()
+        queue.append(c)
+        showCard(from: 16)
+    }
+
+    /// back to how it was before the last answer (its schedule too) or skip
+    func undo() {
+        guard let s = history.popLast() else { return }
+        if let id = s.rated { OrbitShell.command("cardUnrate", ["id": id]) }
+        queue = s.queue
+        reviewed = s.reviewed
+        forgot = s.forgot
+        showCard(from: -16)
+        // you had seen the answer: straight back to the four buttons
+        if s.revealed { reveal() }
+    }
+
+    // MARK: where is this from?
+
+    /// the page a card was made from, wherever it is now
+    static func source(of c: [String: Any]) -> (doc: ShellDoc, page: Int)? {
+        let id = c.str("page")
+        guard !id.isEmpty else { return nil }
+        let st = OrbitShell.state
+        var doc: ShellDoc?
+        if let d = st.doc(c.str("doc")), d.pageIds.contains(id) { doc = d }
+        // (moved to another notebook)
+        if doc == nil { doc = st.docs.first { $0.pageIds.contains(id) } }
+        guard let d = doc, let i = d.pageIds.firstIndex(of: id) else { return nil }
+        return (d, i + 1)
+    }
+
+    private func sourceTitle(_ text: String, _ symbol: String?) {
+        var c = UIButton.Configuration.plain()
+        var words = AttributedString(text)
+        words.font = theme.font(13, .medium)
+        c.attributedTitle = words
+        if let s = symbol { c.image = UIImage(systemName: s, withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)) }
+        c.imagePadding = 6
+        c.titleLineBreakMode = .byTruncatingMiddle
+        c.baseForegroundColor = symbol == nil ? theme.text2 : theme.accentText
+        c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)
+        sourceButton.configuration = c
+    }
+
+    private func showSource(_ c: [String: Any]) {
+        // (cards made before Orbit kept the page: nothing to show)
+        guard !c.str("page").isEmpty else { return }
+        if let s = ShellCardStudy.source(of: c) {
+            sourceTitle("Page \(s.page) · \(s.doc.title)", "book")
+            sourceButton.accessibilityLabel = "Where is this from? Page \(s.page) of \(s.doc.title)"
+        } else {
+            sourceTitle("Where is this from?", "book")
+            sourceButton.accessibilityLabel = "Where is this from?"
+        }
+        sourceButton.isHidden = false
+    }
+
+    func openSource() {
+        guard let c = queue.first else { return }
+        guard let s = ShellCardStudy.source(of: c) else {
+            sourceTitle("Its page isn’t in your notebooks any more", nil)
+            sourceButton.accessibilityLabel = "Its page isn’t in your notebooks any more"
+            OrbitMotion.arrive(sourceButton, dy: 4)
+            return
+        }
+        // every answer so far is saved; the cards left are still there on Today
+        let to: [String: Any] = ["id": s.doc.id, "pageId": c.str("page")]
+        dismiss(animated: true) { OrbitShell.command("openDoc", to) }
+    }
+
+    // MARK: the finish
+
+    /// new cards still waiting beyond today's share
+    private func moreCards() -> [[String: Any]] {
+        let today = ShellDates.key()
+        var out: [[String: Any]] = []
+        for c in OrbitShell.state.cards {
+            if let d = scope, c.str("deck") != d { continue }
+            guard ShellPage.neverStudied(c), c.str("due") <= today, !seen.contains(c.str("id")) else { continue }
+            out.append(c)
+        }
+        return out.sorted { $0.str("created") < $1.str("created") }
+    }
+
+    /// another round in the same sheet: the forgotten ones to practise, or more new cards
+    private func again(_ list: [[String: Any]], practice: Bool) {
+        guard !list.isEmpty else { return }
+        self.practice = practice
+        queue = list
+        cards = list
+        total = list.count
+        reviewed = 0
+        forgot = []
+        history = []
+        spent = 0
+        for c in list { seen.insert(c.str("id")) }
+        progress.setProgress(0, animated: false)
+        showCard(from: 16)
+    }
+
+    func practiseForgotten() {
+        let ids = Set(forgot)
+        again(cards.filter { ids.contains($0.str("id")) }, practice: true)
     }
 
     private func finish() {
+        revealed = false
         progress.setProgress(1, animated: true)
         counter.text = "\(total) of \(total)"
+        fills?.isActive = false
         panel.isHidden = true
         show.isHidden = true
         grades.isHidden = true
-        (doneBox.viewWithTag(9) as? UILabel)?.text = "\(total) card\(total == 1 ? "" : "s") reviewed.\nThey’ll come back when it’s time."
+        skipButton.isHidden = true
+        fillDone()
         doneBox.isHidden = false
+        OrbitMotion.arrive(doneBox, dy: 14)
+        if let ring = doneBox.arrangedSubviews.first { OrbitMotion.pop(ring, from: 0.7) }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        UIAccessibility.post(notification: .screenChanged, argument: doneBox)
+    }
+
+    private func words(_ text: String, _ font: UIFont, _ color: UIColor, _ id: String) -> UILabel {
+        let l = UILabel()
+        l.text = text
+        l.font = font
+        l.textColor = color
+        l.textAlignment = .center
+        l.numberOfLines = 0
+        l.accessibilityIdentifier = id
+        return l
+    }
+
+    /// filled: the one thing to do next
+    private func doneButton(_ title: String, filled: Bool, _ id: String, _ run: @escaping () -> Void) -> UIButton {
+        var c = filled ? UIButton.Configuration.filled() : UIButton.Configuration.plain()
+        c.title = title
+        c.cornerStyle = .large
+        c.titleLineBreakMode = .byTruncatingTail
+        c.baseForegroundColor = filled ? theme.onAccent : theme.accentText
+        if filled { c.baseBackgroundColor = theme.accent }
+        let b = UIButton(configuration: c, primaryAction: UIAction { _ in run() })
+        b.accessibilityIdentifier = id
+        b.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        b.widthAnchor.constraint(greaterThanOrEqualToConstant: 280).isActive = true
+        return b
+    }
+
+    private func fillDone() {
+        doneBox.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let lost = forgot.count
+        let kept = max(0, total - lost)
+        let share = CGFloat(kept) / CGFloat(max(1, total))
+        // how much was remembered
+        let ring = ShellRing()
+        ring.line = 11
+        ring.color = theme.paper ? theme.pDark : theme.accent
+        ring.track = theme.hover
+        ring.backgroundColor = .clear
+        ring.progress = share
+        ring.frame = CGRect(x: 0, y: 0, width: 124, height: 124)
+        let pct = words("\(Int((share * 100).rounded()))%", theme.font(27, .bold), theme.text, "shell-card-percent")
+        pct.frame = ring.frame
+        let box = UIView()
+        box.addSubview(ring)
+        box.addSubview(pct)
+        let ringBox = sized(box, w: 124, h: 124)
+        doneBox.addArrangedSubview(ringBox)
+        doneBox.setCustomSpacing(18, after: ringBox)
+
+        var head = lost == 0 ? "You remembered every card" : "Well done"
+        if practice { head = lost == 0 ? "You’ve got them now" : "Good practice" }
+        doneBox.addArrangedSubview(words(head, theme.title(24), theme.text, "shell-card-headline"))
+        let tally = lost == 0 ? "\(kept) remembered" : "\(kept) remembered · \(lost) forgotten"
+        doneBox.addArrangedSubview(words(tally, theme.font(16, .medium), theme.text, "shell-card-tally"))
+        var small: [String] = [spent < 60 ? "Under a minute" : "\(Int((spent / 60).rounded())) min"]
+        // (the same streak as on Today)
+        let days = OrbitShell.root?.pages["/"]?.streak() ?? 0
+        if days > 1 { small.append("\(days)-day streak") }
+        if practice { small = ["Just practice: when they come back hasn’t changed"] }
+        let last = words(small.joined(separator: " · "), theme.font(14), theme.text2, "shell-card-time")
+        doneBox.addArrangedSubview(last)
+        doneBox.setCustomSpacing(24, after: last)
+
+        if lost > 0 {
+            let title = lost == 1 ? "Practise the one you forgot" : "Practise the \(lost) you forgot"
+            doneBox.addArrangedSubview(doneButton(title, filled: true, "shell-card-practise") { [weak self] in self?.practiseForgotten() })
+        }
+        let more: [[String: Any]] = practice ? [] : moreCards()
+        doneBox.addArrangedSubview(doneButton("Done", filled: lost == 0, "shell-card-finished") { [weak self] in self?.dismiss(animated: true) })
+        if !more.isEmpty {
+            let title = more.count == 1 ? "Study 1 more new card" : "Study \(more.count) more new cards"
+            doneBox.addArrangedSubview(doneButton(title, filled: false, "shell-card-more") { [weak self] in self?.again(more, practice: false) })
+        }
     }
 }
 
@@ -576,7 +951,7 @@ final class ShellDeckCards: UITableViewController {
         conf.secondaryTextProperties.numberOfLines = 2
         let today = ShellDates.key()
         let when: String
-        if card.num("reps") == 0 && card.num("interval") == 0 { when = "New" } else if card.str("due") <= today { when = "Due" } else {
+        if ShellPage.neverStudied(card) { when = "New" } else if card.str("due") <= today { when = "Due" } else {
             let d = ShellPage.examDays(card.str("due"))
             when = "in " + ShellPage.cardGap(d)
         }
@@ -647,15 +1022,20 @@ enum ShellStudyReminder {
         }
         let cal = Calendar.current
         var plan: [(Date, String)] = []
+        let reviews: [String] = st.cards.filter { !ShellPage.neverStudied($0) }.map { $0.str("due") }
+        let decks = ShellPage.cardDecks(st.cards)
+        let newNow: Int = decks.reduce(0) { $0 + $1.newToday }
+        let newLater: Int = decks.reduce(0) { $0 + min($1.perDay, $1.newToday + $1.more) }
         for i in 0..<7 {
             guard let day = cal.date(byAdding: .day, value: i, to: cal.startOfDay(for: Date())),
                   let at = cal.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: day), at > Date() else { continue }
             let key = ShellDates.key(day)
-            let cards = st.cards.filter { $0.str("due") <= key }.count
-            let reviews = st.tasks.filter { ($0["tags"] as? [String] ?? []).contains("review") && $0.str("status") != "done" && !$0.str("dueDate").isEmpty && $0.str("dueDate") <= key }.count
+            // every review due by then, and that day's share of new cards
+            let cards = reviews.filter { $0 <= key }.count + (i == 0 ? newNow : newLater)
+            let pages = st.tasks.filter { ($0["tags"] as? [String] ?? []).contains("review") && $0.str("status") != "done" && !$0.str("dueDate").isEmpty && $0.str("dueDate") <= key }.count
             var parts: [String] = []
             if cards > 0 { parts.append("\(cards) flashcard\(cards == 1 ? "" : "s")") }
-            if reviews > 0 { parts.append("\(reviews) page review\(reviews == 1 ? "" : "s")") }
+            if pages > 0 { parts.append("\(pages) page review\(pages == 1 ? "" : "s")") }
             if !parts.isEmpty { plan.append((at, parts.joined(separator: " and ") + " to study today")) }
         }
         let sig = "\(m)|" + plan.map { "\($0.0.timeIntervalSince1970)\($0.1)" }.joined()

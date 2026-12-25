@@ -8,7 +8,9 @@
 import { addDays } from 'date-fns'
 import { db } from '../../db/db'
 import type { CardCover, Flashcard } from '../../db/types'
+import { getSettings, updateSettingsWith } from '../../db/repo'
 import { newId, nowIso, toDateKey } from '../../lib/util'
+import { neverStudied } from './pace'
 
 export type Grade = 0 | 1 | 2 | 3
 export const GRADES = ['Again', 'Hard', 'Good', 'Easy'] as const
@@ -70,8 +72,9 @@ export function parseCards(text: string): { front: string; back: string }[] {
   return out
 }
 
-/** add cards to a deck; a card with the same front already in the deck gets the new back instead */
-export async function addCards(deck: string, cards: { front: string; back: string }[], documentId?: string): Promise<number> {
+/** add cards to a deck; a card with the same front already in the deck gets the new back instead. `pageId`: the page
+ *  of the notebook `documentId` it was made from */
+export async function addCards(deck: string, cards: { front: string; back: string; pageId?: string }[], documentId?: string): Promise<number> {
   const name = deck.trim() || 'My cards'
   const now = nowIso()
   const have = new Map((await db.cards.where('deck').equals(name).toArray()).map((c) => [c.front.toLowerCase(), c]))
@@ -84,7 +87,7 @@ export async function addCards(deck: string, cards: { front: string; back: strin
     }
     // a millisecond apart: new cards are studied in the order they were typed
     const at = new Date(Date.parse(now) + n).toISOString()
-    const card: Flashcard = { id: newId(), deck: name, front: c.front, back: c.back, due: toDateKey(), interval: 0, ease: 2.5, reps: 0, lapses: 0, createdAt: at, updatedAt: at, ...(documentId ? { documentId } : {}) }
+    const card: Flashcard = { id: newId(), deck: name, front: c.front, back: c.back, due: toDateKey(), interval: 0, ease: 2.5, reps: 0, lapses: 0, createdAt: at, updatedAt: at, ...(documentId ? { documentId, ...(c.pageId ? { pageId: c.pageId } : {}) } : {}) }
     await db.cards.add(card)
     have.set(c.front.toLowerCase(), card)
     n++
@@ -92,13 +95,57 @@ export async function addCards(deck: string, cards: { front: string; back: strin
   return n
 }
 
-export async function rateCard(id: string, g: Grade) {
-  const c = await db.cards.get(id)
-  if (!c) return null
-  const s = nextSchedule(c, g)
-  const due = toDateKey(addDays(new Date(), s.interval))
-  await db.cards.update(id, { ...s, due, reviewedOn: toDateKey(), updatedAt: nowIso() })
-  return { ...c, ...s, due }
+/** what an answer changes on a card, and nothing else */
+type Schedule = Pick<Flashcard, 'interval' | 'ease' | 'reps' | 'lapses' | 'due' | 'reviewedOn' | 'startedOn'>
+const scheduleOf = (c: Schedule): Schedule => ({ interval: c.interval, ease: c.ease, reps: c.reps, lapses: c.lapses, due: c.due, reviewedOn: c.reviewedOn, startedOn: c.startedOn })
+const sameSchedule = (a: Schedule, b: Schedule) => (Object.keys(scheduleOf(a)) as (keyof Schedule)[]).every((k) => a[k] === b[k])
+
+/** the answers given since Orbit opened, for Undo: each card's schedule before and after */
+const answers: { id: string; before: Schedule; after: Schedule }[] = []
+/** answers and their undoing, one after the other however quickly they come */
+let turn: Promise<unknown> = Promise.resolve()
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const p = turn.then(run, run)
+  turn = p.catch(() => {})
+  return p
+}
+
+export function rateCard(id: string, g: Grade) {
+  return inTurn(() =>
+    db.transaction('rw', db.cards, async () => {
+      const c = await db.cards.get(id)
+      if (!c) return null
+      const s = nextSchedule(c, g)
+      const today = toDateKey()
+      const after: Schedule = { ...s, due: toDateKey(addDays(new Date(), s.interval)), reviewedOn: today, startedOn: neverStudied(c) ? today : c.startedOn }
+      await db.cards.update(id, { ...after, updatedAt: nowIso() })
+      answers.push({ id, before: scheduleOf(c), after })
+      if (answers.length > 500) answers.shift()
+      return { ...c, ...s, due: after.due }
+    }),
+  )
+}
+
+/** Undo a card's last answer: its schedule goes back to what it was; its words, deck and pictures stay as they are now.
+ *  False (nothing is touched) when there's no answer to undo, or the schedule has changed again since. */
+export function unrateCard(id: string): Promise<boolean> {
+  return inTurn(async () => {
+    const i = answers.map((a) => a.id).lastIndexOf(id)
+    if (i < 0) return false
+    const [{ before, after }] = answers.splice(i, 1)
+    return db.transaction('rw', db.cards, async () => {
+      const c = await db.cards.get(id)
+      if (!c || !sameSchedule(c, after)) return false
+      await db.cards.where('id').equals(id).modify((x) => {
+        Object.assign(x, before)
+        // (a card never studied has no such days at all)
+        if (!before.reviewedOn) delete x.reviewedOn
+        if (!before.startedOn) delete x.startedOn
+        x.updatedAt = nowIso()
+      })
+      return true
+    })
+  })
 }
 
 export async function saveCard(id: string, front: string, back: string) {
@@ -146,7 +193,7 @@ export function cleanBoxes(boxes: unknown): CardCover['boxes'] | null {
 }
 
 /** cards from a picture circled in a notebook (its file is stored already): one card, or one per covered label */
-export async function addPictureCards(deck: string, fileId: string, list: PictureCard[], boxes: unknown, documentId?: string): Promise<number> {
+export async function addPictureCards(deck: string, fileId: string, list: PictureCard[], boxes: unknown, documentId?: string, pageId?: string): Promise<number> {
   const covers = cleanBoxes(boxes) ?? []
   const now = Date.now()
   const cards = list
@@ -168,7 +215,7 @@ export async function addPictureCards(deck: string, fileId: string, list: Pictur
         source: 'picture',
         ...(c.side === 'back' ? { backImages: [fileId] } : { frontImages: [fileId] }),
         ...(c.box === undefined ? {} : { cover: { boxes: covers, at: c.box } }),
-        ...(documentId ? { documentId } : {}),
+        ...(documentId ? { documentId, ...(pageId ? { pageId } : {}) } : {}),
       }
     })
   await db.cards.bulkAdd(cards)
@@ -190,6 +237,21 @@ export async function renameDeck(from: string, to: string) {
         t.updatedAt = now
       })
   })
+  // so does its number of new cards a day (joining a deck that has its own keeps that one)
+  if ((await getSettings()).newCardsPerDay?.[from] === undefined) return
+  await updateSettingsWith(({ newCardsPerDay: all }) => {
+    if (all?.[from] === undefined) return {}
+    const { [from]: n, ...rest } = all
+    return { newCardsPerDay: { ...rest, [name]: rest[name] ?? n } }
+  })
+}
+
+/** new cards a day for a deck (0 = all of them at once); null = Orbit's own pace again */
+export async function setNewPerDay(deck: string, n: number | null) {
+  await updateSettingsWith(({ newCardsPerDay: all }) => {
+    const { [deck]: _old, ...rest } = all ?? {}
+    return { newCardsPerDay: n === null || !Number.isFinite(n) ? rest : { ...rest, [deck]: Math.max(0, Math.min(999, Math.round(n))) } }
+  })
 }
 
 /** the study task for a deck in an exam's plan (studyPlan.ts) */
@@ -197,12 +259,17 @@ export const practiseTitle = (deck: string) => `Practise cards: ${deck}`
 
 export async function deleteDeck(deck: string) {
   await deleteCards(await db.cards.where('deck').equals(deck).toArray())
+  if ((await getSettings()).newCardsPerDay?.[deck] !== undefined) await setNewPerDay(deck, null)
 }
 
 /** start a deck over: every card new and due today */
 export async function resetDeck(deck: string) {
   const now = nowIso()
-  await db.cards.where('deck').equals(deck).modify({ due: toDateKey(), interval: 0, ease: 2.5, reps: 0, lapses: 0, updatedAt: now })
+  await db.cards.where('deck').equals(deck).modify((c) => {
+    Object.assign(c, { due: toDateKey(), interval: 0, ease: 2.5, reps: 0, lapses: 0, updatedAt: now })
+    delete c.reviewedOn
+    delete c.startedOn
+  })
 }
 
 /** a deck's cards to study now: reviews first (the longest waiting first), then new ones in the order they were added */

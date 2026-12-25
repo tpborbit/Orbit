@@ -8,6 +8,10 @@ Owner changes after the PDF: on Today, the **Flashcards section goes at the bott
   - Card text is plain text with line breaks ("• " for list items). Pictures are separate (show below the text).
 - Exams are tasks with tag `exam` (unchanged). Study tasks: `description = "exam:<examId>"` → shell task field `forExam`.
 
+- 2026-12-25, optional: `pageId?` (the notebook page it was made from, with documentId: "Where is this from?"), `startedOn?` (the day it was first studied). `Settings.newCardsPerDay?: { [deck]: number }` (0 = all at once; missing = paced to the exam, else 20). They sync and are in backups like the rest of the record; the page also goes through Anki files (a field "Orbit page", used on import only when that notebook is here).
+- New cards a day (pace.ts, iPad: ShellPage.cardDecks): only what's *offered* is limited, no schedule is touched. Reviews that are due are always all shown.
+- Commands: `cardUnrate` {id} takes back that card's last answer (schedule fields only), `deckPace` {deck, n?}. `cardsInfo.week` = cards on each of the next 7 days.
+
 ## Shell state (nativeShell push), NEW field `cardsInfo`
 ```
 cardsInfo: {

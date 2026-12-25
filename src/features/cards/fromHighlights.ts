@@ -130,7 +130,7 @@ export async function cardsFromHighlights(docId: string): Promise<{ added: numbe
   if (!doc) return { added: 0, found: 0, deck: '' }
   const { loadGlyphs } = await import('../../pdf/textSelect')
   const deck = doc.title || 'My cards'
-  const cards: { front: string; back: string }[] = []
+  const cards: { front: string; back: string; pageId: string }[] = []
   for (let n = 0; n < doc.pages.length; n++) {
     const p = doc.pages[n]
     if (p.source.kind !== 'pdf') continue
@@ -141,7 +141,7 @@ export async function cardsFromHighlights(docId: string): Promise<{ added: numbe
     if (!regions.length) continue
     const pg = await loadGlyphs(fileId, p.source.index).catch(() => null)
     if (!pg) continue
-    cards.push(...clozeCards(pg.glyphs, regions, n + 1))
+    cards.push(...clozeCards(pg.glyphs, regions, n + 1).map((c) => ({ ...c, pageId: p.id })))
   }
   if (!cards.length) return { added: 0, found: 0, deck }
   const { addCards } = await import('./cards')
