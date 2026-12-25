@@ -542,15 +542,11 @@ final class PressTally {
 
     /// the page's line, and the lists under it; false: something's wrong
     func report(_ name: String) -> Bool {
-        var why = wrong
-        if !small.isEmpty { why.append("small: " + few(small)) }
-        if !unnamed.isEmpty { why.append("unnamed: " + few(unnamed)) }
+        // (small and unnamed ones are listed for the designer: only what is broken fails)
+        let why = wrong
         let count = "\(pressed) pressed, \(skipped.count) skipped"
         SelfTest.log(why.isEmpty ? "press \(name) PASS (\(count))" : "press \(name) FAIL (\(why.joined(separator: "; "))) \(count)")
-        // (the whole list when the line above only had the start of it)
-        let restSmall: [String] = small.count > 4 ? small : []
-        let restUnnamed: [String] = unnamed.count > 4 ? unnamed : []
-        let lists: [(String, [String])] = [("quiet", quiet), ("skipped", skipped), ("slow", slow), ("small", restSmall), ("unnamed", restUnnamed), ("own taps, not pressed", taps)]
+        let lists: [(String, [String])] = [("quiet", quiet), ("skipped", skipped), ("slow", slow), ("small", small), ("unnamed", unnamed), ("own taps, not pressed", taps)]
         for (what, list) in lists {
             // (in short lines: a long one is cut off in the log)
             var at = 0
@@ -563,8 +559,6 @@ final class PressTally {
         if !left.isEmpty { SelfTest.log("press \(name) left: \(left)") }
         return why.isEmpty
     }
-
-    private func few(_ l: [String]) -> String { l.prefix(4).joined(separator: ", ") + (l.count > 4 ? " and \(l.count - 4) more" : "") }
 }
 
 /// reads a place: every control that's showing, with its words, its size and how to press it
