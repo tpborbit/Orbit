@@ -111,6 +111,7 @@ extension EditorViewController {
         op.value = Float(num(items.first?.data["opacity"], 1))
         op.minimumTrackTintColor = accent
         op.isContinuous = false
+        op.accessibilityLabel = "Opacity"
         op.widthAnchor.constraint(equalToConstant: 130).isActive = true
         op.addAction(UIAction { [weak self, weak op] _ in self?.setOpacity(Double(op?.value ?? 1)) }, for: .valueChanged)
         second.append(op)
@@ -141,6 +142,7 @@ extension EditorViewController {
         let close = UIButton(type: .system)
         close.setImage(icon("x", size: 18), for: .normal)
         close.tintColor = chromeInk
+        close.accessibilityLabel = "Close"
         close.addAction(UIAction { [weak self] _ in
             EditorViewController.imagePropsOpen = false
             self?.showImageBars(self?.selected() ?? [])
@@ -181,6 +183,7 @@ extension EditorViewController {
         let rot = UISlider()
         rot.minimumValue = -180
         rot.maximumValue = 180
+        rot.accessibilityLabel = "Rotation"
         rot.value = Float(r)
         rot.minimumTrackTintColor = accent
         rot.addAction(UIAction { [weak deg, weak rot] _ in deg?.text = "\(Int((rot?.value ?? 0).rounded()))°" }, for: .valueChanged)

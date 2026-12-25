@@ -2799,13 +2799,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 guard let self = self, let p = self.playback else { return }
                 self.onCommand?(p.playing ? ["cmd": "pause"] : ["cmd": "play", "id": p.id, "ms": p.at])
             }, for: .touchUpInside)
-            let slider = UISlider(); slider.tag = 2
+            let slider = UISlider(); slider.tag = 2; slider.accessibilityLabel = "Where the recording is"
             slider.addAction(UIAction { [weak self, weak slider] _ in
                 guard let self = self, let s = slider, let p = self.playback else { return }
                 self.onCommand?(["cmd": "seek", "ms": Double(s.value) * p.durationMs])
             }, for: .valueChanged)
             let label = UILabel(); label.tag = 3; label.textColor = .white; label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
             let close = UIButton(type: .system); close.setImage(UIImage(systemName: "xmark"), for: .normal); close.tintColor = .white
+            close.accessibilityLabel = "Close the player"
             close.addAction(UIAction { [weak self] _ in self?.onCommand?(["cmd": "stop-playback"]) }, for: .touchUpInside)
             // playback speed: 1× → 1.5× → 2× → 0.75×
             let speed = UIButton(type: .system); speed.tag = 4; speed.tintColor = .white
@@ -2836,6 +2837,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let rateText = playbackRate == floor(playbackRate) ? "\(Int(playbackRate))×" : "\(playbackRate)×"
         (bar.contentView.viewWithTag(4) as? UIButton)?.setTitle(rateText, for: .normal)
         (bar.contentView.viewWithTag(1) as? UIButton)?.setImage(UIImage(systemName: p.playing ? "pause.fill" : "play.fill"), for: .normal)
+        bar.contentView.viewWithTag(1)?.accessibilityLabel = p.playing ? "Pause" : "Play"
         if let s = bar.contentView.viewWithTag(2) as? UISlider, !s.isTracking { s.value = Float(p.durationMs > 0 ? p.at / p.durationMs : 0) }
         (bar.contentView.viewWithTag(3) as? UILabel)?.text = "\(EditorViewController.time(p.at)) / \(EditorViewController.time(p.durationMs))"
     }

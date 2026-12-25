@@ -280,6 +280,7 @@ final class ShellCardsPreview: UITableViewController {
             conf.secondaryText = into.isEmpty ? (decksIn.count > 1 ? "One per deck inside" : "New “\(decksIn.first?.0 ?? fileName)”") : into
             let b = UIButton(type: .system)
             b.setImage(UIImage(systemName: "chevron.up.chevron.down"), for: .normal)
+            b.accessibilityLabel = "Choose the deck"
             b.frame = CGRect(x: 0, y: 0, width: 30, height: 30)
             let existing = ShellPage.cardDecks(OrbitShell.state.cards).map { $0.name }
             var items: [UIMenuElement] = [UIAction(title: decksIn.count > 1 ? "One deck per deck inside" : "A new deck", state: into.isEmpty ? .on : .off) { [weak self] _ in self?.into = ""; self?.tableView.reloadSections([1], with: .none) }]

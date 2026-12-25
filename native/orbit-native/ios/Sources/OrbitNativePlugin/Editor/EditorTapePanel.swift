@@ -230,6 +230,7 @@ final class TapePanelController: UIViewController {
         slider.maximumValue = 1
         slider.value = Float(sqrt((value - 2) / (Self.maxWidth - 2)))
         slider.accessibilityIdentifier = "tape-width-slider"
+        slider.accessibilityLabel = "Width"
         let toWidth: (Float) -> Double = { v in (2 + Double(v * v) * (Self.maxWidth - 2)).rounded() }
         widthLabel.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
         widthLabel.textAlignment = .right
@@ -280,6 +281,7 @@ final class TapePanelController: UIViewController {
         slider.maximumValue = 1
         slider.value = Float(value)
         slider.accessibilityIdentifier = "tape-opacity"
+        slider.accessibilityLabel = "Opacity"
         opacityLabel.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
         opacityLabel.textAlignment = .right
         opacityLabel.text = "\(Int((value * 100).rounded()))%"

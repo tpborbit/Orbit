@@ -87,7 +87,7 @@ extension EditorViewController {
         view.viewWithTag(7310)?.removeFromSuperview()
         let bar = glass(22)
         bar.accessibilityIdentifier = "selection-bar"
-        func button(_ title: String?, _ ic: String, danger: Bool = false, menu: UIMenu? = nil, _ act: (() -> Void)? = nil) -> UIButton {
+        func button(_ title: String?, _ ic: String, danger: Bool = false, label: String? = nil, menu: UIMenu? = nil, _ act: (() -> Void)? = nil) -> UIButton {
             var c = UIButton.Configuration.plain()
             c.title = title
             c.image = icon(ic, size: 17)
@@ -96,6 +96,8 @@ extension EditorViewController {
             c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 7, bottom: 6, trailing: 7)
             c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 13, weight: .semibold); return a }
             let b = UIButton(configuration: c)
+            // (a picture on its own says nothing to VoiceOver)
+            if let l = label { b.accessibilityLabel = l }
             if let m = menu { b.menu = m; b.showsMenuAsPrimaryAction = true }
             if let act = act { b.addAction(UIAction { _ in act() }, for: .touchUpInside) }
             return b
@@ -163,12 +165,12 @@ extension EditorViewController {
             // size: thinner / thicker (each stroke keeps its own proportion), or one size for all
             let cur = items.filter { $0.isStroke }.map { $0.size }
             let avg = cur.isEmpty ? 2 : cur.reduce(0, +) / Double(cur.count)
-            views.append(button(nil, "minus") { [weak self] in self?.change { $0.isStroke ? $0.withInkSize($0.size * 0.8) : nil } })
+            views.append(button(nil, "minus", label: "Thinner") { [weak self] in self?.change { $0.isStroke ? $0.withInkSize($0.size * 0.8) : nil } })
             let sizes: [Double] = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12]
-            views.append(button(String(format: avg < 10 ? "%.1f" : "%.0f", avg), "pen-line", menu: UIMenu(title: "Ink size", children: sizes.map { v in
+            views.append(button(String(format: avg < 10 ? "%.1f" : "%.0f", avg), "pen-line", label: "Ink size", menu: UIMenu(title: "Ink size", children: sizes.map { v in
                 UIAction(title: v < 1 ? String(format: "%.1f", v) : String(format: v.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", v), state: abs(v - avg) < 0.05 ? .on : .off) { [weak self] _ in self?.change { $0.isStroke ? $0.withInkSize(v) : nil } }
             })))
-            views.append(button(nil, "plus") { [weak self] in self?.change { $0.isStroke ? $0.withInkSize($0.size * 1.25) : nil } })
+            views.append(button(nil, "plus", label: "Thicker") { [weak self] in self?.change { $0.isStroke ? $0.withInkSize($0.size * 1.25) : nil } })
         }
         // shapes: line colour, fill, width, dashed, opacity
         if types.contains("shape") {
@@ -178,22 +180,22 @@ extension EditorViewController {
             let widthActions: [UIAction] = widths.map { (w: Double) -> UIAction in
                 UIAction(title: String(Int(w))) { [weak self] _ in self?.setShapeWidth(w) }
             }
-            views.append(button(nil, "minus", menu: UIMenu(title: "Line width", children: widthActions)))
+            views.append(button(nil, "minus", label: "Line width", menu: UIMenu(title: "Line width", children: widthActions)))
             let dashed = items.contains { $0.type == "shape" && ($0.data["dash"] as? Bool ?? false) }
-            views.append(button(nil, "square-dashed") { [weak self] in self?.change { $0.type == "shape" ? $0.updatingData { $0["dash"] = !dashed } : nil } })
+            views.append(button(nil, "square-dashed", label: "Dashed line") { [weak self] in self?.change { $0.type == "shape" ? $0.updatingData { $0["dash"] = !dashed } : nil } })
         }
         // text: font, size, colour
         if types.contains("text") {
             let setFont: (String) -> Void = { [weak self] k in self?.change { $0.type == "text" ? $0.updatingData { $0["font"] = k } : nil } }
             let curFont = items.first { $0.type == "text" }?.data["font"] as? String
-            views.append(button(nil, "type", menu: UIMenu(title: "Font", children: EditorViewController.fontNames.map { k, label in
+            views.append(button(nil, "type", label: "Font", menu: UIMenu(title: "Font", children: EditorViewController.fontNames.map { k, label in
                 UIAction(title: label) { _ in setFont(k) }
             } + [UIMenu(options: .displayInline, children: [UIAction(title: "More fonts…", image: UIImage(systemName: "textformat")) { [weak self] _ in
                 self?.openFontPicker(current: curFont, setFont)
             }])])))
-            views.append(button(nil, "minus") { [weak self] in self?.bumpTextSize(-2) })
-            views.append(button(nil, "plus") { [weak self] in self?.bumpTextSize(2) })
-            views.append(button(nil, "palette", menu: colours("Text colour") { [weak self] c in self?.change { $0.type == "text" ? $0.updatingData { $0["color"] = c } : nil } }))
+            views.append(button(nil, "minus", label: "Smaller text") { [weak self] in self?.bumpTextSize(-2) })
+            views.append(button(nil, "plus", label: "Larger text") { [weak self] in self?.bumpTextSize(2) })
+            views.append(button(nil, "palette", label: "Text colour", menu: colours("Text colour") { [weak self] c in self?.change { $0.type == "text" ? $0.updatingData { $0["color"] = c } : nil } }))
         }
         // a picture: crop, replace
         if items.count == 1, let img = items.first, img.type == "image" {
@@ -231,7 +233,7 @@ extension EditorViewController {
             let opacityActions: [UIAction] = levels.map { (v: Double) -> UIAction in
                 UIAction(title: String(Int(v * 100)) + "%") { [weak self] _ in self?.setOpacity(v) }
             }
-            views.append(button(nil, "contrast", menu: UIMenu(title: "Opacity", children: opacityActions)))
+            views.append(button(nil, "contrast", label: "Opacity", menu: UIMenu(title: "Opacity", children: opacityActions)))
         }
         let single = items.count == 1 ? items.first : nil
         let hasLink = single.flatMap { $0.raw["link"] as? [String: Any] }.map { !$0.isEmpty } ?? false
@@ -309,9 +311,9 @@ extension EditorViewController {
         let dupB = button(nil, "files") { [weak self] in self?.duplicateSelection() }
         dupB.accessibilityLabel = "Duplicate"
         views += [copyB, cutB, dupB]
-        views.append(button(nil, "ellipsis", menu: more))
-        views.append(button(nil, "trash-2", danger: true) { [weak self] in self?.deleteSelection() })
-        views.append(button(nil, "check") { [weak self] in self?.clearSelection() })
+        views.append(button(nil, "ellipsis", label: "More for the selection", menu: more))
+        views.append(button(nil, "trash-2", danger: true, label: "Delete") { [weak self] in self?.deleteSelection() })
+        views.append(button(nil, "check", label: "Done") { [weak self] in self?.clearSelection() })
         let row = UIStackView(arrangedSubviews: views)
         row.spacing = 0
         row.alignment = .center
