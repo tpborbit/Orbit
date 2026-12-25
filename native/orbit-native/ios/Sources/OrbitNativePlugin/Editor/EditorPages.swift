@@ -136,7 +136,8 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             del.tintColor = UIColor(red: 1, green: 0.42, blue: 0.42, alpha: 1)
             selectBar.addArrangedSubview(del)
         }
-        buildOpen()
+        // (the Open list only while it shows: its tab comes through here when it's tapped)
+        if !pages { buildOpen() }
         collection.reloadData()
         setNeedsLayout()
     }
@@ -184,9 +185,12 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         } else { run() }
     }
 
-    func reload() {
-        collection.reloadData()
-        showTab()
+    func reload() { showTab() }
+
+    /// another page is in front: only the marked thumbnail changes (every page turned made the buttons and a row for
+    /// each folder and notebook of the Open list again, in the middle of scrolling)
+    func pageTurned() {
+        if tabs.selectedSegmentIndex == 0 { collection.reloadData() }
     }
 
     func scrollToCurrent() {
@@ -477,7 +481,7 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
 struct ThumbStore {
     subscript(_ k: String) -> UIImage? {
         get { PageThumbCell.store.object(forKey: k as NSString) }
-        nonmutating set { if let v = newValue { PageThumbCell.store.setObject(v, forKey: k as NSString) } else { PageThumbCell.store.removeObject(forKey: k as NSString) } }
+        nonmutating set { if let v = newValue { PageThumbCell.store.setObject(v, forKey: k as NSString, cost: v.memoryCost) } else { PageThumbCell.store.removeObject(forKey: k as NSString) } }
     }
 }
 
@@ -490,7 +494,7 @@ final class PageThumbCell: UICollectionViewCell {
     private let more = UIButton(type: .system)
     private var token = 0
     /// thumbnails already made (iOS drops them when memory is short)
-    static let store: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 160; return c }()
+    static let store: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 160; c.totalCostLimit = 96 << 20; return c }()
     static var cache: ThumbStore { ThumbStore() }
 
     override init(frame: CGRect) {
@@ -555,9 +559,10 @@ final class PageThumbCell: UICollectionViewCell {
         // (pictures that have loaded since count too, so a thumbnail made before they arrived is made again)
         let pics = objs.filter { $0.type == "image" }.map { Gif.contentKey($0) }.joined(separator: ",")
         let key = "\(page.ownerId)|\(page.template)|\(page.fileId ?? "")|\(Int(page.width))#\(objs.map { $0.version }.reduce(0, +))#\(objs.count)#\(pics.hashValue)"
+        // (a picture still being made for the page this cell showed before doesn't land on this one)
+        token += 1
         if let c = PageThumbCell.cache[key] { img.image = c; return }
         img.image = nil
-        token += 1
         let t = token
         let pdf = host.pdfPage(page)
         let w: CGFloat = 240, h = w * CGFloat(page.height / max(1, page.width))

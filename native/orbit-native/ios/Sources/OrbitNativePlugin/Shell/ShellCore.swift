@@ -412,9 +412,11 @@ enum OrbitShell {
             // a file shared or opened from another app: where should it go?
             root?.notebooks.incoming(d["key"] as? String ?? "", name: d["name"] as? String ?? "file")
         case "cover":
-            if let id = d["id"] as? String, let key = d["key"] as? String, let b = d["data"] as? String, let data = Data(base64Encoded: b), let img = UIImage(data: data) {
-                ShellNotebooks.inkCovers.setObject(img, forKey: key as NSString)
-                root?.notebooks.coverReady(id)
+            if let id = d["id"] as? String, let key = d["key"] as? String, let b = d["data"] as? String {
+                // (a locked notebook's page is never kept on the disk)
+                let now: ShellState = instance(for: host)?.state ?? OrbitShell.state
+                let locked = now.doc(id)?.locked ?? true
+                SavedCovers.take(id, key: key, base64: b, save: !locked) { [weak root] in root?.notebooks.coverReady(id) }
             }
         default: break
         }

@@ -470,6 +470,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if reason == "back" { OrbitZoom.closing(self, id: config.docId) }
         onClose?(reason, pid, config.toolsJSON())
         leaving = true
+        // kept ready off screen: its clocks stop (opened again, it asks for the timer's state)
+        focusTimer?.invalidate()
+        recTimer?.invalidate()
         leave()
     }
 
@@ -511,6 +514,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // it was left while switching away: its own tab and pages again
         leaving = false
         if !quizColours.isEmpty { quizEnd() }
+        // (a recording ended when it closed)
+        if recording { recording = false; rebuildTools() }
         switchingTo = nil
         view.viewWithTag(EditorViewController.switchingTag)?.removeFromSuperview()
         config.title = c.title
@@ -735,7 +740,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             if recentPages.count > 6 { recentPages.removeFirst(recentPages.count - 6) }
             pageLabel.text = "\(best + 1) / \(pageViews.count)"
             updatePageMenu()
-            sidebar?.reload()
+            sidebar?.pageTurned()
         }
     }
 

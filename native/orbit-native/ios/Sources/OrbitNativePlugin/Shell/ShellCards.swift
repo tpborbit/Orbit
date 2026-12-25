@@ -679,23 +679,36 @@ enum ShellStudyReminder {
 
 /// card pictures: the web app copies each one (a db file) to a path the app can read; kept here once loaded
 enum ShellCardPictures {
-    private static var cache: [String: UIImage] = [:]
+    /// (up to 64 MB: every picture of every deck studied used to stay at its full size until Orbit was closed)
+    private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.totalCostLimit = 64 << 20; return c }()
     private static var waiting: [String: [(UIImage) -> Void]] = [:]
 
     static func image(_ id: String, _ done: @escaping (UIImage) -> Void) {
-        if let i = cache[id] { return done(i) }
+        if let i = cache.object(forKey: id as NSString) { return done(i) }
         let first = waiting[id] == nil
         waiting[id, default: []].append(done)
         if first { OrbitShell.command("cardFile", ["id": id]) }
     }
 
     /// the web app's answer: { kind: 'cardFile', id, path }
-    static func loaded(_ id: String, path: String) { loaded(id, image: UIImage(contentsOfFile: path)) }
-    static func loaded(_ id: String, data: Data) { loaded(id, image: UIImage(data: data)) }
+    static func loaded(_ id: String, path: String) { read(id) { try? Data(contentsOf: URL(fileURLWithPath: path)) } }
+    static func loaded(_ id: String, data: Data) { read(id) { data } }
+
+    /// decoded off the main thread, at most 2048 px like the pictures on a page (a card shows it far smaller)
+    private static func read(_ id: String, _ bytes: @escaping () -> Data?) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var img: UIImage?
+            if let d = bytes() {
+                if let cg = Gif.still(d) { img = UIImage(cgImage: cg) } else { img = UIImage(data: d) }
+            }
+            DispatchQueue.main.async { loaded(id, image: img) }
+        }
+    }
+
     private static func loaded(_ id: String, image img: UIImage?) {
         let calls = waiting.removeValue(forKey: id) ?? []
         guard let i = img else { return }
-        cache[id] = i
+        cache.setObject(i, forKey: id as NSString, cost: i.memoryCost)
         calls.forEach { $0(i) }
     }
 
