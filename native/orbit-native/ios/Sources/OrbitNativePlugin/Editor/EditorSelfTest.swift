@@ -843,19 +843,19 @@ extension EditorViewController {
                     SelfTest.log(ok ? "shell settings account & calendars PASS" : "shell settings account & calendars FAIL")
                 }
             }),
-            ("native shell: import and open the RP30 PDF (a file that crashed on an iPad)", {
+            ("native shell: import and open a Thai PDF", {
                 guard let r = OrbitShell.root else { return }
-                let src = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest-rp30.pdf")
-                guard FileManager.default.fileExists(atPath: src.path) else { SelfTest.log("rp30 SKIP (no sample)"); return }
-                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("RP30_Outreach_Script.pdf")
+                let src = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest-thai.pdf")
+                guard FileManager.default.fileExists(atPath: src.path) else { SelfTest.log("thai pdf SKIP (no sample)"); return }
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Thai test.pdf")
                 try? FileManager.default.removeItem(at: tmp)
                 try? FileManager.default.copyItem(at: src, to: tmp)
                 r.go("/documents")
-                SelfTest.log("rp30 importing")
-                OrbitShell.command("importPaths", ["paths": [tmp.path], "names": ["RP30_Outreach_Script.pdf"], "folderId": ""])
+                SelfTest.log("thai pdf importing")
+                OrbitShell.command("importPaths", ["paths": [tmp.path], "names": ["Thai test.pdf"], "folderId": ""])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
-                    let ok = OrbitShell.state.docs.contains { $0.title.hasPrefix("RP30") }
-                    SelfTest.log(ok ? "rp30 import PASS (still running after opening)" : "rp30 import FAIL (not in the library)")
+                    let ok = OrbitShell.state.docs.contains { $0.title.hasPrefix("Thai test") }
+                    SelfTest.log(ok ? "thai pdf import PASS (still running after opening)" : "thai pdf import FAIL (not in the library)")
                 }
             }),
             ("native shell: the imported PDF opens below the toolbar, then closes", {
