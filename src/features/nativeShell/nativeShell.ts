@@ -600,7 +600,13 @@ export function useNativeShellBridge() {
           nav(`/doc/${(await getDayNotebook(toDateKey())).id}`)
           break
         case 'addToday':
-          if (s('title').trim()) await createTask({ title: s('title').trim(), dueDate: toDateKey() })
+          // "lab report fri 3pm" lands on Friday, as it does in Tasks; without a date it's for today
+          if (s('title').trim()) {
+            const e = parseTaskEntry(s('title'))
+            await createTask({ title: e.title, dueDate: e.dueDate ?? toDateKey(), ...(e.dueTime ? { dueTime: e.dueTime } : {}) })
+            if (e.dueDate && e.dueDate !== toDateKey())
+              void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `Added for ${new Date(`${e.dueDate}T12:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}` }) })
+          }
           break
         case 'import':
           nav('/documents?import=1')
