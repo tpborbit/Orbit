@@ -288,11 +288,21 @@ final class EditorModel {
     /// steps that aren't item changes (a removed page): undone / redone by their own code
     private var customSteps: [String: (undo: () -> Void, redo: () -> Void)] = [:]
 
-    func pushCustom(undo: @escaping () -> Void, redo: @escaping () -> Void) {
+    @discardableResult func pushCustom(undo: @escaping () -> Void, redo: @escaping () -> Void) -> String {
         let key = "__custom:\(UUID().uuidString)"
         customSteps[key] = (undo, redo)
         undoStack.append([(key, nil, nil)])
         redoStack.removeAll()
+        onHistory?()
+        return key
+    }
+    /// undo that one step (a message's Undo), even if something was written since
+    func undoCustom(_ key: String) {
+        if let hold = holdHistory, hold({ [weak self] in self?.undoCustom(key) }) { return }
+        guard let i = undoStack.lastIndex(where: { $0.first?.0 == key }), let c = customSteps[key] else { return }
+        let e = undoStack.remove(at: i)
+        c.undo()
+        redoStack.append(e)
         onHistory?()
     }
     /// a gesture in progress (erasing, moving): its "before" states, so it becomes one undo step

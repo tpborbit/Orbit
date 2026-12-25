@@ -509,7 +509,8 @@ class ShellPage: UIView {
         let tags = task["tags"] as? [String] ?? []
         if task.num("review") >= 0, task["review"] != nil { meta.append("Review \(Int(task.num("review")) + 1) of 5") }
         if tags.contains("exam"), !due.isEmpty { let n = ShellPage.examDays(due); meta.append(n > 1 ? "Exam in \(n) days" : n == 1 ? "Exam tomorrow" : n == 0 ? "Exam today" : "Exam") }
-        if !task.str("repeat").isEmpty { meta.append("Repeats " + (["daily:1": "daily", "weekly:1": "weekly", "weekly:2": "every 2 weeks", "monthly:1": "monthly"][task.str("repeat")] ?? "regularly")) }
+        if !task.str("repeatDays").isEmpty { meta.append("Repeats " + ShellWeekdays.names(task.str("repeatDays"))) }
+        else if !task.str("repeat").isEmpty { meta.append("Repeats " + (["daily:1": "daily", "weekly:1": "weekly", "weekly:2": "every 2 weeks", "monthly:1": "monthly"][task.str("repeat")] ?? "regularly")) }
         var right: [UIView] = []
         // a study task: "for Pharmacology" (its exam)
         if !task.str("forExam").isEmpty, let ex = st.tasks.first(where: { $0.str("id") == task.str("forExam") }) {
@@ -628,13 +629,20 @@ class ShellPage: UIView {
         // repeats: done → the next one appears (every day / week / month, or every 2 weeks …)
         let rep = task.str("repeat")
         let repeats: [(String, String)] = [("", "Never"), ("daily:1", "Every day"), ("weekly:1", "Every week"), ("weekly:2", "Every 2 weeks"), ("monthly:1", "Every month")]
-        let repeatMenu = UIMenu(title: "Repeat", image: UIImage(systemName: "repeat"), children: repeats.map { r in
-            UIAction(title: r.1, state: rep == r.0 ? .on : .off) { _ in
+        let repDays: String = task.str("repeatDays")
+        let fixedRepeats: [UIAction] = repeats.map { r in
+            UIAction(title: r.1, state: rep == r.0 && repDays.isEmpty ? .on : .off) { _ in
                 let parts = r.0.split(separator: ":")
                 let patch: [String: Any] = r.0.isEmpty ? ["recurrence": NSNull()] : ["recurrence": ["freq": String(parts[0]), "interval": Int(parts[1]) ?? 1], "dueDate": task.str("dueDate").isEmpty ? ShellDates.key() : task.str("dueDate")]
                 OrbitShell.command("updateTask", ["id": id, "patch": patch])
             }
-        })
+        }
+        let weekdays = UIAction(title: repDays.isEmpty ? "Weekdays…" : "Weekdays: \(ShellWeekdays.names(repDays))", state: repDays.isEmpty ? .off : .on) { [weak self] _ in
+            let nav = UINavigationController(rootViewController: ShellWeekdays(task: task))
+            nav.modalPresentationStyle = .formSheet
+            self?.root?.present(nav)
+        }
+        let repeatMenu = UIMenu(title: "Repeat", image: UIImage(systemName: "repeat"), children: fixedRepeats + [weekdays])
         let time = UIMenu(title: "Time", image: UIImage(systemName: "clock"), children: ["08:00", "09:00", "12:00", "15:00", "18:00", "20:00"].map { tm in
             UIAction(title: tm, state: task.str("dueTime") == tm ? .on : .off) { _ in OrbitShell.command("updateTask", ["id": id, "patch": ["dueTime": tm, "dueDate": task.str("dueDate").isEmpty ? ShellDates.key() : task.str("dueDate")]]) }
         } + [UIAction(title: "No time", state: task.str("dueTime").isEmpty ? .on : .off) { _ in OrbitShell.command("updateTask", ["id": id, "patch": ["dueTime": NSNull()]]) }])
@@ -1251,5 +1259,74 @@ final class PillLabel: UILabel {
     override var intrinsicContentSize: CGSize {
         let s = super.intrinsicContentSize
         return CGSize(width: s.width + insets.left + insets.right, height: s.height + insets.top + insets.bottom)
+    }
+}
+
+/// the weekdays a task repeats on: tick them, then Save
+final class ShellWeekdays: UITableViewController {
+    /// Monday first; the numbers are the web app's (0 = Sunday)
+    private static let week: [(Int, String, String)] = [(1, "Mon", "Monday"), (2, "Tue", "Tuesday"), (3, "Wed", "Wednesday"), (4, "Thu", "Thursday"), (5, "Fri", "Friday"), (6, "Sat", "Saturday"), (0, "Sun", "Sunday")]
+    private static func parse(_ s: String) -> Set<Int> { Set(s.split(separator: ",").compactMap { Int($0) }) }
+    /// "1,4" → "Mon, Thu"
+    static func names(_ s: String) -> String {
+        let days: Set<Int> = parse(s)
+        return week.filter { days.contains($0.0) }.map { $0.1 }.joined(separator: ", ")
+    }
+
+    private let taskId: String
+    private let due: String
+    private let had: Bool
+    private var days: Set<Int>
+    init(task: [String: Any]) {
+        taskId = task.str("id")
+        due = task.str("dueDate")
+        days = ShellWeekdays.parse(task.str("repeatDays"))
+        had = !task.str("repeatDays").isEmpty
+        super.init(style: .insetGrouped)
+        title = "Repeat on"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .save, primaryAction: UIAction { [weak self] _ in self?.save() })
+        preferredContentSize = CGSize(width: 400, height: 480)
+    }
+    private func save() {
+        if !days.isEmpty {
+            var patch: [String: Any] = ["recurrence": ["freq": "weekly", "interval": 1, "days": days.sorted()] as [String: Any]]
+            // no date yet: the first chosen day from today
+            if due.isEmpty {
+                let cal = Calendar.current
+                for i in 0..<7 {
+                    guard let d = cal.date(byAdding: .day, value: i, to: Date()) else { continue }
+                    if days.contains(cal.component(.weekday, from: d) - 1) {
+                        patch["dueDate"] = ShellDates.key(d)
+                        break
+                    }
+                }
+            }
+            OrbitShell.command("updateTask", ["id": taskId, "patch": patch])
+        } else if had {
+            OrbitShell.command("updateTask", ["id": taskId, "patch": ["recurrence": NSNull()]])
+        }
+        dismiss(animated: true)
+    }
+    override func tableView(_ tv: UITableView, numberOfRowsInSection s: Int) -> Int { ShellWeekdays.week.count }
+    override func tableView(_ tv: UITableView, titleForFooterInSection s: Int) -> String? { "When you tick the task, the next one is due on the next day chosen here." }
+    override func tableView(_ tv: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
+        let c = UITableViewCell(style: .default, reuseIdentifier: nil)
+        let day = ShellWeekdays.week[ip.row]
+        var cfg = c.defaultContentConfiguration()
+        cfg.text = day.2
+        c.contentConfiguration = cfg
+        c.accessoryType = days.contains(day.0) ? .checkmark : .none
+        return c
+    }
+    override func tableView(_ tv: UITableView, didSelectRowAt ip: IndexPath) {
+        tv.deselectRow(at: ip, animated: true)
+        let n: Int = ShellWeekdays.week[ip.row].0
+        if days.contains(n) { days.remove(n) } else { days.insert(n) }
+        tv.reloadRows(at: [ip], with: .none)
     }
 }

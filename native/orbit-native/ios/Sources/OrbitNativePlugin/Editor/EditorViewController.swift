@@ -3147,9 +3147,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if d["rendered"] != nil { presenter?.handle(d) }
         if let r = d["removed"] as? [String: Any], let token = r["token"] as? String {
             let n = Int(num(r["count"], 1))
-            model.pushCustom(undo: { [weak self] in self?.onCommand?(["cmd": "pages-restore", "token": token]) },
-                             redo: { [weak self] in self?.onCommand?(["cmd": "pages-redelete", "token": token]) })
-            showToast(n == 1 ? "Page removed" : "\(n) pages removed", action: ("Undo", { [weak self] in self?.model.undo() }))
+            let step: String = model.pushCustom(undo: { [weak self] in self?.onCommand?(["cmd": "pages-restore", "token": token]) },
+                                                redo: { [weak self] in self?.onCommand?(["cmd": "pages-redelete", "token": token]) })
+            showToast(n == 1 ? "Page removed" : "\(n) pages removed", action: ("Undo", { [weak self] in self?.model.undoCustom(step) }))
         }
         if let n = d["pageClip"] as? Int {
             config.pageClip = n

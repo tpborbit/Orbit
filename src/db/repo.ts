@@ -256,6 +256,14 @@ export async function updateTask(id: string, patch: Partial<Task>) {
 function nextDue(dateKey: string, r: NonNullable<Task['recurrence']>) {
   const d = fromDateKey(dateKey)
   const n = Math.max(1, r.interval)
+  const days = r.freq === 'weekly' ? (r.days ?? []).filter((x) => Number.isInteger(x) && x >= 0 && x <= 6) : []
+  if (days.length) {
+    // weeks start on Monday: the next chosen day this week, else the first one n weeks on
+    const pos = (d.getDay() + 6) % 7
+    const wanted = days.map((x) => (x + 6) % 7).sort((a, b) => a - b)
+    const later = wanted.find((x) => x > pos)
+    return toDateKey(addDays(d, later !== undefined ? later - pos : n * 7 - pos + wanted[0]))
+  }
   const next = r.freq === 'daily' ? addDays(d, n) : r.freq === 'weekly' ? addWeeks(d, n) : addMonths(d, n)
   return toDateKey(next)
 }

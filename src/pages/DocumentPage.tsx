@@ -557,8 +557,10 @@ function DocumentEditor({ doc }: { doc: OrbitDocument }) {
         if (!cur) return
         const pages = [...cur.pages]
         for (const { pg, i } of removed) if (!pages.some((x) => x.id === pg.id)) pages.splice(Math.min(i, pages.length), 0, pg)
-        await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
-        if (objs.length) await db.canvasObjects.bulkPut(objs)
+        const now = nowIso()
+        await db.documents.update(doc.id, { pages, updatedAt: now })
+        // (newer than the deletion, so the restored writing also wins on other devices)
+        if (objs.length) await db.canvasObjects.bulkPut(objs.map((o) => ({ ...o, updatedAt: now })))
       })
     }
     await remove()

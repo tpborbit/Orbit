@@ -35,6 +35,23 @@ describe('quick entry', () => {
   })
 })
 
+describe('repeats on weekdays', () => {
+  const weekly = (days: number[]) => ({ freq: 'weekly', interval: 1, days })
+  it('reads English and Thai lists of days', () => {
+    expect(parseTaskEntry('gym every mon thu', now)).toEqual({ title: 'gym', dueDate: '2026-12-21', recurrence: weekly([1, 4]) })
+    expect(parseTaskEntry('gym every Thursday, Saturday and sun 6pm', now)).toEqual({ title: 'gym', dueDate: '2026-12-24', dueTime: '18:00', recurrence: weekly([0, 4, 6]) })
+    expect(parseTaskEntry('ว่ายน้ำ ทุกวันจันทร์ พฤหัส', now)).toEqual({ title: 'ว่ายน้ำ', dueDate: '2026-12-21', recurrence: weekly([1, 4]) })
+    expect(parseTaskEntry('ซ้อมทุกวันอังคารและวันพฤหัสบดี', now)).toMatchObject({ title: 'ซ้อม', dueDate: '2026-12-22', recurrence: weekly([2, 4]) })
+  })
+  it('starts next time when today’s time has passed', () => {
+    expect(parseTaskEntry('meds every mon thu 9am', now)).toMatchObject({ dueDate: '2026-12-24' })
+  })
+  it('leaves other "every" and ranges alone', () => {
+    for (const text of ['review every chapter', 'every month report', 'ออกกำลังกายทุกวัน', 'ประชุมทุกอาทิตย์', 'gym every mon-fri', 'gym every mon to fri', 'เรียนทุกวันจันทร์ถึงศุกร์', 'เรียนทุกวันพฤหัสบดีถึงเสาร์'])
+      expect(parseTaskEntry(text, now).recurrence).toBeUndefined()
+  })
+})
+
 describe('exam countdown', () => {
   it('counts whole days', () => {
     expect(daysUntil('2026-12-21', now)).toBe(0)

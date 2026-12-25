@@ -1150,18 +1150,20 @@ export async function openNativeEditor(
             const t = removedPages.get((c as unknown as { token: string }).token)
             if (!t) break
             if (c.cmd === 'pages-restore') {
+              // stamped now: other devices saw them deleted, and only something newer than that comes back there
+              const back = t.objs.map((o) => ({ ...o, updatedAt: nowIso() }))
               await db.transaction('rw', db.documents, db.canvasObjects, async () => {
                 const cur = await db.documents.get(doc.id)
                 if (!cur) return
                 const pages = [...cur.pages]
                 for (const { pg, i } of t.removed) if (!pages.some((x) => x.id === pg.id)) pages.splice(Math.min(i, pages.length), 0, pg)
                 await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
-                if (t.objs.length) await db.canvasObjects.bulkPut(t.objs)
+                if (back.length) await db.canvasObjects.bulkPut(back)
               })
               const cur = await db.documents.get(doc.id)
               if (cur) {
-                send({ pages: configPages(cur), focus: t.removed[0]?.pg.id, objects: t.objs.filter((o) => NATIVE_TYPES.has(o.type)) })
-                void renderSnapshots(cur, t.objs, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
+                send({ pages: configPages(cur), focus: t.removed[0]?.pg.id, objects: back.filter((o) => NATIVE_TYPES.has(o.type)) })
+                void renderSnapshots(cur, back, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
               }
             } else await removePages(t.removed.map((x) => x.pg.id), (c as unknown as { token: string }).token)
             break

@@ -376,6 +376,8 @@ export interface Subtask {
 export interface Recurrence {
   freq: 'daily' | 'weekly' | 'monthly'
   interval: number
+  /** weekly only: the weekdays it repeats on (0 = Sunday … 6 = Saturday); older versions ignore it and repeat weekly */
+  days?: number[]
 }
 
 export interface Task extends BaseRecord {
