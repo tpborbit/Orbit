@@ -373,7 +373,7 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
 
     private func configureTile(_ ip: IndexPath) {
         guard let host = host, let cell = tiles.cellForItem(at: ip) as? PageThumbCell, host.config.pages.indices.contains(ip.item) else { return }
-        cell.configure(host: host, page: host.config.pages[ip.item], number: ip.item + 1, current: false, selecting: true, picked: chosen.contains(ip.item))
+        cell.configure(host: host, page: host.config.pages[ip.item], number: ip.item + 1, current: false, selecting: true, picked: chosen.contains(ip.item), ink: .label)
     }
 
     func collectionView(_ cv: UICollectionView, numberOfItemsInSection section: Int) -> Int { host?.config.pages.count ?? 0 }

@@ -76,6 +76,13 @@ extension EditorViewController {
         let ticks = less.map { ($0["done"] as? Bool ?? false) ? "x" : "-" }.joined()
         SelfTest.log(ticks == "--x" ? "checklist ticks PASS" : "checklist ticks FAIL (\(ticks))")
 
+        // the words of a message suit what they lie on
+        showToast("Can you read this?")
+        let note = view.subviews.compactMap { $0 as? UIVisualEffectView }.last { (v: UIVisualEffectView) -> Bool in v.contentView.subviews.contains { ($0 as? UILabel)?.text == "Can you read this?" } }
+        let ink = (note?.contentView.subviews.first { $0 is UILabel } as? UILabel)?.textColor ?? .clear
+        let paper = note?.contentView.backgroundColor ?? .clear
+        SelfTest.log(note != nil && EditorViewController.isLight(ink) != EditorViewController.isLight(paper) ? "message readable PASS" : "message readable FAIL")
+
         let layer = "selftest-layer"
         EdObject.lockedLayers[config.docId, default: []].insert(layer)
         let other = EditorModel(docId: "selftest-other", objects: [])

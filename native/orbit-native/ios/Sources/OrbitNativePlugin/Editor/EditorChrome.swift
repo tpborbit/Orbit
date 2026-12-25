@@ -62,9 +62,10 @@ extension EditorViewController {
             let c = ctx.cgContext
             c.scaleBy(x: size / 24, y: size / 24)
             c.setLineCap(.round)
-            c.setStrokeColor(UIColor(white: 0.97, alpha: 0.94).cgColor)
+            let line: UIColor = toolbarInk
+            c.setStrokeColor(line.cgColor)
             c.setLineWidth(2); c.move(to: CGPoint(x: 14, y: 10)); c.addLine(to: CGPoint(x: 20, y: 4)); c.strokePath()
-            c.setStrokeColor(UIColor(white: 0.97, alpha: 0.24).cgColor)
+            c.setStrokeColor(line.withAlphaComponent(0.24).cgColor)
             c.setLineWidth(4.5); c.move(to: CGPoint(x: 12.5, y: 11.5)); c.addLine(to: CGPoint(x: 19, y: 5)); c.strokePath()
             c.setFillColor(UIColor(red: 1, green: 0.18, blue: 0.33, alpha: 0.25).cgColor); c.fillEllipse(in: CGRect(x: 4, y: 10, width: 10, height: 10))
             c.setFillColor(UIColor(red: 1, green: 0.18, blue: 0.33, alpha: 1).cgColor); c.fillEllipse(in: CGRect(x: 6.4, y: 12.4, width: 5.2, height: 5.2))
@@ -766,7 +767,7 @@ extension EditorViewController {
         }
         guard let b = chrome.miniButton else { return }
         b.setImage(icon(currentToolIcon(), size: 22), for: .normal)
-        b.tintColor = chromeInk
+        b.tintColor = headerInk
         let ring = chrome.mini?.contentView.layer.sublayers?.first { $0.name == "mini-ring" } as? CAShapeLayer
         if case .ink(let t) = tool { ring?.strokeColor = Invert.show(config.ink[t]?.color ?? "#ffffff", config.invert && t != .highlighter).cgColor } else { ring?.strokeColor = nil }
         // hold: switch tools without opening the toolbar

@@ -481,7 +481,7 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         guard let host = host else { return cell }
         let p = host.config.pages[ip.item]
         cell.configure(host: host, page: p, number: ip.item + 1, current: ip.item == host.currentPage,
-                       selecting: selecting, picked: picked.contains(p.id))
+                       selecting: selecting, picked: picked.contains(p.id), ink: host.headerInk)
         return cell
     }
 
@@ -587,9 +587,10 @@ final class PageThumbCell: UICollectionViewCell {
         more.frame = CGRect(x: bounds.width - 30, y: bounds.height - 18 - 30, width: 24, height: 24)
     }
 
-    func configure(host: EditorViewController, page: EdPage, number: Int, current: Bool, selecting: Bool, picked: Bool) {
+    /// `ink`: the page number's colour, to suit what the tiles lie on
+    func configure(host: EditorViewController, page: EdPage, number: Int, current: Bool, selecting: Bool, picked: Bool, ink: UIColor) {
         num.text = "\(number)"
-        num.textColor = current ? host.accent : host.chromeInk.withAlphaComponent(0.7)
+        num.textColor = current ? host.accent : ink.withAlphaComponent(0.7)
         img.layer.borderColor = (current ? host.accent : UIColor(white: 0, alpha: 0.1)).cgColor
         img.layer.borderWidth = current ? 2 : 1
         img.backgroundColor = host.config.paper == "dark" ? UIColor(white: 0.12, alpha: 1) : .white
@@ -761,15 +762,15 @@ final class PageGridController: UIViewController, UICollectionViewDataSource, UI
         let close = UIButton(type: .system)
         close.setImage(host.icon("x", size: 20), for: .normal)
         close.accessibilityLabel = "Close"
-        close.tintColor = host.chromeInk
+        close.tintColor = host.headerInk
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: false) }, for: .touchUpInside)
         let title = UILabel()
         title.text = selecting ? "\(picked.count) selected" : host.config.title
-        title.textColor = host.chromeInk
+        title.textColor = host.headerInk
         title.font = .systemFont(ofSize: 16, weight: .semibold)
         var sc = UIButton.Configuration.plain()
         sc.title = selecting ? "Done" : "Select"
-        sc.baseForegroundColor = host.chromeInk
+        sc.baseForegroundColor = host.headerInk
         let sel = UIButton(configuration: sc)
         sel.addAction(UIAction { [weak self] _ in
             guard let self = self else { return }
@@ -783,7 +784,7 @@ final class PageGridController: UIViewController, UICollectionViewDataSource, UI
             var ac = UIButton.Configuration.plain()
             let all = picked.count == host.config.pages.count
             ac.title = all ? "Select none" : "Select all"
-            ac.baseForegroundColor = host.chromeInk
+            ac.baseForegroundColor = host.headerInk
             let a = UIButton(configuration: ac)
             a.addAction(UIAction { [weak self] _ in
                 guard let self = self, let host = self.host else { return }
@@ -809,7 +810,7 @@ final class PageGridController: UIViewController, UICollectionViewDataSource, UI
                 c.title = t
                 c.image = host.icon(ic, size: 16)
                 c.imagePadding = 6
-                c.baseForegroundColor = danger ? UIColor(red: 1, green: 0.42, blue: 0.42, alpha: 1) : host.chromeInk
+                c.baseForegroundColor = danger ? UIColor(red: 1, green: 0.42, blue: 0.42, alpha: 1) : host.headerInk
                 let x = UIButton(configuration: c)
                 x.isEnabled = !picked.isEmpty
                 x.addAction(UIAction { [weak self] _ in self?.act(cmd) }, for: .touchUpInside)
@@ -824,7 +825,7 @@ final class PageGridController: UIViewController, UICollectionViewDataSource, UI
             let hint = UILabel()
             hint.tag = 56
             hint.text = "Hold a page and drag across others to select several"
-            hint.textColor = host.chromeInk.withAlphaComponent(0.55)
+            hint.textColor = host.headerInk.withAlphaComponent(0.55)
             hint.font = .systemFont(ofSize: 12)
             hint.textAlignment = .center
             view.addSubview(hint)
@@ -858,7 +859,7 @@ final class PageGridController: UIViewController, UICollectionViewDataSource, UI
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "p", for: ip) as! PageThumbCell
         guard let host = host else { return cell }
         let p = host.config.pages[ip.item]
-        cell.configure(host: host, page: p, number: ip.item + 1, current: ip.item == host.currentPage, selecting: selecting, picked: picked.contains(p.id))
+        cell.configure(host: host, page: p, number: ip.item + 1, current: ip.item == host.currentPage, selecting: selecting, picked: picked.contains(p.id), ink: EditorViewController.lightInk)
         return cell
     }
 

@@ -260,7 +260,12 @@ extension FocusRoomView {
                 }
             }
         }
-        step(0)
+        // (a slow Mac is still opening the page: nothing is in its place yet)
+        func ready(_ tries: Int) {
+            if tries < 20, window == nil || bounds.width < 10 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { ready(tries + 1) }; return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (name == "ready" ? 1.5 : 0)) { step(0) }
+        }
+        ready(0)
     }
 }
 

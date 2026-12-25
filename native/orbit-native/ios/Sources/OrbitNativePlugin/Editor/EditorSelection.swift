@@ -92,8 +92,9 @@ extension EditorViewController {
             c.title = title
             c.image = icon(ic, size: 17)
             c.imagePadding = 5
-            c.baseForegroundColor = danger ? UIColor(red: 1, green: 0.42, blue: 0.42, alpha: 1) : chromeInk
-            c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 7, bottom: 6, trailing: 7)
+            c.baseForegroundColor = danger ? UIColor(red: 1, green: 0.42, blue: 0.42, alpha: 1) : headerInk
+            // (tall enough for a fingertip: the whole height of the bar)
+            c.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 8, bottom: 12, trailing: 8)
             c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 13, weight: .semibold); return a }
             let b = UIButton(configuration: c)
             // (a picture on its own says nothing to VoiceOver)
@@ -145,7 +146,7 @@ extension EditorViewController {
             // more colours: the full colour panel (it adds to the palette, then tap the swatch here)
             let more = UIButton(type: .system)
             more.setImage(icon("plus", size: 15), for: .normal)
-            more.tintColor = chromeInk
+            more.tintColor = headerInk
             more.widthAnchor.constraint(equalToConstant: 30).isActive = true
             more.accessibilityLabel = "More colours"
             more.addAction(UIAction { [weak self, weak more] _ in self?.openPalettePanel(inkTool, editIndex: nil, from: more) }, for: .touchUpInside)

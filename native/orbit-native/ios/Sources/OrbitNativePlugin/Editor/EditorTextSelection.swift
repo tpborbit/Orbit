@@ -318,7 +318,7 @@ final class TextSelectionController {
             c.image = host.icon(ic, size: 16)
             c.imagePlacement = .top
             c.imagePadding = 3
-            c.baseForegroundColor = host.chromeInk
+            c.baseForegroundColor = host.headerInk
             c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)
             c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 11, weight: .medium); return a }
             let b = UIButton(configuration: c)
@@ -518,7 +518,7 @@ extension EditorViewController {
         let v = glass(18)
         let l = UILabel()
         l.text = text
-        l.textColor = chromeInk
+        l.textColor = headerInk
         l.font = .systemFont(ofSize: 14, weight: .medium)
         l.numberOfLines = 2
         l.textAlignment = .center

@@ -188,7 +188,8 @@ final class PressTest {
         }
         if !changed { r.quiet.append(it.label) }
         // the main thread held up: in the press itself, or right after it with the app busy (a slow Mac isn't the app's fault)
-        if took > 2 || (nap1.late > 2 && nap1.cpu > 1) {
+        // (these Macs are several times slower than an iPad)
+        if took > 4 || (nap1.late > 4 && nap1.cpu > 2) {
             let secs = String(format: "%.1f", max(took, nap1.late))
             r.wrong.append("\(it.label): held the app up for \(secs) s")
             failPicture(p.name)

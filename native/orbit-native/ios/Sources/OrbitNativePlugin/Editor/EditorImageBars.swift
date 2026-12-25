@@ -11,7 +11,7 @@ extension EditorViewController {
         func iconButton(_ ic: String, _ label: String, danger: Bool = false, on: Bool = false, _ act: @escaping () -> Void) -> UIButton {
             var c = UIButton.Configuration.plain()
             c.image = icon(ic, size: 19)
-            c.baseForegroundColor = danger ? UIColor(red: 1, green: 0.42, blue: 0.42, alpha: 1) : chromeInk
+            c.baseForegroundColor = danger ? UIColor(red: 1, green: 0.42, blue: 0.42, alpha: 1) : headerInk
             c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 9, bottom: 8, trailing: 9)
             if on { c.background.backgroundColor = accentSoft; c.background.cornerRadius = 18 }
             let b = UIButton(configuration: c)
@@ -21,7 +21,7 @@ extension EditorViewController {
         }
         func sep() -> UIView {
             let v = UIView()
-            v.backgroundColor = UIColor(white: 1, alpha: 0.16)
+            v.backgroundColor = headerInk.withAlphaComponent(0.16)
             v.widthAnchor.constraint(equalToConstant: 1).isActive = true
             v.heightAnchor.constraint(equalToConstant: 24).isActive = true
             return v
@@ -41,7 +41,7 @@ extension EditorViewController {
         }
         let count = UILabel()
         count.text = "\(items.count) selected"
-        count.textColor = chromeInk
+        count.textColor = headerInk
         count.font = .systemFont(ofSize: 15, weight: .semibold)
         let top = pill([
             count, sep(),
@@ -68,8 +68,8 @@ extension EditorViewController {
                 c.image = icon(ic, size: 17)
                 c.imagePadding = 6
                 c.cornerStyle = .capsule
-                c.baseForegroundColor = chromeInk
-                c.baseBackgroundColor = UIColor(white: 1, alpha: 0.12)
+                c.baseForegroundColor = headerInk
+                c.baseBackgroundColor = headerInk.withAlphaComponent(0.12)
                 let b = UIButton(configuration: c)
                 b.addAction(UIAction { _ in act() }, for: .touchUpInside)
                 second.append(b)
@@ -92,8 +92,8 @@ extension EditorViewController {
                     f.image = UIImage(systemName: "paintbrush.pointed", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium))
                     f.imagePadding = 6
                     f.cornerStyle = .capsule
-                    f.baseForegroundColor = chromeInk
-                    f.baseBackgroundColor = UIColor(white: 1, alpha: 0.12)
+                    f.baseForegroundColor = headerInk
+                    f.baseBackgroundColor = headerInk.withAlphaComponent(0.12)
                     let fix = UIButton(configuration: f)
                     fix.addAction(UIAction { [weak self] _ in self?.openCutoutFix(img) }, for: .touchUpInside)
                     second.append(fix)
@@ -102,7 +102,7 @@ extension EditorViewController {
         }
         let ol = UILabel()
         ol.text = "Opacity"
-        ol.textColor = chromeInk.withAlphaComponent(0.75)
+        ol.textColor = headerInk.withAlphaComponent(0.75)
         ol.font = .systemFont(ofSize: 14, weight: .medium)
         second.append(ol)
         let op = UISlider()
@@ -138,10 +138,10 @@ extension EditorViewController {
         let title = UILabel()
         title.text = "IMAGE PROPERTIES"
         title.font = .systemFont(ofSize: 13, weight: .semibold)
-        title.textColor = chromeInk.withAlphaComponent(0.7)
+        title.textColor = headerInk.withAlphaComponent(0.7)
         let close = UIButton(type: .system)
         close.setImage(icon("x", size: 18), for: .normal)
-        close.tintColor = chromeInk
+        close.tintColor = headerInk
         close.accessibilityLabel = "Close"
         close.addAction(UIAction { [weak self] _ in
             EditorViewController.imagePropsOpen = false
@@ -152,13 +152,13 @@ extension EditorViewController {
             let l = UILabel()
             l.text = t
             l.font = .systemFont(ofSize: 14, weight: .medium)
-            l.textColor = chromeInk.withAlphaComponent(0.75)
+            l.textColor = headerInk.withAlphaComponent(0.75)
             return l
         }
         func arrange(_ ic: String, _ name: String, _ act: @escaping () -> Void) -> UIButton {
             let b = UIButton(type: .system)
             b.setImage(icon(ic, size: 20), for: .normal)
-            b.tintColor = chromeInk
+            b.tintColor = headerInk
             b.accessibilityLabel = name
             b.heightAnchor.constraint(equalToConstant: 40).isActive = true
             b.addAction(UIAction { _ in act() }, for: .touchUpInside)
@@ -174,7 +174,7 @@ extension EditorViewController {
         // rotation: -180…180°, applied when you let go (one undo step)
         let deg = UILabel()
         deg.font = .monospacedDigitSystemFont(ofSize: 14, weight: .medium)
-        deg.textColor = chromeInk
+        deg.textColor = headerInk
         var r = first.rotation.truncatingRemainder(dividingBy: 360)
         if r > 180 { r -= 360 } else if r < -180 { r += 360 }
         deg.text = "\(Int(r.rounded()))°"
@@ -198,7 +198,7 @@ extension EditorViewController {
             c.imagePadding = 8
             c.cornerStyle = .capsule
             c.baseBackgroundColor = UIColor(white: 0, alpha: 0.28)
-            c.baseForegroundColor = chromeInk
+            c.baseForegroundColor = headerInk
             let b = UIButton(configuration: c)
             b.heightAnchor.constraint(equalToConstant: 46).isActive = true
             b.addAction(UIAction { _ in act() }, for: .touchUpInside)

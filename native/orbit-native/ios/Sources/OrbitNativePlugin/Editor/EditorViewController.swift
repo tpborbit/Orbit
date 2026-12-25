@@ -2055,16 +2055,34 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// moved every tick below it to the wrong one)
     static func checklist(_ lines: [String], from old: [[String: Any]]) -> [[String: Any]] {
         let was: [String] = old.map { $0["text"] as? String ?? "" }
-        let most = min(lines.count, was.count)
-        var top = 0
-        while top < most, lines[top] == was[top] { top += 1 }
-        var tail = 0
-        while tail < most - top, lines[lines.count - 1 - tail] == was[was.count - 1 - tail] { tail += 1 }
+        // lines that read the same are the same line (the longest run of them, in order)
+        let n = lines.count, m = was.count
+        var len = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
+        for i in stride(from: n - 1, through: 0, by: -1) {
+            for j in stride(from: m - 1, through: 0, by: -1) {
+                len[i][j] = lines[i] == was[j] ? len[i + 1][j + 1] + 1 : max(len[i + 1][j], len[i][j + 1])
+            }
+        }
+        var from = [Int?](repeating: nil, count: n)
+        var i = 0, j = 0, gapI = 0, gapJ = 0
+        // between two of them: as many lines as before were only reworded, so each keeps its tick
+        func reworded(_ toI: Int, _ toJ: Int) {
+            if toI - gapI == toJ - gapJ { for k in 0..<(toI - gapI) { from[gapI + k] = gapJ + k } }
+        }
+        while i < n, j < m {
+            if lines[i] == was[j] {
+                reworded(i, j)
+                from[i] = j
+                i += 1
+                j += 1
+                gapI = i
+                gapJ = j
+            } else if len[i + 1][j] >= len[i][j + 1] { i += 1 } else { j += 1 }
+        }
+        reworded(n, m)
         var out: [[String: Any]] = []
-        for (i, line) in lines.enumerated() {
-            var from: Int?
-            if i >= lines.count - tail { from = was.count - (lines.count - i) } else if i < was.count - tail { from = i }
-            let item: [String: Any] = from.map { old[$0] } ?? [:]
+        for (k, line) in lines.enumerated() {
+            let item: [String: Any] = from[k].map { old[$0] } ?? [:]
             out.append(["id": item["id"] as? String ?? newId(), "text": line, "done": item["done"] as? Bool ?? false])
         }
         return out
