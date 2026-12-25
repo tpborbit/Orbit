@@ -18,6 +18,7 @@ import { storeImage } from '../../lib/files'
 import { createBoard, createProject, createTask, deleteProject, deleteTask, getDayBoard, getSettings, setTaskDone, updateSettings, updateTask, duplicateDocument } from '../../db/repo'
 import type { Board, CalendarEvent, DocVersion, Flashcard, RepeatRule, FocusSession, Playlist, Project, StudyVideo, Task, TrashItem, VideoCategory } from '../../db/types'
 import { previewDays } from '../cards/cards'
+import { cardsToSend } from '../cards/pace'
 import { cardsInfo } from '../cards/summary'
 import { recentLearned } from '../studyLog/studyLog'
 import { emptyTrash, purgeTrash, restoreTrash, trashDocument } from '../../db/trash'
@@ -440,13 +441,12 @@ export function useNativeShellBridge() {
           // My handwriting (docs/handwriting.md): the list, without strokes (handwritingGet sends one whole)
           handwritings: handsOnce([handwritings, defaultHandwritingId()], () => handwritings.map(hwSummary)),
           // due ones first, so a big (Anki) library still sends everything there is to study today
-          cards: cardsOnce([cards], () =>
-            (cards.length > 3000 ? [...cards].sort((x, y) => x.due.localeCompare(y.due)) : cards)
-              .slice(0, 3000)
-              .map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, created: c.createdAt, reviewedOn: c.reviewedOn ?? '', next: previewDays(c), img: (c.frontImages?.length ?? 0) + (c.backImages?.length ?? 0), fi: c.frontImages ?? [], bi: c.backImages ?? [], au: c.audio ?? [], src: c.source ?? '', cover: c.cover ?? null })),
+          cards: cardsOnce([cards, cards.length > 3000 ? toDateKey() : ''], () =>
+            cardsToSend(cards, 3000)
+              .map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, created: c.createdAt, reviewedOn: c.reviewedOn ?? '', next: previewDays(c), img: (c.frontImages?.length ?? 0) + (c.backImages?.length ?? 0), fi: c.frontImages ?? [], bi: c.backImages ?? [], au: c.audio ?? [], src: c.source ?? '', cover: c.cover ?? null, started: c.startedOn ?? '', doc: c.documentId ?? '', page: c.documentId ? (c.pageId ?? '') : '' })),
           ),
           // Today's flashcards and the exams (docs/flashcards.md)
-          cardsInfo: cardsInfoOnce([cards, tasks, toDateKey()], () => cardsInfo(cards, tasks)),
+          cardsInfo: cardsInfoOnce([cards, tasks, toDateKey(), settings.newCardsPerDay], () => cardsInfo(cards, tasks, new Date(), settings?.newCardsPerDay)),
           categories: cats.map((c) => ({ id: c.id, name: c.name })),
           playlists: playlists.map((p) => ({ id: p.id, name: p.name, videoIds: p.videoIds, favorite: p.favorite })),
           trash,
@@ -554,6 +554,13 @@ export function useNativeShellBridge() {
     // back in Orbit (maybe the next morning): the day may be another one
     const onShown = () => document.visibilityState === 'visible' && push()
     document.addEventListener('visibilitychange', onShown)
+    // Orbit left open past midnight: today's cards, plans and counts are the new day's
+    let midnight = 0
+    const nextDay = () => {
+      const d = new Date()
+      midnight = window.setTimeout(() => (push(), nextDay()), new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 2).getTime() - d.getTime())
+    }
+    nextDay()
     navigator.storage?.estimate?.().then((e) => ((storage = e.usage ?? 0), push()))
 
     const run = async (c: Record<string, unknown>) => {
@@ -798,6 +805,14 @@ export function useNativeShellBridge() {
         }
         case 'cardRate':
           await import('../cards/cards').then((m) => m.rateCard(s('id'), Math.max(0, Math.min(3, Number(c.grade) || 0)) as 0 | 1 | 2 | 3))
+          break
+        case 'cardUnrate':
+          // Undo in the study sheet: the schedule only
+          if (!(await import('../cards/cards').then((m) => m.unrateCard(s('id'))))) void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: 'That card has changed since, so its answer was kept' }) })
+          break
+        case 'deckPace':
+          // new cards a day: a number, 0 = all of them at once, none = Orbit's own pace
+          await import('../cards/cards').then((m) => m.setNewPerDay(s('deck'), typeof c.n === 'number' ? c.n : null))
           break
         case 'cardSave':
           await import('../cards/cards').then((m) => m.saveCard(s('id'), s('front'), s('back')))
@@ -1545,6 +1560,7 @@ export function useNativeShellBridge() {
       mo.disconnect()
       window.removeEventListener('hashchange', onHash)
       document.removeEventListener('visibilitychange', onShown)
+      window.clearTimeout(midnight)
       void h.then((x) => x.remove())
     }
   }, [])

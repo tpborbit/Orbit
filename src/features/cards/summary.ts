@@ -5,6 +5,7 @@
 import { addDays } from 'date-fns'
 import type { Flashcard, Task } from '../../db/types'
 import { toDateKey } from '../../lib/util'
+import { neverStudied, newPerDay, newToday, weekAhead, type Pace } from './pace'
 
 export interface ExamInfo {
   id: string
@@ -32,6 +33,14 @@ export interface DeckInfo {
   exam: string
   anki: boolean
   hasPictures: boolean
+  /** new cards: not studied yet, first studied today, how many a day (pace.ts) and how many of them are offered now */
+  waiting: number
+  started: number
+  perDay: number
+  pace: Pace
+  newToday: number
+  /** the coming exam it's paced to (its title), chosen for it or named like it */
+  examTitle: string
 }
 
 export interface CardsInfo {
@@ -44,6 +53,8 @@ export interface CardsInfo {
   nextExam: ExamInfo | null
   exams: ExamInfo[]
   past: Array<{ id: string; title: string; dueDate: string }>
+  /** cards to study on each of the next 7 days, today first */
+  week: Array<{ date: string; due: number }>
 }
 
 const daysBetween = (from: string, to: string) => {
@@ -70,19 +81,20 @@ export function examDecks(exam: Pick<Task, 'title' | 'tags'>, decks: string[]): 
 /** a card still to work on before the exam: never learnt, or due again by then */
 const needsWork = (c: Pick<Flashcard, 'reps' | 'due'>, examKey: string) => c.reps === 0 || c.due <= examKey
 
-export function cardsInfo(cards: Flashcard[], tasks: Task[], now = new Date()): CardsInfo {
+/** `perDay`: the new cards a day chosen for a deck (Settings.newCardsPerDay) */
+export function cardsInfo(cards: Flashcard[], tasks: Task[], now = new Date(), perDay: Record<string, number> = {}): CardsInfo {
   const today = toDateKey(now)
   const weekAgo = toDateKey(addDays(now, -6))
   const exams = tasks.filter((t) => isExamTask(t) && t.status !== 'cancelled')
   // a deck linked to an exam: the exam task carries tag "deck:<name>"
   const deckExam = new Map<string, string>()
   for (const e of exams) for (const tag of e.tags ?? []) if (tag.startsWith('deck:')) deckExam.set(tag.slice(5), e.id)
-  const by = new Map<string, DeckInfo>()
+  const by = new Map<string, Omit<DeckInfo, 'perDay' | 'pace' | 'newToday' | 'examTitle'>>()
   let dueToday = 0
   let doneToday = 0
   let learntThisWeek = 0
   for (const c of cards) {
-    const d = by.get(c.deck) ?? { deck: c.deck, total: 0, due: 0, fresh: 0, learnt: 0, learntFraction: 0, exam: deckExam.get(c.deck) ?? '', anki: false, hasPictures: false }
+    const d = by.get(c.deck) ?? { deck: c.deck, total: 0, due: 0, fresh: 0, learnt: 0, learntFraction: 0, exam: deckExam.get(c.deck) ?? '', anki: false, hasPictures: false, waiting: 0, started: 0 }
     d.total++
     const isNew = c.reps === 0 && c.interval === 0
     if (c.due <= today) {
@@ -90,6 +102,8 @@ export function cardsInfo(cards: Flashcard[], tasks: Task[], now = new Date()): 
       dueToday++
     }
     if (isNew) d.fresh++
+    if (neverStudied(c) && c.due <= today) d.waiting++
+    if (c.startedOn === today) d.started++
     if (c.interval >= 21) d.learnt++
     if (c.source === 'anki') d.anki = true
     if (c.frontImages?.length || c.backImages?.length) d.hasPictures = true
@@ -97,10 +111,18 @@ export function cardsInfo(cards: Flashcard[], tasks: Task[], now = new Date()): 
     if (c.reviewedOn && c.reviewedOn >= weekAgo && c.interval >= 21) learntThisWeek++
     by.set(c.deck, d)
   }
+  const names = [...by.keys()].sort((a, b) => a.localeCompare(b))
+  const isComing = (e: Task) => e.status !== 'done' && (e.dueDate ?? '') >= today
+  // each deck's nearest exam
+  const examOf = new Map<string, Task>()
+  for (const e of exams.filter(isComing).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))) for (const d of examDecks(e, names)) if (!examOf.has(d)) examOf.set(d, e)
   const decks = [...by.values()]
-    .map((d) => ({ ...d, learntFraction: d.total ? Math.round((d.learnt / d.total) * 100) / 100 : 0 }))
+    .map((d): DeckInfo => {
+      const exam = examOf.get(d.deck)
+      const p = newPerDay({ set: perDay[d.deck], examDays: exam && daysBetween(today, exam.dueDate!), waiting: d.waiting, started: d.started })
+      return { ...d, ...p, newToday: newToday(p.perDay, d.waiting, d.started), examTitle: exam?.title ?? '', learntFraction: d.total ? Math.round((d.learnt / d.total) * 100) / 100 : 0 }
+    })
     .sort((a, b) => b.due - a.due || a.deck.localeCompare(b.deck))
-  const names = decks.map((d) => d.deck).sort((a, b) => a.localeCompare(b))
   const examInfo = (e: Task): ExamInfo => {
     const mine = new Map(examDecks(e, names).map((d) => [d, 0]))
     if (e.dueDate) for (const c of cards) if (mine.has(c.deck) && needsWork(c, e.dueDate)) mine.set(c.deck, mine.get(c.deck)! + 1)
@@ -110,7 +132,7 @@ export function cardsInfo(cards: Flashcard[], tasks: Task[], now = new Date()): 
     return { id: e.id, title: e.title, dueDate: e.dueDate ?? '', dueTime: e.dueTime ?? '', days, studied: study.filter((t) => t.status === 'done').length, planned: study.length, missed: study.filter((t) => t.status !== 'done' && !!t.dueDate && (t.dueDate < today || t.dueDate > (e.dueDate ?? ''))).length, decks: [...mine].map(([deck, n]) => ({ deck, left: n })), cardsPerDay: Math.ceil(left / Math.max(1, days)) }
   }
   const coming = exams
-    .filter((e) => e.status !== 'done' && (e.dueDate ?? '') >= today)
+    .filter(isComing)
     .map(examInfo)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title))
   const past = exams
@@ -127,5 +149,6 @@ export function cardsInfo(cards: Flashcard[], tasks: Task[], now = new Date()): 
     nextExam: coming[0] ?? null,
     exams: coming,
     past,
+    week: weekAhead(cards, decks, now),
   }
 }

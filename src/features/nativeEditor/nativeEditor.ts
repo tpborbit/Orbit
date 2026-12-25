@@ -588,22 +588,22 @@ export async function openNativeEditor(
           }
           case 'card-add': {
             // a flashcard from text selected on a page (EditorTextSelection.swift): in the deck named after this notebook
-            const a = c as unknown as { front?: string; back?: string }
+            const a = c as unknown as { front?: string; back?: string; pageId?: string }
             if (!a.front?.trim() || !a.back?.trim()) break
             const deck = doc.title || 'My cards'
-            const n = await import('../cards/cards').then((m) => m.addCards(deck, [{ front: a.front!.trim(), back: a.back!.trim() }], doc.id))
+            const n = await import('../cards/cards').then((m) => m.addCards(deck, [{ front: a.front!.trim(), back: a.back!.trim(), pageId: a.pageId }], doc.id))
             send({ toast: n ? `Flashcard added to “${deck}” · study it on Today` : 'That card is already in the deck (answer updated)' })
             break
           }
           case 'card-picture': {
             // flashcards from a circled picture (EditorFlashcard.swift): one card, or one per covered label
-            const a = c as unknown as { data?: string; cards?: import('../cards/cards').PictureCard[]; boxes?: unknown }
+            const a = c as unknown as { data?: string; cards?: import('../cards/cards').PictureCard[]; boxes?: unknown; pageId?: string }
             if (!a.data || !a.cards?.length) break
             const deck = doc.title || 'My cards'
             try {
               const bytes = Uint8Array.from(atob(a.data), (ch) => ch.charCodeAt(0))
               const img = await storeImage(new File([bytes], 'Flashcard.jpg', { type: 'image/jpeg' }))
-              const n = await import('../cards/cards').then((m) => m.addPictureCards(deck, img.id, a.cards!, a.boxes, doc.id))
+              const n = await import('../cards/cards').then((m) => m.addPictureCards(deck, img.id, a.cards!, a.boxes, doc.id, a.pageId))
               send({ toast: `${n} flashcard${n === 1 ? '' : 's'} added to “${deck}” · study ${n === 1 ? 'it' : 'them'} on Today` })
             } catch (e) {
               send({ toast: `Couldn’t make the flashcard: ${e instanceof Error ? e.message : String(e)}` })
