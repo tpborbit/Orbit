@@ -854,6 +854,7 @@ final class StickerPanelController: UIViewController, UICollectionViewDataSource
         head.font = .systemFont(ofSize: 18, weight: .bold)
         let close = UIButton(type: .system)
         close.setImage(host.icon("x", size: 18), for: .normal)
+        close.accessibilityLabel = "Close"
         close.tintColor = .label
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
         let top = UIStackView(arrangedSubviews: [head, UIView(), close])

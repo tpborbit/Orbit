@@ -714,6 +714,7 @@ final class PageGridController: UIViewController, UICollectionViewDataSource, UI
         top.tag = 55
         let close = UIButton(type: .system)
         close.setImage(host.icon("x", size: 20), for: .normal)
+        close.accessibilityLabel = "Close"
         close.tintColor = host.chromeInk
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: false) }, for: .touchUpInside)
         let title = UILabel()

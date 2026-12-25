@@ -1211,6 +1211,7 @@ final class ShellSubtasks: UITableViewController {
         c.contentConfiguration = cfg
         let tick = UIButton(type: .custom)
         tick.frame = CGRect(x: 0, y: 0, width: 54, height: 44)
+        tick.accessibilityLabel = done ? "Mark as not done" : "Mark as done"
         tick.addAction(UIAction { [weak self] _ in
             guard let self = self else { return }
             self.items[ip.row]["done"] = !done

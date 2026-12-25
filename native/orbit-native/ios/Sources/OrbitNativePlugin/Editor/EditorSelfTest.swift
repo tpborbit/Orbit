@@ -899,7 +899,11 @@ extension EditorViewController {
             waited = 0
             // close what the last step opened (sheets, popovers), then the next step
             let go = {
-                guard i < steps.count else { SelfTest.log("done"); return }
+                guard i < steps.count else {
+                    // at last every button of the app, pressed once (Shell/ShellPressTest.swift)
+                    if SelfTest.tour { SelfTest.log("done") } else { PressTest.start { SelfTest.log("done") } }
+                    return
+                }
                 let (name, run) = steps[i]
                 i += 1
                 SelfTest.log("step \(i)/\(steps.count) \(name)")
