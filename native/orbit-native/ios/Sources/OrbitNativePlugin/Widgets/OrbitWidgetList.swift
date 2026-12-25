@@ -1,3 +1,4 @@
+#if !targetEnvironment(macCatalyst)
 #if ORBIT_WIDGETS
 import SwiftUI
 import WidgetKit
@@ -154,4 +155,5 @@ struct OrbitWeekWidget: Widget {
             .contentMarginsDisabled()
     }
 }
+#endif
 #endif

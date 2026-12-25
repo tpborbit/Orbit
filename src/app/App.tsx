@@ -18,6 +18,7 @@ import { TaskDialogHost } from '../features/tasks/TaskDialog'
 import { ensureSeeded, getSettings } from '../db/repo'
 import { useApplyTheme, useSettings } from '../stores/settings'
 import { startFocusTicker, useFocus } from '../stores/focus'
+import { watchForWidgets } from '../stores/widgetsFirst'
 import { HomePage } from '../pages/HomePage'
 
 const WorkspacePage = lazy(() => import('../pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })))
@@ -70,6 +71,8 @@ function Boot({ children }: { children: ReactNode }) {
         void navigator.storage?.persist?.().catch(() => false)
         const s = await getSettings()
         useFocus.getState().applyPrefs(s.focus)
+        // (pressed on a Home Screen widget meanwhile: that comes first)
+        if (isIosApp) watchForWidgets()
         startFocusTicker()
         setReady(true)
         initCloud() // cloud sync (no-op until signed in / configured)

@@ -1,3 +1,4 @@
+#if !targetEnvironment(macCatalyst)
 import SwiftUI
 import WidgetKit
 
@@ -97,3 +98,4 @@ struct OWFocusLock: View {
         }
     }
 }
+#endif

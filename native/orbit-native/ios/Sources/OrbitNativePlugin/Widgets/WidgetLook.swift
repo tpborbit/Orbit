@@ -1,3 +1,4 @@
+#if !targetEnvironment(macCatalyst)
 import SwiftUI
 import WidgetKit
 
@@ -153,3 +154,4 @@ enum OWLink {
         return c.url ?? URL(string: "com.ponpaul.orbit://open/today")!
     }
 }
+#endif

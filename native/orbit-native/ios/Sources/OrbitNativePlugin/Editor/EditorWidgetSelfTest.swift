@@ -1,3 +1,6 @@
+#if targetEnvironment(macCatalyst)
+extension EditorViewController { static func widgetShellSteps() -> [(String, () -> Void)] { [] } }
+#else
 import SwiftUI
 import UIKit
 
@@ -143,3 +146,4 @@ enum WidgetPictures {
         return (try? d.write(to: dir.appendingPathComponent("widgets-\(name).png"))) != nil
     }
 }
+#endif

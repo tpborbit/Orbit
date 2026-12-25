@@ -72,6 +72,22 @@ describe('pressed on a widget', () => {
     expect(focus.getState().timer).toMatchObject({ status: 'idle', mode: 'focus' })
   })
 
+  it('paused after ten minutes, Orbit opened an hour later: the clock waits for the widget', async () => {
+    const { expectWidgets, widgetsDone } = await import('../../stores/widgetsFirst')
+    const at = Date.now() - 70 * MIN
+    // running when Orbit went away
+    await run([{ id: id(), at: Date.now(), kind: 'focus', what: 'start', minutes: 25 }])
+    focus.setState((s) => ({ timer: { ...s.timer, startedAt: at, segmentStartedAt: at } }))
+    expectWidgets(5000)
+    focus.getState().tick(Date.now())
+    await new Promise((r) => setTimeout(r, 60))
+    expect(focus.getState().timer.status).toBe('running')
+    await run([{ id: id(), at: at + 10 * MIN, kind: 'focus', what: 'pause' }])
+    widgetsDone()
+    expect(focus.getState().timer).toMatchObject({ status: 'paused', mode: 'focus', accumulatedMs: 10 * MIN })
+    expect(await db.focusSessions.count()).toBe(0)
+  })
+
   it('one that ran out, then another: both are kept', async () => {
     const at = Date.now() - 120 * MIN
     await run([

@@ -1,3 +1,4 @@
+#if !targetEnvironment(macCatalyst)
 import SwiftUI
 #if ORBIT_WIDGETS
 import AppIntents
@@ -47,7 +48,7 @@ struct OrbitFocusLength: AppIntent {
     init(minutes: Int) { self.minutes = minutes }
     func perform() async throws -> some IntentResult {
         OWStore.picked = minutes
-        WidgetCenter.shared.reloadTimelines(ofKind: "OrbitFocus")
+        WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }
 }
@@ -91,3 +92,4 @@ struct OWPressable<Label: View>: View {
         #endif
     }
 }
+#endif

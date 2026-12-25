@@ -4,6 +4,7 @@
 import { toast } from '../../components/glass/toast'
 import { toDateKey } from '../../lib/util'
 import { useSync } from '../../sync/engine'
+import { onWidgetsDone, waitingForWidgets } from '../../stores/widgetsFirst'
 import { catchUpExams, movedText, undoCatchUp } from './studyPlan'
 
 const KEY = 'orbit-exam-catchup'
@@ -26,7 +27,7 @@ export function startExamCatchUp(): () => void {
   let busy = false
   const check = () => {
     const today = toDateKey()
-    if (busy || document.visibilityState !== 'visible' || localStorage.getItem(KEY) === today || !upToDate(useSync.getState())) return
+    if (busy || waitingForWidgets() || document.visibilityState !== 'visible' || localStorage.getItem(KEY) === today || !upToDate(useSync.getState())) return
     busy = true
     void catchUpNow()
       // (once a day: after an Undo they stay where they were put)
@@ -35,12 +36,15 @@ export function startExamCatchUp(): () => void {
       .finally(() => (busy = false))
   }
   const un = useSync.subscribe(check)
+  // a study task ticked off on a widget first
+  const unWidgets = onWidgetsDone(check)
   document.addEventListener('visibilitychange', check)
   // the day can change while Orbit is open
   const timer = window.setInterval(check, 5 * 60_000)
   check()
   return () => {
     un()
+    unWidgets()
     document.removeEventListener('visibilitychange', check)
     window.clearInterval(timer)
   }

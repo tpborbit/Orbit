@@ -32,7 +32,7 @@ enum OrbitWidgets {
     static func drain() {
         guard ready, OrbitShell.current != nil else { return }
         let fresh = OWStore.actions().filter { !sent.contains($0.id) }
-        guard !fresh.isEmpty else { return }
+        // (none: said too, the web app waits for them before it works out what happened while you were away)
         for a in fresh { sent.insert(a.id) }
         let list: [[String: Any]] = fresh.map { a in
             ["id": a.id, "at": a.at, "kind": a.kind, "task": a.task, "done": a.done, "what": a.what, "minutes": a.minutes]
@@ -202,7 +202,8 @@ enum OrbitWidgets {
         asked = asked.filter { k in docs.contains { k == "\($0.id)|\($0.updated)" } }
         for d in docs {
             let key = "\(d.id)|\(d.updated)"
-            guard !asked.contains(key) else { continue }
+            // (while a notebook is open it changes all the time: its cover is made when you close it)
+            guard !asked.contains(key), OrbitShell.root?.covered != true else { continue }
             asked.insert(key)
             SavedCovers.load(d.id, key: key) { (img: UIImage?, _: Bool) in
                 if let i = img { save(i, d.thumb) } else {

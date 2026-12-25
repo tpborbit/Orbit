@@ -8,6 +8,7 @@ import { newId, toDateKey } from '../lib/util'
 import { breakNow, cupFor } from '../lib/focusRooms'
 import { toast } from '../components/glass/toast'
 import { petCheer } from '../features/pets/cheer'
+import { waitingForWidgets } from './widgetsFirst'
 
 export const modeMinutes = (mode: FocusMode, p: FocusPrefs) => (mode === 'focus' ? p.focusMin : mode === 'short_break' ? p.shortBreakMin : p.longBreakMin)
 
@@ -241,6 +242,8 @@ export const useFocus = create<FocusStore>()(
         const since = now - get().now
         if (t.status !== 'running' && since >= 0 && since < 60_000) return
         set({ now })
+        // (one that ran out while you were away may have been paused on a widget)
+        if (waitingForWidgets() && now - (T.endsAt(t) ?? now) > 5000) return
         if (!holding && T.isFinished(t, now) && t.sessionId && completing !== t.sessionId) {
           completing = t.sessionId
           void complete(t)

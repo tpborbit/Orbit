@@ -1,3 +1,4 @@
+#if !targetEnvironment(macCatalyst)
 import SwiftUI
 import WidgetKit
 
@@ -463,6 +464,9 @@ struct OWExamView: View {
         }
     }
     private func large(_ e: OWExam, _ rest: [OWExam]) -> some View {
+        GeometryReader { g in large(e, rest, low: g.size.height < 285) }
+    }
+    private func large(_ e: OWExam, _ rest: [OWExam], low: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center) {
                 count(e)
@@ -482,7 +486,7 @@ struct OWExamView: View {
             } else { study(e).padding(.top, 12) }
             if !rest.isEmpty {
                 OWHead(t: t, left: "After that").padding(.top, 6)
-                ForEach(rest.prefix(2)) { x in
+                ForEach(rest.prefix(low ? 1 : 2)) { x in
                     HStack {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(x.title).font(.system(size: 14, weight: .semibold))
@@ -544,15 +548,18 @@ struct OWCards: View {
                         }
                     }
                 default:
+                    GeometryReader { g in
+                    let low = g.size.height < 285
                     VStack(alignment: .leading, spacing: 0) {
-                        HStack { number; Spacer(); circle(70) }
+                        HStack { number; Spacer(); circle(low ? 58 : 70) }
                         if !decks.isEmpty {
                             OWHead(t: t, left: "Decks").padding(.top, 10)
                             OWRows(items: decks, height: 31) { deck($0) }.padding(.top, 2)
                         }
-                        ahead.frame(height: 104).padding(.top, 6)
+                        ahead.frame(height: low && !decks.isEmpty ? 74 : 104).padding(.top, 6)
                         if decks.isEmpty { Spacer(minLength: 0) }
-                        study.padding(.top, 11)
+                        study.padding(.top, low ? 7 : 11)
+                    }
                     }
                 }
             }
@@ -709,10 +716,12 @@ struct OWFocusView: View {
                     VStack(spacing: 10) { OWHead(t: t, left: "Focus", right: "\(total) today"); controls }.frame(maxHeight: .infinity)
                 }
             default:
+                GeometryReader { g in
+                let low = g.size.height < 285
                 VStack(spacing: 0) {
-                    OWFocusRing(t: t, m: m, side: 146).frame(maxWidth: .infinity)
-                    controls.padding(.top, 12)
-                    OWHead(t: t, left: "Today", right: total).padding(.top, 14)
+                    OWFocusRing(t: t, m: m, side: low ? 108 : 146).frame(maxWidth: .infinity)
+                    controls.padding(.top, low ? 7 : 12)
+                    OWHead(t: t, left: "Today", right: total).padding(.top, low ? 9 : 14)
                     if today.isEmpty {
                         Text("No sessions yet today").font(.system(size: 12)).foregroundStyle(t.sub).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
                         Spacer(minLength: 0)
@@ -728,6 +737,7 @@ struct OWFocusView: View {
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -814,3 +824,4 @@ struct OWWeek: View {
         }
     }
 }
+#endif

@@ -47,6 +47,7 @@ import { importAnyFile, importIntoDoc } from '../../pdf/ImportDialog'
 import { searchEverything } from '../../pdf/searchAll'
 import type { ToolbarItem } from '../../db/types'
 import { OrbitNative, handleWidgetOpen, isAndroidApp, isIosApp, readNativeFile } from '../../native'
+import { widgetsDone } from '../../stores/widgetsFirst'
 import { runWidgetActions, type WidgetAction } from './widgets'
 import { ensureCopied } from '../../pdf/nativePdf'
 import { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled } from '../nativeEditor/flags'
@@ -367,6 +368,7 @@ export function useNativeShellBridge() {
     let learned: { date: string; items: string[] }[] = []
     let storage = 0
     let pending = 0
+    let pendingAway = 0
     let started = false
     let notOwner = false
     let nativeFontsFor = ''
@@ -405,7 +407,13 @@ export function useNativeShellBridge() {
     let retries = 0
     const push = () => {
       cancelAnimationFrame(pending)
-      pending = requestAnimationFrame(() => {
+      window.clearTimeout(pendingAway)
+      // (not on screen: no frames are drawn, but the widgets still want to know)
+      const soon = (f: () => void) => {
+        if (document.visibilityState === 'hidden') pendingAway = window.setTimeout(f, 50)
+        else pending = requestAnimationFrame(f)
+      }
+      soon(() => {
         // (a version list on its way: this comes again with it)
         if (!settings || watchVersions()) return
         const timer = useFocus.getState().timer
@@ -1066,6 +1074,7 @@ export function useNativeShellBridge() {
         case 'widgetActions': {
           const ids = await runWidgetActions((c.list as WidgetAction[] | undefined) ?? [])
           if (ids.length) void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'widgetDone', ids }) })
+          widgetsDone()
           break
         }
         case 'widgetOpen': {

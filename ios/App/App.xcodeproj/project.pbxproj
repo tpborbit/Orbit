@@ -23,7 +23,7 @@
 		A0B1C2042FF0000000000001 /* WidgetLockViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B1C1042FF0000000000001 /* WidgetLockViews.swift */; };
 		A0B1C2052FF0000000000001 /* OrbitWidgetList.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B1C1052FF0000000000001 /* OrbitWidgetList.swift */; };
 		A0B1C0112FF0000000000001 /* OrbitWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B1C0022FF0000000000001 /* OrbitWidgetsBundle.swift */; };
-		A0B1C0122FF0000000000001 /* OrbitWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A0B1C0012FF0000000000001 /* OrbitWidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A0B1C0122FF0000000000001 /* OrbitWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A0B1C0012FF0000000000001 /* OrbitWidgetsExtension.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -274,6 +274,7 @@
 /* Begin PBXTargetDependency section */
 		A0B1C0312FF0000000000001 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
+			platformFilter = ios;
 			target = A0B1C0302FF0000000000001 /* OrbitWidgetsExtension */;
 			targetProxy = A0B1C0202FF0000000000001 /* PBXContainerItemProxy */;
 		};
