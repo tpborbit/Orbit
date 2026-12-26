@@ -3036,6 +3036,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             quizMenu(),
             UIAction(title: "Invert colours", image: UIImage(systemName: "circle.lefthalf.filled"), state: config.invert ? .on : .off) { [weak self] _ in self?.toggleInvert() },
             UIAction(title: "Add pages…", image: UIImage(systemName: "doc.badge.plus")) { [weak self] _ in self?.openAddPages() },
+            // closes the notebook first, so nothing open can write over a restored version
+            UIAction(title: "Version history…", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.close("versions") },
             UIMenu(title: "Make a handout", image: UIImage(systemName: "text.below.photo"), children: [(1, "1 slide, lines below"), (2, "2 slides, lines beside"), (3, "3 slides, lines beside")].map { n, t in
                 UIAction(title: t) { [weak self] _ in self?.makeHandout(n) }
             }),

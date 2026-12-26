@@ -36,6 +36,12 @@ extension EditorViewController {
             ("tool hand", { [weak self] in self?.setTool(.hand) }),
             ("tool back to the first", { [weak self] in guard let s = self else { return }; s.setTool(s.selfTestFirstTool ?? .hand) }),
             ("drag check", { [weak self] in self?.selfTestDrag() }),
+            ("version history in the ⋯ menu", { [weak self] in
+                guard let s = self else { return }
+                s.updatePageMenu()
+                let all: [UIMenuElement] = s.pageMenuButton.menu?.children ?? []
+                SelfTest.log(all.contains { $0.title == "Version history…" } || s.config.board ? "version history menu PASS" : "version history menu FAIL")
+            }),
             ("write to text: handwriting becomes typed text", { [weak self] in self?.selfTestWriteToText() }),
             ("underline: every style makes its shapes", { [weak self] in self?.selfTestUnderline() }),
             ("tape: washi patterns, two parts, edges", { [weak self] in self?.selfTestWashi() }),

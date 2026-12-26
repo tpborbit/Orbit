@@ -87,7 +87,9 @@ export async function restoreVersion(id: string, asCopy: boolean): Promise<strin
     })
     const when = new Date(v.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
     const now = nowIso()
-    const copy: OrbitDocument = { ...doc, id: docId, pages, title: `${doc.title} (${when})`, favorite: false, lastPageId: undefined, createdAt: now, updatedAt: now }
+    // locked since that version: the copy is locked too
+    const locked = (await db.documents.get(v.docId))?.locked ?? doc.locked
+    const copy: OrbitDocument = { ...doc, locked, id: docId, pages, title: `${doc.title} (${when})`, favorite: false, lastPageId: undefined, createdAt: now, updatedAt: now }
     const items = objects.map((o) => {
       const [, pageId] = o.ownerId.split(':')
       return { ...o, id: newId(), ownerId: `${docId}:${pageMap.get(pageId) ?? pageId}`, updatedAt: now } as CanvasObject

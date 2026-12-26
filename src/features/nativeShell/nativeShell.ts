@@ -1301,6 +1301,7 @@ export function useNativeShellBridge() {
           // the notebook can't be open while it's put back
           if (!c.copy) useOpenDocs.getState().close(v.docId)
           const id = await restoreVersion(s('id'), !!c.copy)
+          if (id && !c.copy) (await import('../nativeEditor/nativeEditor')).forgetWarm(id)
           if (id) nav(`/doc/${id}`)
           break
         }

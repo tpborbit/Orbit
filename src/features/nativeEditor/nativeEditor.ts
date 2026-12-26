@@ -70,6 +70,8 @@ export interface NativeEditorConfig {
   invert?: boolean
   /** Settings: how fingers behave, and the toolbar's tools in order */
   inputMode?: string
+  /** throw away the copy kept ready: everything is read anew */
+  fresh?: boolean
   toolbar?: string[]
   theme?: { accent: string; dark: boolean; palette?: Record<string, string> }
   /** pages on the page clipboard (copy pages → paste into any document) */
@@ -316,6 +318,13 @@ function cachedIcons(icons: Parameters<typeof toolIconPngs>[0]) {
  * up to date there. Opening one sends only what changed since. Older than 30 minutes: everything again.
  */
 const warmAt = new Map<string, number>()
+/** notebooks whose kept-ready copy on the iPad must be thrown away when they open next */
+const stale = new Set<string>()
+/** a version was put back: the notebook is read anew (pages and items), not from the copy kept ready */
+export function forgetWarm(docId: string) {
+  warmAt.delete(docId)
+  stale.add(docId)
+}
 const WARM_FRESH = 30 * 60_000
 // ink from another device can be older than "since" (written offline, sent later): a notebook kept ready would
 // never be told of it, so it gets everything again
@@ -393,6 +402,7 @@ export async function openNativeEditor(
     const since = warmAt.get(doc.id)
     const warm = since && Date.now() - since < WARM_FRESH ? (await warmIds()).includes(doc.id) : false
     let config: NativeEditorConfig = warm ? await deltaConfig(doc, startPageId, since!) : await buildConfig(doc, startPageId)
+    if (stale.delete(doc.id)) config = { ...config, fresh: true }
     // saves can arrive until the moment it closes; store them in order
     let chain = Promise.resolve()
     // items the native editor changed but doesn't draw itself (moved, resized, recoloured text, cards…) are redrawn
