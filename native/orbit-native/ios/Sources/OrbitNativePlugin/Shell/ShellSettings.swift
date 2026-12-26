@@ -400,6 +400,14 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
              status: petStatus, groups: [Group(title: nil, rows: [.view(petsHeight(), { [weak self] t in self?.petsGrid(t) ?? UIView() })])])
         let pPencil = Page(id: "pencil", title: "Pencil & touch", hint: "How the Pencil and your fingers behave on a page", symbol: "pencil.tip", tint: col(236, 122, 60),
              status: penStatus, groups: [Group(title: "Touch", rows: touch), Group(title: "Pencil", rows: pencil)])
+        let pReminders = Page(id: "reminders", title: "Reminders", hint: "A notification when a task is due", symbol: "bell.fill", tint: col(214, 140, 70),
+             status: ShellTaskReminder.on ? "On" : "Off", groups: [Group(title: nil, rows: [
+        .toggle("Remind me of tasks with a time", ShellTaskReminder.denied ? "Allow notifications for Samut in the iPad's Settings" : "At the time they're due. Not for exams", ShellTaskReminder.on, { [weak self] v in
+            ShellTaskReminder.on = v
+            ShellTaskReminder.schedule(OrbitShell.state.tasks, ask: v)
+            if let s = self { s.apply(s.st) }
+        }),
+        ])])
         let pPaper = Page(id: "paper", title: "Paper & page", hint: "New pages, and what's around them", symbol: "doc.fill", tint: col(72, 158, 128),
              status: paperStatus, groups: [
             Group(title: "New pages", rows: paper), Group(title: "Around the pages", rows: [deskRow(dark: false), deskRow(dark: true)]),
@@ -451,7 +459,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             (nil, [pAccount]),
             ("Look", [pAppearance, pBars, pMenu, pPets]),
             ("Notes", [pPencil, pPaper, pHandwriting]),
-            ("Library", [pKeep, pStorage, pCalendars, pData]),
+            ("Library", [pKeep, pStorage, pCalendars, pReminders, pData]),
             ("Samut", [pAbout]),
         ]
     }

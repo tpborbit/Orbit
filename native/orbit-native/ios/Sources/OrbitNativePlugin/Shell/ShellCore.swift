@@ -304,6 +304,7 @@ enum OrbitShell {
     static func command(_ cmd: String, _ extra: [String: Any] = [:]) {
         var d = extra
         d["cmd"] = cmd
+        ShellTaskReminder.person(cmd)
         send?(d)
     }
 
@@ -323,6 +324,8 @@ enum OrbitShell {
         if let th = json["theme"] as? [String: Any] { ShellGate.remember(theme: th) }
         inst.root?.apply(inst.state)
         OrbitWidgets.started()
+        ShellTaskReminder.schedule(inst.state.tasks)
+        ShellNotificationTap.openTasks()
     }
 
     /// what changed (or, without "partial", everything); false: it couldn't be taken in, the web app sends it all again
@@ -338,6 +341,7 @@ enum OrbitShell {
         NotificationCenter.default.post(name: OrbitShell.changed, object: nil)
         // the study reminder follows what's due (only when it's on)
         if ShellStudyReminder.minute != nil { ShellStudyReminder.schedule(inst.state) }
+        ShellTaskReminder.schedule(inst.state.tasks)
         return true
     }
 

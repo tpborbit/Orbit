@@ -36,6 +36,17 @@ extension EditorViewController {
             ("tool hand", { [weak self] in self?.setTool(.hand) }),
             ("tool back to the first", { [weak self] in guard let s = self else { return }; s.setTool(s.selfTestFirstTool ?? .hand) }),
             ("drag check", { [weak self] in self?.selfTestDrag() }),
+            ("task reminders: which tasks", {
+                let day: String = ShellDates.key(Date().addingTimeInterval(2 * 86400))
+                let tasks: [[String: Any]] = [
+                    ["id": "a", "title": "Timed", "status": "todo", "dueDate": day, "dueTime": "09:00"],
+                    ["id": "b", "title": "Done", "status": "done", "dueDate": day, "dueTime": "09:00"],
+                    ["id": "c", "title": "Exam", "status": "todo", "dueDate": day, "dueTime": "09:00", "tags": ["exam"]],
+                    ["id": "d", "title": "No time", "status": "todo", "dueDate": day, "dueTime": ""],
+                ]
+                let ids: [String] = ShellTaskReminder.plan(tasks, now: Date()).map { $0.id }
+                SelfTest.log(ids == ["a"] ? "task reminder plan PASS" : "task reminder plan FAIL (\(ids))")
+            }),
             ("squeeze picker opens and closes", { [weak self] in
                 guard let s = self else { return }
                 s.showSqueezePicker(at: CGPoint(x: s.view.bounds.midX, y: s.view.bounds.midY))
@@ -817,7 +828,7 @@ extension EditorViewController {
                 guard let r = OrbitShell.root else { return }
                 r.go("/settings")
                 var empty: [String] = []
-                for id in ["account", "appearance", "bars", "menu", "pets", "pencil", "paper", "handwriting", "storage", "calendars", "data", "about"] {
+                for id in ["account", "appearance", "bars", "menu", "pets", "pencil", "paper", "handwriting", "storage", "calendars", "reminders", "data", "about"] {
                     r.settings.open(id)
                     if r.settings.pageId != id || r.settings.rowCount == 0 { empty.append(id) }
                 }
