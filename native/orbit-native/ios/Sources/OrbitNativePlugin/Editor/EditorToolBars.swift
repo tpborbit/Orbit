@@ -411,6 +411,7 @@ class OptionPanel: UIViewController, UIColorPickerViewControllerDelegate {
             c.image = it.0
             if let t = it.1 {
                 c.attributedTitle = AttributedString(t, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 13, weight: .medium)]))
+                c.titleLineBreakMode = .byTruncatingTail
             }
             c.imagePlacement = height > 50 ? .top : .leading
             c.imagePadding = 5
@@ -418,6 +419,10 @@ class OptionPanel: UIViewController, UIColorPickerViewControllerDelegate {
             c.background.cornerRadius = 10
             c.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
             let b = UIButton(configuration: c)
+            // one word never breaks in two ("Highlight-er"): a little smaller instead
+            b.titleLabel?.numberOfLines = 1
+            b.titleLabel?.adjustsFontSizeToFitWidth = true
+            b.titleLabel?.minimumScaleFactor = 0.7
             b.accessibilityLabel = it.1
             if let ids = ids, ids.indices.contains(i) { b.accessibilityIdentifier = ids[i] }
             b.heightAnchor.constraint(equalToConstant: height).isActive = true

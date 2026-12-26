@@ -172,7 +172,7 @@ extension EditorViewController {
                             ShellCardsPreview.shown?.go.sendActions(for: .touchUpInside)
                             soon("imported", 40, { ShellCardsPreview.shown?.ready == [deck] }) {
                                 SelfTest.log("snap cards-ready")
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
                                     ShellCardsPreview.shown?.go.sendActions(for: .touchUpInside)
                                     soon("first card", 20, {
                                         var vc = r.window?.rootViewController
@@ -180,7 +180,7 @@ extension EditorViewController {
                                         return (vc as? ShellCardStudy)?.queue.count == 7
                                     }) {
                                         SelfTest.log("snap cards-anki-study")
-                                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
                                             OrbitShell.command("deckDelete", ["deck": deck])
                                             SelfTest.busy -= 1
                                         }
@@ -213,7 +213,7 @@ extension EditorViewController {
                     after(1.5) {
                         guard let g = ShellGuide.shown, let nav = g.navigationController else { SelfTest.log("guide opens FAIL"); end(); return }
                         SelfTest.log("snap guide-contents")
-                        after(2) {
+                        after(6) {
                             g.find("backup")
                             let hits = g.found?.count ?? 0
                             SelfTest.log(hits > 0 ? "guide search PASS (\(hits))" : "guide search FAIL")
@@ -227,7 +227,7 @@ extension EditorViewController {
                                     if let row = all[i].items.firstIndex(where: { !$0.picture.isEmpty }) { c.tableView.scrollToRow(at: IndexPath(row: row, section: 0), at: .top, animated: false) }
                                     SelfTest.log("snap guide-\(all[i].id)")
                                 }
-                                after(picture ? 2 : 0.2) {
+                                after(picture ? 5 : 0.2) {
                                     let last = IndexPath(row: 0, section: 1)
                                     c.tableView.scrollToRow(at: last, at: .bottom, animated: false)
                                     c.tableView(c.tableView, didSelectRowAt: last)

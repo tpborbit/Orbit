@@ -644,8 +644,8 @@
     {
      "id": "erase-ink",
      "title": "Erase ink",
-     "how": "Tap Eraser, then choose Stroke or Partial.",
-     "more": "Stroke removes whole lines; Partial rubs out only where you go.",
+     "how": "Tap Eraser, then choose Whole stroke or Partial.",
+     "more": "Whole stroke removes a line you touch; Partial rubs out only where you go.",
      "where": "Notebook › toolbar › Eraser",
      "picture": "press-editor-eraser-eraser-options.jpg"
     },

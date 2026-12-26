@@ -275,6 +275,7 @@ final class LiveInk {
     /// the ink or the text view's own letters: always one of them
     private func uncover() {
         view.isHidden = !covers
+        systemCaret()
         guard wasCovering != covers, let t = tv, t.markedTextRange == nil else { return }
         wasCovering = covers
         host?.rebuildTypedText()
@@ -453,7 +454,16 @@ final class LiveInk {
         placeCaret()
     }
 
+    /// only one caret: the system's is clear while the ink draws its own (a selection keeps its colour and handles)
+    private func systemCaret() {
+        guard let t = tv, let h = host else { return }
+        let own = !ended && covers && layout != nil && t.selectedRange.length == 0
+        let c: UIColor = own ? .clear : h.accent
+        if t.tintColor != c { t.tintColor = c }
+    }
+
     private func placeCaret() {
+        systemCaret()
         guard !ended, let t = tv, let h = host, layout != nil, t.isFirstResponder, t.selectedRange.length == 0 else { view.hideCaret(); return }
         // (between a key and its change: a moment)
         guard ((t.text ?? "") as NSString).length == units.count else { return }
