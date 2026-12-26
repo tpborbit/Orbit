@@ -321,7 +321,7 @@ extension EditorViewController {
                 }
                 EditorViewController.recognize(img) { lines in
                     let t = lines.map { $0.0 }.joined(separator: " ")
-                    SelfTest.log(t.lowercased().contains("orbit") ? "ocr PASS (\(t))" : "ocr FAIL (\(t))")
+                    SelfTest.log(t.lowercased().contains("samut") ? "ocr PASS (\(t))" : "ocr FAIL (\(t))")
                 }
             }),
             ("since 1029: minimised toolbar shows its tool and can be moved", { [weak self] in
