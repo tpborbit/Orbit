@@ -4,7 +4,7 @@ name: Is Samut's cloud up?
 # emails to the owner; when all are back it says so and closes it. GitHub starts it about every 10 minutes, sometimes later.
 on:
   schedule:
-    - cron: '3-59/10 * * * *'
+    - cron: '*/10 * * * *'
   workflow_dispatch:
     inputs:
       pretend:
