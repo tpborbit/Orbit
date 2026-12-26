@@ -12,9 +12,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     var config: EditorConfig { didSet { toolsMayHaveChanged() } }
     private var toolsWork: DispatchWorkItem?
-    /// the tools as the web app last had them from here, and as they were when this notebook came on screen
+    /// the tools as the web app last had them from here (as they were when this notebook came on screen, until one changes)
     private(set) var toolsSent: [String: Any] = [:]
-    private var toolsAtStart: [String: Any] = [:]
     let model: EditorModel
     /// "back" or "classic", with the page shown and the tool settings
     var onClose: ((_ reason: String, _ pageId: String?, _ tools: [String: Any]) -> Void)?
@@ -474,7 +473,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         if reason == "back" { OrbitZoom.closing(self, id: config.docId) }
         // (only what was changed here: another window may have newer ones)
-        onClose?(reason, pid, EditorViewController.changed(config.toolsJSON(), since: toolsAtStart))
+        onClose?(reason, pid, EditorViewController.changed(config.toolsJSON(), since: toolsSent))
         leaving = true
         // kept ready off screen: its clocks stop (opened again, it asks for the timer's state)
         focusTimer?.invalidate()
@@ -690,10 +689,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if writeToText || EditorViewController.writeIntoBoxes { EditorViewController.warmUpRecognizer() }
         OrbitTrail.note("editor: on screen")
         super.viewDidAppear(animated)
-        if toolsAtStart.isEmpty || !countedOnScreen {
-            toolsAtStart = config.toolsJSON()
-            toolsSent = toolsAtStart
-        }
+        if toolsSent.isEmpty || !countedOnScreen { toolsSent = config.toolsJSON() }
         if !countedOnScreen { countedOnScreen = true; EditorViewController.onScreen += 1 }
         // picture loading belongs to the notebook on screen (one loaded ahead in the background had taken it over
         // when it was made, so pasted pictures never arrived)

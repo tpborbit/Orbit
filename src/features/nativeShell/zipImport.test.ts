@@ -13,7 +13,11 @@ it('a zip from Google Drive: the files in it, in order; decks and other files ar
   expect(await filesInZip(zip({ 'A.orbit': b }))).toBeNull()
   expect(await filesInZip(new File(['x'], 'a.pdf'))).toBeNull()
   await expect(filesInZip(zip({ 'x.exe': b }))).rejects.toThrow('Nothing in this zip')
-  const locked = zipSync({ 'a.pdf': b }, { level: 0 })
-  locked[6] |= 1
+  // (the folder itself isn't locked, the file in it is)
+  const locked = zipSync({ 'f/': new Uint8Array(), 'f/a.pdf': b }, { level: 0 })
+  const last = locked.lastIndexOf(0x02, locked.length - 23)
+  let at = -1
+  for (let i = 0; i < last; i++) if (locked[i] === 0x50 && locked[i + 1] === 0x4b && locked[i + 2] === 1 && locked[i + 3] === 2) at = i
+  locked[at + 8] |= 1
   await expect(filesInZip(new File([locked as BlobPart], 'x.zip'))).rejects.toThrow('password')
 })

@@ -41,6 +41,15 @@ describe('cards from a PDF’s word tables', () => {
     ])
   })
 
+  it('merged cells go in the column they stand under; a list that starts like a heading keeps its first word', () => {
+    const at = (r: Array<[string, number]>) => r.map(([text, x]) => ({ text, x, head: false }))
+    expect(tableCards([{ rows: [at([['Drug', 10], ['MOA', 100], ['Use', 200]]), at([['Atenolol', 10], ['blocks β1', 100], ['BP', 200]]), at([['Esmolol', 10], ['short β1', 101]])] }])).toEqual([
+      ['Atenolol', 'blocks β1\nUse: BP'],
+      ['Esmolol', 'short β1\nUse: BP'],
+    ])
+    expect(tableCards([plain(['disease', 'โรค'], ['heart', 'หัวใจ'])])).toHaveLength(2)
+  })
+
   it('a table with one column, or an empty one, makes nothing', () => {
     expect(tableCards([plain(['only'], ['one']), { rows: [] }, plain(['', ''])])).toEqual([])
   })

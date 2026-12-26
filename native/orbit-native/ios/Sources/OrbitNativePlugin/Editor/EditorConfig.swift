@@ -42,8 +42,8 @@ struct EditorConfig {
     var tool: String
     var penType: InkTool
     var ink: [InkTool: InkOpt]
-    let inkPalette: [String]
-    let highlighterPalette: [String]
+    var inkPalette: [String]
+    var highlighterPalette: [String]
     var laserMode = "fade"
     var eraserMode: String
     /// what the eraser takes: all, pen (pens and pencils), highlighter or shapes
