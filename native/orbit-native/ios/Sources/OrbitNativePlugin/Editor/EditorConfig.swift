@@ -50,6 +50,9 @@ struct EditorConfig {
     var eraserOnly = "all"
     var eraserSize: Double
     let highlighterStraight: Bool
+    /// Settings → Pressure sensitivity (off: new ink is even) and Snap to grid
+    var usePressure = true
+    var snapToGrid = false
     /// text tool: variant, colour, fontSize, font
     var text: [String: Any]
     /// shape tool: kind, stroke, fill, strokeWidth, radius
@@ -63,6 +66,8 @@ struct EditorConfig {
         title = d["title"] as? String ?? ""
         pages = pageList.compactMap { EdPage($0, docId: docId) }
         invert = d["invert"] as? Bool ?? false
+        usePressure = d["pressure"] as? Bool ?? true
+        snapToGrid = d["snapToGrid"] as? Bool ?? false
         inputMode = d["inputMode"] as? String ?? "pencil-write-finger-nav"
         toolbar = d["toolbar"] as? [String] ?? []
         pageClip = Int(num(d["pageClip"], 0))

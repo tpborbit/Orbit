@@ -70,6 +70,9 @@ export interface NativeEditorConfig {
   invert?: boolean
   /** Settings: how fingers behave, and the toolbar's tools in order */
   inputMode?: string
+  /** Settings → Pressure sensitivity / Snap to grid */
+  pressure?: boolean
+  snapToGrid?: boolean
   /** throw away the copy kept ready: everything is read anew */
   fresh?: boolean
   toolbar?: string[]
@@ -178,6 +181,8 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
       }),
     ).then((l) => l.filter((d) => d.title)),
     inputMode: settings.inputMode,
+    pressure: settings.pressure,
+    snapToGrid: settings.snapToGrid,
     toolbar: settings.toolbar,
     startPageId: board ? '' : (startPageId ?? doc.lastPageId),
     pages,

@@ -1138,6 +1138,18 @@ extension EditorViewController {
             SelfTest.log(kept && right && saved?.count == 9 ? "ink drag PASS" : "ink drag FAIL (same layer \(kept), in place \(right), points saved \(saved?.count ?? 0))")
         } else { SelfTest.log("ink drag FAIL not drawn") }
         model.commit([(ink.id, nil)])
+        // Snap to grid: a moved box lands on the 24-point grid
+        config.snapToGrid = true
+        selection = [id]
+        selectionOwner = model.objects[id]?.ownerId ?? page.page.ownerId
+        beginSelDrag(.move, at: CGPoint(x: 160, y: 140))
+        updateSelDrag(CGPoint(x: 197, y: 171))
+        let snapped = selectionBounds()
+        endSelDrag()
+        let onGrid: Bool = abs(snapped.minX.remainder(dividingBy: 24)) < 0.5 && abs(snapped.minY.remainder(dividingBy: 24)) < 0.5
+        SelfTest.log(onGrid ? "snap to grid PASS" : "snap to grid FAIL (\(snapped.minX), \(snapped.minY))")
+        config.snapToGrid = false
+        clearSelection()
         model.commit([(id, nil)])
         clearSelection()
     }
