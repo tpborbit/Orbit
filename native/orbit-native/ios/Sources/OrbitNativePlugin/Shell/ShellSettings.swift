@@ -562,7 +562,9 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             if up > 0, out == 0 { words.append("\(slot.name) is still taking up \(up) file\(up == 1 ? "" : "s")") }
             if out > 0 { words.append("\(out) still to go to \(slot.name)") }
             if into > 0 { words.append("\(into) still to come here") }
-            return ("Not finished yet", words.joined(separator: " · "))
+            // (everything is in the folder: only the cloud's own upload is left, and that goes by itself)
+            if out == 0, into == 0 { return ("Uploading…", "Your notes are in the folder. " + (words.first ?? "") + ". It goes on by itself while you’re online.") }
+            return ("\(out + into) left to copy", words.joined(separator: " · "))
         }
         return (slot.name, "All your notes are on this iPad and in \(slot.name).")
     }

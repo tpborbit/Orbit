@@ -191,6 +191,18 @@ extension EditorViewController {
                     }
                 }
             }),
+            ("pets walk on their legs", {
+                guard let p = OrbitPets.window?.petsView.pets.first else { SelfTest.log("pets legs SKIP (no pet)"); return }
+                SelfTest.busy += 1
+                p.walkNow()
+                let from = p.changes
+                let x = p.x
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    let n = p.changes - from
+                    SelfTest.log(n >= 6 || UIAccessibility.isReduceMotionEnabled ? "pets legs PASS (\(n) pictures, \(Int(abs(p.x - x))) points)" : "pets legs FAIL (\(n) pictures)")
+                    SelfTest.busy -= 1
+                }
+            }),
             ("native shell: the full tour, every chapter", {
                 guard let r = OrbitShell.root else { return }
                 let all = SamutGuide.chapters

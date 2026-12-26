@@ -627,7 +627,7 @@ html.cute .glass-switch[aria-checked='true'] {
 .pet-zzz {
   animation: pet-zzz 2.4s ease-in-out infinite;
 }
-@keyframes pet-step { from { transform: rotate(-16deg); } to { transform: rotate(16deg); } }
+@keyframes pet-step { from { transform: rotate(-26deg); } to { transform: rotate(26deg); } }
 @keyframes pet-dangle { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
 @keyframes pet-wag { from { transform: rotate(-10deg); } to { transform: rotate(12deg); } }
 @keyframes pet-bob { from { transform: translateY(0); } to { transform: translateY(-2px); } }

@@ -63,6 +63,20 @@ final class PetView: UIView {
     let sprite = UIImageView()
     private let body = UIView()
     private var frames: [String: [UIImage]] = [:]
+    private var playing: [UIImage] = []
+    private var playStart: CFTimeInterval = 0
+    private var playLength: Double = 1
+    /// (self-test) how often the picture changed
+    private(set) var changes = 0
+
+    private func play(_ now: CFTimeInterval) {
+        guard playing.count > 1, playLength > 0 else { return }
+        let turn: Double = max(0, now - playStart) / playLength
+        let i = Int(turn * Double(playing.count)) % playing.count
+        guard sprite.image !== playing[i] else { return }
+        sprite.image = playing[i]
+        changes += 1
+    }
     private var mode = "walk"
     private var until: CFTimeInterval
     var x: CGFloat
@@ -100,8 +114,11 @@ final class PetView: UIView {
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         addGestureRecognizer(tap)
-        setMode("walk", 4)
+        setMode(UIAccessibility.isReduceMotionEnabled ? "idle" : "walk", 4)
     }
+
+    /// (self-test) walk now, for a moment
+    func walkNow() { setMode("walk", 6) }
 
     required init?(coder: NSCoder) { fatalError() }
 
@@ -111,11 +128,11 @@ final class PetView: UIView {
         until = CACurrentMediaTime() + seconds
         let set = m == "proud" ? "happy" : m
         let list = frames[set] ?? frames["walk"] ?? []
-        sprite.stopAnimating()
-        sprite.animationImages = list.isEmpty ? nil : list
+        // (played by step(): an image view's own animation was thrown away with the layer's below, and the pets slid along)
+        playing = list
+        playStart = CACurrentMediaTime()
         sprite.image = list.first
-        sprite.animationDuration = m == "walk" ? (species == "penguin" ? 1.0 : 0.84) : m == "held" ? 0.7 : m == "sleep" ? 3.2 : m == "idle" ? 3.2 : 0.4
-        if list.count > 1 { sprite.startAnimating() }
+        playLength = m == "walk" ? (species == "penguin" ? 1.0 : 0.84) : m == "held" ? 0.7 : m == "sleep" ? 3.2 : m == "idle" ? 3.2 : 0.4
         sprite.layer.removeAllAnimations()
         func anim(_ key: String, _ values: [Any], _ dur: Double, rep: Float = .infinity, auto: Bool = false) {
             let a = CAKeyframeAnimation(keyPath: key)
@@ -173,9 +190,10 @@ final class PetView: UIView {
     }
 
     /// walking, carried, or still swinging after being put down
-    var moving: Bool { mode == "walk" || mode == "held" || abs(swing) > 0.5 }
+    var moving: Bool { mode == "walk" || mode == "held" || abs(swing) > 0.5 || mode == "happy" || mode == "proud" || mode == "cheer" }
 
     func step(_ dt: Double, now: CFTimeInterval, in box: CGRect) {
+        play(now)
         let maxX = max(0, box.width - bounds.width)
         let maxB = max(0, box.height - bounds.height - 4)
         if mode != "held" {

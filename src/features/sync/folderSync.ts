@@ -153,6 +153,16 @@ export async function startFolderSync() {
   setInterval(() => {
     if (document.visibilityState === 'visible' && useFolders.getState().phase === 'waiting' && navigator.onLine) void fillFolders()
   }, 10 * 60_000)
+  // everything is in the folder and only the cloud's own upload is left: looked at more often, so Settings doesn't go
+  // on saying it isn't finished for ten minutes after it is
+  setInterval(() => {
+    const s = useFolders.getState()
+    if (document.visibilityState !== 'visible' || s.phase !== 'waiting' || s.problem || s.out || s.in || !s.up || filling) return
+    void uploadsLeft(s.on).then((up) => {
+      if (up === 0) void checkFolders()
+      else if (up !== undefined && useFolders.getState().phase === 'waiting') useFolders.setState({ up })
+    })
+  }, 20_000)
   if (!(await syncSlotsOn()).length) {
     if (!slotsKnown) return
     if (slotsWanted.length) {
@@ -265,6 +275,17 @@ async function fill() {
   // every notebook read and written, in every folder: only then is this over (asked for again meanwhile: once more)
   if (all && !unfinished.has('library') && ![...todo.keys()].some((id) => unfinished.has(id)) && (await wantAll())?.at === all.at) await db.syncMeta.delete(ALL_KEY)
   await checkFolders()
+}
+
+/** files the cloud still has to take up (undefined: it can't be asked now) */
+async function uploadsLeft(slots: string[]): Promise<number | undefined> {
+  let up = 0
+  for (const slot of slots) {
+    const h = await OrbitNative.syncHealth({ slot }).catch(() => undefined)
+    if (!h || h.full) return undefined
+    up += h.uploading ?? 0
+  }
+  return up
 }
 
 /** is everything there, and everything here? */
