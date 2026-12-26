@@ -4,7 +4,8 @@
  * - Text is read as clusters: a base character with the Thai marks that sit on it (vowels above, tone marks,
  *   vowels below). "ำ" is ํ on the consonant plus า after it.
  * - Each letter uses one of its written versions, chosen by `seed` (the same text and seed always look the same),
- *   never the same version twice in a row when there are more.
+ *   never the same version twice in a row when there are more. The choice looks only at the few letters before it
+ *   (contextIds), so what's written keeps its shape while more is typed, also when words are added in the middle.
  * - `messiness` (0…1) adds small differences in size, slant, height and spacing, so repeated letters don't look stamped.
  * - Marks are placed by their ink, not by where in the box they were written: ending at the consonant's right edge,
  *   just above (or below) it, a tone mark above a vowel. A ก written along with a mark is left out (tidyMark).
@@ -14,7 +15,7 @@
  *   long for a line is split between clusters. Newlines are kept.
  * - Characters the handwriting doesn't have leave a gap and are listed in `missing` (never dropped silently).
  */
-import type { Glyph, Handwriting, HandwriteOptions, Handwritten } from './types'
+import type { Glyph, Handwriting, HandwriteOptions, Handwritten, LetterPlace, Places } from './types'
 
 /** vowels written above the consonant */
 export const ABOVE_VOWELS = new Set(['\u0E31', '\u0E34', '\u0E35', '\u0E36', '\u0E37', '\u0E47', '\u0E4D'])
@@ -55,8 +56,25 @@ export interface Cluster {
   above: string[]
   tones: string[]
   below: string[]
-  /** index of the base in the text (for stable randomness) */
+  /** index of the base in the text */
   at: number
+}
+
+/** how many letters before a letter have a say in how it looks */
+const CONTEXT = 6
+/**
+ * What each letter's look is chosen by: itself and the few letters before it. Not its place in the text: a word added
+ * in the middle would change every letter after it.
+ */
+export function contextIds(bases: string[]): number[] {
+  const code = bases.map((b) => b.codePointAt(0) ?? 0)
+  let run = 0
+  return code.map((c, i) => {
+    run = i > 0 && code[i - 1] === c ? run + 1 : 0
+    let h = mix(run, c)
+    for (let k = Math.max(0, i - CONTEXT); k < i; k++) h = mix(h, code[k])
+    return h
+  })
 }
 
 /** text → clusters (one line, no newlines) */
@@ -98,6 +116,8 @@ export function rng(seed: number) {
 const mix = (a: number, b: number) => ((Math.imul(a ^ 0x5bd1e995, 2654435761) ^ Math.imul(b + 0x27d4eb2f, 0x165667b1)) >>> 0)
 
 type Placed = { glyph: Glyph; dx: number; dy: number }
+/** the version of each key used last, and when */
+type LastUsed = Map<string, { version: number; n: number }>
 interface LaidCluster {
   /** em */
   advance: number
@@ -105,19 +125,26 @@ interface LaidCluster {
   missing: string[]
   space: boolean
   at: number
+  /** index after its last character */
+  end: number
+  /** what its look is chosen by (contextIds) */
+  id: number
+  /** which letter, which marks, which versions: the same look has the same strokes */
+  look: string
   /** em, before this letter: closer to or further from the one before it */
   kern?: number
   /** not (all) written yet: this cluster's text, drawn in the Text tool's font instead of ink */
   fallback?: string
 }
 
-/** pick a written version of a key: by seed, avoiding the one used last time for the same key */
-function pick(hw: Handwriting, key: string, r: () => number, last: Map<string, number>): Glyph | null {
+/** pick a written version of a key: by seed, avoiding the one used just before for the same key */
+function pick(hw: Handwriting, key: string, r: () => number, last: LastUsed, n: number): Glyph | null {
   const vs = hw.glyphs[key]
   if (!vs || vs.length === 0) return null
   let k = Math.floor(r() * vs.length)
-  if (vs.length > 1 && last.get(key) === k) k = (k + 1) % vs.length
-  last.set(key, k)
+  const before = last.get(key)
+  if (vs.length > 1 && before && before.version === k && n - before.n <= CONTEXT) k = (k + 1) % vs.length
+  last.set(key, { version: k, n })
   return vs[k]
 }
 
@@ -329,18 +356,20 @@ export function fitGlyph(key: string, raw: Glyph): Glyph {
 }
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
-function layCluster(c: Cluster, hw: Handwriting, seed: number, last: Map<string, number>, measure?: (text: string) => number): LaidCluster {
-  const r = rng(mix(seed, c.at))
+type Spot = Cluster & { end: number; id: number; n: number }
+function layCluster(c: Spot, hw: Handwriting, seed: number, last: LastUsed, measure?: (text: string) => number): LaidCluster {
+  const r = rng(mix(seed, c.id))
+  const place = { at: c.at, end: c.end, id: c.id }
   const missing: string[] = []
   if (c.base === ' ' || c.base === '\t') {
-    const g = pick(hw, ' ', r, last)
-    return { advance: (hw.wordGap || g?.advance || SPACE_ADVANCE) * (c.base === '\t' ? 4 : 1), parts: [], missing, space: true, at: c.at }
+    const g = pick(hw, ' ', r, last, c.n)
+    return { advance: (hw.wordGap || g?.advance || SPACE_ADVANCE) * (c.base === '\t' ? 4 : 1), parts: [], missing, space: true, look: '', ...place }
   }
   const parts: Placed[] = []
   // ญ ฐ with a vowel below: their version without the foot, when written
   let baseKey = c.base
   if (FOOTED.has(c.base) && c.below.length && hw.glyphs[`${c.base}.nofoot`]?.length) baseKey = `${c.base}.nofoot`
-  const picked = pick(hw, baseKey, r, last)
+  const picked = pick(hw, baseKey, r, last, c.n)
   const base = picked && fitGlyph(baseKey, picked)
   let advance: number
   if (base) {
@@ -360,7 +389,7 @@ function layCluster(c: Cluster, hw: Handwriting, seed: number, last: Map<string,
   let ceiling = (TALL.has(c.base) || !solid ? -0.52 : Math.min(-0.3, Math.max(-0.75, ink.top))) - gap
   const edge = right - (TALL.has(c.base) ? TALL_SHIFT : 0)
   const put = (m: string, above: boolean, next: number) => {
-    const raw = pick(hw, m, r, last)
+    const raw = pick(hw, m, r, last, c.n)
     if (!raw) {
       missing.push(m)
       return
@@ -380,17 +409,24 @@ function layCluster(c: Cluster, hw: Handwriting, seed: number, last: Map<string,
     // something here isn't written yet: the whole cluster in the plain font (never half ink, half gap)
     const text = c.base + c.above.join('') + c.below.join('') + c.tones.join('')
     const em = measure ? measure(text) : estimateWidth(text)
-    return { advance: em + 0.06, parts: [], missing, space: false, at: c.at, fallback: text }
+    return { advance: em + 0.06, parts: [], missing, space: false, look: '', fallback: text, ...place }
   }
-  return { advance, parts, missing, space: false, at: c.at }
+  const used = [baseKey, ...c.above, ...c.tones, ...c.below].map((k) => k + (last.get(k)?.version ?? 0)).join('')
+  return { advance, parts, missing, space: false, look: `${c.id}${used}`, ...place }
 }
 
-/** words (and the spaces between them) of one paragraph, as runs of clusters */
-function words(cs: Cluster[], text: string): Cluster[][] {
+type Segmenter = { segment: (t: string) => Iterable<{ index: number }> }
+let thaiWords: Segmenter | undefined
+function thaiSegmenter(): Segmenter | undefined {
+  const Seg = (Intl as unknown as { Segmenter?: new (l: string, o: { granularity: string }) => Segmenter }).Segmenter
+  return (thaiWords ??= Seg && new Seg('th', { granularity: 'word' }))
+}
+
+/** words (and the spaces between them) of one paragraph (which starts at `start` in the text), as runs of clusters */
+function words<C extends Cluster>(cs: C[], text: string, start: number): C[][] {
   // boundaries: at spaces, and (Thai) where Intl.Segmenter puts word breaks
   const breaks = new Set<number>()
-  const Seg = (Intl as unknown as { Segmenter?: new (l: string, o: { granularity: string }) => { segment: (t: string) => Iterable<{ index: number }> } }).Segmenter
-  if (Seg && /[\u0E00-\u0E7F]/.test(text)) {
+  if (/[\u0E00-\u0E7F]/.test(text)) {
     try {
       // indexes in UTF-16 → in code points (Array.from)
       const cp: number[] = []
@@ -400,16 +436,16 @@ function words(cs: Cluster[], text: string): Cluster[][] {
         n += ch.length
       }
       const byUnit = new Map(cp.map((u, i) => [u, i]))
-      for (const s of new Seg('th', { granularity: 'word' }).segment(text)) {
+      for (const s of thaiSegmenter()?.segment(text) ?? []) {
         const i = byUnit.get(s.index)
-        if (i !== undefined) breaks.add(i)
+        if (i !== undefined) breaks.add(start + i)
       }
     } catch {
       /* no Thai segmentation here: clusters only */
     }
   }
-  const out: Cluster[][] = []
-  let cur: Cluster[] = []
+  const out: C[][] = []
+  let cur: C[] = []
   for (const c of cs) {
     const sp = c.base === ' ' || c.base === '\t'
     if (sp || (breaks.has(c.at) && cur.length && !(cur[cur.length - 1].base === ' '))) {
@@ -433,27 +469,43 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
   const mess = Math.max(0, Math.min(1, opts.messiness))
   const firstBaseline = opts.firstBaseline ?? size * 0.8
   const pen = (hw.thickness ?? DEFAULT_THICKNESS) * size * (opts.tool === 'pencil' ? 0.85 : 1)
-  const last = new Map<string, number>()
+  const last: LastUsed = new Map()
   const missing = new Set<string>()
   const strokes: Handwritten['strokes'] = []
   const texts: NonNullable<Handwritten['texts']> = []
-  // lines of laid-out clusters
+  // lines of laid-out clusters; spaces that take no room (at a line's start or end) only matter to the caret
   const lines: LaidCluster[][] = []
+  const heads: LaidCluster[][] = []
+  const tails: LaidCluster[][] = []
+  /** a paragraph's last line → the index where the paragraph ends */
+  const ends = new Map<number, number>()
+  const paras = text.replace(/\r\n?/g, '\n').split('\n')
+  const read = paras.map((p) => clusters(p))
+  const ids = contextIds(read.flatMap((cs, i) => (i ? ['\n', ...cs.map((c) => c.base)] : cs.map((c) => c.base))))
   let offset = 0
-  for (const para of text.replace(/\r\n?/g, '\n').split('\n')) {
-    const cs = clusters(para).map((c) => ({ ...c, at: c.at + offset }))
-    offset += Array.from(para).length + 1
+  let count = 0
+  for (const [pi, para] of paras.entries()) {
+    const start = offset
+    const length = Array.from(para).length
+    const cs: Spot[] = read[pi].map((c, i, all) => ({ ...c, at: c.at + start, end: start + (all[i + 1]?.at ?? length), id: ids[count + i], n: count + i }))
+    count += cs.length + 1
+    offset += length + 1
     let line: LaidCluster[] = []
+    let head: LaidCluster[] = []
     let lineW = 0
     let before: LaidCluster | null = null
     const flush = () => {
       // no spaces at the end of a line
-      while (line.length && line[line.length - 1].space) line.pop()
+      const tail: LaidCluster[] = []
+      while (line.length && line[line.length - 1].space) tail.unshift(line.pop()!)
       lines.push(line)
+      heads.push(head)
+      tails.push(tail)
       line = []
+      head = []
       lineW = 0
     }
-    for (const w of words(cs, para)) {
+    for (const w of words(cs, para, start)) {
       const laid = w.map((c) => layCluster(c, hw, opts.seed, last, opts.measure))
       for (const l of laid) {
         if (before?.parts.length && l.parts.length) l.kern = kern(before.parts[0].glyph, l.parts[0].glyph, hw.letterGap ?? LETTER_GAP)
@@ -466,7 +518,7 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
         if (line.length) {
           line.push(laid[0])
           lineW += (laid[0].advance + (laid[0].kern ?? 0)) * size
-        }
+        } else head.push(laid[0])
         continue
       }
       if (lineW + ww > width && line.length) flush()
@@ -484,9 +536,14 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
       lineW += ww
     }
     flush()
+    ends.set(lines.length - 1, start + length)
   }
   let maxW = 0
   const lineWidths: number[] = []
+  // where the caret goes before each character, and after the last
+  const caret: Array<[line: number, x: number] | undefined> = opts.places ? new Array(offset) : []
+  const lineEnds: number[] = []
+  const letters: LetterPlace[] = []
   lines.forEach((line, n) => {
     const lr = rng(mix(opts.seed ^ 0x51ed27, n))
     // the whole line drifts a little up or down, and slopes a touch
@@ -494,8 +551,10 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
     const lineSlope = (lr() - 0.5) * 0.012 * mess
     const baseY = firstBaseline + n * opts.lineHeight + lineDrift
     let x = 0
+    for (const l of heads[n]) caret[l.at] = [n, 0]
     for (const [i, l] of line.entries()) {
       if (i > 0) x += (l.kern ?? 0) * size
+      caret[l.at] = [n, x]
       for (const m of l.missing) missing.add(m)
       if (l.fallback) {
         // merged with the previous fallback on this line when they touch, so a word comes out as one piece of text
@@ -503,13 +562,15 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
         if (prev && prev.line === n && Math.abs(prev.x + prev.width - x) < 0.5) {
           prev.text += l.fallback
           prev.width += l.advance * size
-        } else texts.push({ text: l.fallback, x, y: baseY, size, color: opts.color, line: n, width: l.advance * size })
+          prev.end = l.end
+        } else texts.push({ text: l.fallback, x, y: baseY, size, color: opts.color, line: n, width: l.advance * size, at: l.at, end: l.end })
       }
       if (!l.space && l.parts.length) {
-        const r = rng(mix(opts.seed ^ 0x2545f491, l.at))
+        const r = rng(mix(opts.seed ^ 0x2545f491, l.id))
         const scale = size * (1 + (r() - 0.5) * 0.12 * mess)
         const slant = (r() - 0.5) * 0.14 * mess // shear: x += y * slant
         const dy = (r() - 0.5) * 0.06 * mess * size + x * lineSlope
+        const from = strokes.length
         for (const p of l.parts) {
           for (const s of p.glyph.strokes) {
             const pts: number[] = new Array(s.length)
@@ -523,15 +584,51 @@ export function handwrite(text: string, hw: Handwriting, opts: HandwriteOptions)
             strokes.push({ points: pts, size: pen, color: opts.color, line: n })
           }
         }
+        if (opts.places) letters.push({ at: l.at, end: l.end, line: n, x, y: baseY + dy, look: l.look, from, to: strokes.length })
       }
-      const jitter = l.space ? 0 : (rng(mix(opts.seed ^ 0x1b873593, l.at))() - 0.5) * 0.06 * mess
+      const jitter = l.space ? 0 : (rng(mix(opts.seed ^ 0x1b873593, l.id))() - 0.5) * 0.06 * mess
       x += (l.advance + jitter) * size
     }
     lineWidths.push(x)
     maxW = Math.max(maxW, x)
+    if (!opts.places) return
+    for (const l of tails[n]) {
+      x += (l.kern ?? 0) * size
+      caret[l.at] = [n, x]
+      x += l.advance * size
+    }
+    lineEnds.push(x)
+    const end = ends.get(n)
+    if (end !== undefined) caret[end] = [n, x]
   })
   const height = lines.length ? firstBaseline + (lines.length - 1) * opts.lineHeight + size * 0.35 : 0
-  return { strokes, texts, width: maxW, height, missing: [...missing], lines: lines.length, lineWidths }
+  const out: Handwritten = { strokes, texts, width: maxW, height, missing: [...missing], lines: lines.length, lineWidths }
+  if (opts.places) out.places = inUnits(paras.join('\n'), caret, lineEnds, letters, texts)
+  return out
+}
+
+/** places counted in characters → in UTF-16 units, as the apps' text boxes count */
+function inUnits(text: string, caret: Array<[number, number] | undefined>, lineEnds: number[], letters: LetterPlace[], texts: NonNullable<Handwritten['texts']>): Places {
+  const unit: number[] = []
+  let u = 0
+  for (const ch of text) {
+    unit.push(u)
+    u += ch.length
+  }
+  unit.push(u)
+  // between a letter and its own mark: after both (the marks belong to the letter)
+  const spots: Array<[number, number]> = new Array(u + 1)
+  let next: [number, number] = caret[unit.length - 1] ?? [0, 0]
+  for (let i = unit.length - 1; i >= 0; i--) {
+    for (let k = (unit[i + 1] ?? u + 1) - 1; k > unit[i]; k--) spots[k] = next
+    next = caret[i] ?? next
+    spots[unit[i]] = next
+  }
+  for (const l of [...letters, ...texts]) {
+    l.at = unit[l.at]
+    l.end = unit[l.end]
+  }
+  return { carets: spots, lineEnds, letters }
 }
 
 /** which keys a handwriting still needs, for a set of characters (the grid's progress) */

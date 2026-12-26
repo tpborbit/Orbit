@@ -1887,6 +1887,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var editingText: String?
     /// typed handwriting whose words are open: the text box standing in for it, and its ink
     var typedEdit: TypedInk.Edit?
+    /// typing in My handwriting: the ink of the words so far (EditorLiveInk.swift)
+    var liveInk: LiveInk?
+    /// the ink of boxes just closed, shown until the page has it: box id → takes it down
+    var heldInk: [String: () -> Void] = [:]
     /// ink being written by the web app, and what each takes the place of; what waits for it (Undo…)
     var inkWaiting: [String: [String]] = [:]
     var afterInk: [() -> Void] = []
@@ -2024,8 +2028,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         page.layer(for: id)?.isHidden = true
         // the same text layout as the drawn text (TextKit 1, like NSString drawing): with the newer layout the
         // lines sat a little differently, so the text moved when typing ended
-        let tv: UITextView
-        if #available(iOS 16.0, *) { tv = UITextView(usingTextLayoutManager: false) } else { tv = UITextView() }
+        let tv: InkTextView
+        if #available(iOS 16.0, *) { tv = InkTextView(usingTextLayoutManager: false) } else { tv = InkTextView() }
         tv.accessibilityIdentifier = "text-editor"
         tv.isScrollEnabled = false
         // typed in place: the page shows through, only a thin dashed outline marks the box (no web-style text field)
@@ -2050,6 +2054,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         view.addSubview(tv)
         textView = tv
+        let ink = LiveInk(host: self, textView: tv, box: o)
+        liveInk = ink
+        tv.ink = ink
+        if let e = typedEdit, e.boxId == id { ink.showOld(e.old.filter { $0.ownerId == o.ownerId }) }
         styleTextView()
         positionTextView()
         tv.becomeFirstResponder()
@@ -2065,7 +2073,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let bg = variant == "sticky" ? (fill.isEmpty ? "#ffe680" : fill) : variant == "callout" ? (fill.isEmpty ? "#e6f0ff" : fill) : fill
         tv.backgroundColor = bg.isEmpty ? .clear : parseColor(bg)
         let hex = d["color"] as? String ?? "#1d1d1f"
-        tv.textColor = parseColor(config.invert && variant != "sticky" && variant != "callout" && fill.isEmpty ? Invert.hex(hex) : hex)
+        tv.textColor = textColorMap(hex)
         tv.tintColor = accent
         switch d["align"] as? String {
         case "center": tv.textAlignment = .center
@@ -2076,7 +2084,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func positionTextView() {
-        guard let tv = textView, let id = editingText, let o = model.objects[id], let page = pageViews.first(where: { $0.page.ownerId == o.ownerId }) else { return }
+        guard let tv = textView, let id = editingText, let o = model.objects[id], pageViews.contains(where: { $0.page.ownerId == o.ownerId }) else { return }
         let d = o.data
         let z = CGFloat(zoom)
         let variant = d["variant"] as? String ?? "text"
@@ -2086,9 +2094,16 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         // the same line spacing as the drawn text, so nothing jumps when typing starts or ends; parts keep
         // their own bold / colour / size
         rebuildTypedText()
+        frameTextView()
+        liveInk?.sync()
+    }
+
+    /// the text view over its box, as tall as its words (or their ink) need
+    func frameTextView() {
+        guard let tv = textView, let id = editingText, let o = model.objects[id], let page = pageViews.first(where: { $0.page.ownerId == o.ownerId }) else { return }
         let r = page.convert(CGRect(x: o.x, y: o.y, width: o.width, height: o.height), to: view)
         let fit = tv.sizeThatFits(CGSize(width: r.width, height: .greatestFiniteMagnitude))
-        tv.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: max(r.height, fit.height))
+        tv.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: max(r.height, fit.height, CGFloat((liveInk?.height ?? 0) * zoom)))
         if let dash = tv.layer.sublayers?.first(where: { $0.name == "edit-outline" }) as? CAShapeLayer {
             dash.frame = tv.bounds
             dash.path = UIBezierPath(roundedRect: tv.bounds.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 4).cgPath
@@ -2100,6 +2115,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         guard let tv = textView, let id = editingText else { return }
         let styles = currentTextStyles()
         hideSymbols()
+        let ink = liveInk
+        ink?.finish()
+        liveInk = nil
         textView = nil
         editingText = nil
         textBuilt = nil
@@ -2111,12 +2129,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         pageViews.forEach { if $0.hideId == id { $0.hideId = nil } }
         guard let o = model.objects[id] else {
             // (the box went away under the words: the ink they came from is back)
-            if typedEdit?.boxId == id { model.closeWords(); typedEdit = nil }
+            if let e = typedEdit, e.boxId == id { model.closeWords(); typedEdit = nil; giveBackTool(e) }
             return
         }
         pageViews.first { $0.page.ownerId == o.ownerId }?.layer(for: id)?.isHidden = false
         let text = tv.text ?? ""
-        if typedEdit?.boxId == id { endTypedInk(o, text: text, styles: styles); return }
+        if typedEdit?.boxId == id { endTypedInk(o, text: text, styles: styles, ink: ink); return }
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             model.commit([(id, nil)])
             return
@@ -2124,7 +2142,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let n = typed(o, text: text, styles: styles)
         model.commit([(id, n)])
         // My handwriting on: the box becomes ink in the person's own hand
-        if handwritingId != nil { handwriteTextBox(n) }
+        if handwritingId != nil { handwriteTextBox(n, ink: ink) }
     }
 
     /// the box with these words in it
@@ -3347,7 +3365,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 final class TextBoxDelegate: NSObject, UITextViewDelegate {
     weak var host: EditorViewController?
     init(host: EditorViewController) { self.host = host }
-    func textViewDidChangeSelection(_ tv: UITextView) { host?.typedSelectionMoved() }
+    func textViewDidChangeSelection(_ tv: UITextView) {
+        if host?.liveInk?.quiet == true { return }
+        host?.typedSelectionMoved()
+        host?.liveInk?.selectionMoved()
+    }
     func textView(_ tv: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
         // Return in a one-line PDF form field goes to the next field
         if let host = host, host.typeShifted(tv, at: range, text) { return false }
@@ -3356,16 +3378,24 @@ final class TextBoxDelegate: NSObject, UITextViewDelegate {
         return true
     }
     func textViewDidChange(_ tv: UITextView) {
-        guard tv.markedTextRange == nil, let host = host else { return }
+        guard let host = host else { return }
+        // (letters still being composed: shown, written when they're done)
+        guard tv.markedTextRange == nil else { host.liveInk?.sync(); return }
         let sel = tv.selectedRange
         host.positionTextView()
         tv.selectedRange = sel
-        // the line being typed stays above the keyboard
-        if let r = tv.selectedTextRange {
-            let caret = tv.convert(tv.caretRect(for: r.end), to: host.scroll)
-            host.scroll.scrollRectToVisible(caret.insetBy(dx: 0, dy: -60), animated: true)
+        host.keepCaretInView()
+    }
+}
+
+extension EditorViewController {
+    /// the line being typed stays above the keyboard
+    func keepCaretInView() {
+        if let tv = textView, let r = tv.selectedTextRange {
+            let caret = tv.convert(tv.caretRect(for: r.end), to: scroll)
+            scroll.scrollRectToVisible(caret.insetBy(dx: 0, dy: -60), animated: true)
         }
-        host.liftCaret()
+        liftCaret()
     }
 }
 

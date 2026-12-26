@@ -49,6 +49,32 @@ export interface HandwriteOptions {
   firstBaseline?: number
   /** width of text in the plain font, in em (a canvas measure); estimated when not given */
   measure?: (text: string) => number
+  /** also say where each letter and the caret go (typing in the handwriting) */
+  places?: boolean
+}
+
+/** one written letter with its marks */
+export interface LetterPlace {
+  /** its characters in the text: from `at` to before `end` (UTF-16) */
+  at: number
+  end: number
+  line: number
+  /** its origin: left edge and baseline, in page points like the strokes */
+  x: number
+  y: number
+  /** two letters with the same look (and size, seed…) have the same strokes around their origins */
+  look: string
+  /** its strokes: from `from` to before `to` */
+  from: number
+  to: number
+}
+
+export interface Places {
+  /** where the caret goes before each UTF-16 unit of the text, and after the last: line and x */
+  carets: Array<[line: number, x: number]>
+  /** where each line ends, with the spaces typed at its end */
+  lineEnds: number[]
+  letters: LetterPlace[]
 }
 
 /** the result: strokes in page points relative to the text's top-left, and what couldn't be drawn */
@@ -62,7 +88,9 @@ export interface Handwritten {
   /** each line's width in page points (for centred and right-aligned text) */
   lineWidths?: number[]
   /** those characters, ready to draw in the plain font: x and y (the baseline) in page points, like the strokes */
-  texts?: Array<{ text: string; x: number; y: number; size: number; color: string; line: number; width: number }>
+  texts?: Array<{ text: string; x: number; y: number; size: number; color: string; line: number; width: number; at: number; end: number }>
   /** how many lines it took */
   lines: number
+  /** only when asked for (`places`) */
+  places?: Places
 }

@@ -49,6 +49,8 @@ export interface TypedWords {
   d: Record<string, unknown>
   /** the handwriting it was written in */
   hw: string
+  /** how it was written (seed, messiness…), so its words open looking the same (Swift: TypedInk.Look) */
+  look?: Record<string, unknown>
 }
 
 /** the words on the three biggest strokes, each with its own size and place then (Swift: TypedInk.remember) */
@@ -69,6 +71,8 @@ export interface TypedBox {
   align?: 'left' | 'center' | 'right'
   /** the text as it was broken into lines on screen */
   lines: string[]
+  /** wraps at the box's width by the handwriting's own letters, not line for line as typed (what typing in it shows) */
+  wrap?: boolean
 }
 
 export interface HandwriteResult {
@@ -105,30 +109,27 @@ export function ruling(page: DocPage): { first: number; step: number; left: (y: 
 }
 
 /** the plain font's width of a text, in em (a canvas measure in the app; estimated in tests) */
+let measurer: ((text: string) => number) | undefined
 function fontMeasure(): ((text: string) => number) | undefined {
+  if (measurer) return measurer
   try {
     if (typeof document === 'undefined') return undefined
     const ctx = document.createElement('canvas').getContext('2d')
     if (!ctx) return undefined
     ctx.font = '100px -apple-system, "Helvetica Neue", "Sukhumvit Set", "Thonburi", sans-serif'
-    return (text) => ctx.measureText(text).width / 100
+    return (measurer = (text) => ctx.measureText(text).width / 100)
   } catch {
     return undefined
   }
 }
 
-/** write `req.text` onto the page; saves the items (and any new pages) and returns them */
-export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest, hw?: Handwriting): Promise<HandwriteResult> {
-  const groupId = newId()
-  const byPage = new Map<string, CanvasObject[]>()
-  const hand = hw ?? (await handwritingFor(req.handwritingId))
-  if (!hand) return { byPage, newPages: [], missing: [], groupId, noHandwriting: true }
-  const fresh = (await db.documents.get(doc.id)) ?? doc
-  const at = fresh.pages.findIndex((p) => p.id === req.pageId)
-  if (at < 0) return { byPage, newPages: [], missing: [], groupId }
-  const page = fresh.pages[at]
+/**
+ * The words laid out on a page: their strokes from the first line's baseline, and where that line starts. What typing
+ * shows (live.ts) and what is put on the page come from here, so nothing moves when the text box closes.
+ */
+export function arrange(req: HandwriteRequest, hand: Handwriting, page: DocPage, places = false) {
   const rule = req.fitLines === false ? null : ruling(page)
-  const box = req.box?.lines?.length ? req.box : null
+  const box = req.box && (req.box.wrap || req.box.lines?.length) ? req.box : null
   let size = Math.max(4, req.size)
   // line spacing: the paper's (a multiple of it for big writing), else 1.35 × size
   const lineHeight = rule ? rule.step * Math.max(1, Math.round((size * 1.3) / rule.step)) : (box?.lineHeight ?? size * 1.35)
@@ -139,9 +140,10 @@ export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest
   const firstBaselineAt = (top: number) => (rule ? rule.first + rule.step * Math.max(0, Math.ceil((top + size * 0.8 - rule.first) / rule.step - 1e-6)) : top + size * 0.8)
   const seed = req.seed ?? (Math.random() * 2 ** 31) | 0
   const measure = fontMeasure()
-  const write = (text: string, wrap: number) => handwrite(text, hand, { size, color: req.color, width: wrap, lineHeight, messiness: req.messiness ?? 0.35, spacing: req.spacing, seed, tool: req.tool, firstBaseline: 0, measure })
-  let r = write(box ? box.lines.join('\n') : req.text, box ? Infinity : width)
-  if (box) {
+  const write = (text: string, wrap: number) => handwrite(text, hand, { places, size, color: req.color, width: wrap, lineHeight, messiness: req.messiness ?? 0.35, spacing: req.spacing, seed, tool: req.tool, firstBaseline: 0, measure })
+  const asTyped = box && !box.wrap
+  let r = write(asTyped ? box.lines.join('\n') : req.text, asTyped ? Infinity : box ? Math.max(size * 2, Math.min(width, page.width - 8 - x)) : width)
+  if (asTyped) {
     // the same lines as typed; handwriting that runs wider is made a little smaller, and only wraps again if that isn't enough
     const edge = page.width - 8 - x
     const limit = Math.max(size * 2, box.lines.length === 1 && (box.align ?? 'left') === 'left' ? edge : Math.min(edge, width * 1.15))
@@ -156,13 +158,28 @@ export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest
     }
   }
   const shift = (n: number) => (box && box.align && box.align !== 'left' ? (width - (r.lineWidths?.[n] ?? width)) * (box.align === 'center' ? 0.5 : 1) : 0)
+  // in place of typed text: its own baseline, or the nearest ruled line to it
+  const typedAt = box ? req.y + box.firstBaseline : 0
+  const first = !box ? firstBaselineAt(req.y) : rule ? rule.first + rule.step * Math.max(0, Math.round((typedAt - rule.first) / rule.step)) : typedAt
+  return { r, size, lineHeight, first, x, shift }
+}
+
+/** write `req.text` onto the page; saves the items (and any new pages) and returns them */
+export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest, hw?: Handwriting): Promise<HandwriteResult> {
+  const groupId = newId()
+  const byPage = new Map<string, CanvasObject[]>()
+  const hand = hw ?? (await handwritingFor(req.handwritingId))
+  if (!hand) return { byPage, newPages: [], missing: [], groupId, noHandwriting: true }
+  const fresh = (await db.documents.get(doc.id)) ?? doc
+  const at = fresh.pages.findIndex((p) => p.id === req.pageId)
+  if (at < 0) return { byPage, newPages: [], missing: [], groupId }
+  const page = fresh.pages[at]
+  const { r, size, lineHeight, first, x, shift } = arrange(req, hand, page)
   // place line by line: this page first, then new pages after it as needed
   const bottom = (p: DocPage) => p.height - MARGIN
   const newPages: DocPage[] = []
   let target = page
-  // in place of typed text: its own baseline, or the nearest ruled line to it
-  const typedAt = box ? req.y + box.firstBaseline : 0
-  let baseline = !box ? firstBaselineAt(req.y) : rule ? rule.first + rule.step * Math.max(0, Math.round((typedAt - rule.first) / rule.step)) : typedAt
+  let baseline = first
   let lineX = x
   const lineSpot: Array<{ page: DocPage; baseline: number; x: number }> = []
   for (let n = 0; n < r.lines; n++) {
@@ -220,6 +237,7 @@ export async function placeHandwriting(doc: OrbitDocument, req: HandwriteRequest
     byPage.set(spot.page.id, list)
   }
   // letters not written yet: in the plain font, where they belong, grouped with the ink
+  // (Swift: LiveInkView.plain draws the same box while typing)
   for (const t of r.texts ?? []) {
     const spot = lineSpot[t.line] ?? lineSpot[lineSpot.length - 1]
     if (!spot) continue

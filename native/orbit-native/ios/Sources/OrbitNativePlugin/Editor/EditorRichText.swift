@@ -160,6 +160,8 @@ enum RichText {
 
 extension EditorViewController {
     var textColorMap: (String) -> UIColor {
+        // typing in My handwriting: the ink shows the words
+        if liveInk?.covers == true { return { (_: String) -> UIColor in .clear } }
         guard let id = editingText, let o = model.objects[id] else { return { parseColor($0) } }
         let d = o.data
         let variant = d["variant"] as? String ?? "text"

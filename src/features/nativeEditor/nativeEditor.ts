@@ -466,6 +466,7 @@ export async function openNativeEditor(
         .catch((e) => console.error('[orbit] native editor save failed', e))
     }
     let closed = false
+    let liveHand: import('../handwriting/live').LiveHand | undefined
     // pages added from outside (a file imported into this notebook): the open editor picks them up
     const onPages = (ev: Event) => {
       const d = (ev as CustomEvent<{ docId: string; focus?: string }>).detail
@@ -675,6 +676,13 @@ export async function openNativeEditor(
             }
             break
           }
+          case 'handwriteLive': {
+            // typing in My handwriting (EditorLiveInk.swift): the ink of the words so far, nothing stored
+            const a = c as unknown as import('../handwriting/live').LiveRequest
+            liveHand ??= new (await import('../handwriting/live')).LiveHand(doc.id)
+            send({ handwritingLive: await liveHand.answer(a) })
+            break
+          }
           case 'handwrite': {
             // My handwriting (docs/handwriting.md): typed text → ink in the person's handwriting, on this page
             // (and new pages after it when it's long)
@@ -694,6 +702,7 @@ export async function openNativeEditor(
               send({ handwritten: { requestId: a.requestId ?? '', ok: true, preview: true, strokes: r.strokes, texts: r.texts ?? [], missing: r.missing } })
               break
             }
+            liveHand?.forget() // (its letters may have been changed since)
             // in line with the saves: what was typed is stored before it, what's changed after it comes after
             // (a late save of the text box put it back beside its ink); closing waits for it too
             const job = chain.then(async () => (await import('../handwriting/place')).placeHandwriting(doc, a))
