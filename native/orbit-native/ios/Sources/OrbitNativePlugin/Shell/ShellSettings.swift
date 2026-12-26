@@ -400,6 +400,14 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
              status: petStatus, groups: [Group(title: nil, rows: [.view(petsHeight(), { [weak self] t in self?.petsGrid(t) ?? UIView() })])])
         let pPencil = Page(id: "pencil", title: "Pencil & touch", hint: "How the Pencil and your fingers behave on a page", symbol: "pencil.tip", tint: col(236, 122, 60),
              status: penStatus, groups: [Group(title: "Touch", rows: touch), Group(title: "Pencil", rows: pencil)])
+        let pReminders = Page(id: "reminders", title: "Reminders", hint: "A notification when a task is due", symbol: "bell.fill", tint: col(214, 140, 70),
+             status: ShellTaskReminder.on ? "On" : "Off", groups: [Group(title: nil, rows: [
+        .toggle("Remind me of tasks with a time", ShellTaskReminder.denied ? "Allow notifications for Samut in the iPad's Settings" : "At the time they're due. Not for exams", ShellTaskReminder.on, { [weak self] v in
+            ShellTaskReminder.on = v
+            ShellTaskReminder.schedule(OrbitShell.state.tasks, ask: v)
+            if let s = self { s.apply(s.st) }
+        }),
+        ])])
         let pPaper = Page(id: "paper", title: "Paper & page", hint: "New pages, and what's around them", symbol: "doc.fill", tint: col(72, 158, 128),
              status: paperStatus, groups: [
             Group(title: "New pages", rows: paper), Group(title: "Around the pages", rows: [deskRow(dark: false), deskRow(dark: true)]),
@@ -418,7 +426,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             ]),
             Group(title: "Bring files in", rows: store.bring),
         ])
-        let pCalendars = Page(id: "calendars", title: "Calendars", hint: "Your iPad's calendars in the Planner and Today. Read-only", symbol: "calendar", tint: col(214, 78, 78),
+        let pCalendars = Page(id: "calendars", title: "Calendars", hint: "Your iPad's calendars in the Planner and Today, where you can add and change events", symbol: "calendar", tint: col(214, 78, 78),
              status: st.calendars.bool("connected") ? "Connected" : "Off", groups: [Group(title: nil, rows: calendarRows())])
         let pData = Page(id: "data", title: "Privacy & data", hint: "What's stored, what's sent, and what's deleted", symbol: "lock.fill", tint: col(96, 104, 120), status: "\(used) used", groups: [
             Group(title: "On this iPad", rows: [
@@ -452,7 +460,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             (nil, [pAccount]),
             ("Look", [pAppearance, pBars, pMenu, pPets]),
             ("Notes", [pPencil, pPaper, pHandwriting]),
-            ("Library", [pKeep, pStorage, pCalendars, pData]),
+            ("Library", [pKeep, pStorage, pCalendars, pReminders, pData]),
             ("Samut", [pAbout]),
         ]
     }
@@ -513,7 +521,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             } else { status = "Up to date" }
         }
         if a.num("pending") > 0 { status += " · \(Int(a.num("pending"))) waiting" }
-        let rows: [Row] = [
+        var rows: [Row] = [
             .info("Signed in as", email),
             .button("Sync", status, "Sync now", false, { OrbitShell.command("syncNow") }),
             .button("Sign out", "Your notebooks stay on this iPad", "Sign out", true, { [weak self] in
@@ -522,8 +530,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
                 al.addAction(UIAlertAction(title: "Sign out", style: .destructive) { _ in OrbitShell.command("signOut") })
                 self?.root?.present(al)
             }),
-            .link("Access requests", "People asking to join", { [weak self] in self?.web("account") }),
         ]
+        if a.bool("admin") { rows.append(.link("Access requests", "People asking to join", { [weak self] in self?.web("account") })) }
         guard a.bool("canDelete") else { return rows }
         return rows + [.link("Delete my account…", "Everything in Samut’s cloud goes; this iPad keeps its notes", { [weak self] in self?.deleteAccount(email) })]
     }

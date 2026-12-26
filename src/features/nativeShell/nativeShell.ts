@@ -44,6 +44,7 @@ import { deleteMyAccount, signOut } from '../../sync/auth'
 import { notebooksInCloud, onHeldChange, setNotebooksInCloud } from '../../sync/held'
 import { setNoAccount } from '../../sync/noAccount'
 import { ACCOUNT_DELETE_READY } from '../../sync/backend'
+import { adminFlag } from '../../sync/adminFlag'
 import { checkFolders, chooseFolder, fillFolders, foldersOff, forgetFolderNotes, useFolders } from '../sync/folderSync'
 import { writableTargets, savePlannerEvent as saveEv, deletePlannerEvent, useCalendars, connectDeviceCalendars, disconnectDeviceCalendars, setCalendarShown, setAccountShown, accountOf, loadCalendars } from '../calendar/events'
 import { TOOLBAR_ITEM_LABEL } from '../../canvas/ToolbarCustomizer'
@@ -453,6 +454,12 @@ export function useNativeShellBridge() {
       return true
     }
     let retries = 0
+    // "Access requests" in Settings is only for the admin
+    const isAdmin = adminFlag(async () => {
+      const b = (await import('../../sync/backend')).getBackend()
+      if (!b?.isAdmin) return false
+      return b.isAdmin()
+    }, () => push())
     const push = () => {
       cancelAnimationFrame(pending)
       window.clearTimeout(pendingAway)
@@ -519,7 +526,7 @@ export function useNativeShellBridge() {
           video: { id: useFocus.getState().videoId ?? '', queue: useFocus.getState().queue },
           account: (() => {
             const y = useSync.getState()
-            return { canDelete: ACCOUNT_DELETE_READY, email: y.user?.email ?? '', state: y.state, pending: y.pending, lastSync: y.lastSync ?? 0, error: y.error ?? '' }
+            return { admin: isAdmin(y.user?.id), canDelete: ACCOUNT_DELETE_READY, email: y.user?.email ?? '', state: y.state, pending: y.pending, lastSync: y.lastSync ?? 0, error: y.error ?? '' }
           })(),
           // Settings › Where your notes are kept
           keep: { ...useFolders.getState(), cloud: notebooksInCloud() },
@@ -1301,6 +1308,7 @@ export function useNativeShellBridge() {
           // the notebook can't be open while it's put back
           if (!c.copy) useOpenDocs.getState().close(v.docId)
           const id = await restoreVersion(s('id'), !!c.copy)
+          if (id && !c.copy) (await import('../nativeEditor/nativeEditor')).forgetWarm(id)
           if (id) nav(`/doc/${id}`)
           break
         }

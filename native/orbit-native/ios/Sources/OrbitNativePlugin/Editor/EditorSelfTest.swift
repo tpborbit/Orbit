@@ -36,6 +36,29 @@ extension EditorViewController {
             ("tool hand", { [weak self] in self?.setTool(.hand) }),
             ("tool back to the first", { [weak self] in guard let s = self else { return }; s.setTool(s.selfTestFirstTool ?? .hand) }),
             ("drag check", { [weak self] in self?.selfTestDrag() }),
+            ("task reminders: which tasks", {
+                let day: String = ShellDates.key(Date().addingTimeInterval(2 * 86400))
+                let tasks: [[String: Any]] = [
+                    ["id": "a", "title": "Timed", "status": "todo", "dueDate": day, "dueTime": "09:00"],
+                    ["id": "b", "title": "Done", "status": "done", "dueDate": day, "dueTime": "09:00"],
+                    ["id": "c", "title": "Exam", "status": "todo", "dueDate": day, "dueTime": "09:00", "tags": ["exam"]],
+                    ["id": "d", "title": "No time", "status": "todo", "dueDate": day, "dueTime": ""],
+                ]
+                let ids: [String] = ShellTaskReminder.plan(tasks, now: Date()).map { $0.id }
+                SelfTest.log(ids == ["a"] ? "task reminder plan PASS" : "task reminder plan FAIL (\(ids))")
+            }),
+            ("squeeze picker opens and closes", { [weak self] in
+                guard let s = self else { return }
+                s.showSqueezePicker(at: CGPoint(x: s.view.bounds.midX, y: s.view.bounds.midY))
+                SelfTest.log(s.presentedViewController is SqueezePicker ? "squeeze picker PASS" : "squeeze picker FAIL")
+                s.dismiss(animated: false)
+            }),
+            ("version history in the ⋯ menu", { [weak self] in
+                guard let s = self else { return }
+                s.updatePageMenu()
+                let all: [UIMenuElement] = s.pageMenuButton.menu?.children ?? []
+                SelfTest.log(all.contains { $0.title == "Version history…" } || s.config.board ? "version history menu PASS" : "version history menu FAIL")
+            }),
             ("write to text: handwriting becomes typed text", { [weak self] in self?.selfTestWriteToText() }),
             ("underline: every style makes its shapes", { [weak self] in self?.selfTestUnderline() }),
             ("tape: washi patterns, two parts, edges", { [weak self] in self?.selfTestWashi() }),
@@ -805,7 +828,7 @@ extension EditorViewController {
                 guard let r = OrbitShell.root else { return }
                 r.go("/settings")
                 var empty: [String] = []
-                for id in ["account", "appearance", "bars", "menu", "pets", "pencil", "paper", "handwriting", "storage", "calendars", "data", "about"] {
+                for id in ["account", "appearance", "bars", "menu", "pets", "pencil", "paper", "handwriting", "storage", "calendars", "reminders", "data", "about"] {
                     r.settings.open(id)
                     if r.settings.pageId != id || r.settings.rowCount == 0 { empty.append(id) }
                 }
@@ -1132,6 +1155,18 @@ extension EditorViewController {
             SelfTest.log(kept && right && saved?.count == 9 ? "ink drag PASS" : "ink drag FAIL (same layer \(kept), in place \(right), points saved \(saved?.count ?? 0))")
         } else { SelfTest.log("ink drag FAIL not drawn") }
         model.commit([(ink.id, nil)])
+        // Snap to grid: a moved box lands on the 24-point grid
+        config.snapToGrid = true
+        selection = [id]
+        selectionOwner = model.objects[id]?.ownerId ?? page.page.ownerId
+        beginSelDrag(.move, at: CGPoint(x: 160, y: 140))
+        updateSelDrag(CGPoint(x: 197, y: 171))
+        let snapped = selectionBounds()
+        endSelDrag()
+        let onGrid: Bool = abs(snapped.minX.remainder(dividingBy: 24)) < 0.5 && abs(snapped.minY.remainder(dividingBy: 24)) < 0.5
+        SelfTest.log(onGrid ? "snap to grid PASS" : "snap to grid FAIL (\(snapped.minX), \(snapped.minY))")
+        config.snapToGrid = false
+        clearSelection()
         model.commit([(id, nil)])
         clearSelection()
     }

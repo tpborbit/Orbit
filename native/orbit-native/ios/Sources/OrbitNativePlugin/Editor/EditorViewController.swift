@@ -580,6 +580,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             for (k, v) in c.options { config.options[k] = v }
             rebuildTools()
         }
+        config.usePressure = c.usePressure
+        config.snapToGrid = c.snapToGrid
         config.accent = c.accent // ("Theme" bar colours follow a theme change)
         config.themePalette = c.themePalette
         applyChromeLook()
@@ -753,6 +755,19 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
+    /// Apple Pencil Pro squeeze, as the iPad's Settings › Apple Pencil says. (Double tap stays with
+    /// pencilInteractionDidTap above: it's only replaced by didReceiveTap, which isn't implemented.)
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        guard squeeze.phase == .ended else { return }
+        switch UIPencilInteraction.preferredSqueezeAction {
+        case .switchEraser: setTool(tool == .eraser ? (previousTool == .eraser ? .ink(config.penType) : previousTool) : .eraser)
+        case .switchPrevious: setTool(previousTool)
+        case .showContextualPalette, .showColorPalette, .showInkAttributes: showSqueezePicker(at: squeeze.hoverPose?.location)
+        default: break
+        }
+    }
+
     // MARK: scrolling & zoom
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
@@ -848,6 +863,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// share (force ÷ max) sat near 0.1–0.35 and every line looked the same. Normal writing now lands mid-way,
     /// a light touch thin and a firm press full width (Settings → Pencil pressure: soft / normal / firm).
     func pressure(_ t: UITouch) -> Double {
+        // Pressure sensitivity off: every point the same, so the line is even
+        guard config.usePressure else { return 0.5 }
         let m = t.maximumPossibleForce
         guard m > 0, t.type == .pencil || t.force > 0 else { return 0.5 }
         let f = Double(min(1, max(0, t.force / m)))
@@ -1300,6 +1317,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         model.beginGesture()
     }
 
+    /// Snap to grid (24 points, like the web): on, and dragged far enough to count
+    private func snaps(_ dx: CGFloat, _ dy: CGFloat) -> Bool { config.snapToGrid && hypot(dx, dy) * CGFloat(zoom) >= 4 }
+    private func gridSnap(_ v: CGFloat) -> CGFloat { (v / 24).rounded() * 24 }
+
     func updateSelDrag(_ p: CGPoint) {
         guard let kind = selDrag else { return }
         selLast = p
@@ -1317,7 +1338,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 groupTurn = (1, deg)
                 for (id, o) in selOrig { changes.append((id, o.rotated(deg, about: c))) }
             } else if let e = EditorViewController.edgesOf(kind) {
-                let dx = p.x - selStart.x, dy = p.y - selStart.y
+                var dx = p.x - selStart.x, dy = p.y - selStart.y
+                if snaps(dx, dy) {
+                    // the sides being dragged land on the grid
+                    if e.l { dx = gridSnap(b.minX + dx) - b.minX } else if e.r { dx = gridSnap(b.maxX + dx) - b.maxX }
+                    if e.t { dy = gridSnap(b.minY + dy) - b.minY } else if e.b { dy = gridSnap(b.maxY + dy) - b.maxY }
+                }
                 var x0 = b.minX, y0 = b.minY, x1 = b.maxX, y1 = b.maxY
                 // the smallest is a few points on the screen (a fixed page size stopped small writing from shrinking when
                 // zoomed in), and never bigger than it is already
@@ -1346,7 +1372,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         switch kind {
         case .move:
-            let dx = Double(p.x - selStart.x), dy = Double(p.y - selStart.y)
+            var dx = Double(p.x - selStart.x), dy = Double(p.y - selStart.y)
+            if config.snapToGrid {
+                // (a tap that hardly moves leaves them where they are)
+                if snaps(CGFloat(dx), CGFloat(dy)) {
+                    dx = Double(gridSnap(selBox.minX + CGFloat(dx)) - selBox.minX)
+                    dy = Double(gridSnap(selBox.minY + CGFloat(dy)) - selBox.minY)
+                } else { dx = 0; dy = 0 }
+            }
             for (id, o) in selOrig { changes.append((id, o.moved(dx, dy))) }
         case .resize:
             let a = CGPoint(x: selBox.minX, y: selBox.minY)
@@ -1379,7 +1412,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             guard let (id, o) = selOrig.first, let e = EditorViewController.edgesOf(kind) else { return }
             var n = o
             let a = o.local(selStart), q = o.local(p)
-            let dx = Double(q.x - a.x), dy = Double(q.y - a.y)
+            var dx = Double(q.x - a.x), dy = Double(q.y - a.y)
+            // (a turned item's sides don't run along the grid)
+            if o.rotation == 0, snaps(CGFloat(dx), CGFloat(dy)) {
+                if e.l { dx = Double(gridSnap(CGFloat(o.x + dx))) - o.x } else if e.r { dx = Double(gridSnap(CGFloat(o.x + o.width + dx))) - o.x - o.width }
+                if e.t { dy = Double(gridSnap(CGFloat(o.y + dy))) - o.y } else if e.b { dy = Double(gridSnap(CGFloat(o.y + o.height + dy))) - o.y - o.height }
+            }
             let isText = o.type == "text"
             // on the screen, not the page: small things can get smaller when zoomed in
             let minSide = isText ? 16.0 : min(16, max(2, 16 / Double(zoom)), max(2, min(o.width, o.height)))
@@ -3036,6 +3074,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             quizMenu(),
             UIAction(title: "Invert colours", image: UIImage(systemName: "circle.lefthalf.filled"), state: config.invert ? .on : .off) { [weak self] _ in self?.toggleInvert() },
             UIAction(title: "Add pages…", image: UIImage(systemName: "doc.badge.plus")) { [weak self] _ in self?.openAddPages() },
+            // closes the notebook first, so nothing open can write over a restored version
+            UIAction(title: "Version history…", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.close("versions") },
             UIMenu(title: "Make a handout", image: UIImage(systemName: "text.below.photo"), children: [(1, "1 slide, lines below"), (2, "2 slides, lines beside"), (3, "3 slides, lines beside")].map { n, t in
                 UIAction(title: t) { [weak self] _ in self?.makeHandout(n) }
             }),

@@ -173,6 +173,8 @@ extension OrbitNativePlugin {
                     return
                 }
             }
+            // a restored version: the copy kept ready is thrown away (its pages may differ)
+            if d["fresh"] as? Bool == true { _ = slot.take(cfg.docId) }
             let vc: EditorViewController
             if let w = slot.take(cfg.docId) {
                 // kept ready: only what changed since comes in

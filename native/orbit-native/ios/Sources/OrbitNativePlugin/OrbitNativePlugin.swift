@@ -68,6 +68,8 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
     private var pencil: UIPencilInteraction?
 
     override public func load() {
+        // a tapped task reminder opens Tasks
+        bridge?.notificationRouter.localNotificationHandler = ShellNotificationTap.shared
         // the steps list for "Orbit closed unexpectedly" reports
         OrbitTrail.start()
         // this window joins the others (they tell each other what changed)
