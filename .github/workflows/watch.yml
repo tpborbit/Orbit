@@ -1,0 +1,70 @@
+name: Is Samut's cloud up?
+
+# Looks at Supabase (sign-in, database, files) and the website. When one doesn't answer, it opens an issue, which GitHub
+# emails to the owner; when all are back it says so and closes it. GitHub starts it about every 10 minutes, sometimes later.
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      pretend:
+        description: Pretend something is down (tries the alert)
+        type: boolean
+        default: false
+
+permissions:
+  issues: write
+
+concurrency:
+  group: watch
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Look, and tell the owner when something is down
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          PRETEND: ${{ inputs.pretend }}
+          URL: https://xxpwplhjtanrtpxlfsnd.supabase.co
+          # (public by design: it is in the app too, and reaches nobody's data)
+          KEY: sb_publishable_aoKc4C3aLhegZvJxJ4qZBA_jmZYKqzf
+          SITE: https://orbit-app-pb-e2c0.vercel.app/
+        run: |
+          # up: it answers, and not with a server error or "too many requests"; three tries, 20 s apart
+          up() {
+            for n in 1 2 3; do
+              code=$(curl -s -o /dev/null -m 15 -w '%{http_code}' -H "apikey: $KEY" "$2") || code=000
+              echo "$1: $code"
+              case $code in 000|5??|402|429|540) ;; *) return 0 ;; esac
+              [ $n = 3 ] || sleep 20
+            done
+            return 1
+          }
+          down=()
+          up "Sign-in" "$URL/auth/v1/health" || down+=("Sign-in")
+          up "Database" "$URL/rest/v1/records?select=rev&limit=1" || down+=("Database (sync)")
+          up "Files" "$URL/storage/v1/status" || down+=("Files (PDFs and pictures)")
+          up "Website" "$SITE" || down+=("Website")
+          [ "$PRETEND" = true ] && down+=("Nothing really: this is a test of the alert")
+
+          open=$(gh issue list --label cloud-down --state open --json number -q '.[0].number // empty')
+          now=$(TZ=Asia/Bangkok date '+%d %b %H:%M')
+          if [ ${#down[@]} -gt 0 ]; then
+            list=$(printf -- '- %s\n' "${down[@]}")
+            if [ -z "$open" ]; then
+              gh label create cloud-down --color d73a4a --description "Something people need isn't answering" --force
+              gh issue create --label cloud-down --title "⚠️ Samut's cloud isn't answering ($now)" --body "@$OWNER @PonPaul Not answering at $now (Bangkok time):
+
+          $list
+
+          Notes on people's devices are safe and still open. Look at https://status.supabase.com and the Supabase dashboard. This closes by itself when everything is back."
+            else
+              echo "Already told (issue $open)"
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment "✅ Everything answers again ($now, Bangkok time)."
+          fi
