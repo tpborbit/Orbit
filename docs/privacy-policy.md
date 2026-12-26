@@ -55,7 +55,7 @@ These receive what is needed, and only when you use the feature:
 - Your own cloud folder: until you delete it there.
 - Crash reports: [90 days].
 
-You can delete your account and everything stored with it [in Settings › Where notes are kept, or by writing to us].
+You can delete your account and everything stored with it in the app: Settings › Account › Delete my account.
 
 ## Your rights
 

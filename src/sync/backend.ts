@@ -221,7 +221,7 @@ class SupabaseBackend implements SyncBackend {
 }
 
 /** the server side of "Delete my account" (supabase/migrations/20261226_delete_my_account.sql) is in place */
-export const ACCOUNT_DELETE_READY = false
+export const ACCOUNT_DELETE_READY = true
 
 /** Tests can install their own backend on window before the app starts. */
 export function getBackend(): SyncBackend | null {
