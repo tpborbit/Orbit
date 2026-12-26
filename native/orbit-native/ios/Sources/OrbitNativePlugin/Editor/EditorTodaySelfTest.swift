@@ -191,6 +191,66 @@ extension EditorViewController {
                     }
                 }
             }),
+            ("native shell: the full tour, every chapter", {
+                guard let r = OrbitShell.root else { return }
+                let all = SamutGuide.chapters
+                let things = all.flatMap { $0.items }
+                let lost = things.filter { !$0.picture.isEmpty && SamutGuide.picture($0.picture) == nil }.map { $0.id }
+                let bare = all.filter { UIImage(systemName: $0.symbol) == nil }.map { $0.symbol }
+                let twice = things.count - Set(things.map { $0.id }).count
+                SelfTest.log(all.count >= 25 && things.count >= 300 ? "guide words PASS (\(all.count) chapters, \(things.count) things)" : "guide words FAIL (\(all.count), \(things.count))")
+                SelfTest.log(lost.isEmpty && bare.isEmpty && twice == 0 ? "guide pictures PASS" : "guide pictures FAIL \(lost) \(bare) twice \(twice)")
+                guard !all.isEmpty else { return }
+                let before = SamutGuide.read
+                SamutGuide.read = []
+                SelfTest.busy += 1
+                r.go("/settings")
+                r.settings.open("about")
+                func after(_ s: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: f) }
+                func end() { SamutGuide.read = before; SelfTest.busy -= 1 }
+                after(1) {
+                    SamutGuide.show(from: r)
+                    after(1.5) {
+                        guard let g = ShellGuide.shown, let nav = g.navigationController else { SelfTest.log("guide opens FAIL"); end(); return }
+                        SelfTest.log("snap guide-contents")
+                        after(2) {
+                            g.find("backup")
+                            let hits = g.found?.count ?? 0
+                            SelfTest.log(hits > 0 ? "guide search PASS (\(hits))" : "guide search FAIL")
+                            g.find("")
+                            g.open(0)
+                            // from the first chapter to the last with Next, as a reader would
+                            func step(_ i: Int) {
+                                guard let c = nav.topViewController as? ShellGuideChapter, c.title == all[i].title else { SelfTest.log("guide chapter \(i) FAIL (\(nav.topViewController?.title ?? "nothing"))"); nav.dismiss(animated: false); end(); return }
+                                let picture = ["The toolbar", "Pens and colours", "Focus", "Flashcards", "Widgets"].contains(all[i].title)
+                                if picture {
+                                    if let row = all[i].items.firstIndex(where: { !$0.picture.isEmpty }) { c.tableView.scrollToRow(at: IndexPath(row: row, section: 0), at: .top, animated: false) }
+                                    SelfTest.log("snap guide-\(all[i].id)")
+                                }
+                                after(picture ? 2 : 0.2) {
+                                    let last = IndexPath(row: 0, section: 1)
+                                    c.tableView.scrollToRow(at: last, at: .bottom, animated: false)
+                                    c.tableView(c.tableView, didSelectRowAt: last)
+                                    after(0.8) {
+                                        if i + 1 < all.count { step(i + 1); return }
+                                        let back = nav.topViewController is ShellGuide
+                                        SelfTest.log(back && SamutGuide.read.count == all.count ? "guide start to end PASS" : "guide start to end FAIL (\(SamutGuide.read.count) read)")
+                                        SelfTest.log("snap guide-done")
+                                        after(2) {
+                                            SamutGuide.open("/tasks", from: nav)
+                                            after(1.5) {
+                                                SelfTest.log(r.window?.rootViewController?.presentedViewController == nil && r.pages["/tasks"]?.window != nil ? "guide show me PASS" : "guide show me FAIL")
+                                                end()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            after(1) { step(0) }
+                        }
+                    }
+                }
+            }),
             ("native shell: first deck card flips, cloze blanks", {
                 let s = ShellDeckStack(theme: OrbitShell.state.theme, name: "Atropine", sample: "muscarinic antagonist")
                 s.flip()

@@ -1,6 +1,6 @@
 import UIKit
 
-/// First-run tour: seven short tips for the gestures that can't be seen. Shown once (when Orbit is ready, not
+/// First-run tour: a few short tips for the gestures that can't be seen. Shown once (when Orbit is ready, not
 /// over the start screen) and again from Settings › About › Tour. A later update that adds a tip shows only that.
 enum OrbitTour {
     static let tips: [(icon: String, title: String, body: String)] = [
@@ -11,8 +11,9 @@ enum OrbitTour {
         ("character.cursor.ibeam", "Text: tap, then tap again", "Tap a text box once to move or size it. Tap it again to type."),
         ("ruler", "Turn the ruler with two fingers", "Open the ruler from the toolbar, then twist it with two fingers. It shows cm and inches at your page's size."),
         ("plusminus.circle", "Answers go on the page", "In the calculator, To page puts the answer, the working or a graph onto your page."),
+        ("map", "There’s much more", "The full tour shows everything Samut can do, chapter by chapter, with search. It’s in Settings › About & help."),
     ]
-    static let version = 7
+    static let version = 8
     private static var key: String { "orbit-tour-seen" }
 
     /// once, a few seconds after Orbit is on screen

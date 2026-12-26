@@ -1,0 +1,2857 @@
+{
+ "chapters": [
+  {
+   "id": "getting-started",
+   "title": "Getting started",
+   "symbol": "hand.wave",
+   "intro": "The first minutes: an account is up to you.",
+   "items": [
+    {
+     "id": "create-an-account",
+     "title": "Create an account",
+     "how": "Tap Create account, type your email and a password, then send it.",
+     "more": "Passwords need 8 or more characters. Samut is invite-only, so a new account waits for approval.",
+     "where": "Start screen › Create account"
+    },
+    {
+     "id": "sign-in",
+     "title": "Sign in",
+     "how": "Tap Sign in and type your email and password.",
+     "more": "Forgot password? sends you a way to set a new one.",
+     "where": "Start screen › Sign in"
+    },
+    {
+     "id": "use-it-without-an-account",
+     "title": "Use it without an account",
+     "how": "Tap Use Samut without an account.",
+     "more": "Everything stays on this iPad, and you can sign in later.",
+     "where": "Start screen"
+    },
+    {
+     "id": "wait-for-approval",
+     "title": "Wait for approval",
+     "how": "Tap Check again after your account is approved.",
+     "more": "Sign out is there if you used the wrong email.",
+     "where": "Waiting for approval screen"
+    },
+    {
+     "id": "keep-or-clear-old-notes",
+     "title": "Keep or clear old notes",
+     "how": "If this iPad already has notes, tap Add them to this account or Start empty on this iPad.",
+     "more": "Start empty asks first, because it removes the notes from this iPad.",
+     "where": "Sign in › choose screen"
+    },
+    {
+     "id": "see-what-s-new-and-the-quick-tips",
+     "title": "See what’s new and the quick tips",
+     "how": "Open About & help, then What’s new or Quick tips.",
+     "more": "What’s new lists the latest changes; the tips show gestures you can’t see.",
+     "where": "Settings › About & help › What’s new",
+     "go": "settings:about"
+    }
+   ]
+  },
+  {
+   "id": "finding-your-way",
+   "title": "Finding your way",
+   "symbol": "sidebar.left",
+   "intro": "Where everything is, and how to get there fast.",
+   "items": [
+    {
+     "id": "move-with-the-tabs",
+     "title": "Move with the tabs",
+     "how": "Tap a tab: Notebooks, Today, Planner, Tasks, Focus or Study With Me.",
+     "more": "Tap Notebooks again to go back to the top folder.",
+     "where": "Paper theme › top bar",
+     "go": "/"
+    },
+    {
+     "id": "use-the-top-bar-buttons",
+     "title": "Use the top bar buttons",
+     "how": "Tap the search, Insights or Settings button, or ⋯ for More.",
+     "more": "⋯ has My Workspace, Projects, Recycle Bin and your open notebooks.",
+     "where": "Paper theme › top bar",
+     "go": "/"
+    },
+    {
+     "id": "add-to-today-from-anywhere",
+     "title": "Add to today from anywhere",
+     "how": "Tap + ADD TO TODAY, type the task, then tap Add.",
+     "where": "Paper theme › top bar",
+     "go": "/"
+    },
+    {
+     "id": "use-the-sidebar",
+     "title": "Use the sidebar",
+     "how": "Tap Notebooks, My Workspace, Today, Planner, Tasks, Projects, Focus, Study With Me or Insights.",
+     "more": "Tap a group name to fold it.",
+     "where": "Other themes › sidebar",
+     "go": "/"
+    },
+    {
+     "id": "fold-the-sidebar",
+     "title": "Fold the sidebar",
+     "how": "Tap Collapse sidebar, and Expand sidebar to bring it back.",
+     "more": "A narrow window folds it by itself.",
+     "where": "Sidebar › top"
+    },
+    {
+     "id": "jump-to-a-folder",
+     "title": "Jump to a folder",
+     "how": "Tap the arrow beside Notebooks, then tap a folder.",
+     "more": "You can drag a notebook onto a folder here.",
+     "where": "Sidebar › Notebooks",
+     "go": "/documents"
+    },
+    {
+     "id": "return-to-open-notebooks",
+     "title": "Return to open notebooks",
+     "how": "Tap a name under Open notebooks, or tap its x to close it.",
+     "where": "Sidebar › Open notebooks"
+    },
+    {
+     "id": "search-everything",
+     "title": "Search everything",
+     "how": "Type in Search notebooks and folders.",
+     "more": "It also finds PDF text, typed text, handwriting and words in pictures.",
+     "where": "Notebooks › search field",
+     "go": "/documents"
+    },
+    {
+     "id": "open-two-windows",
+     "title": "Open two windows",
+     "how": "Hold a notebook and tap Open in new window.",
+     "more": "You can also drag a notebook to the edge of the screen.",
+     "where": "Notebooks › hold a notebook",
+     "go": "/documents"
+    },
+    {
+     "id": "watch-the-timer-anywhere",
+     "title": "Watch the timer anywhere",
+     "how": "Tap the small floating timer to open Focus.",
+     "where": "Any page while a session runs",
+     "go": "/focus"
+    }
+   ]
+  },
+  {
+   "id": "notebooks-library",
+   "title": "Notebooks library",
+   "symbol": "books.vertical",
+   "intro": "Notebooks, folders, whiteboards and the bin.",
+   "items": [
+    {
+     "id": "make-a-new-notebook",
+     "title": "Make a new notebook",
+     "how": "Tap New notebook, choose the options, then tap Create.",
+     "more": "Page style: Blank, Lined, Dotted, Grid or Cornell; Paper: White, Cream or Dark.",
+     "where": "Notebooks › New notebook",
+     "go": "/documents",
+     "picture": "press-notebook-new.jpg"
+    },
+    {
+     "id": "set-size-and-pages",
+     "title": "Set size and pages",
+     "how": "Choose Page size, Landscape, Pages and Location.",
+     "more": "Sizes are A4, A5, B5, US Letter, US Legal, Tablet, Slide and Square; up to 200 pages.",
+     "where": "Notebooks › New notebook",
+     "go": "/documents"
+    },
+    {
+     "id": "continue-where-you-left-off",
+     "title": "Continue where you left off",
+     "how": "Tap a recent notebook, or Today canvas.",
+     "more": "Hold a recent notebook for its menu.",
+     "where": "Notebooks › Continue where you left off",
+     "go": "/documents",
+     "picture": "design-wide2-notebooks.jpg"
+    },
+    {
+     "id": "make-a-folder",
+     "title": "Make a folder",
+     "how": "Tap New folder, type a name, then tap Create.",
+     "more": "Folders can go inside folders.",
+     "where": "Notebooks › New folder",
+     "go": "/documents",
+     "picture": "press-notebooks.jpg"
+    },
+    {
+     "id": "manage-a-folder",
+     "title": "Manage a folder",
+     "how": "Hold a folder, or tap the arrow by its name.",
+     "more": "Rename, Open, New folder inside, Move to, Select or Delete folder; deleting keeps its notebooks.",
+     "where": "Notebooks › hold a folder",
+     "go": "/documents"
+    },
+    {
+     "id": "colour-a-folder",
+     "title": "Colour a folder",
+     "how": "Hold a folder, tap Colour, then pick one.",
+     "where": "Notebooks › hold a folder › Colour",
+     "go": "/documents"
+    },
+    {
+     "id": "drag-into-a-folder",
+     "title": "Drag into a folder",
+     "how": "Hold a notebook or folder and drag it onto a folder.",
+     "more": "You can also drop it on the folder path at the top.",
+     "where": "Notebooks",
+     "go": "/documents"
+    },
+    {
+     "id": "manage-a-notebook",
+     "title": "Manage a notebook",
+     "how": "Hold a notebook, or tap the arrow by its name.",
+     "more": "Open, Rename, Move to, Duplicate and Move to Recycle Bin are here.",
+     "where": "Notebooks › hold a notebook",
+     "go": "/documents"
+    },
+    {
+     "id": "mark-favourites",
+     "title": "Mark favourites",
+     "how": "Hold a notebook, tap Add to favourites, then see them under Favourites.",
+     "where": "Notebooks › Favourites",
+     "go": "/documents"
+    },
+    {
+     "id": "select-several-at-once",
+     "title": "Select several at once",
+     "how": "Tap Select, tick items, then Move, Favourite, Colour or the bin.",
+     "more": "Tap All to pick everything, then Done when finished.",
+     "where": "Notebooks › Select",
+     "go": "/documents"
+    },
+    {
+     "id": "lock-a-notebook",
+     "title": "Lock a notebook",
+     "how": "Hold a notebook, tap Lock, and set a password the first time.",
+     "more": "It opens with Face ID, Touch ID or the password; Remove lock undoes it.",
+     "where": "Notebooks › hold a notebook › Lock",
+     "go": "/documents"
+    },
+    {
+     "id": "write-a-note-to-yourself",
+     "title": "Write a note to yourself",
+     "how": "Tap A note to myself and type.",
+     "more": "The folders are listed above it on a wide screen.",
+     "where": "Paper theme › Notebooks › left column",
+     "go": "/documents"
+    },
+    {
+     "id": "make-a-whiteboard",
+     "title": "Make a whiteboard",
+     "how": "Tap New board, type a name, then tap Create.",
+     "more": "A board is an endless canvas for notes, pictures and ideas.",
+     "where": "My Workspace › New board",
+     "go": "/workspace"
+    },
+    {
+     "id": "use-the-recycle-bin",
+     "title": "Use the Recycle Bin",
+     "how": "Tap Restore, Delete or Empty bin.",
+     "more": "Deleted things are removed for good after 30 days.",
+     "where": "Settings › Privacy & data › Recycle Bin",
+     "go": "/trash"
+    }
+   ]
+  },
+  {
+   "id": "files-in-and-out",
+   "title": "Files in and out",
+   "symbol": "tray.and.arrow.down",
+   "intro": "PDFs, Word, PowerPoint, GoodNotes, Notability and more.",
+   "items": [
+    {
+     "id": "import-a-file",
+     "title": "Import a file",
+     "how": "Tap Import, then From Files, and pick your files.",
+     "more": "PDF, Word, PowerPoint, text, pictures, zip and Samut files can come in.",
+     "where": "Notebooks › Import",
+     "go": "/documents"
+    },
+    {
+     "id": "bring-goodnotes-or-notability",
+     "title": "Bring GoodNotes or Notability",
+     "how": "Tap Import and pick a .goodnotes or .note file.",
+     "more": "It becomes a new notebook.",
+     "where": "Notebooks › Import › From Files",
+     "go": "/documents"
+    },
+    {
+     "id": "import-a-zip",
+     "title": "Import a zip",
+     "how": "Tap Import and pick the zip.",
+     "more": "Every PDF, picture, Office file and notebook inside comes in.",
+     "where": "Notebooks › Import › From Files",
+     "go": "/documents"
+    },
+    {
+     "id": "import-from-a-link",
+     "title": "Import from a link",
+     "how": "Tap Import, then From a link, and paste the address.",
+     "where": "Notebooks › Import › From a link",
+     "go": "/documents"
+    },
+    {
+     "id": "choose-how-it-comes-in",
+     "title": "Choose how it comes in",
+     "how": "Choose Notebook, Planner or On a board, then a folder and project, and tap Import here.",
+     "more": "With a notebook open, Into this notebook adds it before, after or at the end.",
+     "where": "Where should this go?",
+     "go": "/documents"
+    },
+    {
+     "id": "open-from-other-apps",
+     "title": "Open from other apps",
+     "how": "In Files or a chat app, share the file and choose Samut.",
+     "more": "Then pick where it goes.",
+     "where": "Another app › Share or Open in",
+     "go": "/documents"
+    },
+    {
+     "id": "drop-files-in",
+     "title": "Drop files in",
+     "how": "Drag a file from another app onto Notebooks or onto a folder.",
+     "more": "Use Split View to see both apps.",
+     "where": "Notebooks",
+     "go": "/documents"
+    },
+    {
+     "id": "open-a-locked-pdf",
+     "title": "Open a locked PDF",
+     "how": "Type the PDF’s password when Samut asks.",
+     "where": "Import › locked PDF",
+     "go": "/documents"
+    },
+    {
+     "id": "share-a-samut-file",
+     "title": "Share a Samut file",
+     "how": "In a notebook, open ⋯, tap Export / Share, then choose Samut file.",
+     "more": "It keeps writing and recordings and opens fully editable.",
+     "where": "Notebook › ⋯ › Export / Share",
+     "go": "/documents"
+    },
+    {
+     "id": "export-a-whole-folder",
+     "title": "Export a whole folder",
+     "how": "Hold a folder and tap Export all notebooks.",
+     "more": "You get one zip with the folders inside.",
+     "where": "Notebooks › hold a folder",
+     "go": "/documents"
+    }
+   ]
+  },
+  {
+   "id": "open-and-move-around",
+   "title": "Open and move around",
+   "symbol": "book",
+   "intro": "Tabs, zoom and two notebooks side by side.",
+   "items": [
+    {
+     "id": "open-a-notebook",
+     "title": "Open a notebook",
+     "how": "Tap a notebook in Notebooks.",
+     "more": "It opens on the page you were on last.",
+     "where": "Notebooks"
+    },
+    {
+     "id": "open-a-whiteboard",
+     "title": "Open a whiteboard",
+     "how": "In My Workspace, tap New board or tap a board.",
+     "more": "A board is one big canvas that grows as you work near its edge, with no page list or tabs.",
+     "where": "My Workspace"
+    },
+    {
+     "id": "open-the-today-canvas",
+     "title": "Open the Today canvas",
+     "how": "Tap Today canvas.",
+     "more": "It is a dotted notebook just for today, kept in the Day pages folder.",
+     "where": "Today, Notebooks or My Workspace"
+    },
+    {
+     "id": "go-back",
+     "title": "Go back",
+     "how": "Tap the back arrow at the top left.",
+     "more": "Your writing saves by itself.",
+     "where": "Notebook › top left"
+    },
+    {
+     "id": "scroll-and-zoom",
+     "title": "Scroll and zoom",
+     "how": "Drag with one finger to scroll and pinch to zoom.",
+     "more": "In Pencil only and Finger draws too modes, scroll with two fingers.",
+     "where": "Notebook › page"
+    },
+    {
+     "id": "fit-the-page",
+     "title": "Fit the page",
+     "how": "Tap Fit page beside Search.",
+     "where": "Notebook › top bar"
+    },
+    {
+     "id": "switch-with-tabs",
+     "title": "Switch with tabs",
+     "how": "Tap another notebook’s tab at the top.",
+     "more": "Tap the x on a tab to close it.",
+     "where": "Notebook › tabs"
+    },
+    {
+     "id": "open-another-notebook",
+     "title": "Open another notebook",
+     "how": "Tap the + at the end of the tabs.",
+     "where": "Notebook › tabs › +"
+    },
+    {
+     "id": "reorder-tabs",
+     "title": "Reorder tabs",
+     "how": "Hold a tab and drag it along the bar.",
+     "where": "Notebook › tabs"
+    },
+    {
+     "id": "rename-the-notebook",
+     "title": "Rename the notebook",
+     "how": "Tap the name of the notebook you are in, then tap Rename.",
+     "where": "Notebook › title or current tab"
+    },
+    {
+     "id": "use-the-open-list",
+     "title": "Use the Open list",
+     "how": "Open Pages, tap Open, then tap any notebook or folder.",
+     "more": "Use Search there to find a notebook, and hold an open one to drag it into order.",
+     "where": "Notebook › Pages › Open"
+    },
+    {
+     "id": "two-notebooks-side-by-side",
+     "title": "Two notebooks side by side",
+     "how": "Drag a tab or an Open list row to the right edge of the screen.",
+     "more": "You can also choose ⋯ › Open in New Window, or Open in new window from a notebook’s hold menu.",
+     "where": "Notebook › tabs or Pages › Open"
+    },
+    {
+     "id": "use-a-narrow-window",
+     "title": "Use a narrow window",
+     "how": "In Split View, tap the current tool again to hide or show its second row.",
+     "more": "Page buttons, Search and zoom move into ⋯, and tapping the Pen then folds the row, so hold the Pen for its panel.",
+     "where": "Notebook › Split View"
+    },
+    {
+     "id": "check-it-is-saved",
+     "title": "Check it is saved",
+     "how": "Open ⋯ and read the top line: All changes saved or Saving.",
+     "where": "Notebook › ⋯ (More)"
+    }
+   ]
+  },
+  {
+   "id": "the-toolbar",
+   "title": "The toolbar",
+   "symbol": "slider.horizontal.below.rectangle",
+   "intro": "Put it where you like, with the tools you use.",
+   "items": [
+    {
+     "id": "undo-and-redo",
+     "title": "Undo and redo",
+     "how": "Tap the Undo or Redo arrow.",
+     "more": "Two-finger tap also undoes and three-finger tap redoes.",
+     "where": "Notebook › toolbar › Undo / Redo"
+    },
+    {
+     "id": "move-the-toolbar",
+     "title": "Move the toolbar",
+     "how": "Drag the grip to any side of the screen.",
+     "more": "Or tap the grip and choose Top, Bottom, Left or Right; holding the toolbar also drags it.",
+     "where": "Notebook › toolbar › grip"
+    },
+    {
+     "id": "choose-your-tools",
+     "title": "Choose your tools",
+     "how": "Tap Toolbar settings, then switch tools on or off and drag to reorder.",
+     "more": "Pen, Eraser and Select always stay.",
+     "where": "Notebook › toolbar › Toolbar settings"
+    },
+    {
+     "id": "show-fewer-tools-at-once",
+     "title": "Show fewer tools at once",
+     "how": "Tap Toolbar settings and set Tools seen at once.",
+     "more": "The other tools scroll inside the bar.",
+     "where": "Notebook › toolbar › Toolbar settings › Toolbar size"
+    },
+    {
+     "id": "minimise-the-toolbar",
+     "title": "Minimise the toolbar",
+     "how": "Tap Toolbar settings, then Minimise toolbar.",
+     "more": "Tap the round button to bring it back, hold it to switch tools, or drag it anywhere.",
+     "where": "Notebook › toolbar › Toolbar settings"
+    },
+    {
+     "id": "pan-tool",
+     "title": "Pan tool",
+     "how": "Tap Pan, then drag with finger or Pencil to move around.",
+     "where": "Notebook › toolbar › Pan"
+    }
+   ]
+  },
+  {
+   "id": "pens-and-colours",
+   "title": "Pens and colours",
+   "symbol": "paintpalette",
+   "intro": "Three pens, your own colours and palettes.",
+   "items": [
+    {
+     "id": "write-with-the-pen",
+     "title": "Write with the Pen",
+     "how": "Tap Pen and write with Apple Pencil.",
+     "where": "Notebook › toolbar › Pen"
+    },
+    {
+     "id": "choose-a-pen-type",
+     "title": "Choose a pen type",
+     "how": "Tap Pen again and choose Fountain pen, Ballpoint pen or Brush pen.",
+     "where": "Notebook › toolbar › Pen (tap again, or hold)"
+    },
+    {
+     "id": "save-favourite-pens",
+     "title": "Save favourite pens",
+     "how": "Tap Pen again, then Save this pen or +.",
+     "more": "Keeps type, colour and size for up to 5 pens; hold one to remove it.",
+     "where": "Notebook › toolbar › Pen (tap again) › Favourites"
+    },
+    {
+     "id": "steady-your-line",
+     "title": "Steady your line",
+     "how": "Tap Pen again and move the Stabilization slider.",
+     "more": "0% follows the Pencil exactly.",
+     "where": "Notebook › toolbar › Pen (tap again) › Stabilization"
+    },
+    {
+     "id": "pick-a-colour",
+     "title": "Pick a colour",
+     "how": "Tap a colour dot on the toolbar.",
+     "where": "Notebook › toolbar › colours"
+    },
+    {
+     "id": "edit-a-toolbar-colour",
+     "title": "Edit a toolbar colour",
+     "how": "Tap the chosen colour again.",
+     "more": "Changes apply at once.",
+     "where": "Notebook › toolbar › chosen colour"
+    },
+    {
+     "id": "reorder-toolbar-colours",
+     "title": "Reorder toolbar colours",
+     "how": "Hold a colour briefly and drag it.",
+     "where": "Notebook › toolbar › colours"
+    },
+    {
+     "id": "add-a-colour",
+     "title": "Add a colour",
+     "how": "Tap the rainbow + after the colours.",
+     "more": "The panel has Colours, Custom and Palettes tabs.",
+     "where": "Notebook › toolbar › Add colour",
+     "picture": "press-editor-pen-palettepanelcontroller.jpg"
+    },
+    {
+     "id": "mix-your-own-colour",
+     "title": "Mix your own colour",
+     "how": "Open the colour panel, tap Custom, then pick a colour or type its code.",
+     "more": "From page lets you pick a colour off the page.",
+     "where": "Notebook › toolbar › Add colour › Custom"
+    },
+    {
+     "id": "keep-colours-and-presets",
+     "title": "Keep colours and presets",
+     "how": "On the Custom tab, tap + to keep a colour or Add to presets.",
+     "more": "My colours has no limit; hold one to delete it.",
+     "where": "Notebook › toolbar › Add colour › Custom"
+    },
+    {
+     "id": "use-palettes",
+     "title": "Use palettes",
+     "how": "Open Palettes and tap a palette to put it on the toolbar.",
+     "more": "Its ••• menu has Rename, Duplicate, Share, Move up, Move down and Delete.",
+     "where": "Notebook › toolbar › Add colour › Palettes"
+    },
+    {
+     "id": "try-example-palettes",
+     "title": "Try example palettes",
+     "how": "On Palettes, open an example’s ••• and tap Add to my palettes or Use on my toolbar.",
+     "more": "Examples include Classic, Pastel, Vivid, Study, Earth, Ocean and Mono; Hide and Restore example palettes manage them.",
+     "where": "Notebook › toolbar › Add colour › Palettes"
+    },
+    {
+     "id": "make-a-new-palette",
+     "title": "Make a new palette",
+     "how": "Tap + on Palettes and choose how to start.",
+     "more": "Choices: Create new palette, New from camera, photos or file (.swatches, .ase, .gpl), From this page, From my toolbar.",
+     "where": "Notebook › toolbar › Add colour › Palettes › +"
+    },
+    {
+     "id": "palette-from-a-picture",
+     "title": "Palette from a picture",
+     "how": "Tap the picture to add colours, then tap Save.",
+     "more": "Choose How many colours and a Mood, and drag or tap dots to change them.",
+     "where": "Notebook › toolbar › Palettes › + › New from photos or camera"
+    },
+    {
+     "id": "manage-palette-colours",
+     "title": "Manage palette colours",
+     "how": "Hold a colour in a palette and choose Edit, Copy code, Move to or Delete.",
+     "more": "Revert to original restores a palette’s starting colours.",
+     "where": "Notebook › toolbar › Add colour › Palettes"
+    },
+    {
+     "id": "three-pen-sizes",
+     "title": "Three pen sizes",
+     "how": "Tap a size dot, and tap it again to adjust it.",
+     "more": "Each tool keeps its own three sizes.",
+     "where": "Notebook › toolbar › size dots"
+    },
+    {
+     "id": "scratch-to-erase",
+     "title": "Scratch to erase",
+     "how": "Scribble back and forth over ink with a pen.",
+     "more": "Undo brings it back; turn it off under Pen (tap again) › Scratch to erase.",
+     "where": "Notebook › page"
+    }
+   ]
+  },
+  {
+   "id": "pencil-highlighter-eraser-and-laser",
+   "title": "Pencil, highlighter, eraser and laser",
+   "symbol": "highlighter",
+   "intro": "The other writing tools.",
+   "items": [
+    {
+     "id": "sketch-with-the-pencil-tool",
+     "title": "Sketch with the Pencil tool",
+     "how": "Tap Pencil and draw.",
+     "more": "It has its own colours and sizes.",
+     "where": "Notebook › toolbar › Pencil"
+    },
+    {
+     "id": "highlight-words",
+     "title": "Highlight words",
+     "how": "Tap Highlighter and draw over words.",
+     "where": "Notebook › toolbar › Highlighter"
+    },
+    {
+     "id": "straight-highlighter-lines",
+     "title": "Straight highlighter lines",
+     "how": "Tap the Straight lines button on the highlighter bar.",
+     "more": "It turns straight highlighting on or off.",
+     "where": "Notebook › toolbar › Highlighter › Straight lines"
+    },
+    {
+     "id": "erase-ink",
+     "title": "Erase ink",
+     "how": "Tap Eraser, then choose Stroke or Partial.",
+     "more": "Stroke removes whole lines; Partial rubs out only where you go.",
+     "where": "Notebook › toolbar › Eraser",
+     "picture": "press-editor-eraser-eraser-options.jpg"
+    },
+    {
+     "id": "change-eraser-size",
+     "title": "Change eraser size",
+     "how": "Tap one of three size dots, and tap it again to adjust.",
+     "where": "Notebook › toolbar › Eraser"
+    },
+    {
+     "id": "erase-only-one-kind",
+     "title": "Erase only one kind",
+     "how": "Tap the All button and choose what to erase.",
+     "more": "Pen, Pencil, Highlighter, Shapes, Text or Pictures.",
+     "where": "Notebook › toolbar › Eraser › Erase only"
+    },
+    {
+     "id": "return-to-the-pen",
+     "title": "Return to the pen",
+     "how": "Tap Eraser again and choose Back to pen under After erasing.",
+     "where": "Notebook › toolbar › Eraser (tap again)"
+    },
+    {
+     "id": "clear-a-page",
+     "title": "Clear a page",
+     "how": "Tap Eraser again, then Clear this page.",
+     "more": "You can clear only writing or everything; locked items stay and Undo restores.",
+     "where": "Notebook › toolbar › Eraser (tap again)"
+    },
+    {
+     "id": "point-with-the-laser",
+     "title": "Point with the laser",
+     "how": "Tap Laser pointer and draw; the mark is not saved.",
+     "where": "Notebook › toolbar › Laser pointer"
+    },
+    {
+     "id": "choose-the-laser-look",
+     "title": "Choose the laser look",
+     "how": "Tap Laser pointer again and choose Dot, Pointer or Spotlight.",
+     "where": "Notebook › toolbar › Laser (tap again)",
+     "picture": "press-editor-laser-spotlight-darkness.jpg"
+    },
+    {
+     "id": "set-the-laser-dot",
+     "title": "Set the laser dot",
+     "how": "In the laser panel pick Colour, Size and Fade or Stay.",
+     "more": "The Trail slider sets how long a fading line lasts.",
+     "where": "Notebook › toolbar › Laser (tap again) › Dot"
+    },
+    {
+     "id": "set-pointer-and-spotlight",
+     "title": "Set pointer and spotlight",
+     "how": "In the laser panel pick the pointer colour, or spotlight darkness and circle size.",
+     "where": "Notebook › toolbar › Laser (tap again)"
+    }
+   ]
+  },
+  {
+   "id": "shapes-ruler-and-tape",
+   "title": "Shapes, ruler and tape",
+   "symbol": "square.on.circle",
+   "intro": "Neat shapes, straight lines and tapes that hide answers.",
+   "items": [
+    {
+     "id": "hold-to-snap-a-shape",
+     "title": "Hold to snap a shape",
+     "how": "Draw a line or shape and keep the Pencil still for half a second.",
+     "more": "Lines, rectangles, ovals and polygons become clean shapes.",
+     "where": "Notebook › page with a pen"
+    },
+    {
+     "id": "adjust-a-snapped-shape",
+     "title": "Adjust a snapped shape",
+     "how": "Keep touching and move the Pencil to resize or turn it.",
+     "more": "A snapped line’s end can snap to other shapes.",
+     "where": "Notebook › page"
+    },
+    {
+     "id": "draw-shapes",
+     "title": "Draw shapes",
+     "how": "Tap Shapes and drag on the page, or tap once for standard size.",
+     "more": "Rectangle, Rounded rectangle, Oval, Triangle, Star, Speech bubble, Line, Arrow.",
+     "where": "Notebook › toolbar › Shapes"
+    },
+    {
+     "id": "style-your-shapes",
+     "title": "Style your shapes",
+     "how": "Tap Shapes again to set line, fill and dashes.",
+     "more": "Line can be Solid, Dashed or Dotted; Fill can be None, Light or Solid.",
+     "where": "Notebook › toolbar › Shapes (tap again)",
+     "picture": "press-editor-shapes-line-colour.jpg"
+    },
+    {
+     "id": "corners-and-arrow-heads",
+     "title": "Corners and arrow heads",
+     "how": "In Shape options choose Corners for rectangles or Arrow heads for arrows.",
+     "more": "Lines also have Snap ends to items, and you can return to the pen after drawing.",
+     "where": "Notebook › toolbar › Shapes (tap again)"
+    },
+    {
+     "id": "underline-words",
+     "title": "Underline words",
+     "how": "Tap Underline and drag under the words.",
+     "more": "A tap on a text box underlines it.",
+     "where": "Notebook › toolbar › Underline"
+    },
+    {
+     "id": "choose-an-underline-style",
+     "title": "Choose an underline style",
+     "how": "Open the Style menu on the underline bar.",
+     "more": "Straight, Double, Wavy, Dashed, Dotted, Swoosh, Diamond ends, Ring centre, Star centre, Marker band, Arrow, Bracket.",
+     "where": "Notebook › toolbar › Underline › Style"
+    },
+    {
+     "id": "use-the-ruler",
+     "title": "Use the ruler",
+     "how": "Tap Ruler and draw along either long edge.",
+     "more": "Drag with one finger, turn with two; it settles on angles like 0, 45 and 90 degrees.",
+     "where": "Notebook › toolbar › Ruler"
+    },
+    {
+     "id": "cover-answers-with-washi",
+     "title": "Cover answers with washi",
+     "how": "Tap Washi and drag across the words.",
+     "where": "Notebook › toolbar › Washi"
+    },
+    {
+     "id": "peek-under-tape",
+     "title": "Peek under tape",
+     "how": "Tap a tape to see under it, and tap again to cover.",
+     "more": "This works with any tool.",
+     "where": "Notebook › page"
+    },
+    {
+     "id": "design-your-tape",
+     "title": "Design your tape",
+     "how": "Tap Customise on the washi bar.",
+     "more": "Set parts, pattern (or a photo), colours, edges, ends, width, opacity and stickers.",
+     "where": "Notebook › toolbar › Washi › Customise",
+     "picture": "press-editor-tape-tapepanelcontroller.jpg"
+    },
+    {
+     "id": "save-your-tapes",
+     "title": "Save your tapes",
+     "how": "Open the tape preview menu and tap Save this tape.",
+     "more": "Remove deletes a saved one.",
+     "where": "Notebook › toolbar › Washi › My tapes"
+    },
+    {
+     "id": "cover-or-reveal-all",
+     "title": "Cover or reveal all",
+     "how": "Tap Cover all or Reveal all, then This page or Every page.",
+     "where": "Notebook › toolbar › Washi"
+    }
+   ]
+  },
+  {
+   "id": "select-and-lasso",
+   "title": "Select and lasso",
+   "symbol": "lasso",
+   "intro": "Circle anything, then move, change or copy it.",
+   "items": [
+    {
+     "id": "lasso-or-box-select",
+     "title": "Lasso or box select",
+     "how": "Tap Select, then circle items; tap Select again for Box or Lasso.",
+     "where": "Notebook › toolbar › Select"
+    },
+    {
+     "id": "select-everything",
+     "title": "Select everything",
+     "how": "Tap Select again and choose Select all on this page.",
+     "where": "Notebook › toolbar › Select (tap again)"
+    },
+    {
+     "id": "tap-to-select",
+     "title": "Tap to select",
+     "how": "Tap a picture, shape, text box or card with a finger.",
+     "where": "Notebook › page"
+    },
+    {
+     "id": "move-resize-and-turn",
+     "title": "Move, resize and turn",
+     "how": "Drag inside the selection, its dots, or the round handle above.",
+     "more": "You can drag it onto another page; the red x deletes it where shown.",
+     "where": "Notebook › selection"
+    },
+    {
+     "id": "recolour-and-resize-ink",
+     "title": "Recolour and resize ink",
+     "how": "Tap a colour, minus, plus or the size number above the selection.",
+     "where": "Notebook › selection bar"
+    },
+    {
+     "id": "edit-selected-shapes",
+     "title": "Edit selected shapes",
+     "how": "Use Line, Fill, width, Dashed and Opacity on the selection bar.",
+     "where": "Notebook › selection bar"
+    },
+    {
+     "id": "edit-selected-text",
+     "title": "Edit selected text",
+     "how": "Use Font, smaller, larger and Text colour on the selection bar.",
+     "where": "Notebook › selection bar"
+    },
+    {
+     "id": "group-and-arrange",
+     "title": "Group and arrange",
+     "how": "Tap ⋯ and choose Group, Ungroup, Bring to front or Send to back.",
+     "where": "Notebook › selection bar › ⋯"
+    },
+    {
+     "id": "lock-and-unlock",
+     "title": "Lock and unlock",
+     "how": "Tap ⋯ › Lock; hold the item and tap Unlock later.",
+     "where": "Notebook › selection bar › ⋯"
+    },
+    {
+     "id": "add-a-link",
+     "title": "Add a link",
+     "how": "Choose ⋯ › Add link and type a web address or page number.",
+     "more": "A finger tap on a linked item follows it.",
+     "where": "Notebook › selection bar › ⋯"
+    },
+    {
+     "id": "screenshot-an-area",
+     "title": "Screenshot an area",
+     "how": "Choose ⋯ › Screenshot, then Copy, Save / Share or Paste into page.",
+     "where": "Notebook › selection bar › ⋯"
+    },
+    {
+     "id": "read-a-circled-area",
+     "title": "Read a circled area",
+     "how": "Lasso part of a PDF picture or scan, then tap Read text, Copy or Share.",
+     "more": "This appears when none of your own items is inside the loop.",
+     "where": "Notebook › Select › circled area"
+    },
+    {
+     "id": "hold-an-item",
+     "title": "Hold an item",
+     "how": "Hold an item with a finger to open its menu.",
+     "more": "Cut, Copy, Duplicate, link, Comment, Lock, Delete and more.",
+     "where": "Notebook › item"
+    },
+    {
+     "id": "paste-or-comment",
+     "title": "Paste or comment",
+     "how": "Hold empty paper, then tap Paste or Add comment.",
+     "more": "Tap a comment pin to read, edit or delete it.",
+     "where": "Notebook › empty paper"
+    },
+    {
+     "id": "copy-cut-duplicate-or-delete",
+     "title": "Copy, cut, duplicate or delete",
+     "how": "Tap the button you need on the selection bar.",
+     "more": "Tap Done when finished. Paste with the Paste button on the Select bar.",
+     "where": "Notebook › selection bar"
+    }
+   ]
+  },
+  {
+   "id": "text-and-handwriting",
+   "title": "Text and handwriting",
+   "symbol": "textformat",
+   "intro": "Type, use your own handwriting, or turn ink into text.",
+   "items": [
+    {
+     "id": "type-a-text-box",
+     "title": "Type a text box",
+     "how": "Tap Text, then tap the page and type.",
+     "more": "Tap a box once to select it and again to edit.",
+     "where": "Notebook › toolbar › Text"
+    },
+    {
+     "id": "quick-text-styling",
+     "title": "Quick text styling",
+     "how": "Use font, size, colour, B, I and U on the text bar.",
+     "more": "While typing, the label shows Selection or Whole box.",
+     "where": "Notebook › toolbar › Text bar"
+    },
+    {
+     "id": "open-the-text-panel",
+     "title": "Open the Text panel",
+     "how": "Tap Text again or ⋯ on the text bar.",
+     "more": "A live preview shows your style.",
+     "where": "Notebook › toolbar › Text (tap again)",
+     "picture": "text-panel.jpg"
+    },
+    {
+     "id": "text-kinds-and-alignment",
+     "title": "Text kinds and alignment",
+     "how": "Choose Text, Heading, Note or Callout, then Left, Mid or Right.",
+     "more": "Note makes a sticky note.",
+     "where": "Notebook › toolbar › Text panel"
+    },
+    {
+     "id": "lists-and-checklists",
+     "title": "Lists and checklists",
+     "how": "Tap Bullets, Numbers or Checklist.",
+     "more": "Tap a checklist box with a finger to tick it.",
+     "where": "Notebook › toolbar › Text panel"
+    },
+    {
+     "id": "save-text-styles",
+     "title": "Save text styles",
+     "how": "Tap Save style in the Text panel.",
+     "more": "Up to 8; hold one to Rename or Remove.",
+     "where": "Notebook › toolbar › Text panel"
+    },
+    {
+     "id": "choose-and-import-fonts",
+     "title": "Choose and import fonts",
+     "how": "Tap Font, then More fonts to search or Import font.",
+     "more": "Imports .ttf and .otf; swipe an imported font to remove it.",
+     "where": "Notebook › toolbar › Text panel › Font",
+     "picture": "text-panel-font.jpg"
+    },
+    {
+     "id": "type-symbols",
+     "title": "Type symbols",
+     "how": "While typing, tap x² on the text bar.",
+     "more": "Raised and lowered letters, Greek, arrows and pharmacy signs.",
+     "where": "Notebook › toolbar › Text bar › Symbols"
+    },
+    {
+     "id": "type-in-your-handwriting",
+     "title": "Type in your handwriting",
+     "how": "Turn on My handwriting in the Text panel.",
+     "more": "You see your own letters while you type. Make your handwriting first in Settings › My handwriting.",
+     "where": "Notebook › toolbar › Text panel › My handwriting",
+     "go": "settings:handwriting"
+    },
+    {
+     "id": "tune-your-handwriting",
+     "title": "Tune your handwriting",
+     "how": "Set Letter spacing, Messiness and Sit on the page’s lines.",
+     "more": "Learn from my words copies your spacing, and Edit letters changes the letters.",
+     "where": "Notebook › toolbar › Text panel › My handwriting",
+     "picture": "text-panel-hand.jpg"
+    },
+    {
+     "id": "convert-a-block-of-text",
+     "title": "Convert a block of text",
+     "how": "Tap Convert text, paste words, then Put on this page.",
+     "more": "Text, Handwriting and Compare views let you check first.",
+     "where": "Notebook › toolbar › Text panel › My handwriting"
+    },
+    {
+     "id": "edit-handwritten-words",
+     "title": "Edit handwritten words",
+     "how": "Select the writing, then tap ⋯ › Edit words.",
+     "more": "Check the words and tap Write; needs My handwriting.",
+     "where": "Notebook › selection bar › ⋯"
+    },
+    {
+     "id": "turn-text-into-handwriting",
+     "title": "Turn text into handwriting",
+     "how": "Select a text box, then ⋯ › Turn into my handwriting.",
+     "where": "Notebook › selection bar › ⋯"
+    },
+    {
+     "id": "write-to-text",
+     "title": "Write to text",
+     "how": "Tap Pen again, choose Write to text, then write.",
+     "more": "Your writing becomes typed text after you pause; you can choose its font.",
+     "where": "Notebook › toolbar › Pen (tap again)"
+    },
+    {
+     "id": "write-into-a-text-box",
+     "title": "Write into a text box",
+     "how": "Select a text box and write on it with a pen.",
+     "more": "Zig-zag over words to remove them; the switch is under Pen (tap again).",
+     "where": "Notebook › page"
+    },
+    {
+     "id": "convert-writing-to-text",
+     "title": "Convert writing to text",
+     "how": "Lasso your writing, then tap ⋯ › Convert to text.",
+     "more": "Undo brings the handwriting back.",
+     "where": "Notebook › selection bar › ⋯"
+    },
+    {
+     "id": "read-handwriting",
+     "title": "Read handwriting",
+     "how": "Lasso writing and tap Read text.",
+     "more": "Fix mistakes, then Copy, Add as text box or Look Up; your ink stays.",
+     "where": "Notebook › selection bar"
+    }
+   ]
+  },
+  {
+   "id": "pictures-stickers-and-inserts",
+   "title": "Pictures, stickers and inserts",
+   "symbol": "photo.on.rectangle",
+   "intro": "Photos, scans, stickers, cards and signatures.",
+   "items": [
+    {
+     "id": "add-a-picture",
+     "title": "Add a picture",
+     "how": "Tap Add image and choose Camera, Photos or Files.",
+     "more": "You can also show your recent photos here.",
+     "where": "Notebook › toolbar › Add image"
+    },
+    {
+     "id": "scan-paper-into-pages",
+     "title": "Scan paper into pages",
+     "how": "Tap Add image › Scan, or Insert › Scan document.",
+     "more": "Scanned pages go after this page and can be searched.",
+     "where": "Notebook › toolbar › Add image or Insert"
+    },
+    {
+     "id": "remove-a-background",
+     "title": "Remove a background",
+     "how": "Turn on Remove background before adding, or tap Cut out.",
+     "more": "Needs iPadOS 17 or later.",
+     "where": "Notebook › toolbar › Add image; picture bar"
+    },
+    {
+     "id": "fix-a-cut-out",
+     "title": "Fix a cut-out",
+     "how": "Tap Fix, then brush with Erase or Restore.",
+     "where": "Notebook › selected picture"
+    },
+    {
+     "id": "drag-in-or-paste-pictures",
+     "title": "Drag in or paste pictures",
+     "how": "Drag a picture from another app onto a page, or paste it.",
+     "more": "GIFs keep moving.",
+     "where": "Notebook › page"
+    },
+    {
+     "id": "picture-properties",
+     "title": "Picture properties",
+     "how": "Select a picture to set opacity, rotation and order.",
+     "more": "You can also lock it, link it or delete it.",
+     "where": "Notebook › selected picture › Image properties"
+    },
+    {
+     "id": "crop-or-replace",
+     "title": "Crop or replace",
+     "how": "Select a picture and tap Crop or Replace.",
+     "more": "Crop can be Rectangle, Freehand or a shape such as Heart or Star.",
+     "where": "Notebook › selected picture"
+    },
+    {
+     "id": "read-text-in-a-picture",
+     "title": "Read text in a picture",
+     "how": "Select a picture and tap Text.",
+     "more": "Or hold it and tap Text in picture (OCR).",
+     "where": "Notebook › selected picture"
+    },
+    {
+     "id": "add-stickers",
+     "title": "Add stickers",
+     "how": "Tap Stickers & GIFs and choose Samut or My stickers.",
+     "more": "Add from Photos imports your own; Edit removes them.",
+     "where": "Notebook › toolbar › Stickers & GIFs"
+    },
+    {
+     "id": "add-gifs",
+     "title": "Add GIFs",
+     "how": "Open Stickers & GIFs › GIFs and search.",
+     "more": "Needs your own free GIPHY key, entered once.",
+     "where": "Notebook › toolbar › Stickers & GIFs › GIFs"
+    },
+    {
+     "id": "save-a-picture-as-sticker",
+     "title": "Save a picture as sticker",
+     "how": "Hold a picture and tap Save to My stickers.",
+     "where": "Notebook › picture hold menu"
+    },
+    {
+     "id": "insert-planner-cards",
+     "title": "Insert planner cards",
+     "how": "Tap Insert and choose Task, Project, Goal or Note card.",
+     "more": "Pick an existing one, or tap New for a task, project or note.",
+     "where": "Notebook › toolbar › Insert"
+    },
+    {
+     "id": "insert-live-blocks",
+     "title": "Insert live blocks",
+     "how": "Tap Insert and choose Calendar, Focus timer or Habit tracker.",
+     "more": "Tick tasks and habits on the page, and tap the timer block to start or pause.",
+     "where": "Notebook › toolbar › Insert"
+    },
+    {
+     "id": "sign-a-document",
+     "title": "Sign a document",
+     "how": "Tap Insert › Signature › New signature, draw, then Save.",
+     "more": "Save a Signature or Initials; tap one to place it.",
+     "where": "Notebook › toolbar › Insert › Signature"
+    }
+   ]
+  },
+  {
+   "id": "pencil-fingers-and-keyboard",
+   "title": "Pencil, fingers and keyboard",
+   "symbol": "hand.tap",
+   "intro": "Gestures and keys that save time.",
+   "items": [
+    {
+     "id": "choose-finger-behaviour",
+     "title": "Choose finger behaviour",
+     "how": "In Toolbar settings, pick a Pencil & touch option.",
+     "more": "Pencil writes, finger navigates; Pencil only; or Finger draws too.",
+     "where": "Notebook › toolbar › Toolbar settings"
+    },
+    {
+     "id": "pencil-double-tap",
+     "title": "Pencil double tap",
+     "how": "Double-tap your Apple Pencil to switch tools.",
+     "more": "It follows the iPad’s own double-tap setting: eraser or previous tool.",
+     "where": "Notebook"
+    },
+    {
+     "id": "set-pencil-pressure",
+     "title": "Set Pencil pressure",
+     "how": "Choose Soft, Normal or Firm.",
+     "where": "Settings › Pencil & touch › Pencil pressure"
+    },
+    {
+     "id": "swipe-for-the-pages",
+     "title": "Swipe for the pages",
+     "how": "Swipe in from the left edge.",
+     "where": "Notebook › left edge"
+    },
+    {
+     "id": "editing-shortcuts",
+     "title": "Editing shortcuts",
+     "how": "With a keyboard, press ⌘Z, ⇧⌘Z, ⌘C, ⌘X, ⌘V, ⌘D or ⌘A.",
+     "more": "⌘G groups, ⇧⌘G ungroups, and Delete removes the selection.",
+     "where": "Notebook › hardware keyboard"
+    },
+    {
+     "id": "arrange-and-zoom-shortcuts",
+     "title": "Arrange and zoom shortcuts",
+     "how": "Press ⌘] or ⌘[ to reorder, and ⌘+, ⌘-, ⌘0 or ⇧1 to zoom.",
+     "more": "Arrows nudge a selection, Shift moves 10, Esc deselects.",
+     "where": "Notebook › hardware keyboard"
+    },
+    {
+     "id": "tool-keys",
+     "title": "Tool keys",
+     "how": "Press P, N, R, B, I, E, T, S, K, L or H.",
+     "more": "Fountain, ballpoint, brush, pencil, highlighter, eraser, text, shapes, laser, lasso, pan.",
+     "where": "Notebook › hardware keyboard"
+    }
+   ]
+  },
+  {
+   "id": "pages",
+   "title": "Pages",
+   "symbol": "doc.on.doc",
+   "intro": "Add, move, flag, layer and colour your pages.",
+   "items": [
+    {
+     "id": "open-the-page-list",
+     "title": "Open the page list",
+     "how": "Tap Pages at the top left.",
+     "more": "It stays open until you close it.",
+     "where": "Notebook › Pages"
+    },
+    {
+     "id": "change-page",
+     "title": "Change page",
+     "how": "Tap the arrows, or tap the page number to Go to page.",
+     "where": "Notebook › top bar"
+    },
+    {
+     "id": "add-pages",
+     "title": "Add pages",
+     "how": "Choose ⋯ › Add pages.",
+     "more": "Pick Background, Size, orientation, Where and How many.",
+     "where": "Notebook › ⋯ (More) › Add pages",
+     "picture": "press-editor-add-pages.jpg"
+    },
+    {
+     "id": "page-menu",
+     "title": "Page menu",
+     "how": "Tap ••• on the current page thumbnail.",
+     "more": "Copy, Duplicate, Rotate, Change template, Flag, Review later, Export page, Delete.",
+     "where": "Notebook › Pages › •••"
+    },
+    {
+     "id": "change-the-template",
+     "title": "Change the template",
+     "how": "Tap ••• › Change template and choose a paper.",
+     "more": "Blank, Lined, Dotted, Grid or Cornell; not for PDF pages.",
+     "where": "Notebook › Pages › •••"
+    },
+    {
+     "id": "copy-and-paste-pages",
+     "title": "Copy and paste pages",
+     "how": "Choose ⋯ › Copy page, then Paste page after this one.",
+     "more": "Paste works in other notebooks too.",
+     "where": "Notebook › ⋯ (More)"
+    },
+    {
+     "id": "duplicate-or-rotate",
+     "title": "Duplicate or rotate",
+     "how": "Choose ⋯ › Duplicate page or Rotate page.",
+     "where": "Notebook › ⋯ (More)"
+    },
+    {
+     "id": "move-a-page",
+     "title": "Move a page",
+     "how": "Hold a thumbnail and drag, or use ⋯ › Move page up or down.",
+     "where": "Notebook › Pages; ⋯"
+    },
+    {
+     "id": "delete-a-page",
+     "title": "Delete a page",
+     "how": "Choose ⋯ › Delete page, then Remove page.",
+     "more": "The original PDF file is not changed.",
+     "where": "Notebook › ⋯ (More)"
+    },
+    {
+     "id": "see-all-pages",
+     "title": "See all pages",
+     "how": "Tap Show all pages in the page list.",
+     "more": "Tap a page to jump to it.",
+     "where": "Notebook › Pages › Show all pages"
+    },
+    {
+     "id": "select-many-pages",
+     "title": "Select many pages",
+     "how": "Tap Select, or hold a page and drag across others.",
+     "more": "Then Copy, Export, Flag or Delete them.",
+     "where": "Notebook › all pages or page list"
+    },
+    {
+     "id": "flag-pages",
+     "title": "Flag pages",
+     "how": "Choose ⋯ › Flag page to bookmark it.",
+     "more": "Export can include only flagged pages.",
+     "where": "Notebook › ⋯ (More)"
+    },
+    {
+     "id": "use-layers",
+     "title": "Use layers",
+     "how": "Choose ⋯ › Layers, then tap + to add one and tap a layer to write on.",
+     "more": "Eye hides, lock protects, drag reorders, swipe to Rename or Delete.",
+     "where": "Notebook › ⋯ (More) › Layers"
+    },
+    {
+     "id": "switch-layer-quickly",
+     "title": "Switch layer quickly",
+     "how": "Tap the layer name on the toolbar, or Move to layer for a selection.",
+     "more": "Appears once you have more than one layer, with the toolbar at top or bottom.",
+     "where": "Notebook › toolbar › layer; selection bar › ⋯"
+    },
+    {
+     "id": "invert-colours",
+     "title": "Invert colours",
+     "how": "Choose ⋯ › Invert colours.",
+     "where": "Notebook › ⋯ (More)"
+    },
+    {
+     "id": "colour-around-pages",
+     "title": "Colour around pages",
+     "how": "Choose ⋯ › Around the pages and pick a colour.",
+     "more": "Light and dark themes are set separately.",
+     "where": "Notebook › ⋯ (More) › Around the pages"
+    }
+   ]
+  },
+  {
+   "id": "pdfs-and-search",
+   "title": "PDFs and search",
+   "symbol": "doc.text.magnifyingglass",
+   "intro": "Read, look up, fill in and find.",
+   "items": [
+    {
+     "id": "select-pdf-text",
+     "title": "Select PDF text",
+     "how": "Hold a word, then drag the two handles.",
+     "more": "Then Copy, Look Up, Highlight, Link, Comment or Flashcard.",
+     "where": "Notebook › PDF page"
+    },
+    {
+     "id": "select-whole-pages-of-text",
+     "title": "Select whole pages of text",
+     "how": "With text selected, tap Select All or All Pages.",
+     "where": "Notebook › text menu"
+    },
+    {
+     "id": "look-up-a-word",
+     "title": "Look up a word",
+     "how": "Select a word and tap Look Up.",
+     "more": "Dictionary with sound, Wikipedia, web search and Thai or English translation.",
+     "where": "Notebook › text menu › Look Up"
+    },
+    {
+     "id": "follow-pdf-links",
+     "title": "Follow PDF links",
+     "how": "Tap a link with a finger.",
+     "more": "Web links ask before opening.",
+     "where": "Notebook › PDF page"
+    },
+    {
+     "id": "fill-pdf-forms",
+     "title": "Fill PDF forms",
+     "how": "Tap a tinted field and fill it in.",
+     "more": "Return moves to the next text field.",
+     "where": "Notebook › PDF page"
+    },
+    {
+     "id": "use-the-pdf-s-contents",
+     "title": "Use the PDF’s contents",
+     "how": "Open Pages and tap the Contents tab.",
+     "more": "Shown only when the PDF has chapters.",
+     "where": "Notebook › Pages › Contents"
+    },
+    {
+     "id": "search-your-notes",
+     "title": "Search your notes",
+     "how": "Tap Search and type.",
+     "more": "Finds PDF text, text boxes, handwriting and words in pictures or scans.",
+     "where": "Notebook › Search"
+    },
+    {
+     "id": "narrow-the-search",
+     "title": "Narrow the search",
+     "how": "Choose This notebook or All notebooks, then a kind.",
+     "more": "Kinds: All, Handwriting, Typed, PDF, Pictures.",
+     "where": "Notebook › Search"
+    },
+    {
+     "id": "add-files-while-open",
+     "title": "Add files while open",
+     "how": "Open or share a file to Samut and choose where it goes.",
+     "more": "Before or after this page, at the end, or as a new document.",
+     "where": "Notebook › Import to Samut"
+    }
+   ]
+  },
+  {
+   "id": "study-tools",
+   "title": "Study tools",
+   "symbol": "brain.head.profile",
+   "intro": "Turn your notes into cards, quizzes and reviews.",
+   "items": [
+    {
+     "id": "flash-card-from-selection",
+     "title": "Flash card from selection",
+     "how": "Select a picture or writing, then ⋯ › Flash card.",
+     "more": "Choose Cover labels, Picture is the question or Picture is the answer.",
+     "where": "Notebook › selection bar",
+     "picture": "card-covered.jpg"
+    },
+    {
+     "id": "cover-labels-for-cards",
+     "title": "Cover labels for cards",
+     "how": "Drag over each label, then tap Add.",
+     "more": "Each box becomes a card; Cover all finds labels for you.",
+     "where": "Notebook › New flash card",
+     "picture": "flashcard-cover.jpg"
+    },
+    {
+     "id": "flash-card-from-pdf-text",
+     "title": "Flash card from PDF text",
+     "how": "Select text and tap Flashcard, then write the question.",
+     "where": "Notebook › text menu"
+    },
+    {
+     "id": "cards-from-highlights",
+     "title": "Cards from highlights",
+     "how": "Choose ⋯ › Flashcards from highlights.",
+     "more": "Makes fill-in-the-blank cards from highlighted PDF text.",
+     "where": "Notebook › ⋯ (More)"
+    },
+    {
+     "id": "review-a-page-later",
+     "title": "Review a page later",
+     "how": "Choose ⋯ › Review this page later.",
+     "more": "Adds reviews after 1, 3, 7, 14 and 30 days.",
+     "where": "Notebook › ⋯ (More)"
+    },
+    {
+     "id": "hide-a-colour-quiz",
+     "title": "Hide a colour quiz",
+     "how": "Choose ⋯ › Hide a colour and pick one.",
+     "more": "Tap a cover to peek; use Cover again or Show all.",
+     "where": "Notebook › ⋯ (More) › Hide a colour"
+    },
+    {
+     "id": "make-a-handout",
+     "title": "Make a handout",
+     "how": "Choose ⋯ › Make a handout and pick slides per page.",
+     "more": "It creates a new notebook with lines for notes.",
+     "where": "Notebook › ⋯ (More) › Make a handout"
+    }
+   ]
+  },
+  {
+   "id": "audio-focus-and-calculator",
+   "title": "Audio, focus and calculator",
+   "symbol": "waveform",
+   "intro": "Record the class, time yourself, work it out.",
+   "items": [
+    {
+     "id": "record-audio",
+     "title": "Record audio",
+     "how": "Tap Record › Start recording; tap once to stop.",
+     "where": "Notebook › toolbar › Record"
+    },
+    {
+     "id": "replay-with-your-ink",
+     "title": "Replay with your ink",
+     "how": "Tap Record, choose a recording, then Play.",
+     "more": "Ink written later is faded; tap ink to jump to that moment.",
+     "where": "Notebook › toolbar › Record › Recordings"
+    },
+    {
+     "id": "control-playback",
+     "title": "Control playback",
+     "how": "Use play, the slider and the speed button on the player.",
+     "more": "Speeds: 0.75×, 1×, 1.5×, 2×.",
+     "where": "Notebook › playback bar"
+    },
+    {
+     "id": "read-a-transcript",
+     "title": "Read a transcript",
+     "how": "Choose a recording’s Transcript and tap a line to hear it.",
+     "more": "From its ⋯ menu: Copy all, Put on page, Language, Write out again.",
+     "where": "Notebook › toolbar › Record › Transcript"
+    },
+    {
+     "id": "delete-a-recording",
+     "title": "Delete a recording",
+     "how": "Choose Move to Recycle Bin on the recording.",
+     "more": "You can restore it within 30 days.",
+     "where": "Notebook › toolbar › Record"
+    },
+    {
+     "id": "focus-timer-in-notes",
+     "title": "Focus timer in notes",
+     "how": "Choose ⋯ › Focus.",
+     "more": "The running timer shows in the top bar; tap it to open.",
+     "where": "Notebook › ⋯ (More) › Focus"
+    },
+    {
+     "id": "video-beside-your-notes",
+     "title": "Video beside your notes",
+     "how": "Play a Study With Me video, then open your notebook.",
+     "more": "Drag the player, pick S, M or L, collapse it, or minimise it into the timer.",
+     "where": "Study With Me, then Notebook"
+    },
+    {
+     "id": "use-the-calculator",
+     "title": "Use the calculator",
+     "how": "Choose ⋯ › Calculator.",
+     "more": "Drag, resize or minimise it; MENU has 12 modes.",
+     "where": "Notebook › ⋯ (More) › Calculator"
+    },
+    {
+     "id": "put-answers-on-the-page",
+     "title": "Put answers on the page",
+     "how": "Tap Put on page in the calculator.",
+     "more": "Put the answer, working, results or graph, or copy as LaTeX.",
+     "where": "Notebook › Calculator"
+    }
+   ]
+  },
+  {
+   "id": "share-keep-and-settings",
+   "title": "Export, present and lock",
+   "symbol": "square.and.arrow.up",
+   "intro": "Export, print, present and lock.",
+   "items": [
+    {
+     "id": "export-or-share",
+     "title": "Export or share",
+     "how": "Choose ⋯ › Export / Share, then Share / Save.",
+     "where": "Notebook › ⋯ (More) › Export / Share",
+     "picture": "press-editor-export.jpg"
+    },
+    {
+     "id": "choose-pages-to-export",
+     "title": "Choose pages to export",
+     "how": "Pick All, This page, Flagged or Choose.",
+     "more": "Choose lets you tap pages or type 1-3, 5, 8-.",
+     "where": "Notebook › ⋯ (More) › Export / Share › Pages",
+     "picture": "export-tapes.jpg"
+    },
+    {
+     "id": "choose-a-format",
+     "title": "Choose a format",
+     "how": "Pick PDF, Images (PNG) or Samut file.",
+     "more": "Samut file keeps the whole notebook editable, with recordings.",
+     "where": "Notebook › ⋯ (More) › Export / Share › Format"
+    },
+    {
+     "id": "choose-what-s-included",
+     "title": "Choose what’s included",
+     "how": "Switch writing, page background or inverted colours, and pick Editable or Flattened.",
+     "more": "Editable keeps PDF text selectable.",
+     "where": "Notebook › ⋯ (More) › Export / Share › Include"
+    },
+    {
+     "id": "practice-and-answer-sheets",
+     "title": "Practice and answer sheets",
+     "how": "Under Tapes choose All covered or All removed.",
+     "more": "All covered makes a practice sheet; All removed makes an answer sheet.",
+     "where": "Notebook › ⋯ (More) › Export / Share › Tapes"
+    },
+    {
+     "id": "print-your-pages",
+     "title": "Print your pages",
+     "how": "Tap Print in Export.",
+     "where": "Notebook › ⋯ (More) › Export / Share › Print"
+    },
+    {
+     "id": "present-full-screen",
+     "title": "Present full screen",
+     "how": "Choose ⋯ › Present.",
+     "more": "Swipe or tap the sides to turn pages; Pencil is a laser pointer; arrows, Space and Esc work.",
+     "where": "Notebook › ⋯ (More) › Present"
+    },
+    {
+     "id": "lock-a-notebook-2",
+     "title": "Lock a notebook",
+     "how": "Hold a notebook and tap Lock.",
+     "more": "Opens with Face ID, Touch ID or your lock password; Remove lock turns it off.",
+     "where": "Notebooks › hold a notebook"
+    },
+    {
+     "id": "choose-new-paper",
+     "title": "Choose new paper",
+     "how": "Set Paper colour and Paper pattern for new boards.",
+     "where": "Settings › Paper"
+    },
+    {
+     "id": "colour-the-bars",
+     "title": "Colour the bars",
+     "how": "Change Bar colours under Toolbar & bars.",
+     "more": "Icons on Auto stay readable over light or dark pages.",
+     "where": "Settings › Toolbar & bars"
+    }
+   ]
+  },
+  {
+   "id": "today",
+   "title": "Today",
+   "symbol": "sun.max",
+   "intro": "Your day on one page.",
+   "items": [
+    {
+     "id": "see-your-day-in-numbers",
+     "title": "See your day in numbers",
+     "how": "Tap Focused today, Today’s plan, Study streak or Due this week to open it.",
+     "where": "Today › top",
+     "go": "/",
+     "picture": "design-wide-today.jpg"
+    },
+    {
+     "id": "choose-your-today-cards",
+     "title": "Choose your Today cards",
+     "how": "Tap Customise, then show, hide or move cards up and down.",
+     "more": "Reset brings the first layout back.",
+     "where": "Today › Customise",
+     "go": "/"
+    },
+    {
+     "id": "look-at-your-day",
+     "title": "Look at Your day",
+     "how": "Tap a block to see what it is, or tap Open in Planner.",
+     "more": "Solid blocks are focus done; dotted blocks are plans and events.",
+     "where": "Today › Your day",
+     "go": "/"
+    },
+    {
+     "id": "write-a-study-log",
+     "title": "Write a study log",
+     "how": "Type one thing you learned and press Return.",
+     "more": "Tap x to remove a line; Yesterday’s line comes back to test you.",
+     "where": "Today › Study log",
+     "go": "/"
+    },
+    {
+     "id": "read-old-study-logs",
+     "title": "Read old study logs",
+     "how": "Tap Last 2 weeks.",
+     "where": "Today › Study log › Last 2 weeks",
+     "go": "/"
+    },
+    {
+     "id": "add-to-today-s-plan",
+     "title": "Add to Today’s plan",
+     "how": "Type in Add to today’s plan and press Return.",
+     "more": "Tick the circle when it is done; All tasks opens Tasks.",
+     "where": "Today › Today’s plan",
+     "go": "/",
+     "picture": "press-today.jpg"
+    },
+    {
+     "id": "start-focus-from-today",
+     "title": "Start focus from Today",
+     "how": "Tap Start focus, Pause or Resume.",
+     "more": "Open goes to the full Focus page.",
+     "where": "Today › Focus",
+     "go": "/"
+    },
+    {
+     "id": "check-your-schedule",
+     "title": "Check your schedule",
+     "how": "Look at the Schedule card, or tap Planner.",
+     "more": "After 20:00 it shows tomorrow.",
+     "where": "Today › Schedule",
+     "go": "/"
+    },
+    {
+     "id": "open-the-today-canvas-2",
+     "title": "Open the Today canvas",
+     "how": "Tap Open beside Today canvas.",
+     "more": "An endless page, one for each day; your recent notebooks are below it.",
+     "where": "Today › Today canvas & notebooks",
+     "go": "/"
+    },
+    {
+     "id": "check-this-week",
+     "title": "Check this week",
+     "how": "See focus time, tasks done and streak, or tap Insights.",
+     "where": "Today › This week",
+     "go": "/"
+    },
+    {
+     "id": "open-your-next-exam",
+     "title": "Open your next exam",
+     "how": "Tap the exam name with the days left.",
+     "more": "It turns red within 7 days.",
+     "where": "Today › top pill",
+     "go": "/tasks"
+    }
+   ]
+  },
+  {
+   "id": "tasks-and-projects",
+   "title": "Tasks and projects",
+   "symbol": "checklist",
+   "intro": "Type it the way you say it.",
+   "items": [
+    {
+     "id": "add-a-task",
+     "title": "Add a task",
+     "how": "Type in Add a task and press Return.",
+     "where": "Tasks",
+     "go": "/tasks"
+    },
+    {
+     "id": "type-dates-in-english",
+     "title": "Type dates in English",
+     "how": "Type words like \"essay fri 3pm\", \"tomorrow\", \"in 2 weeks\" or \"20 dec\".",
+     "more": "The date and time are taken out of the title.",
+     "where": "Any add-task field",
+     "go": "/tasks"
+    },
+    {
+     "id": "type-dates-in-thai",
+     "title": "Type dates in Thai",
+     "how": "Type words like พรุ่งนี้, วันศุกร์, อีก 3 วัน or 15 ม.ค.",
+     "more": "Thai times like 15.30 น. and Buddhist years work too.",
+     "where": "Any add-task field",
+     "go": "/tasks"
+    },
+    {
+     "id": "type-weekday-repeats",
+     "title": "Type weekday repeats",
+     "how": "Type \"gym every mon thu\" or ซ้อมทุกวันจันทร์ พฤหัส.",
+     "where": "Any add-task field",
+     "go": "/tasks"
+    },
+    {
+     "id": "filter-your-list",
+     "title": "Filter your list",
+     "how": "Tap Today, Upcoming, No date, Overdue, All open or Done.",
+     "where": "Tasks › chips",
+     "go": "/tasks"
+    },
+    {
+     "id": "tick-off-a-task",
+     "title": "Tick off a task",
+     "how": "Tap its circle.",
+     "more": "Tap again to mark it not done.",
+     "where": "Tasks",
+     "go": "/tasks"
+    },
+    {
+     "id": "change-the-date",
+     "title": "Change the date",
+     "how": "Tap a task, then Due.",
+     "more": "Today, Tomorrow, In 2 days, This weekend, Next week, Next month, Pick a date or No date.",
+     "where": "Tasks › tap a task › Due",
+     "go": "/tasks"
+    },
+    {
+     "id": "set-a-time",
+     "title": "Set a time",
+     "how": "Tap a task, then Time.",
+     "where": "Tasks › tap a task › Time",
+     "go": "/tasks"
+    },
+    {
+     "id": "set-priority-and-project",
+     "title": "Set priority and project",
+     "how": "Tap a task, then Priority or Project.",
+     "more": "High and Medium show a flag.",
+     "where": "Tasks › tap a task",
+     "go": "/tasks"
+    },
+    {
+     "id": "repeat-a-task",
+     "title": "Repeat a task",
+     "how": "Tap a task, then Repeat.",
+     "more": "The next one appears when you tick it.",
+     "where": "Tasks › tap a task › Repeat",
+     "go": "/tasks"
+    },
+    {
+     "id": "repeat-on-weekdays",
+     "title": "Repeat on weekdays",
+     "how": "Tap Weekdays, tick the days, then tap Save.",
+     "where": "Tasks › tap a task › Repeat › Weekdays",
+     "go": "/tasks"
+    },
+    {
+     "id": "add-steps-to-a-task",
+     "title": "Add steps to a task",
+     "how": "Tap Checklist, then + to add a step.",
+     "more": "Tap a name to rename it, or swipe to delete.",
+     "where": "Tasks › tap a task › Checklist",
+     "go": "/tasks"
+    },
+    {
+     "id": "rename-delete-or-focus",
+     "title": "Rename, delete or focus",
+     "how": "Tap a task, then Rename, Delete or Focus on this.",
+     "more": "Tasks made from a notebook also have Open the page.",
+     "where": "Tasks › tap a task",
+     "go": "/tasks"
+    },
+    {
+     "id": "make-a-project",
+     "title": "Make a project",
+     "how": "Tap New project.",
+     "more": "The top numbers show active, open, overdue and done this month.",
+     "where": "Projects › New project",
+     "go": "/projects"
+    },
+    {
+     "id": "move-a-project-on-the-board",
+     "title": "Move a project on the board",
+     "how": "Hold a project, tap Move to, and pick a column.",
+     "more": "Planned, Active, Paused, Completed or Archived.",
+     "where": "Projects › hold a project",
+     "go": "/projects"
+    },
+    {
+     "id": "manage-a-project",
+     "title": "Manage a project",
+     "how": "Hold a project for Rename, Add a task or Delete project.",
+     "where": "Projects › hold a project",
+     "go": "/projects"
+    },
+    {
+     "id": "keep-project-details",
+     "title": "Keep project details",
+     "how": "Open Details, notes & milestones.",
+     "more": "Add an end date, notes, milestones and tasks.",
+     "where": "Projects › hold a project",
+     "go": "/projects"
+    }
+   ]
+  },
+  {
+   "id": "exams",
+   "title": "Exams",
+   "symbol": "graduationcap",
+   "intro": "A study plan that adjusts itself.",
+   "items": [
+    {
+     "id": "add-an-exam",
+     "title": "Add an exam",
+     "how": "Tap Exam and type a name and date, like \"Pharmacology 15 Jan\".",
+     "more": "Thai works too; with no date it is set two weeks away.",
+     "where": "Tasks › Exam",
+     "go": "/tasks",
+     "picture": "design-wide-tasks.jpg"
+    },
+    {
+     "id": "make-a-study-plan",
+     "title": "Make a study plan",
+     "how": "Tick the decks and notebooks it covers, then tap Plan.",
+     "more": "Samut spreads the work out and keeps the last day for revision.",
+     "where": "Tasks › exam › Plan study",
+     "go": "/tasks"
+    },
+    {
+     "id": "follow-the-plan",
+     "title": "Follow the plan",
+     "how": "Tap an exam to see days left and tick off study tasks.",
+     "more": "Change the plan is here too.",
+     "where": "Tasks › Exams",
+     "go": "/tasks",
+     "picture": "exam-plan.jpg"
+    },
+    {
+     "id": "catch-up-missed-days",
+     "title": "Catch up missed days",
+     "how": "Tap Fit it into the days left.",
+     "more": "Missed tasks also move by themselves, with Undo.",
+     "where": "Tasks › exam › Study plan",
+     "go": "/tasks"
+    },
+    {
+     "id": "link-a-flashcard-deck",
+     "title": "Link a flashcard deck",
+     "how": "Tick a deck when you plan study.",
+     "more": "The exam shows how many cards a day, and new cards are paced to it.",
+     "where": "Tasks › exam › Plan study",
+     "go": "/tasks"
+    },
+    {
+     "id": "change-or-finish-an-exam",
+     "title": "Change or finish an exam",
+     "how": "Tap the date, Mark the exam done or Delete exam.",
+     "more": "Past exams are listed separately; deleting keeps the study tasks.",
+     "where": "Tasks › tap an exam",
+     "go": "/tasks"
+    },
+    {
+     "id": "review-a-page-later-2",
+     "title": "Review a page later",
+     "how": "Tick a page review when you have done it.",
+     "more": "The next review comes after 1, 3, 7, 14 then 30 days.",
+     "where": "Tasks",
+     "go": "/tasks"
+    }
+   ]
+  },
+  {
+   "id": "planner",
+   "title": "Planner",
+   "symbol": "calendar",
+   "intro": "Day, week and month, with your iPad’s calendars.",
+   "items": [
+    {
+     "id": "change-the-view",
+     "title": "Change the view",
+     "how": "Tap Day, Week or Month.",
+     "more": "Use the arrows or Today to move.",
+     "where": "Planner › top",
+     "go": "/planner",
+     "picture": "press-planner.jpg"
+    },
+    {
+     "id": "plan-a-task",
+     "title": "Plan a task",
+     "how": "Tap a task in To plan to put it in the next free half hour.",
+     "more": "Or hold it and drag it onto an hour.",
+     "where": "Planner › Day › To plan",
+     "go": "/planner"
+    },
+    {
+     "id": "plan-at-a-chosen-time",
+     "title": "Plan at a chosen time",
+     "how": "Tap an empty hour and type what you will do.",
+     "where": "Planner › Day",
+     "go": "/planner"
+    },
+    {
+     "id": "move-and-resize-blocks",
+     "title": "Move and resize blocks",
+     "how": "Hold a block and drag it, or drag its bottom edge.",
+     "more": "Times snap to 15 minutes; events you can edit move too.",
+     "where": "Planner › Day",
+     "go": "/planner"
+    },
+    {
+     "id": "use-a-planned-block",
+     "title": "Use a planned block",
+     "how": "Tap a task block for Mark done, Focus on this or Remove from the day.",
+     "where": "Planner › Day › tap a block",
+     "go": "/planner"
+    },
+    {
+     "id": "pick-any-day",
+     "title": "Pick any day",
+     "how": "Tap Go to and choose a date.",
+     "where": "Planner › Day",
+     "go": "/planner"
+    },
+    {
+     "id": "write-on-the-day-page",
+     "title": "Write on the day page",
+     "how": "Tap Open the day page.",
+     "more": "An endless page for that date.",
+     "where": "Planner › Day",
+     "go": "/planner"
+    },
+    {
+     "id": "read-week-and-month",
+     "title": "Read Week and Month",
+     "how": "Tap a day to open it, or tap an event to edit it.",
+     "more": "Month shows events, tasks and focus time.",
+     "where": "Planner › Week or Month",
+     "go": "/planner"
+    },
+    {
+     "id": "add-an-event",
+     "title": "Add an event",
+     "how": "Tap Add event, fill in Title and times, then tap Add.",
+     "more": "Add a Location or video call, notes and a URL if you like.",
+     "where": "Planner › Add event",
+     "go": "/planner",
+     "picture": "press-planner-shelleventeditor.jpg"
+    },
+    {
+     "id": "make-an-all-day-event",
+     "title": "Make an all-day event",
+     "how": "Turn on All day.",
+     "where": "Planner › Add event",
+     "go": "/planner"
+    },
+    {
+     "id": "repeat-an-event",
+     "title": "Repeat an event",
+     "how": "Tap Repeat and choose how often.",
+     "more": "Every day, weekday, week, 2 weeks, month or year, with an End repeat date if wanted.",
+     "where": "Planner › event › Repeat",
+     "go": "/planner"
+    },
+    {
+     "id": "set-event-alerts",
+     "title": "Set event alerts",
+     "how": "Tap Alert or Second alert and pick a time.",
+     "more": "From at time of event to 1 week before.",
+     "where": "Planner › event › Alerts",
+     "go": "/planner"
+    },
+    {
+     "id": "choose-calendar-and-colour",
+     "title": "Choose calendar and colour",
+     "how": "Tap Calendar or Colour.",
+     "more": "Colour is for Samut events only.",
+     "where": "Planner › event",
+     "go": "/planner"
+    },
+    {
+     "id": "delete-an-event",
+     "title": "Delete an event",
+     "how": "Tap the event, then Delete event.",
+     "more": "Change read-only calendars in the Calendar app.",
+     "where": "Planner › tap an event",
+     "go": "/planner"
+    },
+    {
+     "id": "show-apple-calendar-events",
+     "title": "Show Apple Calendar events",
+     "how": "Turn on Show iPad calendars.",
+     "more": "Google and Outlook show too if the iPad has them.",
+     "where": "Settings › Calendars",
+     "go": "settings:calendars"
+    },
+    {
+     "id": "pick-which-calendars-show",
+     "title": "Pick which calendars show",
+     "how": "Turn each account or calendar on or off.",
+     "where": "Settings › Calendars",
+     "go": "settings:calendars"
+    }
+   ]
+  },
+  {
+   "id": "focus",
+   "title": "Focus",
+   "symbol": "timer",
+   "intro": "Four rooms, one timer.",
+   "items": [
+    {
+     "id": "choose-a-room",
+     "title": "Choose a room",
+     "how": "Tap Timer, Cookie oven, Café or Study with me.",
+     "more": "Switching rooms does not stop the timer.",
+     "where": "Focus › top",
+     "go": "/focus",
+     "picture": "focus-ready-timer.jpg"
+    },
+    {
+     "id": "start-and-stop",
+     "title": "Start and stop",
+     "how": "Tap Start, then Pause, Resume or End.",
+     "more": "Sessions are saved and count in Insights.",
+     "where": "Focus",
+     "go": "/focus"
+    },
+    {
+     "id": "pick-the-length",
+     "title": "Pick the length",
+     "how": "Tap the length line and choose 25 min, 50 min or Your own.",
+     "more": "No limit counts up until you end it.",
+     "where": "Focus › under the time",
+     "go": "/focus"
+    },
+    {
+     "id": "say-what-you-work-on",
+     "title": "Say what you work on",
+     "how": "Tap What are you working on and pick a task, project or your own words.",
+     "where": "Focus",
+     "go": "/focus"
+    },
+    {
+     "id": "take-breaks",
+     "title": "Take breaks",
+     "how": "Tap Start break, One more or Skip break.",
+     "more": "Take a break now is in the length menu.",
+     "where": "Focus › after a session",
+     "go": "/focus"
+    },
+    {
+     "id": "hide-the-buttons",
+     "title": "Hide the buttons",
+     "how": "Tap the picture while the timer runs, and tap again to show them.",
+     "where": "Focus",
+     "go": "/focus"
+    },
+    {
+     "id": "go-full-screen",
+     "title": "Go full screen",
+     "how": "Tap Full screen; use Show the tabs or Leave Focus to get out.",
+     "more": "Full-screen rooms can be turned off in Focus settings.",
+     "where": "Focus › top",
+     "go": "/focus"
+    },
+    {
+     "id": "change-the-ring-colour",
+     "title": "Change the ring colour",
+     "how": "Tap Colour and pick one.",
+     "where": "Focus › Timer",
+     "go": "/focus"
+    },
+    {
+     "id": "order-a-drink",
+     "title": "Order a drink",
+     "how": "Tap Order, choose drink, size and sweetness, then Order and start.",
+     "more": "You can put your name on the cup; size sets the time.",
+     "where": "Focus › Café › Order",
+     "go": "/focus",
+     "picture": "focus-order-drink.jpg"
+    },
+    {
+     "id": "bake-a-cookie",
+     "title": "Bake a cookie",
+     "how": "Tap Order, choose a cookie, then Order and start.",
+     "more": "Choose Plain or Sprinkles; on a break, tap the cookie to decorate it.",
+     "where": "Focus › Cookie oven › Order",
+     "go": "/focus",
+     "picture": "focus-ready-cookie.jpg"
+    },
+    {
+     "id": "collect-stamps",
+     "title": "Collect stamps",
+     "how": "Finish sessions to fill the stamp card and unlock new treats.",
+     "where": "Focus › Order › Stamp card",
+     "go": "/focus"
+    },
+    {
+     "id": "see-today-s-tray",
+     "title": "See today’s tray",
+     "how": "Tap Tray.",
+     "more": "A session stopped early leaves a pale cookie.",
+     "where": "Focus › Cookie oven",
+     "go": "/focus"
+    },
+    {
+     "id": "play-caf-sounds",
+     "title": "Play café sounds",
+     "how": "Tap Sound and choose Café, Rain or Fire.",
+     "more": "Volume is Quiet, Medium or Loud.",
+     "where": "Focus › Café › Sound",
+     "go": "/focus",
+     "picture": "focus-ready-cafe.jpg"
+    },
+    {
+     "id": "see-past-sessions",
+     "title": "See past sessions",
+     "how": "Tap the line showing today’s time and sessions.",
+     "more": "Arrows move between days.",
+     "where": "Focus › bottom",
+     "go": "/focus"
+    },
+    {
+     "id": "review-cards-on-a-break",
+     "title": "Review cards on a break",
+     "how": "Tap the flashcards due line.",
+     "where": "Focus › break",
+     "go": "/focus"
+    },
+    {
+     "id": "set-automatic-starts",
+     "title": "Set automatic starts",
+     "how": "Turn on Start the break by itself or Start the next session by itself.",
+     "where": "Focus › Focus settings",
+     "go": "/focus",
+     "picture": "focus-settings.jpg"
+    },
+    {
+     "id": "set-sounds-and-alerts",
+     "title": "Set sounds and alerts",
+     "how": "Turn Sound when a session ends or Notification when a session ends on or off.",
+     "more": "The notification also arrives when the iPad is locked.",
+     "where": "Focus › Focus settings",
+     "go": "/focus"
+    },
+    {
+     "id": "keep-the-screen-awake",
+     "title": "Keep the screen awake",
+     "how": "Turn on Keep the screen on while it runs.",
+     "where": "Focus › Focus settings",
+     "go": "/focus"
+    },
+    {
+     "id": "set-the-long-break",
+     "title": "Set the long break",
+     "how": "Choose After how many sessions and the Length.",
+     "where": "Focus › Focus settings › Long break",
+     "go": "/focus"
+    }
+   ]
+  },
+  {
+   "id": "study-with-me",
+   "title": "Study With Me",
+   "symbol": "play.rectangle",
+   "intro": "Videos that keep you company.",
+   "items": [
+    {
+     "id": "add-a-video",
+     "title": "Add a video",
+     "how": "Tap Add video and paste a YouTube link.",
+     "where": "Study With Me › Add video",
+     "go": "/study"
+    },
+    {
+     "id": "play-a-video",
+     "title": "Play a video",
+     "how": "Tap a video, or Play all.",
+     "more": "It floats so you can keep taking notes; Next plays the next one.",
+     "where": "Study With Me",
+     "go": "/study"
+    },
+    {
+     "id": "find-and-sort-videos",
+     "title": "Find and sort videos",
+     "how": "Type in the search field or tap the sort button.",
+     "more": "Search title, creator or group; sort by date added, name or creator.",
+     "where": "Study With Me",
+     "go": "/study"
+    },
+    {
+     "id": "browse-your-library",
+     "title": "Browse your library",
+     "how": "Tap All videos, Favourites, Recently added or a group.",
+     "more": "Tap the heart under a video to favourite it.",
+     "where": "Study With Me › left list",
+     "go": "/study"
+    },
+    {
+     "id": "make-a-playlist",
+     "title": "Make a playlist",
+     "how": "Tap New playlist and name it.",
+     "where": "Study With Me › New playlist",
+     "go": "/study"
+    },
+    {
+     "id": "manage-one-video",
+     "title": "Manage one video",
+     "how": "Tap ⋯ under a video to add it to a playlist, group it or delete it.",
+     "more": "Inside a playlist, Arrange moves it up or down.",
+     "where": "Study With Me › ⋯",
+     "go": "/study"
+    },
+    {
+     "id": "manage-a-playlist",
+     "title": "Manage a playlist",
+     "how": "Hold a playlist for Play all, Add videos, Arrange by or Delete playlist.",
+     "where": "Study With Me › hold a playlist",
+     "go": "/study"
+    },
+    {
+     "id": "edit-many-videos",
+     "title": "Edit many videos",
+     "how": "Tap Select, pick videos, then choose an action.",
+     "more": "Add to playlist, Group, Favourite, Remove from playlist or Delete.",
+     "where": "Study With Me › Select",
+     "go": "/study"
+    },
+    {
+     "id": "study-in-the-video-room",
+     "title": "Study in the video room",
+     "how": "Tap Video, pick a video or playlist, then tap Start.",
+     "more": "Tap the big screen to play or pause; it goes on where you left it.",
+     "where": "Focus › Study with me › Video",
+     "go": "/focus",
+     "picture": "focus-ready-video.jpg"
+    },
+    {
+     "id": "set-how-video-follows-the-timer",
+     "title": "Set how video follows the timer",
+     "how": "Tap Settings and turn the three switches on or off.",
+     "more": "Start with the session, Pause with the timer, Play on the big screen.",
+     "where": "Focus › Study with me › Settings",
+     "go": "/focus"
+    }
+   ]
+  },
+  {
+   "id": "flashcards",
+   "title": "Flashcards",
+   "symbol": "rectangle.on.rectangle",
+   "intro": "Cards that come back just before you forget.",
+   "items": [
+    {
+     "id": "make-a-deck",
+     "title": "Make a deck",
+     "how": "Tap New deck, name it, type one card per line, then tap Add.",
+     "more": "Write question :: answer; a dash or = works too, and you can paste a list.",
+     "where": "Today › Flashcards › New deck",
+     "go": "/"
+    },
+    {
+     "id": "import-from-anki",
+     "title": "Import from Anki",
+     "how": "Tap Import, then Anki deck, and pick an .apkg or .colpkg file.",
+     "more": "Works with new and old Anki files, with pictures and covered labels. You can keep Anki’s review progress. When it’s done, tap Start learning.",
+     "where": "Today › Flashcards › Import",
+     "go": "/",
+     "picture": "press-cards-import.jpg"
+    },
+    {
+     "id": "import-text-or-pdf",
+     "title": "Import text or PDF",
+     "how": "Tap Import, then Text or spreadsheet, or PDF or zip.",
+     "more": "A PDF needs a table of words and meanings; check the preview before importing.",
+     "where": "Today › Flashcards › Import",
+     "go": "/"
+    },
+    {
+     "id": "cards-from-highlights-2",
+     "title": "Cards from highlights",
+     "how": "Tap Import, then From a notebook’s highlights, and pick a notebook.",
+     "more": "Highlighted words become fill-in-the-blank cards.",
+     "where": "Today › Flashcards › Import",
+     "go": "/"
+    },
+    {
+     "id": "study-today-s-cards",
+     "title": "Study today’s cards",
+     "how": "Tap Study now, or tap one deck.",
+     "more": "The bars show the next 7 days.",
+     "where": "Today › Flashcards",
+     "go": "/"
+    },
+    {
+     "id": "answer-a-card",
+     "title": "Answer a card",
+     "how": "Tap Show answer, then Again, Hard, Good or Easy.",
+     "more": "Each button shows when the card comes back.",
+     "where": "Study screen",
+     "go": "/",
+     "picture": "card-answers.jpg"
+    },
+    {
+     "id": "undo-or-skip",
+     "title": "Undo or skip",
+     "how": "Tap Undo or Skip for now.",
+     "more": "With a keyboard: Space, 1 to 4, Command-Z and S.",
+     "where": "Study screen › bottom",
+     "go": "/"
+    },
+    {
+     "id": "practise-what-you-forgot",
+     "title": "Practise what you forgot",
+     "how": "Tap Practise at the end, then Not yet or Got it.",
+     "more": "Practice does not change when cards come back.",
+     "where": "Study screen › finish",
+     "go": "/",
+     "picture": "card-finish.jpg"
+    },
+    {
+     "id": "study-more-new-cards",
+     "title": "Study more new cards",
+     "how": "Tap Study more.",
+     "where": "Today › Flashcards or the finish screen",
+     "go": "/"
+    },
+    {
+     "id": "find-a-card-s-page",
+     "title": "Find a card’s page",
+     "how": "Tap the page name under the answer.",
+     "more": "For cards made from a notebook.",
+     "where": "Study screen",
+     "go": "/"
+    },
+    {
+     "id": "take-a-quiz",
+     "title": "Take a quiz",
+     "how": "Hold a deck and tap Quiz (multiple choice).",
+     "more": "It needs 4 cards with different answers; keys 1 to 4 and Return work.",
+     "where": "Today › Flashcards › hold a deck",
+     "go": "/",
+     "picture": "press-cards-quiz.jpg"
+    },
+    {
+     "id": "study-answer-first",
+     "title": "Study answer first",
+     "how": "Hold a deck and tap Study answer first.",
+     "more": "You see the answer and say the question.",
+     "where": "Today › Flashcards › hold a deck",
+     "go": "/"
+    },
+    {
+     "id": "set-the-pace",
+     "title": "Set the pace",
+     "how": "Hold a deck, tap New cards a day, and choose.",
+     "more": "Samut’s pace, paced to your exam, a number, or All at once.",
+     "where": "Today › Flashcards › hold a deck",
+     "go": "/"
+    },
+    {
+     "id": "edit-cards",
+     "title": "Edit cards",
+     "how": "Hold a deck and tap Edit cards or Add cards.",
+     "more": "Tap a card to change it, or swipe to delete.",
+     "where": "Today › Flashcards › hold a deck",
+     "go": "/"
+    },
+    {
+     "id": "share-a-deck",
+     "title": "Share a deck",
+     "how": "Hold a deck, tap Share, then Export as Anki or Export as text.",
+     "where": "Today › Flashcards › hold a deck › Share",
+     "go": "/"
+    },
+    {
+     "id": "manage-a-deck",
+     "title": "Manage a deck",
+     "how": "Hold a deck for Study all now, Rename, Start over or Delete deck.",
+     "where": "Today › Flashcards › hold a deck",
+     "go": "/"
+    },
+    {
+     "id": "get-a-daily-reminder",
+     "title": "Get a daily reminder",
+     "how": "Tap Remind me to study each day and pick a time.",
+     "more": "Turn off is in the same menu.",
+     "where": "Today › Flashcards",
+     "go": "/"
+    },
+    {
+     "id": "start-learning-after-an-import",
+     "title": "Start learning after an import",
+     "how": "When the import is done, tap Start learning.",
+     "more": "Later, find the deck under Flashcards on Today.",
+     "go": "/"
+    }
+   ]
+  },
+  {
+   "id": "insights-and-handwriting",
+   "title": "Insights and My handwriting",
+   "symbol": "chart.bar",
+   "intro": "How you study, and your own letters.",
+   "items": [
+    {
+     "id": "see-your-insights",
+     "title": "See your Insights",
+     "how": "Tap 14 days, 30 days or 90 days.",
+     "more": "See minutes a day, streak, tasks done and where your focus went.",
+     "where": "Insights",
+     "go": "/analytics",
+     "picture": "press-insights.jpg"
+    },
+    {
+     "id": "make-your-handwriting",
+     "title": "Make your handwriting",
+     "how": "Tap New handwriting and write each letter in its box.",
+     "more": "It saves as you go; only the Pencil writes unless Finger draws too is on.",
+     "where": "Settings › My handwriting",
+     "go": "settings:handwriting"
+    },
+    {
+     "id": "write-english-thai-and-numbers",
+     "title": "Write English, Thai and numbers",
+     "how": "Tap the English, ไทย or Numbers & symbols tab.",
+     "where": "My handwriting grid",
+     "go": "settings:handwriting"
+    },
+    {
+     "id": "add-letter-versions",
+     "title": "Add letter versions",
+     "how": "Tap Write another to keep a second or third shape.",
+     "more": "Choose box size XS, S, M or L.",
+     "where": "My handwriting grid",
+     "go": "settings:handwriting"
+    },
+    {
+     "id": "keep-several-handwritings",
+     "title": "Keep several handwritings",
+     "how": "Make another one, then choose Default in the Text tool.",
+     "more": "Each can be renamed or deleted from its menu.",
+     "where": "Settings › My handwriting",
+     "go": "settings:handwriting"
+    },
+    {
+     "id": "learn-from-my-words",
+     "title": "Learn from my words",
+     "how": "Tap Learn from my words and write the short lines.",
+     "more": "It learns your spacing; you can skip any line.",
+     "where": "Notebook › Text › My handwriting",
+     "go": "settings:handwriting"
+    }
+   ]
+  },
+  {
+   "id": "widgets",
+   "title": "Widgets",
+   "symbol": "square.grid.2x2",
+   "intro": "Samut on your Home and Lock Screen.",
+   "items": [
+    {
+     "id": "add-a-widget",
+     "title": "Add a widget",
+     "how": "Hold the Home Screen, tap Edit, Add Widget, then Samut.",
+     "more": "Open Samut once so widgets can fill in.",
+     "where": "iPad Home Screen"
+    },
+    {
+     "id": "today-widget",
+     "title": "Today widget",
+     "how": "Add Today to see your plan, next class and exam days.",
+     "more": "Small, medium, large, extra large, and two Lock Screen shapes.",
+     "where": "Home Screen or Lock Screen",
+     "go": "/",
+     "picture": "w-today.jpg"
+    },
+    {
+     "id": "plan-widget",
+     "title": "Plan widget",
+     "how": "Add Plan and tap a circle to tick a task.",
+     "more": "Small, medium or large; large has Add a task.",
+     "where": "Home Screen",
+     "go": "/tasks"
+    },
+    {
+     "id": "exam-widget",
+     "title": "Exam widget",
+     "how": "Add Exam to see days left and your study plan.",
+     "more": "Small, medium, large or three Lock Screen shapes; Add exam and Plan study open Samut.",
+     "where": "Home Screen or Lock Screen",
+     "go": "/tasks",
+     "picture": "w-exam.jpg"
+    },
+    {
+     "id": "flash-cards-widget",
+     "title": "Flash cards widget",
+     "how": "Add Flash cards, then tap Study now.",
+     "more": "Small, medium, large, and a round Lock Screen one.",
+     "where": "Home Screen or Lock Screen",
+     "go": "/",
+     "picture": "w-cards.jpg"
+    },
+    {
+     "id": "continue-widget",
+     "title": "Continue widget",
+     "how": "Add Continue and tap it to go back to your page.",
+     "more": "Small, medium or large; QUICK NOTE + opens today’s page, and locked notebooks never show.",
+     "where": "Home Screen",
+     "go": "/documents"
+    },
+    {
+     "id": "focus-widget",
+     "title": "Focus widget",
+     "how": "Pick 25, 50 or 90 minutes and tap Start focus.",
+     "more": "Small, medium, large, and a round Lock Screen one; Pause and Finish work without opening Samut.",
+     "where": "Home Screen or Lock Screen",
+     "go": "/focus",
+     "picture": "w-focus.jpg"
+    },
+    {
+     "id": "week-widget",
+     "title": "Week widget",
+     "how": "Add Week to see focus time and your streak.",
+     "more": "Small, medium or large.",
+     "where": "Home Screen",
+     "go": "/analytics",
+     "picture": "w-week.jpg"
+    },
+    {
+     "id": "widgets-follow-your-look",
+     "title": "Widgets follow your look",
+     "how": "Choose a theme in Samut and the widgets match it.",
+     "more": "They also work in dark mode.",
+     "where": "Settings › Theme & fonts",
+     "go": "settings:appearance",
+     "picture": "w-dark.jpg"
+    }
+   ]
+  },
+  {
+   "id": "looks-and-settings",
+   "title": "Looks and settings",
+   "symbol": "paintbrush",
+   "intro": "Make it yours.",
+   "items": [
+    {
+     "id": "search-settings",
+     "title": "Search settings",
+     "how": "Type in Search settings.",
+     "more": "The switches and menus work right in the results.",
+     "where": "Settings",
+     "go": "settings:appearance"
+    },
+    {
+     "id": "pick-a-theme",
+     "title": "Pick a theme",
+     "how": "Tap Original, Cute, Minimal or Midnight.",
+     "more": "Midnight is always dark.",
+     "where": "Settings › Theme & fonts",
+     "go": "settings:appearance",
+     "picture": "settings-look.jpg"
+    },
+    {
+     "id": "use-a-paper-theme",
+     "title": "Use a Paper theme",
+     "how": "Tap Classic, Muted, Sage, Blush, Pink or Ocean under Paper.",
+     "where": "Settings › Theme & fonts",
+     "go": "settings:appearance"
+    },
+    {
+     "id": "light-or-dark",
+     "title": "Light or dark",
+     "how": "Choose Light, Dark or System.",
+     "where": "Settings › Theme & fonts › Light or dark",
+     "go": "settings:appearance"
+    },
+    {
+     "id": "change-the-colour",
+     "title": "Change the colour",
+     "how": "Tap a dot under Accent colour or Cute colour.",
+     "more": "Shown for the Original and Cute themes.",
+     "where": "Settings › Theme & fonts",
+     "go": "settings:appearance"
+    },
+    {
+     "id": "choose-fonts",
+     "title": "Choose fonts",
+     "how": "Tap Heading font or Text font.",
+     "where": "Settings › Theme & fonts › Fonts",
+     "go": "settings:appearance"
+    },
+    {
+     "id": "calm-the-screen",
+     "title": "Calm the screen",
+     "how": "Turn on Reduce transparency or Reduce motion.",
+     "where": "Settings › Theme & fonts › Comfort",
+     "go": "settings:appearance"
+    },
+    {
+     "id": "move-the-toolbar-2",
+     "title": "Move the toolbar",
+     "how": "Choose Top, Bottom, Left or Right.",
+     "more": "You can also drag the toolbar’s grip.",
+     "where": "Settings › Toolbar & bars › Toolbar position",
+     "go": "settings:bars"
+    },
+    {
+     "id": "set-pen-colours",
+     "title": "Set pen colours",
+     "how": "Tap a colour to change it, or hold it to move or remove it.",
+     "more": "Pen colours and Highlighter colours each have + and Reset.",
+     "where": "Settings › Toolbar & bars › Ink colours",
+     "go": "settings:bars",
+     "picture": "settings-bars.jpg"
+    },
+    {
+     "id": "pick-a-bar-style",
+     "title": "Pick a bar style",
+     "how": "Tap Paper theme, Theme accent, Clear (Auto) or My own.",
+     "more": "Reset bar colours puts everything back to Auto.",
+     "where": "Settings › Toolbar & bars › Bar colours",
+     "go": "settings:bars"
+    },
+    {
+     "id": "colour-the-notebook-tabs",
+     "title": "Colour the notebook tabs",
+     "how": "Choose Auto, Paper theme, in turn, or One colour.",
+     "where": "Settings › Toolbar & bars › Bar colours",
+     "go": "settings:bars"
+    },
+    {
+     "id": "colour-each-bar-part",
+     "title": "Colour each bar part",
+     "how": "Tap the preview, or Whole top bar, Whole toolbar, Top bar parts, Toolbar rows or Each tool.",
+     "more": "Set the Background and Icons separately.",
+     "where": "Settings › Toolbar & bars › Bar colours",
+     "go": "settings:bars"
+    },
+    {
+     "id": "arrange-your-tools",
+     "title": "Arrange your tools",
+     "how": "Use the arrows to reorder and the switches to show or hide tools.",
+     "where": "Settings › Toolbar & bars › Tools",
+     "go": "settings:bars"
+    },
+    {
+     "id": "change-the-icons",
+     "title": "Change the icons",
+     "how": "Tap App icons, pick an icon, then choose Samut icons & emoji or My picture.",
+     "more": "Reset all brings the first icons back.",
+     "where": "Settings › Sidebar & icons › App icons",
+     "go": "settings:menu"
+    },
+    {
+     "id": "hide-sidebar-sections",
+     "title": "Hide sidebar sections",
+     "how": "Turn sections off under Show in the sidebar.",
+     "more": "Notebooks, Today and Settings always show.",
+     "where": "Settings › Sidebar & icons",
+     "go": "settings:menu"
+    },
+    {
+     "id": "add-pets",
+     "title": "Add pets",
+     "how": "Tap a pet to let it wander on screen, and tap again to send it home.",
+     "more": "You can tap a pet or drag it anywhere.",
+     "where": "Settings › Pets",
+     "go": "settings:pets",
+     "picture": "press-settings-pets.jpg"
+    },
+    {
+     "id": "choose-finger-or-pencil",
+     "title": "Choose finger or Pencil",
+     "how": "Tap Fingers and Pencil and choose a mode.",
+     "more": "Pencil writes, Pencil only or Finger draws too.",
+     "where": "Settings › Pencil & touch › Touch",
+     "go": "settings:pencil"
+    },
+    {
+     "id": "tune-the-pencil",
+     "title": "Tune the Pencil",
+     "how": "Set Pencil pressure to Soft, Normal or Firm.",
+     "more": "Scratch to erase and Pressure sensitivity are here too.",
+     "where": "Settings › Pencil & touch › Pencil",
+     "go": "settings:pencil"
+    },
+    {
+     "id": "set-new-paper",
+     "title": "Set new paper",
+     "how": "Choose Paper colour and Paper pattern.",
+     "more": "These are for new boards.",
+     "where": "Settings › Paper & page › New pages",
+     "go": "settings:paper"
+    },
+    {
+     "id": "colour-around-the-pages",
+     "title": "Colour around the pages",
+     "how": "Pick a colour for the light and dark themes.",
+     "more": "Custom colour lets you pick any colour.",
+     "where": "Settings › Paper & page › Around the pages",
+     "go": "settings:paper"
+    }
+   ]
+  },
+  {
+   "id": "safety-and-sync",
+   "title": "Safety and sync",
+   "symbol": "lock.shield",
+   "intro": "Where your notes are, and how they stay safe.",
+   "items": [
+    {
+     "id": "check-your-account-and-sync",
+     "title": "Check your account and sync",
+     "how": "See Signed in as, and tap Sync now.",
+     "more": "It shows Up to date, Syncing or Offline; when signed out it says Sign in.",
+     "where": "Settings › Account",
+     "go": "settings:account"
+    },
+    {
+     "id": "sign-out",
+     "title": "Sign out",
+     "how": "Tap Sign out.",
+     "more": "Your notebooks stay on this iPad.",
+     "where": "Settings › Account",
+     "go": "settings:account"
+    },
+    {
+     "id": "delete-my-account",
+     "title": "Delete my account",
+     "how": "Tap Delete my account, type DELETE, then tap Delete account.",
+     "more": "Cloud data is deleted for good; notes on this iPad stay.",
+     "where": "Settings › Account",
+     "go": "settings:account"
+    },
+    {
+     "id": "keep-notes-in-icloud",
+     "title": "Keep notes in iCloud",
+     "how": "Tap Use iCloud and choose a folder.",
+     "more": "Choose the same folder on your other iPad.",
+     "where": "Settings › Where notes are kept",
+     "go": "settings:keep"
+    },
+    {
+     "id": "use-another-cloud-folder",
+     "title": "Use another cloud folder",
+     "how": "Tap Google Drive, OneDrive or another folder.",
+     "more": "Dropbox works too.",
+     "where": "Settings › Where notes are kept",
+     "go": "settings:keep"
+    },
+    {
+     "id": "check-or-stop-your-folder",
+     "title": "Check or stop your folder",
+     "how": "Tap Check now, or Stop using the folder.",
+     "more": "Your notes stay on the iPad and in the folder.",
+     "where": "Settings › Where notes are kept",
+     "go": "settings:keep"
+    },
+    {
+     "id": "skip-samut-s-cloud",
+     "title": "Skip Samut’s cloud",
+     "how": "Turn off Keep notebooks there too.",
+     "more": "Shown when signed in and your own folder is up to date.",
+     "where": "Settings › Where notes are kept › Samut’s cloud",
+     "go": "settings:keep"
+    },
+    {
+     "id": "turn-on-automatic-backup",
+     "title": "Turn on automatic backup",
+     "how": "Switch on Save copies on this iPad or a Back up to folder.",
+     "more": "iCloud Drive, Google Drive, OneDrive, Dropbox or another folder.",
+     "where": "Settings › Backup & files › Automatic backup",
+     "go": "settings:storage"
+    },
+    {
+     "id": "set-backup-options",
+     "title": "Set backup options",
+     "how": "Choose How often and Older copies kept, or tap Back up now.",
+     "more": "Change a backup folder is here too.",
+     "where": "Settings › Backup & files",
+     "go": "settings:storage"
+    },
+    {
+     "id": "back-up-everything",
+     "title": "Back up everything",
+     "how": "Tap Back up to make one zip file.",
+     "where": "Settings › Backup & files › Everything in one file",
+     "go": "settings:storage"
+    },
+    {
+     "id": "restore-a-backup",
+     "title": "Restore a backup",
+     "how": "Tap Restore and choose the zip.",
+     "more": "It replaces everything on this iPad.",
+     "where": "Settings › Backup & files › Everything in one file",
+     "go": "settings:storage"
+    },
+    {
+     "id": "bring-files-from-the-cloud",
+     "title": "Bring files from the cloud",
+     "how": "Tap Import under Bring files in.",
+     "where": "Settings › Backup & files",
+     "go": "settings:storage"
+    },
+    {
+     "id": "go-back-to-an-old-version",
+     "title": "Go back to an old version",
+     "how": "In a notebook, open ⋯, then Version history, and tap Restore or Open as a copy.",
+     "more": "Versions are kept for up to 30 days.",
+     "where": "Notebook › ⋯ › Version history",
+     "go": "/documents"
+    },
+    {
+     "id": "check-storage-and-time-zone",
+     "title": "Check storage and time zone",
+     "how": "Look at Storage and Time zone.",
+     "where": "Settings › Privacy & data › On this iPad",
+     "go": "settings:data"
+    },
+    {
+     "id": "control-crash-reports",
+     "title": "Control crash reports",
+     "how": "Turn Send crash reports automatically on or off.",
+     "more": "See what was sent or Copy last report; notes are never included.",
+     "where": "Settings › Privacy & data › Crash reports",
+     "go": "settings:data"
+    },
+    {
+     "id": "delete-all-data",
+     "title": "Delete all data",
+     "how": "Tap Delete, type DELETE, then tap Delete everything.",
+     "more": "This cannot be undone, so back up first.",
+     "where": "Settings › Privacy & data › Danger zone",
+     "go": "settings:data"
+    }
+   ]
+  }
+ ]
+}

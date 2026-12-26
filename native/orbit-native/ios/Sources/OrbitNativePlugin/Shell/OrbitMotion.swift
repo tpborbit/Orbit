@@ -153,6 +153,7 @@ final class SettingsIndexRow: UIControl {
 /// Settings › About › What's new: the latest changes, newest first
 enum OrbitNews {
     static let items: [(String, String, String)] = [
+        ("map", "The full tour", "Everything Samut can do, in short chapters with pictures and search. Settings › About & help › Full tour."),
         ("book.closed", "Orbit is now Samut", "A new name and a new icon. It’s the same app, and everything you made is still here."),
         ("rectangle.on.rectangle.angled", "Flash cards from a PDF", "Import › PDF or zip: a table of words and meanings becomes cards. Newer Anki decks open too, with their covered pictures."),
         ("tray.full", "Your notes, your cloud", "Settings › Where notes are kept: use your own iCloud, Google Drive or OneDrive folder, and see that every note is there."),
