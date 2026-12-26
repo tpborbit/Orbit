@@ -426,7 +426,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             ]),
             Group(title: "Bring files in", rows: store.bring),
         ])
-        let pCalendars = Page(id: "calendars", title: "Calendars", hint: "Your iPad's calendars in the Planner and Today. Read-only", symbol: "calendar", tint: col(214, 78, 78),
+        let pCalendars = Page(id: "calendars", title: "Calendars", hint: "Your iPad's calendars in the Planner and Today, where you can add and change events", symbol: "calendar", tint: col(214, 78, 78),
              status: st.calendars.bool("connected") ? "Connected" : "Off", groups: [Group(title: nil, rows: calendarRows())])
         let pData = Page(id: "data", title: "Privacy & data", hint: "What's stored, what's sent, and what's deleted", symbol: "lock.fill", tint: col(96, 104, 120), status: "\(used) used", groups: [
             Group(title: "On this iPad", rows: [
