@@ -5,7 +5,8 @@ enum SamutPlans {
     /// Off: no buy button and no Restore. Turning this on does nothing by itself; when the App Store purchases
     /// are written, their button and "Restore purchase" go on the plan screen.
     static let paymentsOn: Bool = false
-    /// everyone today is a tester, and has this
+    /// Nobody sees this page yet: Settings has no row for it (only the self test opens it). When payments start, it is
+    /// for new people only. Whoever had an account by 26 December 2026 has Lifetime free and never sees it.
     static let yours: String = "Lifetime"
 
     static func show(from root: ShellRootView) {
