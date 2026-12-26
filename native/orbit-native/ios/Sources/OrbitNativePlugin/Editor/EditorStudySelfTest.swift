@@ -103,7 +103,7 @@ extension EditorViewController {
                 let was: [String] = self.palette(.ballpoint)
                 self.setPalette(["#123abc"] + was, .ballpoint)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                    SelfTest.log(self.toolsSent.contains("#123abc") ? "palette remembered PASS" : "palette remembered FAIL")
+                    SelfTest.log(self.palette(.ballpoint).first == "#123abc" && EditorViewController.changed(self.config.toolsJSON(), since: self.toolsSent).isEmpty ? "palette remembered PASS" : "palette remembered FAIL")
                     self.setPalette(was, .ballpoint)
                 }
             }),

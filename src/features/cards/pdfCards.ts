@@ -22,6 +22,11 @@ const MEANING = /^(?:the\s+)?(?:meaning|definition|translation|description|expla
 /** a column that only counts the rows */
 const COUNT = /^(?:no\.?|nr\.?|#|number|ลำดับ(?:ที่)?|ที่|ข้อ)$/
 
+/** headings of the word itself, and other headings a study table has */
+const WORD = /^(?:(?:generic |drug |medical |trade )?names?|drugs?|terms?|words?|vocabulary|medicines?|diseases?|conditions?|abbreviations?|questions?|front|คำศัพท์|คำ|ยา|ชื่อยา|โรค|คำถาม)$/
+const OTHER = /^(?:class(?:es)?|groups?|types?|categor(?:y|ies)|moa|mechanisms?(?: of action)?|uses?|indications?|contraindications?|(?:side|adverse) effects?|adrs?|doses?|dosage|functions?|examples?|symptoms?|signs?|causes?|treatments?|notes?|remarks?|back|กลุ่ม(?:ยา)?|กลไก.*|ข้อบ่งใช้|ผลข้างเคียง|หน้าที่|ตัวอย่าง|หมายเหตุ)$/
+const isHeading = (s: string) => MEANING.test(s) || WORD.test(s) || OTHER.test(s) || COUNT.test(s)
+
 /** which columns ask and which answer: "Prefix" with "Meaning of Prefix", "Term" with "Definition"; otherwise the first
  *  column asks and the rest answers */
 export function columnPairs(head: string[] | null, width: number): Array<{ ask: number; answer: number; more: number[] }> {
@@ -36,8 +41,8 @@ export function columnPairs(head: string[] | null, width: number): Array<{ ask: 
   })
   if (!pairs.length) {
     const cols = Array.from({ length: width }, (_, i) => i).filter((i) => !COUNT.test(h[i] ?? ''))
-    const ask = cols.find((i) => !m[i])
-    const answer = cols.find((i) => i !== ask && !!m[i]) ?? cols.find((i) => i !== ask)
+    const ask = cols.find((i) => WORD.test(h[i] ?? '')) ?? cols.find((i) => !m[i])
+    const answer = cols.find((i) => i !== ask && !!m[i]) ?? cols.find((i) => i > (ask ?? 0)) ?? cols.find((i) => i !== ask)
     if (ask !== undefined && answer !== undefined) pairs.push({ ask, answer, more: [] })
   }
   pairs.sort((a, b) => a.ask - b.ask)
@@ -61,7 +66,10 @@ export function tableCards(tables: PdfTable[]): Array<[string, string]> {
     const width = Math.max(...rows.map((r) => r.length))
     if (width < 2) continue
     const first = rows[0]
-    const isHead = first.length === width && first.every((c) => c.text) && (first.every((c) => c.head) || first.some((c) => MEANING.test(norm(c.text))))
+    // (a cell over several rows is only in the first of them: the rows below have it too. One cell alone is a title)
+    for (let i = rows.length - 1; i > 0; i--) if (rows[i].length === 1 && width > 2) rows.splice(i, 1)
+    for (let i = 1; i < rows.length; i++) if (rows[i].length < width) rows[i] = [...rows[i - 1].slice(0, width - rows[i].length), ...rows[i]]
+    const isHead = first.length === width && first.every((c) => c.text) && (first.every((c) => c.head) || first.filter((c) => isHeading(norm(c.text))).length * 2 >= width)
     // (a table that goes on over the page has its headings only once)
     const head: string[] | null = isHead ? first.map((c) => c.text) : lastHead.length === width ? lastHead : null
     if (head) lastHead = head
@@ -119,8 +127,10 @@ export async function pdfTables(bytes: Uint8Array): Promise<PdfTable[]> {
       walk(tree, null)
       // each page lists the whole document's tables, with only its own words in them: put together cell by cell (a row
       // can be cut by the end of a page)
-      const same = before && before.length === here.length && before.every((t, i) => t.rows.length === here[i].rows.length)
-      if (same) here.forEach((t, i) => t.rows.forEach((r, j) => r.forEach((c, k) => c.text.trim() && before![i].rows[j]?.[k] && (before![i].rows[j][k].text += c.text))))
+      // (two tables alike on two pages have words in the same cells: those stay apart)
+      const both = (a: PdfTable, b: PdfTable) => a.rows.filter((r, j) => r.some((c, k) => c.text.trim() && b.rows[j]?.[k]?.text.trim() && flat(c.text) !== flat(b.rows[j][k].text))).length
+      const same = before && before.length === here.length && before.every((t, i) => t.rows.length === here[i].rows.length && both(t, here[i]) <= (t.rows.length > 1 ? 1 : 0))
+      if (same) here.forEach((t, i) => t.rows.forEach((r, j) => r.forEach((c, k) => c.text.trim() && before![i].rows[j]?.[k] && flat(before![i].rows[j][k].text) !== flat(c.text) && (before![i].rows[j][k].text += c.text))))
       else {
         all = all.concat(here)
         before = here

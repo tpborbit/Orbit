@@ -369,6 +369,7 @@ export async function readAnkiPackage(bytes: Uint8Array, name = 'Anki deck', tod
         const image = m.fields.map((f) => htmlToText(fields[f]).images[0]).find(Boolean)
         if (!clean || !image) continue
         await mediaFor(image)
+        if (!media.has(image)) continue
         const say = (f: string) => htmlToText(fields[m.fields.find((x) => x.toLowerCase() === f) ?? ''] ?? '')
         out.push({ deck: deckOf(c), front: say('header').text || 'What’s covered here?', back: say('back extra').text, frontImages: [image], backImages: say('back extra').images, sounds: [], progress: progressOf(c), cover: { boxes: clean, at } })
         continue

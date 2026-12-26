@@ -12,7 +12,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     var config: EditorConfig { didSet { toolsMayHaveChanged() } }
     private var toolsWork: DispatchWorkItem?
-    private(set) var toolsSent = ""
+    /// the tools as the web app last had them from here, and as they were when this notebook came on screen
+    private(set) var toolsSent: [String: Any] = [:]
+    private var toolsAtStart: [String: Any] = [:]
     let model: EditorModel
     /// "back" or "classic", with the page shown and the tool settings
     var onClose: ((_ reason: String, _ pageId: String?, _ tools: [String: Any]) -> Void)?
@@ -471,7 +473,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak snap] in EditorViewController.dropCover(snap) }
         }
         if reason == "back" { OrbitZoom.closing(self, id: config.docId) }
-        onClose?(reason, pid, config.toolsJSON())
+        // (only what was changed here: another window may have newer ones)
+        onClose?(reason, pid, EditorViewController.changed(config.toolsJSON(), since: toolsAtStart))
         leaving = true
         // kept ready off screen: its clocks stop (opened again, it asks for the timer's state)
         focusTimer?.invalidate()
@@ -492,13 +495,31 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func rememberTools() {
-        guard !leaving, viewIfLoaded?.window != nil else { return }
+        guard !leaving, !toolsSent.isEmpty, viewIfLoaded?.window != nil else { return }
         let tools: [String: Any] = config.toolsJSON()
-        guard JSONSerialization.isValidJSONObject(tools),
-              let data = try? JSONSerialization.data(withJSONObject: tools, options: [.sortedKeys]),
-              let s = String(data: data, encoding: .utf8), s != toolsSent else { return }
-        toolsSent = s
-        onCommand?(["cmd": "remember-tools", "tools": tools])
+        let news: [String: Any] = EditorViewController.changed(tools, since: toolsSent)
+        guard !news.isEmpty, JSONSerialization.isValidJSONObject(news) else { return }
+        toolsSent = tools
+        onCommand?(["cmd": "remember-tools", "tools": news])
+    }
+
+    /// the settings that aren't as they were (of the pens and the options: only those that changed)
+    static func changed(_ now: [String: Any], since old: [String: Any]) -> [String: Any] {
+        var out: [String: Any] = [:]
+        for (k, v) in now {
+            if let was = old[k], (was as AnyObject).isEqual(v as AnyObject) { continue }
+            if k == "ink" || k == "options", let v2 = v as? [String: Any], let was2 = old[k] as? [String: Any] {
+                var part: [String: Any] = [:]
+                for (k2, x) in v2 {
+                    if let y = was2[k2], (y as AnyObject).isEqual(x as AnyObject) { continue }
+                    part[k2] = x
+                }
+                out[k] = part
+            } else {
+                out[k] = v
+            }
+        }
+        return out
     }
 
     /// kept ready in the background: free every page but the one you were on
@@ -550,6 +571,16 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         config.pageClip = c.pageClip
         // bar colours changed in Settings meanwhile
         for k in ["toolbarColor", "toolbarInk", "headerColor", "headerInk", "barItems", "tabMode"] { config.options[k] = c.options[k] }
+        // pens, colours and palettes changed in another notebook since: the same here
+        if !EditorViewController.changed(c.toolsJSON(), since: config.toolsJSON()).isEmpty {
+            config.ink = c.ink
+            config.inkPalette = c.inkPalette
+            config.highlighterPalette = c.highlighterPalette
+            config.text = c.text
+            config.shape = c.shape
+            for (k, v) in c.options { config.options[k] = v }
+            rebuildTools()
+        }
         config.accent = c.accent // ("Theme" bar colours follow a theme change)
         config.themePalette = c.themePalette
         applyChromeLook()
@@ -659,6 +690,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if writeToText || EditorViewController.writeIntoBoxes { EditorViewController.warmUpRecognizer() }
         OrbitTrail.note("editor: on screen")
         super.viewDidAppear(animated)
+        if toolsAtStart.isEmpty || !countedOnScreen {
+            toolsAtStart = config.toolsJSON()
+            toolsSent = toolsAtStart
+        }
         if !countedOnScreen { countedOnScreen = true; EditorViewController.onScreen += 1 }
         // picture loading belongs to the notebook on screen (one loaded ahead in the background had taken it over
         // when it was made, so pasted pictures never arrived)

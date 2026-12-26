@@ -79,28 +79,21 @@ export function takeIncoming(f: File) {
 }
 
 /** what a plain zip holds that can come in; null when the file isn't one (or is a deck or notebook itself) */
-export async function filesInZip(f: File): Promise<File[] | null> {
+export async function filesInZip(f: File): Promise<Array<{ name: string; file: () => File }> | null> {
   if (!/\.zip$/i.test(f.name)) return null
-  const { unzipSync } = await import('fflate')
-  const own = (path: string) => path.split('/').pop() ?? ''
-  const kinds = /\.(pdf|docx?|pptx?|jpe?g|png|heic|webp|orbit|goodnotes|note|apkg|colpkg)$/i
-  let found: Record<string, Uint8Array>
-  let deck = false
-  try {
-    found = unzipSync(new Uint8Array(await f.arrayBuffer()), { filter: (x) => ((deck ||= /^collection\.anki/.test(x.name)), kinds.test(own(x.name)) && !own(x.name).startsWith('.') && !x.name.startsWith('__MACOSX')) })
-  } catch {
-    return null
+  const { lookInZip, ownName } = await import('../../lib/zip')
+  const zip = await lookInZip(new Uint8Array(await f.arrayBuffer()))
+  if (zip.names.some((n) => /^collection\.anki/.test(n))) {
+    const name = f.name.replace(/\.zip$/i, '.apkg')
+    return [{ name, file: () => new File([f], name) }]
   }
-  if (deck) return [new File([f], f.name.replace(/\.zip$/i, '.apkg'))]
   const type = (n: string) => (/\.pdf$/i.test(n) ? 'application/pdf' : /\.jpe?g$/i.test(n) ? 'image/jpeg' : /\.(png|heic|webp)$/i.test(n) ? `image/${n.split('.').pop()!.toLowerCase()}` : '')
-  const files = Object.keys(found)
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-    .map((path) => new File([found[path] as BlobPart], own(path), { type: type(path) }))
+  const paths = zip.names.filter((n) => /\.(pdf|docx?|pptx?|jpe?g|png|heic|webp|orbit|goodnotes|note|apkg|colpkg)$/i.test(n))
   // one of our own notebooks, sent as a zip
-  if (files.length === 1 && /\.orbit$/i.test(files[0].name)) return null
-  if (!files.length && (await import('../../import/orbitFile').then((m) => m.mayBeOrbitFile(f)))) return null
-  if (!files.length) throw new Error('Nothing in this zip can come in (PDFs, pictures, Word and PowerPoint files, notebooks)')
-  return files
+  if (paths.length === 1 && /\.orbit$/i.test(paths[0])) return null
+  if (!paths.length && (await import('../../import/orbitFile').then((m) => m.mayBeOrbitFile(f)))) return null
+  if (!paths.length) throw new Error('Nothing in this zip can come in (PDFs, pictures, Word and PowerPoint files, notebooks)')
+  return paths.map((p) => ({ name: ownName(p), file: () => new File([zip.read(p) as BlobPart], ownName(p), { type: type(p) }) }))
 }
 
 /** bring one file in as the import sheet asked: into the open notebook, or as its own notebook / board */
@@ -115,8 +108,19 @@ async function bringIn(f: File, c: Record<string, unknown>): Promise<string> {
   const inside = await filesInZip(f)
   if (inside) {
     let last = ''
+    const missed: string[] = []
+    let why: unknown
     // (added after a page, the last goes in first: they end up in order)
-    for (const x of str('as') === 'into' && str('where') !== 'before' && str('where') !== 'end' ? inside.reverse() : inside) last = (await bringIn(x, c)) || last
+    for (const x of str('as') === 'into' && str('where') !== 'before' && str('where') !== 'end' ? inside.reverse() : inside)
+      try {
+        last = (await bringIn(x.file(), c)) || last
+      } catch (e) {
+        // (one that can't be read doesn't stop the others)
+        missed.push(x.name)
+        why ??= e
+      }
+    if (missed.length === inside.length) throw why
+    if (missed.length) void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `Couldn’t read ${missed.join(', ')}` }) })
     return last
   }
   if (str('as') === 'into' && str('docId')) {

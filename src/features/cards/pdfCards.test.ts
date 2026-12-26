@@ -32,6 +32,15 @@ describe('cards from a PDF’s word tables', () => {
     expect(tableCards([plain(['ความหมาย', 'คำศัพท์'], ['หมา', 'Dog'])])).toEqual([['Dog', 'หมา']])
   })
 
+  it('a drug table: the drug asks, merged classes go on, headings needn’t be marked', () => {
+    expect(
+      tableCards([plain(['Class', 'Drug', 'MOA', 'Side effects'], ['Autonomic drugs'], ['β-blocker', 'Atenolol', 'blocks β1', 'slow heart'], ['Propranolol', 'blocks β1 and β2', 'wheeze'])]),
+    ).toEqual([
+      ['Atenolol', 'blocks β1\nClass: β-blocker\nSide effects: slow heart'],
+      ['Propranolol', 'blocks β1 and β2\nClass: β-blocker\nSide effects: wheeze'],
+    ])
+  })
+
   it('a table with one column, or an empty one, makes nothing', () => {
     expect(tableCards([plain(['only'], ['one']), { rows: [] }, plain(['', ''])])).toEqual([])
   })

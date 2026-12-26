@@ -5,6 +5,7 @@
 import { db } from '../../db/db'
 import type { Flashcard } from '../../db/types'
 import { newId, nowIso, toDateKey } from '../../lib/util'
+import { lookInZip, ownName } from '../../lib/zip'
 import type { AnkiPackage } from './anki'
 
 export interface CardsPreview {
@@ -154,25 +155,19 @@ async function pdfPart(bytes: Uint8Array, name: string): Promise<Part> {
 
 /** a zip that isn't a deck itself: the decks, word lists and PDFs inside it */
 async function zipParts(bytes: Uint8Array): Promise<Part[]> {
-  const { unzipSync } = await import('fflate')
-  const names: string[] = []
-  const files = unzipSync(bytes, {
-    filter: (f) => {
-      const own = f.name.split('/').pop() ?? ''
-      if (!own || own.startsWith('.') || f.name.startsWith('__MACOSX')) return false
-      names.push(own)
-      return isAnkiFile(own) || isCardsTextFile(own) || isPdfFile(own)
-    },
-  })
+  const zip = await lookInZip(bytes)
+  const names = zip.names.map(ownName)
   const parts: Part[] = []
   let why = ''
-  for (const path of Object.keys(files).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))) {
-    const own = path.split('/').pop() ?? path
+  for (const path of zip.names) {
+    const own = ownName(path)
+    if (!isAnkiFile(own) && !isCardsTextFile(own) && !isPdfFile(own)) continue
     try {
-      if (isAnkiFile(own)) parts.push(await ankiPart(files[path], own))
-      else if (isPdfFile(own)) parts.push(await pdfPart(files[path], own))
+      const file = zip.read(path)
+      if (isAnkiFile(own)) parts.push(await ankiPart(file, own))
+      else if (isPdfFile(own)) parts.push(await pdfPart(file, own))
       else {
-        const { rows, separator } = parseCardsText(new TextDecoder().decode(files[path]))
+        const { rows, separator } = parseCardsText(new TextDecoder().decode(file))
         if (rows.length) parts.push(textPart(rows, own, separator))
       }
     } catch (e) {
@@ -184,12 +179,7 @@ async function zipParts(bytes: Uint8Array): Promise<Part[]> {
 }
 
 /** an Anki deck is a zip with a collection in it, whatever the file is called */
-async function holdsCollection(bytes: Uint8Array) {
-  const { unzipSync } = await import('fflate')
-  let yes = false
-  unzipSync(bytes, { filter: (f) => ((yes ||= /^collection\.anki/.test(f.name)), false) })
-  return yes
-}
+const holdsCollection = async (bytes: Uint8Array) => (await lookInZip(bytes)).names.some((n) => /^collection\.anki/.test(n))
 
 /** look inside a file: what would come in */
 export async function previewCardsFile(file: File): Promise<CardsPreview> {
