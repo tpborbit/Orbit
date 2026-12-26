@@ -36,6 +36,12 @@ extension EditorViewController {
             ("tool hand", { [weak self] in self?.setTool(.hand) }),
             ("tool back to the first", { [weak self] in guard let s = self else { return }; s.setTool(s.selfTestFirstTool ?? .hand) }),
             ("drag check", { [weak self] in self?.selfTestDrag() }),
+            ("squeeze picker opens and closes", { [weak self] in
+                guard let s = self else { return }
+                s.showSqueezePicker(at: CGPoint(x: s.view.bounds.midX, y: s.view.bounds.midY))
+                SelfTest.log(s.presentedViewController is SqueezePicker ? "squeeze picker PASS" : "squeeze picker FAIL")
+                s.dismiss(animated: false)
+            }),
             ("version history in the ⋯ menu", { [weak self] in
                 guard let s = self else { return }
                 s.updatePageMenu()

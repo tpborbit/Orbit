@@ -755,6 +755,19 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
     }
 
+    /// Apple Pencil Pro squeeze, as the iPad's Settings › Apple Pencil says. (Double tap stays with
+    /// pencilInteractionDidTap above: it's only replaced by didReceiveTap, which isn't implemented.)
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        guard squeeze.phase == .ended else { return }
+        switch UIPencilInteraction.preferredSqueezeAction {
+        case .switchEraser: setTool(tool == .eraser ? (previousTool == .eraser ? .ink(config.penType) : previousTool) : .eraser)
+        case .switchPrevious: setTool(previousTool)
+        case .showContextualPalette, .showColorPalette, .showInkAttributes: showSqueezePicker(at: squeeze.hoverPose?.location)
+        default: break
+        }
+    }
+
     // MARK: scrolling & zoom
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
