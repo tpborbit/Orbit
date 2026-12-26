@@ -251,7 +251,7 @@ final class PressTest {
     private func reach(_ p: PressPlace) async -> Bool {
         await still()
         if p.isSheet { return await reachSheet(p) }
-        for _ in 0..<(p.slow ? 48 : 16) {
+        for _ in 0..<(p.slow || p.isEditor ? 60 : 16) {
             if p.isEditor {
                 if let e = ShellNotebooks.openEditor() {
                     hearEditor(e)

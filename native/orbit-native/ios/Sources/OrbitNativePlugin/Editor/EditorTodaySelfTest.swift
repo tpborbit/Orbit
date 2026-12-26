@@ -192,16 +192,29 @@ extension EditorViewController {
                 }
             }),
             ("pets walk on their legs", {
-                guard let p = OrbitPets.window?.petsView.pets.first else { SelfTest.log("pets legs SKIP (no pet)"); return }
                 SelfTest.busy += 1
-                p.walkNow()
-                let from = p.changes
-                let x = p.x
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    let n = p.changes - from
-                    SelfTest.log(n >= 6 || UIAccessibility.isReduceMotionEnabled ? "pets legs PASS (\(n) pictures, \(Int(abs(p.x - x))) points)" : "pets legs FAIL (\(n) pictures)")
+                OrbitShell.command("settings", ["patch": ["pets": ["dog-chihuahua", "penguin"]]])
+                func done() {
+                    OrbitShell.command("settings", ["patch": ["pets": [String]()]])
                     SelfTest.busy -= 1
                 }
+                func look(_ tries: Int) {
+                    guard let all = OrbitPets.window?.petsView.pets, all.count == 2 else {
+                        if tries == 0 { SelfTest.log("pets legs FAIL (no pets)"); done(); return }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { look(tries - 1) }
+                        return
+                    }
+                    all.forEach { $0.walkNow() }
+                    let from: [Int] = all.map { $0.changes }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                        let n: [Int] = zip(all, from).map { $0.0.changes - $0.1 }
+                        let ok = n.allSatisfy { $0 >= 6 } || UIAccessibility.isReduceMotionEnabled
+                        SelfTest.log(ok ? "pets legs PASS (\(n) pictures)" : "pets legs FAIL (\(n) pictures)")
+                        SelfTest.log("snap pets-walk")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { done() }
+                    }
+                }
+                look(60)
             }),
             ("native shell: the full tour, every chapter", {
                 guard let r = OrbitShell.root else { return }
