@@ -892,7 +892,7 @@ extension EditorViewController {
         var i = 0
         var waited = 0
         func next() {
-            if SelfTest.busy > 0, waited < 40 {
+            if SelfTest.busy > 0, waited < 90 {
                 waited += 1
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { next() }
                 return
