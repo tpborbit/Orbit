@@ -54,7 +54,7 @@ final class BarSettings {
         };
         tools[0].run();
         c.addView(list);
-        c.addView(ui.button("Back to Orbit's order", false, () -> { List<String> l = new ArrayList<>(); for (String[] a : ToolBar.ALL) l.add(a[0]); bar.save(l); s.rebuild(); tools[0].run(); }), ui.m(Ui.full(), 0, 14, 0, 0));
+        c.addView(ui.button("Back to Samut's order", false, () -> { List<String> l = new ArrayList<>(); for (String[] a : ToolBar.ALL) l.add(a[0]); bar.save(l); s.rebuild(); tools[0].run(); }), ui.m(Ui.full(), 0, 14, 0, 0));
         pop[0] = ui.sheet("Tool bar", ui.scroll(c), 420, 700);
         pop[0].onClose = s::rebuild;
     }

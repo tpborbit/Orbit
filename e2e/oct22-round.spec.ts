@@ -47,7 +47,7 @@ test('sidebar menu: Notebooks is second by default; order can be changed in Sett
   await expect.poll(async () => (await labels())[0]).toContain('Home')
 })
 
-test('first time in Orbit: the Paper look, Cute mode off', async ({ page }) => {
+test('first time in Samut: the Paper look, Cute mode off', async ({ page }) => {
   await realFirstRun(page)
   await freshApp(page, '/')
   await expect(page.locator('html')).toHaveClass(/\bui-paper\b/)

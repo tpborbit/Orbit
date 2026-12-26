@@ -171,7 +171,7 @@ final class ShellGate: UIView, UITextFieldDelegate {
 
         column.addArrangedSubview(logo)
         column.setCustomSpacing(14, after: logo)
-        let name = label("Orbit", t.title(28), t.text)
+        let name = label("Samut", t.title(28), t.text)
         column.addArrangedSubview(name)
         if kind == "boot" {
             column.addArrangedSubview(spinner)
@@ -202,7 +202,7 @@ final class ShellGate: UIView, UITextFieldDelegate {
     private func buildSignIn() {
         let online = state["online"] as? Bool ?? true
         if !online { cardStack.addArrangedSubview(label("You’re offline. Connect to the internet to sign in.", t.font(13), .systemRed, lines: 0)) }
-        cardStack.addArrangedSubview(label("Sign in to Orbit", t.font(17, .semibold), t.text))
+        cardStack.addArrangedSubview(label("Sign in to Samut", t.font(17, .semibold), t.text))
         cardStack.addArrangedSubview(label("Use your account, or create one — it keeps your notebooks on all your devices.", t.font(13), t.text2, lines: 0))
         let providers = state["providers"] as? [String] ?? []
         if !providers.isEmpty {
@@ -220,7 +220,7 @@ final class ShellGate: UIView, UITextFieldDelegate {
         }, for: .valueChanged)
         cardStack.addArrangedSubview(seg)
         if mode == "signup" {
-            cardStack.addArrangedSubview(label("Orbit is invite-only. After you create an account, the admin gets a request and you can start once it’s approved.", t.font(12), t.text2, lines: 0))
+            cardStack.addArrangedSubview(label("Samut is invite-only. After you create an account, the admin gets a request and you can start once it’s approved.", t.font(12), t.text2, lines: 0))
         }
         let em = field("you@example.com", secure: false)
         em.text = email
@@ -264,7 +264,7 @@ final class ShellGate: UIView, UITextFieldDelegate {
             line.backgroundColor = t.separator
             line.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
             cardStack.addArrangedSubview(line)
-            cardStack.addArrangedSubview(button("Use Orbit without an account", style: .plain) { [weak self] in self?.act("noAccount") })
+            cardStack.addArrangedSubview(button("Use Samut without an account", style: .plain) { [weak self] in self?.act("noAccount") })
             cardStack.addArrangedSubview(label("Everything stays on this iPad. You can sign in later.", t.font(12), t.text2, lines: 0))
         }
     }
@@ -289,8 +289,8 @@ final class ShellGate: UIView, UITextFieldDelegate {
         head.spacing = 8
         (head.arrangedSubviews[0] as? UIImageView)?.tintColor = denied ? .systemRed : primary
         cardStack.addArrangedSubview(head)
-        cardStack.addArrangedSubview(label(denied ? "The admin didn’t approve \(mail) for Orbit. If you think this is a mistake, contact them directly."
-                                           : "Orbit is invite-only. We’ve sent your request for \(mail) to the admin. You can start as soon as it’s approved — this page checks automatically.", t.font(14), t.text2, lines: 0))
+        cardStack.addArrangedSubview(label(denied ? "The admin didn’t approve \(mail) for Samut. If you think this is a mistake, contact them directly."
+                                           : "Samut is invite-only. We’ve sent your request for \(mail) to the admin. You can start as soon as it’s approved — this page checks automatically.", t.font(14), t.text2, lines: 0))
         addMessage()
         let row = UIStackView()
         row.spacing = 10
@@ -317,7 +317,7 @@ final class ShellGate: UIView, UITextFieldDelegate {
     }
 
     private func buildError() {
-        cardStack.addArrangedSubview(label("Orbit couldn’t start", t.font(17, .semibold), t.text))
+        cardStack.addArrangedSubview(label("Samut couldn’t start", t.font(17, .semibold), t.text))
         cardStack.addArrangedSubview(label(state["error"] as? String ?? "Something went wrong.", t.font(13), t.text2, lines: 0))
         let again = button("Try again", symbol: "arrow.clockwise", style: .primary) { [weak self] in self?.act("reload") }
         primaryButton = again

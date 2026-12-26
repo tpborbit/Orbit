@@ -45,7 +45,7 @@ describe('pressed on a widget', () => {
     expect((await db.tasks.get(t.id))?.status).not.toBe('done')
   })
 
-  it('changed in Orbit after the press: that stays; a task that is gone is done with', async () => {
+  it('changed in Samut after the press: that stays; a task that is gone is done with', async () => {
     const t = await repo.createTask({ title: 'Read' })
     expect(await run([{ id: id(), at: Date.now() - 1000, kind: 'task', task: t.id, done: true }])).toHaveLength(1)
     expect((await db.tasks.get(t.id))?.status).not.toBe('done')
@@ -72,7 +72,7 @@ describe('pressed on a widget', () => {
     expect(focus.getState().timer).toMatchObject({ status: 'idle', mode: 'focus' })
   })
 
-  it('paused after ten minutes, Orbit opened an hour later: the clock waits for the widget', async () => {
+  it('paused after ten minutes, Samut opened an hour later: the clock waits for the widget', async () => {
     const { expectWidgets, widgetsDone } = await import('../../stores/widgetsFirst')
     const at = Date.now() - 70 * MIN
     // running when Orbit went away

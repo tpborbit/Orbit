@@ -720,7 +720,7 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
     private func loaded(_ st: PHAuthorizationStatus) {
         guard st == .authorized || st == .limited else {
             // refused once: iPadOS doesn't ask again, so the way back is a tap away
-            status.text = "Orbit can't see your photos yet. Camera, Photos and Files above still work."
+            status.text = "Samut can't see your photos yet. Camera, Photos and Files above still work."
             var c = UIButton.Configuration.filled()
             c.title = "Allow in iPad Settings"
             c.image = UIImage(systemName: "gearshape")
@@ -813,7 +813,7 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
 final class StickerPanelController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate, UISearchBarDelegate, PHPickerViewControllerDelegate {
     struct Item { let id: String; let name: String; let image: UIImage?; let emoji: String?; let fileId: String?; let giphy: [String: Any]?; let w: CGFloat; let h: CGFloat }
     weak var host: EditorViewController?
-    private let tabs = UISegmentedControl(items: ["Orbit", "My stickers", "GIFs"])
+    private let tabs = UISegmentedControl(items: ["Samut", "My stickers", "GIFs"])
     private let packs = UISegmentedControl()
     private let search = UISearchBar()
     private let keyRow = UIStackView()
@@ -923,7 +923,7 @@ final class StickerPanelController: UIViewController, UICollectionViewDataSource
             if mine.isEmpty { status.text = "Pictures and GIFs you add here stay on this device and in your sync." }
         }
         // Orbit's stickers are drawn the first time the panel opens: say so instead of an empty grid
-        if t == 0 && packList.isEmpty { status.text = "Getting Orbit’s stickers ready…" }
+        if t == 0 && packList.isEmpty { status.text = "Getting Samut’s stickers ready…" }
         if t == 2 && gifs.isEmpty {
             host.onCommand?(["cmd": "giphy-search", "q": search.text ?? "", "kind": gifKind])
         }

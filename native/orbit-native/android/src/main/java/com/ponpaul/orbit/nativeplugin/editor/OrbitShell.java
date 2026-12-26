@@ -360,7 +360,7 @@ public final class OrbitShell extends FrameLayout {
         for (String[] it : ITEMS) if (it[0].equals(r)) return it[1];
         if (r.equals("/settings")) return "Settings";
         if (r.equals("/trash")) return "Recently deleted";
-        return "Orbit";
+        return "Samut";
     }
 
     private void buildSidebar() {
@@ -370,7 +370,7 @@ public final class OrbitShell extends FrameLayout {
         // Orbit · settings
         LinearLayout head = new LinearLayout(getContext());
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = tv("Orbit", 22, text, true);
+        TextView name = tv("Samut", 22, text, true);
         head.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         FrameLayout gear = new FrameLayout(getContext());
         gear.addView(icon("settings", route.equals("/settings") ? accentText : text2, 20), new LayoutParams((int) (20 * dp), (int) (20 * dp), Gravity.CENTER));

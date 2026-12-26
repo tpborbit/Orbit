@@ -1,8 +1,8 @@
 # Privacy policy (draft)
 
-**Not published yet.** To fill in before launch: the app's final name, the developer's name, a contact email and the date. This draft was written from what the iPad app does; it isn't legal advice, and it should be checked against Thailand's PDPA (and the GDPR if the app is sold in Europe).
+**Not published yet.** To fill in before launch: the developer's name, a contact email and the date. This draft was written from what the iPad app does; it isn't legal advice, and it should be checked against Thailand's PDPA (and the GDPR if the app is sold in Europe).
 
-Name of the app: [Samut : Notes & Planners] · Developer: [your name] · Contact: [email] · In force from: [date]
+Name of the app: Samut: Notes & Study Planners · Developer: [your name] · Contact: [email] · In force from: [date]
 
 ## In short
 

@@ -81,7 +81,7 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
   await page.getByRole('button', { name: 'Add event' }).click()
   await settled(page)
   const target = page.getByTestId('event-target')
-  await expect(target.locator('option')).toHaveText(['Orbit', 'Work · paul@company.com'])
+  await expect(target.locator('option')).toHaveText(['Samut', 'Work · paul@company.com'])
   await target.selectOption('work')
   await page.getByLabel('Title').fill('Client call')
   await page.getByRole('button', { name: 'Save' }).click()
@@ -109,5 +109,5 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
 
 test('website: no device calendars, Settings explains where to connect them', async ({ page }) => {
   await freshApp(page, '/settings')
-  await expect(page.getByTestId('calendars-web')).toContainText('Orbit app')
+  await expect(page.getByTestId('calendars-web')).toContainText('Samut app')
 })

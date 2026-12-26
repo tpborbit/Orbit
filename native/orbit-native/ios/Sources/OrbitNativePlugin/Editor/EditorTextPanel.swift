@@ -511,7 +511,7 @@ final class TextPanel: OptionPanel {
         learn.configuration?.baseForegroundColor = accent
         add(learn)
         if learned {
-            addNote("Orbit learned your spacing from the words you wrote.")
+            addNote("Samut learned your spacing from the words you wrote.")
             let undo = UIButton(type: .system)
             undo.setTitle("Use the normal spacing instead", for: .normal)
             undo.titleLabel?.font = .systemFont(ofSize: 13)
@@ -525,7 +525,7 @@ final class TextPanel: OptionPanel {
             }, for: .touchUpInside)
             add(undo)
         } else {
-            addNote("Write a few short lines and Orbit copies how your letters sit together.")
+            addNote("Write a few short lines and Samut copies how your letters sit together.")
         }
         add(row([
             tile("Convert text…", id: "hw-convert") { [weak self] in self?.leave { $0.openHandwritingConvert() } },

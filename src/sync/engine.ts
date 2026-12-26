@@ -333,7 +333,7 @@ async function clearLocal() {
       const { exportBackup } = await import('../lib/backup')
       await db.syncMeta.put({ key: BEFORE_SWITCH_KEY, value: { at: new Date().toISOString(), blob: await exportBackup() } })
     } catch (e) {
-      throw new Error(`Orbit couldn't keep a copy of this device's notebooks, so nothing was removed (${(e as Error).message}).`)
+      throw new Error(`Samut couldn't keep a copy of this device's notebooks, so nothing was removed (${(e as Error).message}).`)
     }
     // the iPad: every notebook also as its Orbit file in the backup folders (Files › On My iPad › Orbit › Orbit Backups)
     try {

@@ -139,7 +139,7 @@ final class HandwritingLearnController: UIViewController {
             return
         }
         var parts: [String] = []
-        if let r = reading[at], !r.isEmpty { parts.append("Orbit reads: \(r)") }
+        if let r = reading[at], !r.isEmpty { parts.append("Samut reads: \(r)") }
         if let (n, of) = found[at] {
             parts.append(n == of ? "✓ \(n) letters found" : (n == 0 ? "Letters are joined, so this line is left out" : "\(n) of \(of) letters found; joined words are left out"))
         }

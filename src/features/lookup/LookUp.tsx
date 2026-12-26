@@ -4,7 +4,7 @@ import { BookOpen, ExternalLink, Globe, Languages, Volume2 } from 'lucide-react'
 import { GlassButton, GlassDialog } from '../../components/glass'
 
 /* Look Up: dictionary + Wikipedia summary + web search / translate, for selected text.
-   (iPad's own Look Up can't be opened from a web page, so Orbit provides its own.) */
+   (iPad's own Look Up can't be opened from a web page, so Samut provides its own.) */
 
 const useLookUp = create<{ term: string | null; open: (t: string) => void; close: () => void }>((set) => ({
   term: null,
@@ -36,7 +36,7 @@ interface WikiSummary {
 }
 
 // Wikimedia asks browser apps to identify themselves with this header.
-const WM_HEADERS = { 'Api-User-Agent': 'Orbit/1.0 (study planner app)' }
+const WM_HEADERS = { 'Api-User-Agent': 'Samut/1.0 (study planner app)' }
 
 async function getJson<T>(url: string, headers?: Record<string, string>): Promise<T | null> {
   const ctrl = new AbortController()

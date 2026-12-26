@@ -54,7 +54,7 @@ async function madeBy(v: number) {
   return names
 }
 
-describe('opening a database from an earlier Orbit', () => {
+describe('opening a database from an earlier Samut', () => {
   afterEach(() => Dexie.delete(NAME))
 
   for (let v = 1; v <= 9; v++)

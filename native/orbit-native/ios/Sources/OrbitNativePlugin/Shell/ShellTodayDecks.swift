@@ -221,7 +221,7 @@ extension ShellPage {
     private func paceMenu(_ d: CardDeck) -> UIMenu {
         let name = d.name
         let own = d.pace == "set"
-        let auto = d.examTitle.isEmpty ? "Orbit’s pace" : "Paced to \(d.examTitle)"
+        let auto = d.examTitle.isEmpty ? "Samut’s pace" : "Paced to \(d.examTitle)"
         var items: [UIMenuElement] = [
             UIAction(title: own ? auto : "\(auto) · \(d.perDay)", state: own ? .off : .on) { _ in OrbitShell.command("deckPace", ["deck": name]) },
         ]

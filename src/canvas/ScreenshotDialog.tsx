@@ -15,7 +15,7 @@ export interface Shot {
   bounds: { x: number; y: number; width: number; height: number }
 }
 
-const fileName = () => `Orbit screenshot ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.')}.png`
+const fileName = () => `Samut screenshot ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.')}.png`
 
 /** copy a picture to the system clipboard; false when the browser won't allow it */
 export async function copyImage(blob: Blob): Promise<boolean> {
@@ -103,7 +103,7 @@ export function ScreenshotDialog({ shot, onClose, onPaste }: { shot: Shot | null
             disabled={busy}
             onClick={() =>
               act(async () => {
-                setImageClipboard(shot.blob) // long-press → Paste on any Orbit page
+                setImageClipboard(shot.blob) // long-press → Paste on any Samut page
                 if (await copyImage(shot.blob)) {
                   toast('Screenshot copied', 'success')
                   onClose()

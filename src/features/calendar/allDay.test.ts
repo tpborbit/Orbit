@@ -51,7 +51,7 @@ describe('an all-day event', () => {
     expect((await on(9))[0][0]).toBe('2026-03-09 13:00:00')
   })
 
-  it('moved by an older Orbit, which leaves the days as they were: the new times count', async () => {
+  it('moved by an older Samut, which leaves the days as they were: the new times count', async () => {
     zone('Asia/Bangkok')
     await events.savePlannerEvent(allDay())
     await db.events.update('e', { start: new Date(2026, 2, 12).getTime(), end: new Date(2026, 2, 13).getTime() })

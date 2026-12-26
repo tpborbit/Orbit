@@ -130,7 +130,7 @@ test('tapping the selected colour shows the full panel: edit, remove, palettes a
   expect(await colours(page)).toEqual([before[0], ...before.slice(2)])
 })
 
-test('presets are yours to change: remove one, add your own, reset to Orbit’s', async ({ page }) => {
+test('presets are yours to change: remove one, add your own, reset to Samut’s', async ({ page }) => {
   await newBoard(page)
   await page.getByTestId('add-colour').click()
   const n = await page.getByTestId('preset-colour').count()

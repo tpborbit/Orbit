@@ -118,7 +118,7 @@ export function shownCalendars(s: Pick<CalState, 'connected' | 'calendars' | 'hi
 }
 /** calendars a new event can be saved to (Orbit first) */
 export function writableTargets(): { id: string; label: string; color: string }[] {
-  return [{ id: ORBIT, label: 'Orbit', color: '#0a84ff' }, ...shownCalendars().filter((c) => c.writable).map((c) => ({ id: c.id, label: c.account ? `${c.title} · ${c.account}` : c.title, color: c.color }))]
+  return [{ id: ORBIT, label: 'Samut', color: '#0a84ff' }, ...shownCalendars().filter((c) => c.writable).map((c) => ({ id: c.id, label: c.account ? `${c.title} · ${c.account}` : c.title, color: c.color }))]
 }
 
 let started = false

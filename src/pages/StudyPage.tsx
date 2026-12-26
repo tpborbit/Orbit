@@ -162,7 +162,7 @@ async function addSample() {
     url: watchUrl(id),
     title: 'lofi hip hop radio – beats to relax/study to',
     channel: 'Lofi Girl',
-    description: 'Sample entry added by Orbit. Live streams may be offline at times.',
+    description: 'Sample entry added by Samut. Live streams may be offline at times.',
     categoryId: 'cat-lo-fi',
     favorite: false,
     sample: true,

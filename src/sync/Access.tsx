@@ -74,10 +74,10 @@ export function WaitingForApproval({ status }: { status: AccessStatus }) {
       </div>
       <p className="text-[14px] text-[var(--text-2)]">
         {denied ? (
-          <>The admin didn’t approve {email ?? 'this account'} for Orbit. If you think this is a mistake, contact them directly.</>
+          <>The admin didn’t approve {email ?? 'this account'} for Samut. If you think this is a mistake, contact them directly.</>
         ) : (
           <>
-            Orbit is invite-only. We’ve sent your request for <b>{email ?? 'this account'}</b> to the admin. You can start as soon as it’s approved — this page checks
+            Samut is invite-only. We’ve sent your request for <b>{email ?? 'this account'}</b> to the admin. You can start as soon as it’s approved — this page checks
             automatically.
           </>
         )}
@@ -140,7 +140,7 @@ export function AccessRequestsSection() {
     setBusy(r.token)
     try {
       await review(r.token, approve)
-      toast(approve ? `${r.email} can now use Orbit` : `${r.email} declined`)
+      toast(approve ? `${r.email} can now use Samut` : `${r.email} declined`)
       await load()
     } catch (e) {
       toast((e as Error).message, 'error')
@@ -154,7 +154,7 @@ export function AccessRequestsSection() {
         People with access
         {pending > 0 && <span className="rounded-full bg-[var(--danger)] px-1.5 text-[12px] text-white">{pending}</span>}
       </div>
-      <p className="px-4 pb-2 text-[12px] text-[var(--text-2)]">Orbit is invite-only. New accounts wait here (and you get an email) until you approve them.</p>
+      <p className="px-4 pb-2 text-[12px] text-[var(--text-2)]">Samut is invite-only. New accounts wait here (and you get an email) until you approve them.</p>
       <ul className="flex flex-col">
         {rows.map((r) => (
           <li key={r.token} className="flex flex-wrap items-center gap-2 border-t border-[var(--separator)] px-4 py-2.5" data-testid="access-row">
@@ -220,21 +220,21 @@ function WebApprovePage() {
   }
   let body
   if (rows === undefined) body = <p className="text-[14px] text-[var(--text-2)]">Loading…</p>
-  else if (rows === null) body = <p className="text-[14px] text-[var(--danger)]">{err ?? 'Only the Orbit admin can approve requests. Sign in with the admin account.'}</p>
+  else if (rows === null) body = <p className="text-[14px] text-[var(--danger)]">{err ?? 'Only the Samut admin can approve requests. Sign in with the admin account.'}</p>
   else if (!r) body = <p className="text-[14px] text-[var(--text-2)]">This request no longer exists.</p>
   else {
     const status = done ?? r.status
     body = (
       <>
         <p className="text-[14px]">
-          <b>{r.email}</b> asked to join Orbit on {when(r.requested_at)}.
+          <b>{r.email}</b> asked to join Samut on {when(r.requested_at)}.
         </p>
         <div className="flex items-center gap-2 text-[13px] text-[var(--text-2)]">
           Status: <StatusPill status={status} />
         </div>
         {done ? (
           <p className="text-[14px]" role="status">
-            {done === 'approved' ? `Approved — ${r.email} can open Orbit now.` : `Declined — ${r.email} can’t use Orbit.`}
+            {done === 'approved' ? `Approved — ${r.email} can open Samut now.` : `Declined — ${r.email} can’t use Samut.`}
           </p>
         ) : (
           <div className="flex flex-wrap gap-2">

@@ -722,11 +722,11 @@ final class PalettePanelController: UIViewController {
         let p = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         let d = PaletteSourceDelegate()
         d.file = { [weak self] url in
-            guard let self = self, let data = try? Data(contentsOf: url) else { self?.host?.showToast("Orbit couldn't open that file"); return }
+            guard let self = self, let data = try? Data(contentsOf: url) else { self?.host?.showToast("Samut couldn't open that file"); return }
             let name = url.deletingPathExtension().lastPathComponent
             if let img = UIImage(data: data) { self.openMaker(img, name: name); return }
             if let (n, cs) = PaletteMakerController.readPaletteFile(data, name: name) { self.addSet(n, cs); return }
-            self.host?.showToast("Orbit can't read that file: use a picture, .swatches, .ase or .gpl")
+            self.host?.showToast("Samut can't read that file: use a picture, .swatches, .ase or .gpl")
         }
         sourceDelegate = d
         p.delegate = d
@@ -936,10 +936,10 @@ final class PalettePanelController: UIViewController {
     private var editingPresets = false
 
     private func resetPresets() {
-        let a = UIAlertController(title: "Bring back Orbit's presets?", message: "Your own preset colours will be replaced.", preferredStyle: .alert)
+        let a = UIAlertController(title: "Bring back Samut's presets?", message: "Your own preset colours will be replaced.", preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.addAction(UIAlertAction(title: "Reset", style: .destructive) { [weak self] _ in
-            self?.host?.config.options["presetColors"] = [String]() // empty = Orbit's own
+            self?.host?.config.options["presetColors"] = [String]() // empty = Samut's own
             self?.build()
         })
         present(a, animated: true)

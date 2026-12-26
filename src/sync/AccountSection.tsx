@@ -75,7 +75,7 @@ function SignedIn() {
           </p>
         )}
         {isAndroidApp && <BackgroundSyncRow />}
-        <p className="text-[12px] text-[var(--text-3)]">Your notebooks, PDFs, ink, tasks and settings sync across every device signed in to this account. Orbit keeps working offline.</p>
+        <p className="text-[12px] text-[var(--text-3)]">Your notebooks, PDFs, ink, tasks and settings sync across every device signed in to this account. Samut keeps working offline.</p>
         <div>
           <GlassButton
             size="sm"
@@ -101,7 +101,7 @@ function BackgroundSyncRow() {
     <div className="flex items-center gap-3" data-testid="background-sync">
       <div className="min-w-0 flex-1">
         <div className="text-[14px] font-medium">Keep syncing in the background</div>
-        <div className="text-[12px] text-[var(--text-2)]">Shows an “Orbit is syncing” notification while Orbit is closed. Android limits this to about 6 hours a day. Changes always upload when you leave Orbit.</div>
+        <div className="text-[12px] text-[var(--text-2)]">Shows an “Samut is syncing” notification while Samut is closed. Android limits this to about 6 hours a day. Changes always upload when you leave Samut.</div>
       </div>
       <GlassSwitch
         label="Keep syncing in the background"
@@ -162,14 +162,14 @@ export function SignInForm({ bare }: { bare?: boolean }) {
             if (mode === 'signin') await signInWithPassword(email, password)
             else {
               const needsConfirm = await signUp(email, password)
-              if (needsConfirm) setMsg({ ok: true, text: `Almost done — confirm your email from the message we sent to ${email.trim()}, then sign in. Orbit is invite-only: you can start once the admin approves your account.` })
+              if (needsConfirm) setMsg({ ok: true, text: `Almost done — confirm your email from the message we sent to ${email.trim()}, then sign in. Samut is invite-only: you can start once the admin approves your account.` })
               else toast('Account created — syncing now.', 'success')
             }
           })
         }}
       >
         <div>
-          <div className="text-[15px] font-semibold">{bare ? 'Sign in to Orbit' : 'Sign in to sync'}</div>
+          <div className="text-[15px] font-semibold">{bare ? 'Sign in to Samut' : 'Sign in to sync'}</div>
           <div className="text-[12px] text-[var(--text-2)]">{bare ? 'Use your account, or create one — it keeps your notebooks on all your devices.' : 'Keep your notebooks on all your devices. Everything stays on this device too and works offline.'}</div>
         </div>
         {oauth.length > 0 && (
@@ -206,7 +206,7 @@ export function SignInForm({ bare }: { bare?: boolean }) {
         />
         {mode === 'signup' && (
           <p className="text-[12px] text-[var(--text-2)]" data-testid="invite-note">
-            Orbit is invite-only. After you create an account, the admin gets a request and you can start once it’s approved.
+            Samut is invite-only. After you create an account, the admin gets a request and you can start once it’s approved.
           </p>
         )}
         <input className="field" type="email" autoComplete="email" placeholder="you@example.com" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} />

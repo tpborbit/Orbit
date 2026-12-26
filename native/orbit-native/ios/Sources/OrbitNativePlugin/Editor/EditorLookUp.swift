@@ -236,7 +236,7 @@ final class LookUpController: UIViewController {
     private func getJSON(_ s: String, _ done: @escaping (Any?) -> Void) {
         guard let u = URL(string: s) else { done(nil); return }
         var r = URLRequest(url: u, timeoutInterval: 7)
-        r.setValue("Orbit/1.0 (study planner app)", forHTTPHeaderField: "Api-User-Agent")
+        r.setValue("Samut/1.0 (study planner app)", forHTTPHeaderField: "Api-User-Agent")
         URLSession.shared.dataTask(with: r) { data, resp, _ in
             let ok = (resp as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
             let j = ok ? data.flatMap { try? JSONSerialization.jsonObject(with: $0) } : nil

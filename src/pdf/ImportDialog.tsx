@@ -30,7 +30,7 @@ const supported = (f: File) => isOrbitName(f) || isPdfFile(f) || isForeignNotebo
 export async function importAnyFile(f: File, folderId?: string, opts: { as?: 'notebook' | 'planner' | 'board'; projectId?: string } = {}) {
   if (isOfficeFile(f)) f = await officeToPdf(f)
   const bundle = (await mayBeOrbitFile(f)) ? await readOrbitBundle(f).catch(() => null) : null
-  if (isOrbitName(f) && !bundle) throw new Error('This Orbit file can’t be read (it may not have finished downloading)')
+  if (isOrbitName(f) && !bundle) throw new Error('This Samut file can’t be read (it may not have finished downloading)')
   let doc: OrbitDocument
   if (bundle) doc = await importOrbitBundle(bundle, folderId)
   else if (isImageFile(f)) doc = await notebookFromPictures([f], f.name.replace(/\.[^.]+$/, ''), folderId)
@@ -241,7 +241,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
         setProgress(0.5)
         try {
           const doc = await importOrbitBundle(bundle, folderId || undefined)
-          toast(`Opened “${doc.title}” from the Orbit file — fully editable`, 'success')
+          toast(`Opened “${doc.title}” from the Samut file — fully editable`, 'success')
           onClose()
           nav(`/doc/${doc.id}`)
         } catch (e) {
@@ -303,7 +303,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
     }
     if (files.length === 1 && !isImageFile(files[0])) return load(files[0])
     if (!files.length) return
-    setBatch(files.map((file) => (supported(file) ? { file, state: 'waiting' } : { file, state: 'skipped', message: 'Not an Orbit, PDF, Word, PowerPoint, picture, .note or .goodnotes file' })))
+    setBatch(files.map((file) => (supported(file) ? { file, state: 'waiting' } : { file, state: 'skipped', message: 'Not a Samut, PDF, Word, PowerPoint, picture, .note or .goodnotes file' })))
     setStep('batch')
   }
 
@@ -316,7 +316,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
   /** a shared link (GoodNotes, Notability, Google Drive, any PDF link): opened in Orbit's own browser on iPad;
    * whatever you download there (e.g. GoodNotes' "Export as PDF") comes straight in here */
   const fromLink = async () => {
-    const url = (await textDialog({ title: 'Import from a link', body: 'Paste a GoodNotes share link (or any link to a PDF). It opens here; use its Download / Export as PDF, and the file comes into Orbit.', placeholder: 'https://web.goodnotes.com/s/…', confirmLabel: 'Open' }))?.trim()
+    const url = (await textDialog({ title: 'Import from a link', body: 'Paste a GoodNotes share link (or any link to a PDF). It opens here; use its Download / Export as PDF, and the file comes into Samut.', placeholder: 'https://web.goodnotes.com/s/…', confirmLabel: 'Open' }))?.trim()
     if (!url) return
     if (!/^https?:\/\//i.test(url)) return toast('That isn’t a web link.', 'error')
     try {
@@ -359,7 +359,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
         let f = items[i].file
         if (isOfficeFile(f)) f = await officeToPdf(f)
         const bundle = (await mayBeOrbitFile(f)) ? await readOrbitBundle(f).catch(() => null) : null
-        if (isOrbitName(f) && !bundle) throw new Error('This Orbit file can’t be read')
+        if (isOrbitName(f) && !bundle) throw new Error('This Samut file can’t be read')
         const doc = bundle
           ? await importOrbitBundle(bundle, folderId || undefined)
           : isImageFile(f)

@@ -141,7 +141,7 @@ function appendObject(pdf: Uint8Array, packed: Uint8Array): Uint8Array {
   const size = Number(/\/Size\s+(\d+)/.exec(dictText)?.[1] ?? NaN)
   const root = /\/Root\s+(\d+\s+\d+\s+R)/.exec(dictText)?.[1]
   const info = /\/Info\s+(\d+\s+\d+\s+R)/.exec(dictText)?.[1]
-  if (!Number.isFinite(prev) || !Number.isFinite(size) || !root) throw new Error('This PDF can’t hold the Orbit data')
+  if (!Number.isFinite(prev) || !Number.isFinite(size) || !root) throw new Error('This PDF can’t hold the Samut data')
   const enc = new TextEncoder()
   const head = enc.encode(`\n${MARK}${packed.length}\n${size} 0 obj\n<< /Length ${packed.length} /Filter /FlateDecode /Type /OrbitNotebook >>\nstream\n`)
   const objStart = pdf.length + 1 + MARK.length + String(packed.length).length + 1

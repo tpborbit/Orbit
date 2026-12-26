@@ -208,7 +208,7 @@ export async function readAnkiPackage(bytes: Uint8Array, name = 'Anki deck', tod
   try {
     files = unzipSync(bytes)
   } catch {
-    throw new Error('This isn’t an Anki deck (.apkg / .colpkg) Orbit can open')
+    throw new Error('This isn’t an Anki deck (.apkg / .colpkg) Samut can open')
   }
   let col = files['collection.anki21b']
   if (col) col = await unzstd(col)

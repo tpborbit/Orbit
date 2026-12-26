@@ -24,7 +24,7 @@ async function setup(page: Page, opts: { savedSignIn: boolean }) {
   )
 }
 
-test('no internet (requests fail): signed-in device opens straight into Orbit', async ({ page }) => {
+test('no internet (requests fail): signed-in device opens straight into Samut', async ({ page }) => {
   await setup(page, { savedSignIn: true })
   await page.route('**/*.supabase.co/**', (r) => r.abort('internetdisconnected'))
   await page.reload()

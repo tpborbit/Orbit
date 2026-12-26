@@ -19,7 +19,7 @@ const redirect = () => (isNativeApp ? AUTH_CALLBACK : `${location.origin}${locat
 
 function sb() {
   const c = supabase()
-  if (!c) throw new Error('Cloud sync isn’t set up for this version of Orbit yet.')
+  if (!c) throw new Error('Cloud sync isn’t set up for this version of Samut yet.')
   return c
 }
 

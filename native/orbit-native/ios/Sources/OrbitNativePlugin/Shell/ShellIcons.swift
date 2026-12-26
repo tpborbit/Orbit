@@ -78,7 +78,7 @@ final class ShellIconsController: UICollectionViewController, PHPickerViewContro
     override func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) {
         let it = groups[ip.section].items[ip.item]
         let a = UIAlertController(title: "Icon for \(it.label)", message: nil, preferredStyle: .actionSheet)
-        a.addAction(UIAlertAction(title: "Orbit icons & emoji", style: .default) { [weak self] _ in self?.choose(it) })
+        a.addAction(UIAlertAction(title: "Samut icons & emoji", style: .default) { [weak self] _ in self?.choose(it) })
         a.addAction(UIAlertAction(title: "My picture…", style: .default) { [weak self] _ in self?.pickPhoto(it) })
         if current[it.k] != nil {
             a.addAction(UIAlertAction(title: "Back to the default", style: .destructive) { [weak self] _ in self?.set(it.k, [:]) })
@@ -250,7 +250,7 @@ final class ShellAccessController: UITableViewController {
 
     override func tableView(_ tv: UITableView, numberOfRowsInSection s: Int) -> Int { loaded && rows.isEmpty ? 1 : rows.count }
     override func tableView(_ tv: UITableView, titleForFooterInSection s: Int) -> String? {
-        "Orbit is invite-only. New accounts wait here (and you get an email) until you approve them."
+        "Samut is invite-only. New accounts wait here (and you get an email) until you approve them."
     }
 
     override func tableView(_ tv: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {

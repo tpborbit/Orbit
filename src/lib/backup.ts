@@ -55,7 +55,7 @@ export async function importBackup(file: File) {
   const buf = new Uint8Array(await file.arrayBuffer())
   const entries = await new Promise<Record<string, Uint8Array>>((res, rej) => unzip(buf, (err, d) => (err ? rej(err) : res(d))))
   const manifestRaw = entries['orbit.json']
-  if (!manifestRaw) throw new Error('This is not an Orbit backup file.')
+  if (!manifestRaw) throw new Error('This is not a Samut backup file.')
   const manifest = JSON.parse(strFromU8(manifestRaw)) as {
     app: string
     schemaVersion: number
@@ -63,8 +63,8 @@ export async function importBackup(file: File) {
     files: Array<{ id: string; name: string; type: string; size: number; createdAt: string }>
     versions?: Array<Omit<DocVersion, 'blob'>>
   }
-  if (manifest.app !== 'orbit') throw new Error('This is not an Orbit backup file.')
-  if (manifest.schemaVersion > SCHEMA_VERSION) throw new Error('This backup was made by a newer version of Orbit.')
+  if (manifest.app !== 'orbit') throw new Error('This is not a Samut backup file.')
+  if (manifest.schemaVersion > SCHEMA_VERSION) throw new Error('This backup was made by a newer version of Samut.')
   await db.transaction('rw', [...TABLES.map((t) => db.table(t)), db.files, db.thumbs, db.versions], async (tx) => {
     // (a sync folder must not take this for the person deleting everything)
     wipeTx.add(tx)
@@ -96,9 +96,9 @@ export async function addFromBackup(file: Blob): Promise<number> {
   const buf = new Uint8Array(await file.arrayBuffer())
   const entries = await new Promise<Record<string, Uint8Array>>((res, rej) => unzip(buf, (err, d) => (err ? rej(err) : res(d))))
   const raw = entries['orbit.json']
-  if (!raw) throw new Error('This is not an Orbit backup file.')
+  if (!raw) throw new Error('This is not a Samut backup file.')
   const manifest = JSON.parse(strFromU8(raw)) as { app: string; data: Record<string, Array<Record<string, unknown>>>; files: Array<{ id: string; name: string; type: string; size: number; createdAt: string }> }
-  if (manifest.app !== 'orbit') throw new Error('This is not an Orbit backup file.')
+  if (manifest.app !== 'orbit') throw new Error('This is not a Samut backup file.')
   let added = 0
   await db.transaction('rw', [...TABLES.map((t) => db.table(t)), db.files], async () => {
     for (const t of TABLES) {

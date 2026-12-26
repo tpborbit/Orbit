@@ -119,7 +119,7 @@ it('a file that can’t be uploaded doesn’t hold up the rest', async () => {
   stopSync()
 })
 
-it('notebooks in your own storage stay out of Orbit’s cloud, and nothing is forgotten', async () => {
+it('notebooks in your own storage stay out of Samut’s cloud, and nothing is forgotten', async () => {
   const { setNotebooksInCloud } = await import('./held')
   onPull = async () => []
   await startSync()

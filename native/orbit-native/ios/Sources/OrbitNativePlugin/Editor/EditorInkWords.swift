@@ -254,7 +254,7 @@ final class InkWordsSheet: UIViewController, UITextViewDelegate {
         note.font = .systemFont(ofSize: 13)
         note.textColor = .secondaryLabel
         note.numberOfLines = 0
-        note.text = words.isEmpty ? "Orbit couldn't read this. Type the words, and they're written in its place."
+        note.text = words.isEmpty ? "Samut couldn't read this. Type the words, and they're written in its place."
             : "Write puts these words in your handwriting in the same place. Undo brings your writing back."
         let stack = UIStackView(arrangedSubviews: [image, head, field, row, note])
         stack.axis = .vertical

@@ -54,7 +54,7 @@ final class WebImportController: UIViewController, WKNavigationDelegate, WKDownl
         web.allowsBackForwardNavigationGestures = true
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
-        status.text = "Use Download / Export as PDF on this page — the file comes into Orbit."
+        status.text = "Use Download / Export as PDF on this page — the file comes into Samut."
         status.font = .systemFont(ofSize: 13, weight: .medium)
         status.textColor = .secondaryLabel
         status.textAlignment = .center

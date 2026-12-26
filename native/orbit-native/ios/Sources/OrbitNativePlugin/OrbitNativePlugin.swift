@@ -239,7 +239,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
                     return
                 }
                 let msg = r.skipped.isEmpty
-                    ? "\(url.lastPathComponent) couldn’t be read. Check you’re online, or open it once in its app so it downloads, then share it to Orbit again."
+                    ? "\(url.lastPathComponent) couldn’t be read. Check you’re online, or open it once in its app so it downloads, then share it to Samut again."
                     : "\(url.lastPathComponent) is a Google Docs / Sheets / Slides link, not a file. In Google Drive, use ⋯ › Share & export › Save as Word / PDF, then share that."
                 let a = UIAlertController(title: "Couldn’t open that file", message: msg, preferredStyle: .alert)
                 a.addAction(UIAlertAction(title: "OK", style: .default))
@@ -254,7 +254,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
     @objc func beginBackground(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             var id: UIBackgroundTaskIdentifier = .invalid
-            id = UIApplication.shared.beginBackgroundTask(withName: "Orbit sync") {
+            id = UIApplication.shared.beginBackgroundTask(withName: "Samut sync") {
                 UIApplication.shared.endBackgroundTask(id)
             }
             call.resolve(["id": id.rawValue])

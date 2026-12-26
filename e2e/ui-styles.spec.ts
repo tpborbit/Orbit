@@ -41,7 +41,7 @@ test('five app styles: each changes the look, Midnight is always dark, choice pe
   expect(await accent(page)).toBe('#0a84ff')
 })
 
-test('two theme groups: Orbit looks and Paper with Muted, Sage, Blush, Ocean colours', async ({ page }) => {
+test('two theme groups: Samut looks and Paper with Muted, Sage, Blush, Ocean colours', async ({ page }) => {
   await freshApp(page, '/settings')
   await expect(page.getByTestId('theme-orbit').getByRole('radio')).toHaveCount(4)
   await expect(page.getByTestId('theme-paper').getByRole('radio', { name: 'Paper' })).toBeVisible()

@@ -202,7 +202,7 @@ final class TextResultSheet: UIViewController {
         tv.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 12, right: 10)
         tv.accessibilityIdentifier = "text-result"
         let hint = UILabel()
-        hint.text = "Fix anything Orbit read wrong, then Copy."
+        hint.text = "Fix anything Samut read wrong, then Copy."
         hint.font = .systemFont(ofSize: 13)
         hint.textColor = .secondaryLabel
         func btn(_ t: String, _ img: String, _ act: @escaping () -> Void) -> UIButton {

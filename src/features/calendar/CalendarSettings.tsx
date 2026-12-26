@@ -16,7 +16,7 @@ export function CalendarSettings() {
     return (
       <GlassPanel>
         <div className="p-4 text-[13px] text-[var(--text-2)]" data-testid="calendars-web">
-          Your iPad and Android calendars (iCloud, Google, Outlook and work accounts set up on the device) can be shown in the Planner in the Orbit app. Open Settings → Calendars there.
+          Your iPad and Android calendars (iCloud, Google, Outlook and work accounts set up on the device) can be shown in the Planner in the Samut app. Open Settings → Calendars there.
         </div>
       </GlassPanel>
     )
@@ -57,8 +57,8 @@ function CalendarSheet() {
             <div className="text-[15px] font-medium">Show your calendars in the Planner</div>
             <div className="text-[12px] text-[var(--text-2)]">
               {s.connected && s.access === 'denied'
-                ? 'Orbit no longer has access to your calendars. Allow it in the device’s Settings → Orbit → Calendars, then come back.'
-                : 'Uses the calendars already on this device — iCloud, Google, Outlook / Microsoft 365 and work accounts. Events you change in Orbit are saved there too.'}
+                ? 'Samut no longer has access to your calendars. Allow it in the device’s Settings → Samut → Calendars, then come back.'
+                : 'Uses the calendars already on this device — iCloud, Google, Outlook / Microsoft 365 and work accounts. Events you change in Samut are saved there too.'}
             </div>
           </div>
           <GlassButton
@@ -69,7 +69,7 @@ function CalendarSheet() {
               setBusy(true)
               try {
                 const a = await connectDeviceCalendars()
-                if (a === 'denied') toast('Calendar access was turned down. You can allow it in the device’s Settings → Orbit.', 'error')
+                if (a === 'denied') toast('Calendar access was turned down. You can allow it in the device’s Settings → Samut.', 'error')
               } catch (e) {
                 toast(e instanceof Error ? e.message : 'Couldn’t open your calendars.', 'error')
               } finally {
@@ -140,7 +140,7 @@ function CalendarSheet() {
             </select>
           </label>
         )}
-        <p className="text-[12px] text-[var(--text-3)]">Calendar events stay in your calendar accounts and are read live on this device; they aren’t copied into Orbit’s sync. Repeating events are shown but changed in your calendar app.</p>
+        <p className="text-[12px] text-[var(--text-3)]">Calendar events stay in your calendar accounts and are read live on this device; they aren’t copied into Samut’s sync. Repeating events are shown but changed in your calendar app.</p>
         <div>
           <GlassButton size="sm" variant="ghost" icon={<CalendarX size={15} />} onClick={disconnectDeviceCalendars} data-testid="calendars-disconnect">
             Stop showing calendars

@@ -87,7 +87,7 @@ export async function handoutPdf(bytes: Uint8Array, per: PerPage, title: string,
     }
   }
   out.setTitle(title)
-  out.setProducer('Orbit')
+  out.setProducer('Samut')
   return out.save()
 }
 

@@ -69,7 +69,7 @@ final class TourView: UIView {
         card.translatesAutoresizingMaskIntoConstraints = false
         addSubview(card)
         let welcome = UILabel()
-        welcome.text = "Welcome to Orbit"
+        welcome.text = "Welcome to Samut"
         welcome.font = .systemFont(ofSize: 13, weight: .semibold); welcome.textColor = .secondaryLabel
         step.font = .systemFont(ofSize: 13); step.textColor = .secondaryLabel
         icon.contentMode = .scaleAspectFit

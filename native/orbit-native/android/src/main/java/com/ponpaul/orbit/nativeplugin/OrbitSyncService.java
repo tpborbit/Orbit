@@ -35,7 +35,7 @@ public class OrbitSyncService extends Service {
             : PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("Orbit is syncing")
+            .setContentTitle("Samut is syncing")
             .setContentText("Your notebooks stay up to date on your other devices.")
             .setContentIntent(tap)
             .setOngoing(true)
@@ -68,7 +68,7 @@ public class OrbitSyncService extends Service {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null || nm.getNotificationChannel(CHANNEL) != null) return;
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Background sync", NotificationManager.IMPORTANCE_LOW);
-        ch.setDescription("Shown while Orbit keeps syncing in the background");
+        ch.setDescription("Shown while Samut keeps syncing in the background");
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
     }

@@ -53,8 +53,8 @@ struct OWHost<Content: View>: View {
         let lock = [.accessoryCircular, .accessoryInline, .accessoryRectangular].contains(family)
         Group {
             if entry.m.empty, !lock {
-                OWPage(t: t, tab: .today, name: "Orbit") {
-                    VStack(alignment: .leading) { Spacer(minLength: 0); OWQuiet(t: t, title: "Open Orbit", text: "Open it once and this widget fills in."); Spacer(minLength: 0) }
+                OWPage(t: t, tab: .today, name: "Samut") {
+                    VStack(alignment: .leading) { Spacer(minLength: 0); OWQuiet(t: t, title: "Open Samut", text: "Open it once and this widget fills in."); Spacer(minLength: 0) }
                 }
             } else {
                 content(t, family == .systemSmall ? .small : family == .systemMedium ? .medium : family == .systemExtraLarge ? .wide : .large, family)
@@ -140,7 +140,7 @@ struct OrbitFocusWidget: Widget {
                 if family == .accessoryCircular { OWFocusLock(m: e.m) } else { OWFocusView(m: e.m, t: t, size: size) }
             }
         }
-        .configurationDisplayName("Focus").description("Start, pause and finish the timer without opening Orbit.")
+        .configurationDisplayName("Focus").description("Start, pause and finish the timer without opening Samut.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular])
         .contentMarginsDisabled()
     }

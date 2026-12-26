@@ -102,7 +102,7 @@ final class ShellSidebar: UIView {
             stack.addArrangedSubview(head)
         } else {
             let name = UILabel()
-            name.text = "Orbit"
+            name.text = "Samut"
             name.font = t.title(21)
             name.textColor = t.text
             let gap = UIView()
@@ -275,16 +275,31 @@ final class ShellSidebar: UIView {
         OrbitShell.root?.present(a)
     }
 
+    /// the tabbed notebook of the app icon, its cover in the theme's colour
     static func mark(_ c: UIColor) -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { r in
-            let g = r.cgContext
-            g.setFillColor(c.cgColor)
-            g.fillEllipse(in: CGRect(x: 8, y: 8, width: 12, height: 12))
-            g.translateBy(x: 14, y: 14)
-            g.rotate(by: -25 * .pi / 180)
-            g.setStrokeColor(c.withAlphaComponent(0.8).cgColor)
-            g.setLineWidth(1.8)
-            g.strokeEllipse(in: CGRect(x: -12.5, y: -5.5, width: 25, height: 11))
+        let cream = UIColor(red: 1, green: 0.973, blue: 0.918, alpha: 1)
+        let tabs: [UIColor] = [
+            UIColor(red: 0.949, green: 0.757, blue: 0.306, alpha: 1),
+            UIColor(red: 0.310, green: 0.647, blue: 0.545, alpha: 1),
+            UIColor(red: 0.933, green: 0.455, blue: 0.345, alpha: 1),
+        ]
+        return UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { _ in
+            for (i, tab) in tabs.enumerated() {
+                tab.setFill()
+                UIBezierPath(roundedRect: CGRect(x: 21, y: 4.5 + CGFloat(i) * 6.6, width: 6, height: 5.8), cornerRadius: 1.6).fill()
+            }
+            c.setFill()
+            UIBezierPath(roundedRect: CGRect(x: 4, y: 1.5, width: 12, height: 25), cornerRadius: 0.8).fill()
+            UIBezierPath(roundedRect: CGRect(x: 10, y: 1.5, width: 14.5, height: 25), cornerRadius: 2.8).fill()
+            for i in 0 ..< 4 {
+                let y: CGFloat = 5 + CGFloat(i) * 6
+                cream.setFill()
+                UIBezierPath(ovalIn: CGRect(x: 5.4, y: y - 1.1, width: 2.2, height: 2.2)).fill()
+                c.setFill()
+                UIBezierPath(roundedRect: CGRect(x: 1, y: y - 0.8, width: 5.4, height: 1.6), cornerRadius: 0.8).fill()
+            }
+            cream.setFill()
+            UIBezierPath(roundedRect: CGRect(x: 10.5, y: 5.5, width: 10.5, height: 5.8), cornerRadius: 1.4).fill()
         }
     }
 

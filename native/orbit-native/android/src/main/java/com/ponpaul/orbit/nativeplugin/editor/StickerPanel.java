@@ -41,7 +41,7 @@ final class StickerPanel {
     private Dialog dlg;
     private LinearLayout body;
     private TextView status;
-    private int tab = 0; // 0 Orbit, 1 My stickers
+    private int tab = 0; // 0 Samut, 1 My stickers
     private boolean removing;
     private JSONArray packs, mine;
     /** the packs are drawn once per run of the app */
@@ -122,7 +122,7 @@ final class StickerPanel {
         tr.setColor(Color.argb(20, Color.red(ink), Color.green(ink), Color.blue(ink)));
         tr.setCornerRadius(px(10));
         row.setBackground(tr);
-        String[] names = {"Orbit", "My stickers", "GIFs"};
+        String[] names = {"Samut", "My stickers", "GIFs"};
         for (int i = 0; i < names.length; i++) {
             final int k = i;
             TextView t = text(names[i], 14, tab == i);
@@ -154,7 +154,7 @@ final class StickerPanel {
         if (tab == 2) { gifs(); return; }
         int cols = Math.max(4, (Math.min(ctx.getResources().getDisplayMetrics().widthPixels - px(24), px(560)) - px(36)) / px(76));
         if (tab == 0) {
-            if (packs == null) { status.setText("Getting Orbit’s stickers ready…"); return; }
+            if (packs == null) { status.setText("Getting Samut’s stickers ready…"); return; }
             status.setText("Tap a sticker to add it to the page.");
             for (int i = 0; i < packs.length(); i++) {
                 JSONObject pk = packs.optJSONObject(i);

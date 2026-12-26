@@ -361,7 +361,7 @@ async function complete(t: T.TimerState) {
   if (prefs.sound && !away) chime()
   if (prefs.notifications && 'Notification' in window && Notification.permission === 'granted' && !away) {
     try {
-      new Notification('Orbit', { body: msg, silent: !prefs.sound })
+      new Notification('Samut', { body: msg, silent: !prefs.sound })
     } catch {
       /* some browsers (iPad Safari outside a home-screen app) don't allow page notifications */
     }

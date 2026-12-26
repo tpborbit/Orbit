@@ -59,7 +59,7 @@ enum OrbitTrail {
         if let d = try? Data(contentsOf: url), let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
            j["onScreen"] as? Bool == true || crash != nil, let list = j["steps"] as? [String], !list.isEmpty {
             let build = j["build"] as? String ?? "?"
-            previous = "Orbit \(build) stopped while open. Last steps (time, memory in MB, step):\n" + list.joined(separator: "\n")
+            previous = "Samut \(build) stopped while open. Last steps (time, memory in MB, step):\n" + list.joined(separator: "\n")
             if let c = crash { previous! += "\n" + c }
         }
         installCrashCatcher(crashURL)
@@ -165,7 +165,7 @@ enum OrbitTrail {
         if autoSend {
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak v] in
                 guard let v = v else { return }
-                ShellToast.show(in: v, "Orbit closed unexpectedly last time. A report was sent.", error: false, action: "Copy report") {
+                ShellToast.show(in: v, "Samut closed unexpectedly last time. A report was sent.", error: false, action: "Copy report") {
                     UIPasteboard.general.string = r
                 }
             }
@@ -173,7 +173,7 @@ enum OrbitTrail {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak v] in
             guard let v = v else { return }
-            ShellToast.show(in: v, "Orbit closed unexpectedly last time.", error: true, action: "Copy report") {
+            ShellToast.show(in: v, "Samut closed unexpectedly last time.", error: true, action: "Copy report") {
                 UIPasteboard.general.string = r
                 ShellToast.show(in: v, "Report copied — paste it to Claude")
             }

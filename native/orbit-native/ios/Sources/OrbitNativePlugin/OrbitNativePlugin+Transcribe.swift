@@ -13,7 +13,7 @@ extension OrbitNativePlugin {
         // the simulator's self-test: never iPadOS's permission prompt (it sits over the notebook and the later steps)
         if SelfTest.on && SFSpeechRecognizer.authorizationStatus() == .notDetermined { call.reject("Not asked in the self-test"); return }
         SFSpeechRecognizer.requestAuthorization { status in
-            guard status == .authorized else { call.reject("Speech recognition isn't allowed (Settings › Orbit)"); return }
+            guard status == .authorized else { call.reject("Speech recognition isn't allowed (Settings › Samut)"); return }
             let locale = lang.isEmpty ? Locale.current : Locale(identifier: lang)
             guard let rec = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(), rec.isAvailable else { call.reject("This language can't be written out on this iPad"); return }
             let ext = type.contains("webm") ? "webm" : type.contains("ogg") ? "ogg" : "m4a"

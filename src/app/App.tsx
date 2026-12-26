@@ -53,7 +53,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
           Your saved work is stored on this device and is not affected. Error: {this.state.error.message}
         </div>
         <GlassButton variant="primary" onClick={() => location.reload()}>
-          Reload Orbit
+          Reload Samut
         </GlassButton>
       </div>
     )
@@ -93,19 +93,19 @@ function Boot({ children }: { children: ReactNode }) {
   }, [])
   // iPad: the native start screen shows meanwhile (and says what went wrong)
   useEffect(() => {
-    if (err) setGate({ kind: 'error', error: `Orbit could not open its local database. (${err})` })
+    if (err) setGate({ kind: 'error', error: `Samut could not open its local database. (${err})` })
   }, [err])
   if (nativeGate && (err || !ready)) return null
   if (err)
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-        <div className="text-[19px] font-semibold">Orbit could not open its local database.</div>
+        <div className="text-[19px] font-semibold">Samut could not open its local database.</div>
         <div className="max-w-md text-[14px] text-[var(--text-2)]">
           This can happen in private browsing or if site storage is blocked. ({err})
         </div>
       </div>
     )
-  if (!ready) return <div className="flex h-full items-center justify-center text-[var(--text-2)]">Loading Orbit…</div>
+  if (!ready) return <div className="flex h-full items-center justify-center text-[var(--text-2)]">Loading Samut…</div>
   return <>{children}</>
 }
 

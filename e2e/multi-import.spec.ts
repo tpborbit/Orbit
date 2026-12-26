@@ -18,7 +18,7 @@ test('import several files at once', async ({ page }) => {
   ])
   const list = page.getByTestId('import-list')
   await expect(list.locator('li')).toHaveCount(3)
-  await expect(list).toContainText('Not an Orbit, PDF')
+  await expect(list).toContainText('Not a Samut, PDF')
   await expect(page.getByTestId('import-all')).toHaveText('Import 2 files')
   await page.getByTestId('import-all').click()
   await expect(page.getByTestId('import-done')).toBeVisible({ timeout: 20000 })
@@ -76,7 +76,7 @@ test('pictures import as a notebook: one page per picture', async ({ page }) => 
   expect(docs).toEqual([{ title: 'Board 1 + 2 more', pages: 3 }])
 })
 
-test('several files opened in Orbit together: one question, all go into the notebook', async ({ page }) => {
+test('several files opened in Samut together: one question, all go into the notebook', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 820 })
   await freshApp(page, '/documents')
   await page.evaluate(async () => {

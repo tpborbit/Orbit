@@ -263,7 +263,7 @@ export function ExportDialog({
             <div className="truncate font-semibold" data-testid="export-filename">
               {result.name}
             </div>
-            <div className="text-[12px] text-[var(--text-2)]">{formatBytes(result.size)} · your editable copy in Orbit is unchanged</div>
+            <div className="text-[12px] text-[var(--text-2)]">{formatBytes(result.size)} · your editable copy in Samut is unchanged</div>
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <GlassButton
@@ -340,7 +340,7 @@ export function ExportDialog({
                 value={format}
                 onChange={setFormat}
                 options={[
-                  { value: 'orbit', label: 'Orbit file' },
+                  { value: 'orbit', label: 'Samut file' },
                   { value: 'pdf', label: 'PDF' },
                   { value: 'png', label: 'Images (PNG)' },
                 ]}
@@ -348,7 +348,7 @@ export function ExportDialog({
             </Group>
             {format === 'orbit' && (
               <div className="max-w-[340px] text-[12px] text-[var(--text-2)]" data-testid="orbit-file-note">
-                “….orbit”: the whole notebook (pages, writing, recordings). Send it in LINE, AirDrop or Files and open it in Orbit, fully editable. Choose PDF for apps that aren’t Orbit.
+                “….orbit”: the whole notebook (pages, writing, recordings). Send it in LINE, AirDrop or Files and open it in Samut, fully editable. Choose PDF for apps that aren’t Samut.
               </div>
             )}
             {format === 'pdf' && (

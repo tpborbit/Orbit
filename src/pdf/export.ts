@@ -452,7 +452,7 @@ async function exportPdf(doc: OrbitDocument, data: CanvasData, opts: ExportOptio
       opts.onProgress?.(i + 1, total)
     }
     out.setTitle(doc.title)
-    out.setProducer('Orbit')
+    out.setProducer('Samut')
     return out.save()
   }
 
@@ -589,11 +589,11 @@ async function exportPdf(doc: OrbitDocument, data: CanvasData, opts: ExportOptio
     const copied = await out.copyPages(pdf, pdf.getPageIndices())
     copied.forEach((pg) => out.addPage(pg))
     out.setTitle(doc.title)
-    out.setProducer('Orbit')
+    out.setProducer('Samut')
     return out.save()
   }
   pdf.setTitle(doc.title)
-  pdf.setProducer('Orbit')
+  pdf.setProducer('Samut')
   return pdf.save()
 }
 

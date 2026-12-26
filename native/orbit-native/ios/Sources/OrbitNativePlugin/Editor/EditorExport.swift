@@ -321,11 +321,11 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         group("Tapes", tapeSeg, note: tapeNote)
         setTapes("as")
         let formats = ["pdf", "png", "orbit"]
-        group("Format", segmented(["PDF", "Images (PNG)", "Orbit file"], formats.firstIndex(of: format) ?? 0) { [weak self] i in
+        group("Format", segmented(["PDF", "Images (PNG)", "Samut file"], formats.firstIndex(of: format) ?? 0) { [weak self] i in
             self?.format = formats[i]
             ExportController.saved.set(formats[i], forKey: "orbit-export-format")
             self?.refresh()
-        }, note: note("Images: one picture per page. Orbit file: the whole notebook (writing, recordings), opens fully editable in Orbit, best for sending in LINE."))
+        }, note: note("Images: one picture per page. Samut file: the whole notebook (writing, recordings), opens fully editable in Samut, best for sending in LINE."))
         let m = segmented(["Editable (vector)", "Flattened"], mode == "flatten" ? 1 : 0) { [weak self] i in
             self?.mode = i == 0 ? "vector" : "flatten"
             ExportController.saved.set(self?.mode, forKey: "orbit-export-mode")

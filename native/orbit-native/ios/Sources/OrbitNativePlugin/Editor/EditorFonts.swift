@@ -106,7 +106,7 @@ final class FontPickerController: UITableViewController, UISearchResultsUpdating
         let match: (String) -> Bool = { [q] s in q.isEmpty || s.localizedCaseInsensitiveContains(q) }
         var out: [(String, [(key: String, label: String, font: UIFont)])] = []
         let orbit = EditorViewController.fontNames.filter { match($0.1) }.map { (key: $0.0, label: $0.1, font: EditorViewController.uiFont($0.0, size: 19, bold: false, italic: false)) }
-        if !orbit.isEmpty { out.append(("Orbit", orbit)) }
+        if !orbit.isEmpty { out.append(("Samut", orbit)) }
         let imp = OrbitFonts.imported.compactMap { ps -> (key: String, label: String, font: UIFont)? in
             guard let f = UIFont(name: ps, size: 19), match(f.familyName) || match(ps) else { return nil }
             return (key: "ps:" + ps, label: f.familyName == ps ? ps : "\(f.familyName) · \(ps)", font: f)

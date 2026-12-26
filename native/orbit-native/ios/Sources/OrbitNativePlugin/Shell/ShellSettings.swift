@@ -388,9 +388,9 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             Group(title: "Bar colours", rows: barColourRows(), footer: "Auto icons turn dark over light backgrounds and light over dark ones, so they always show."),
             Group(title: "Tools", rows: toolbarRows(), footer: "The arrows change the order. Hidden tools can come back any time."),
         ])
-        let pMenu = Page(id: "menu", title: "Sidebar & icons", hint: "What the sidebar shows, and Orbit's icons", symbol: "sidebar.left", tint: col(120, 124, 138),
+        let pMenu = Page(id: "menu", title: "Sidebar & icons", hint: "What the sidebar shows, and Samut's icons", symbol: "sidebar.left", tint: col(120, 124, 138),
              status: ShellSidebar.hidden.isEmpty ? "Everything shown" : "\(ShellSidebar.hidden.count) hidden", groups: [
-            Group(title: "Icons", rows: [.link("App icons", "Swap any icon for Orbit's icons, an emoji or your own picture", { [weak self] in self?.web("icons") })]),
+            Group(title: "Icons", rows: [.link("App icons", "Swap any icon for Samut's icons, an emoji or your own picture", { [weak self] in self?.web("icons") })]),
             Group(title: "Show in the sidebar", rows: sidebarRows(), footer: "Hidden sections stay one search away; Notebooks, Today and Settings always show."),
         ])
         let pPets = Page(id: "pets", title: "Pets", hint: "They wander around in every theme. Tap one, or drag it anywhere", symbol: "pawprint.fill", tint: col(214, 140, 70),
@@ -408,7 +408,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
              status: keepStatus.short, groups: keepGroups())
         let pStorage = Page(id: "storage", title: "Backup & files", hint: "Copies on this iPad and in your cloud folders", symbol: "externaldrive.fill", tint: col(62, 146, 204),
              status: backupStatus, groups: [
-            Group(title: "Automatic backup", rows: store.backup, footer: "A copy of every notebook is kept on this iPad (Files → On My iPad → Orbit → Orbit Backups), and in any cloud folder you turn on."),
+            Group(title: "Automatic backup", rows: store.backup, footer: "A copy of every notebook is kept on this iPad (Files → On My iPad → Samut → Orbit Backups), and in any cloud folder you turn on."),
             Group(title: "Everything in one file", rows: [
         .button("Back up everything", "One .zip with all records plus your PDFs and pictures", "Back up", false, { [weak self] in self?.backup() }),
         .button("Restore from backup", "Replaces all data on this iPad", "Restore…", false, { [weak self] in self?.restore() }),
@@ -440,7 +440,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             Group(title: nil, rows: [
         .link("What's new", "The latest changes, in a minute", { [weak self] in if let r = self?.root { OrbitNews.show(from: r) } }),
         .link("Tour", "Seven tips for the gestures you can't see", { [weak self] in if let v = self { OrbitTour.show(in: v) } }),
-        .info("Version", version.isEmpty ? "Orbit for iPad" : "\(version) (\(build))"),
+        .info("Name", "Samut: Notes & Study Planners"),
+        .info("Version", version.isEmpty ? "Samut for iPad" : "\(version) (\(build))"),
             ]),
         ])
         pages = [
@@ -448,7 +449,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             ("Look", [pAppearance, pBars, pMenu, pPets]),
             ("Notes", [pPencil, pPaper, pHandwriting]),
             ("Library", [pKeep, pStorage, pCalendars, pData]),
-            ("Orbit", [pAbout]),
+            ("Samut", [pAbout]),
         ]
     }
 
@@ -459,7 +460,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         if !opts.contains(where: { $0.0 == cur }) { opts.append((cur, "Custom \(cur)")) }
         opts.append(("custom", "Custom colour…"))
         return .menu(dark ? "Around the pages · dark theme" : "Around the pages · light theme",
-                     dark ? "Behind the pages while Orbit is dark" : "Behind the pages while Orbit is light", opts, cur, { [weak self] v in
+                     dark ? "Behind the pages while Samut is dark" : "Behind the pages while Samut is light", opts, cur, { [weak self] v in
             guard v == "custom" else { EditorViewController.setDesk(v, dark: dark); return }
             let picker = UIColorPickerViewController()
             picker.selectedColor = shellColor(EditorViewController.desk(dark: dark))
@@ -520,7 +521,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             .link("Access requests", "People asking to join", { [weak self] in self?.web("account") }),
         ]
         guard a.bool("canDelete") else { return rows }
-        return rows + [.link("Delete my account…", "Everything in Orbit’s cloud goes; this iPad keeps its notes", { [weak self] in self?.deleteAccount(email) })]
+        return rows + [.link("Delete my account…", "Everything in Samut’s cloud goes; this iPad keeps its notes", { [weak self] in self?.deleteAccount(email) })]
     }
 
     // MARK: where your notes are kept (features/sync/folderSync.ts says how far it is)
@@ -535,8 +536,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         guard let slot = keepSlot else { return ("On this iPad", "") }
         let out = Int(keep.num("out")), into = Int(keep.num("in"))
         switch keep.str("problem") {
-        case "full": return ("\(slot.name) is full", "\(slot.name) is full, so new notes wait on this iPad. Free some space there, and Orbit tries again.")
-        case "folder": return ("Can’t reach the folder", "Orbit can’t reach the folder right now. Your notes are safe on this iPad and go when it can.")
+        case "full": return ("\(slot.name) is full", "\(slot.name) is full, so new notes wait on this iPad. Free some space there, and Samut tries again.")
+        case "folder": return ("Can’t reach the folder", "Samut can’t reach the folder right now. Your notes are safe on this iPad and go when it can.")
         default: break
         }
         if keep.str("phase") == "working" {
@@ -565,17 +566,17 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             out.append(Group(title: "Your own cloud", rows: [
                 .button("iCloud Drive", "Your notebooks on all your iPads, in your own storage", "Use iCloud", false, { [weak self] in self?.keepChoose("icloud") }),
                 .link("Google Drive, OneDrive or another folder", nil, { [weak self] in self?.keepOther() }),
-            ], footer: "Only you can open them there. Orbit’s maker can’t."))
+            ], footer: "Only you can open them there. Samut’s maker can’t."))
         }
         if !st.account.str("email").isEmpty {
             let sure = keepSlot != nil && keep.str("phase") == "done"
             let cloud = keep["cloud"] as? Bool ?? true
             if sure || !cloud {
-                out.append(Group(title: "Orbit’s cloud", rows: [
-                    .toggle("Keep notebooks there too", cloud ? "They go to your Orbit account as well" : "Only tasks, planner, cards (without pictures) and focus history go with your account", cloud, { [weak self] v in self?.keepCloud(v) }),
+                out.append(Group(title: "Samut’s cloud", rows: [
+                    .toggle("Keep notebooks there too", cloud ? "They go to your Samut account as well" : "Only tasks, planner, cards (without pictures) and focus history go with your account", cloud, { [weak self] v in self?.keepCloud(v) }),
                 ], footer: "What is there already stays there."))
             } else {
-                out.append(Group(title: "Orbit’s cloud", rows: [.info("Signed in", "Notebooks, tasks and planner go with your account")]))
+                out.append(Group(title: "Samut’s cloud", rows: [.info("Signed in", "Notebooks, tasks and planner go with your account")]))
             }
         }
         return out
@@ -584,7 +585,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     private func keepChoose(_ slot: String) {
         let name = OrbitBackup.slots.first { $0.id == slot }?.name ?? "the folder"
         if OrbitBackup.folder(slot) != nil { OrbitShell.command("keepIn", ["slot": slot, "on": true]); return }
-        let a = UIAlertController(title: "Choose a folder in \(name)", message: slot == "icloud" ? "In the next window, tap iCloud Drive on the left, then Open at the top. Orbit makes its own folder there." : "In the next window, go to the folder you want, then tap Open. Orbit makes its own folder there.", preferredStyle: .alert)
+        let a = UIAlertController(title: "Choose a folder in \(name)", message: slot == "icloud" ? "In the next window, tap iCloud Drive on the left, then Open at the top. Samut makes its own folder there." : "In the next window, go to the folder you want, then tap Open. Samut makes its own folder there.", preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.addAction(UIAlertAction(title: "Continue", style: .default) { _ in OrbitShell.command("keepIn", ["slot": slot, "on": true]) })
         root?.present(a)
@@ -599,14 +600,14 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
     private func keepCloud(_ on: Bool) {
         if on { OrbitShell.command("keepCloud", ["on": true]); return }
-        let a = UIAlertController(title: "Keep notebooks out of Orbit’s cloud?", message: "They go on through \(keepSlot?.name ?? "your folder"). A device that doesn’t use that folder (an Android tablet, the website) stops getting new notes. Nothing is deleted.", preferredStyle: .alert)
+        let a = UIAlertController(title: "Keep notebooks out of Samut’s cloud?", message: "They go on through \(keepSlot?.name ?? "your folder"). A device that doesn’t use that folder (an Android tablet, the website) stops getting new notes. Nothing is deleted.", preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in guard let self = self else { return }; self.apply(self.st) })
         a.addAction(UIAlertAction(title: "Keep them out", style: .default) { _ in OrbitShell.command("keepCloud", ["on": false]) })
         root?.present(a)
     }
 
     private func deleteAccount(_ email: String) {
-        let a = UIAlertController(title: "Delete your Orbit account?", message: "Everything in Orbit’s cloud for \(email) is deleted for good: notebooks, files, tasks and the account itself. What is on this iPad stays here. Other devices stop syncing. Type DELETE to confirm.", preferredStyle: .alert)
+        let a = UIAlertController(title: "Delete your Samut account?", message: "Everything in Samut’s cloud for \(email) is deleted for good: notebooks, files, tasks and the account itself. What is on this iPad stays here. Other devices stop syncing. Type DELETE to confirm.", preferredStyle: .alert)
         a.addTextField { f in f.placeholder = "DELETE"; f.autocapitalizationType = .allCharacters }
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.addAction(UIAlertAction(title: "Delete account", style: .destructive) { [weak a] _ in
@@ -662,7 +663,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             a.popoverPresentationController?.sourceRect = CGRect(x: self.bounds.midX, y: self.bounds.midY, width: 1, height: 1)
             host.present(a, animated: true)
         }))
-        bring.append(.button("Import from iCloud Drive, Google Drive, OneDrive or Dropbox", "PDFs, Word, PowerPoint, pictures, Orbit and Goodnotes files", "Import…", false, { [weak self] in
+        bring.append(.button("Import from iCloud Drive, Google Drive, OneDrive or Dropbox", "PDFs, Word, PowerPoint, pictures, Samut and Goodnotes files", "Import…", false, { [weak self] in
             self?.root?.go("/documents")
             self?.root?.notebooks.importFiles()
         }))
@@ -672,7 +673,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     private func calendarRows() -> [Row] {
         let c = st.calendars
         let connected = c.bool("connected")
-        var rows: [Row] = [.toggle("Show iPad calendars", c.str("access") == "denied" ? "Allow Orbit in the iPad's Settings › Privacy › Calendars" : "In the Planner and Today", connected, { v in OrbitShell.command(v ? "calConnect" : "calDisconnect") })]
+        var rows: [Row] = [.toggle("Show iPad calendars", c.str("access") == "denied" ? "Allow Samut in the iPad's Settings › Privacy › Calendars" : "In the Planner and Today", connected, { v in OrbitShell.command(v ? "calConnect" : "calDisconnect") })]
         guard connected else { return rows }
         let list = c["list"] as? [[String: Any]] ?? []
         let accounts = c.strs("accounts")
@@ -1047,7 +1048,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             l.textColor = t.text3
             v.addSubview(l)
         }
-        head("Orbit", y: 0)
+        head("Samut", y: 0)
         let looks: [(String, String, String, UIColor, UIColor, UIColor)] = [
             ("original", "Original", "Frosted glass", UIColor(red: 0.93, green: 0.94, blue: 0.96, alpha: 1), .white, UIColor(red: 0.04, green: 0.52, blue: 1, alpha: 1)),
             ("cute", "Cute", "Soft & round", UIColor(red: 0.99, green: 0.95, blue: 0.97, alpha: 1), .white, UIColor(red: 1, green: 0.62, blue: 0.78, alpha: 1)),
@@ -1241,7 +1242,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     }
 
     private func restore() {
-        let a = UIAlertController(title: "Replace all data with a backup?", message: "Everything currently in Orbit on this iPad will be replaced.", preferredStyle: .alert)
+        let a = UIAlertController(title: "Replace all data with a backup?", message: "Everything currently in Samut on this iPad will be replaced.", preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.addAction(UIAlertAction(title: "Choose backup…", style: .destructive) { [weak self] _ in
             guard let self = self else { return }

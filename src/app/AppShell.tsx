@@ -18,17 +18,21 @@ import { nativeShellEnabled, useNativeShell, useNativeShellBridge } from '../fea
 import { isIosApp } from '../native'
 import { setGate } from '../features/nativeShell/nativeGate'
 
+/** the tabbed notebook of the app icon */
 function OrbitMark({ size = 28 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-      <defs>
-        <linearGradient id="om" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#5ac8fa" />
-          <stop offset="1" stopColor="#5e5ce6" />
-        </linearGradient>
-      </defs>
-      <circle cx="16" cy="16" r="7" fill="url(#om)" />
-      <ellipse cx="16" cy="16" rx="14" ry="6" fill="none" stroke="url(#om)" strokeWidth="1.8" transform="rotate(-25 16 16)" opacity="0.8" />
+    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden>
+      {['#f2c14e', '#4fa58b', '#ee7458'].map((c, i) => (
+        <rect key={c} x="21" y={4.5 + i * 6.6} width="6" height="5.8" rx="1.6" fill={c} />
+      ))}
+      <path d="M4.8 1.5h16.9a2.8 2.8 0 0 1 2.8 2.8v19.4a2.8 2.8 0 0 1-2.8 2.8H4.8a.8.8 0 0 1-.8-.8V2.3a.8.8 0 0 1 .8-.8z" fill="var(--accent)" />
+      {[5, 11, 17, 23].map((y) => (
+        <g key={y}>
+          <circle cx="6.5" cy={y} r="1.1" fill="#fff8ea" />
+          <rect x="1" y={y - 0.8} width="5.4" height="1.6" rx="0.8" fill="var(--accent)" />
+        </g>
+      ))}
+      <rect x="10.5" y="5.5" width="10.5" height="5.8" rx="1.4" fill="#fff8ea" />
     </svg>
   )
 }
@@ -50,7 +54,7 @@ function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => vo
     >
       <div className={cx('mb-3 flex items-center gap-2 px-4', !expanded && 'justify-center px-0')}>
         <OrbitMark />
-        {expanded && <span className="text-[19px] font-semibold tracking-tight">Orbit</span>}
+        {expanded && <span className="text-[19px] font-semibold tracking-tight">Samut</span>}
       </div>
       <nav className="scroll-y no-scrollbar flex flex-1 flex-col gap-0.5 px-2">
         {NAV.map((n) => (

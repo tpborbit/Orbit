@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Orbit</string>
+	<string>Samut</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -53,7 +53,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Orbit notebook</string>
+			<string>Samut notebook</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>LSHandlerRank</key>
@@ -65,7 +65,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Orbit notebook (zip)</string>
+			<string>Samut notebook (zip)</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -118,7 +118,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>com.ponpaul.orbit.file</string>
 			<key>UTTypeDescription</key>
-			<string>Orbit notebook</string>
+			<string>Samut notebook</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>
@@ -244,19 +244,19 @@
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Orbit shows the events from your calendars in the Planner and can add or change events you edit in Orbit.</string>
+	<string>Samut shows the events from your calendars in the Planner and can add or change events you edit in Samut.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>Orbit shows the events from your calendars in the Planner and can add or change events you edit in Orbit.</string>
+	<string>Samut shows the events from your calendars in the Planner and can add or change events you edit in Samut.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Orbit turns your recordings into text so you can read and search what was said.</string>
+	<string>Samut turns your recordings into text so you can read and search what was said.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Orbit records audio while you take notes, so you can play it back alongside your writing.</string>
+	<string>Samut records audio while you take notes, so you can play it back alongside your writing.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to add it to your page.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Orbit saves screenshots and exported pages to your Photos when you ask it to.</string>
+	<string>Samut saves screenshots and exported pages to your Photos when you ask it to.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Orbit shows your recent photos in the image tool so you can add them to your pages.</string>
+	<string>Samut shows your recent photos in the image tool so you can add them to your pages.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>com.ponpaul.orbit.document</string>

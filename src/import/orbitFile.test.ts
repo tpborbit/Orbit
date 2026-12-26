@@ -8,7 +8,7 @@ import type { CanvasObject } from '../db/types'
 const now = '2026-12-21T00:00:00.000Z'
 const b64 = (a: number[]) => btoa(String.fromCharCode(...a))
 
-describe('Orbit file', () => {
+describe('Samut file', () => {
   it('brings back pages, items, files and recordings', async () => {
     const objects = [
       { id: 's1', ownerId: 'd:p1', type: 'image', x: 0, y: 0, width: 10, height: 10, rotation: 0, z: 1, locked: false, data: { fileId: 'img', naturalWidth: 10, naturalHeight: 10 }, createdAt: now, updatedAt: now },
@@ -44,7 +44,7 @@ describe('Orbit file', () => {
   })
 })
 
-describe('Orbit file (.orbit, for sharing)', () => {
+describe('Samut file (.orbit, for sharing)', () => {
   it('packs a notebook as "<title>.orbit" and opens it back, also renamed by a chat app', async () => {
     const { exportOrbitFile, readOrbitBundle, mayBeOrbitFile } = await import('./orbitFile')
     const d = { id: 'share-d', title: 'Seagrass / quiz', kind: 'notebook', pages: [{ id: 'sp1', source: { kind: 'template', template: 'lined' }, width: 600, height: 800, rotation: 0 }], favorite: false, paper: 'white', isPlanner: false, createdAt: now, updatedAt: now } as never

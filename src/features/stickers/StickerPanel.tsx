@@ -74,7 +74,7 @@ export function StickerPanel({ open, onClose, onPlace }: { open: boolean; onClos
           value={tab}
           onChange={pick}
           options={[
-            { value: 'orbit', label: 'Orbit stickers' },
+            { value: 'orbit', label: 'Samut stickers' },
             { value: 'mine', label: 'My stickers' },
             { value: 'gifs', label: 'GIFs' },
           ]}

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { freshApp } from './helpers'
 
 /* The Orbit file: a PDF every app opens (pages + annotations), with Orbit's data inside; Orbit opens it editable. */
-test('export an Orbit file and import it back fully editable', async ({ page }) => {
+test('export a Samut file and import it back fully editable', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 820 })
   await freshApp(page, '/documents')
   const pdf = readFileSync('e2e/fixtures/planner.pdf')
@@ -22,7 +22,7 @@ test('export an Orbit file and import it back fully editable', async ({ page }) 
     const now = new Date().toISOString()
     await db.canvasObjects.bulkAdd([
       { id: 'o1', ownerId: owner, type: 'stroke', x: 10, y: 10, width: 100, height: 20, rotation: 0, z: 1, locked: false, data: { tool: 'pen', color: '#ff0000', size: 2, points: [0, 0, 0.5, 100, 20, 0.5] }, createdAt: now, updatedAt: now },
-      { id: 'o2', ownerId: owner, type: 'text', x: 40, y: 80, width: 200, height: 40, rotation: 0, z: 2, locked: false, data: { text: 'Hello Orbit', fontSize: 18, color: '#111111' }, createdAt: now, updatedAt: now },
+      { id: 'o2', ownerId: owner, type: 'text', x: 40, y: 80, width: 200, height: 40, rotation: 0, z: 2, locked: false, data: { text: 'Hello Samut', fontSize: 18, color: '#111111' }, createdAt: now, updatedAt: now },
     ])
     const file: File = await of.exportOrbitPdf(doc, { files: await db.files.toArray(), boards: [], documents: [doc], stickers: [] })
     const head = new TextDecoder().decode(new Uint8Array(await file.slice(0, 5).arrayBuffer()))

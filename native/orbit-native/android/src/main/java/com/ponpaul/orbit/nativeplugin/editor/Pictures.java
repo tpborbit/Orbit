@@ -173,7 +173,7 @@ final class Pictures {
         } catch (Exception e) { ui.toast("Couldn't share the picture"); }
     }
     void copy(Bitmap b) {
-        try { ((ClipboardManager) s.getContext().getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newUri(s.getContext().getContentResolver(), "Orbit picture", file(b, "Orbit screenshot.png"))); ui.toast("Copied as a picture"); } catch (Exception e) { ui.toast("Couldn't copy it"); }
+        try { ((ClipboardManager) s.getContext().getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newUri(s.getContext().getContentResolver(), "Samut picture", file(b, "Samut screenshot.png"))); ui.toast("Copied as a picture"); } catch (Exception e) { ui.toast("Couldn't copy it"); }
     }
 
     // MARK: scan (Google's document scanner: finds the page's edges, straightens it)

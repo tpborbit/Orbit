@@ -96,7 +96,7 @@ function useNativeGate(kind: GateKind | 'app', email: string | undefined, online
               break
             case 'signup': {
               const needsConfirm = await signUp(email, pw)
-              if (needsConfirm) setMsg({ ok: true, text: `Almost done — confirm your email from the message we sent to ${email}, then sign in. Orbit is invite-only: you can start once the admin approves your account.` })
+              if (needsConfirm) setMsg({ ok: true, text: `Almost done — confirm your email from the message we sent to ${email}, then sign in. Samut is invite-only: you can start once the admin approves your account.` })
               else toast('Account created — syncing now.', 'success')
               break
             }
@@ -198,7 +198,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       {isNativeApp && (
         <div className="flex flex-col gap-1 border-t border-[var(--separator)] p-5">
           <GlassButton variant="ghost" onClick={() => setNoAccount(true)}>
-            Use Orbit without an account
+            Use Samut without an account
           </GlassButton>
           <p className="text-center text-[12px] text-[var(--text-2)]">Everything stays on this device. You can sign in later.</p>
         </div>
@@ -214,7 +214,7 @@ function Screen({ children }: { children: ReactNode }) {
       <div className="w-full max-w-[460px]">
         <div className="mb-5 flex flex-col items-center gap-2 text-center">
           <img src="./icon-192.png" alt="" className="h-16 w-16 rounded-[18px] shadow-lg" />
-          <h1 className="text-[26px] font-bold tracking-tight">Orbit</h1>
+          <h1 className="text-[26px] font-bold tracking-tight">Samut</h1>
           <p className="text-[14px] text-[var(--text-2)]">Your notebooks, planner and tasks — on every device.</p>
         </div>
         {children && <GlassPanel>{children}</GlassPanel>}

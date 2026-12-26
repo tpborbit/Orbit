@@ -79,7 +79,7 @@ export function PhotoPanel({ open, anchor, onClose, onImage }: { open: boolean; 
           <div className="flex h-[150px] flex-col items-center justify-center gap-1 px-4 text-center text-[14px] text-[var(--text-2)]">
             <Images size={26} />
             {state.status === 'denied'
-              ? 'Orbit can’t see your photos. Allow access in Settings → Apps → Orbit → Photos, or pick from Files.'
+              ? 'Samut can’t see your photos. Allow access in Settings → Apps → Samut → Photos, or pick from Files.'
               : 'No photos yet.'}
           </div>
         )}

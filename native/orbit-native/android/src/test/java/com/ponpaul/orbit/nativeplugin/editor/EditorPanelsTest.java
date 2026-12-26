@@ -62,7 +62,7 @@ public class EditorPanelsTest {
 
     @Test public void menus() throws Exception {
         Rig r = new Rig("menu", false, Rig.config(false));
-        r.tap("More"); r.shot("more"); r.tap("Share or export…"); r.shot("export"); r.tap("Orbit file"); r.tap("Share…");
+        r.tap("More"); r.shot("more"); r.tap("Share or export…"); r.shot("export"); r.tap("Samut file"); r.tap("Share…");
         assertEquals("orbit", r.cmd("export").optString("format")); r.s.ui.closeAll(); r.settle();
         r.tap("Search"); r.s.search.typeForTest("select"); r.settle();
         r.s.applyExtras(new JSONObject("{search:{q:'select',hits:[{pageId:'p2',snippet:'…selective blockers…',rects:[{x:100,y:100,width:60,height:14}]}]}}")); r.shot("search"); r.tap("Next result"); r.tap("Next result"); r.tap("Close search");

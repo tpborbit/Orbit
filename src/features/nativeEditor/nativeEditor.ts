@@ -387,7 +387,7 @@ export async function openNativeEditor(
           console.error('[orbit] native editor save failed', e)
           if (!warned) {
             warned = true
-            send({ toast: /quota/i.test(String((e as Error)?.name ?? e)) ? 'This device is out of space — Orbit keeps trying to save your writing' : 'Orbit couldn’t save your writing yet — trying again' })
+            send({ toast: /quota/i.test(String((e as Error)?.name ?? e)) ? 'This device is out of space — Samut keeps trying to save your writing' : 'Samut couldn’t save your writing yet — trying again' })
           }
           await new Promise((r) => setTimeout(r, Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5))))
         }
@@ -538,7 +538,7 @@ export async function openNativeEditor(
         .then(() => runCommand(json))
         .catch((e) => {
           console.error('[orbit] native editor command failed', e)
-          send({ toast: 'Orbit couldn’t change the pages. Please try again.' })
+          send({ toast: 'Samut couldn’t change the pages. Please try again.' })
         })
     }
     const runCommand = (json: string): Promise<void> => {
@@ -1662,7 +1662,7 @@ export async function openNativeEditor(
     // the last saves, then on. With no room left they can't be stored: they go on being tried in the background (and the
     // iPad keeps them on its disk until they are), but the notebook closes: waiting here, Orbit was stuck
     const stored = await Promise.race([chain.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 8000))])
-    if (!stored) void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: 'Your last writing isn’t stored yet. Free some space on this device and keep Orbit open: it keeps trying.', error: true }) }).catch(() => {})
+    if (!stored) void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: 'Your last writing isn’t stored yet. Free some space on this device and keep Samut open: it keeps trying.', error: true }) }).catch(() => {})
     // sync folders: this notebook and the library saved to them (in the background)
     void import('../sync/folderSync').then((m) => m.syncAfterClose(doc.id))
     // kept ready natively (not for the classic editor): up to date as of now

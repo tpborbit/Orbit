@@ -47,7 +47,7 @@ final class TranscriptPanel: UITableViewController {
         let c = t.dequeueReusableCell(withIdentifier: "l", for: ip)
         var conf = UIListContentConfiguration.subtitleCell()
         if lines.isEmpty {
-            conf.text = state == "working" ? "Writing out what was said…" : state == "failed" ? "Couldn't write this recording out. Try again from ⋯ (speech recognition must be allowed in Settings › Orbit)." : "No words found in this recording yet."
+            conf.text = state == "working" ? "Writing out what was said…" : state == "failed" ? "Couldn't write this recording out. Try again from ⋯ (speech recognition must be allowed in Settings › Samut)." : "No words found in this recording yet."
             conf.textProperties.color = .secondaryLabel
         } else {
             let l = lines[ip.row]

@@ -139,7 +139,7 @@ class SupabaseBackend implements SyncBackend {
   }
   async reviewAccess(token: string, approve: boolean) {
     const { data, error } = await this.sb.rpc('review_access', { t: token, approve })
-    if (error) throw new Error(/not found/i.test(error.message) ? 'This request no longer exists.' : /only the orbit admin/i.test(error.message) ? 'Only the Orbit admin can do this. Sign in with the admin account.' : error.message)
+    if (error) throw new Error(/not found/i.test(error.message) ? 'This request no longer exists.' : /only the orbit admin/i.test(error.message) ? 'Only the Samut admin can do this. Sign in with the admin account.' : error.message)
     return data as AccessStatus
   }
   private channel: ReturnType<SupabaseClient['channel']> | null = null

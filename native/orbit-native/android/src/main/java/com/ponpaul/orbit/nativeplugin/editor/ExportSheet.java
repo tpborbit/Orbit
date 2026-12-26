@@ -36,8 +36,8 @@ final class ExportSheet {
         c.addView(ui.head("As"));
         String[] fs = {"pdf", "png", "orbit"};
         Runnable show = () -> more.setVisibility(format[0].equals("orbit") ? View.GONE : View.VISIBLE);
-        c.addView(ui.segments(new String[] {"PDF", "Pictures", "Orbit file"}, 0, i -> { format[0] = fs[i]; show.run(); }));
-        c.addView(ui.hint("An Orbit file opens in Orbit with everything still editable. Good for LINE."));
+        c.addView(ui.segments(new String[] {"PDF", "Pictures", "Samut file"}, 0, i -> { format[0] = fs[i]; show.run(); }));
+        c.addView(ui.hint("A Samut file opens in Samut with everything still editable. Good for LINE."));
         android.widget.EditText range = ui.field("Like 1-3, 5", "");
         range.setContentDescription("Pages to export");
         if (!s.cfg.board) {
@@ -63,7 +63,7 @@ final class ExportSheet {
             if (!ink[0] && !back[0]) { ui.toast("Keep the writing or the background"); return; }
             to = w;
             pop[0].close();
-            wait(s, format[0].equals("orbit") ? "Making the Orbit file…" : format[0].equals("png") ? "Making the pictures…" : "Making the PDF…");
+            wait(s, format[0].equals("orbit") ? "Making the Samut file…" : format[0].equals("png") ? "Making the pictures…" : "Making the PDF…");
             s.cmd("export", "pageIds", ids, "format", format[0], "mode", flat[0] ? "flatten" : "vector", "annotations", ink[0], "background", back[0], "invert", inv[0]);
         };
         c.addView(ui.button("Share…", true, () -> go.accept("share")), ui.m(Ui.full(), 0, 16, 0, 0));
@@ -112,7 +112,7 @@ final class ExportSheet {
                 dir.mkdirs();
                 for (int i = 0; i < all.length(); i++) {
                     JSONObject o = all.getJSONObject(i);
-                    File f = new File(dir, o.optString("name", "Orbit.pdf").replaceAll("[\\\\/:*?\"<>|]", "-"));
+                    File f = new File(dir, o.optString("name", "Samut.pdf").replaceAll("[\\\\/:*?\"<>|]", "-"));
                     try (OutputStream os = new FileOutputStream(f)) { os.write(Base64.decode(o.optString("b64"), Base64.DEFAULT)); }
                     String m = o.optString("mime", "");
                     out.add(f);
@@ -144,13 +144,13 @@ final class ExportSheet {
             v.put(MediaStore.MediaColumns.MIME_TYPE, mime.get(i));
             Uri u;
             if (android.os.Build.VERSION.SDK_INT >= 29) {
-                v.put(MediaStore.MediaColumns.RELATIVE_PATH, pic ? "Pictures/Orbit" : "Download/Orbit");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, pic ? "Pictures/Samut" : "Download/Samut");
                 u = s.getContext().getContentResolver().insert(pic ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
             } else { share(s, l, mime); return; }
             try (OutputStream o = s.getContext().getContentResolver().openOutputStream(u); java.io.InputStream in = new java.io.FileInputStream(l.get(i))) { byte[] b = new byte[65536]; int k; while ((k = in.read(b)) > 0) o.write(b, 0, k); }
             n++;
         } catch (Exception ignored) {}
-        s.ui.toast(n == 0 ? "Couldn't save it" : pic ? "Saved to Photos (Orbit album)" : "Saved to Downloads › Orbit");
+        s.ui.toast(n == 0 ? "Couldn't save it" : pic ? "Saved to Photos (Samut album)" : "Saved to Downloads › Samut");
     }
     private static void print(EditorScreen s, File f) {
         android.print.PrintManager pm = (android.print.PrintManager) s.getContext().getSystemService(android.content.Context.PRINT_SERVICE);

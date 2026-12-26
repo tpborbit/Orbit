@@ -69,7 +69,7 @@ test('delete → Recycle Bin → restore; delete for good; folder goes with its 
   await expect.poll(async () => (await table<Doc>(page, 'documents')).map((d) => d.title)).toEqual(['Chem'])
 })
 
-test('items older than 30 days are removed for good when Orbit starts', async ({ page }) => {
+test('items older than 30 days are removed for good when Samut starts', async ({ page }) => {
   await freshApp(page, '/documents')
   await newNotebook(page, 'Old notes')
   await page.getByTestId('select-docs').click()

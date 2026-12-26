@@ -232,7 +232,7 @@ extension EditorViewController {
                 s.model.commit([(o.id, nil)])
                 SelfTest.log(isPencil && closed && rect.count > 30 ? "pencil shape PASS (\(pts.count / 3) points, pencil grain kept)" : "pencil shape FAIL (pencil \(isPencil), closed \(closed), rect \(rect.count))")
             }),
-            ("around the pages follows Orbit's theme and changes at once", { [weak self] in
+            ("around the pages follows Samut's theme and changes at once", { [weak self] in
                 guard let s = self else { return }
                 let old = EditorViewController.desk(dark: s.config.darkUI)
                 EditorViewController.setDesk("#ABCDEF", dark: s.config.darkUI)
@@ -286,7 +286,7 @@ extension EditorViewController {
                 let now = isoNow(), a = newId(), b = newId()
                 s.addObjects([
                     ["id": a, "ownerId": page.page.ownerId, "type": "text", "x": 80.0, "y": 700.0, "width": 260.0, "height": 40.0, "rotation": 0, "z": 20, "locked": false,
-                     "data": ["variant": "sticky", "text": "Native text in Orbit — สวัสดีครับ วันนี้เรียนอะไร", "fontSize": 18.0, "color": "#1d1d1f", "fill": "", "align": "left", "bold": false, "font": "sarabun"], "createdAt": now, "updatedAt": now],
+                     "data": ["variant": "sticky", "text": "Native text in Samut — สวัสดีครับ วันนี้เรียนอะไร", "fontSize": 18.0, "color": "#1d1d1f", "fill": "", "align": "left", "bold": false, "font": "sarabun"], "createdAt": now, "updatedAt": now],
                     ["id": b, "ownerId": page.page.ownerId, "type": "text", "x": 380.0, "y": 700.0, "width": 200.0, "height": 60.0, "rotation": 0, "z": 21, "locked": false,
                      "data": ["variant": "checklist", "text": "", "fontSize": 16.0, "color": "#1d1d1f", "fill": "", "align": "left", "bold": false, "items": [["id": "i1", "text": "Read", "done": true], ["id": "i2", "text": "Write", "done": false]]], "createdAt": now, "updatedAt": now]])
                 let native = page.layer(for: a) is TextItemLayer && page.layer(for: b) is TextItemLayer
@@ -317,7 +317,7 @@ extension EditorViewController {
             ("since 1029: text recognition (OCR) reads a picture", {
                 let img = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 120)).image { c in
                     UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 600, height: 120))
-                    ("Orbit reads text" as NSString).draw(at: CGPoint(x: 20, y: 30), withAttributes: [.font: UIFont.systemFont(ofSize: 48, weight: .semibold), .foregroundColor: UIColor.black])
+                    ("Samut reads text" as NSString).draw(at: CGPoint(x: 20, y: 30), withAttributes: [.font: UIFont.systemFont(ofSize: 48, weight: .semibold), .foregroundColor: UIColor.black])
                 }
                 EditorViewController.recognize(img) { lines in
                     let t = lines.map { $0.0 }.joined(separator: " ")
@@ -701,7 +701,7 @@ extension EditorViewController {
                 let gate = ShellGate.gate(for: host)
                 SelfTest.log(gate.superview == nil ? "start screen gone PASS" : "start screen gone FAIL")
             }),
-            ("native shell: switch themes quickly (Paper palettes, Orbit, Cute, Midnight)", {
+            ("native shell: switch themes quickly (Paper palettes, Samut, Cute, Midnight)", {
                 let looks: [[String: Any]] = [
                     ["uiStyle": "paper", "paperPalette": "muted"], ["uiStyle": "paper", "paperPalette": "blush"], ["uiStyle": "original", "cute": true],
                     ["uiStyle": "paper", "paperPalette": "ocean"], ["uiStyle": "midnight"], ["uiStyle": "paper", "paperPalette": "pink"], ["uiStyle": "minimal"],
@@ -714,7 +714,7 @@ extension EditorViewController {
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) { SelfTest.log("shell theme switching PASS (no crash)") }
             }),
-            ("native shell: back to Orbit", {
+            ("native shell: back to Samut", {
                 guard let r = OrbitShell.root else { return }
                 OrbitShell.command("settings", ["patch": ["uiStyle": "original", "cute": true]])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
@@ -1079,7 +1079,7 @@ extension EditorViewController {
             }))
             out.append(("tour \(look): close notebook", { ShellNotebooks.openEditor()?.close("back") }))
         }
-        out.append(("tour: back to Orbit", { OrbitShell.command("settings", ["patch": ["uiStyle": "original", "cute": true, "theme": "system"]]) }))
+        out.append(("tour: back to Samut", { OrbitShell.command("settings", ["patch": ["uiStyle": "original", "cute": true, "theme": "system"]]) }))
         return out
     }
 
@@ -1240,7 +1240,7 @@ extension EditorViewController {
             UIPasteboard.general.string = "copied on the Mac"
             clipOK = ours && !EditorViewController.hasOrbitClipboard && systemPasteKind != nil
             selection = []
-            SelfTest.log(clipOK ? "clipboard PASS (a newer copy elsewhere wins over Orbit's own)" : "clipboard FAIL (ours \(ours), after \(EditorViewController.hasOrbitClipboard))")
+            SelfTest.log(clipOK ? "clipboard PASS (a newer copy elsewhere wins over Samut's own)" : "clipboard FAIL (ours \(ours), after \(EditorViewController.hasOrbitClipboard))")
         }
         // a tap with the underline tool on empty page: nothing
         setUnderlineTool()

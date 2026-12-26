@@ -50,7 +50,7 @@ final class ShellEventEditor: UITableViewController {
 
     private var isDevice: Bool { !(event?.str("eventId").isEmpty ?? true) }
     private var readOnly: Bool { event != nil && !(event?.bool("editable") ?? true) }
-    private var targets: [[String: Any]] { OrbitShell.state.raw["eventTargets"] as? [[String: Any]] ?? [["id": "orbit", "label": "Orbit", "color": "#0a84ff"]] }
+    private var targets: [[String: Any]] { OrbitShell.state.raw["eventTargets"] as? [[String: Any]] ?? [["id": "orbit", "label": "Samut", "color": "#0a84ff"]] }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -316,7 +316,7 @@ final class ShellEventEditor: UITableViewController {
             let cur = targets.first { $0.str("id") == target }
             var m = cfg
             let canMove = !readOnly
-            menuRow(c, &m, "Calendar", cur?.str("label") ?? "Orbit", id: "event-calendar", UIMenu(title: "Add to", children: targets.map { x in
+            menuRow(c, &m, "Calendar", cur?.str("label") ?? "Samut", id: "event-calendar", UIMenu(title: "Add to", children: targets.map { x in
                 UIAction(title: x.str("label"), image: dot(x.str("color")), state: x.str("id") == target ? .on : .off) { [weak self] _ in
                     self?.target = x.str("id")
                     self?.tableView.reloadData()

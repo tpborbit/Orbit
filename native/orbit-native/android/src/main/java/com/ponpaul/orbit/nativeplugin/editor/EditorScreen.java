@@ -669,7 +669,7 @@ public final class EditorScreen extends FrameLayout {
         String[][] w = {{"after", "After this page", "file-plus"}, {"before", "Before this page", "file-plus"}, {"end", "At the end", "file-down"}};
         for (String[] a : w) c.addView(ui.menuRow(new Ui.Item(a[2], a[1], () -> { answered[0] = true; p[0].close(); cmd("incoming", "action", "here", "where", a[0]); }), null));
         c.addView(ui.menuRow(new Ui.Item("notebook", "Open as a new notebook", () -> { answered[0] = true; p[0].close(); cmd("incoming", "action", "new"); close("back"); }), null));
-        p[0] = ui.sheet("Import to Orbit", c, 400, 0);
+        p[0] = ui.sheet("Import to Samut", c, 400, 0);
         p[0].onClose = () -> { if (!answered[0]) cmd("incoming", "action", "cancel"); };
     }
 

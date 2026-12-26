@@ -97,7 +97,7 @@ extension EditorViewController {
     func flashcardSelfTestSteps() -> [(String, () -> Void)] {
         [
             ("hide a colour, tap to look", { [weak self] in self?.colourQuizStep() }),
-            ("leaving Orbit in the middle of a line or a word", { [weak self] in self?.leavingStep() }),
+            ("leaving Samut in the middle of a line or a word", { [weak self] in self?.leavingStep() }),
             ("flash card from a circled part of the page", { [weak self] in
                 guard let self = self, let page = self.pageViews.first else { SelfTest.log("flashcard circle FAIL (no page)"); return }
                 self.clearSelection()

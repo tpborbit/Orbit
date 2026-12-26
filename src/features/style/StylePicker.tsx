@@ -64,7 +64,7 @@ export function StylePicker({ value, onChange, paper, onPaper }: { value: UiStyl
   return (
     <div role="radiogroup" aria-label="App style" data-testid="style-picker" className="flex flex-col gap-4">
       <div data-testid="theme-orbit">
-        <div className={head}>Orbit</div>
+        <div className={head}>Samut</div>
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {(['original', 'cute', 'minimal', 'midnight'] as UiStyle[]).map((id) => (
             <Card key={id} id={id} on={value === id} onPick={() => onChange(id)} />

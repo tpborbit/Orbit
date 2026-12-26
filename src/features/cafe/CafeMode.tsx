@@ -242,7 +242,7 @@ function Order({ busy }: { busy: boolean }) {
       </div>
       <div className="rounded-[14px] bg-[#fffdf7] p-4 text-[#2b2b2b] shadow-[0_6px_18px_rgba(0,0,0,0.12)]" style={{ transform: 'rotate(-0.6deg)' }} data-testid="cafe-ticket">
         <div className="flex items-center justify-between border-b border-dashed border-black/20 pb-2 font-mono text-[12px] tracking-wider text-black/60 uppercase">
-          <span>Orbit café</span>
+          <span>Samut café</span>
           <span>Order #{(((cafe?.orderNo ?? 400) % 999) + 1).toString().padStart(3, '0')}</span>
         </div>
         <div className="flex items-center gap-3 py-3">
@@ -281,7 +281,7 @@ function Order({ busy }: { busy: boolean }) {
             }}
             aria-label="Link to a task"
           >
-            <option value="">Link to an Orbit task (optional)</option>
+            <option value="">Link to a Samut task (optional)</option>
             {tasks.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.title}

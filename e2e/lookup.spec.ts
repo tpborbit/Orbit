@@ -51,7 +51,7 @@ test('PDF text: Look Up shows a definition, a Wikipedia summary, and search/tran
   await expect(page.getByTestId('lookup-wikipedia')).toContainText('organise time and tasks')
   await expect(box.getByRole('link', { name: 'Search the web' })).toHaveAttribute('href', /google\.com\/search\?q=Planner/)
   await expect(box.getByRole('link', { name: 'Translate to Thai' })).toHaveAttribute('href', /tl=th&text=Planner/)
-  expect(asked[0]).toContain('Orbit')
+  expect(asked[0]).toContain('Samut')
   await expect(page.getByTestId('text-sel-menu')).toHaveCount(0) // selection closed
 })
 

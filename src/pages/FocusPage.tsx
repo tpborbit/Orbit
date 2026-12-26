@@ -276,7 +276,7 @@ export function FocusPage() {
         }}
       />
       <p className="mt-6 text-center text-[12px] text-[var(--text-3)]">
-        The timer is calculated from timestamps, so it stays accurate when you switch apps or reload. On iPad, Safari may not play sounds or show notifications while Orbit is in the background.
+        The timer is calculated from timestamps, so it stays accurate when you switch apps or reload. On iPad, Safari may not play sounds or show notifications while Samut is in the background.
       </p>
     </Page>
   )
@@ -311,7 +311,7 @@ function FocusSettingsDialog({ open, onClose, prefs }: { open: boolean; onClose:
               if (next.notifications) {
                 const ok = 'Notification' in window && (Notification.permission === 'granted' || (await Notification.requestPermission()) === 'granted')
                 if (!ok) {
-                  toast('Notifications are not available or were not allowed. Orbit will use in-app alerts and sound.', 'info')
+                  toast('Notifications are not available or were not allowed. Samut will use in-app alerts and sound.', 'info')
                   next.notifications = false
                 }
               }

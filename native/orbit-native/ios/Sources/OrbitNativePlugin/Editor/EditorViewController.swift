@@ -653,7 +653,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 // in the background, and iPadOS may close it there) — with a few seconds for the web app to store them
                 if let self = self {
                     var task: UIBackgroundTaskIdentifier = .invalid
-                    task = UIApplication.shared.beginBackgroundTask(withName: "Orbit save") { UIApplication.shared.endBackgroundTask(task) }
+                    task = UIApplication.shared.beginBackgroundTask(withName: "Samut save") { UIApplication.shared.endBackgroundTask(task) }
                     self.keepBeforeLeaving()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 4) { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
                 }

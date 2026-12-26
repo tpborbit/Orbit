@@ -10,7 +10,7 @@ async function setup(page: Page, who: { email: string; access: string; admin?: b
       access: async () => ls('__access', 'pending'),
       accessRequests: async () => (ls('__admin', '0') === '1' ? reqs() : null),
       reviewAccess: async (token: string, approve: boolean) => {
-        if (ls('__admin', '0') !== '1') throw new Error('Only the Orbit admin can do this. Sign in with the admin account.')
+        if (ls('__admin', '0') !== '1') throw new Error('Only the Samut admin can do this. Sign in with the admin account.')
         const all = reqs()
         const r = all.find((x) => x.token === token)
         if (!r) throw new Error('This request no longer exists.')
@@ -71,7 +71,7 @@ test('admin: the email link opens the request; approve it; Settings lists everyo
   await page.reload()
   await expect(page.getByTestId('approve-page')).toContainText('friend@x.com')
   await page.getByRole('button', { name: 'Approve' }).click()
-  await expect(page.getByRole('status')).toContainText('Approved — friend@x.com can open Orbit now.')
+  await expect(page.getByRole('status')).toContainText('Approved — friend@x.com can open Samut now.')
   await page.getByRole('button', { name: 'See everyone with access' }).click()
   const row = page.getByTestId('access-requests').getByTestId('access-row')
   await expect(row).toContainText('friend@x.com')
@@ -87,7 +87,7 @@ test('non-admin: no requests list, and an approval link is refused', async ({ pa
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await expect(page.getByTestId('access-requests')).toHaveCount(0)
   await page.goto('/#/approve?t=tok-1')
-  await expect(page.getByTestId('approve-page')).toContainText('Only the Orbit admin')
+  await expect(page.getByTestId('approve-page')).toContainText('Only the Samut admin')
 })
 
 test('sign-up explains it is invite-only', async ({ page }) => {

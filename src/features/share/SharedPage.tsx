@@ -106,7 +106,7 @@ export async function openSharedFile(f: File) {
     const bundle = await of.readOrbitBundle(f).catch(() => null)
     if (bundle) {
       const doc = await of.importOrbitBundle(bundle)
-      toast(`Opened “${doc.title}” from the Orbit file — fully editable`, 'success')
+      toast(`Opened “${doc.title}” from the Samut file — fully editable`, 'success')
       location.hash = `#/doc/${doc.id}`
       return
     }
@@ -139,7 +139,7 @@ export async function openSharedFile(f: File) {
     }
     return
   }
-  toast('Orbit can open PDFs, pictures, Notability and GoodNotes files. This file type isn’t supported yet.', 'error')
+  toast('Samut can open PDFs, pictures, Notability and GoodNotes files. This file type isn’t supported yet.', 'error')
 }
 
 const isPdf = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
@@ -173,7 +173,7 @@ export function SharedPage() {
         return nav('/documents', { replace: true })
       }
       if (s.files.length) {
-        toast('Orbit can open shared PDFs and links. This file type isn’t supported yet.', 'error')
+        toast('Samut can open shared PDFs and links. This file type isn’t supported yet.', 'error')
         return nav('/documents', { replace: true })
       }
       const { url, text } = splitLink(s)

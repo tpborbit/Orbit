@@ -50,7 +50,7 @@ function NativeEditorRow() {
       title="Native editor (beta)"
       hint={
         isAndroidApp
-          ? "Documents open in Orbit's own Android editor: smooth S Pen writing, scrolling and zoom. Stickers, cards and more use the classic editor (one tap away)."
+          ? "Documents open in Samut's own Android editor: smooth S Pen writing, scrolling and zoom. Stickers, cards and more use the classic editor (one tap away)."
           : "Documents open in the iPad's own editor: 120 fps writing, scrolling and zoom. Text, shapes and pictures still use the classic editor (one tap away)."
       }
     >
@@ -92,7 +92,7 @@ export function SettingsPage() {
         <GlassPanel className="mb-5 flex flex-wrap items-center gap-3 p-4" data-testid="layout-switch">
           <div className="min-w-0 flex-1">
             <div className="font-semibold">{isAndroidApp ? 'Layout' : 'iPad layout'}</div>
-            <div className="text-sm text-[var(--text-2)]">Native is Orbit's {isAndroidApp ? 'tablet' : 'iPad'} design; Classic is the web layout. Your notebooks and settings stay the same.</div>
+            <div className="text-sm text-[var(--text-2)]">Native is Samut's {isAndroidApp ? 'tablet' : 'iPad'} design; Classic is the web layout. Your notebooks and settings stay the same.</div>
           </div>
           <GlassSegmentedControl
             value={nativeShellEnabled() ? 'native' : 'classic'}
@@ -118,7 +118,7 @@ export function SettingsPage() {
         <GlassPanel>
           <div className="border-b hairline px-4 py-3">
             <div className="mb-0.5 text-[15px] font-medium">Theme</div>
-            <div className="mb-3 text-[12px] text-[var(--text-2)]">Orbit or Paper for the whole app. Your notes, notebooks and paper don’t change.</div>
+            <div className="mb-3 text-[12px] text-[var(--text-2)]">Samut or Paper for the whole app. Your notes, notebooks and paper don’t change.</div>
             <StylePicker value={style} onChange={(v) => void updateSettings({ uiStyle: v, cute: v === 'cute' })} paper={s.paperPalette} onPaper={(p) => void updateSettings({ paperPalette: p, uiStyle: 'paper', cute: false })} />
           </div>
           <div className="border-b hairline px-4 py-3" data-testid="font-settings">
@@ -311,7 +311,7 @@ export function SettingsPage() {
 
       <Section title="Data & privacy" id="data">
         <GlassPanel>
-          <Row title="Storage" hint={`Everything you make is stored on this device first. When you’re signed in, a copy is kept in Orbit’s cloud so your other devices have it too.${persisted === false ? ' The browser may clear data under storage pressure — keep backups.' : ''}`}>
+          <Row title="Storage" hint={`Everything you make is stored on this device first. When you’re signed in, a copy is kept in Samut’s cloud so your other devices have it too.${persisted === false ? ' The browser may clear data under storage pressure — keep backups.' : ''}`}>
             <span className="flex items-center gap-2 text-[13px] text-[var(--text-2)]">
               <HardDrive size={16} />
               {usage ? `${formatBytes(usage.used)} used` : '—'}
@@ -349,7 +349,7 @@ export function SettingsPage() {
               onClick={async () => {
                 const [f] = await pickFile('.zip,application/zip')
                 if (!f) return
-                if (!(await confirmDialog({ title: 'Replace all data with this backup?', body: 'Everything currently in Orbit on this device will be replaced.', confirmLabel: 'Restore', danger: true }))) return
+                if (!(await confirmDialog({ title: 'Replace all data with this backup?', body: 'Everything currently in Samut on this device will be replaced.', confirmLabel: 'Restore', danger: true }))) return
                 try {
                   setBusy('Restoring…')
                   await importBackup(f)
@@ -374,15 +374,15 @@ export function SettingsPage() {
         </GlassPanel>
       </Section>
 
-      <Section title="About Orbit" id="about">
+      <Section title="About Samut" id="about">
         <GlassPanel className="p-4 text-[13px] leading-relaxed text-[var(--text-2)]">
           <p>
             {isNativeApp
-              ? 'Everything you make in Orbit is kept on this device and works offline; sign in to keep it on your other devices too.'
-              : 'Orbit runs in your browser. On iPad, add it to your Home Screen (Share → Add to Home Screen) for a full-screen experience.'}
+              ? 'Everything you make in Samut is kept on this device and works offline; sign in to keep it on your other devices too.'
+              : 'Samut runs in your browser. On iPad, add it to your Home Screen (Share → Add to Home Screen) for a full-screen experience.'}
           </p>
           <p className="mt-2">
-            Known browser limits: Pencil latency and palm rejection are best-effort and not equal to native apps; sounds and notifications may not fire while Orbit is in the background on iPad;
+            Known browser limits: Pencil latency and palm rejection are best-effort and not equal to native apps; sounds and notifications may not fire while Samut is in the background on iPad;
             some YouTube videos cannot be embedded and open on YouTube instead; handwriting recognition/OCR is not included.
           </p>
         </GlassPanel>
@@ -431,7 +431,7 @@ const SECTIONS: Array<[string, string, React.ReactNode]> = [
   ['sidebar', 'Sidebar menu', <PanelLeft key="s" size={17} />],
   ['toolbar', 'Toolbar', <Wrench key="t" size={17} />],
   ['data', 'Data & privacy', <ShieldCheck key="d" size={17} />],
-  ['about', 'About Orbit', <Info key="ab" size={17} />],
+  ['about', 'About Samut', <Info key="ab" size={17} />],
 ]
 
 /** iPad: every settings section listed on the left; tap to jump to it */
@@ -465,7 +465,7 @@ function AppIcons() {
   const custom = s.customIcons ?? {}
   return (
     <GlassPanel>
-      <div className="px-4 pt-3 pb-1 text-[12px] text-[var(--text-2)]">Tap an icon to swap it for one of Orbit’s icons, an emoji, or your own picture.</div>
+      <div className="px-4 pt-3 pb-1 text-[12px] text-[var(--text-2)]">Tap an icon to swap it for one of Samut’s icons, an emoji, or your own picture.</div>
       {groups.map((g) => (
         <div key={g.title} className="px-2 pb-2">
           <div className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-3)] uppercase">{g.title}</div>

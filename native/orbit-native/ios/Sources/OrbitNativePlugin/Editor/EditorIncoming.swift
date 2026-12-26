@@ -44,7 +44,7 @@ final class IncomingSheet: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemGroupedBackground
-        title = "Import to Orbit"
+        title = "Import to Samut"
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.answer("cancel") })
         whereControl.selectedSegmentIndex = 1
         whereControl.accessibilityIdentifier = "incoming-where"

@@ -153,9 +153,10 @@ final class SettingsIndexRow: UIControl {
 /// Settings › About › What's new: the latest changes, newest first
 enum OrbitNews {
     static let items: [(String, String, String)] = [
+        ("book.closed", "Orbit is now Samut", "A new name and a new icon. It’s the same app, and everything you made is still here."),
         ("tray.full", "Your notes, your cloud", "Settings › Where notes are kept: use your own iCloud, Google Drive or OneDrive folder, and see that every note is there."),
         ("repeat", "Repeat on weekdays", "Hold a task, Repeat, Weekdays. Or type “gym every mon thu”."),
-        ("square.grid.2x2", "Widgets", "Seven for the Home Screen, each in several sizes, and small ones for the Lock Screen. Tick tasks and start the focus timer right there. Hold the Home Screen, tap Edit, Add Widget, then Orbit."),
+        ("square.grid.2x2", "Widgets", "Seven for the Home Screen, each in several sizes, and small ones for the Lock Screen. Tick tasks and start the focus timer right there. Hold the Home Screen, tap Edit, Add Widget, then Samut."),
         ("rectangle.on.rectangle", "Flash cards at your pace", "New cards come a few at a time, paced to your exam. Undo an answer, skip a card, and practise the ones you forgot."),
         ("book", "Where is this from?", "A card made from a notebook shows its page. Tap it on the answer side to go there."),
         ("text.below.photo", "Handouts from slides", "In a notebook, ⋯ › Make a handout. Your slides get smaller, with lines beside them for notes."),
@@ -163,7 +164,7 @@ enum OrbitNews {
         ("list.bullet.indent", "A PDF's own contents", "When a PDF has chapters, they're a tab in the pages panel."),
         ("x.squareroot", "Symbols while typing", "The x² button in the text bar: raised and lowered letters, Greek, arrows and pharmacy signs."),
         ("play.rectangle", "Study with me", "Tap the big screen to play or pause. A video goes on where you left it."),
-        ("lock.open", "Locked PDFs", "Orbit asks for the password, and lecture slides that are protected against editing can be exported."),
+        ("lock.open", "Locked PDFs", "Samut asks for the password, and lecture slides that are protected against editing can be exported."),
         ("arrow.triangle.2.circlepath", "Safer sync", "Pages added on two devices are all kept, and one bad file no longer stops the rest."),
         ("hare", "Quicker and tidier", "Notebook covers show at once, less battery when idle, and pages that fit a narrow window."),
     ]

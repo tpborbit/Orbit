@@ -56,7 +56,7 @@ async function share(page: Page, fields: Record<string, string>, file?: string) 
   await page.evaluate(() => (document.getElementById('__share_form') as HTMLFormElement).submit())
 }
 
-test('manifest offers Orbit as a share target for PDFs and links', async ({ request }) => {
+test('manifest offers Samut as a share target for PDFs and links', async ({ request }) => {
   const m = await (await request.get(BASE + '/manifest.webmanifest')).json()
   expect(m.share_target.method).toBe('POST')
   expect(m.share_target.params.files[0].accept).toContain('application/pdf')

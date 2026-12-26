@@ -38,7 +38,7 @@ final class HandRead {
             DigitalInkRecognitionModel m = DigitalInkRecognitionModel.builder(id).build();
             RemoteModelManager.getInstance().download(m, new DownloadConditions.Builder().build())
                 .addOnSuccessListener(v -> { DigitalInkRecognizer r = DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(m).build()); ready.put(lang, r); then.accept(r); })
-                .addOnFailureListener(e -> no.accept("Connect to the internet once, so Orbit can fetch the handwriting reader"));
+                .addOnFailureListener(e -> no.accept("Connect to the internet once, so Samut can fetch the handwriting reader"));
         } catch (Throwable e) { no.accept("This device can't read handwriting"); }
     }
 

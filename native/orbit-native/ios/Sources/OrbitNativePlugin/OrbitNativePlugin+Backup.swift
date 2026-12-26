@@ -112,7 +112,7 @@ enum OrbitBackup {
     }
 
     static func folderName(_ id: String) -> String? {
-        if id == "local" { return "Files → On My iPad → Orbit → Orbit Backups" }
+        if id == "local" { return "Files → On My iPad → Samut → Orbit Backups" }
         guard let u = folder(id) else { return nil }
         // "iCloud Drive / Orbit Backups": the last two parts of the path
         let parts = u.pathComponents.filter { !$0.hasPrefix("com~") && $0 != "/" && $0 != "Mobile Documents" }

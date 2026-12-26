@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { debounce, debounceMerge, flushPendingSaves, saveOnLeave } from './util'
 
-describe('saving when Orbit is left', () => {
+describe('saving when Samut is left', () => {
   it('a waiting debounced save runs on leaving, once', () => {
     vi.useFakeTimers()
     const fn = vi.fn()

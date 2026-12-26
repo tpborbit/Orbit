@@ -459,7 +459,7 @@ struct OWExamView: View {
                 OWRows(items: m.s.study(e, m.date), height: 32) { OWTaskRow(t: t, x: $0) }.padding(.top, 4)
             } else {
                 OWHead(t: t, left: "Study plan")
-                Text("Choose what it covers, and Orbit spreads it over the days left.").font(.system(size: 12)).foregroundStyle(t.sub).padding(.top, 6)
+                Text("Choose what it covers, and Samut spreads it over the days left.").font(.system(size: 12)).foregroundStyle(t.sub).padding(.top, 6)
                 Spacer(minLength: 4)
                 Link(destination: OWLink.to("planexam", e.id)) { OWButtonLook(t: t, text: "Plan study", quiet: true) }
             }
@@ -533,7 +533,7 @@ struct OWCards: View {
             if !m.s.hasCards {
                 VStack(alignment: .leading, spacing: 0) {
                     Spacer(minLength: 0)
-                    OWQuiet(t: t, title: "No cards yet", text: "Make a deck in Orbit, or bring one from Anki.")
+                    OWQuiet(t: t, title: "No cards yet", text: "Make a deck in Samut, or bring one from Anki.")
                     Spacer(minLength: 0)
                 }
             } else {
@@ -663,7 +663,7 @@ struct OWContinue: View {
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     Spacer(minLength: 0)
-                    OWQuiet(t: t, title: "No notebooks yet", text: "Open Orbit to make one or bring in a PDF.")
+                    OWQuiet(t: t, title: "No notebooks yet", text: "Open Samut to make one or bring in a PDF.")
                     Spacer(minLength: 0)
                 }
             }

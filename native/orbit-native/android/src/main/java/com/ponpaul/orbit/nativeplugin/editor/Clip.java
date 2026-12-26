@@ -13,7 +13,7 @@ final class Clip {
     /** kept while Orbit runs, so it can be pasted in another notebook */
     private static final List<EdObj> items = new ArrayList<>();
     private static float cx, cy;
-    private static final String MARK = "Orbit items";
+    private static final String MARK = "Samut items";
     Clip(EditorScreen s) { this.s = s; }
 
     private ClipboardManager board() { return (ClipboardManager) s.getContext().getSystemService(Context.CLIPBOARD_SERVICE); }
@@ -32,7 +32,7 @@ final class Clip {
         return l.size();
     }
     void cut() { if (copy() > 0) s.pages.deleteSelection(); }
-    void text(String t) { try { board().setPrimaryClip(ClipData.newPlainText("Orbit", t)); s.ui.toast("Copied"); } catch (Exception ignored) {} }
+    void text(String t) { try { board().setPrimaryClip(ClipData.newPlainText("Samut", t)); s.ui.toast("Copied"); } catch (Exception ignored) {} }
 
     /** at a place on a page, or in the middle of the one in view */
     void paste(EdConfig.Page p, double x, double y) {
