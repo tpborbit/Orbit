@@ -41,6 +41,8 @@ export interface SyncBackend {
   access?(): Promise<AccessStatus>
   /** admin only: everyone who asked to join (null when this account isn't the admin) */
   accessRequests?(): Promise<AccessRequest[] | null>
+  /** may this account approve others? */
+  isAdmin?(): Promise<boolean>
   /** admin only */
   reviewAccess?(token: string, approve: boolean): Promise<AccessStatus>
   /** live updates: call `onPing` when another device of this account has uploaded changes; returns unsubscribe */
@@ -129,10 +131,13 @@ class SupabaseBackend implements SyncBackend {
     if (error) throw new Error(error.message)
     return ((data?.status as AccessStatus | undefined) ?? 'pending')
   }
+  async isAdmin() {
+    const { data, error } = await this.sb.rpc('is_admin')
+    if (error) throw new Error(error.message)
+    return !!data
+  }
   async accessRequests() {
-    const { data: admin, error: e1 } = await this.sb.rpc('is_admin')
-    if (e1) throw new Error(e1.message)
-    if (!admin) return null
+    if (!(await this.isAdmin())) return null
     const { data, error } = await this.sb.rpc('access_requests')
     if (error) throw new Error(error.message)
     return (data ?? []) as AccessRequest[]

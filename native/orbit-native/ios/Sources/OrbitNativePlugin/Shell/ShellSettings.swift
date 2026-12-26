@@ -520,7 +520,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             } else { status = "Up to date" }
         }
         if a.num("pending") > 0 { status += " · \(Int(a.num("pending"))) waiting" }
-        let rows: [Row] = [
+        var rows: [Row] = [
             .info("Signed in as", email),
             .button("Sync", status, "Sync now", false, { OrbitShell.command("syncNow") }),
             .button("Sign out", "Your notebooks stay on this iPad", "Sign out", true, { [weak self] in
@@ -529,8 +529,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
                 al.addAction(UIAlertAction(title: "Sign out", style: .destructive) { _ in OrbitShell.command("signOut") })
                 self?.root?.present(al)
             }),
-            .link("Access requests", "People asking to join", { [weak self] in self?.web("account") }),
         ]
+        if a.bool("admin") { rows.append(.link("Access requests", "People asking to join", { [weak self] in self?.web("account") })) }
         guard a.bool("canDelete") else { return rows }
         return rows + [.link("Delete my account…", "Everything in Samut’s cloud goes; this iPad keeps its notes", { [weak self] in self?.deleteAccount(email) })]
     }
