@@ -250,10 +250,12 @@ extension EditorViewController {
                                         SelfTest.log("snap guide-done")
                                         after(2) {
                                             SamutGuide.open("/tasks", from: nav)
-                                            after(1.5) {
-                                                SelfTest.log(r.window?.rootViewController?.presentedViewController == nil && r.pages["/tasks"]?.window != nil ? "guide show me PASS" : "guide show me FAIL")
-                                                end()
+                                            func there(_ tries: Int) {
+                                                let ok = r.window?.rootViewController?.presentedViewController == nil && r.pages["/tasks"]?.window != nil
+                                                if ok || tries == 0 { SelfTest.log(ok ? "guide show me PASS" : "guide show me FAIL"); end(); return }
+                                                after(0.5) { there(tries - 1) }
                                             }
+                                            there(24)
                                         }
                                     }
                                 }
