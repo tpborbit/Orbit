@@ -496,14 +496,19 @@ final class TextPanel: OptionPanel {
         addSection("Letter spacing")
         addSlider(value: h.handwritingSpace, range: EditorViewController.spaceRange, format: { EditorViewController.spaceName($0) }, live: true) { [weak self] v in
             self?.host?.config.text["hwSpace"] = v.rounded()
+            self?.host?.liveInk?.sync()
             self?.askInkSoon()
         }
         addSection("Messiness")
         addSlider(value: h.handwritingMess * 100, range: 0...100, format: { "\(Int($0))%" }, live: true) { [weak self] v in
             self?.host?.config.text["hwMess"] = v / 100
+            self?.host?.liveInk?.sync()
             self?.askInkSoon()
         }
-        addToggle("Sit on the page's lines", on: h.handwritingLines) { [weak self] v in self?.host?.config.text["hwLines"] = v }
+        addToggle("Sit on the page's lines", on: h.handwritingLines) { [weak self] v in
+            self?.host?.config.text["hwLines"] = v
+            self?.host?.liveInk?.sync()
+        }
         let learned = cur["learned"] as? Bool ?? false
         let learn = tile(learned ? "Learn from my words again" : "Learn from my words", image: "scribble.variable", height: 42, id: "hw-learn") { [weak self] in
             self?.leave { HandwritingLearnController.open(id: id, from: $0) }

@@ -83,6 +83,20 @@ Web code can call `placeHandwriting(doc, request, hw?)` from src/features/handwr
   `+` adds the next, Remove takes away only that one.
 - Marks line up with the consonant's right leg (`legOf`), not the end of a tail (ส ศ) or loop (น).
 
+## Ink while typing (27 Dec 2026)
+
+- Editor command `handwriteLive` `{ session, seq, …as handwrite }` (`live.ts`) → `handwritingLive { session, seq, ok, first, lineHeight, size,
+  shapes, letters, texts, carets, lineEnds }`, from the text box's top-left. Nothing is stored. Each letter's strokes are sent once per session
+  (`shapes`), then only its place (`letters`: at, end, line, x, y, shape), so an answer is a few kB. `carets` is line, x for each UTF-16 unit.
+- `arrange` (`place.ts`) lays out both this and the final ink. `box.wrap: true` wraps at the box's width by the handwriting's own letters;
+  without it the ink keeps the text box's lines ("Turn into my handwriting").
+- A letter's look depends on the seed, itself and the six letters before it (`contextIds`), not on its place in the text.
+- `data.typed.look` = `{ seed, mess, space, lines, wrap }`: words opened again look the same. Ink from before this has none and gets new shapes
+  while it's open (closed unchanged, it's the old ink).
+- iPad: `EditorLiveInk.swift`. The text view keeps the keyboard, its letters clear; `LiveInk` draws ink and caret, `InkTextView` answers where the
+  caret, selection and taps are. One question at a time. Letters waiting over 50 ms show in the plain font; no answer for 1 s: the text view's
+  own letters show. When the box closes the ink stays over the page (`holdInk`) until the final strokes are there.
+
 ## Words and ink (24 Dec 2026)
 
 - `data.typed` = `{x, y, w, h, d, hw, b, n}` on the three biggest strokes: the text box the ink came from, and the stroke's own

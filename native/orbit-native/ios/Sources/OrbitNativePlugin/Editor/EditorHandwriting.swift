@@ -1,7 +1,8 @@
 import UIKit
 import OrbitInk
 
-/// "My handwriting" in the notebook: the Text tool's option (what you type becomes your ink when the box closes),
+/// "My handwriting" in the notebook: the Text tool's option (what you type is your ink; EditorLiveInk.swift shows it
+/// while you type, and it goes on the page when the box closes),
 /// and "Convert a block of text…" (Text / Handwriting / Compare). The web app writes the strokes (docs/handwriting.md,
 /// editor command `handwrite`); this side commits them as one undo step, the text box replaced in the same step.
 enum HandwritingRequests {
@@ -18,7 +19,10 @@ extension EditorViewController {
     /// the handwriting the Text tool writes in (nil: ordinary text)
     var handwritingId: String? {
         get { (config.text["handwriting"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
-        set { config.text["handwriting"] = newValue ?? "" }
+        set {
+            config.text["handwriting"] = newValue ?? ""
+            liveInk?.sync()
+        }
     }
     /// extra room between letters, in hundredths of the letter size (0 = natural)
     var handwritingSpace: Double { num(config.text["hwSpace"], 0) }
@@ -31,14 +35,17 @@ extension EditorViewController {
 
     // MARK: text → ink
 
-    /// a text box just closed with My handwriting on: it becomes ink (the box stays if anything goes wrong)
-    func handwriteTextBox(_ o: EdObject) {
+    /// a text box just closed with My handwriting on: it becomes ink (the box stays if anything goes wrong).
+    /// `ink`: what was shown while typing, which stays up until the page has its own
+    func handwriteTextBox(_ o: EdObject, ink: LiveInk? = nil) {
         guard let hid = handwritingId, o.type == "text", (o.data["variant"] as? String ?? "text") == "text" else { return }
         let text = o.data["text"] as? String ?? ""
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let size = num(o.data["fontSize"], 20)
+        let letGo = holdInk(ink, for: o)
         handwrite(text: text, ownerId: o.ownerId, x: o.x, y: o.y, width: max(40, o.width), size: size,
-                  color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id, box: TextDraw.place(o), source: o)
+                  color: o.data["color"] as? String ?? "#1d1d1f", handwritingId: hid, replaceId: o.id, seed: o.id, box: TextDraw.place(o), source: o,
+                  look: liveLook(o.id), done: { (_: Bool) in letGo() })
     }
 
     /// the selection menu's "Turn into my handwriting": typed boxes written in the default handwriting (the Text tool's
@@ -62,13 +69,12 @@ extension EditorViewController {
     /// asks the web app for the strokes and commits them (or hands them to `preview`). What they take the place of
     /// (`replaceId`: the text box, `replacing`: ink) goes in the same undo step, and only when they're here
     func handwrite(text: String, ownerId: String, x: Double, y: Double, width: Double, size: Double, color: String, handwritingId hid: String,
-                   replaceId: String?, replacing: [EdObject] = [], seed: String, box: [String: Any]? = nil, source: EdObject? = nil, preview: ((_ items: [EdObject], _ missing: [String]) -> Void)? = nil, done: ((Bool) -> Void)? = nil) {
+                   replaceId: String?, replacing: [EdObject] = [], seed: String, box: [String: Any]? = nil, source: EdObject? = nil, look given: TypedInk.Look? = nil, preview: ((_ items: [EdObject], _ missing: [String]) -> Void)? = nil, done: ((Bool) -> Void)? = nil) {
         let req = newId()
         // the web app puts it on a ruled page's lines itself (fitLines)
         let lineH = size * 1.35
         let top = y
-        var seedN = 0
-        for u in seed.unicodeScalars { seedN = (seedN &* 31 &+ Int(u.value)) & 0x7fffffff }
+        let look: TypedInk.Look = given ?? currentLook(seed: TypedInk.seed(seed), wrap: false)
         let gone: [String] = (replaceId.map { [$0] } ?? []) + replacing.map { $0.id }
         let turn = source?.rotation ?? 0
         if preview == nil {
@@ -101,7 +107,7 @@ extension EditorViewController {
             guard !mine.isEmpty || num(d["strokes"], 0) > 0 else { done?(false); return }
             // the words stay with the ink, so the Text tool can open them again
             let words = source ?? TypedInk.box(text: text, ownerId: ownerId, x: x, y: y, width: width, size: size, color: color)
-            let kept = self.settled(TypedInk.remember(words, hid, in: mine, on: ownerId), like: replacing, source: source, turn: turn, about: CGPoint(x: x, y: y))
+            let kept = self.settled(TypedInk.remember(words, hid, look, in: mine, on: ownerId), like: replacing, source: source, turn: turn, about: CGPoint(x: x, y: y))
             var changes: [(String, EdObject?)] = kept.map { (o: EdObject) -> (String, EdObject?) in (o.id, o) }
             if let e = self.typedEdit, e.boxId == replaceId {
                 // typed handwriting opened again: the ink is back behind its words, and goes in this step
@@ -119,15 +125,18 @@ extension EditorViewController {
             self.model.commit(changes)
             done?(true)
         }
-        let lines = handwritingLines && turn == 0
+        let lines = look.lines && turn == 0
         var cmd: [String: Any] = ["cmd": "handwrite", "reqId": req, "requestId": req, "replaceId": replaceId ?? "", "preview": preview != nil,
                     "pageId": pageIdOf(ownerId), "ownerId": ownerId, "x": x, "y": top, "width": width, "text": text, "size": size, "color": color,
-                    "tool": "ballpoint", "handwritingId": hid, "messiness": handwritingMess, "spacing": handwritingSpace / 100, "fitLines": lines, "lineHeight": lineH, "seed": seedN]
-        if let b = box { cmd["box"] = b }
+                    "tool": "ballpoint", "handwritingId": hid, "messiness": look.mess, "spacing": look.space / 100, "fitLines": lines, "lineHeight": lineH, "seed": look.seed]
+        if var b = box {
+            b["wrap"] = look.wrap
+            cmd["box"] = b
+        }
         if preview == nil {
             if !gone.isEmpty { cmd["replaceIds"] = gone }
             // stored with the ink over there too: the notebook may close before the answer comes
-            if let w = source ?? TypedInk.box(text: text, ownerId: ownerId, x: x, y: y, width: width, size: size, color: color) { cmd["typed"] = TypedInk.record(w, hid) }
+            if let w = source ?? TypedInk.box(text: text, ownerId: ownerId, x: x, y: y, width: width, size: size, color: color) { cmd["typed"] = TypedInk.record(w, hid, look) }
             if let l = (replacing.first ?? source)?.layer, !l.isEmpty { cmd["layer"] = l }
         }
         onCommand?(cmd)
@@ -212,6 +221,9 @@ extension EditorViewController {
         inkWaiting = [:]
         afterInk = []
         restyleShown = [:]
+        // (what was typed shows as text until then)
+        let held = Array(heldInk.values)
+        for letGo in held { letGo() }
         if typedEdit != nil { model.closeWords(); typedEdit = nil }
     }
 
@@ -259,6 +271,7 @@ extension EditorViewController {
 
     /// answers from the web app (applyExtras)
     func applyHandwriting(_ d: [String: Any]) {
+        if let a = d["handwritingLive"] as? [String: Any] { liveInk?.answer(a) }
         guard let h = d["handwritten"] as? [String: Any], let req = (h["requestId"] as? String) ?? (h["reqId"] as? String), HandwritingRequests.wants(req) else { return }
         if let run = HandwritingRequests.waiting.removeValue(forKey: req) { run(h); return }
         // it came after we gave up and put things back: what's on the page here stays, the late ink goes
@@ -573,7 +586,7 @@ extension EditorViewController {
                 }
             }),
         ]
-        return first + inkWordsSelfTestSteps() + last + textPanelSelfTestSteps()
+        return first + liveInkSelfTestSteps() + inkWordsSelfTestSteps() + last + textPanelSelfTestSteps()
     }
 
     /// in the library: the grid (writes a letter, saves it) and its Thai tab

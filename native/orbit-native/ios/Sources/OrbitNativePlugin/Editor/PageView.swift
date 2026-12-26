@@ -203,6 +203,8 @@ final class PageView: UIView {
     let searchLayer = CAShapeLayer()
     /// the text box being typed in: hidden (the text view shows it), also after a redraw
     var hideId: String?
+    /// text boxes just closed whose ink is still shown over the page (EditorLiveInk.swift): hidden until the page has it
+    var heldIds = Set<String>()
 
     private let dark: Bool
     /// inverted colours (see Invert)
@@ -376,7 +378,7 @@ final class PageView: UIView {
             guard let l = makeLayer(o) else { layers.removeValue(forKey: o.id); inkDrawn.removeValue(forKey: o.id); continue }
             inkDrawn[o.id] = o.isStroke ? InkDrawn(o) : nil
             l.zPosition = CGFloat(o.z)
-            l.isHidden = o.id == hideId
+            l.isHidden = o.id == hideId || heldIds.contains(o.id)
             inkHost.addSublayer(l)
             layers[o.id] = (o.version, l)
             if o.type == "image" { pictureKeys[o.id] = Gif.contentKey(o) }
@@ -415,7 +417,7 @@ final class PageView: UIView {
             l.lineDashPattern = [4, 3]
             coverLayer.addSublayer(l)
         }
-        for (id, l) in layers { l.layer.isHidden = id == hideId || hidden.contains(id) }
+        for (id, l) in layers { l.layer.isHidden = id == hideId || heldIds.contains(id) || hidden.contains(id) }
     }
 
     /// a page-sized layer whose drawing was made for one place on the page, shown at another

@@ -8,10 +8,46 @@ enum TypedInk {
         let boxId: String
         let old: [EdObject]
         let before: [String: Any]
-        /// the Text tool's handwriting before this (put back after)
+        /// the Text tool's handwriting and its settings before this (put back after)
         let tool: String?
-        /// the handwriting it opened with (still the same when you're done: nothing to write)
+        let settings: [String: Any]
+        /// the handwriting it opened with, and how it was written (still the same when you're done: nothing to write)
         let hand: String?
+        let look: Look
+    }
+
+    /// everything but the letters that decides how words are written: kept with the ink, so its words open looking the same
+    struct Look: Equatable {
+        var seed: Int
+        var mess: Double
+        var space: Double
+        var lines: Bool
+        /// wrapped at the box's width by the handwriting's own letters (typed), or line for line as a text box was
+        var wrap: Bool
+
+        var json: [String: Any] { ["seed": seed, "mess": mess, "space": space, "lines": lines, "wrap": wrap] }
+
+        init(seed: Int, mess: Double, space: Double, lines: Bool, wrap: Bool) {
+            self.seed = seed
+            self.mess = mess
+            self.space = space
+            self.lines = lines
+            self.wrap = wrap
+        }
+        init?(_ v: Any?) {
+            guard let d = v as? [String: Any], d["seed"] != nil else { return nil }
+            seed = Int(num(d["seed"], 1))
+            mess = num(d["mess"], 0.35)
+            space = num(d["space"], 0)
+            lines = d["lines"] as? Bool ?? true
+            wrap = d["wrap"] as? Bool ?? false
+        }
+    }
+
+    static func seed(_ s: String) -> Int {
+        var n = 0
+        for u in s.unicodeScalars { n = (n &* 31 &+ Int(u.value)) & 0x7fffffff }
+        return n
     }
 
     /// a change from the Text panel for selected typed handwriting
@@ -32,18 +68,18 @@ enum TypedInk {
     }
 
     /// what the ink keeps of its text box
-    static func record(_ b: EdObject, _ hid: String) -> [String: Any] {
-        ["x": b.x, "y": b.y, "w": b.width, "h": b.height, "d": b.data, "hw": hid]
+    static func record(_ b: EdObject, _ hid: String, _ look: Look) -> [String: Any] {
+        ["x": b.x, "y": b.y, "w": b.width, "h": b.height, "d": b.data, "hw": hid, "look": look.json]
     }
 
     /// the text box written into the three biggest strokes, each with its own size and place then
-    static func remember(_ box: EdObject?, _ hid: String, in ink: [EdObject], on owner: String) -> [EdObject] {
+    static func remember(_ box: EdObject?, _ hid: String, _ look: Look, in ink: [EdObject], on owner: String) -> [EdObject] {
         guard let b = box else { return ink }
         let carriers = Set(ink.filter { $0.isStroke && $0.ownerId == owner }.sorted { $0.width + $0.height > $1.width + $1.height }.prefix(3).map { $0.id })
         return ink.map { o in
             guard carriers.contains(o.id) else { return o }
             var n = o
-            var t = record(b, hid)
+            var t = record(b, hid, look)
             t["b"] = [o.x, o.y, o.width, o.height]
             t["n"] = o.points.count
             n.setData("typed", t)
@@ -52,7 +88,7 @@ enum TypedInk {
     }
 
     /// the words of this ink, as a text box where the ink is now
-    static func info(_ ink: [EdObject]) -> (box: [String: Any], hw: String)? {
+    static func info(_ ink: [EdObject]) -> (box: [String: Any], hw: String, look: Look?)? {
         for o in ink where o.isStroke {
             guard let t = o.data["typed"] as? [String: Any], let d = t["d"] as? [String: Any], let b = (t["b"] as? [Any])?.map({ num($0) }), b.count == 4,
                   Int(num(t["n"], 0)) == o.points.count, b[2] > 0, b[3] > 0 else { continue }
@@ -68,7 +104,7 @@ enum TypedInk {
             let by = o.y + dx * sin(a) + dy * cos(a)
             let w = max(20, num(t["w"], 200) * sx), h = num(t["h"], 30) * sy
             let box: [String: Any] = ["x": bx, "y": by, "width": w, "height": h, "rotation": o.rotation, "data": data]
-            return (box, t["hw"] as? String ?? "")
+            return (box, t["hw"] as? String ?? "", Look(t["look"]))
         }
         return nil
     }
@@ -164,19 +200,33 @@ extension EditorViewController {
         var raw = t.box
         raw.merge(["id": id, "ownerId": owner, "type": "text", "z": model.nextZ(owner), "locked": false, "createdAt": now, "updatedAt": now]) { a, _ in a }
         guard let box = EdObject(raw) else { return }
-        typedEdit = TypedInk.Edit(boxId: id, old: old, before: box.data, tool: handwritingId, hand: hand)
+        let before = handwritingId, settings = config.text
+        if let k = t.look {
+            config.text["hwMess"] = k.mess
+            config.text["hwSpace"] = k.space
+            config.text["hwLines"] = k.lines
+        }
+        let look = currentLook(seed: t.look?.seed ?? TypedInk.seed(id), wrap: true)
+        typedEdit = TypedInk.Edit(boxId: id, old: old, before: box.data, tool: before, settings: settings, hand: hand, look: look)
         handwritingId = hand
         model.openWords(box, for: old)
         beginTextEditing(id)
         // could not open (its page isn't on screen): as it was
-        if editingText != id { model.closeWords(); handwritingId = typedEdit?.tool; typedEdit = nil }
+        if editingText != id, let e = typedEdit { model.closeWords(); typedEdit = nil; giveBackTool(e) }
+    }
+
+    /// the Text tool writes the way it did before the words were opened
+    func giveBackTool(_ e: TypedInk.Edit) {
+        for k in ["hwMess", "hwSpace", "hwLines"] { config.text[k] = e.settings[k] }
+        handwritingId = e.tool
     }
 
     /// done typing: unchanged → the same ink; changed → written again; emptied → gone; My handwriting off → plain text
-    func endTypedInk(_ o: EdObject, text: String, styles: [CharStyle]) {
+    func endTypedInk(_ o: EdObject, text: String, styles: [CharStyle], ink: LiveInk?) {
         guard let e = typedEdit else { return }
         let hid = handwritingId
-        defer { handwritingId = e.tool }
+        let look = liveLook(o.id)
+        defer { giveBackTool(e) }
         func back() { model.closeWords(); typedEdit = nil }
         let gone: [(String, EdObject?)] = e.old.map { (x: EdObject) -> (String, EdObject?) in (x.id, nil) }
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -193,15 +243,17 @@ extension EditorViewController {
         let same = ["text", "font", "fontSize", "color", "align", "bold", "italic"].allSatisfy { k in
             String(describing: n.data[k] ?? "") == String(describing: e.before[k] ?? "")
         }
-        if same && hid == e.hand { back(); return }
+        if same && hid == e.hand && look == e.look { back(); return }
         guard let h = hid else {
             back()
             model.commit(gone + [(n.id, n)])
             return
         }
         model.swapQuietly(put: [n], del: [])
+        let letGo = holdInk(ink, for: n)
         handwrite(text: text, ownerId: n.ownerId, x: n.x, y: n.y, width: max(40, n.width), size: num(n.data["fontSize"], 20), color: n.data["color"] as? String ?? "#1d1d1f",
-                  handwritingId: h, replaceId: n.id, replacing: e.old, seed: n.id, box: TextDraw.place(n), source: n, done: { [weak self] ok in
+                  handwritingId: h, replaceId: n.id, replacing: e.old, seed: n.id, box: TextDraw.place(n), source: n, look: look, done: { [weak self] ok in
+            letGo()
             guard !ok, let self = self, self.typedEdit?.boxId == n.id else { return }
             // not written: the ink as it was, nothing lost (your new words can be copied)
             self.model.closeWords()
@@ -269,7 +321,7 @@ extension EditorViewController {
             guard var box = EdObject(raw), let text = d["text"] as? String else { continue }
             box.height = TextDraw.fitHeight(box)
             handwrite(text: text, ownerId: box.ownerId, x: box.x, y: box.y, width: max(40, box.width), size: num(d["fontSize"], 20), color: color,
-                      handwritingId: hand, replaceId: nil, replacing: old, seed: text, box: TextDraw.place(box), source: box, done: { [weak self] ok in
+                      handwritingId: hand, replaceId: nil, replacing: old, seed: text, box: TextDraw.place(box), source: box, look: t.look, done: { [weak self] ok in
                 guard let self = self else { return }
                 if self.restyle == nil { self.restyleShown = [:] }
                 if !ok { self.showToast("Couldn't write that; your handwriting is unchanged") }
