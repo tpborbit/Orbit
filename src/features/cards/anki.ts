@@ -13,6 +13,7 @@
 import { db } from '../../db/db'
 import type { CardCover, Flashcard, StoredFile } from '../../db/types'
 import { newId, nowIso, toDateKey } from '../../lib/util'
+import { cleanBoxes } from './cards'
 import { addDays } from 'date-fns'
 
 // ---- SQLite (sql.js) and zstd, loaded on first use
@@ -173,6 +174,8 @@ export interface AnkiCard {
   sounds: string[]
   /** Anki's progress: interval days, ease, reps, lapses, due date (yyyy-MM-dd); null for new cards */
   progress: { interval: number; ease: number; reps: number; lapses: number; due: string } | null
+  /** labels covered on the question's picture (Anki's Image Occlusion) */
+  cover?: CardCover
   /** Orbit's own field: the notebook page it was made from ("<notebook id>/<page id>") */
   page?: string
 }
@@ -192,6 +195,54 @@ interface Model {
   cloze: boolean
   fields: string[]
   templates: Array<{ ord: number; q: string; a: string }>
+}
+
+/** Anki sorts names with its own order ("COLLATE unicase"), which SQLite doesn't know: some decks then couldn't be read
+ *  at all ("no query solution"). Its plain order takes the same room in the file */
+function plainOrder(b: Uint8Array): Uint8Array {
+  const find = [...'collate unicase'].map((c) => c.charCodeAt(0))
+  const put = [...'COLLATE BINARY '].map((c) => c.charCodeAt(0))
+  let out = b
+  // (the tables' descriptions are at the start; a big one can go on further in)
+  for (let i = 0; i <= b.length - find.length; i++) {
+    if ((b[i] | 32) !== 99 || (b[i + 8] | 32) !== 117) continue
+    let k = 0
+    while (k < find.length && (b[i + k] | 32) === find[k]) k++
+    if (k < find.length) continue
+    if (out === b) out = b.slice()
+    out.set(put, i)
+    i += find.length - 1
+  }
+  return out
+}
+
+/** Anki's "Image Occlusion": the shapes over a picture, one box (0…1) per number */
+export function occlusionBoxes(text: string): Map<number, [number, number, number, number]> {
+  const out = new Map<number, [number, number, number, number]>()
+  for (const m of text.matchAll(/\{\{c(\d+)::image-occlusion:([a-z]+):([^}]*)\}\}/gi)) {
+    const v: Record<string, string> = {}
+    for (const part of m[3].split(':')) {
+      const eq = part.indexOf('=')
+      if (eq > 0) v[part.slice(0, eq)] = part.slice(eq + 1)
+    }
+    const num = (k: string) => Number(v[k])
+    let box: [number, number, number, number]
+    if (v.points) {
+      const p = v.points.trim().split(/\s+/).map((x) => x.split(',').map(Number))
+      const [xs, ys] = [p.map((x) => x[0]), p.map((x) => x[1])]
+      box = [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]
+    } else if (m[2].toLowerCase() === 'ellipse') box = [num('left'), num('top'), num('rx') * 2, num('ry') * 2]
+    else box = [num('left'), num('top'), num('width'), num('height')]
+    if (!box.every(Number.isFinite) || box[2] <= 0 || box[3] <= 0) continue
+    const n = Number(m[1])
+    const had = out.get(n)
+    if (had) {
+      const [x, y] = [Math.min(had[0], box[0]), Math.min(had[1], box[1])]
+      box = [x, y, Math.max(had[0] + had[2], box[0] + box[2]) - x, Math.max(had[1] + had[3], box[1] + box[3]) - y]
+    }
+    out.set(n, box)
+  }
+  return out
 }
 
 const deckName = (raw: string) =>
@@ -215,7 +266,7 @@ export async function readAnkiPackage(bytes: Uint8Array, name = 'Anki deck', tod
   else col = files['collection.anki21'] ?? files['collection.anki2']
   if (!col) throw new Error('No Anki collection inside this file')
   const SQL = await sqlite()
-  const sdb = new SQL.Database(col)
+  const sdb = new SQL.Database(plainOrder(col))
   try {
     const rows = <T,>(q: string): T[] => {
       const res = sdb.exec(q)
@@ -291,6 +342,17 @@ export async function readAnkiPackage(bytes: Uint8Array, name = 'Anki deck', tod
     const out: AnkiCard[] = []
     const fileBase = name.replace(/\.(apkg|colpkg)$/i, '').trim() || 'Anki deck'
     const allDefault = cardRows.every((c) => /^default$/i.test(decks.get(Number(c.odid) || Number(c.did)) ?? 'Default'))
+    const deckOf = (c: (typeof cardRows)[number]) => {
+      const raw = decks.get(Number(c.odid) || Number(c.did)) ?? 'Default'
+      return allDefault || /^default$/i.test(raw) ? fileBase : deckName(raw)
+    }
+    // progress: review cards (type 2) keep their interval and next day; learning ones are due today
+    const progressOf = (c: (typeof cardRows)[number]): AnkiCard['progress'] => {
+      if (Number(c.type) === 2 && Number(c.queue) !== -1)
+        return { interval: Math.max(1, Number(c.ivl)), ease: Math.max(1.3, Number(c.factor) / 1000 || 2.5), reps: Math.max(1, Number(c.reps)), lapses: Number(c.lapses) || 0, due: toDateKey(addDays(dayZero, Number(c.due))) }
+      if (Number(c.type) === 1 || Number(c.type) === 3) return { interval: 0, ease: Math.max(1.3, Number(c.factor) / 1000 || 2.5), reps: 0, lapses: Number(c.lapses) || 0, due: toDateKey(today) }
+      return null
+    }
     for (const c of cardRows) {
       const note = notes.get(Number(c.nid))
       if (!note) continue
@@ -298,6 +360,19 @@ export async function readAnkiPackage(bytes: Uint8Array, name = 'Anki deck', tod
       if (!m) continue
       const fields: Record<string, string> = {}
       m.fields.forEach((f, i) => (fields[f] = note.flds[i] ?? ''))
+      // a picture with parts covered: this card asks for one of them
+      const covered = m.fields.map((f) => fields[f]).find((x) => /::image-occlusion:/i.test(x))
+      if (covered) {
+        const boxes = [...occlusionBoxes(covered)].sort((a, b) => a[0] - b[0])
+        const at = boxes.findIndex(([n]) => n === Number(c.ord) + 1)
+        const clean = at < 0 ? null : cleanBoxes(boxes.map(([, b]) => b))
+        const image = m.fields.map((f) => htmlToText(fields[f]).images[0]).find(Boolean)
+        if (!clean || !image) continue
+        await mediaFor(image)
+        const say = (f: string) => htmlToText(fields[m.fields.find((x) => x.toLowerCase() === f) ?? ''] ?? '')
+        out.push({ deck: deckOf(c), front: say('header').text || 'What’s covered here?', back: say('back extra').text, frontImages: [image], backImages: say('back extra').images, sounds: [], progress: progressOf(c), cover: { boxes: clean, at } })
+        continue
+      }
       let qHtml: string
       let aHtml: string
       if (m.cloze) {
@@ -327,14 +402,7 @@ export async function readAnkiPackage(bytes: Uint8Array, name = 'Anki deck', tod
       const a = htmlToText(aHtml)
       if (!q.text && !q.images.length) continue
       for (const f of [...q.images, ...a.images, ...q.sounds, ...a.sounds]) await mediaFor(f)
-      const rawDeck = decks.get(Number(c.odid) || Number(c.did)) ?? 'Default'
-      const deck = allDefault || /^default$/i.test(rawDeck) ? fileBase : deckName(rawDeck)
-      // progress: review cards (type 2) keep their interval and next day; learning ones are due today
-      let progress: AnkiCard['progress'] = null
-      if (Number(c.type) === 2 && Number(c.queue) !== -1)
-        progress = { interval: Math.max(1, Number(c.ivl)), ease: Math.max(1.3, Number(c.factor) / 1000 || 2.5), reps: Math.max(1, Number(c.reps)), lapses: Number(c.lapses) || 0, due: toDateKey(addDays(dayZero, Number(c.due))) }
-      else if (Number(c.type) === 1 || Number(c.type) === 3) progress = { interval: 0, ease: Math.max(1.3, Number(c.factor) / 1000 || 2.5), reps: 0, lapses: Number(c.lapses) || 0, due: toDateKey(today) }
-      out.push({ deck, front: q.text || ' ', back: a.text || ' ', frontImages: q.images, backImages: a.images.filter((x) => !q.images.includes(x)), sounds: [...new Set([...q.sounds, ...a.sounds])], progress, ...(fields[PAGE_FIELD] ? { page: htmlToText(fields[PAGE_FIELD]).text } : {}) })
+      out.push({ deck: deckOf(c), front: q.text || ' ', back: a.text || ' ', frontImages: q.images, backImages: a.images.filter((x) => !q.images.includes(x)), sounds: [...new Set([...q.sounds, ...a.sounds])], progress: progressOf(c), ...(fields[PAGE_FIELD] ? { page: htmlToText(fields[PAGE_FIELD]).text } : {}) })
     }
     const counts = new Map<string, number>()
     for (const c of out) counts.set(c.deck, (counts.get(c.deck) ?? 0) + 1)
@@ -390,6 +458,7 @@ export async function importAnkiCards(
       source: 'anki',
       ...(c.frontImages.length ? { frontImages: ids(c.frontImages) } : {}),
       ...(c.backImages.length ? { backImages: ids(c.backImages) } : {}),
+      ...(c.cover && c.frontImages.some((x) => fileIds.has(x)) ? { cover: c.cover } : {}),
       ...(c.sounds.length ? { audio: ids(c.sounds) } : {}),
       ...from(c.page),
     }

@@ -15,7 +15,7 @@ export const useCardsImport = create<{ open: boolean; file: File | null; show: (
   close: () => set({ open: false, file: null }),
 }))
 
-const ACCEPT = '.apkg,.colpkg,.txt,.csv,.tsv,text/plain,text/csv'
+const ACCEPT = '.apkg,.colpkg,.txt,.csv,.tsv,.pdf,.zip,text/plain,text/csv'
 
 export function CardsImportDialog() {
   const { open, file, close } = useCardsImport()
@@ -108,6 +108,7 @@ export function CardsImportDialog() {
         <div data-testid="cards-import-options">
           {opt('🗂', 'Anki deck', '.apkg or .colpkg: AnkiWeb shared decks, Anki on a computer, AnkiMobile', choose, 'cards-import-anki')}
           {opt('📄', 'Text or spreadsheet', '.txt / .csv / .tsv: front and back separated by a tab, comma or “::” (Quizlet too)', choose, 'cards-import-text')}
+          {opt('🗜', 'PDF or zip', 'a PDF with a table of words and meanings, or a zip of decks and PDFs', choose, 'cards-import-pdf')}
           {opt('🖍', 'From a notebook’s highlights', 'highlighted words become fill-in-the-blank cards', fromHighlights, 'cards-import-highlights')}
           {opt('📋', 'Paste', 'one card per line: “Atropine :: muscarinic antagonist”', () => setPaste(true), 'cards-import-paste')}
         </div>

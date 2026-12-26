@@ -30,7 +30,7 @@ cardsInfo: {
 
 ## Shell commands (all additive; old ones stay)
 - `cardsMakeDeck` {text, deck?} → parses "front :: back" lines; deck name = `deck` or the first front (≤ 40 chars; never merged into an existing deck: "Atropine 2"). Replies toast + `{kind:'deckMade', deck}`.
-- `cardsImportFile` {path, name} (a file the native side copied: .apkg .colpkg .txt .csv .tsv) → reply `{ kind:'cardsPreview', fileKind:'anki'|'text', importId, name, total, decks:[{name,count}], pictures, sounds, rows:[[front,back]…≤6], separator?, error? }` (with `error` the sheet shows it instead; the Keep Anki's review progress switch only for fileKind 'anki').
+- `cardsImportFile` {path, name} (a file the native side copied: .apkg .colpkg .txt .csv .tsv, a tagged .pdf with a word table, or a .zip of those) → reply `{ kind:'cardsPreview', fileKind:'anki'|'text', importId, name, total, decks:[{name,count}], pictures, sounds, rows:[[front,back]…≤6], separator?, error? }` (with `error` the sheet shows it instead; the Keep Anki's review progress switch only for fileKind 'anki').
 - `cardsImportConfirm` {importId, keepProgress: bool, into: ''|deckName} → replies `{ kind:'cardsImportProgress', importId, done, total }` …, then `{ kind:'cardsImported', importId, added, decks:[…] }` (+ toast).
 - `cardsImportCancel` {importId}.
 - `deckExport` {deck, format:'apkg'|'text'} → reply `{ kind:'file', name, data(base64) }` (the existing share path).

@@ -1,5 +1,5 @@
 /**
- * Flashcards from a file (docs/flashcards.md): Anki (.apkg / .colpkg) and text (.txt / .csv / .tsv: Quizlet,
+ * Flashcards from a file (docs/flashcards.md): Anki (.apkg / .colpkg), a PDF's word tables, a zip of those, and text (.txt / .csv / .tsv: Quizlet,
  * Anki "notes in plain text", spreadsheets). First a preview (counts, decks inside, the first rows), then the import.
  */
 import { db } from '../../db/db'
@@ -20,10 +20,12 @@ export interface CardsPreview {
   error?: string
 }
 
-type Pending = { kind: 'anki'; pkg: AnkiPackage; deck: string } | { kind: 'text'; rows: Array<[string, string]>; deck: string }
+type One = { kind: 'anki'; pkg: AnkiPackage; deck: string } | { kind: 'text'; rows: Array<[string, string]>; deck: string }
+type Pending = One | { kind: 'many'; parts: One[] }
 const pending = new Map<string, Pending>()
 
 export const isAnkiFile = (name: string) => /\.(apkg|colpkg)$/i.test(name)
+export const isPdfFile = (name: string) => /\.pdf$/i.test(name)
 export const isCardsTextFile = (name: string) => /\.(txt|csv|tsv)$/i.test(name)
 
 const SEP_NAMES: Record<string, string> = { '\t': 'tab', ',': 'comma', ';': 'semicolon', '::': '::', '|': '|' }
@@ -115,39 +117,107 @@ export function parseCardsText(text: string): { rows: Array<[string, string]>; s
   return { rows, separator: SEP_NAMES[sep] ?? sep }
 }
 
-const baseName = (name: string) => name.replace(/\.(apkg|colpkg|txt|csv|tsv)$/i, '').replace(/[_]+/g, ' ').trim() || 'Imported cards'
+const baseName = (name: string) => name.replace(/\.(apkg|colpkg|txt|csv|tsv|pdf|zip)$/i, '').replace(/[_]+/g, ' ').trim() || 'Imported cards'
+
+type Part = { pending: One; decks: Array<{ name: string; count: number }>; rows: Array<[string, string]>; pictures: number; sounds: number; separator?: string }
+
+async function ankiPart(bytes: Uint8Array, name: string): Promise<Part> {
+  const { readAnkiPackage } = await import('./anki')
+  const pkg = await readAnkiPackage(bytes, name)
+  if (!pkg.cards.length) throw new Error('There are no cards in this Anki file')
+  const pics = new Set<string>()
+  const snd = new Set<string>()
+  for (const c of pkg.cards) {
+    c.frontImages.concat(c.backImages).forEach((x) => pics.add(x))
+    c.sounds.forEach((x) => snd.add(x))
+  }
+  return {
+    pending: { kind: 'anki', pkg, deck: baseName(name) },
+    decks: pkg.decks,
+    pictures: pics.size,
+    sounds: snd.size,
+    rows: pkg.cards.slice(0, 6).map((c) => [(c.frontImages.length ? '[picture] ' : '') + c.front.slice(0, 160), c.back.slice(0, 160)]),
+  }
+}
+
+function textPart(rows: Array<[string, string]>, name: string, separator?: string): Part {
+  const deck = baseName(name)
+  return { pending: { kind: 'text', rows, deck }, decks: [{ name: deck, count: rows.length }], pictures: 0, sounds: 0, rows: rows.slice(0, 6), separator }
+}
+
+async function pdfPart(bytes: Uint8Array, name: string): Promise<Part> {
+  const { pdfCards } = await import('./pdfCards')
+  const rows = await pdfCards(bytes)
+  if (!rows.length) throw new Error('No word list found in this PDF. It works with a table of words and meanings, made in Word or a similar app (not a scan)')
+  return textPart(rows, name)
+}
+
+/** a zip that isn't a deck itself: the decks, word lists and PDFs inside it */
+async function zipParts(bytes: Uint8Array): Promise<Part[]> {
+  const { unzipSync } = await import('fflate')
+  const names: string[] = []
+  const files = unzipSync(bytes, {
+    filter: (f) => {
+      const own = f.name.split('/').pop() ?? ''
+      if (!own || own.startsWith('.') || f.name.startsWith('__MACOSX')) return false
+      names.push(own)
+      return isAnkiFile(own) || isCardsTextFile(own) || isPdfFile(own)
+    },
+  })
+  const parts: Part[] = []
+  let why = ''
+  for (const path of Object.keys(files).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))) {
+    const own = path.split('/').pop() ?? path
+    try {
+      if (isAnkiFile(own)) parts.push(await ankiPart(files[path], own))
+      else if (isPdfFile(own)) parts.push(await pdfPart(files[path], own))
+      else {
+        const { rows, separator } = parseCardsText(new TextDecoder().decode(files[path]))
+        if (rows.length) parts.push(textPart(rows, own, separator))
+      }
+    } catch (e) {
+      why ||= `${own}: ${e instanceof Error ? e.message : String(e)}`
+    }
+  }
+  if (!parts.length) throw new Error(why || `No flashcards in this zip${names.length ? ` (it holds ${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''})` : ''}`)
+  return parts
+}
+
+/** an Anki deck is a zip with a collection in it, whatever the file is called */
+async function holdsCollection(bytes: Uint8Array) {
+  const { unzipSync } = await import('fflate')
+  let yes = false
+  unzipSync(bytes, { filter: (f) => ((yes ||= /^collection\.anki/.test(f.name)), false) })
+  return yes
+}
 
 /** look inside a file: what would come in */
 export async function previewCardsFile(file: File): Promise<CardsPreview> {
   const importId = newId()
-  const deck = baseName(file.name)
   try {
-    if (isAnkiFile(file.name) || (await isZip(file))) {
-      const { readAnkiPackage } = await import('./anki')
-      const pkg = await readAnkiPackage(new Uint8Array(await file.arrayBuffer()), file.name)
-      if (!pkg.cards.length) throw new Error('There are no cards in this Anki file')
-      pending.set(importId, { kind: 'anki', pkg, deck })
-      const pics = new Set<string>()
-      const snd = new Set<string>()
-      for (const c of pkg.cards) {
-        c.frontImages.concat(c.backImages).forEach((x) => pics.add(x))
-        c.sounds.forEach((x) => snd.add(x))
-      }
-      return {
-        importId,
-        name: file.name,
-        kind: 'anki',
-        total: pkg.cards.length,
-        decks: pkg.decks,
-        pictures: pics.size,
-        sounds: snd.size,
-        rows: pkg.cards.slice(0, 6).map((c) => [(c.frontImages.length ? '[picture] ' : '') + c.front.slice(0, 160), c.back.slice(0, 160)]),
-      }
+    let parts: Part[]
+    if (isPdfFile(file.name)) parts = [await pdfPart(new Uint8Array(await file.arrayBuffer()), file.name)]
+    else if (isAnkiFile(file.name) || (await isZip(file))) {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      parts = isAnkiFile(file.name) || (await holdsCollection(bytes)) ? [await ankiPart(bytes, file.name)] : await zipParts(bytes)
+    } else {
+      const { rows, separator } = parseCardsText(await file.text())
+      if (!rows.length) throw new Error('No cards found. Put the front and back of each card on one line, separated by a tab, a comma or “::”')
+      parts = [textPart(rows, file.name, separator)]
     }
-    const { rows, separator } = parseCardsText(await file.text())
-    if (!rows.length) throw new Error('No cards found. Put the front and back of each card on one line, separated by a tab, a comma or “::”')
-    pending.set(importId, { kind: 'text', rows, deck })
-    return { importId, name: file.name, kind: 'text', total: rows.length, decks: [{ name: deck, count: rows.length }], pictures: 0, sounds: 0, rows: rows.slice(0, 6), separator }
+    pending.set(importId, parts.length === 1 ? parts[0].pending : { kind: 'many', parts: parts.map((p) => p.pending) })
+    const decks = parts.flatMap((p) => p.decks)
+    return {
+      importId,
+      name: file.name,
+      kind: parts.some((p) => p.pending.kind === 'anki') ? 'anki' : 'text',
+      total: decks.reduce((n, d) => n + d.count, 0),
+      decks,
+      pictures: parts.reduce((n, p) => n + p.pictures, 0),
+      sounds: parts.reduce((n, p) => n + p.sounds, 0),
+      rows: parts.flatMap((p) => p.rows).slice(0, 6),
+      ...(parts.length === 1 && parts[0].separator ? { separator: parts[0].separator } : {}),
+    }
   } catch (e) {
     return { importId, name: file.name, kind: isAnkiFile(file.name) ? 'anki' : 'text', total: 0, decks: [], pictures: 0, sounds: 0, rows: [], error: e instanceof Error ? e.message : String(e) }
   }
@@ -167,6 +237,21 @@ export async function confirmCardsImport(
   const p = pending.get(importId)
   if (!p) throw new Error('This import has expired; choose the file again')
   pending.delete(importId)
+  if (p.kind !== 'many') return bringInOne(p, opts, onProgress)
+  const count = (x: One) => (x.kind === 'anki' ? x.pkg.cards.length : x.rows.length)
+  const all = p.parts.reduce((n, x) => n + count(x), 0)
+  let added = 0
+  const decks = new Set<string>()
+  for (const part of p.parts) {
+    const before = added
+    const r = await bringInOne(part, opts, (done) => onProgress?.(before + done, all))
+    added += r.added
+    r.decks.forEach((d) => decks.add(d))
+  }
+  return { added, decks: [...decks] }
+}
+
+async function bringInOne(p: One, opts: { keepProgress: boolean; into?: string }, onProgress?: (done: number, total: number) => void): Promise<{ added: number; decks: string[] }> {
   if (p.kind === 'anki') {
     const { importAnkiCards } = await import('./anki')
     return importAnkiCards(p.pkg, opts, onProgress)

@@ -192,7 +192,7 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
       text: o.text,
       shape: o.shape,
       // everything else the classic toolbar keeps: palette sets, custom colours, laser…
-      options: o,
+      options: { ...nativeOptions(), ...o },
     },
     theme: {
       accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff5fa2',
@@ -229,6 +229,17 @@ export async function applyNativeSave(json: string): Promise<CanvasObject[]> {
 const touched = new Map<string, number>()
 
 
+/** choices only the iPad's toolbar has: how many tools show, the example palettes you hid, where the small toolbar sits */
+const NATIVE_OPTIONS = 'orbit-native-tool-options'
+const NATIVE_KEYS = ['toolbarVisibleTools', 'hiddenExamples', 'miniPos']
+function nativeOptions(): Record<string, unknown> {
+  try {
+    return JSON.parse(localStorage.getItem(NATIVE_OPTIONS) || '{}') as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}
+
 /** remember the pens and colours chosen in the native editor for both editors */
 function saveTools(tools: Record<string, unknown> | undefined) {
   if (!tools) return
@@ -260,11 +271,26 @@ function saveTools(tools: Record<string, unknown> | undefined) {
     const text = { ...o.text, ...((tools.text ?? {}) as object) }
     const shape = { ...o.shape, ...((tools.shape ?? {}) as object) }
     localStorage.setItem('orbit-tool-options', JSON.stringify({ ...o, ink, eraser, penType, text, shape }))
+    const own = Object.fromEntries(NATIVE_KEYS.filter((k) => k in full).map((k) => [k, (full as Record<string, unknown>)[k]]))
+    localStorage.setItem(NATIVE_OPTIONS, JSON.stringify({ ...nativeOptions(), ...own }))
     const t = tools.tool as string | undefined
     if (t) localStorage.setItem('orbit-last-tool', t === 'lasso' ? 'lasso' : t)
   } catch {
     /* ignore */
   }
+}
+
+/** the same, with the toolbar's items and the Pencil / finger mode */
+async function keepTools(tools: Record<string, unknown> | undefined) {
+  if (!tools) return
+  saveTools(tools)
+  const t = tools as { toolbar?: string[]; inputMode?: string }
+  const now = await getSettings()
+  const change = {
+    ...(t.toolbar && JSON.stringify(t.toolbar) !== JSON.stringify(now.toolbar) ? { toolbar: t.toolbar as never } : {}),
+    ...(t.inputMode && t.inputMode !== now.inputMode ? { inputMode: t.inputMode as never } : {}),
+  }
+  if (Object.keys(change).length) await updateSettings(change)
 }
 
 /** pages removed since Orbit started, by their undo step (kept past closing: the notebook kept ready on the iPad still
@@ -552,6 +578,10 @@ export async function openNativeEditor(
               const pid = (c as unknown as { pageId?: string }).pageId
               if (!boards.has(doc.id) && pid) await db.documents.update(doc.id, { lastPageId: pid })
             }
+            break
+          case 'remember-tools':
+            // your pens, colours and palettes as they are now: kept even when the iPad ends the app with the notebook open
+            await keepTools((c as unknown as { tools?: Record<string, unknown> }).tools)
             break
           case 'page-words': {
             // a PDF page's own words and where they are (Android: long-press to choose them)
@@ -1668,10 +1698,8 @@ export async function openNativeEditor(
     // kept ready natively (not for the classic editor): up to date as of now
     if (result.reason !== 'classic') warmAt.set(doc.id, Date.now())
     else warmAt.delete(doc.id)
-    saveTools(result.tools)
     // toolbar items and Pencil / finger mode changed in the native toolbar's settings
-    const t = result.tools as { toolbar?: string[]; inputMode?: string } | undefined
-    if (t?.toolbar || t?.inputMode) await updateSettings({ ...(t.toolbar ? { toolbar: t.toolbar as never } : {}), ...(t.inputMode ? { inputMode: t.inputMode as never } : {}) })
+    await keepTools(result.tools)
     if (result.pageId && !boards.has(doc.id)) await db.documents.update(doc.id, { lastPageId: result.pageId })
     if (result.reason.startsWith('open:')) {
       // "open:<docId>" or "open:<docId>#<pageId>" (a search result in another notebook)

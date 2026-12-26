@@ -98,6 +98,15 @@ extension EditorViewController {
         [
             ("hide a colour, tap to look", { [weak self] in self?.colourQuizStep() }),
             ("leaving Samut in the middle of a line or a word", { [weak self] in self?.leavingStep() }),
+            ("a palette changed is remembered at once", { [weak self] in
+                guard let self = self else { return }
+                let was: [String] = self.palette(.ballpoint)
+                self.setPalette(["#123abc"] + was, .ballpoint)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    SelfTest.log(self.toolsSent.contains("#123abc") ? "palette remembered PASS" : "palette remembered FAIL")
+                    self.setPalette(was, .ballpoint)
+                }
+            }),
             ("flash card from a circled part of the page", { [weak self] in
                 guard let self = self, let page = self.pageViews.first else { SelfTest.log("flashcard circle FAIL (no page)"); return }
                 self.clearSelection()

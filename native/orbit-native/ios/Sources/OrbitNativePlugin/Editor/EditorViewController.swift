@@ -10,7 +10,9 @@ import OrbitInk
 final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
     enum Tool: Equatable { case ink(InkTool), eraser, lasso, text, shape, connector, laser, hand }
 
-    var config: EditorConfig
+    var config: EditorConfig { didSet { toolsMayHaveChanged() } }
+    private var toolsWork: DispatchWorkItem?
+    private(set) var toolsSent = ""
     let model: EditorModel
     /// "back" or "classic", with the page shown and the tool settings
     var onClose: ((_ reason: String, _ pageId: String?, _ tools: [String: Any]) -> Void)?
@@ -477,6 +479,28 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         leave()
     }
 
+    /// a pen, colour, size or palette was changed: remembered a moment later, not only when the notebook closes (the
+    /// iPad may end the app with the notebook still open)
+    private func toolsMayHaveChanged() {
+        guard toolsWork == nil, viewIfLoaded?.window != nil else { return }
+        let w = DispatchWorkItem { [weak self] in
+            self?.toolsWork = nil
+            self?.rememberTools()
+        }
+        toolsWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: w)
+    }
+
+    func rememberTools() {
+        guard !leaving, viewIfLoaded?.window != nil else { return }
+        let tools: [String: Any] = config.toolsJSON()
+        guard JSONSerialization.isValidJSONObject(tools),
+              let data = try? JSONSerialization.data(withJSONObject: tools, options: [.sortedKeys]),
+              let s = String(data: data, encoding: .utf8), s != toolsSent else { return }
+        toolsSent = s
+        onCommand?(["cmd": "remember-tools", "tools": tools])
+    }
+
     /// kept ready in the background: free every page but the one you were on
     func keepOnlyCurrentPage() {
         for (i, v) in pageViews.enumerated() where i != currentPage { v.unload() }
@@ -655,6 +679,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                     var task: UIBackgroundTaskIdentifier = .invalid
                     task = UIApplication.shared.beginBackgroundTask(withName: "Samut save") { UIApplication.shared.endBackgroundTask(task) }
                     self.keepBeforeLeaving()
+                    self.rememberTools()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 4) { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
                 }
                 guard let self = self, self.view.window != nil, self.config.pages.indices.contains(self.currentPage) else { return }

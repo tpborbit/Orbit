@@ -219,6 +219,12 @@ async function selfTestCards() {
     const txt = await imp.previewCardsFile(new File(['Atropine\tmuscarinic antagonist\nACh\tacetylcholine'], 'Quizlet set.txt'))
     log('text import preview', txt.total === 2 && txt.separator === 'tab', `${txt.total} ${txt.separator}`)
     imp.cancelCardsImport(txt.importId)
+    const { WORD_LIST_PDF } = await import('../cards/wordListPdf')
+    const { zipSync } = await import('fflate')
+    const pdf = new TextEncoder().encode(WORD_LIST_PDF)
+    const list = await imp.previewCardsFile(new File([zipSync({ 'Words/Word list.pdf': pdf }) as BlobPart], 'Words.zip'))
+    log('pdf word list in a zip', list.total === 4 && list.decks[0]?.name === 'Word list', `${list.total} ${list.error ?? ''}`)
+    imp.cancelCardsImport(list.importId)
     await m.deleteDeck('Anki round trip')
   } catch (e) {
     log('anki', false, String(e))

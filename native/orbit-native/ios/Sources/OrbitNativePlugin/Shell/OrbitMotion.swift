@@ -154,6 +154,7 @@ final class SettingsIndexRow: UIControl {
 enum OrbitNews {
     static let items: [(String, String, String)] = [
         ("book.closed", "Orbit is now Samut", "A new name and a new icon. It’s the same app, and everything you made is still here."),
+        ("rectangle.on.rectangle.angled", "Flash cards from a PDF", "Import › PDF or zip: a table of words and meanings becomes cards. Newer Anki decks open too, with their covered pictures."),
         ("tray.full", "Your notes, your cloud", "Settings › Where notes are kept: use your own iCloud, Google Drive or OneDrive folder, and see that every note is there."),
         ("repeat", "Repeat on weekdays", "Hold a task, Repeat, Weekdays. Or type “gym every mon thu”."),
         ("square.grid.2x2", "Widgets", "Seven for the Home Screen, each in several sizes, and small ones for the Lock Screen. Tick tasks and start the focus timer right there. Hold the Home Screen, tap Edit, Add Widget, then Samut."),

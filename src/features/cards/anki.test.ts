@@ -52,7 +52,70 @@ async function makeApkg(): Promise<Uint8Array> {
   return zipSync({ 'collection.anki2': col, media: new TextEncoder().encode(JSON.stringify({ 0: 'mast.png' })), 0: new Uint8Array([137, 80, 78, 71, 1, 2, 3]) })
 }
 
+/** a newest-kind collection (schema 18) as Anki writes it: names in its own "unicase" order, a cloze and a covered picture */
+async function newestCollection(): Promise<Uint8Array> {
+  const SQL = await initSqlJs()
+  const d = new SQL.Database()
+  const text = (no: number, s: string) => { const b = new TextEncoder().encode(s); return [no * 8 + 2, ...(b.length > 127 ? [(b.length & 127) | 128, b.length >> 7] : [b.length]), ...b] }
+  d.run(SCHEMA)
+  d.run(`CREATE TABLE fields (ntid integer NOT NULL, ord integer NOT NULL, name text NOT NULL COLLATE BINARY , config blob NOT NULL, PRIMARY KEY (ntid, ord)) without rowid;
+CREATE UNIQUE INDEX idx_fields_name_ntid ON fields (name, ntid);
+CREATE TABLE templates (ntid integer NOT NULL, ord integer NOT NULL, name text NOT NULL COLLATE BINARY , mtime_secs integer NOT NULL, usn integer NOT NULL, config blob NOT NULL, PRIMARY KEY (ntid, ord)) without rowid;
+CREATE TABLE notetypes (id integer NOT NULL PRIMARY KEY, name text NOT NULL COLLATE BINARY , mtime_secs integer NOT NULL, usn integer NOT NULL, config blob NOT NULL);
+CREATE UNIQUE INDEX idx_notetypes_name ON notetypes (name);
+CREATE TABLE decks (id integer PRIMARY KEY NOT NULL, name text NOT NULL COLLATE BINARY , mtime_secs integer NOT NULL, usn integer NOT NULL, common blob NOT NULL, kind blob NOT NULL);
+CREATE UNIQUE INDEX idx_decks_name ON decks (name);`)
+  d.run("insert into col values (1, 1764547200, 0, 0, 18, 0, 0, 0, '', '', '', '', '')")
+  const type = (id: number, name: string, cloze: boolean, fields: string[], q: string, a: string) => {
+    d.run('insert into notetypes values (?, ?, 0, 0, ?)', [id, name, new Uint8Array(cloze ? [8, 1] : [])])
+    fields.forEach((f, i) => d.run("insert into fields values (?, ?, ?, x'')", [id, i, f]))
+    d.run('insert into templates values (?, 0, ?, 0, 0, ?)', [id, name, new Uint8Array([...text(1, q), ...text(2, a)])])
+  }
+  type(1, 'Basic', false, ['Front', 'Back'], '{{Front}}', '{{FrontSide}}<hr id=answer>{{Back}}')
+  type(2, 'Image Occlusion', true, ['Occlusion', 'Image', 'Header', 'Back Extra'], '<div style="display: none">{{cloze:Occlusion}}</div>{{Image}}', '{{cloze:Occlusion}}{{Image}}')
+  d.run("insert into decks values (1, 'Default', 0, 0, x'', x''), (5, 'Lecture 14', 0, 0, x'', x'')")
+  const note = (id: number, mid: number, flds: string[], ords: number[]) => {
+    d.run('insert into notes values (?, ?, ?, 0, 0, "", ?, ?, 0, 0, "")', [id, `g${id}`, mid, flds.join('\x1f'), flds[0]])
+    ords.forEach((o) => d.run('insert into cards values (?, ?, 5, ?, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "")', [id * 10 + o, id, o]))
+  }
+  note(1, 1, ['Autacoids?', 'Local mediators'], [0])
+  note(2, 2, ['{{c1::image-occlusion:rect:left=.1:top=.2:width=.3:height=.1:oi=1}}<br>{{c2::image-occlusion:ellipse:left=.5:top=.5:rx=.1:ry=.05}}<br>{{c3::image-occlusion:polygon:points=.7,.1 .9,.1 .8,.3}}', '<img src="heart.jpg">', '', 'Left atrium'], [0, 1, 2])
+  const b = d.export()
+  d.close()
+  // (SQLite here doesn't know "unicase", so it can't write it: the same length, put in afterwards)
+  const s = 'COLLATE BINARY '
+  for (let i = 0; i < b.length - s.length; i++) if (s.split('').every((c, k) => b[i + k] === c.charCodeAt(0))) b.set([...'COLLATE unicase'].map((c) => c.charCodeAt(0)), i)
+  return b
+}
+
 describe('Anki import', () => {
+  it('a deck from the newest Anki: its own name order, and pictures with covered parts', async () => {
+    const pkg = await readAnkiPackage(zipSync({ 'collection.anki21': await newestCollection(), media: new TextEncoder().encode('{"0":"heart.jpg"}'), 0: new Uint8Array([255, 216, 255]) }), 'x.apkg')
+    expect(pkg.decks).toEqual([{ name: 'Lecture 14', count: 4 }])
+    expect(pkg.cards[0]).toMatchObject({ front: 'Autacoids?', back: 'Local mediators' })
+    const covered = pkg.cards.slice(1)
+    expect(covered.map((c) => c.cover?.at)).toEqual([0, 1, 2])
+    expect(covered[0]).toMatchObject({ front: 'What’s covered here?', back: 'Left atrium', frontImages: ['heart.jpg'] })
+    expect(covered[0].cover?.boxes).toEqual([[0.1, 0.2, 0.3, 0.1], [0.5, 0.5, 0.2, 0.1], [0.7, 0.1, 0.2, 0.2]])
+  })
+
+  it('a zip of decks and lists: each its own deck; a zip without any says what’s in it', async () => {
+    const enc = (s: string) => new TextEncoder().encode(s)
+    const zip = (o: Record<string, Uint8Array>, name = 'Cards.zip') => new File([zipSync(o) as BlobPart], name)
+    const p = await previewCardsFile(zip({ 'Set/ANS.apkg': await makeApkg(), 'Set/Words.csv': enc('Dog,หมา\nCat,แมว'), '__MACOSX/Set/._Words.csv': enc('x'), 'Set/notes.docx': enc('x') }))
+    expect(p).toMatchObject({ kind: 'anki', total: 8 })
+    expect(p.decks.map((d) => d.name)).toContain('Words')
+    const seen: number[] = []
+    const r = await confirmCardsImport(p.importId, { keepProgress: true }, (d) => seen.push(d))
+    expect(r.added).toBe(8)
+    expect(seen.at(-1)).toBeLessThanOrEqual(8)
+    expect(await db.cards.where('deck').equals('Words').count()).toBe(2)
+    // a deck that was renamed to .zip on the way
+    expect((await previewCardsFile(zip({ 'collection.anki2': new Uint8Array([1]) }))).error).not.toMatch(/No flashcards/)
+    expect((await previewCardsFile(zip({ 'a/Lecture.docx': enc('x') }))).error).toBe('No flashcards in this zip (it holds Lecture.docx)')
+    await db.cards.clear()
+  })
+
   it('picture names with spaces, a % or & come through (one of them stopped the whole deck)', () => {
     const f = (h: string) => htmlToText(h).images
     expect(f('<img src="50% dextrose.png">')).toEqual(['50% dextrose.png'])

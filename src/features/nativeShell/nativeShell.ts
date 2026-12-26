@@ -78,9 +78,47 @@ export function takeIncoming(f: File) {
   void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'incoming', key, name: f.name }) })
 }
 
+/** what a plain zip holds that can come in; null when the file isn't one (or is a deck or notebook itself) */
+export async function filesInZip(f: File): Promise<File[] | null> {
+  if (!/\.zip$/i.test(f.name)) return null
+  const { unzipSync } = await import('fflate')
+  const own = (path: string) => path.split('/').pop() ?? ''
+  const kinds = /\.(pdf|docx?|pptx?|jpe?g|png|heic|webp|orbit|goodnotes|note|apkg|colpkg)$/i
+  let found: Record<string, Uint8Array>
+  let deck = false
+  try {
+    found = unzipSync(new Uint8Array(await f.arrayBuffer()), { filter: (x) => ((deck ||= /^collection\.anki/.test(x.name)), kinds.test(own(x.name)) && !own(x.name).startsWith('.') && !x.name.startsWith('__MACOSX')) })
+  } catch {
+    return null
+  }
+  if (deck) return [new File([f], f.name.replace(/\.zip$/i, '.apkg'))]
+  const type = (n: string) => (/\.pdf$/i.test(n) ? 'application/pdf' : /\.jpe?g$/i.test(n) ? 'image/jpeg' : /\.(png|heic|webp)$/i.test(n) ? `image/${n.split('.').pop()!.toLowerCase()}` : '')
+  const files = Object.keys(found)
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    .map((path) => new File([found[path] as BlobPart], own(path), { type: type(path) }))
+  // one of our own notebooks, sent as a zip
+  if (files.length === 1 && /\.orbit$/i.test(files[0].name)) return null
+  if (!files.length && (await import('../../import/orbitFile').then((m) => m.mayBeOrbitFile(f)))) return null
+  if (!files.length) throw new Error('Nothing in this zip can come in (PDFs, pictures, Word and PowerPoint files, notebooks)')
+  return files
+}
+
 /** bring one file in as the import sheet asked: into the open notebook, or as its own notebook / board */
 async function bringIn(f: File, c: Record<string, unknown>): Promise<string> {
   const str = (k: string) => (typeof c[k] === 'string' ? (c[k] as string) : '')
+  // an Anki deck chosen under Notebooks: it's flashcards
+  if (/\.(apkg|colpkg)$/i.test(f.name)) {
+    takeIncoming(f)
+    return ''
+  }
+  // a plain zip (a folder from Google Drive…): every PDF, picture, Office file and notebook in it, one by one
+  const inside = await filesInZip(f)
+  if (inside) {
+    let last = ''
+    // (added after a page, the last goes in first: they end up in order)
+    for (const x of str('as') === 'into' && str('where') !== 'before' && str('where') !== 'end' ? inside.reverse() : inside) last = (await bringIn(x, c)) || last
+    return last
+  }
   if (str('as') === 'into' && str('docId')) {
     const r = await importIntoDoc(f, str('docId'), str('pageId'), (str('where') || 'after') as 'after')
     // the notebook is open: it shows the new pages and goes to the first one

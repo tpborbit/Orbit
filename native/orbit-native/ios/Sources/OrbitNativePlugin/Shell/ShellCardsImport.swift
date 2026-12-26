@@ -1,7 +1,7 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// Flashcards › Import: Anki deck (.apkg / .colpkg), Text or spreadsheet (.txt / .csv / .tsv), From a notebook's
+/// Flashcards › Import: Anki deck (.apkg / .colpkg), Text or spreadsheet (.txt / .csv / .tsv), PDF or zip, From a notebook's
 /// highlights, Paste. A chosen file is copied in and read by the web app (cardsImportFile), which answers with a
 /// preview; Import then brings the cards in with progress. Design: Orbit-today-tasks-flashcards-design.pdf, page 3.
 extension ShellPage {
@@ -17,10 +17,10 @@ extension ShellPage {
 enum ShellCardsFiles {
     static let extensions = ["apkg", "colpkg", "txt", "csv", "tsv"]
     static var types: [UTType] {
-        var out: [UTType] = [.plainText, .commaSeparatedText, .tabSeparatedText]
+        var out: [UTType] = [.plainText, .commaSeparatedText, .tabSeparatedText, .pdf, .zip]
         for id in ["com.ponpaul.orbit.anki-apkg", "com.ponpaul.orbit.anki-colpkg"] { if let t = UTType(id) { out.append(t) } }
         for ext in ["apkg", "colpkg"] { if let t = UTType(filenameExtension: ext), !t.isDynamic, !out.contains(t) { out.append(t) } }
-        if out.count < 5 { out.append(.data) } // the declared kinds missing (an older build): any file, checked by the web app
+        if out.count < 7 { out.append(.data) } // the declared kinds missing (an older build): any file, checked by the web app
         return out
     }
 }
@@ -32,6 +32,7 @@ final class ShellCardsImport: UITableViewController, UIDocumentPickerDelegate {
     private let rows: [(String, String, String)] = [
         ("Anki deck", ".apkg or .colpkg: AnkiWeb shared decks, Anki on a computer, AnkiMobile", "shippingbox"),
         ("Text or spreadsheet", ".txt / .csv / .tsv: front and back separated by a tab, a comma or “::” (Quizlet too)", "doc.plaintext"),
+        ("PDF or zip", "A PDF with a table of words and meanings, or a zip of decks and PDFs", "doc.zipper"),
         ("From a notebook’s highlights", "Highlighted words become fill-in-the-blank cards", "highlighter"),
         ("Paste", "One card per line: “Atropine :: muscarinic antagonist”", "doc.on.clipboard"),
     ]
@@ -48,7 +49,7 @@ final class ShellCardsImport: UITableViewController, UIDocumentPickerDelegate {
         super.viewDidLoad()
         title = "Import flashcards"
         ShellCardsImport.shown = self
-        preferredContentSize = CGSize(width: 480, height: 420)
+        preferredContentSize = CGSize(width: 480, height: 490)
         view.tintColor = theme.accentText
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "c")
         tableView.accessibilityIdentifier = "shell-cards-import"
@@ -75,12 +76,12 @@ final class ShellCardsImport: UITableViewController, UIDocumentPickerDelegate {
     override func tableView(_ tableView: UITableView, didSelectRowAt ip: IndexPath) {
         tableView.deselectRow(at: ip, animated: true)
         switch ip.row {
-        case 0, 1:
+        case 0, 1, 2:
             let p = UIDocumentPickerViewController(forOpeningContentTypes: ShellCardsFiles.types, asCopy: true)
             p.delegate = self
             p.allowsMultipleSelection = false
             present(p, animated: true)
-        case 2:
+        case 3:
             pickNotebook()
         default:
             let page = OrbitShell.root?.pages["/"]
@@ -100,7 +101,7 @@ final class ShellCardsImport: UITableViewController, UIDocumentPickerDelegate {
             })
         }
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        a.popoverPresentationController?.sourceView = tableView.cellForRow(at: IndexPath(row: 2, section: 0)) ?? view
+        a.popoverPresentationController?.sourceView = tableView.cellForRow(at: IndexPath(row: 3, section: 0)) ?? view
         present(a, animated: true)
     }
 
@@ -182,7 +183,7 @@ final class ShellCardsPreview: UITableViewController {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private var isAnki: Bool { let n = (d["name"] as? String ?? "").lowercased(); return n.hasSuffix(".apkg") || n.hasSuffix(".colpkg") }
+    private var isAnki: Bool { if d["fileKind"] as? String == "anki" { return true }; let n = (d["name"] as? String ?? "").lowercased(); return n.hasSuffix(".apkg") || n.hasSuffix(".colpkg") }
     private var decksIn: [(String, Int)] { (d["decks"] as? [[String: Any]] ?? []).map { ($0["name"] as? String ?? "", ($0["count"] as? NSNumber)?.intValue ?? 0) } }
 
     override func viewDidLoad() {
