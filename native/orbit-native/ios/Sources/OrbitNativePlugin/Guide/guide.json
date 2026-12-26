@@ -1192,6 +1192,13 @@
      "how": "Press P, N, R, B, I, E, T, S, K, L or H.",
      "more": "Fountain, ballpoint, brush, pencil, highlighter, eraser, text, shapes, laser, lasso, pan.",
      "where": "Notebook › hardware keyboard"
+    },
+    {
+     "id": "squeeze-the-pencil",
+     "title": "Squeeze the Pencil",
+     "how": "Squeeze an Apple Pencil Pro to open a small tool picker by its tip.",
+     "more": "It follows the iPad’s own setting, in Settings › Apple Pencil.",
+     "where": "Notebook › page"
     }
    ]
   },
@@ -1817,6 +1824,14 @@
      "more": "Add an end date, notes, milestones and tasks.",
      "where": "Projects › hold a project",
      "go": "/projects"
+    },
+    {
+     "id": "get-reminded",
+     "title": "Get reminded",
+     "how": "Give a task a date and a time, and allow notifications.",
+     "more": "Samut tells you at that time. The switch is in Settings › Reminders.",
+     "where": "Settings › Reminders",
+     "go": "settings:reminders"
     }
    ]
   },
@@ -2695,10 +2710,18 @@
      "go": "settings:pencil"
     },
     {
+     "id": "snap-to-grid",
+     "title": "Snap to grid",
+     "how": "Turn on Snap to grid.",
+     "more": "Objects line up while you drag them.",
+     "where": "Settings › Pencil & touch › Touch",
+     "go": "settings:pencil"
+    },
+    {
      "id": "tune-the-pencil",
      "title": "Tune the Pencil",
      "how": "Set Pencil pressure to Soft, Normal or Firm.",
-     "more": "Scratch to erase and Pressure sensitivity are here too.",
+     "more": "Pressure sensitivity off gives every line one even width. Scratch to erase is here too.",
      "where": "Settings › Pencil & touch › Pencil",
      "go": "settings:pencil"
     },
@@ -2823,8 +2846,8 @@
     {
      "id": "go-back-to-an-old-version",
      "title": "Go back to an old version",
-     "how": "In a notebook, open ⋯, then Version history, and tap Restore or Open as a copy.",
-     "more": "Versions are kept for up to 30 days.",
+     "how": "Hold a notebook, tap Version history, then Restore or Open as a copy.",
+     "more": "It is also in the notebook’s ⋯ menu. Versions are kept for up to 30 days.",
      "where": "Notebook › ⋯ › Version history",
      "go": "/documents"
     },

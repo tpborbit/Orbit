@@ -132,7 +132,7 @@ final class ShellGuide: UITableViewController, UISearchResultsUpdating {
     }
 
     /// the first chapter not read yet
-    private var next: Int? { SamutGuide.chapters.firstIndex { !SamutGuide.read.contains($0.id) } }
+    private var unread: Int? { SamutGuide.chapters.firstIndex { !SamutGuide.read.contains($0.id) } }
 
     override func numberOfSections(in tableView: UITableView) -> Int { found == nil ? 2 : 1 }
 
@@ -173,7 +173,7 @@ final class ShellGuide: UITableViewController, UISearchResultsUpdating {
             let done = SamutGuide.chapters.filter { SamutGuide.read.contains($0.id) }.count
             conf.textProperties.font = .preferredFont(forTextStyle: .headline)
             conf.image = UIImage(systemName: "play.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26, weight: .semibold))
-            if let n = next {
+            if let n = unread {
                 conf.text = done == 0 ? "Start the tour" : "Carry on"
                 conf.secondaryText = done == 0 ? "Chapter 1: \(SamutGuide.chapters[n].title)" : "\(SamutGuide.chapters[n].title) · \(done) of \(SamutGuide.chapters.count) chapters read"
             } else {
@@ -204,8 +204,8 @@ final class ShellGuide: UITableViewController, UISearchResultsUpdating {
             guard !f.isEmpty, let i = SamutGuide.chapters.firstIndex(where: { $0.id == f[ip.row].0.id }) else { return }
             open(i, at: f[ip.row].1.id)
         } else if ip.section == 0 {
-            if next == nil { SamutGuide.read = [] }
-            open(next ?? 0)
+            if unread == nil { SamutGuide.read = [] }
+            open(unread ?? 0)
         } else {
             open(ip.row)
         }

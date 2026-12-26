@@ -154,6 +154,11 @@ final class SettingsIndexRow: UIControl {
 enum OrbitNews {
     static let items: [(String, String, String)] = [
         ("map", "The full tour", "Everything Samut can do, in short chapters with pictures and search. Settings › About & help › Full tour."),
+        ("signature", "Your handwriting as you type", "In a text box, turn on My handwriting: your own letters appear with every key."),
+        ("rectangle.stack", "Anki decks, ready to learn", "After an import, tap Start learning. If a file can’t be read, Samut says why."),
+        ("bell", "Tasks that remind you", "Give a task a time and Samut tells you then. Settings › Reminders turns it off."),
+        ("clock.arrow.circlepath", "Version history", "Hold a notebook, or its ⋯ menu: go back to an older version, or open it as a copy."),
+        ("pencil.tip.crop.circle", "Squeeze for tools", "Squeeze an Apple Pencil Pro and the tools open by its tip."),
         ("book.closed", "Orbit is now Samut", "A new name and a new icon. It’s the same app, and everything you made is still here."),
         ("rectangle.on.rectangle.angled", "Flash cards from a PDF", "Import › PDF or zip: a table of words and meanings becomes cards. Newer Anki decks open too, with their covered pictures."),
         ("tray.full", "Your notes, your cloud", "Settings › Where notes are kept: use your own iCloud, Google Drive or OneDrive folder, and see that every note is there."),
