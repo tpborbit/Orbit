@@ -144,6 +144,53 @@ extension EditorViewController {
                     }
                 }
             }),
+            ("native shell: an Anki deck chosen in Files, all the way to its first card", {
+                guard let r = OrbitShell.root else { return }
+                let deck = "Self test · Anki deck"
+                let src = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest-deck.apkg")
+                guard FileManager.default.fileExists(atPath: src.path) else { SelfTest.log("anki file SKIP (no sample)"); return }
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Lecture 14 ทดสอบ.apkg")
+                try? FileManager.default.removeItem(at: tmp)
+                try? FileManager.default.copyItem(at: src, to: tmp)
+                func soon(_ what: String, _ tries: Int, _ ok: @escaping () -> Bool, _ then: @escaping () -> Void) {
+                    if ok() { SelfTest.log("anki file \(what) PASS"); then(); return }
+                    guard tries > 0 else { SelfTest.log("anki file \(what) FAIL"); SelfTest.busy -= 1; return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { soon(what, tries - 1, ok, then) }
+                }
+                SelfTest.busy += 1
+                r.go("/")
+                r.pages["/"]?.openCardsImport()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    guard let sheet = ShellCardsImport.shown else { SelfTest.log("anki file sheet FAIL"); SelfTest.busy -= 1; return }
+                    // the real Files window, closing just as the choice arrives
+                    sheet.tableView(sheet.tableView, didSelectRowAt: IndexPath(row: 0, section: 0))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                        let files = sheet.presentedViewController
+                        sheet.picked(tmp)
+                        files?.dismiss(animated: true)
+                        soon("preview", 40, { ShellCardsPreview.shown?.view.window != nil && ShellCardsPreview.shown?.go.isEnabled == true }) {
+                            ShellCardsPreview.shown?.go.sendActions(for: .touchUpInside)
+                            soon("imported", 40, { ShellCardsPreview.shown?.ready == [deck] }) {
+                                SelfTest.log("snap cards-ready")
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                    ShellCardsPreview.shown?.go.sendActions(for: .touchUpInside)
+                                    soon("first card", 20, {
+                                        var vc = r.window?.rootViewController
+                                        while let next = vc?.presentedViewController { vc = next }
+                                        return (vc as? ShellCardStudy)?.queue.count == 7
+                                    }) {
+                                        SelfTest.log("snap cards-anki-study")
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                            OrbitShell.command("deckDelete", ["deck": deck])
+                                            SelfTest.busy -= 1
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }),
             ("native shell: first deck card flips, cloze blanks", {
                 let s = ShellDeckStack(theme: OrbitShell.state.theme, name: "Atropine", sample: "muscarinic antagonist")
                 s.flip()
