@@ -90,6 +90,22 @@ extension EditorViewController {
                     SelfTest.picture("settings-keep")
                 }
             }),
+            ("native shell: your plan", {
+                guard let r = OrbitShell.root else { SelfTest.log("plans FAIL (no shell)"); return }
+                r.go("/settings")
+                r.settings.open("about")
+                SelfTest.busy += 1
+                SamutPlans.show(from: r)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    var top: UIViewController? = r.host
+                    while let p = top?.presentedViewController, !p.isBeingDismissed { top = p }
+                    let shown = (top as? UINavigationController)?.viewControllers.first is ShellPlansController
+                    SelfTest.log(shown ? "plans PASS" : "plans FAIL (not open)")
+                    SelfTest.picture("plans")
+                    guard shown else { SelfTest.busy -= 1; return }
+                    top?.dismiss(animated: false) { SelfTest.busy -= 1 }
+                }
+            }),
             ("native shell: a tap on a widget opens its page", {
                 OrbitShell.root?.go("/")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {

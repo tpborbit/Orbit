@@ -40,6 +40,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         case info(String, String)
         case button(String, String?, String, Bool, () -> Void)
         case link(String, String?, () -> Void)
+        /// a link that also says what it's set to
+        case value(String, String, () -> Void)
         case view(CGFloat, (ShellTheme) -> UIView)
     }
 
@@ -258,6 +260,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         case .info(let a, let b): return a + " " + b
         case .button(let a, let b, let c, _, _): return a + " " + (b ?? "") + " " + c
         case .link(let a, let b, _): return a + " " + (b ?? "")
+        case .value(let a, let b, _): return a + " " + b
         case .view: return ""
         }
     }
@@ -436,8 +439,9 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         .button("Delete all data", "Removes everything from this iPad. This can’t be undone.", "Delete…", true, { [weak self] in self?.deleteAll() }),
             ]),
         ])
-        let pAbout = Page(id: "about", title: "About & help", hint: "Tips and this version", symbol: "sparkles", tint: col(196, 160, 60), status: versionText, groups: [
+        let pAbout = Page(id: "about", title: "About & help", hint: "Your plan, tips and this version", symbol: "sparkles", tint: col(196, 160, 60), status: versionText, groups: [
             Group(title: nil, rows: [
+        .value("Your plan", SamutPlans.yours, { [weak self] in if let r = self?.root { SamutPlans.show(from: r) } }),
         .link("What's new", "The latest changes, in a minute", { [weak self] in if let r = self?.root { OrbitNews.show(from: r) } }),
         .link("Tour", "Seven tips for the gestures you can't see", { [weak self] in if let v = self { OrbitTour.show(in: v) } }),
         .info("Name", "Samut: Notes & Study Planners"),
@@ -1018,6 +1022,14 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             c.secondaryText = hint
             cell.accessoryType = .disclosureIndicator
             cell.selectionStyle = .default
+        case .value(let title, let value, _):
+            c.text = title
+            c.secondaryText = value
+            c.prefersSideBySideTextAndSecondaryText = true
+            c.secondaryTextProperties.font = t.font(14)
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+            cell.accessibilityTraits = .button
         case .view(_, let make):
             let v = make(t)
             v.frame = cell.contentView.bounds.insetBy(dx: 16, dy: 10)
@@ -1031,7 +1043,10 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
     func tableView(_ tableView: UITableView, didSelectRowAt ip: IndexPath) {
         tableView.deselectRow(at: ip, animated: true)
-        if case .link(_, _, let act) = sections[ip.section].rows[ip.row] { act() }
+        switch sections[ip.section].rows[ip.row] {
+        case .link(_, _, let act), .value(_, _, let act): act()
+        default: break
+        }
     }
 
     // MARK: theme picker: Orbit (Original, Cute, Minimal, Midnight) and Paper (Classic, Muted, Sage, Blush, Ocean)
