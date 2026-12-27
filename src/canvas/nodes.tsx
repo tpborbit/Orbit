@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { bezierThrough, isCurve } from './underline'
 import { cornellLines } from './cornell'
 import { Arrow, Circle, Ellipse, Group, Image as KImage, Line, Rect, Shape, Text } from 'react-konva'
 import type Konva from 'konva'
@@ -244,7 +245,7 @@ export const ShapeNode = memo(function ShapeNode({ o }: { o: Obj<'shape'> }) {
     perfectDrawEnabled: false,
     hitStrokeWidth: Math.max(14, d.strokeWidth * 3),
     opacity: d.opacity ?? 1,
-    dash: d.dotted ? [0.001, d.strokeWidth * 2] : d.dash ? [d.strokeWidth * 3, d.strokeWidth * 2.2] : undefined,
+    dash: d.dotted ? [0.001, d.strokeWidth * 2 * (d.dashScale ?? 1)] : d.dash ? [d.strokeWidth * 3 * (d.dashScale ?? 1), d.strokeWidth * 2.2 * (d.dashScale ?? 1)] : undefined,
     ...(d.dotted ? { lineCap: 'round' as const } : {}),
   }
   switch (d.kind) {
@@ -263,8 +264,10 @@ export const ShapeNode = memo(function ShapeNode({ o }: { o: Obj<'shape'> }) {
       return <WashiNode o={o} />
     case 'ellipse':
       return <Ellipse x={o.width / 2} y={o.height / 2} radiusX={o.width / 2} radiusY={o.height / 2} {...common} />
-    case 'line':
-      return <Line points={d.points ?? [0, 0, o.width, o.height]} lineCap="round" {...common} />
+    case 'line': {
+      const p = d.points ?? [0, 0, o.width, o.height]
+      return isCurve(p, d.curve) ? <Line points={[p[0], p[1], ...bezierThrough(p)]} bezier lineCap="round" {...common} /> : <Line points={p} lineCap="round" {...common} />
+    }
     case 'polygon':
       return <Line points={d.points ?? []} closed lineJoin="round" {...common} fillEnabled={!!d.fill} />
     case 'arrow':

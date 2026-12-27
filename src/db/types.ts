@@ -145,6 +145,12 @@ export interface ShapeData {
   dash?: boolean
   /** dotted line (round dots) */
   dotted?: boolean
+  /** dash / dot spacing, times the usual; missing = 1 */
+  dashScale?: number
+  /** line: draw a smooth curve through the points (wavy and swoosh underlines) */
+  curve?: boolean
+  /** what the iPad's Underline tool needs to change the underline's style later (kept as it is) */
+  ul?: Record<string, unknown>
   /** rectangle corner radius (canvas units); missing = 6 */
   radius?: number
   /** study tape: covering what's under it (tap to peek / cover again); missing = covering */

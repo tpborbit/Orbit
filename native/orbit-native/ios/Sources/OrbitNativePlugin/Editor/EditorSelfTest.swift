@@ -61,6 +61,7 @@ extension EditorViewController {
             }),
             ("write to text: handwriting becomes typed text", { [weak self] in self?.selfTestWriteToText() }),
             ("underline: every style makes its shapes", { [weak self] in self?.selfTestUnderline() }),
+            ("underline: live style, height and spacing, restyle", { [weak self] in self?.selfTestUnderlineAdjust() }),
             ("tape: washi patterns, two parts, edges", { [weak self] in self?.selfTestWashi() }),
             ("write into a text box with the pen", { [weak self] in self?.selfTestWriteInto() }),
             ("picture: web-style bars + properties", { [weak self] in self?.selfTestPicture() }),
@@ -1563,6 +1564,89 @@ extension EditorViewController {
         SelfTest.log(bad.isEmpty ? "underline PASS (\(made.count) shapes, \(UnderlineStyle.allCases.count) styles)" : "underline FAIL \(bad)")
         model.commit(made.map { ($0.id, nil) })
         config.shape["underline"] = "straight"
+    }
+
+    func selfTestUnderlineAdjust() {
+        guard let page = pageViews.first else { SelfTest.log("underline live FAIL no page"); return }
+        let owner = page.page.ownerId
+        let before = Set(model.on(owner).map { $0.id })
+        let saved = config.shape
+        let oldTool = tool
+        setUnderlineTool()
+        func made() -> [EdObject] { model.on(owner).filter { !before.contains($0.id) } }
+        func boxes(_ layers: [CALayer]) -> [CGRect] { layers.compactMap { ($0 as? CAShapeLayer)?.path?.boundingBox.integral } }
+        func clear() { model.commit(made().map { ($0.id, nil) }) }
+        // while dragging (either way) the line already looks as it will
+        var bad: [String] = []
+        for s in UnderlineStyle.allCases {
+            config.shape["underline"] = s.rawValue
+            for to in [CGFloat(390), CGFloat(30)] {
+                shapeDrag = (page, CGPoint(x: 210, y: 470), CGPoint(x: to, y: 488))
+                drawShapePreview()
+                let live = boxes(page.liveLayer.sublayers ?? [])
+                finishShapeDrag()
+                let final = boxes(made().sorted { $0.z < $1.z }.compactMap { page.makeLayer($0) })
+                if live.isEmpty || live != final || page.liveLayer.sublayers?.isEmpty == false { bad.append(s.rawValue) }
+                clear()
+            }
+        }
+        SelfTest.log(bad.isEmpty ? "underline live PASS" : "underline live FAIL \(bad)")
+        // height and spacing, kept with the tool's settings
+        config.shape["underline"] = "wavy"
+        config.shape["ulAdjust"] = [String: Any]()
+        addUnderline(page: page, from: CGPoint(x: 80, y: 500), to: CGPoint(x: 360, y: 500))
+        let plain = made().first?.height ?? 0
+        clear()
+        setUnderlineAdjust(.wavy, height: 2, spacing: 1.5)
+        addUnderline(page: page, from: CGPoint(x: 80, y: 500), to: CGPoint(x: 360, y: 500))
+        let tall = made().first?.height ?? 0
+        let kept = (config.toolsJSON()["shape"] as? [String: Any])?["ulAdjust"] != nil
+        SelfTest.log(plain > 2 && tall > plain * 1.7 && kept ? "underline adjust PASS" : "underline adjust FAIL (\(plain) → \(tall), kept \(kept))")
+        // selected afterwards: another style and back, and a slider drag is one undo step
+        selection = made().map { $0.id }
+        selectionOwner = owner
+        drawSelection()
+        editSelectedUnderlines(.style(.double), live: false)
+        let two = made().count == 2
+        model.undo()
+        let one = made().count == 1 && abs((made().first?.height ?? 0) - tall) < 0.5
+        selection = made().map { $0.id }
+        let steps = model.undoCount
+        model.beginGesture()
+        editSelectedUnderlines(.height(2.5), live: true)
+        editSelectedUnderlines(.height(3), live: true)
+        model.endGesture()
+        let higher = made().first?.height ?? 0
+        let oneStep = model.undoCount == steps + 1
+        model.undo()
+        let back = abs((made().first?.height ?? 0) - tall) < 0.5
+        SelfTest.log(two && one && higher > tall && oneStep && back ? "underline restyle PASS" : "underline restyle FAIL (two \(two), undo \(one), \(tall) → \(higher), one step \(oneStep), back \(back))")
+        // the panel's picture
+        SelfTest.busy += 1
+        selection = made().map { $0.id }
+        drawSelection()
+        openUnderlinePanel(from: selectionBar, forSelection: true)
+        func finish() {
+            presentedViewController?.dismiss(animated: false)
+            clearSelection()
+            clear()
+            config.shape = saved
+            setTool(oldTool)
+            rebuildTools()
+            SelfTest.busy -= 1
+        }
+        func wait(_ tries: Int) {
+            if let p = presentedViewController as? UnderlinePanel, p.view.window != nil, !p.isBeingPresented {
+                SelfTest.log("snap underline-panel")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { finish() }
+            } else if tries > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { wait(tries - 1) }
+            } else {
+                SelfTest.log("underline panel FAIL not shown")
+                finish()
+            }
+        }
+        wait(24)
     }
 
     /// (reading handwriting takes the test machine 5 to 70 seconds: waited for, not guessed. The box's word isn't
