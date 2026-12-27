@@ -457,7 +457,8 @@ final class ShellCardStudy: UIViewController {
         modalPresentationCapturesStatusBarAppearance = full
     }
 
-    override var prefersStatusBarHidden: Bool { full }
+    // (the clock stays: hidden, the top row slid up under it on some iPads)
+    override var prefersStatusBarHidden: Bool { false }
     override var prefersHomeIndicatorAutoHidden: Bool { full }
 
     override var canBecomeFirstResponder: Bool { true }

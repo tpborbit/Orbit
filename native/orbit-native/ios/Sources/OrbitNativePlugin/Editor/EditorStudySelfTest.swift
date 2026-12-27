@@ -164,14 +164,21 @@ extension EditorViewController {
                     var tries = 0
                     while tries < 20, !(study.queue.first?["cover"] is [String: Any]) { study.skip(); tries += 1 }
                     study.view.layoutIfNeeded()
-                    let pic = find(study.view, "shell-card-picture") as? UIImageView
-                    SelfTest.log(pic?.image != nil ? "covered card study PASS" : "covered card study FAIL (no picture)")
-                    SelfTest.picture("card-covered")
-                    study.reveal()
-                    after(1) {
-                        SelfTest.picture("card-uncovered")
-                        study.dismiss(animated: false)
+                    // the picture comes from the web app: a moment on a slow Mac
+                    SelfTest.busy += 1
+                    func look(_ left: Int) {
+                        let pic = find(study.view, "shell-card-picture") as? UIImageView
+                        if pic?.image == nil, left > 0 { after(0.5) { look(left - 1) }; return }
+                        SelfTest.log(pic?.image != nil ? "covered card study PASS" : "covered card study FAIL (no picture; cover \(study.queue.first?["cover"] != nil), files \(study.queue.first?["fi"] ?? "none"))")
+                        SelfTest.picture("card-covered")
+                        study.reveal()
+                        after(1) {
+                            SelfTest.picture("card-uncovered")
+                            study.dismiss(animated: false)
+                            SelfTest.busy -= 1
+                        }
                     }
+                    look(24)
                 }
             }),
             ("native shell: a card's page, where is this from?", {
