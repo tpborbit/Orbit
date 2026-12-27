@@ -161,8 +161,13 @@ extension EditorViewController {
                 let made = OrbitShell.state.cards.filter { $0["cover"] is [String: Any] }
                 SelfTest.log(made.count >= 3 ? "covered cards stored PASS" : "covered cards stored FAIL (\(made.count))")
                 guard let first = made.first else { return }
-                r.pages["/"]?.openCardStudy(deck: first.str("deck"), all: true)
-                after(4) {
+                // (the sheet of the step before has to be gone, or this one can't open)
+                SelfTest.busy += 1
+                func ready(_ run: @escaping () -> Void) {
+                    when({ r.host?.presentedViewController == nil }) { r.pages["/"]?.openCardStudy(deck: first.str("deck"), all: true); after(4, run) }
+                }
+                ready {
+                    SelfTest.busy -= 1
                     guard let study = top() as? ShellCardStudy else { SelfTest.log("covered card study FAIL (no sheet)"); return }
                     // (due first: other cards of the deck may come before it)
                     var tries = 0
