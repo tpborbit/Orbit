@@ -507,10 +507,12 @@ export function useNativeShellBridge() {
           // due ones first, so a big (Anki) library still sends everything there is to study today
           cards: cardsOnce([cards, cards.length > 3000 ? toDateKey() : ''], () =>
             cardsToSend(cards, 3000)
-              .map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, created: c.createdAt, reviewedOn: c.reviewedOn ?? '', next: previewDays(c), img: (c.frontImages?.length ?? 0) + (c.backImages?.length ?? 0), fi: c.frontImages ?? [], bi: c.backImages ?? [], au: c.audio ?? [], src: c.source ?? '', cover: c.cover ?? null, started: c.startedOn ?? '', doc: c.documentId ?? '', page: c.documentId ? (c.pageId ?? '') : '' })),
+              .map((c) => ({ id: c.id, deck: c.deck, front: c.front.slice(0, 600), back: c.back.slice(0, 1200), due: c.due, reps: c.reps, interval: c.interval, lapses: c.lapses, ease: c.ease, created: c.createdAt, reviewedOn: c.reviewedOn ?? '', next: previewDays(c), img: (c.frontImages?.length ?? 0) + (c.backImages?.length ?? 0), fi: c.frontImages ?? [], bi: c.backImages ?? [], au: c.audio ?? [], src: c.source ?? '', cover: c.cover ?? null, started: c.startedOn ?? '', doc: c.documentId ?? '', page: c.documentId ? (c.pageId ?? '') : '' })),
           ),
           // Today's flashcards and the exams (docs/flashcards.md)
           cardsInfo: cardsInfoOnce([cards, tasks, toDateKey(), settings.newCardsPerDay], () => cardsInfo(cards, tasks, new Date(), settings?.newCardsPerDay)),
+          // each deck's study options (ShellCardOptions.swift)
+          cardStudy: settings.cardStudy ?? {},
           categories: cats.map((c) => ({ id: c.id, name: c.name })),
           playlists: playlists.map((p) => ({ id: p.id, name: p.name, videoIds: p.videoIds, favorite: p.favorite })),
           trash,
@@ -899,6 +901,10 @@ export function useNativeShellBridge() {
         case 'deckPace':
           // new cards a day: a number, 0 = all of them at once, none = Orbit's own pace
           await import('../cards/cards').then((m) => m.setNewPerDay(s('deck'), typeof c.n === 'number' ? c.n : null))
+          break
+        case 'deckStudy':
+          // a deck's study options: what changed, or back to normal
+          await import('../cards/cards').then((m) => m.setStudyOptions(s('deck'), c.reset ? null : ((c.patch ?? {}) as Record<string, unknown>)))
           break
         case 'cardSave':
           await import('../cards/cards').then((m) => m.saveCard(s('id'), s('front'), s('back')))

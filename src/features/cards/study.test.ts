@@ -7,7 +7,7 @@ import type { Flashcard, OrbitDocument, Task } from '../../db/types'
 import { exportBackup, importBackup } from '../../lib/backup'
 import { toDateKey } from '../../lib/util'
 import { exportAnkiDeck, importAnkiCards, readAnkiPackage } from './anki'
-import { addCards, addPictureCards, deleteDeck, rateCard, renameDeck, resetDeck, saveCard, setNewPerDay, unrateCard } from './cards'
+import { addCards, addPictureCards, deleteDeck, rateCard, renameDeck, resetDeck, saveCard, setNewPerDay, setStudyOptions, unrateCard } from './cards'
 import { ALL_NEW, cardsToSend, neverStudied, newPerDay, newToday, weekAhead } from './pace'
 import { cardsInfo } from './summary'
 
@@ -192,5 +192,45 @@ describe('where a card is from', () => {
     await importBackup(new File([await b.arrayBuffer()], 'b.zip'))
     expect(await db.cards.get(c.id)).toMatchObject({ pageId: 'p2', documentId: 'doc1', startedOn: toDateKey() })
     expect((await getSettings()).newCardsPerDay).toEqual({ A: 15 })
+  })
+})
+
+describe('study options', () => {
+  const saved = async () => (await getSettings()).cardStudy ?? {}
+
+  it('keeps only what differs from normal, one change at a time', async () => {
+    await setStudyOptions('A', { order: 'random', count: 20 })
+    await setStudyOptions('A', { show: 'mixed', which: 'hard' })
+    expect(await saved()).toEqual({ A: { order: 'random', count: 20, show: 'mixed', which: 'hard' } })
+    await setStudyOptions('A', { order: 'due', count: 0, show: 'front' })
+    expect(await saved()).toEqual({ A: { which: 'hard' } })
+    await setStudyOptions('A', { which: 'due' })
+    expect(await saved()).toEqual({})
+  })
+
+  it('goes back to normal, leaves other decks alone and caps the number', async () => {
+    await setStudyOptions('A', { count: 5000 })
+    await setStudyOptions('B', { show: 'back' })
+    expect(await saved()).toEqual({ A: { count: 999 }, B: { show: 'back' } })
+    await setStudyOptions('A', null)
+    expect(await saved()).toEqual({ B: { show: 'back' } })
+  })
+
+  it('follows a renamed deck and goes with a deleted one', async () => {
+    await addCards('A', [{ front: 'a', back: 'b' }])
+    await setStudyOptions('A', { order: 'deck' })
+    await renameDeck('A', 'C')
+    expect(await saved()).toEqual({ C: { order: 'deck' } })
+    expect((await getSettings()).newCardsPerDay).toBeUndefined()
+    await deleteDeck('C')
+    expect(await saved()).toEqual({})
+  })
+
+  it('travels in a backup', async () => {
+    await setStudyOptions('A', { count: 10 })
+    const b = await exportBackup()
+    await db.settings.clear()
+    await importBackup(new File([await b.arrayBuffer()], 'b.zip'))
+    expect(await saved()).toEqual({ A: { count: 10 } })
   })
 })

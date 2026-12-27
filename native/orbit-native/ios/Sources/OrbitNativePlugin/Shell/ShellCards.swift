@@ -117,6 +117,7 @@ extension ShellPage {
             UIAction(title: "Add cards…", image: UIImage(systemName: "plus")) { [weak self] _ in self?.openCardsAdd(deck: name) },
             UIAction(title: "See all cards", image: UIImage(systemName: "list.bullet")) { [weak self] _ in self?.openDeckCards(deck: name) },
             UIAction(title: "Study all now", image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in self?.openCardStudy(deck: name, all: true) },
+            UIAction(title: "Study options…", image: UIImage(systemName: "slider.horizontal.3")) { [weak self] _ in self?.openCardOptions(deck: name) },
             UIAction(title: "Quiz (multiple choice)", image: UIImage(systemName: "list.bullet.circle"), attributes: d.total < 4 ? .disabled : []) { [weak self] _ in self?.openCardQuiz(deck: name) },
             UIAction(title: "Share deck…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self, weak more] _ in if let more = more { self?.shareDeck(name, from: more) } },
             UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.renameDeck(name) },
@@ -173,11 +174,28 @@ extension ShellPage {
 
     /// `more`: today's cards and every new card still waiting; `answerFirst`: the answer is shown and you say the question
     func openCardStudy(deck: String, all: Bool = false, more: Bool = false, answerFirst: Bool = false) {
-        let list = all ? st.cards.filter { $0.str("deck") == deck } : ShellPage.dueCards(st.cards, deck: deck, more: more)
-        guard !list.isEmpty else { return }
-        let vc = ShellCardStudy(deck: deck, cards: list, theme: t, scope: deck, answerFirst: answerFirst)
-        vc.modalPresentationStyle = .formSheet
+        var choice: ShellCardChoice = ShellCardChoice.saved(deck)
+        // (asked for from the menu: this time only)
+        if all { choice.which = "all"; choice.count = 0 }
+        if more { choice.which = "due" }
+        if answerFirst { choice.show = "back" }
+        presentCardStudy(title: deck, key: deck, choice: choice, more: more, scope: deck)
+    }
+
+    /// `key`: whose options these are (a deck, or "*" for every deck)
+    func presentCardStudy(title: String, key: String, choice: ShellCardChoice, more: Bool, scope: String?) {
+        let seed = UInt64.random(in: UInt64.min ... UInt64.max)
+        let list: [[String: Any]] = ShellPage.cardSession(st.cards, key: key, choice: choice, more: more, seed: seed)
+        // (no hard cards, say: the sheet says so and offers the options)
+        guard !list.isEmpty || (choice.which != "due" && st.cards.contains { key == "*" || $0.str("deck") == key }) else { return }
+        let vc = ShellCardStudy(deck: title, cards: list, theme: t, scope: scope, key: key, choice: choice, more: more, seed: seed)
         root?.present(vc)
+    }
+
+    func openCardOptions(deck: String) {
+        let nav = UINavigationController(rootViewController: ShellCardOptions(key: deck, choice: ShellCardChoice.saved(deck)))
+        nav.modalPresentationStyle = .formSheet
+        root?.present(nav)
     }
 
     func openDeckCards(deck: String) {
@@ -349,19 +367,40 @@ final class ShellCardStudy: UIViewController {
         let revealed: Bool
         /// the card whose answer Orbit was told
         let rated: String?
+        let total: Int
+        let answered: Set<String>
+        /// how many times the options had changed
+        let generation: Int
     }
 
     private(set) var queue: [[String: Any]]
     private let deck: String
     /// the deck "Study more" looks in (nil: all of them)
     private let scope: String?
-    private let answerFirst: Bool
+    /// whose options these are (a deck, or "*"), and what they are now
+    private let optionsKey: String
+    private(set) var choice: ShellCardChoice
+    private var generation = 0
+    /// with every new card that's waiting
+    private let studyMore: Bool
+    /// one shuffle for this sitting
+    private let seed: UInt64
+    /// answered and not coming back
+    private var answered: Set<String> = []
+    /// new cards a day was changed: the cards are picked again when the new count arrives
+    private var watchingPace = false
+    private var undone = ""
+    /// fills the whole iPad (remembered)
+    private(set) var full: Bool
+    private var switching = false
+    static var wantsFull: Bool {
+        get { UserDefaults.standard.bool(forKey: "orbit-card-full") }
+        set { UserDefaults.standard.set(newValue, forKey: "orbit-card-full") }
+    }
     private let theme: ShellTheme
     private var total: Int
     /// all of this session's cards, for practising some of them again
     private var cards: [[String: Any]]
-    /// cards seen since the sheet opened: not offered as "more"
-    private var seen: Set<String>
     private var reviewed = 0
     private(set) var forgot: [String] = []
     private(set) var practice = false
@@ -372,6 +411,11 @@ final class ShellCardStudy: UIViewController {
     private var shownAt = Date()
     private let progress = UIProgressView(progressViewStyle: .default)
     private let counter = UILabel()
+    private let headingLabel = UILabel()
+    private let fullButton = ShellHitButton(frame: .zero)
+    private let optionsButton = ShellHitButton(frame: .zero)
+    private var showHeight: NSLayoutConstraint?
+    private var gradesHeight: NSLayoutConstraint?
     private let panel = UIView()
     private let inner = UIStackView()
     private let front = UILabel()
@@ -390,18 +434,31 @@ final class ShellCardStudy: UIViewController {
     /// while studying, the card takes all the room there is
     private var fills: NSLayoutConstraint?
 
-    init(deck: String, cards: [[String: Any]], theme: ShellTheme, scope: String? = nil, answerFirst: Bool = false) {
+    init(deck: String, cards: [[String: Any]], theme: ShellTheme, scope: String? = nil, key: String? = nil, choice: ShellCardChoice = ShellCardChoice(), more: Bool = false, seed: UInt64 = 0) {
         self.deck = deck
         self.queue = cards
         self.cards = cards
         self.total = cards.count
         self.theme = theme
         self.scope = scope
-        self.answerFirst = answerFirst
-        self.seen = Set(cards.map { $0.str("id") })
+        self.optionsKey = key ?? scope ?? cards.first?.str("deck") ?? "*"
+        self.choice = choice
+        self.studyMore = more
+        self.seed = seed
+        self.full = ShellCardStudy.wantsFull
         super.init(nibName: nil, bundle: nil)
+        applyStyle()
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    private func applyStyle() {
+        // (over, not instead of, what's under it: the web app keeps running to save the answers)
+        modalPresentationStyle = full ? .overFullScreen : .formSheet
+        modalPresentationCapturesStatusBarAppearance = full
+    }
+
+    override var prefersStatusBarHidden: Bool { full }
+    override var prefersHomeIndicatorAutoHidden: Bool { full }
 
     override var canBecomeFirstResponder: Bool { true }
     override var keyCommands: [UIKeyCommand]? {
@@ -413,16 +470,24 @@ final class ShellCardStudy: UIViewController {
         skipKey.discoverabilityTitle = "Skip for now"
         keys.append(undoKey)
         keys.append(skipKey)
+        let esc = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escPressed))
+        esc.discoverabilityTitle = full ? "Leave full screen" : "Close"
+        keys.append(esc)
         return keys
     }
 
     @objc private func undoPressed() { undo() }
     @objc private func skipPressed() { skip() }
+    @objc private func escPressed() { if full { toggleFull() } else { dismiss(animated: true) } }
     @objc private func key(_ k: UIKeyCommand) {
         if k.input == " " {
             if revealed { grade(2) } else { reveal() }
         } else if revealed, let n = Int(k.input ?? "") {
-            grade(practice ? (n == 1 ? 0 : 2) : n - 1)
+            if let c = queue.first, isPractice(c) {
+                if n <= 2 { grade(n == 1 ? 0 : 2) }
+            } else {
+                grade(n - 1)
+            }
         }
     }
 
@@ -454,11 +519,12 @@ final class ShellCardStudy: UIViewController {
         close.accessibilityLabel = "Close"
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
         close.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let title = UILabel()
-        title.text = answerFirst ? deck + " · answer first" : deck
-        title.font = theme.font(17, .semibold)
-        title.textColor = theme.text
-        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        headingLabel.font = theme.font(17, .semibold)
+        headingLabel.textColor = theme.text
+        headingLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        fillHeading()
+        topButton(optionsButton, "slider.horizontal.3", "Study options", "shell-card-options") { [weak self] in self?.openOptions() }
+        topButton(fullButton, "arrow.up.left.and.arrow.down.right", "Full screen", "shell-card-full") { [weak self] in self?.toggleFull() }
         counter.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         counter.textColor = theme.text2
         counter.accessibilityIdentifier = "shell-card-counter"
@@ -532,7 +598,7 @@ final class ShellCardStudy: UIViewController {
         doneBox.accessibilityIdentifier = "shell-card-done"
         doneBox.translatesAutoresizingMaskIntoConstraints = false
 
-        let top = UIStackView(arrangedSubviews: [title, UIView(), counter, close])
+        let top = UIStackView(arrangedSubviews: [headingLabel, UIView(), counter, optionsButton, fullButton, close])
         top.spacing = 10
         top.alignment = .center
         let main = UIStackView(arrangedSubviews: [top, progress, panel, show, grades])
@@ -551,9 +617,18 @@ final class ShellCardStudy: UIViewController {
         let fills = main.bottomAnchor.constraint(equalTo: bar.topAnchor, constant: -8)
         self.fills = fills
         let safe = view.safeAreaLayoutGuide
+        // as wide as there is, up to a comfortable measure
+        let wide = main.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -48)
+        wide.priority = UILayoutPriority(999)
+        let showHeight = show.heightAnchor.constraint(equalToConstant: 60)
+        let gradesHeight = grades.heightAnchor.constraint(equalToConstant: 60)
+        self.showHeight = showHeight
+        self.gradesHeight = gradesHeight
         NSLayoutConstraint.activate([
-            main.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 24),
-            main.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -24),
+            main.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            main.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -48),
+            main.widthAnchor.constraint(lessThanOrEqualToConstant: 780),
+            wide,
             main.topAnchor.constraint(equalTo: safe.topAnchor, constant: 18),
             top.heightAnchor.constraint(equalToConstant: 34),
             fills,
@@ -562,8 +637,8 @@ final class ShellCardStudy: UIViewController {
             bar.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
             bar.heightAnchor.constraint(equalToConstant: 36),
             tall,
-            show.heightAnchor.constraint(equalToConstant: 60),
-            grades.heightAnchor.constraint(equalToConstant: 60),
+            showHeight,
+            gradesHeight,
         ])
         NSLayoutConstraint.activate([
             inner.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 28),
@@ -580,8 +655,132 @@ final class ShellCardStudy: UIViewController {
             doneBox.trailingAnchor.constraint(equalTo: main.trailingAnchor),
             doneBox.centerYAnchor.constraint(equalTo: free.centerYAnchor),
         ])
+        NotificationCenter.default.addObserver(self, selector: #selector(stateChanged), name: OrbitShell.changed, object: nil)
+        applyFull()
         showCard()
     }
+
+    private func topButton(_ b: UIButton, _ symbol: String, _ label: String, _ id: String, _ run: @escaping () -> Void) {
+        b.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
+        b.tintColor = theme.text2
+        b.accessibilityLabel = label
+        b.accessibilityIdentifier = id
+        b.widthAnchor.constraint(equalToConstant: 34).isActive = true
+        b.addAction(UIAction { _ in run() }, for: .touchUpInside)
+    }
+
+    private func fillHeading() {
+        let side: String = choice.show == "back" ? " · answer first" : choice.show == "mixed" ? " · mixed" : ""
+        headingLabel.text = deck + side
+    }
+
+    // MARK: full screen
+
+    private func applyFull() {
+        let symbol = full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+        fullButton.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
+        fullButton.accessibilityLabel = full ? "Leave full screen" : "Full screen"
+        showHeight?.constant = full ? 72 : 60
+        gradesHeight?.constant = full ? 72 : 60
+    }
+
+    /// a presented screen can't change its kind: it closes and opens again, the same one, so nothing is lost
+    func toggleFull() {
+        guard !switching, let host = presentingViewController else { return }
+        switching = true
+        full.toggle()
+        ShellCardStudy.wantsFull = full
+        dismiss(animated: false) { [self] in
+            applyStyle()
+            applyFull()
+            restyle()
+            host.present(self, animated: false) { [self] in
+                switching = false
+                setNeedsStatusBarAppearanceUpdate()
+                setNeedsUpdateOfHomeIndicatorAutoHidden()
+                becomeFirstResponder()
+            }
+        }
+    }
+
+    /// the card on screen again at the new size; answered or not stays as it is
+    private func restyle() {
+        guard let c = queue.first else { return }
+        paintCard(c)
+        if revealed, c["cover"] is [String: Any] { fillPictures(c, shown: true) }
+        backPics.isHidden = !revealed || backPics.arrangedSubviews.isEmpty
+    }
+
+    // MARK: study options
+
+    func openOptions() {
+        let options = ShellCardOptions(key: optionsKey, choice: choice)
+        options.onChange = { [weak self] (c: ShellCardChoice, what: String) in self?.apply(c, what) }
+        options.onClose = { [weak self] in _ = self?.becomeFirstResponder() }
+        let nav = UINavigationController(rootViewController: options)
+        nav.modalPresentationStyle = .formSheet
+        nav.overrideUserInterfaceStyle = overrideUserInterfaceStyle
+        nav.view.tintColor = view.tintColor
+        nav.navigationBar.tintColor = view.tintColor
+        present(nav, animated: true)
+    }
+
+    /// a change applies at once; what has been answered stays answered
+    func apply(_ new: ShellCardChoice, _ what: String) {
+        choice = new
+        fillHeading()
+        if what == "show" {
+            let was = revealed
+            showCard()
+            if was { reveal() }
+            return
+        }
+        generation += 1
+        if what == "new" { watchingPace = true }
+        repick(fromState: false)
+    }
+
+    @objc private func stateChanged() {
+        guard watchingPace, isViewLoaded else { return }
+        repick(fromState: true)
+    }
+
+    private func repick(fromState: Bool) {
+        let was = revealed
+        let current: String = queue.first?.str("id") ?? ""
+        let before: [String] = queue.map { $0.str("id") }
+        pickAgain(keep: queue.first, always: !current.isEmpty && current == undone)
+        // (news from the web app that moves nothing leaves the screen alone)
+        let after: [String] = queue.map { $0.str("id") }
+        if fromState && before == after { return }
+        showCard()
+        if was && queue.first?.str("id") == current { reveal() }
+    }
+
+    /// this round's cards picked again with the options as they are now; `keep` stays on top if it still belongs
+    private func pickAgain(keep: [String: Any]?, always: Bool) {
+        // (practising the forgotten ones is its own list)
+        guard !practice else { return }
+        let pool: [[String: Any]] = ShellPage.cardPool(OrbitShell.state.cards, key: optionsKey, which: choice.which, more: studyMore)
+        var head: [[String: Any]] = []
+        if let k = keep, always || pool.contains(where: { $0.str("id") == k.str("id") }) { head = [k] }
+        let top: String = head.first?.str("id") ?? ""
+        // forgotten ones still come round again at the end
+        let back: [[String: Any]] = queue.filter { forgot.contains($0.str("id")) && !answered.contains($0.str("id")) && $0.str("id") != top }
+        let rest: [[String: Any]] = pool.filter { c in
+            let id: String = c.str("id")
+            return id != top && !answered.contains(id) && !forgot.contains(id)
+        }
+        var fresh: [[String: Any]] = ShellPage.cardOrdered(rest, order: choice.order, seed: seed)
+        if choice.count > 0 { fresh = Array(fresh.prefix(max(0, choice.count - reviewed - back.count - head.count))) }
+        queue = head + fresh + back
+        total = reviewed + queue.count
+        let known = Set(cards.map { $0.str("id") })
+        cards += queue.filter { !known.contains($0.str("id")) }
+    }
+
+    /// not due yet (All cards, Only hard ones) or a second look: answering changes no dates
+    private func isPractice(_ c: [String: Any]) -> Bool { practice || c.str("due") > ShellDates.key() }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -599,7 +798,8 @@ final class ShellCardStudy: UIViewController {
     }
 
     private func sides(_ c: [String: Any]) -> (ask: String, answer: String) {
-        if answerFirst, ShellCardStudy.canTurn(c) { return (c.str("back"), c.str("front")) }
+        let turned: Bool = choice.show == "back" || (choice.show == "mixed" && ShellPage.cardMix(seed ^ 0x5A5A, c.str("id")) & 1 == 1)
+        if turned, ShellCardStudy.canTurn(c) { return (c.str("back"), c.str("front")) }
         return (c.str("front"), c.str("back"))
     }
 
@@ -612,10 +812,7 @@ final class ShellCardStudy: UIViewController {
         doneBox.isHidden = true
         panel.isHidden = false
         fills?.isActive = true
-        let s = sides(c)
-        front.attributedText = ShellCardPictures.clozed(s.ask, font: front.font, color: theme.text, blank: theme.accentText)
-        back.text = s.answer
-        fillPictures(c, shown: false)
+        paintCard(c)
         line.isHidden = true
         back.isHidden = true
         backPics.isHidden = true
@@ -630,12 +827,24 @@ final class ShellCardStudy: UIViewController {
         UIAccessibility.post(notification: .layoutChanged, argument: front)
     }
 
+    /// the card's words and pictures, larger in full screen (long text a little less so)
+    private func paintCard(_ c: [String: Any]) {
+        let s = sides(c)
+        let ask: CGFloat = !full ? 26 : s.ask.count < 120 ? 40 : s.ask.count < 300 ? 30 : 24
+        let answer: CGFloat = !full ? 21 : s.answer.count < 160 ? 32 : s.answer.count < 400 ? 26 : 21
+        front.font = theme.font(ask, .semibold)
+        back.font = theme.font(answer, .regular)
+        front.attributedText = ShellCardPictures.clozed(s.ask, font: front.font, color: theme.text, blank: theme.accentText)
+        back.text = s.answer
+        fillPictures(c, shown: false)
+    }
+
     /// the card's pictures; one picture alone gets more room, and covered labels show once the answer is asked for
     private func fillPictures(_ c: [String: Any], shown: Bool) {
         let f = c["fi"] as? [String] ?? [], b = c["bi"] as? [String] ?? []
         let tall = f.count + b.count == 1
-        ShellCardPictures.fill(frontPics, ids: f, cover: c["cover"] as? [String: Any], shown: shown, tall: tall)
-        ShellCardPictures.fill(backPics, ids: b, tall: tall)
+        ShellCardPictures.fill(frontPics, ids: f, cover: c["cover"] as? [String: Any], shown: shown, tall: tall, big: full)
+        ShellCardPictures.fill(backPics, ids: b, tall: tall, big: full)
     }
 
     func reveal() {
@@ -658,6 +867,7 @@ final class ShellCardStudy: UIViewController {
     private func fillGrades(_ c: [String: Any]) {
         grades.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let next: [Int] = (c["next"] as? [NSNumber])?.map { $0.intValue } ?? [0, 1, 1, 3]
+        let practice: Bool = isPractice(c)
         let names: [String] = practice ? ["Not yet", "Got it"] : ["Again", "Hard", "Good", "Easy"]
         let tints: [UIColor] = practice ? [.systemRed, .systemGreen] : [.systemRed, .systemOrange, .systemGreen, .systemBlue]
         for (i, name) in names.enumerated() {
@@ -680,7 +890,7 @@ final class ShellCardStudy: UIViewController {
     // MARK: answering
 
     private func remember(rated: String?) {
-        history.append(Step(queue: queue, reviewed: reviewed, forgot: forgot, revealed: revealed, rated: rated))
+        history.append(Step(queue: queue, reviewed: reviewed, forgot: forgot, revealed: revealed, rated: rated, total: total, answered: answered, generation: generation))
         if history.count > 50 { history.removeFirst() }
         spent += min(60, Date().timeIntervalSince(shownAt))
     }
@@ -688,8 +898,10 @@ final class ShellCardStudy: UIViewController {
     func grade(_ g: Int) {
         guard revealed, var c = queue.first else { return }
         let id = c.str("id")
-        remember(rated: practice ? nil : id)
-        if !practice { OrbitShell.command("cardRate", ["id": id, "grade": g]) }
+        let justPractice: Bool = isPractice(c)
+        remember(rated: justPractice ? nil : id)
+        if !justPractice { OrbitShell.command("cardRate", ["id": id, "grade": g]) }
+        undone = ""
         queue.removeFirst()
         if g == 0 {
             if !forgot.contains(id) { forgot.append(id) }
@@ -699,6 +911,7 @@ final class ShellCardStudy: UIViewController {
             queue.append(c)
         } else {
             reviewed += 1
+            answered.insert(id)
         }
         UISelectionFeedbackGenerator().selectionChanged()
         showCard(from: 16)
@@ -720,6 +933,11 @@ final class ShellCardStudy: UIViewController {
         queue = s.queue
         reviewed = s.reviewed
         forgot = s.forgot
+        total = s.total
+        answered = s.answered
+        undone = queue.first?.str("id") ?? ""
+        // (the options changed since: the rest is picked again, with this card on top)
+        if s.generation != generation { pickAgain(keep: queue.first, always: true) }
         showCard(from: -16)
         // you had seen the answer: straight back to the four buttons
         if s.revealed { reveal() }
@@ -787,7 +1005,7 @@ final class ShellCardStudy: UIViewController {
         var out: [[String: Any]] = []
         for c in OrbitShell.state.cards {
             if let d = scope, c.str("deck") != d { continue }
-            guard ShellPage.neverStudied(c), c.str("due") <= today, !seen.contains(c.str("id")) else { continue }
+            guard ShellPage.neverStudied(c), c.str("due") <= today, !answered.contains(c.str("id")) else { continue }
             out.append(c)
         }
         return out.sorted { $0.str("created") < $1.str("created") }
@@ -804,7 +1022,6 @@ final class ShellCardStudy: UIViewController {
         forgot = []
         history = []
         spent = 0
-        for c in list { seen.insert(c.str("id")) }
         progress.setProgress(0, animated: false)
         showCard(from: 16)
     }
@@ -817,7 +1034,7 @@ final class ShellCardStudy: UIViewController {
     private func finish() {
         revealed = false
         progress.setProgress(1, animated: true)
-        counter.text = "\(total) of \(total)"
+        counter.text = total == 0 ? "" : "\(total) of \(total)"
         fills?.isActive = false
         panel.isHidden = true
         show.isHidden = true
@@ -857,8 +1074,24 @@ final class ShellCardStudy: UIViewController {
         return b
     }
 
+    /// what this round's limit left for another time
+    private func leftOver() -> [[String: Any]] {
+        guard !practice, choice.count > 0 else { return [] }
+        let pool: [[String: Any]] = ShellPage.cardPool(OrbitShell.state.cards, key: optionsKey, which: choice.which, more: studyMore)
+        return ShellPage.cardOrdered(pool.filter { !answered.contains($0.str("id")) }, order: choice.order, seed: seed)
+    }
+
     private func fillDone() {
         doneBox.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if total == 0 {
+            let head: String = choice.which == "hard" ? "No hard cards yet" : "No cards to study"
+            let none: UILabel = words(head, theme.title(24), theme.text, "shell-card-headline")
+            doneBox.addArrangedSubview(none)
+            doneBox.setCustomSpacing(24, after: none)
+            doneBox.addArrangedSubview(doneButton("Study options", filled: true, "shell-card-change") { [weak self] in self?.openOptions() })
+            doneBox.addArrangedSubview(doneButton("Done", filled: false, "shell-card-finished") { [weak self] in self?.dismiss(animated: true) })
+            return
+        }
         let lost = forgot.count
         let kept = max(0, total - lost)
         let share = CGFloat(kept) / CGFloat(max(1, total))
@@ -889,16 +1122,26 @@ final class ShellCardStudy: UIViewController {
         let days = OrbitShell.root?.pages["/"]?.streak() ?? 0
         if days > 1 { small.append("\(days)-day streak") }
         if practice { small = ["Just practice: when they come back hasn’t changed"] }
+        let today = ShellDates.key()
+        if !practice && cards.contains(where: { $0.str("due") > today }) { small.append("Cards not due were just practice") }
         let last = words(small.joined(separator: " · "), theme.font(14), theme.text2, "shell-card-time")
         doneBox.addArrangedSubview(last)
         doneBox.setCustomSpacing(24, after: last)
+        let waiting: [[String: Any]] = leftOver()
+        if !waiting.isEmpty {
+            let rest: String = choice.which == "due" ? "\(waiting.count) more \(waiting.count == 1 ? "is" : "are") due" : "\(waiting.count) more to go"
+            let left = words("\(reviewed) done. \(rest).", theme.font(16, .semibold), theme.text, "shell-card-left")
+            doneBox.addArrangedSubview(left)
+            let next: [[String: Any]] = Array(waiting.prefix(choice.count))
+            doneBox.addArrangedSubview(doneButton("Another \(next.count)", filled: lost == 0, "shell-card-another") { [weak self] in self?.again(next, practice: false) })
+        }
 
         if lost > 0 {
             let title = lost == 1 ? "Practise the one you forgot" : "Practise the \(lost) you forgot"
             doneBox.addArrangedSubview(doneButton(title, filled: true, "shell-card-practise") { [weak self] in self?.practiseForgotten() })
         }
-        let more: [[String: Any]] = practice ? [] : moreCards()
-        doneBox.addArrangedSubview(doneButton("Done", filled: lost == 0, "shell-card-finished") { [weak self] in self?.dismiss(animated: true) })
+        let more: [[String: Any]] = practice || !waiting.isEmpty || choice.which != "due" ? [] : moreCards()
+        doneBox.addArrangedSubview(doneButton("Done", filled: lost == 0 && waiting.isEmpty, "shell-card-finished") { [weak self] in self?.dismiss(animated: true) })
         if !more.isEmpty {
             let title = more.count == 1 ? "Study 1 more new card" : "Study \(more.count) more new cards"
             doneBox.addArrangedSubview(doneButton(title, filled: false, "shell-card-more") { [weak self] in self?.again(more, practice: false) })
@@ -923,10 +1166,17 @@ final class ShellDeckCards: UITableViewController {
         preferredContentSize = CGSize(width: 540, height: 680)
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "c")
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
-        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .add, primaryAction: UIAction { [weak self] _ in
+        let add = UIBarButtonItem(systemItem: .add, primaryAction: UIAction { [weak self] _ in
             guard let self = self else { return }
             self.navigationController?.pushViewController(ShellCardsAdd(deck: self.deck, decks: []), animated: true)
         })
+        let options = UIBarButtonItem(image: UIImage(systemName: "slider.horizontal.3"), primaryAction: UIAction { [weak self] _ in
+            guard let self = self else { return }
+            self.navigationController?.pushViewController(ShellCardOptions(key: self.deck, choice: ShellCardChoice.saved(self.deck), pushed: true), animated: true)
+        })
+        options.accessibilityLabel = "Study options"
+        options.accessibilityIdentifier = "shell-card-options"
+        navigationItem.rightBarButtonItems = [add, options]
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: OrbitShell.changed, object: nil)
         reload()
     }
@@ -1093,7 +1343,7 @@ enum ShellCardPictures {
     }
 
     /// `cover`: labels hidden on the picture (cards.ts CardCover); `shown`: the one asked for is uncovered
-    static func fill(_ box: UIStackView, ids: [String], cover: [String: Any]? = nil, shown: Bool = false, tall: Bool = false) {
+    static func fill(_ box: UIStackView, ids: [String], cover: [String: Any]? = nil, shown: Bool = false, tall: Bool = false, big: Bool = false) {
         box.arrangedSubviews.forEach { $0.removeFromSuperview() }
         box.isHidden = ids.isEmpty
         for id in ids.prefix(3) {
@@ -1102,7 +1352,8 @@ enum ShellCardPictures {
             v.layer.cornerRadius = 8
             v.clipsToBounds = true
             // its usual height, less when the words need the room
-            let h = v.heightAnchor.constraint(equalToConstant: tall ? 260 : 150)
+            let usual: CGFloat = tall ? (big ? 460 : 260) : (big ? 260 : 150)
+            let h = v.heightAnchor.constraint(equalToConstant: usual)
             h.priority = UILayoutPriority(700)
             h.isActive = true
             v.heightAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true

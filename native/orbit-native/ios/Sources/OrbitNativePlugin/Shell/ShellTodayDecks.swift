@@ -187,7 +187,8 @@ extension ShellPage {
     private func deckMenu(_ d: CardDeck) -> UIMenu {
         let name = d.name
         var study: [UIMenuElement] = [
-            UIAction(title: "Study", image: UIImage(systemName: "play.fill"), attributes: d.due > 0 ? [] : .disabled) { [weak self] _ in self?.openCardStudy(deck: name) },
+            // (All cards and Only hard ones have something to show with nothing due)
+            UIAction(title: "Study", image: UIImage(systemName: "play.fill"), attributes: d.due > 0 || ShellCardChoice.saved(name).which != "due" ? [] : .disabled) { [weak self] _ in self?.openCardStudy(deck: name) },
         ]
         if d.more > 0 {
             study.append(UIAction(title: "Study more (\(d.more) new)", image: UIImage(systemName: "plus.circle")) { [weak self] _ in self?.openCardStudy(deck: name, more: true) })
@@ -198,6 +199,7 @@ extension ShellPage {
         study.append(UIAction(title: "Study all now", image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in self?.openCardStudy(deck: name, all: true) })
         study.append(UIAction(title: "Quiz (multiple choice)", image: UIImage(systemName: "list.bullet.circle"), attributes: d.total < 4 ? .disabled : []) { [weak self] _ in self?.openCardQuiz(deck: name) })
         study.append(paceMenu(d))
+        study.append(UIAction(title: "Study options…", image: UIImage(systemName: "slider.horizontal.3")) { [weak self] _ in self?.openCardOptions(deck: name) })
         let first = UIMenu(options: .displayInline, children: study)
         return UIMenu(title: name, children: [
             first,
@@ -299,11 +301,12 @@ extension ShellPage {
     /// everything for today, all decks, in one go; `more`: with every new card that's waiting
     func openCardStudyAll(more: Bool = false) {
         let decks = ShellPage.cardDecks(st.cards).filter { $0.due > 0 || (more && $0.more > 0) }
-        let list = decks.flatMap { ShellPage.dueCards(st.cards, deck: $0.name, more: more) }
-        guard !list.isEmpty else { return }
-        let vc = ShellCardStudy(deck: decks.count == 1 ? decks[0].name : "Today’s cards", cards: list, theme: t)
-        vc.modalPresentationStyle = .formSheet
-        root?.present(vc)
+        guard !decks.isEmpty else { return }
+        // one deck: its own options; several: Today's cards have theirs
+        let key: String = decks.count == 1 ? decks[0].name : "*"
+        var choice: ShellCardChoice = ShellCardChoice.saved(key)
+        if more { choice.which = "due" }
+        presentCardStudy(title: decks.count == 1 ? decks[0].name : "Today’s cards", key: key, choice: choice, more: more, scope: nil)
     }
 }
 
