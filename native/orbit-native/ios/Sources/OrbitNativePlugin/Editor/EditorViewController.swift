@@ -987,7 +987,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     func pencilCancelled() {
         holdTimer?.invalidate()
-        if let d = shapeDrag { d.page.liveLayer.path = nil; shapeDrag = nil }
+        if let d = shapeDrag { d.page.liveLayer.path = nil; d.page.liveLayer.sublayers = nil; shapeDrag = nil }
         if let l = live { l.page.liveLayer.path = nil; l.page.endLivePencil() }
         live = nil
         if erasePage != nil { model.endGesture(); erasePage?.overlay.path = nil; erasePage = nil }
@@ -2253,7 +2253,9 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             let k = d["kind"] as? String ?? ""
             if ["line", "arrow", "polygon"].contains(k), let pts = (d["points"] as? [Any])?.map({ num($0) }), o.rotation == 0 {
                 var i = 0
-                while i + 1 < pts.count { out.append((o.x + pts[i], o.y + pts[i + 1])); i += 2 }
+                // (a wave offers its two ends, not every point along it)
+                let step: Int = d["curve"] as? Bool == true ? max(2, pts.count - 2) : 2
+                while i + 1 < pts.count { out.append((o.x + pts[i], o.y + pts[i + 1])); i += step }
                 continue
             }
             let b = o.pageBounds
@@ -2469,12 +2471,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func drawShapePreview() {
         guard let d = shapeDrag else { return }
         let kind = config.shape["kind"] as? String ?? "rect"
+        if kind == "underline" { drawUnderlinePreview(d.page, from: d.start, to: d.cur); return }
         let r = CGRect(x: min(d.start.x, d.cur.x), y: min(d.start.y, d.cur.y), width: abs(d.cur.x - d.start.x), height: abs(d.cur.y - d.start.y))
         let p = CGMutablePath()
         switch kind {
         case "ellipse": p.addEllipse(in: r)
         case "line", "arrow": p.move(to: d.start); p.addLine(to: d.cur)
-        case "underline": p.move(to: d.start); p.addLine(to: CGPoint(x: d.cur.x, y: d.start.y))
         case "washi": p.addPath(washiPreviewPath(from: d.start, to: d.cur))
         case "tape": p.addRoundedRect(in: r, cornerWidth: min(4, r.width / 2), cornerHeight: min(4, r.height / 2))
         case "rounded": let rad = min(r.width, r.height) * 0.25; p.addRoundedRect(in: r, cornerWidth: rad, cornerHeight: rad)
@@ -2490,11 +2492,11 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         ll.path = p
         ll.opacity = 1
         let fill = config.shape["fill"] as? String ?? ""
-        ll.fillColor = fill.isEmpty || kind == "line" || kind == "arrow" || kind == "underline" ? nil : parseColor(fill).cgColor
+        ll.fillColor = fill.isEmpty || kind == "line" || kind == "arrow" ? nil : parseColor(fill).cgColor
         if kind == "tape" { ll.fillColor = parseColor(config.shape["stroke"] as? String ?? "#ff9f0a").cgColor }
         if kind == "washi" { ll.fillColor = parseColor(washiStyle.top.base).withAlphaComponent(0.8).cgColor }
         ll.strokeColor = parseColor(config.shape["stroke"] as? String ?? "#1d1d1f").cgColor
-        ll.lineWidth = CGFloat(kind == "underline" ? underlineWidth : num(config.shape["strokeWidth"], 2))
+        ll.lineWidth = CGFloat(num(config.shape["strokeWidth"], 2))
         let lw = Double(ll.lineWidth)
         switch config.shape["lineStyle"] as? String {
         case "dashed": ll.lineDashPattern = [NSNumber(value: lw * 3), NSNumber(value: lw * 2.2)]; ll.lineCap = .butt
@@ -2508,6 +2510,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         guard let d = shapeDrag else { return }
         shapeDrag = nil
         d.page.liveLayer.path = nil
+        d.page.liveLayer.sublayers = nil
         d.page.liveLayer.lineDashPattern = nil
         d.page.liveLayer.lineCap = .butt
         let kind = config.shape["kind"] as? String ?? "rect"

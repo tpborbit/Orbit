@@ -173,8 +173,20 @@ extension EditorViewController {
             })))
             views.append(button(nil, "plus", label: "Thicker") { [weak self] in self?.change { $0.isStroke ? $0.withInkSize($0.size * 1.25) : nil } })
         }
+        // underlines (and plain lines): style, height, spacing, colour, thickness in one panel
+        let looks = types.contains("shape") ? underlineLooks(items) : []
+        let underlineIds = Set(looks.filter { !$0.adopted }.flatMap { $0.parts.map { $0.id } })
+        if !looks.isEmpty {
+            var ub: UIButton?
+            ub = button("Underline", "underline", label: "Underline style") { [weak self] in
+                guard let self = self else { return }
+                self.openUnderlinePanel(from: ub ?? self.selectionBar ?? self.view, forSelection: true)
+            }
+            ub?.accessibilityIdentifier = "sel-underline"
+            if let ub = ub { views.append(ub) }
+        }
         // shapes: line colour, fill, width, dashed, opacity
-        if types.contains("shape") {
+        if types.contains("shape") && !items.allSatisfy({ underlineIds.contains($0.id) }) {
             views.append(button("Line", "pencil-line", menu: colours("Line colour") { [weak self] c in self?.change { $0.type == "shape" ? $0.updatingData { $0["stroke"] = c } : nil } }))
             views.append(button("Fill", "droplet", menu: colours("Fill", { [weak self] c in self?.change { $0.type == "shape" ? $0.updatingData { $0["fill"] = c.isEmpty ? "" : c + "55" } : nil } }, none: true)))
             let widths: [Double] = [1, 2, 3, 4, 6, 8, 12]
@@ -333,7 +345,20 @@ extension EditorViewController {
     }
 
     func setShapeWidth(_ w: Double) {
-        change { (o: EdObject) -> EdObject? in o.type == "shape" ? o.updatingData { $0["strokeWidth"] = w } : nil }
+        // underlines are made again at the new width; other shapes just take it (one undo step for both)
+        var changes: [(String, EdObject?)] = []
+        var done = Set<String>()
+        var added: [String] = []
+        for look in underlineLooks(selected()) where !look.adopted {
+            let made = underlineChanges(look, editedLook(look, .width(w)))
+            changes += made.changes
+            added += made.ids
+            look.parts.forEach { done.insert($0.id) }
+        }
+        for o in selected() where o.type == "shape" && !done.contains(o.id) { changes.append((o.id, o.updatingData { $0["strokeWidth"] = w })) }
+        selection = selection.filter { !done.contains($0) } + added
+        model.commit(changes)
+        drawSelection()
     }
 
     func bumpTextSize(_ by: Double) {

@@ -3,12 +3,12 @@ import {
   PDFDocument,
   PDFPage,
   type PDFOperator,
-  appendBezierCurve,
   closePath,
   concatTransformationMatrix,
   drawObject,
   fill,
   lineTo,
+  appendBezierCurve,
   moveTo,
   popGraphicsState,
   pushGraphicsState,
@@ -31,6 +31,7 @@ import type Konva from 'konva'
 import { db } from '../db/db'
 import type { CanvasObject, DocPage, OrbitDocument } from '../db/types'
 import { strokeOutline } from '../canvas/ink'
+import { bezierThrough, isCurve } from '../canvas/underline'
 import { CanvasDataContext, ViewScaleContext, type CanvasData } from '../canvas/context'
 import { ObjectNode, TemplateLines } from '../canvas/nodes'
 import { objectBounds, unionRects } from '../canvas/geometry'
@@ -258,8 +259,9 @@ function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperato
     const d = o.data
     const ops: PDFOperator[] = [setLineWidth(d.strokeWidth), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round)]
     if ((d.opacity ?? 1) < 1) ops.push(opacityState(pdf, page, d.opacity!))
-    if (d.dotted) ops.push(setDashPattern([0, d.strokeWidth * 2], 0))
-    else if (d.dash) ops.push(setDashPattern([d.strokeWidth * 3, d.strokeWidth * 2.2], 0))
+    const gap = d.dashScale ?? 1
+    if (d.dotted) ops.push(setDashPattern([0, d.strokeWidth * 2 * gap], 0))
+    else if (d.dash) ops.push(setDashPattern([d.strokeWidth * 3 * gap, d.strokeWidth * 2.2 * gap], 0))
     const [sr, sg, sb] = rgb(d.stroke || '#000000')
     ops.push(setStrokingRgbColor(sr, sg, sb))
     if (d.kind === 'polygon') {
@@ -307,7 +309,13 @@ function vectorOps(pdf: PDFDocument, page: PDFPage, o: CanvasObject): PDFOperato
       return ops
     }
     const p = d.points ?? [0, 0, o.width, o.height]
-    ops.push(moveTo(p[0], p[1]), lineTo(p[2], p[3]), stroke())
+    // every point of the line (an underline's wave or bracket has many), curved where it is a curve
+    ops.push(moveTo(p[0], p[1]))
+    if (d.kind === 'line' && isCurve(p, d.curve)) {
+      const c = bezierThrough(p)
+      for (let i = 0; i < c.length; i += 6) ops.push(appendBezierCurve(c[i], c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5]))
+    } else for (let i = 2; i + 1 < p.length; i += 2) ops.push(lineTo(p[i], p[i + 1]))
+    ops.push(stroke())
     if (d.kind === 'arrow') {
       const ang = Math.atan2(p[3] - p[1], p[2] - p[0])
       const len = 8 + d.strokeWidth * 2

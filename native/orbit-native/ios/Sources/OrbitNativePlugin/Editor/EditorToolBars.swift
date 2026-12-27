@@ -189,9 +189,9 @@ extension EditorViewController {
         if kind == "underline" {
             // like the shape options: style, line colour, line width
             optionStack.addArrangedSubview(optionCaption("Style"))
-            let style = optionPill(underlineStyle.preview(chromeInk), underlineStyle.title, label: "Underline style") { _ in }
-            style.menu = underlineStyleMenu()
-            style.showsMenuAsPrimaryAction = true
+            let style = optionPill(underlineStyle.preview(chromeInk), underlineStyle.title, label: "Underline style") { [weak self] b in
+                self?.openUnderlinePanel(from: b, forSelection: false)
+            }
             optionStack.addArrangedSubview(style)
             optionStack.addArrangedSubview(divider())
             let stroke = (config.shape["stroke"] as? String ?? "#1d1d1f").lowercased()

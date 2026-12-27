@@ -483,7 +483,8 @@ final class PageView: UIView {
             let sw = num(d["strokeWidth"], 0)
             let strokeHex = d["stroke"] as? String ?? ""
             let dotted = d["dotted"] as? Bool ?? false
-            let dash: [NSNumber]? = dotted ? [0, NSNumber(value: sw * 2)] : (d["dash"] as? Bool ?? false) ? [NSNumber(value: sw * 3), NSNumber(value: sw * 2.2)] : nil
+            let gap = num(d["dashScale"], 1)
+            let dash: [NSNumber]? = dotted ? [0, NSNumber(value: sw * 2 * gap)] : (d["dash"] as? Bool ?? false) ? [NSNumber(value: sw * 3 * gap), NSNumber(value: sw * 2.2 * gap)] : nil
             let opacity = Float(num(d["opacity"], 1))
             // translucent shapes (highlights) keep their colour; solid shapes follow the inverted page
             let inv = invert && opacity > 0.6
@@ -507,7 +508,11 @@ final class PageView: UIView {
             case "line", "polygon":
                 let pts = (d["points"] as? [Any])?.map { num($0) } ?? [0, 0, o.width, o.height]
                 var i = 0
-                while i + 1 < pts.count { let pt = CGPoint(x: pts[i], y: pts[i + 1]); if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }; i += 2 }
+                if kind == "line" && UnderlineGeometry.isCurve(points: pts, flagged: d["curve"] as? Bool ?? false) {
+                    path.addPath(UnderlineStyle.linePath(pts, curve: true))
+                } else {
+                    while i + 1 < pts.count { let pt = CGPoint(x: pts[i], y: pts[i + 1]); if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }; i += 2 }
+                }
                 if kind == "polygon" { path.closeSubpath() }
             default:
                 let rad = min(num(d["radius"], 6), min(o.width, o.height) / 2)
