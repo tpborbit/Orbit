@@ -189,7 +189,7 @@ extension EditorViewController {
         if kind == "underline" {
             // like the shape options: style, line colour, line width
             optionStack.addArrangedSubview(optionCaption("Style"))
-            let style = optionPill(underlineStyle.preview(chromeInk), underlineStyle.title, label: "Underline style") { [weak self] b in
+            let style = optionPill(underlineStyle.preview(chromeInk).withRenderingMode(.alwaysTemplate), underlineStyle.title, label: "Underline style") { [weak self] b in
                 self?.openUnderlinePanel(from: b, forSelection: false)
             }
             optionStack.addArrangedSubview(style)

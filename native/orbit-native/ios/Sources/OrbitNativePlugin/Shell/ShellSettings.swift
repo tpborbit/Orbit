@@ -584,10 +584,11 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             let last = a.num("lastSync")
             return ("Everything is synced", "Everything is synced", "On this iPad and in your Samut account" + (last > 0 ? " · \(ago(last))" : ""), "checkmark.icloud.fill", true)
         }
+        let place = slot.id == "icloud" ? "iCloud" : slot.id == "other" ? "your folder" : slot.name
         let out = Int(keep.num("out")), into = Int(keep.num("in"))
         switch keep.str("problem") {
-        case "full": return ("\(slot.name) is full", "\(slot.name) is full", "New notes wait on this iPad, where they're safe. Free some space there, and Samut goes on by itself.", "exclamationmark.icloud", false)
-        case "folder": return ("Can’t reach \(slot.name)", "Can’t reach \(slot.name)", "Your notes are safe on this iPad and go when it can be reached. If this stays, choose \(slot.name) again below.", "exclamationmark.icloud", false)
+        case "full": return ("\(place) is full", "\(place) is full", "New notes wait on this iPad, where they're safe. Free some space there, and Samut goes on by itself.", "exclamationmark.icloud", false)
+        case "folder": return ("Can’t reach \(place)", "Can’t reach \(place)", "Your notes are safe on this iPad and go when it can be reached. If this stays, choose \(place) again below.", "exclamationmark.icloud", false)
         default: break
         }
         if keep.str("phase") == "working" {
@@ -597,14 +598,14 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         let up = Int(keep.num("up"))
         if out > 0 || into > 0 {
             var words: [String] = []
-            if out > 0 { words.append("\(out) to go to \(slot.name)") }
+            if out > 0 { words.append("\(out) to go to \(place)") }
             if into > 0 { words.append("\(into) to come to this iPad") }
             return ("\(out + into) left", "\(out + into) left to sync", words.joined(separator: " · ") + ". It goes on by itself.", "arrow.triangle.2.circlepath", true)
         }
         // (everything is in the folder: only the cloud's own upload is left, and that goes by itself)
-        if up > 0 { return ("Uploading…", "Uploading to \(slot.name)", "\(up) file\(up == 1 ? "" : "s") left. It goes on by itself while you're online.", "arrow.up.circle", true) }
+        if up > 0 { return ("Uploading…", "Uploading to \(place)", "\(up) file\(up == 1 ? "" : "s") left. It goes on by itself while you're online.", "arrow.up.circle", true) }
         let at = keep.num("at")
-        return ("Everything is synced", "Everything is synced", "On this iPad and in \(slot.name)" + (at > 0 ? " · \(ago(at))" : ""), "checkmark.icloud.fill", true)
+        return ("Everything is synced", "Everything is synced", "On this iPad and in \(place)" + (at > 0 ? " · \(ago(at))" : ""), "checkmark.icloud.fill", true)
     }
 
     /// the card on top of Sync & backup: how it stands, and Sync now

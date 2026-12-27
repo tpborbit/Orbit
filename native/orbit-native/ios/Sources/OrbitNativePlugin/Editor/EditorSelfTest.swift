@@ -1637,7 +1637,7 @@ extension EditorViewController {
         }
         func wait(_ tries: Int) {
             if let p = presentedViewController as? UnderlinePanel, p.view.window != nil, !p.isBeingPresented {
-                SelfTest.log("snap underline-panel")
+                SelfTest.picture("underline-panel")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 6) { finish() }
             } else if tries > 0 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { wait(tries - 1) }

@@ -262,17 +262,22 @@ export function fillFolders(): Promise<void> {
 
 /** the notebooks and whiteboards that have something on their pages */
 async function drawnOn(): Promise<Set<string>> {
-  const owners = (await db.canvasObjects.orderBy('ownerId').uniqueKeys()) as string[]
   const here = await booksHere()
-  return new Set(owners.map(notebookOf).filter((id) => here.has(id)))
+  try {
+    const owners = (await db.canvasObjects.orderBy('ownerId').uniqueKeys()) as string[]
+    return new Set(owners.map(notebookOf).filter((id) => here.has(id)))
+  } catch {
+    // (WebKit now and then can't walk through the list: "Unable to open cursor". Then each notebook is asked for)
+    const out = new Set<string>()
+    for (const id of here) if ((await db.canvasObjects.where('ownerId').equals(id).count()) || (await db.canvasObjects.where('ownerId').startsWith(`${id}:`).count())) out.add(id)
+    return out
+  }
 }
 
 /** every notebook and whiteboard here, those in the Recycle Bin too (another iPad can bring them back) */
 async function booksHere(): Promise<Set<string>> {
   const ids = new Set([...(await db.documents.toCollection().primaryKeys()), ...(await db.boards.toCollection().primaryKeys())] as string[])
-  await db.trash.each((t) => {
-    for (const d of [t.payload.document, ...(t.payload.documents ?? []), t.payload.board]) if (d) ids.add(d.id)
-  })
+  for (const t of await db.trash.toArray()) for (const d of [t.payload.document, ...(t.payload.documents ?? []), t.payload.board]) if (d) ids.add(d.id)
   return ids
 }
 
