@@ -150,6 +150,10 @@ extension EditorViewController {
         }
         func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
         func after(_ s: Double, _ run: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: run) }
+        /// as soon as it is so (at most ~12 s: test Macs can stall), then on either way
+        func when(_ ok: @escaping () -> Bool, _ left: Int = 40, _ run: @escaping () -> Void) {
+            if ok() || left == 0 { run() } else { after(0.3) { when(ok, left - 1, run) } }
+        }
         return [
             ("native shell: study a covered label", {
                 guard let r = OrbitShell.root else { return }
@@ -237,7 +241,7 @@ extension EditorViewController {
                 OrbitShell.command("cardsAdd", ["deck": deck, "text": "Aspirin :: COX inhibitor\nLosartan :: ARB\nEnalapril :: ACE inhibitor\nFurosemide :: loop diuretic"])
                 func card(_ id: String) -> [String: Any] { OrbitShell.state.cards.first { $0.str("id") == id } ?? [:] }
                 SelfTest.busy += 1
-                after(2) {
+                when({ OrbitShell.state.cards.filter { $0.str("deck") == deck }.count == 4 }) {
                     page.openCardStudy(deck: deck)
                     after(1.5) {
                         guard let study = top() as? ShellCardStudy, let first = study.queue.first else { SelfTest.log("card undo FAIL (no sheet)"); SelfTest.busy -= 1; return }
@@ -290,7 +294,7 @@ extension EditorViewController {
                         study.reveal()
                         study.grade(i == 0 ? 0 : 2)
                     }
-                    after(1.5) {
+                    after(4) {
                         let tally = text(study.view, "shell-card-tally")
                         let practise = find(study.view, "shell-card-practise") != nil
                         SelfTest.log(tally == "3 remembered · 1 forgotten" && practise ? "card finish PASS" : "card finish FAIL (\(tally), practise \(practise))")
@@ -302,7 +306,7 @@ extension EditorViewController {
                         after(0.8) {
                             SelfTest.picture("card-practice")
                             study.grade(2)
-                            after(1.5) {
+                            after(2.5) {
                                 let same = schedule() == before && before.count == 4
                                 SelfTest.log(one && same ? "card practice PASS" : "card practice FAIL (one card \(one), schedule the same \(same))")
                                 SelfTest.picture("card-practice-done")
@@ -322,7 +326,7 @@ extension EditorViewController {
                 OrbitShell.command("cardsAdd", ["deck": deck, "text": lines.joined(separator: "\n")])
                 func mine() -> ShellPage.CardDeck? { ShellPage.cardDecks(OrbitShell.state.cards).first { $0.name == deck } }
                 SelfTest.busy += 1
-                after(2) {
+                when({ OrbitShell.state.cards.filter { $0.str("deck") == deck }.count == 30 }) {
                     let usual = mine()
                     let ok = usual?.due == 20 && usual?.more == 10
                     SelfTest.log(ok ? "cards share PASS" : "cards share FAIL (\(usual?.due ?? -1) today, \(usual?.more ?? -1) more)")
