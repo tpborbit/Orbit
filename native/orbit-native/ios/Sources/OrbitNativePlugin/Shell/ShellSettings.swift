@@ -447,10 +447,11 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         .button("Delete all data", "Removes everything from this iPad. This can’t be undone.", "Delete…", true, { [weak self] in self?.deleteAll() }),
             ]),
         ])
-        let pAbout = Page(id: "about", title: "About & help", hint: "Full tour, tips and this version", symbol: "sparkles", tint: col(196, 160, 60), status: versionText, groups: [
+        let pAbout = Page(id: "about", title: "About & help", hint: "Walkthrough, tips and this version", symbol: "sparkles", tint: col(196, 160, 60), status: versionText, groups: [
             Group(title: nil, rows: [
         .link("What's new", "The latest changes, in a minute", { [weak self] in if let r = self?.root { OrbitNews.show(from: r) } }),
-        .link("Full tour", "Everything Samut can do, chapter by chapter, with search", { [weak self] in if let r = self?.root { SamutGuide.show(from: r) } }),
+        .link("Walkthrough", "Samut shows you round: you tap the real buttons", { [weak self] in if let r = self?.root { SamutWalk.list(from: r) } }),
+        .link("Full list", "Everything Samut can do, chapter by chapter, with search", { [weak self] in if let r = self?.root { SamutGuide.show(from: r) } }),
         .link("Quick tips", "The gestures you can't see, in a minute", { [weak self] in if let v = self { OrbitTour.show(in: v) } }),
         .info("Name", "Samut: Notes & Study Planners"),
         .info("Version", version.isEmpty ? "Samut for iPad" : "\(version) (\(build))"),

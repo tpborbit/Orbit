@@ -401,6 +401,7 @@ final class EditorModel {
     }
 
     var canUndo: Bool { !undoStack.isEmpty }
+    var undoCount: Int { undoStack.count }
     var canRedo: Bool { !redoStack.isEmpty }
 
     // ---- layers (Layers panel): hidden ones aren't drawn or touched; higher layers draw on top

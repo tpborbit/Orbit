@@ -216,6 +216,26 @@ extension EditorViewController {
                 }
                 look(60)
             }),
+            ("walkthrough main", { SelfTest.walk("main", snaps: ["hello", "tab-notebooks", "create", "add-task", "rooms", "bye"]) }),
+            ("walkthrough main in Thai", { SelfTest.walk("main", snaps: ["new-notebook", "write", "back"], thai: true) }),
+            ("walkthrough notebooks", { SelfTest.walk("notebooks", snaps: ["nb-hold"]) }),
+            ("walkthrough editor", { SelfTest.walk("editor", snaps: ["ed-pen", "ed-types", "ed-erase", "ed-list", "ed-move"]) }),
+            ("walkthrough today", { SelfTest.walk("today", snaps: ["td-plan", "td-cards"]) }),
+            ("walkthrough tasks", { SelfTest.walk("tasks", snaps: ["tk-add"]) }),
+            ("walkthrough planner", { SelfTest.walk("planner", snaps: ["pl-range"]) }),
+            ("walkthrough focus", { SelfTest.walk("focus", snaps: ["fo-order"]) }),
+            ("walkthrough study", { SelfTest.walk("study", snaps: []) }),
+            ("walkthrough cards", { SelfTest.walk("cards", snaps: ["cd-now"]) }),
+            ("walkthrough settings", { SelfTest.walk("settings", snaps: ["se-hand"]) }),
+            ("walkthrough offer", {
+                SelfTest.busy += 1
+                SamutWalk.be("/planner") {
+                    if let t = SamutWalk.tour("planner") { ShellOfferBar.show(t) }
+                    SelfTest.log(SamutWalk.view("walk-offer") != nil ? "walk offer PASS" : "walk offer FAIL")
+                    SelfTest.log("snap walk-offer")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { ShellOfferBar.close(); SelfTest.busy -= 1 }
+                }
+            }),
             ("native shell: the full tour, every chapter", {
                 guard let r = OrbitShell.root else { return }
                 let all = SamutGuide.chapters
@@ -288,5 +308,46 @@ extension EditorViewController {
                 SelfTest.log(blue ? "cards cloze blank PASS" : "cards cloze blank FAIL")
             }),
         ] + studyShellSteps()
+    }
+}
+
+extension SelfTest {
+    /// a walkthrough from start to end: each step finds its button, and doing what it asks leads to the next one
+    static func walk(_ id: String, snaps: [String], thai: Bool = false) {
+        busy += 1
+        SamutWalk.pretendThai = thai
+        let seen = SamutWalk.seen
+        SamutWalk.start(id)
+        guard let w = SamutWalk.window?.walk, let first = w.step else { log("walk \(id) FAIL (didn't start)"); busy -= 1; return }
+        var stuck: [String] = []
+        func after(_ s: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: f) }
+        func end() {
+            let name = id + (thai ? " thai" : "")
+            log(stuck.isEmpty && w.passed.isEmpty ? "walk \(name) PASS (\(w.lit.count) lit)" : "walk \(name) FAIL (stuck \(stuck), not there \(w.passed), \(w.lit.count) lit)")
+            SamutWalk.stop()
+            SamutWalk.pretendThai = nil
+            SamutWalk.seen = seen
+            busy -= 1
+        }
+        func next(_ was: String, _ tries: Int) {
+            guard w.tour != nil, SamutWalk.running else { end(); return }
+            if let s = w.step, s.id != was { on(s, 80); return }
+            if tries == 0 { stuck.append(was); w.tappedNext(); after(0.3) { next(was, 40) }; return }
+            after(0.1) { next(was, tries - 1) }
+        }
+        func on(_ s: WalkStep, _ tries: Int) {
+            guard w.tour != nil, SamutWalk.running, w.step?.id == s.id else { next(s.id, 10); return }
+            // its light first
+            if !s.plain, !w.lit.contains(s.id), tries > 0 { after(0.15) { on(s, tries - 1) }; return }
+            if !s.plain, !w.lit.contains(s.id) { stuck.append(s.id + " (no light)") }
+            let picture = snaps.contains(s.id)
+            after(picture ? 0.6 : 0.15) {
+                if picture { log("snap walk-\(thai ? "th-" : "")\(s.id)") }
+                after(picture ? 4 : 0.1) {
+                    if s.done != nil, let a = s.act { a(); next(s.id, 120) } else { w.tappedNext(); next(s.id, 40) }
+                }
+            }
+        }
+        on(first, 80)
     }
 }

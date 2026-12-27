@@ -322,6 +322,7 @@ class ShellPage: UIView {
     /// a panel with a title (and an optional action on the right)
     func card(_ title: String?, action: (String, () -> Void)? = nil, _ body: [UIView], padding: CGFloat = 16) -> UIView {
         let v = UIView()
+        if let name = title { v.accessibilityIdentifier = "card:" + name } // (the walkthrough lights it up)
         v.backgroundColor = t.panel
         v.layer.cornerRadius = t.radius + 4
         v.layer.cornerCurve = .continuous

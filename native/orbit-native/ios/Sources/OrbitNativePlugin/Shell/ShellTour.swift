@@ -11,7 +11,7 @@ enum OrbitTour {
         ("character.cursor.ibeam", "Text: tap, then tap again", "Tap a text box once to move or size it. Tap it again to type."),
         ("ruler", "Turn the ruler with two fingers", "Open the ruler from the toolbar, then twist it with two fingers. It shows cm and inches at your page's size."),
         ("plusminus.circle", "Answers go on the page", "In the calculator, To page puts the answer, the working or a graph onto your page."),
-        ("map", "There’s much more", "The full tour shows everything Samut can do, chapter by chapter, with search. It’s in Settings › About & help."),
+        ("map", "There’s much more", "The walkthrough shows you round, page by page, and Full list has everything Samut can do. Both are in Settings › About & help."),
     ]
     static let version = 8
     private static var key: String { "orbit-tour-seen" }
@@ -25,6 +25,10 @@ enum OrbitTour {
                 guard let v = v, v.window != nil, UserDefaults.standard.integer(forKey: key) < version else { return }
                 // a notebook (or a sheet) is open on top: wait for it to close, then show
                 if v.window?.rootViewController?.presentedViewController != nil, left > 0 { tryShow(left - 1); return }
+                // still on the start screen (signing in), or the pages aren't up yet
+                if v.subviews.contains(where: { $0 is ShellGate }) || OrbitShell.root?.window == nil, left > 0 { tryShow(left - 1); return }
+                // someone new gets the walkthrough instead of the tips
+                if seen == 0, SamutWalk.startIfNew() { UserDefaults.standard.set(version, forKey: key); return }
                 show(in: v, from: seen)
             }
         }

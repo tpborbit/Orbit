@@ -622,6 +622,7 @@ final class ShellRootView: UIView {
             let v: UIView? = section == "notebooks" ? notebooks : section == "settings" ? settings : pages[section]
             if !shown.isEmpty, shown != "web", window != nil, let v = v { OrbitMotion.arrive(v, dy: 10) }
             shown = section
+            SamutWalk.arrived(SamutWalk.here())
         }
         setNeedsLayout()
         sendLayout(immersive: immersive)

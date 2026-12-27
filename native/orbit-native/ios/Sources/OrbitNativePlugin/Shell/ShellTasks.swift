@@ -38,7 +38,9 @@ final class ShellTasks: ShellPage {
         ]
         var chipsList = counts.map { c in chip("\(c.1)  \(c.2)", on: filter == c.0) { [weak self] in self?.filter = c.0; self?.refresh() } }
         if !project.isEmpty { chipsList.append(chip("✕ \(projName ?? "Project")", on: true) { [weak self] in self?.project = ""; self?.refresh() }) }
-        out.append(chips(chipsList))
+        let filters = chips(chipsList)
+        filters.accessibilityIdentifier = "task-filters"
+        out.append(filters)
         let add = entry(filter == "today" ? "Add a task for today…" : "Add a task…", id: "shell-task-add") { [weak self] v in
             guard let self = self else { return }
             OrbitShell.command("addTask", ["title": v, "dueDate": self.filter == "today" ? today : self.filter == "upcoming" ? ShellDates.key(Date().addingTimeInterval(86400)) : "", "projectId": self.project])

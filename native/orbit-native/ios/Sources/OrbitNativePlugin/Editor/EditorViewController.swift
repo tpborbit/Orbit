@@ -691,6 +691,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if writeToText || EditorViewController.writeIntoBoxes { EditorViewController.warmUpRecognizer() }
         OrbitTrail.note("editor: on screen")
         super.viewDidAppear(animated)
+        SamutWalk.arrived("editor")
         if toolsSent.isEmpty || !countedOnScreen { toolsSent = config.toolsJSON() }
         if !countedOnScreen { countedOnScreen = true; EditorViewController.onScreen += 1 }
         // picture loading belongs to the notebook on screen (one loaded ahead in the background had taken it over

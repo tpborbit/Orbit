@@ -92,13 +92,13 @@ final class ShellGuide: UITableViewController, UISearchResultsUpdating {
     override func viewDidLoad() {
         super.viewDidLoad()
         ShellGuide.shown = self
-        title = "Full tour"
+        title = "Full list"
         navigationItem.largeTitleDisplayMode = .always
         navigationController?.navigationBar.prefersLargeTitles = true
         navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.navigationController?.dismiss(animated: true) })
         search.searchResultsUpdater = self
         search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = "Search the tour"
+        search.searchBar.placeholder = "Search the list"
         navigationItem.searchController = search
         navigationItem.hidesSearchBarWhenScrolling = false
         definesPresentationContext = true
@@ -174,7 +174,7 @@ final class ShellGuide: UITableViewController, UISearchResultsUpdating {
             conf.textProperties.font = .preferredFont(forTextStyle: .headline)
             conf.image = UIImage(systemName: "play.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26, weight: .semibold))
             if let n = unread {
-                conf.text = done == 0 ? "Start the tour" : "Carry on"
+                conf.text = done == 0 ? "Start reading" : "Carry on"
                 conf.secondaryText = done == 0 ? "Chapter 1: \(SamutGuide.chapters[n].title)" : "\(SamutGuide.chapters[n].title) · \(done) of \(SamutGuide.chapters.count) chapters read"
             } else {
                 conf.text = "You’ve seen it all"
