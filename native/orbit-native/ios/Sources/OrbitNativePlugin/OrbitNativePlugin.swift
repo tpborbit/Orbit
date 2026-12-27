@@ -58,6 +58,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
         CAPPluginMethod(name: "syncRead", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "syncWrite", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "syncList", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncStat", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "syncSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "syncHealth", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shellState", returnType: CAPPluginReturnPromise),

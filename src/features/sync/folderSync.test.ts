@@ -36,6 +36,9 @@ vi.mock('../../native', () => ({
     },
     syncList: async ({ dir }: { dir?: string }) => ({ names: [...files.keys()].filter((k) => k.startsWith(`${dir}/`)).map((k) => k.slice(dir!.length + 1)) }),
     syncCopy: async ({ path, toFolder }: { path: string; toFolder: boolean }) => (toFolder ? (files.set(path, 'bytes'), { ok: true }) : (copiedIn.push(path), { ok: false })),
+    syncStat: async ({ paths }: { paths: string[] }) => ({ at: Object.fromEntries(paths.map((p) => [p, files.get(p)?.length ?? 0])) }),
+    beginBackground: async () => ({ id: 1 }),
+    endBackground: async () => {},
     syncHealth: async () => ({ full: false, uploading: up }),
   },
 }))

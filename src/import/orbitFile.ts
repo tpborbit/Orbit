@@ -4,11 +4,11 @@
  * comment line after the end of the PDF ("%ORBIT-NOTEBOOK-1 …"): the notebook, every page's items (strokes, text, shapes, pictures),
  * recordings and the original files. Orbit opens it fully editable.
  */
+import { inkOf } from '../db/boardDoc'
 import { db } from '../db/db'
 import type { CanvasObject, DocPage, OrbitDocument, Recording } from '../db/types'
 import { newId, nowIso } from '../lib/util'
 import type { exportDocumentPdf } from '../pdf/export'
-import { pushAll } from '../lib/arr'
 import { uniqueDocTitle } from '../db/uniqueTitle'
 import { copyItems } from '../db/copyItems'
 
@@ -42,8 +42,8 @@ function objectFileIds(o: CanvasObject): string[] {
 
 /** what Orbit files are packed from (the notebook, its items, recordings and files) */
 async function bundleOf(doc: OrbitDocument): Promise<Bundle> {
-  const objects: CanvasObject[] = []
-  for (const p of doc.pages) pushAll(objects, await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray())
+  const on = new Set(doc.pages.map((p) => `${doc.id}:${p.id}`))
+  const objects = (await inkOf(doc)).filter((o) => on.has(o.ownerId))
   const recordings = await db.recordings.where('ownerKey').equals(doc.id).toArray()
   const ids = new Set<string>()
   if (doc.fileId) ids.add(doc.fileId)

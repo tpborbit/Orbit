@@ -9,7 +9,10 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     /// the theme the bar colour preview was drawn with (its toolbar tap opens a picker)
     fileprivate var previewTheme: ShellTheme?
     struct Group { var title: String?; var rows: [Row]; var footer: String? = nil }
-    struct Page { let id: String; let title: String; let hint: String; let symbol: String; let tint: UIColor; let status: String; let groups: [Group] }
+    struct Page { let id: String; let title: String; let hint: String; let symbol: String; let tint: UIColor; let status: String; let groups: [Group]
+        /// opened from this page, not from the list
+        var parent: String? = nil
+    }
     /// the left side's groups of pages
     private var pages: [(String?, [Page])] = []
     private(set) var pageId = UserDefaults.standard.string(forKey: "orbit-settings-page") ?? "appearance"
@@ -42,6 +45,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         case link(String, String?, () -> Void)
         /// a link that also says what it's set to
         case value(String, String, () -> Void)
+        /// one of several, the chosen one with a tick
+        case choice(String, String?, String, Bool, () -> Void)
         case view(CGFloat, (ShellTheme) -> UIView)
     }
 
@@ -71,7 +76,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         searchBox.addAction(UIAction { [weak self] _ in self?.searched() }, for: .editingChanged)
         backButton.setImage(UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)), for: .normal)
         backButton.accessibilityLabel = "All settings"
-        backButton.addAction(UIAction { [weak self] _ in self?.narrowPage = false; self?.query = ""; self?.searchBox.text = nil; self?.showPage(animated: true) }, for: .touchUpInside)
+        backButton.addAction(UIAction { [weak self] _ in self?.back() }, for: .touchUpInside)
         table.dataSource = self
         table.delegate = self
         table.backgroundColor = .clear
@@ -139,12 +144,12 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
                 NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 12), l.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -5), box.heightAnchor.constraint(equalToConstant: 34)])
                 index.addArrangedSubview(box)
             }
-            for p in list { index.addArrangedSubview(indexRow(p, t)) }
+            for p in list where p.parent == nil { index.addArrangedSubview(indexRow(p, t)) }
         }
     }
 
     private func indexRow(_ p: Page, _ t: ShellTheme) -> UIControl {
-        let on = p.id == pageId && query.isEmpty && !narrow
+        let on = (p.id == pageId || p.id == openPage?.parent) && query.isEmpty && !narrow
         let b = SettingsIndexRow()
         b.accessibilityIdentifier = "settings-page-\(p.id)"
         b.accessibilityLabel = p.title
@@ -197,6 +202,15 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         searchBox.text = nil
         searchBox.resignFirstResponder()
         narrowPage = true
+        showPage(animated: true)
+    }
+
+    private var openPage: Page? { pages.lazy.flatMap { $0.1 }.first { $0.id == self.pageId } }
+    private func back() {
+        if let up = openPage?.parent { return open(up) }
+        narrowPage = false
+        query = ""
+        searchBox.text = nil
         showPage(animated: true)
     }
 
@@ -260,6 +274,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         case .info(let a, let b): return a + " " + b
         case .button(let a, let b, let c, _, _): return a + " " + (b ?? "") + " " + c
         case .link(let a, let b, _): return a + " " + (b ?? "")
+        case .choice(let a, let b, _, _, _): return a + " " + (b ?? "")
         case .value(let a, let b, _): return a + " " + b
         case .view: return ""
         }
@@ -288,9 +303,10 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         // the page: as wide as reads well
         let tx: CGFloat = narrow ? 0 : 24 + iw + 14
         let tw = narrow ? bounds.width : min(780, bounds.width - tx - 8)
-        backButton.isHidden = !(narrow && narrowPage && query.isEmpty)
-        backButton.frame = CGRect(x: 8, y: top + 2, width: 40, height: 40)
-        let hx = narrow ? (backButton.isHidden ? 20 : 50) : tx + 20
+        let sub = openPage?.parent != nil
+        backButton.isHidden = !(query.isEmpty && (narrow ? narrowPage : sub))
+        backButton.frame = CGRect(x: narrow ? 8 : tx + 12, y: top + 2, width: 40, height: 40)
+        let hx = narrow ? (backButton.isHidden ? 20 : 50) : tx + (backButton.isHidden ? 20 : 54)
         let hy = narrow && !query.isEmpty ? top + 48 : top + 6
         // (frames only while not mid-animation)
         let spots: [(UIView, CGRect)] = [(pageTitle, CGRect(x: hx, y: hy, width: tw - 40, height: 28)), (pageHint, CGRect(x: hx, y: hy + 29, width: tw - 40, height: 18)),
@@ -415,9 +431,9 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         let pHandwriting = Page(id: "handwriting", title: "My handwriting", hint: "Type, and it comes out in your hand: Text tool › My handwriting", symbol: "signature", tint: col(140, 98, 206),
              status: handStatus,
              groups: [Group(title: nil, rows: ShellHandwriting.settingsRows(root), footer: "It syncs and is backed up with your notes.")])
-        let pKeep = Page(id: "keep", title: "Where notes are kept", hint: "On this iPad, and in your own cloud if you like", symbol: "tray.full.fill", tint: col(62, 146, 204),
-             status: keepStatus.short, groups: keepGroups())
-        let pStorage = Page(id: "storage", title: "Backup & files", hint: "Copies on this iPad and in your cloud folders", symbol: "externaldrive.fill", tint: col(62, 146, 204),
+        let pKeep = Page(id: "keep", title: "Sync & backup", hint: "Your notes on your other devices, and safe copies of them", symbol: "arrow.triangle.2.circlepath", tint: col(62, 146, 204),
+             status: keepStatus.short, groups: keepGroups(backupStatus))
+        let pStorage = Page(id: "storage", title: "Backup", hint: "Copies on this iPad and in your cloud folders", symbol: "externaldrive.fill", tint: col(62, 146, 204),
              status: backupStatus, groups: [
             Group(title: "Automatic backup", rows: store.backup, footer: "A copy of every notebook is kept on this iPad (Files → On My iPad → Samut → Orbit Backups), and in any cloud folder you turn on."),
             Group(title: "Everything in one file", rows: [
@@ -425,7 +441,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         .button("Restore from backup", "Replaces all data on this iPad", "Restore…", false, { [weak self] in self?.restore() }),
             ]),
             Group(title: "Bring files in", rows: store.bring),
-        ])
+        ], parent: "keep")
         let pCalendars = Page(id: "calendars", title: "Calendars", hint: "Your iPad's calendars in the Planner and Today, where you can add and change events", symbol: "calendar", tint: col(214, 78, 78),
              status: st.calendars.bool("connected") ? "Connected" : "Off", groups: [Group(title: nil, rows: calendarRows())])
         let pData = Page(id: "data", title: "Privacy & data", hint: "What's stored, what's sent, and what's deleted", symbol: "lock.fill", tint: col(96, 104, 120), status: "\(used) used", groups: [
@@ -545,71 +561,182 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         return OrbitBackup.slots.first { on.contains($0.id) }
     }
 
-    private var keepStatus: (short: String, long: String) {
-        guard let slot = keepSlot else { return ("On this iPad", "") }
+    /// how it stands, in plain words: for the list on the left, and the card on top of the page
+    private var keepStatus: (short: String, title: String, long: String, symbol: String, good: Bool) {
+        func ago(_ ms: Double) -> String {
+            let past = Date().timeIntervalSince1970 - ms / 1000
+            if past < 90 { return "just now" }
+            return RelativeDateTimeFormatter().localizedString(for: Date(timeIntervalSince1970: ms / 1000), relativeTo: Date())
+        }
+        guard let slot = keepSlot else {
+            let a = st.account
+            guard !a.str("email").isEmpty else {
+                return ("Only on this iPad", "Only on this iPad", "Choose iCloud below to have your notes on your other iPads too.", "ipad", true)
+            }
+            switch a.str("state") {
+            case "syncing": return ("Syncing…", "Syncing…", "With your Samut account. You can go on working.", "arrow.triangle.2.circlepath", true)
+            case "offline": return ("Offline", "Waiting for the internet", "Your changes are safe on this iPad and go up when you're online.", "wifi.slash", false)
+            case "error": return ("Couldn't sync", "Couldn't sync", a.str("error") + " Your notes are safe on this iPad.", "exclamationmark.icloud", false)
+            default: break
+            }
+            let left = Int(a.num("pending"))
+            if left > 0 { return ("\(left) left", "\(left) change\(left == 1 ? "" : "s") left to go up", "With your Samut account. It goes on by itself.", "arrow.up.circle", true) }
+            let last = a.num("lastSync")
+            return ("Everything is synced", "Everything is synced", "On this iPad and in your Samut account" + (last > 0 ? " · \(ago(last))" : ""), "checkmark.icloud.fill", true)
+        }
         let out = Int(keep.num("out")), into = Int(keep.num("in"))
         switch keep.str("problem") {
-        case "full": return ("\(slot.name) is full", "\(slot.name) is full, so new notes wait on this iPad. Free some space there, and Samut tries again.")
-        case "folder": return ("Can’t reach the folder", "Samut can’t reach the folder right now. Your notes are safe on this iPad and go when it can.")
+        case "full": return ("\(slot.name) is full", "\(slot.name) is full", "New notes wait on this iPad, where they're safe. Free some space there, and Samut goes on by itself.", "exclamationmark.icloud", false)
+        case "folder": return ("Can’t reach \(slot.name)", "Can’t reach \(slot.name)", "Your notes are safe on this iPad and go when it can be reached. If this stays, choose \(slot.name) again below.", "exclamationmark.icloud", false)
         default: break
         }
         if keep.str("phase") == "working" {
             let n = Int(keep.num("total"))
-            return ("Copying…", n > 0 ? "Copying your notebooks: \(Int(keep.num("done"))) of \(n)" : "Copying your notebooks…")
+            return ("Syncing…", "Syncing…", n > 0 ? "\(Int(keep.num("done"))) of \(n) notebooks. You can go on working." : "You can go on working.", "arrow.triangle.2.circlepath", true)
         }
         let up = Int(keep.num("up"))
-        if out > 0 || into > 0 || up > 0 {
+        if out > 0 || into > 0 {
             var words: [String] = []
-            if up > 0, out == 0 { words.append("\(slot.name) is still taking up \(up) file\(up == 1 ? "" : "s")") }
-            if out > 0 { words.append("\(out) still to go to \(slot.name)") }
-            if into > 0 { words.append("\(into) still to come here") }
-            // (everything is in the folder: only the cloud's own upload is left, and that goes by itself)
-            if out == 0, into == 0 { return ("Uploading…", "Your notes are in the folder. " + (words.first ?? "") + ". It goes on by itself while you’re online.") }
-            return ("\(out + into) left to copy", words.joined(separator: " · "))
+            if out > 0 { words.append("\(out) to go to \(slot.name)") }
+            if into > 0 { words.append("\(into) to come to this iPad") }
+            return ("\(out + into) left", "\(out + into) left to sync", words.joined(separator: " · ") + ". It goes on by itself.", "arrow.triangle.2.circlepath", true)
         }
-        return (slot.name, "All your notes are on this iPad and in \(slot.name).")
+        // (everything is in the folder: only the cloud's own upload is left, and that goes by itself)
+        if up > 0 { return ("Uploading…", "Uploading to \(slot.name)", "\(up) file\(up == 1 ? "" : "s") left. It goes on by itself while you're online.", "arrow.up.circle", true) }
+        let at = keep.num("at")
+        return ("Everything is synced", "Everything is synced", "On this iPad and in \(slot.name)" + (at > 0 ? " · \(ago(at))" : ""), "checkmark.icloud.fill", true)
     }
 
-    private func keepGroups() -> [Group] {
-        var out: [Group] = [Group(title: nil, rows: [.info("On this iPad", "Always, also without internet")])]
-        if let slot = keepSlot {
-            out.append(Group(title: "Your own cloud", rows: [
-                .button(slot.name, keepStatus.long, "Check now", false, { OrbitShell.command("keepCheck") }),
-                .link("Stop using \(slot.name)", "Your notes stay on this iPad and in the folder", { OrbitShell.command("keepIn", ["slot": slot.id, "on": false]) }),
-            ], footer: "In the folder “Orbit Sync” in \(OrbitBackup.folderName(slot.id) ?? slot.name). Choose the same folder on your other iPad. A notebook goes across when you close it."))
-        } else {
-            out.append(Group(title: "Your own cloud", rows: [
-                .button("iCloud Drive", "Your notebooks on all your iPads, in your own storage", "Use iCloud", false, { [weak self] in self?.keepChoose("icloud") }),
-                .link("Google Drive, OneDrive or another folder", nil, { [weak self] in self?.keepOther() }),
-            ], footer: "Only you can open them there. Samut’s maker can’t."))
+    /// the card on top of Sync & backup: how it stands, and Sync now
+    private func keepCard(_ t: ShellTheme) -> UIView {
+        let k = keepStatus
+        let v = UIView()
+        v.accessibilityIdentifier = "sync-card"
+        let tint: UIColor = !k.good ? .systemOrange : k.symbol == "checkmark.icloud.fill" ? .systemGreen : t.accentText
+        let circle = UIView()
+        circle.backgroundColor = tint.withAlphaComponent(0.14)
+        circle.layer.cornerRadius = 23
+        let iv = UIImageView(image: UIImage(systemName: k.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)))
+        iv.tintColor = tint
+        iv.contentMode = .center
+        circle.addSubview(iv)
+        let a = UILabel()
+        a.text = k.title
+        a.font = t.font(18, .semibold)
+        a.textColor = t.text
+        a.adjustsFontSizeToFitWidth = true
+        a.minimumScaleFactor = 0.8
+        let b = UILabel()
+        b.text = k.long
+        b.font = t.font(13)
+        b.textColor = t.text2
+        b.numberOfLines = 3
+        let words = UIStackView(arrangedSubviews: [a, b])
+        words.axis = .vertical
+        words.spacing = 3
+        for x in [circle, iv, words] as [UIView] { x.translatesAutoresizingMaskIntoConstraints = false }
+        v.addSubview(circle)
+        v.addSubview(words)
+        var end = words.trailingAnchor.constraint(equalTo: v.trailingAnchor)
+        let slot = keepSlot
+        if slot != nil || !st.account.str("email").isEmpty {
+            var bc = UIButton.Configuration.gray()
+            bc.title = "Sync now"
+            bc.baseForegroundColor = t.accentText
+            bc.baseBackgroundColor = t.hover
+            bc.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = t.font(14, .semibold); return a }
+            let go = UIButton(configuration: bc)
+            go.accessibilityIdentifier = "sync-now"
+            go.translatesAutoresizingMaskIntoConstraints = false
+            go.setContentCompressionResistancePriority(.required, for: .horizontal)
+            go.setContentHuggingPriority(.required, for: .horizontal)
+            go.addAction(UIAction { _ in
+                if slot != nil { OrbitShell.command("keepCheck") }
+                OrbitShell.command("syncNow")
+            }, for: .touchUpInside)
+            v.addSubview(go)
+            NSLayoutConstraint.activate([go.trailingAnchor.constraint(equalTo: v.trailingAnchor), go.centerYAnchor.constraint(equalTo: v.centerYAnchor)])
+            end = words.trailingAnchor.constraint(equalTo: go.leadingAnchor, constant: -10)
         }
-        if !st.account.str("email").isEmpty {
-            let sure = keepSlot != nil && keep.str("phase") == "done"
+        NSLayoutConstraint.activate([
+            circle.leadingAnchor.constraint(equalTo: v.leadingAnchor), circle.centerYAnchor.constraint(equalTo: v.centerYAnchor),
+            circle.widthAnchor.constraint(equalToConstant: 46), circle.heightAnchor.constraint(equalToConstant: 46),
+            iv.centerXAnchor.constraint(equalTo: circle.centerXAnchor), iv.centerYAnchor.constraint(equalTo: circle.centerYAnchor),
+            words.leadingAnchor.constraint(equalTo: circle.trailingAnchor, constant: 13), words.centerYAnchor.constraint(equalTo: v.centerYAnchor), end,
+        ])
+        return v
+    }
+
+    private func keepGroups(_ backup: String) -> [Group] {
+        var out: [Group] = [Group(title: nil, rows: [.view(96, { [weak self] t in self?.keepCard(t) ?? UIView() })])]
+        let slot = keepSlot
+        let signedIn = !st.account.str("email").isEmpty
+        var rows: [Row] = []
+        for (id, symbol, words) in [("icloud", "icloud", "Best for your iPads. Your own storage"), ("gdrive", "externaldrive.connected.to.line.below", "Its app must be on this iPad"),
+                                    ("onedrive", "cloud", "Its app must be on this iPad"), ("other", "folder", "Dropbox, a USB drive, any place in Files")] {
+            let on = slot?.id == id
+            let name = id == "icloud" ? "iCloud" : id == "other" ? "Another folder" : OrbitBackup.slots.first { $0.id == id }?.name ?? id
+            rows.append(.choice(name, on ? "In " + (OrbitSyncFolder.folderName(id) ?? "your folder") : words, symbol, on, { [weak self] in if !on { self?.keepChoose(id) } }))
+        }
+        // (from before there was one list: Dropbox had a line of its own)
+        if slot?.id == "dropbox" { rows.append(.choice("Dropbox", "In " + (OrbitSyncFolder.folderName("dropbox") ?? "your folder"), "shippingbox", true, {})) }
+        rows.append(.choice(signedIn ? "Samut account" : "Only this iPad", signedIn ? "Also for Android and the website" : "No syncing", signedIn ? "person.crop.circle" : "ipad", slot == nil, { [weak self] in self?.keepNone() }))
+        out.append(Group(title: "Sync with", rows: rows, footer: "Notes are always saved on this iPad first, also without internet. Changes go up when you pause or leave Samut, and come in by themselves. Choose the same one on your other iPad."))
+        if let s = slot, s.id == "icloud", OrbitSyncFolder.home != nil, !OrbitSyncFolder.inHome {
+            out.append(Group(title: nil, rows: [.button("Samut has its own place in iCloud now", "Nothing to pick on your next iPad. The old folder stays as it is", "Move", false, { [weak self] in self?.keepMove() })]))
+        }
+        if signedIn, slot != nil {
+            let sure = keep.str("phase") == "done"
             let cloud = keep["cloud"] as? Bool ?? true
-            if sure || !cloud {
-                out.append(Group(title: "Samut’s cloud", rows: [
-                    .toggle("Keep notebooks there too", cloud ? "They go to your Samut account as well" : "Only tasks, planner, cards (without pictures) and focus history go with your account", cloud, { [weak self] v in self?.keepCloud(v) }),
-                ], footer: "What is there already stays there."))
-            } else {
-                out.append(Group(title: "Samut’s cloud", rows: [.info("Signed in", "Notebooks, tasks and planner go with your account")]))
-            }
+            out.append(Group(title: "Samut account", rows: sure || !cloud ? [
+                .toggle("Keep notebooks there too", cloud ? "For Android and the website" : "Only tasks, planner and cards go with your account", cloud, { [weak self] v in self?.keepCloud(v) }),
+            ] : [.info("Signed in", "Notebooks, tasks and planner")]))
         }
+        let places = OrbitBackup.slots.filter { OrbitBackup.isOn($0.id) }.map { $0.id == "local" ? "This iPad" : $0.name }
+        out.append(Group(title: "Backup", rows: [
+            .value("Copies are kept in", places.isEmpty ? "Off" : places.joined(separator: ", "), { [weak self] in self?.open("storage") }),
+            .button("Back up now", backup, "Back up", false, { [weak self] in
+                guard OrbitBackup.anyOn else { self?.root?.toast("Choose where copies are kept first"); return }
+                OrbitShell.command("backupNow", ["all": true])
+            }),
+            .link("Bring a notebook back from a copy", "Pick it in “Orbit Backups”. It's added, nothing is replaced", { [weak self] in
+                self?.root?.go("/documents")
+                self?.root?.notebooks.importFiles()
+            }),
+        ], footer: "Syncing keeps your iPads the same, so something deleted goes everywhere. A backup is a separate copy, with older versions, that stays."))
         return out
     }
 
     private func keepChoose(_ slot: String) {
-        let name = OrbitBackup.slots.first { $0.id == slot }?.name ?? "the folder"
-        if OrbitBackup.folder(slot) != nil { OrbitShell.command("keepIn", ["slot": slot, "on": true]); return }
-        let a = UIAlertController(title: "Choose a folder in \(name)", message: slot == "icloud" ? "In the next window, tap iCloud Drive on the left, then Open at the top. Samut makes its own folder there." : "In the next window, go to the folder you want, then tap Open. Samut makes its own folder there.", preferredStyle: .alert)
+        let name = slot == "icloud" ? "iCloud" : slot == "other" ? "that folder" : OrbitBackup.slots.first { $0.id == slot }?.name ?? "that folder"
+        let ready = OrbitSyncFolder.root(slot) != nil
+        let was = keepSlot
+        if ready, was == nil { OrbitShell.command("keepIn", ["slot": slot, "on": true]); return }
+        var words: [String] = []
+        if let w = was { words.append("Your notes stay on this iPad and in \(w.name). From now on they sync with \(name).") }
+        if !ready {
+            words.append(slot == "icloud" ? "In the next window, tap iCloud Drive on the left, then Open at the top." : "In the next window, go to the folder you want, then tap Open.")
+            words.append("Samut makes its own folder there. On your other iPad, choose the same place.")
+        }
+        let a = UIAlertController(title: "Sync with \(name)?", message: words.joined(separator: "\n\n"), preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.addAction(UIAlertAction(title: "Continue", style: .default) { _ in OrbitShell.command("keepIn", ["slot": slot, "on": true]) })
         root?.present(a)
     }
 
-    private func keepOther() {
-        let a = UIAlertController(title: "Keep notes in", message: nil, preferredStyle: .alert)
-        for s in OrbitBackup.slots where s.id != "local" && s.id != "icloud" { a.addAction(UIAlertAction(title: s.name, style: .default) { [weak self] _ in self?.keepChoose(s.id) }) }
+    private func keepNone() {
+        guard let s = keepSlot else { return }
+        let account = !st.account.str("email").isEmpty
+        let a = UIAlertController(title: "Stop syncing with \(s.name)?", message: "Your notes stay on this iPad, and what is in \(s.name) stays there." + (account ? " Notebooks go with your Samut account again." : " New notes are on this iPad only."), preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Stop", style: .default) { _ in OrbitShell.command("keepIn", ["slot": s.id, "on": false]) })
+        root?.present(a)
+    }
+
+    private func keepMove() {
+        let a = UIAlertController(title: "Move to Samut’s own place in iCloud?", message: "All your notes are copied to iCloud Drive › Samut. The old folder stays as it is. Do the same on your other iPads, so they go on sharing.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Move", style: .default) { _ in OrbitShell.command("keepIn", ["slot": "icloud", "on": true, "home": true]) })
         root?.present(a)
     }
 
@@ -635,7 +762,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     private func storageRows() -> (backup: [Row], bring: [Row]) {
         var rows: [Row] = [], bring: [Row] = []
         for slot in OrbitBackup.slots {
-            let has = OrbitBackup.folder(slot.id) != nil
+            let has = OrbitBackup.place(slot.id) != nil
             let sub = has ? (OrbitBackup.folderName(slot.id) ?? "Folder chosen") : "Off · turn on to choose a folder"
             rows.append(.toggle(slot.id == "local" ? "Save copies on this iPad" : "Back up to \(slot.name)", sub, OrbitBackup.isOn(slot.id), { [weak self] on in
                 guard let self = self else { return }
@@ -1033,6 +1160,17 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             c.secondaryText = hint
             cell.accessoryType = .disclosureIndicator
             cell.selectionStyle = .default
+        case .choice(let title, let hint, let symbol, let on, _):
+            c.text = title
+            c.secondaryText = hint
+            c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
+            c.imageProperties.tintColor = on ? t.accentText : t.text2
+            c.imageProperties.reservedLayoutSize = CGSize(width: 28, height: 28)
+            let tick = UIImageView(image: UIImage(systemName: on ? "checkmark.circle.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 21, weight: .regular)))
+            tick.tintColor = on ? t.accent : t.text3
+            cell.accessoryView = tick
+            cell.selectionStyle = .default
+            cell.accessibilityTraits = on ? [.button, .selected] : .button
         case .value(let title, let value, _):
             c.text = title
             c.secondaryText = value
@@ -1055,7 +1193,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     func tableView(_ tableView: UITableView, didSelectRowAt ip: IndexPath) {
         tableView.deselectRow(at: ip, animated: true)
         switch sections[ip.section].rows[ip.row] {
-        case .link(_, _, let act), .value(_, _, let act): act()
+        case .link(_, _, let act), .value(_, _, let act), .choice(_, _, _, _, let act): act()
         default: break
         }
     }

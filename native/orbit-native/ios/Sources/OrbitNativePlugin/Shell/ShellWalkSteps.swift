@@ -370,7 +370,7 @@ extension SamutWalk {
             read("se-look", say("Change the look", "เปลี่ยนหน้าตา"), say("Themes, colours, fonts and dark mode.", "ธีม สี ฟอนต์ และโหมดมืด"), r, "settings-page-appearance"),
             read("se-pets", say("Pets", "สัตว์เลี้ยง"), say("Choose who walks around your pages.", "เลือกว่าให้ใครมาเดินเล่นบนหน้าของคุณ"), r, "settings-page-pets"),
             read("se-hand", say("My handwriting", "ลายมือของฉัน"), say("Write each letter once. After that you can type in your own hand, in Thai and English.", "เขียนตัวอักษรตัวละครั้ง แล้วพิมพ์ออกมาเป็นลายมือคุณเองได้ ทั้งไทยและอังกฤษ"), r, "settings-page-handwriting"),
-            read("se-keep", say("Keep your notes safe", "เก็บโน้ตให้ปลอดภัย"), say("Your notes stay on this iPad. Turn on **iCloud** here to have them on another one too.", "โน้ตอยู่ใน iPad เครื่องนี้เสมอ เปิด **iCloud** ตรงนี้ถ้าอยากใช้กับอีกเครื่อง"), r, "settings-page-keep"),
+            read("se-keep", say("Keep your notes safe", "เก็บโน้ตให้ปลอดภัย"), say("Your notes stay on this iPad. Choose **iCloud** in Sync & backup to have them on another one too.", "โน้ตอยู่ใน iPad เครื่องนี้เสมอ เลือก **iCloud** ใน Sync & backup ถ้าอยากใช้กับอีกเครื่อง"), r, "settings-page-keep"),
             read("se-help", say("See a tour again", "ดูทัวร์อีกครั้ง"), say("**About & help** has the walkthrough and the full list of everything Samut can do.", "ใน **About & help** มีทัวร์นี้ และรายการทุกอย่างที่ Samut ทำได้"), r, "settings-page-about"),
         ]
     }

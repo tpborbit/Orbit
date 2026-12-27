@@ -11,8 +11,8 @@
 import type { Transaction } from 'dexie'
 import { create } from 'zustand'
 import { db } from '../db/db'
-import { withPagesOf } from '../db/pagesMerge'
-import { purgeTx, wipeTx } from '../db/wipe'
+import { joinDocs } from '../db/pagesMerge'
+import { purgeTx, remoteTx, wipeTx } from '../db/wipe'
 import { filesNeeded } from '../db/trash'
 import { heldBack, notebooksInCloud, onHeldChange, setNotebooksInCloud } from './held'
 import type { CanvasObject, OrbitDocument } from '../db/types'
@@ -72,7 +72,6 @@ export const useSync = create<{
 
 /* ------------------------------ change tracking ------------------------------ */
 
-const remoteTx = new WeakSet<Transaction>()
 let stamp = Date.now()
 const pendingNotes = new Map<string, { table: string; key: string; op: 'put' | 'delete'; when: string; purged?: boolean }>()
 let flushTimer = 0
@@ -80,6 +79,8 @@ let flushTimer = 0
 function note(tx: Transaction | undefined, table: string, key: unknown, op: 'put' | 'delete') {
   if (key === undefined || key === null) return
   if (tx && remoteTx.has(tx)) return // applying a download — not a local change
+  // a backup put in place of what was here isn't the person deleting: nothing goes from the account for it
+  if (tx && wipeTx.has(tx) && op === 'delete') return
   const k = `${table}:${String(key)}`
   const purged = op === 'delete' && table === 'canvasObjects' && !!tx && purgeTx.has(tx)
   pendingNotes.set(k, { table, key: String(key), op, when: new Date().toISOString(), ...(purged ? { purged } : {}) })
@@ -157,6 +158,9 @@ function schedule(ms: number) {
 
 const meta = async <T,>(key: string, fallback: T) => ((await db.syncMeta.get(key))?.value as T | undefined) ?? fallback
 const setMeta = (key: string, value: unknown) => db.syncMeta.put({ key, value })
+
+/** after a backup was restored: what the account has and the backup doesn't comes back with the next download */
+export const downloadAgain = () => setMeta('cursor', 0)
 
 /** Start (or restart after sign-in/out). Safe to call repeatedly.
  *  `choice` answers the 'choose' state (another account's notebooks are on this device). */
@@ -642,7 +646,7 @@ async function pull(first = false): Promise<Set<string>> {
         } else if (r.tbl === 'documents') {
           // pages added here that the other device didn't know about are kept, and it's told
           const doc = r.data as OrbitDocument
-          const both = withPagesOf(doc, (await table.get(r.key)) as OrbitDocument | undefined)
+          const both = joinDocs(doc, (await table.get(r.key)) as OrbitDocument | undefined)
           await table.put(both)
           if (both !== doc) await db.syncOutbox.put({ k: `documents:${r.key}`, table: 'documents', key: r.key, op: 'put', at: ++stamp, when: new Date().toISOString() })
         } else await table.put(r.data)

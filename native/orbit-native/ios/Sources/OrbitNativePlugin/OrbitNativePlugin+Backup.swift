@@ -19,7 +19,15 @@ enum OrbitBackup {
     static func isOn(_ id: String) -> Bool {
         // on this iPad: on unless turned off (Files → On My iPad → Orbit → Orbit Backups)
         if id == "local" { return UserDefaults.standard.object(forKey: "orbit-backup-local-on") as? Bool ?? true }
-        return UserDefaults.standard.bool(forKey: "orbit-backup-\(id)-on") && UserDefaults.standard.data(forKey: bookmarkKey(id)) != nil
+        return UserDefaults.standard.bool(forKey: "orbit-backup-\(id)-on") && (UserDefaults.standard.data(forKey: bookmarkKey(id)) != nil || (id == "icloud" && OrbitSyncFolder.home != nil))
+    }
+    /// where a slot's copies go: the folder picked for it, or for iCloud "Backups" in Samut's own place there
+    static func place(_ id: String) -> URL? {
+        if let u = folder(id) { return u }
+        guard id == "icloud", let h = OrbitSyncFolder.home else { return nil }
+        let u = h.appendingPathComponent("Backups", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
     }
     /// the local copies: the app's own Documents folder, which the Files app shows under On My iPad → Orbit
     static var localFolder: URL {
@@ -47,12 +55,13 @@ enum OrbitBackup {
         return u
     }
 
-    static func remember(_ id: String, _ url: URL) -> Bool {
+    /// (`backup`: copies go there too. A folder picked to sync with isn't switched on for backups by itself)
+    static func remember(_ id: String, _ url: URL, backup: Bool = true) -> Bool {
         let ok = url.startAccessingSecurityScopedResource()
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
         guard let d = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) else { return false }
         UserDefaults.standard.set(d, forKey: bookmarkKey(id))
-        setOn(id, true)
+        if backup { setOn(id, true) }
         return true
     }
 
@@ -69,7 +78,7 @@ enum OrbitBackup {
         let stamp: String = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HHmmss"; return f.string(from: Date()) }()
         for s in slots where isOn(s.id) {
             if let o = only, !o.contains(s.id) { continue }
-            guard let root = folder(s.id) else { missed.append(s.id); continue }
+            guard let root = place(s.id) else { missed.append(s.id); continue }
             var wrote = false
             let ok = root.startAccessingSecurityScopedResource()
             defer { if ok { root.stopAccessingSecurityScopedResource() } }
@@ -101,11 +110,11 @@ enum OrbitBackup {
     }
 
     /// Settings → Storage: pick the folder for a slot (the Files picker opens there if it can)
-    static func pickFolder(_ id: String, from host: UIViewController, done: @escaping (Bool) -> Void) {
+    static func pickFolder(_ id: String, backup: Bool = true, from host: UIViewController, done: @escaping (Bool) -> Void) {
         let p = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
         p.allowsMultipleSelection = false
         if id == "icloud", let ub = FileManager.default.url(forUbiquityContainerIdentifier: nil) { p.directoryURL = ub }
-        let d = FolderPickDelegate { url in done(url.map { remember(id, $0) } ?? false) }
+        let d = FolderPickDelegate { url in done(url.map { remember(id, $0, backup: backup) } ?? false) }
         p.delegate = d
         objc_setAssociatedObject(p, &FolderPickDelegate.key, d, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         host.present(p, animated: true)
@@ -113,7 +122,7 @@ enum OrbitBackup {
 
     static func folderName(_ id: String) -> String? {
         if id == "local" { return "Files → On My iPad → Samut → Orbit Backups" }
-        guard let u = folder(id) else { return nil }
+        guard let u = folder(id) else { return id == "icloud" && OrbitSyncFolder.home != nil ? "iCloud Drive / Samut / Backups" : nil }
         // "iCloud Drive / Orbit Backups": the last two parts of the path
         let parts = u.pathComponents.filter { !$0.hasPrefix("com~") && $0 != "/" && $0 != "Mobile Documents" }
         return parts.suffix(2).joined(separator: " / ")
@@ -168,6 +177,48 @@ enum OrbitSyncFolder {
         return versionReads.removeValue(forKey: Int(read)) ?? []
     }
 
+    /// Samut's own place in iCloud Drive (iCloud Drive › Samut), when this iPad is signed in to iCloud: nothing to pick,
+    /// and the same one on every iPad. Asked for once, off the main thread (the first time can take a moment)
+    private static let homeLock = NSLock()
+    private static var homeURL: URL?
+    static var home: URL? {
+        homeLock.lock()
+        defer { homeLock.unlock() }
+        return homeURL
+    }
+    static func findHome() {
+        let u = FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.com.ponpaul.orbit")?.appendingPathComponent("Documents", isDirectory: true)
+        if let u = u { try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true) }
+        homeLock.lock()
+        homeURL = u
+        homeLock.unlock()
+    }
+    /// the folder a slot syncs in: the one picked for it, or for iCloud Samut's own place
+    static func root(_ slot: String) -> URL? {
+        if slot == "icloud", useHome, let h = home { return h }
+        return OrbitBackup.folder(slot) ?? (slot == "icloud" ? home : nil)
+    }
+    /// a folder was picked in iCloud Drive before Samut had its own place there: it stays in use until it's moved
+    static var useHome: Bool {
+        get { UserDefaults.standard.bool(forKey: "orbit-sync-icloud-home") }
+        set { UserDefaults.standard.set(newValue, forKey: "orbit-sync-icloud-home") }
+    }
+    static var inHome: Bool { home != nil && (useHome || OrbitBackup.folder("icloud") == nil) }
+    static func folderName(_ slot: String) -> String? {
+        if slot == "icloud", inHome { return "iCloud Drive / Samut" }
+        return OrbitBackup.folderName(slot)
+    }
+    /// "Orbit Sync" in it. Picked itself on the second iPad ("choose the same folder"), it is the one: another "Orbit Sync"
+    /// was made inside it, and the two iPads shared nothing. (One made inside it before, with notes in it, goes on being used)
+    static func inside(_ root: URL) -> URL {
+        let nested = root.appendingPathComponent("Orbit Sync", isDirectory: true)
+        guard root.lastPathComponent == "Orbit Sync" else { return nested }
+        let fm = FileManager.default
+        let used = fm.fileExists(atPath: nested.appendingPathComponent("library.json").path) || fm.fileExists(atPath: nested.appendingPathComponent(".library.json.icloud").path)
+        let here = fm.fileExists(atPath: root.appendingPathComponent("library.json").path) || fm.fileExists(atPath: root.appendingPathComponent(".library.json.icloud").path)
+        return used && !here ? nested : root
+    }
+
     static func isOn(_ id: String) -> Bool { _ = offOnce; return UserDefaults.standard.bool(forKey: "orbit-sync-\(id)-on") }
     /// sync folders start off: once, every folder that was switched on before is switched off (the owner's choice)
     private static let offOnce: Void = {
@@ -181,11 +232,11 @@ enum OrbitSyncFolder {
     /// download and waits (outside any file coordination, so iCloud can write it) up to `wait` seconds.
     /// true: here and current · false: not in the folder · nil: not ready (read again later, and never write over it)
     static func ready(_ slot: String, _ path: String, wait: TimeInterval = 8) -> Bool? {
-        guard let root = OrbitBackup.folder(slot) else { return nil }
+        guard let root = root(slot) else { return nil }
         let ok = root.startAccessingSecurityScopedResource()
         defer { if ok { root.stopAccessingSecurityScopedResource() } }
         let fm = FileManager.default
-        let u = root.appendingPathComponent("Orbit Sync", isDirectory: true).appendingPathComponent(path)
+        let u = inside(root).appendingPathComponent(path)
         let placeholder = u.deletingLastPathComponent().appendingPathComponent("." + u.lastPathComponent + ".icloud")
         let cloud = fm.isUbiquitousItem(at: u) || fm.fileExists(atPath: placeholder.path)
         if !cloud {
@@ -211,14 +262,14 @@ enum OrbitSyncFolder {
     }
     static func setOn(_ id: String, _ on: Bool) { UserDefaults.standard.set(on, forKey: "orbit-sync-\(id)-on") }
     /// the slots that sync (a folder picked for it, sync switched on); "local" never syncs (it's this iPad)
-    static var on: [String] { OrbitBackup.slots.map { $0.id }.filter { $0 != "local" && isOn($0) && OrbitBackup.folder($0) != nil } }
+    static var on: [String] { OrbitBackup.slots.map { $0.id }.filter { $0 != "local" && isOn($0) && root($0) != nil } }
 
     /// run with the slot's "Orbit Sync" folder open (security scope + file coordination)
     static func with<T>(_ slot: String, writing: Bool, _ body: (URL) -> T?) -> T? {
-        guard let root = OrbitBackup.folder(slot) else { return nil }
+        guard let root = root(slot) else { return nil }
         let ok = root.startAccessingSecurityScopedResource()
         defer { if ok { root.stopAccessingSecurityScopedResource() } }
-        let dir = root.appendingPathComponent("Orbit Sync", isDirectory: true)
+        let dir = inside(root)
         if writing { try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
         var out: T?
         var err: NSError?
@@ -238,11 +289,14 @@ enum OrbitSyncFolder {
 extension OrbitNativePlugin {
     /// { slots: [{ id, name, folder, on }] } — every storage choice that has a folder
     @objc func syncSlots(_ call: CAPPluginCall) {
-        let list: [[String: Any]] = OrbitBackup.slots.filter { $0.id != "local" }.map { s in
-            ["id": s.id, "name": s.name, "folder": OrbitBackup.folderName(s.id) ?? "", "on": OrbitSyncFolder.isOn(s.id) && OrbitBackup.folder(s.id) != nil]
+        DispatchQueue.global(qos: .userInitiated).async {
+            if OrbitSyncFolder.home == nil { OrbitSyncFolder.findHome() }
+            let list: [[String: Any]] = OrbitBackup.slots.filter { $0.id != "local" }.map { s in
+                ["id": s.id, "name": s.name, "folder": OrbitSyncFolder.folderName(s.id) ?? "", "on": OrbitSyncFolder.isOn(s.id) && OrbitSyncFolder.root(s.id) != nil]
+            }
+            let wanted: [String] = OrbitBackup.slots.map { $0.id }.filter { $0 != "local" && OrbitSyncFolder.isOn($0) }
+            call.resolve(["slots": list, "on": OrbitSyncFolder.on, "wanted": wanted])
         }
-        let wanted: [String] = OrbitBackup.slots.map { $0.id }.filter { $0 != "local" && OrbitSyncFolder.isOn($0) }
-        call.resolve(["slots": list, "on": OrbitSyncFolder.on, "wanted": wanted])
     }
 
     /// { slot, path } → { exists, text? | b64?, modified }
@@ -250,7 +304,7 @@ extension OrbitNativePlugin {
         guard let slot = call.getString("slot"), let path = call.getString("path").flatMap(OrbitSyncFolder.safePath) else { return call.reject("Bad path") }
         let binary = call.getBool("binary") ?? false
         DispatchQueue.global(qos: .utility).async {
-            guard OrbitBackup.folder(slot) != nil else { return call.resolve(["exists": false, "error": "The folder can't be reached"]) }
+            guard OrbitSyncFolder.root(slot) != nil else { return call.resolve(["exists": false, "error": "The folder can't be reached"]) }
             // iCloud: not downloaded (or not current) yet → "pending": the web app skips this folder for now
             switch OrbitSyncFolder.ready(slot, path) {
             case .none: return call.resolve(["exists": true, "pending": true])
@@ -361,6 +415,39 @@ extension OrbitNativePlugin {
         }
     }
 
+    /// { slot, paths } → { at: { path: ms } }: when each last changed (0: not in the folder, or its newest copy isn't here
+    /// yet: iCloud is asked to bring it, and the next look sees it)
+    @objc func syncStat(_ call: CAPPluginCall) {
+        guard let slot = call.getString("slot") else { return call.reject("No slot") }
+        let paths: [String] = (call.getArray("paths", String.self) ?? []).compactMap(OrbitSyncFolder.safePath)
+        DispatchQueue.global(qos: .utility).async {
+            guard let root = OrbitSyncFolder.root(slot) else { return call.reject("The folder can't be reached") }
+            let ok = root.startAccessingSecurityScopedResource()
+            defer { if ok { root.stopAccessingSecurityScopedResource() } }
+            let dir = OrbitSyncFolder.inside(root)
+            let fm = FileManager.default
+            var out: [String: Double] = [:]
+            for p in paths {
+                var u = dir.appendingPathComponent(p)
+                u.removeAllCachedResourceValues()
+                let placeholder = u.deletingLastPathComponent().appendingPathComponent("." + u.lastPathComponent + ".icloud")
+                if fm.isUbiquitousItem(at: u) || fm.fileExists(atPath: placeholder.path) {
+                    let st = (try? u.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]))?.ubiquitousItemDownloadingStatus
+                    if st != .current {
+                        try? fm.startDownloadingUbiquitousItem(at: u)
+                        out[p] = 0
+                        continue
+                    }
+                }
+                let m = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0
+                // (written on two iPads at once: iCloud keeps both, and they're to be joined)
+                let two = m > 0 && !(NSFileVersion.unresolvedConflictVersionsOfItem(at: u) ?? []).isEmpty
+                out[p] = (m * 1000).rounded() + (two ? 1 : 0)
+            }
+            call.resolve(["at": out])
+        }
+    }
+
     /// { slot } → { full, uploading }: what iCloud says about the folder's files. A file is written here at once and goes
     /// up later, so a full iCloud only shows on the files themselves (other clouds don't tell)
     @objc func syncHealth(_ call: CAPPluginCall) {
@@ -368,10 +455,10 @@ extension OrbitNativePlugin {
         DispatchQueue.global(qos: .utility).async {
             var full = false
             var uploading = 0
-            guard let root = OrbitBackup.folder(slot) else { return call.reject("The folder can't be reached") }
+            guard let root = root(slot) else { return call.reject("The folder can't be reached") }
             let ok = root.startAccessingSecurityScopedResource()
             defer { if ok { root.stopAccessingSecurityScopedResource() } }
-            let dir = root.appendingPathComponent("Orbit Sync", isDirectory: true)
+            let dir = OrbitSyncFolder.inside(root)
             let keys: [URLResourceKey] = [.isUbiquitousItemKey, .ubiquitousItemIsUploadedKey, .ubiquitousItemUploadingErrorKey]
             if let list = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: keys) {
                 for case let u as URL in list {
@@ -388,15 +475,19 @@ extension OrbitNativePlugin {
     @objc func syncSet(_ call: CAPPluginCall) {
         guard let slot = call.getString("slot") else { return call.reject("No slot") }
         let on = call.getBool("on") ?? true
+        if call.getBool("home") ?? false { OrbitSyncFolder.useHome = true }
         DispatchQueue.main.async { [weak self] in
-            if !on || OrbitBackup.folder(slot) != nil {
+            if !on || OrbitSyncFolder.root(slot) != nil {
+                // one place at a time: the notes go to the one chosen last
+                if on { for s in OrbitBackup.slots where s.id != slot { OrbitSyncFolder.setOn(s.id, false) } }
                 OrbitSyncFolder.setOn(slot, on)
-                return call.resolve(["on": on && OrbitBackup.folder(slot) != nil])
+                return call.resolve(["on": on])
             }
             guard let host = self?.bridge?.viewController else { return call.resolve(["on": false]) }
             var top: UIViewController = host
             while let p = top.presentedViewController { top = p }
-            OrbitBackup.pickFolder(slot, from: top) { ok in
+            OrbitBackup.pickFolder(slot, backup: false, from: top) { ok in
+                if ok { for s in OrbitBackup.slots where s.id != slot { OrbitSyncFolder.setOn(s.id, false) } }
                 OrbitSyncFolder.setOn(slot, ok)
                 call.resolve(["on": ok])
             }

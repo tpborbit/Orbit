@@ -1,6 +1,8 @@
 // Backup folders: two notebooks with the same title never take each other's place.
 import 'fake-indexeddb/auto'
 import { expect, it, vi } from 'vitest'
+const store = new Map<string, string>()
+vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) })
 vi.mock('../../native', () => ({ isNativeApp: false, OrbitNative: {} }))
 const { db } = await import('../../db/db')
 const { backupName } = await import('./folderBackup')

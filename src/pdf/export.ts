@@ -1,3 +1,4 @@
+import { inkOf } from '../db/boardDoc'
 import { cornellLines } from '../canvas/cornell'
 import {
   PDFDocument,
@@ -435,7 +436,7 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
 async function exportPdf(doc: OrbitDocument, data: CanvasData, opts: ExportOptions): Promise<Uint8Array> {
   // hidden layers stay out of the export
   const hiddenLayers = new Set((doc.layers ?? []).filter((l) => l.hidden).map((l) => l.id))
-  const all = ((await db.canvasObjects.where('ownerId').startsWith(`${doc.id}:`).toArray()) as CanvasObject[]).filter((o) => !hiddenLayers.has(String((o.data as { layer?: string } | undefined)?.layer ?? '')))
+  const all = (await inkOf(doc)).filter((o) => !hiddenLayers.has(String((o.data as { layer?: string } | undefined)?.layer ?? '')))
   const total = doc.pages.length
   const withAnn = opts.annotations !== false
   const withBg = opts.background !== false

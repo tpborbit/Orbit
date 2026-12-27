@@ -3,6 +3,7 @@
  * with Orbit's own pens ported to Swift (native/orbit-ink — tested against src/canvas/ink.ts).
  * This file hands a document to it and stores what comes back, exactly like the classic editor
  * would (same objects in db.canvasObjects), so sync, Android and the web see the changes. */
+import { boardDoc, boardSize } from '../../db/boardDoc'
 import { setTranscribeLang, transcribe, transcribeLang } from '../recording/transcribe'
 import { db } from '../../db/db'
 import type { Board, CanvasObject, InkTool, OrbitDocument, DocLayer } from '../../db/types'
@@ -94,31 +95,7 @@ export interface NativeEditorConfig {
  * Whiteboards in the native editor: one big canvas (its single page has id '' and its items belong to the board).
  * The canvas is as big as what's on it plus room to grow, and grows while you work near its edge.
  */
-const BOARD_MARGIN = 600
 const boards = new Map<string, Board>()
-export function boardDoc(board: Board, size: { w: number; h: number }): OrbitDocument {
-  const now = nowIso()
-  const paper = board.background.color === 'dark' ? 'dark' : board.background.color === 'cream' ? 'cream' : 'white'
-  return {
-    id: board.id,
-    title: board.name,
-    kind: 'notebook',
-    paper,
-    pages: [{ id: '', source: { kind: 'template', template: board.background.pattern === 'none' ? 'blank' : board.background.pattern }, width: size.w, height: size.h, rotation: 0 }],
-    favorite: board.favorite,
-    createdAt: board.createdAt ?? now,
-    updatedAt: board.updatedAt ?? now,
-  } as unknown as OrbitDocument
-}
-/** the canvas size for these items (never smaller than a landscape iPad page, several times over) */
-export function boardSize(objs: CanvasObject[]) {
-  let w = 3200, h = 2400
-  for (const o of objs) {
-    w = Math.max(w, o.x + Math.abs(o.width) + BOARD_MARGIN)
-    h = Math.max(h, o.y + Math.abs(o.height) + BOARD_MARGIN)
-  }
-  return { w: Math.ceil(w / 400) * 400, h: Math.ceil(h / 400) * 400 }
-}
 /** items left or above the canvas (the web board has no edge): everything moves right/down once, together */
 export async function boardIntoView(boardId: string): Promise<CanvasObject[]> {
   const objs = (await db.canvasObjects.where('ownerId').equals(boardId).toArray()) as CanvasObject[]
@@ -400,7 +377,7 @@ export async function openNativeEditor(
     recentDocs.splice(0, recentDocs.length, doc.id, ...recentDocs.filter((id) => id !== doc.id).slice(0, 5))
     trail(`opening ${doc.pages.length}-page notebook`)
     // sync folders: this notebook's items from them first (at most 3 s, then it opens anyway)
-    const fromFolder = await Promise.race([import('../sync/folderSync').then((m) => m.syncNotebook(doc.id, false)).catch(() => 0), new Promise<number>((r) => setTimeout(() => r(0), 3000))])
+    const fromFolder = await Promise.race([import('../sync/folderSync').then((m) => (m.setOpenNotebook(doc.id), m.syncNotebook(doc.id, false))).catch(() => 0), new Promise<number>((r) => setTimeout(() => r(0), 3000))])
     // changed from another device: the notebook kept ready here gets everything again
     if (fromFolder) warmAt.delete(doc.id)
     // kept ready in this window: only what changed since goes across
@@ -1735,6 +1712,7 @@ export async function openNativeEditor(
   } finally {
     openCount = Math.max(0, openCount - 1)
     opening = false
+    void import('../sync/folderSync').then((m) => m.notebookClosed(doc.id))
   }
 }
 

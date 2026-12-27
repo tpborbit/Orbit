@@ -77,6 +77,19 @@ extension EditorViewController {
                     }
                 }
             }),
+            ("sync folder: the folder itself picked on the second iPad", {
+                let fm = FileManager.default
+                let top = fm.temporaryDirectory.appendingPathComponent("samut-inside-\(UUID().uuidString)", isDirectory: true)
+                let picked = top.appendingPathComponent("Orbit Sync", isDirectory: true)
+                try? fm.createDirectory(at: picked, withIntermediateDirectories: true)
+                let a = OrbitSyncFolder.inside(top).path == picked.path
+                let b = OrbitSyncFolder.inside(picked).path == picked.path
+                let nested = picked.appendingPathComponent("Orbit Sync", isDirectory: true)
+                try? fm.createDirectory(at: nested, withIntermediateDirectories: true)
+                try? Data("{}".utf8).write(to: nested.appendingPathComponent("library.json"))
+                let c = OrbitSyncFolder.inside(picked).path == nested.path
+                SelfTest.log(a && b && c ? "sync folder inside PASS" : "sync folder inside FAIL (\(a) \(b) \(c))")
+            }),
             ("native shell: where your notes are kept", {
                 // (the test folder is on since the sync checks: the page says how far it is)
                 guard let r = OrbitShell.root else { return }

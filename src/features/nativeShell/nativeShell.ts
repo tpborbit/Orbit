@@ -39,7 +39,7 @@ import { activeLayers, onAmbienceChange } from '../cafe/ambience'
 import { patchFocusPrefs } from '../../lib/focusRooms'
 import { nativeFocusAction, type NativeFocusCommand } from './nativeFocus'
 import { createFolder, deleteFolder } from '../folders/folders'
-import { flushNotes, useSync, syncNow } from '../../sync/engine'
+import { downloadAgain, flushNotes, useSync, syncNow } from '../../sync/engine'
 import { deleteMyAccount, signOut } from '../../sync/auth'
 import { notebooksInCloud, onHeldChange, setNotebooksInCloud } from '../../sync/held'
 import { setNoAccount } from '../../sync/noAccount'
@@ -601,6 +601,10 @@ export function useNativeShellBridge() {
     // once a day: notebooks changed since their last backup go to the backup folders (if any are on)
     dailyBackup()
     resumeBackups()
+    if (sessionStorage.getItem('samut-folder-off')) {
+      sessionStorage.removeItem('samut-folder-off')
+      setTimeout(() => toast('Your backup is restored. Syncing with your cloud is off now. Turn it on again in Settings › Sync & backup.', 'info', { duration: 12000 }), 2500)
+    }
     void loadCalendars()
     void toolColors().then((c) => ((toolColorsCache = c), push()))
     void (async () => {
@@ -813,6 +817,8 @@ export function useNativeShellBridge() {
           }
           // (what the backup brought is uploaded too: the reload used to come before it was noted)
           await flushNotes()
+          await downloadAgain()
+          if (was.length) sessionStorage.setItem('samut-folder-off', '1') // (said after the reload)
           location.reload()
           break
         }
@@ -1627,8 +1633,8 @@ export function useNativeShellBridge() {
           break
         // ---- Settings → Where your notes are kept: your own cloud folder (it's picked first when there's none)
         case 'keepIn': {
-          const on = await chooseFolder(s('slot'), !!c.on)
-          if (c.on) toast(on ? 'Copying your notebooks to that folder. You can go on working.' : 'No folder chosen, so nothing changed')
+          const on = await chooseFolder(s('slot'), !!c.on, !!c.home)
+          if (c.on) toast(on ? 'Copying your notebooks. You can go on working.' : 'No folder chosen, so nothing changed')
           break
         }
         case 'keepCheck':

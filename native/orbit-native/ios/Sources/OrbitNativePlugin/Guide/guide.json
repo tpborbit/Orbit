@@ -763,8 +763,15 @@
     {
      "id": "choose-an-underline-style",
      "title": "Choose an underline style",
-     "how": "Open the Style menu on the underline bar.",
+     "how": "Tap Style on the underline bar.",
      "more": "Straight, Double, Wavy, Dashed, Dotted, Swoosh, Diamond ends, Ring centre, Star centre, Marker band, Arrow, Bracket.",
+     "where": "Notebook › toolbar › Underline › Style"
+    },
+    {
+     "id": "make-waves-higher-or-closer",
+     "title": "Make waves higher or closer",
+     "how": "In Style, move Height and Spacing.",
+     "more": "To change a line that is there: select it with the lasso and tap Underline.",
      "where": "Notebook › toolbar › Underline › Style"
     },
     {
@@ -2818,35 +2825,35 @@
      "go": "settings:account"
     },
     {
-     "id": "keep-notes-in-icloud",
-     "title": "Keep notes in iCloud",
-     "how": "Tap Use iCloud and choose a folder.",
+     "id": "sync-with-icloud",
+     "title": "Sync with iCloud",
+     "how": "In Sync with, tap iCloud.",
+     "more": "Choose iCloud on your other iPad too. Only one place at a time.",
+     "where": "Settings › Sync & backup",
+     "go": "settings:keep"
+    },
+    {
+     "id": "sync-with-another-cloud",
+     "title": "Sync with another cloud",
+     "how": "In Sync with, tap Google Drive, OneDrive or Another folder, and pick a folder once.",
      "more": "Choose the same folder on your other iPad.",
-     "where": "Settings › Where notes are kept",
+     "where": "Settings › Sync & backup",
      "go": "settings:keep"
     },
     {
-     "id": "use-another-cloud-folder",
-     "title": "Use another cloud folder",
-     "how": "Tap Google Drive, OneDrive or another folder.",
-     "more": "Dropbox works too.",
-     "where": "Settings › Where notes are kept",
+     "id": "see-if-everything-is-synced",
+     "title": "See if everything is synced",
+     "how": "The card on top says so. Sync now checks at once.",
+     "more": "Changes go up when you pause or leave Samut. To stop, tap the last line in Sync with. Your notes stay on the iPad.",
+     "where": "Settings › Sync & backup",
      "go": "settings:keep"
     },
     {
-     "id": "check-or-stop-your-folder",
-     "title": "Check or stop your folder",
-     "how": "Tap Check now, or Stop using the folder.",
-     "more": "Your notes stay on the iPad and in the folder.",
-     "where": "Settings › Where notes are kept",
-     "go": "settings:keep"
-    },
-    {
-     "id": "skip-samut-s-cloud",
-     "title": "Skip Samut’s cloud",
+     "id": "keep-notebooks-out-of-your-samut-account",
+     "title": "Keep notebooks out of your Samut account",
      "how": "Turn off Keep notebooks there too.",
-     "more": "Shown when signed in and your own folder is up to date.",
-     "where": "Settings › Where notes are kept › Samut’s cloud",
+     "more": "Shown when signed in and your own cloud is up to date.",
+     "where": "Settings › Sync & backup › Samut account",
      "go": "settings:keep"
     },
     {
@@ -2854,7 +2861,7 @@
      "title": "Turn on automatic backup",
      "how": "Switch on Save copies on this iPad or a Back up to folder.",
      "more": "iCloud Drive, Google Drive, OneDrive, Dropbox or another folder.",
-     "where": "Settings › Backup & files › Automatic backup",
+     "where": "Settings › Sync & backup › Copies are kept in",
      "go": "settings:storage"
     },
     {
@@ -2862,14 +2869,14 @@
      "title": "Set backup options",
      "how": "Choose How often and Older copies kept, or tap Back up now.",
      "more": "Change a backup folder is here too.",
-     "where": "Settings › Backup & files",
+     "where": "Settings › Sync & backup › Copies are kept in",
      "go": "settings:storage"
     },
     {
      "id": "back-up-everything",
      "title": "Back up everything",
      "how": "Tap Back up to make one zip file.",
-     "where": "Settings › Backup & files › Everything in one file",
+     "where": "Settings › Sync & backup › Copies are kept in › Everything in one file",
      "go": "settings:storage"
     },
     {
@@ -2877,14 +2884,14 @@
      "title": "Restore a backup",
      "how": "Tap Restore and choose the zip.",
      "more": "It replaces everything on this iPad.",
-     "where": "Settings › Backup & files › Everything in one file",
+     "where": "Settings › Sync & backup › Copies are kept in › Everything in one file",
      "go": "settings:storage"
     },
     {
      "id": "bring-files-from-the-cloud",
      "title": "Bring files from the cloud",
      "how": "Tap Import under Bring files in.",
-     "where": "Settings › Backup & files",
+     "where": "Settings › Sync & backup › Copies are kept in",
      "go": "settings:storage"
     },
     {

@@ -2,6 +2,7 @@
  * Each notebook goes as its Orbit file: a PDF any app opens, with Orbit's editable data inside. The native side
  * keeps the last 10 copies in Versions/. Backed up only when a notebook closes, only if it changed, at most once
  * every 30 minutes per notebook, and never while a notebook is open (building the file is heavy). */
+import { boardAsNotebook } from '../../db/boardDoc'
 import { db } from '../../db/db'
 import { OrbitNative, isNativeApp } from '../../native'
 import type { OrbitDocument } from '../../db/types'
@@ -29,14 +30,30 @@ export async function backupTargetsOn(): Promise<boolean> {
   return (await OrbitNative.backupTargets().catch(() => ({ on: false }))).on
 }
 
+const NAME_KEY = 'orbit-folder-backup-name' // docId → the file name its copy has
+const names = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(NAME_KEY) || '{}') as Record<string, string>
+  } catch {
+    return {}
+  }
+}
+const plainName = (s: string) => (s || 'Untitled').replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 120).toLowerCase()
+
 /** the copy's file name: the notebook's title, and for a second notebook with the same title (in another folder) a few
- *  letters of its own, so the two never take each other's place in the backup folder */
+ *  letters of its own, so the two never take each other's place in the backup folder. It keeps that name as long as its
+ *  title stays: when the first one was deleted, the second took over its file, and the first one's copy was gone */
 export async function backupName(doc: OrbitDocument): Promise<string> {
-  const plain = (s: string) => (s || 'Untitled').replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 120).toLowerCase()
   const name = doc.title || 'Untitled'
-  const same = await db.documents.filter((d) => d.id !== doc.id && plain(d.title) === plain(name)).toArray()
-  const first = same.every((d) => doc.createdAt < d.createdAt || (doc.createdAt === d.createdAt && doc.id < d.id))
-  return first ? name : `${name.slice(0, 100)} (${doc.id.slice(0, 6)})`
+  const own = `${name.slice(0, 100)} (${doc.id.slice(0, 6)})`
+  const kept = names()
+  if (kept[doc.id] === name || kept[doc.id] === own) return kept[doc.id]
+  const taken = Object.entries(kept).some(([id, n]) => id !== doc.id && plainName(n) === plainName(name))
+  const same = taken ? [] : await db.documents.filter((d) => d.id !== doc.id && plainName(d.title) === plainName(name)).toArray()
+  const first = !taken && same.every((d) => doc.createdAt < d.createdAt || (doc.createdAt === d.createdAt && doc.id < d.id))
+  kept[doc.id] = first ? name : own
+  localStorage.setItem(NAME_KEY, JSON.stringify(kept))
+  return kept[doc.id]
 }
 
 const NOT_WRITTEN = 'not written'
@@ -56,7 +73,8 @@ const setMissed = (id: string, slots: string[]) => {
 }
 /** one notebook into the backup folders (skipped when nothing changed since the last time, unless `force`) */
 async function backupOne(id: string, force: boolean): Promise<boolean> {
-  const doc = await db.documents.get(id)
+  // (a whiteboard goes as a notebook with one big page)
+  const doc = (await db.documents.get(id)) ?? (await boardAsNotebook(id))
   if (!doc) return false
   const done = doneMap()
   // unchanged, but a folder didn't take the last copy (iCloud out of reach while "On this iPad" was fine): only that one
@@ -190,7 +208,7 @@ export const backupLong = () => [...long]
 export function backupChanged(all = false, progress?: (done: number, total: number) => void): Promise<number> {
   running = running.catch(() => 0).then(async () => {
     if (!(await backupTargetsOn())) return 0
-    const docs = await db.documents.toArray()
+    const docs: Array<{ id: string; updatedAt: string }> = [...(await db.documents.toArray()), ...(await db.boards.toArray())]
     const done = doneMap()
     const todo = all ? docs : docs.filter((d) => done[d.id] !== d.updatedAt || missedMap()[d.id])
     let n = 0

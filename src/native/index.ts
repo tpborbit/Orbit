@@ -141,8 +141,10 @@ interface OrbitNativePlugin {
   syncRead(o: { slot: string; path: string; binary?: boolean }): Promise<{ exists: boolean; pending?: boolean; text?: string; b64?: string; modified?: number; error?: string; /** other versions iCloud kept of it, and the number of this read */ others?: string[]; at?: number }>
   /** `settled`: the other versions of that read (`at`) are in this one */
   syncWrite(o: { slot: string; path: string; text?: string; b64?: string; settled?: number }): Promise<{ ok: boolean }>
+  /** when files in the folder last changed (ms; 0: not there), and iCloud is asked to bring them */
+  syncStat(o: { slot: string; paths: string[] }): Promise<{ at: Record<string, number> }>
   syncList(o: { slot: string; dir?: string }): Promise<{ names: string[] }>
-  syncSet(o: { slot: string; on: boolean }): Promise<{ on: boolean }>
+  syncSet(o: { slot: string; on: boolean; /** iCloud: Samut's own place there from now on, not the folder picked before */ home?: boolean }): Promise<{ on: boolean }>
   /** has the cloud's own app said the storage is full? (iCloud Drive) */
   syncHealth(o: { slot: string }): Promise<{ full: boolean; uploading?: number }>
   /** iPad windows: tell the other Orbit windows what changed ({ tables }) */

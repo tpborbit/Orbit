@@ -121,6 +121,8 @@ export async function addFromBackup(file: Blob): Promise<number> {
 }
 
 export async function deleteAllData() {
+  // (the person's own cloud folder off first: it put everything back at the next start)
+  await import('../features/sync/folderSync').then((m) => m.foldersOff()).catch(() => {})
   await db.delete()
   localStorage.removeItem('orbit-focus')
   localStorage.removeItem('orbit-tool-options')
