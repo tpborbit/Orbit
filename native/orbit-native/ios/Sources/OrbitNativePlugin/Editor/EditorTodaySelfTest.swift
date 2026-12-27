@@ -400,7 +400,9 @@ extension SelfTest {
         func after(_ s: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: f) }
         func end() {
             let name = id + (thai ? " thai" : "")
-            log(stuck.isEmpty && w.passed.isEmpty ? "walk \(name) PASS (\(w.lit.count) lit)" : "walk \(name) FAIL (stuck \(stuck), not there \(w.passed), \(w.lit.count) lit)")
+            let fine: Set<String> = ["undo", "cd-first", "st-play"] // (nothing written; there are decks; no videos)
+            let gone = w.passed.filter { !fine.contains($0) }
+            log(stuck.isEmpty && gone.isEmpty && !w.lit.isEmpty ? "walk \(name) PASS (\(w.lit.count) lit)" : "walk \(name) FAIL (stuck \(stuck), not there \(w.passed), \(w.lit.count) lit)")
             SamutWalk.stop()
             SamutWalk.pretendThai = nil
             SamutWalk.seen = seen

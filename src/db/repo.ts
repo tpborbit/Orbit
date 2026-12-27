@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
     notifications: false,
     preset: '25/5',
   },
-  toolbar: ['select', 'hand', 'pen', 'pencil', 'highlighter', 'eraser', 'text', 'shape', 'image', 'sticker', 'laser', 'record', 'connector', 'ruler', 'insert'],
+  toolbar: ['select', 'hand', 'pen', 'pencil', 'highlighter', 'eraser', 'text', 'shape', 'underline', 'tape', 'image', 'sticker', 'laser', 'record', 'connector', 'ruler', 'insert'],
   accent: 'blue',
   seeded: false,
 }
@@ -60,7 +60,9 @@ export function normalizeSettings(s: Partial<Settings> | undefined): Settings {
   const seen = new Set<string>(merged.toolbarSeen ?? OLD)
   for (const it of ALL) {
     if (seen.has(it) || merged.toolbar.includes(it)) continue
-    const at = merged.toolbar.indexOf('insert')
+    // (underline and tape beside Shapes, where the iPad puts them)
+    const shape = it === 'underline' || it === 'tape' ? Math.max(merged.toolbar.indexOf('shape'), merged.toolbar.indexOf('underline')) : -1
+    const at = shape >= 0 ? shape + 1 : merged.toolbar.indexOf('insert')
     merged.toolbar = at >= 0 ? [...merged.toolbar.slice(0, at), it, ...merged.toolbar.slice(at)] : [...merged.toolbar, it]
   }
   merged.toolbarSeen = [...ALL]

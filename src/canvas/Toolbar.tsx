@@ -33,7 +33,9 @@ import {
   Highlighter,
   ImagePlus,
   Sticker,
+  RectangleHorizontal,
   Ruler,
+  Underline,
   Lasso,
   ListChecks,
   Lock,
@@ -52,7 +54,6 @@ import {
   Plus,
   Redo2,
   Repeat,
-  RectangleHorizontal,
   Scan,
   Shapes,
   SlidersHorizontal,
@@ -158,6 +159,8 @@ export const TOOLBAR_ICON: Record<ToolbarItem, ReactNode> = {
   laser: TOOL_META.laser.icon,
   record: <Mic size={20} />,
   ruler: <Ruler size={20} />,
+  underline: <Underline size={20} />,
+  tape: <RectangleHorizontal size={20} />,
   insert: <Plus size={20} />,
 }
 
@@ -365,8 +368,8 @@ export function MainToolbar({
               penBtn
             ) : it === 'select' ? (
               selectBtn
-            ) : it === 'ruler' ? (
-              null // (the ruler is in the iPad's editor)
+            ) : it === 'ruler' || it === 'underline' || it === 'tape' ? (
+              null // (these are in the iPad's editor)
             ) : it === 'record' ? (
               recordKey ? <RecordButton key="record" recordKey={recordKey} recordTitle={recordTitle ?? ''} /> : null
             ) : it === 'sticker' ? (

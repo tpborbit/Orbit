@@ -160,6 +160,10 @@ extension EditorViewController {
                 r.pages["/"]?.openCardStudy(deck: first.str("deck"), all: true)
                 after(4) {
                     guard let study = top() as? ShellCardStudy else { SelfTest.log("covered card study FAIL (no sheet)"); return }
+                    // (due first: other cards of the deck may come before it)
+                    var tries = 0
+                    while tries < 20, !(study.queue.first?["cover"] is [String: Any]) { study.skip(); tries += 1 }
+                    study.view.layoutIfNeeded()
                     let pic = find(study.view, "shell-card-picture") as? UIImageView
                     SelfTest.log(pic?.image != nil ? "covered card study PASS" : "covered card study FAIL (no picture)")
                     SelfTest.picture("card-covered")

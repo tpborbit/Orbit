@@ -76,7 +76,9 @@ enum SamutWalk {
         w.walk.begin(t)
     }
 
-    static func stop() {
+    /// `only`: this one, if it is still the one on screen (another tour may have started while it faded)
+    static func stop(_ only: WalkView? = nil) {
+        if let o = only, window?.walk !== o { return }
         window?.walk.end()
         window?.isHidden = true
         window = nil
@@ -188,8 +190,18 @@ enum SamutWalk {
         while let s = up {
             if let sc = s as? UIScrollView {
                 let r = v.convert(v.bounds, to: sc)
-                let tall = sc.contentSize.height > sc.bounds.height + 1
-                sc.scrollRectToVisible(tall ? r.insetBy(dx: 0, dy: -min(230, max(20, (sc.bounds.height - r.height) / 2))) : r.insetBy(dx: -30, dy: 0), animated: true)
+                let inset = sc.adjustedContentInset
+                var o = sc.contentOffset
+                if sc.contentSize.height > sc.bounds.height + 1 {
+                    // room above and below for the card
+                    let far: CGFloat = max(-inset.top, sc.contentSize.height + inset.bottom - sc.bounds.height)
+                    o.y = min(max(r.midY - sc.bounds.height * 0.42, -inset.top), far)
+                }
+                if sc.contentSize.width > sc.bounds.width + 1 {
+                    let far: CGFloat = max(-inset.left, sc.contentSize.width + inset.right - sc.bounds.width)
+                    o.x = min(max(r.midX - sc.bounds.width / 2, -inset.left), far)
+                }
+                if abs(o.x - sc.contentOffset.x) > 1 || abs(o.y - sc.contentOffset.y) > 1 { sc.setContentOffset(o, animated: true) }
             }
             up = s.superview
         }
@@ -339,7 +351,7 @@ final class WalkView: UIView {
         // (left on purpose: the main tour isn't pushed again)
         if let t = tour { SamutWalk.seen.insert(t.id) }
         end()
-        OrbitMotion.fade(0.2, { self.alpha = 0 }, done: { SamutWalk.stop() })
+        OrbitMotion.fade(0.2, { self.alpha = 0 }, done: { SamutWalk.stop(self) })
     }
 
     func tappedNext() {
@@ -373,9 +385,8 @@ final class WalkView: UIView {
     private func well() {
         advancing = true
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        hint.text = "✓ " + SamutWalk.say("Nice", "เยี่ยม")
+        hint.attributedText = NSAttributedString(string: "✓ " + SamutWalk.say("Nice", "เยี่ยม"), attributes: [.font: UIFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: UIColor.systemGreen])
         hint.isHidden = false
-        hint.textColor = .systemGreen
         OrbitMotion.pop(hint)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
             guard let self = self, self.tour != nil else { return }
@@ -401,9 +412,12 @@ final class WalkView: UIView {
         words.attributedText = WalkView.bold(s.body, t)
         let doing = s.done != nil
         hint.isHidden = !doing
-        hint.text = "☝︎ " + SamutWalk.say("Your turn", "ลองเลย")
-        hint.font = .systemFont(ofSize: 15, weight: .semibold)
-        hint.textColor = t.paper ? t.accent : t.accentText
+        let tone: UIColor = t.paper ? t.accent : t.accentText
+        let mark = NSTextAttachment()
+        mark.image = UIImage(systemName: "hand.tap.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))?.withTintColor(tone, renderingMode: .alwaysOriginal)
+        let line = NSMutableAttributedString(attachment: mark)
+        line.append(NSAttributedString(string: " " + SamutWalk.say("Your turn", "ลองเลย"), attributes: [.font: UIFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: tone]))
+        hint.attributedText = line
         var c = nextButton.configuration ?? .filled()
         c.title = s.nextWord ?? (index == steps.count - 1 ? SamutWalk.say("Done", "เสร็จแล้ว") : SamutWalk.say("Next", "ถัดไป"))
         c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 15, weight: .semibold); return a }

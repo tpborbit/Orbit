@@ -62,6 +62,8 @@ export type InkTool = 'pen' | 'fountain' | 'ballpoint' | 'brush' | 'pencil' | 'h
 /** Items that can appear in the canvas toolbar, in the user's chosen order. */
 export type ToolbarItem =
   | 'select'
+  | 'underline'
+  | 'tape'
   | 'hand'
   | 'pen'
   | 'pencil'

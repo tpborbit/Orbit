@@ -20,6 +20,8 @@ export const TOOLBAR_ITEM_LABEL: Record<ToolbarItem, string> = {
   sticker: 'Stickers & GIFs',
   laser: 'Laser pointer',
   record: 'Audio recording',
+  underline: 'Underline',
+  tape: 'Washi tape',
   ruler: 'Ruler',
   insert: 'Insert menu (+)',
 }
