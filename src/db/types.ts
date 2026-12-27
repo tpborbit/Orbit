@@ -600,6 +600,17 @@ export type UiStyle = 'original' | 'cute' | 'minimal' | 'paper' | 'midnight'
 /** Paper theme colours (from the 2027 planners) */
 export type PaperPalette = 'muted' | 'sage' | 'blush' | 'ocean' | 'pink'
 
+/** how a deck is studied; only what differs from normal is kept */
+export interface CardStudyOptions {
+  order?: 'random' | 'deck'
+  /** cards each time (missing = all) */
+  count?: number
+  /** which side is shown first (missing = the question) */
+  show?: 'back' | 'mixed'
+  /** missing = due now */
+  which?: 'all' | 'hard'
+}
+
 export interface Settings {
   id: 'settings'
   theme: ThemePref
@@ -639,6 +650,8 @@ export interface Settings {
   customIcons?: Record<string, IconChoice>
   /** flashcards: new cards a day for a deck, by its name (0 = all of them at once); missing = Orbit's own pace */
   newCardsPerDay?: Record<string, number>
+  /** flashcards: a deck's study options (iPad), by its name ('*' = Today's cards of all decks); missing = normal */
+  cardStudy?: Record<string, CardStudyOptions>
   seeded: boolean
 }
 

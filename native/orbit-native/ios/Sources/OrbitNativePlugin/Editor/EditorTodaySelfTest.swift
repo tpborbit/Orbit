@@ -307,6 +307,83 @@ extension EditorViewController {
                 a.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: a.length)) { v, _, _ in if (v as? UIColor) == .systemBlue { blue = true } }
                 SelfTest.log(blue ? "cards cloze blank PASS" : "cards cloze blank FAIL")
             }),
+            ("native shell: flash card options and full screen", {
+                guard let r = OrbitShell.root, let page = r.pages["/"] else { return }
+                r.go("/")
+                let deck = "Selftest options"
+                let lines: [String] = (1...24).map { "Term \($0) :: meaning \($0)" }
+                OrbitShell.command("cardsAdd", ["deck": deck, "text": lines.joined(separator: "\n")])
+                func top() -> UIViewController? {
+                    var vc = r.window?.rootViewController
+                    while let above = vc?.presentedViewController { vc = above }
+                    return vc
+                }
+                func find(_ v: UIView, _ id: String) -> UIView? { v.accessibilityIdentifier == id ? v : v.subviews.lazy.compactMap { find($0, id) }.first }
+                func after(_ s: Double, _ run: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: run) }
+                // up to 12 s: test Macs are slow
+                func soon(_ what: String, _ tries: Int, _ ok: @escaping () -> Bool, _ then: @escaping () -> Void) {
+                    if ok() { SelfTest.log("\(what) PASS"); then(); return }
+                    guard tries > 0 else {
+                        SelfTest.log("\(what) FAIL")
+                        ShellCardStudy.wantsFull = false
+                        (top() as? ShellCardStudy)?.dismiss(animated: false)
+                        OrbitShell.command("deckDelete", ["deck": deck])
+                        SelfTest.busy -= 1
+                        return
+                    }
+                    after(0.5) { soon(what, tries - 1, ok, then) }
+                }
+                SelfTest.busy += 1
+                ShellCardStudy.wantsFull = false
+                soon("card options deck", 24, { ShellPage.cardDecks(OrbitShell.state.cards).first { $0.name == deck }?.total == 24 }) {
+                    page.openCardStudy(deck: deck)
+                    soon("card options study", 24, { (top() as? ShellCardStudy)?.queue.count == 20 }) {
+                        guard let study = top() as? ShellCardStudy else { return }
+                        study.openOptions()
+                        soon("card options sheet", 24, { (top() as? UINavigationController)?.topViewController is ShellCardOptions }) {
+                            guard let options = (top() as? UINavigationController)?.topViewController as? ShellCardOptions else { return }
+                            options.setCount(10)
+                            options.set("order", "random")
+                            SelfTest.log("snap cards-options")
+                            after(5) {
+                                SelfTest.log(study.queue.count == 10 ? "card options apply PASS" : "card options apply FAIL (\(study.queue.count) cards)")
+                                options.dismiss(animated: false)
+                                soon("card options saved", 24, { ShellCardChoice.saved(deck).count == 10 && ShellCardChoice.saved(deck).order == "random" }) {
+                                    study.reveal()
+                                    let first: String = study.queue.first?.str("id") ?? ""
+                                    study.toggleFull()
+                                    soon("card full screen", 24, { study.full && top() === study && study.view.window != nil }) {
+                                        let kept = study.queue.first?.str("id") == first && find(study.view, "shell-card-grade-2") != nil
+                                        SelfTest.log(kept ? "card full keeps the card PASS" : "card full keeps the card FAIL")
+                                        SelfTest.log("snap cards-full")
+                                        after(5) {
+                                            study.grade(2)
+                                            study.toggleFull()
+                                            soon("card leaves full screen", 24, { !study.full && top() === study && study.view.window != nil }) {
+                                                study.undo()
+                                                let back = study.queue.first?.str("id") == first
+                                                SelfTest.log(back ? "card undo after full screen PASS" : "card undo after full screen FAIL")
+                                                // the ten of this sitting, then what's left
+                                                for _ in 0..<10 {
+                                                    study.reveal()
+                                                    study.grade(2)
+                                                }
+                                                soon("card limit end", 24, { find(study.view, "shell-card-another") != nil }) {
+                                                    let said: String = (find(study.view, "shell-card-left") as? UILabel)?.text ?? ""
+                                                    SelfTest.log(said == "10 done. 10 more are due." ? "card limit words PASS" : "card limit words FAIL (\(said))")
+                                                    study.dismiss(animated: false)
+                                                    OrbitShell.command("deckDelete", ["deck": deck])
+                                                    SelfTest.busy -= 1
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }),
         ] + studyShellSteps()
     }
 }

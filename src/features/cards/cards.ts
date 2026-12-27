@@ -7,7 +7,7 @@
  */
 import { addDays } from 'date-fns'
 import { db } from '../../db/db'
-import type { CardCover, Flashcard } from '../../db/types'
+import type { CardCover, CardStudyOptions, Flashcard } from '../../db/types'
 import { getSettings, updateSettingsWith } from '../../db/repo'
 import { newId, nowIso, toDateKey } from '../../lib/util'
 import { neverStudied } from './pace'
@@ -237,12 +237,37 @@ export async function renameDeck(from: string, to: string) {
         t.updatedAt = now
       })
   })
-  // so does its number of new cards a day (joining a deck that has its own keeps that one)
-  if ((await getSettings()).newCardsPerDay?.[from] === undefined) return
-  await updateSettingsWith(({ newCardsPerDay: all }) => {
-    if (all?.[from] === undefined) return {}
-    const { [from]: n, ...rest } = all
-    return { newCardsPerDay: { ...rest, [name]: rest[name] ?? n } }
+  // so do its number of new cards a day and its study options (joining a deck that has its own keeps that one)
+  const s = await getSettings()
+  if (s.newCardsPerDay?.[from] === undefined && s.cardStudy?.[from] === undefined) return
+  await updateSettingsWith(({ newCardsPerDay, cardStudy }) => ({
+    ...(newCardsPerDay?.[from] === undefined ? {} : { newCardsPerDay: moveKey(newCardsPerDay, from, name) }),
+    ...(cardStudy?.[from] === undefined ? {} : { cardStudy: moveKey(cardStudy, from, name) }),
+  }))
+}
+
+/** `from`'s value goes to `to`, unless that has one already */
+function moveKey<T>(all: Record<string, T>, from: string, to: string): Record<string, T> {
+  const { [from]: v, ...rest } = all
+  return { ...rest, [to]: rest[to] ?? v }
+}
+
+/** only known values that differ from normal */
+export function cleanStudyOptions(o: Record<string, unknown>): CardStudyOptions {
+  const out: CardStudyOptions = {}
+  if (o.order === 'random' || o.order === 'deck') out.order = o.order
+  if (typeof o.count === 'number' && Number.isFinite(o.count) && o.count >= 1) out.count = Math.min(999, Math.round(o.count))
+  if (o.show === 'back' || o.show === 'mixed') out.show = o.show
+  if (o.which === 'all' || o.which === 'hard') out.which = o.which
+  return out
+}
+
+/** change some of a deck's study options; null = back to normal */
+export async function setStudyOptions(deck: string, patch: Record<string, unknown> | null) {
+  await updateSettingsWith(({ cardStudy: all }) => {
+    const { [deck]: old, ...rest } = all ?? {}
+    const next = patch === null ? {} : cleanStudyOptions({ ...old, ...patch })
+    return { cardStudy: Object.keys(next).length ? { ...rest, [deck]: next } : rest }
   })
 }
 
@@ -259,7 +284,9 @@ export const practiseTitle = (deck: string) => `Practise cards: ${deck}`
 
 export async function deleteDeck(deck: string) {
   await deleteCards(await db.cards.where('deck').equals(deck).toArray())
-  if ((await getSettings()).newCardsPerDay?.[deck] !== undefined) await setNewPerDay(deck, null)
+  const s = await getSettings()
+  if (s.newCardsPerDay?.[deck] !== undefined) await setNewPerDay(deck, null)
+  if (s.cardStudy?.[deck] !== undefined) await setStudyOptions(deck, null)
 }
 
 /** start a deck over: every card new and due today */

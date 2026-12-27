@@ -381,7 +381,9 @@ final class ShellCardQuiz: UIViewController {
 
 extension ShellPage {
     func openCardQuiz(deck: String) {
-        let qs = ShellCardQuiz.make(st.cards.filter { $0.str("deck") == deck })
+        // the deck's "cards each time", else 10 (always in a new random order)
+        let each: Int = ShellCardChoice.saved(deck).count
+        let qs = ShellCardQuiz.make(st.cards.filter { $0.str("deck") == deck }, n: each > 0 ? each : 10)
         guard !qs.isEmpty else {
             let a = UIAlertController(title: "Not enough cards for a quiz", message: "A quiz needs at least 4 cards with different answers in “\(deck)”.", preferredStyle: .alert)
             a.addAction(UIAlertAction(title: "OK", style: .cancel))
