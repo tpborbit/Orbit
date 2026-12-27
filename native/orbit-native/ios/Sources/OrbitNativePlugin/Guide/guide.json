@@ -48,6 +48,14 @@
      "more": "What’s new lists the latest changes; the tips show gestures you can’t see.",
      "where": "Settings › About & help › What’s new",
      "go": "settings:about"
+    },
+    {
+     "id": "take-the-walkthrough",
+     "title": "Take the walkthrough",
+     "how": "Open About & help, then Walkthrough.",
+     "more": "Samut opens the real pages and you tap the real buttons. Start here is the main one; each page has its own.",
+     "where": "Settings › About & help",
+     "go": "settings:about"
     }
    ]
   },
@@ -2419,6 +2427,42 @@
      "more": "Turn off is in the same menu.",
      "where": "Today › Flashcards",
      "go": "/"
+    },
+    {
+     "id": "study-options",
+     "title": "Study options",
+     "how": "While studying, tap the sliders button at the top.",
+     "more": "Choose the order, how many cards, which side first and which cards. Each deck remembers its own.",
+     "where": "Flashcards › study",
+     "go": "/"
+    },
+    {
+     "id": "random-order",
+     "title": "Random order",
+     "how": "In Study options, set Order to Random.",
+     "more": "Cards are shuffled again each time you study.",
+     "where": "Study options"
+    },
+    {
+     "id": "cards-each-time",
+     "title": "Cards each time",
+     "how": "In Study options, choose 10, 20, 50, 100 or your own number.",
+     "more": "At the end you can take another round.",
+     "where": "Study options"
+    },
+    {
+     "id": "only-the-hard-ones",
+     "title": "Only the hard ones",
+     "how": "In Study options, set Which cards to Only hard ones.",
+     "more": "Cards that aren’t due are practice: their dates don’t change.",
+     "where": "Study options"
+    },
+    {
+     "id": "full-screen-cards",
+     "title": "Full-screen cards",
+     "how": "While studying, tap the arrows at the top.",
+     "more": "Samut remembers it for next time.",
+     "where": "Flashcards › study"
     },
     {
      "id": "start-learning-after-an-import",
