@@ -353,7 +353,7 @@ extension SamutWalk {
         let r = "/"
         return [
             read("cd-first", say("Your first deck", "สำรับแรก"), say("Type a word, two colons and its meaning. Or tap **Import Anki…** and choose your .apkg file.", "พิมพ์คำ ตามด้วยโคลอนสองตัว แล้วความหมาย หรือแตะ **Import Anki…** แล้วเลือกไฟล์ .apkg"), r, "shell-cards-empty"),
-            read("cd-now", say("Study what’s due", "ทบทวนที่ถึงเวลา"), say("Tap a card to flip it, then say how well you knew it. Hard ones come back sooner.", "แตะการ์ดเพื่อพลิก แล้วบอกว่าจำได้แค่ไหน ใบที่ยากจะกลับมาเร็วกว่า"), r, "shell-cards-study-now"),
+            read("cd-now", say("Study what’s due", "ทบทวนที่ถึงเวลา"), say("Tap a card to flip it, then say how well you knew it. The buttons on top open **Study options** (random order, how many cards) and **full screen**.", "แตะการ์ดเพื่อพลิก แล้วบอกว่าจำได้แค่ไหน ปุ่มด้านบนใช้เปิด **Study options** (สุ่มลำดับ จำนวนการ์ด) และ **เต็มจอ**"), r, "shell-cards-study-now"),
             read("cd-decks", say("Your decks", "สำรับของคุณ"), say("Tap a deck to study it. Hold it for a quiz, edits and sharing.", "แตะสำรับเพื่อเรียน แตะค้างไว้เพื่อทำควิซ แก้ไข หรือแชร์"), r, "shell-deck-shelf"),
             read("cd-remind", say("A nudge each day", "เตือนทุกวัน"), say("Choose a time and Samut reminds you.", "เลือกเวลา แล้ว Samut จะเตือน"), r, "shell-cards-remind"),
             { () -> WalkStep in

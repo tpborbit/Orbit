@@ -154,6 +154,7 @@ final class SettingsIndexRow: UIControl {
 enum OrbitNews {
     static let items: [(String, String, String)] = [
         ("hand.tap", "A walkthrough of the real app", "Pages open, the button lights up, you tap it. Settings › About & help › Walkthrough."),
+        ("shuffle", "Flash cards your way", "Study options: random order, how many cards, answer first, only hard ones. And cards can fill the whole screen."),
         ("map", "Everything in one list", "All that Samut can do, in short chapters with pictures and search. Settings › About & help › Full list."),
         ("signature", "Your handwriting as you type", "In a text box, turn on My handwriting: your own letters appear with every key."),
         ("rectangle.stack", "Anki decks, ready to learn", "After an import, tap Start learning. If a file can’t be read, Samut says why."),
