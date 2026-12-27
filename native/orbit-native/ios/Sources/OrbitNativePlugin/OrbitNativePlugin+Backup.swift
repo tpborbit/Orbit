@@ -232,7 +232,7 @@ enum OrbitSyncFolder {
     /// download and waits (outside any file coordination, so iCloud can write it) up to `wait` seconds.
     /// true: here and current · false: not in the folder · nil: not ready (read again later, and never write over it)
     static func ready(_ slot: String, _ path: String, wait: TimeInterval = 8) -> Bool? {
-        guard let root = root(slot) else { return nil }
+        guard let root = OrbitSyncFolder.root(slot) else { return nil }
         let ok = root.startAccessingSecurityScopedResource()
         defer { if ok { root.stopAccessingSecurityScopedResource() } }
         let fm = FileManager.default
@@ -266,7 +266,7 @@ enum OrbitSyncFolder {
 
     /// run with the slot's "Orbit Sync" folder open (security scope + file coordination)
     static func with<T>(_ slot: String, writing: Bool, _ body: (URL) -> T?) -> T? {
-        guard let root = root(slot) else { return nil }
+        guard let root = OrbitSyncFolder.root(slot) else { return nil }
         let ok = root.startAccessingSecurityScopedResource()
         defer { if ok { root.stopAccessingSecurityScopedResource() } }
         let dir = inside(root)
@@ -455,7 +455,7 @@ extension OrbitNativePlugin {
         DispatchQueue.global(qos: .utility).async {
             var full = false
             var uploading = 0
-            guard let root = root(slot) else { return call.reject("The folder can't be reached") }
+            guard let root = OrbitSyncFolder.root(slot) else { return call.reject("The folder can't be reached") }
             let ok = root.startAccessingSecurityScopedResource()
             defer { if ok { root.stopAccessingSecurityScopedResource() } }
             let dir = OrbitSyncFolder.inside(root)
