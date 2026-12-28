@@ -283,7 +283,7 @@ extension PageView {
         let l = WashiPictureLayer()
         l.itemId = o.id
         l.size = size
-        l.style = style
+        l.look = style
         l.anchorPoint = .zero
         l.bounds = CGRect(origin: .zero, size: size)
         l.position = .zero
@@ -341,20 +341,20 @@ enum WashiSharp {
 final class WashiPictureLayer: CALayer {
     var itemId = ""
     var size = CGSize.zero
-    var style = WashiStyle()
+    var look = WashiStyle()
     private(set) var pixelWidth = 0
 
     override init() { super.init() }
     override init(layer: Any) {
         super.init(layer: layer)
-        if let w = layer as? WashiPictureLayer { itemId = w.itemId; size = w.size; style = w.style; pixelWidth = w.pixelWidth }
+        if let w = layer as? WashiPictureLayer { itemId = w.itemId; size = w.size; look = w.look; pixelWidth = w.pixelWidth }
     }
     required init?(coder: NSCoder) { fatalError() }
 
     @MainActor func show(zoom: CGFloat) {
         let s: CGFloat = WashiSharp.scale(size, zoom: zoom)
         if contents != nil && abs(contentsScale - s) < 0.01 { return }
-        let img = WashiSharp.picture(id: itemId, size: size, style: style, scale: s)
+        let img = WashiSharp.picture(id: itemId, size: size, style: look, scale: s)
         contents = img.cgImage
         contentsScale = img.scale
         pixelWidth = img.cgImage?.width ?? 0
