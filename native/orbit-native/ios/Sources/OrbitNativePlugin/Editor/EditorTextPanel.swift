@@ -6,6 +6,7 @@ import UIKit
 extension EditorViewController {
     func openTextToolPanel(from: UIView?) {
         presentOptionPanel(TextPanel(host: self), from: from)
+        SamutWalk.arrived("handwrite")
     }
 
     /// My handwriting on (the one used last, else the default) or off

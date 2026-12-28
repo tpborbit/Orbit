@@ -589,6 +589,7 @@ final class ShellHandwritingGrid: UIViewController, UICollectionViewDataSource, 
         nameButton.addAction(UIAction { [weak self] _ in self?.rename() }, for: .touchUpInside)
         progressLabel.font = t.font(14)
         progressLabel.textColor = t.text2
+        doneButton.accessibilityIdentifier = "hw-done"
         doneButton.setTitle("Done", for: .normal)
         doneButton.titleLabel?.font = t.font(17, .semibold)
         doneButton.tintColor = t.accentText

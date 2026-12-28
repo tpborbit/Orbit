@@ -50,6 +50,14 @@
      "go": "settings:about"
     },
     {
+     "id": "short-tours-inside-a-notebook",
+     "title": "Short tours inside a notebook",
+     "how": "Open Walkthrough and pick Text to handwriting, Focus in the notebook or Scientific calculator.",
+     "more": "They run in a practice notebook.",
+     "where": "Settings › About & help › Walkthrough",
+     "go": "settings:about"
+    },
+    {
      "id": "take-the-walkthrough",
      "title": "Take the walkthrough",
      "how": "Open About & help, then Walkthrough.",
@@ -989,7 +997,7 @@
      "id": "type-in-your-handwriting",
      "title": "Type in your handwriting",
      "how": "Turn on My handwriting in the Text panel.",
-     "more": "You see your own letters while you type. Make your handwriting first in Settings › My handwriting.",
+     "more": "You see your own letters while you type. Make your handwriting first in Settings › My handwriting. The same switch turns it off.",
      "where": "Notebook › toolbar › Text panel › My handwriting",
      "go": "settings:handwriting"
     },
@@ -1019,6 +1027,7 @@
      "id": "turn-text-into-handwriting",
      "title": "Turn text into handwriting",
      "how": "Select a text box, then ⋯ › Turn into my handwriting.",
+     "more": "Shown once you have made your handwriting. Undo brings the typed text back.",
      "where": "Notebook › selection bar › ⋯"
     },
     {
@@ -1048,6 +1057,14 @@
      "how": "Lasso writing and tap Read text.",
      "more": "Fix mistakes, then Copy, Add as text box or Look Up; your ink stays.",
      "where": "Notebook › selection bar"
+    },
+    {
+     "id": "make-your-handwriting-from-a-notebook",
+     "title": "Make your handwriting from a notebook",
+     "how": "Tap Text twice, then Make my handwriting…",
+     "more": "Write each letter once in its box. It saves by itself, and is also in Settings › My handwriting.",
+     "where": "Notebook › toolbar › Text panel",
+     "go": "settings:handwriting"
     }
    ]
   },
@@ -1505,8 +1522,8 @@
     {
      "id": "focus-timer-in-notes",
      "title": "Focus timer in notes",
-     "how": "Choose ⋯ › Focus.",
-     "more": "The running timer shows in the top bar; tap it to open.",
+     "how": "Choose ⋯ › Focus, then tap Start.",
+     "more": "Close the panel and the time stays in the top bar; tap it to open again. It keeps running when you leave the notebook.",
      "where": "Notebook › ⋯ (More) › Focus"
     },
     {
@@ -1520,14 +1537,63 @@
      "id": "use-the-calculator",
      "title": "Use the calculator",
      "how": "Choose ⋯ › Calculator.",
-     "more": "Drag, resize or minimise it; MENU has 12 modes.",
+     "more": "It floats over the page. MENU has the modes. Choose ⋯ › Calculator again to close it.",
      "where": "Notebook › ⋯ (More) › Calculator"
     },
     {
      "id": "put-answers-on-the-page",
      "title": "Put answers on the page",
-     "how": "Tap Put on page in the calculator.",
-     "more": "Put the answer, working, results or graph, or copy as LaTeX.",
+     "how": "Tap the Put on page button at the top of the calculator, then choose what.",
+     "more": "Put the answer or the working, or results and graphs in the other modes. You can also copy, or copy as LaTeX.",
+     "where": "Notebook › Calculator"
+    },
+    {
+     "id": "more-room-to-write",
+     "title": "More room to write",
+     "how": "Tap Toolbar settings, then Minimise toolbar.",
+     "more": "Tap the round button to bring the toolbar back.",
+     "where": "Notebook › toolbar › Toolbar settings"
+    },
+    {
+     "id": "full-screen-from-a-notebook",
+     "title": "Full screen from a notebook",
+     "how": "Choose ⋯ › Present. Tap ✕ to come back.",
+     "more": "Only your pages are on screen; swipe to turn them. The arrows button by Search is Fit page, not full screen.",
+     "where": "Notebook › ⋯ (More) › Present"
+    },
+    {
+     "id": "move-resize-or-close-the-calculator",
+     "title": "Move, resize or close the calculator",
+     "how": "Drag its top to move it, or the bottom right corner to resize it.",
+     "more": "Tap − to fold it into a small pill and tap the pill to open it. Tap ✕ to close it.",
+     "where": "Notebook › Calculator"
+    },
+    {
+     "id": "scientific-keys",
+     "title": "Scientific keys",
+     "how": "Tap SHIFT or ALPHA, then a key, for its orange or red job.",
+     "more": "On a small calculator, swipe the keys sideways. S⇔D switches between exact and decimal answers.",
+     "where": "Notebook › Calculator"
+    },
+    {
+     "id": "calculator-modes-and-setup",
+     "title": "Calculator modes and setup",
+     "how": "Tap MENU for a mode, or OPTN for its extra functions.",
+     "more": "Calculate, Complex, Base-N, Matrix, Vector, Statistics, Distribution, Spreadsheet, Table, Equation, Inequality, Ratio and Pharmacy. SHIFT then MENU is SETUP: degrees or radians.",
+     "where": "Notebook › Calculator"
+    },
+    {
+     "id": "pharmacy-sums",
+     "title": "Pharmacy sums",
+     "how": "Tap MENU, then Pharmacy.",
+     "more": "Dose, drip rate, dilution, creatinine clearance and body surface area, with the units.",
+     "where": "Notebook › Calculator › MENU"
+    },
+    {
+     "id": "earlier-sums-and-memories",
+     "title": "Earlier sums and memories",
+     "how": "Tap ▲ or ▼ for earlier sums. STO then a letter keeps an answer.",
+     "more": "SHIFT then STO recalls a memory.",
      "where": "Notebook › Calculator"
     }
    ]

@@ -99,6 +99,7 @@ extension EditorViewController {
         let p = FocusPanelController(editor: self)
         focusPanel = p
         present(p, animated: true)
+        SamutWalk.arrived("notefocus")
     }
 
     func focusAction(_ action: String, _ extra: [String: Any] = [:]) {
