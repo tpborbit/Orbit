@@ -102,7 +102,8 @@ enum SamutWalk {
     static func arrived(_ id: String) {
         guard fresh, !running, !SelfTest.on, tour(id) != nil, !offered.contains(id), !seen.contains(id) else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            guard !running, !offered.contains(id), here() == id, let t = tour(id) else { return }
+            let page = here()
+            guard !running, !offered.contains(id), page == id || (page == "editor" && inNotebook.contains(id)), let t = tour(id) else { return }
             offered.insert(id)
             ShellOfferBar.show(t)
         }
@@ -125,6 +126,15 @@ enum SamutWalk {
         let nav = UINavigationController(rootViewController: ShellWalkList(style: .insetGrouped))
         nav.modalPresentationStyle = .formSheet
         root.present(nav)
+    }
+
+    /// a menu left open is shut (the next step would be under it)
+    static func shutMenus() {
+        func shut(_ v: UIView) {
+            (v as? UIControl)?.contextMenuInteraction?.dismissMenu()
+            v.subviews.forEach { shut($0) }
+        }
+        if let w = appWindow { shut(w) }
     }
 
     // MARK: finding things on the page
@@ -334,6 +344,7 @@ final class WalkView: UIView {
         guard let s = step else { finish(); return }
         since = Date()
         hole = nil
+        SamutWalk.shutMenus()
         s.before()
         draw(s)
         SelfTest.log("walk step \(s.id)")
@@ -350,6 +361,7 @@ final class WalkView: UIView {
     private func leave() {
         // (left on purpose: the main tour isn't pushed again)
         if let t = tour { SamutWalk.seen.insert(t.id) }
+        SamutWalk.shutMenus()
         end()
         OrbitMotion.fade(0.2, { self.alpha = 0 }, done: { SamutWalk.stop(self) })
     }

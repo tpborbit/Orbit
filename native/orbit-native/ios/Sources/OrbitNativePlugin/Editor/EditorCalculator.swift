@@ -1247,6 +1247,7 @@ extension EditorViewController {
         c.alpha = 0
         c.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
         UIView.animate(withDuration: 0.18) { c.alpha = 1; c.transform = .identity }
+        SamutWalk.arrived("calculator")
     }
 
     /// the calculator's answer or working as a text box in the middle of what's on screen

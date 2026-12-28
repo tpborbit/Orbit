@@ -220,6 +220,9 @@ extension EditorViewController {
             ("walkthrough main in Thai", { SelfTest.walk("main", snaps: ["new-notebook", "write", "back"], thai: true) }),
             ("walkthrough notebooks", { SelfTest.walk("notebooks", snaps: ["nb-hold"]) }),
             ("walkthrough editor", { SelfTest.walk("editor", snaps: ["ed-pen", "ed-types", "ed-erase", "ed-list", "ed-move"]) }),
+            ("walkthrough text to handwriting", { SelfTest.walk("handwrite", snaps: ["hw-type", "hw-turn", "hw-live"]) }),
+            ("walkthrough focus in the notebook", { SelfTest.walk("notefocus", snaps: ["fc-round", "fc-present-end", "fc-pill"]) }),
+            ("walkthrough calculator", { SelfTest.walk("calculator", snaps: ["cc-sum", "cc-modes", "cc-page"]) }),
             ("walkthrough today", { SelfTest.walk("today", snaps: ["td-plan", "td-cards"]) }),
             ("walkthrough tasks", { SelfTest.walk("tasks", snaps: ["tk-add"]) }),
             ("walkthrough planner", { SelfTest.walk("planner", snaps: ["pl-range"]) }),
@@ -400,7 +403,12 @@ extension SelfTest {
         func after(_ s: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: f) }
         func end() {
             let name = id + (thai ? " thai" : "")
-            let fine: Set<String> = ["undo", "cd-first", "st-play"] // (nothing written; there are decks; no videos)
+            var fine: Set<String> = ["undo", "cd-first", "st-play", "cc-open", "fc-start"] // (nothing written; there are decks; no videos; already open or running)
+            // the handwriting tour has steps for people with and without their letters made
+            fine.formUnion(EditorViewController.handwritings.isEmpty ? ["hw-where", "hw-select", "hw-turn", "hw-again", "hw-switch", "hw-live"] : ["hw-make", "hw-letters", "hw-later"])
+            // leave the notebook as the other checks expect it
+            if id == "handwrite" { ShellNotebooks.openEditor()?.turnHandwriting(false) }
+            if id == "notefocus" { ShellNotebooks.openEditor()?.focusAction("reset") }
             let gone = w.passed.filter { !fine.contains($0) }
             log(stuck.isEmpty && gone.isEmpty && !w.lit.isEmpty ? "walk \(name) PASS (\(w.lit.count) lit)" : "walk \(name) FAIL (stuck \(stuck), not there \(w.passed), \(w.lit.count) lit)")
             SamutWalk.stop()

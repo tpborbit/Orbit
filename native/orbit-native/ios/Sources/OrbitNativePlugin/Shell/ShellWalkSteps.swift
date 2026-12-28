@@ -8,6 +8,9 @@ extension SamutWalk {
         WalkTour(id: "main", title: say("Start here", "เริ่มตรงนี้"), line: say("The main things, about 2 minutes", "เรื่องหลัก ๆ ประมาณ 2 นาที"), symbol: "play.circle.fill", steps: mainSteps),
         WalkTour(id: "notebooks", title: "Notebooks", line: say("Folders, imports and search", "โฟลเดอร์ นำเข้าไฟล์ และค้นหา"), symbol: "books.vertical", steps: notebookSteps),
         WalkTour(id: "editor", title: say("Writing", "การเขียน"), line: say("Every tool, in a practice notebook", "เครื่องมือทั้งหมด ในสมุดฝึก"), symbol: "pencil.tip", steps: editorSteps),
+        WalkTour(id: "handwrite", title: say("Text to handwriting", "พิมพ์เป็นลายมือ"), line: say("Typed words, in your own hand", "ข้อความที่พิมพ์ เป็นลายมือคุณ"), symbol: "signature", steps: handwriteSteps),
+        WalkTour(id: "notefocus", title: say("Focus in the notebook", "โฟกัสในสมุด"), line: say("More room, full screen and a timer", "ที่กว้างขึ้น เต็มจอ และจับเวลา"), symbol: "scope", steps: noteFocusSteps),
+        WalkTour(id: "calculator", title: say("Scientific calculator", "เครื่องคิดเลข"), line: say("Open it, use it, put answers on the page", "เปิด ใช้ และใส่คำตอบลงหน้า"), symbol: "plus.forwardslash.minus", steps: calculatorSteps),
         WalkTour(id: "today", title: "Today", line: say("Your day on one page", "วันของคุณในหน้าเดียว"), symbol: "sun.max", steps: todaySteps),
         WalkTour(id: "tasks", title: "Tasks", line: say("Tasks, exams and projects", "งาน สอบ และโปรเจกต์"), symbol: "checklist", steps: taskSteps),
         WalkTour(id: "planner", title: "Planner", line: say("Day, week and month", "วัน สัปดาห์ และเดือน"), symbol: "calendar", steps: plannerSteps),
@@ -19,7 +22,7 @@ extension SamutWalk {
 
     // MARK: moving about
 
-    private static var editor: EditorViewController? { ShellNotebooks.openEditor() }
+    static var editor: EditorViewController? { ShellNotebooks.openEditor() }
     private static var section: String { OrbitShell.root?.section ?? "" }
 
     /// this page, with nothing open over it
@@ -71,16 +74,16 @@ extension SamutWalk {
         }
     }
 
-    private static func bye(_ id: String, _ title: String, _ body: String) -> WalkStep {
+    static func bye(_ id: String, _ title: String, _ body: String) -> WalkStep {
         var s = WalkStep(id: id, title: title, body: body, find: { nil })
         s.plain = true
         return s
     }
 
-    private static var practice: String { say("Practice notebook", "สมุดฝึก") }
+    static var practice: String { say("Practice notebook", "สมุดฝึก") }
 
     /// the practice notebook (the one from before, or a new one)
-    private static func openPractice() {
+    static func openPractice() {
         if editor != nil { return }
         be("/documents") {
             if let d = OrbitShell.state.docs.first(where: { $0.title == practice }) {
@@ -92,7 +95,7 @@ extension SamutWalk {
     }
 
     /// the writing part of the page, with room left for the card
-    private static func paper() -> CGRect? {
+    static func paper() -> CGRect? {
         guard let e = editor, e.presentedViewController == nil, let v = e.view, let w = v.window else { return nil }
         let bar = e.toolBar.convert(e.toolBar.bounds, to: v)
         let head = e.topBar.convert(e.topBar.bounds, to: v)
