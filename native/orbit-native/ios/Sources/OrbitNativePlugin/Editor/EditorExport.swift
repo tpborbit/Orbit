@@ -498,8 +498,16 @@ final class ExportController: OrbitSheet, UITextFieldDelegate, UICollectionViewD
         progress.progress = 0
         refresh()
         host.model.flush()
-        let cmd: [String: Any] = ["cmd": "export", "pageIds": ids, "format": format, "mode": mode, "annotations": annotations, "background": background,
-                                  "invert": invert && format != "orbit", "tapes": tapesMatter(format, ids) ? tapes : "as"]
+        let tapeMode: String = tapesMatter(format, ids) ? tapes : "as"
+        var cmd: [String: Any] = ["cmd": "export", "pageIds": ids, "format": format, "mode": mode, "annotations": annotations, "background": background,
+                                  "invert": invert && format != "orbit", "tapes": tapeMode]
+        // washi drawn sharp for this file (older tapes keep a small picture; the notebook isn't changed)
+        let washiShows: Bool = tapeMode != "removed" && (annotations || tapeMode == "covered")
+        if format != "orbit" && washiShows {
+            let wanted = Set(ids)
+            let owners = Set(host.config.pages.filter { wanted.contains($0.id) }.map { $0.ownerId })
+            cmd["tapePictures"] = host.tapePictures(owners: owners, covered: tapeMode == "covered")
+        }
         host.onCommand?(cmd)
     }
 

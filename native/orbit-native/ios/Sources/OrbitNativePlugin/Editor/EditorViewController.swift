@@ -93,6 +93,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var deskPickerDelegate: DeskColourDelegate?
     var tapeColourDelegate: TapeColourDelegate?
     var tapePhotoDelegate: TapePhotoDelegate?
+    /// washi waiting to be redrawn sharp (EditorTape.swift)
+    var tapeSettle: DispatchWorkItem?
     var rulerAngle: CGFloat = 0
     var rulerGestures: RulerGestures?
     var storeWaiters: [String: (String, Double, Double) -> Void] = [:]
@@ -178,6 +180,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         for v in pageViews where !v.frame.intersects(visible) { v.unload() }
         PageThumbCell.store.removeAllObjects()
         PagePreviews.clearMemory()
+        WashiSharp.clear()
     }
 
     override func viewDidLoad() {
@@ -805,6 +808,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     /// show pages near the screen, free those far away, and update the page number
     func loadVisible() {
         guard !pageViews.isEmpty else { return }
+        scheduleTapeSharpen()
         let visible = scroll.convert(scroll.bounds, to: content)
         let near = visible.insetBy(dx: 0, dy: -visible.height)
         let far = visible.insetBy(dx: 0, dy: -visible.height * 3)

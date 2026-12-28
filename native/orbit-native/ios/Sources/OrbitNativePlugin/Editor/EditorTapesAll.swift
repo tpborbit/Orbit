@@ -11,7 +11,7 @@ extension EditorViewController {
     /// "Cover all" or "Reveal all" on the tape's bar: this page or every page (one page only: straight away)
     func tapeAllPill(revealed: Bool) -> UIButton {
         let title = revealed ? "Reveal all" : "Cover all"
-        let picture = UIImage(systemName: revealed ? "eye" : "eye.slash")
+        let picture = (revealed ? TapeIcon.reveal : TapeIcon.cover).image(size: 20)
         if config.board || config.pages.count < 2 {
             return optionPill(picture, title, label: "\(title) washi on this page") { [weak self] _ in self?.setAllTape(revealed: revealed) }
         }

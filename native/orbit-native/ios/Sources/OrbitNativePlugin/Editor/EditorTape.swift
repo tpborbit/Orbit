@@ -10,7 +10,7 @@ struct WashiPart {
     var pattern = "grid"     // plain grid lined dots gingham stripes diagonal stars flowers hearts starline photo
     var base = "#ffffff"
     var ink = "#cfd8e3"
-    var tile: String? = nil  // photo pattern: a small PNG, base64
+    var tile: String? = nil  // photo pattern: a picture about 320 px high (JPEG, or PNG when see-through), base64
 
     init() {}
     init(_ d: [String: Any]?) {
@@ -193,10 +193,14 @@ struct WashiStyle {
             ctx.move(to: CGPoint(x: r.minX, y: r.midY)); ctx.addLine(to: CGPoint(x: r.maxX, y: r.midY)); ctx.strokePath()
             glyphs("★", size: max(6, h * 0.45), every: max(14, h * 1.8), color: ink)
         case "photo":
-            if let t = part.tile, let data = Data(base64Encoded: t), let img = UIImage(data: data), img.size.height > 0 {
-                let th = h, tw = img.size.width * th / img.size.height
+            if let t = part.tile, let img = WashiStyle.decodedTile(t), img.size.height > 0 {
+                let th: CGFloat = h
+                let tw: CGFloat = max(1, img.size.width * th / img.size.height)
                 var x = r.minX
+                ctx.interpolationQuality = .high
+                UIGraphicsPushContext(ctx)
                 while x < r.maxX { img.draw(in: CGRect(x: x, y: r.minY, width: tw, height: th)); x += tw }
+                UIGraphicsPopContext()
             }
         default: break
         }
@@ -208,8 +212,10 @@ struct WashiStyle {
         let f = UIGraphicsImageRendererFormat()
         f.scale = scale
         f.opaque = false
+        f.preferredRange = .standard // 4 bytes a pixel, not 8 on wide-colour screens
         return UIGraphicsImageRenderer(size: CGSize(width: max(1, w), height: max(1, h)), format: f).image { c in
             let ctx = c.cgContext
+            ctx.interpolationQuality = .high
             let shape = outline(w: w, h: h, seed: seed)
             ctx.addPath(shape)
             ctx.clip()
@@ -252,10 +258,8 @@ struct WashiStyle {
 }
 
 extension PageView {
-    private static let washiCache = NSCache<NSString, UIImage>()
-
     /// a washi tape on the page (rotated as laid)
-    static func washiLayer(_ o: EdObject, _ d: [String: Any], frame: CGRect) -> CALayer {
+    static func washiLayer(_ o: EdObject, _ d: [String: Any], frame: CGRect, zoom: CGFloat = 1) -> CALayer {
         let style = WashiStyle(d["washi"] as? [String: Any])
         if d["revealed"] as? Bool == true {
             // peeked (like study tape): only a dashed outline of the tape, its own edges and ends
@@ -273,28 +277,87 @@ extension PageView {
             l.lineDashPattern = [5, 4]
             return l
         }
-        let key = "\(o.id)|\(o.raw["updatedAt"] as? String ?? "")|\(((o.raw["data"] as? [String: Any])?["washi"] as? [String: Any]).map { "\($0.count)" } ?? "")|\(Int(o.width))x\(Int(o.height))" as NSString
-        let img: UIImage
-        if let c = washiCache.object(forKey: key) { img = c } else {
-            img = style.image(w: CGFloat(o.width), h: CGFloat(o.height), seed: o.id)
-            washiCache.setObject(img, forKey: key)
-        }
         let host = CALayer()
         host.frame = frame
-        let l = CALayer()
+        let size = CGSize(width: o.width, height: o.height)
+        let l = WashiPictureLayer()
+        l.itemId = o.id
+        l.size = size
+        l.style = style
         l.anchorPoint = .zero
-        l.bounds = CGRect(x: 0, y: 0, width: o.width, height: o.height)
+        l.bounds = CGRect(origin: .zero, size: size)
         l.position = .zero
-        l.contents = img.cgImage
-        l.contentsScale = img.scale
+        l.show(zoom: zoom)
         l.setAffineTransform(o.transform)
         l.opacity = Float(style.opacity)
         l.shadowColor = UIColor.black.cgColor
         l.shadowOpacity = 0.08
         l.shadowRadius = 1
         l.shadowOffset = CGSize(width: 0, height: 0.5)
+        // (the shadow's shape given: not worked out from the big picture in every frame)
+        l.shadowPath = style.outline(w: size.width, h: size.height, seed: o.id)
         host.addSublayer(l)
         return host
+    }
+}
+
+/// how sharp a washi tape's bitmap is: the screen's scale times the zoom, in steps, within a size limit
+@MainActor
+enum WashiSharp {
+    static let steps: [CGFloat] = [1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24]
+    static let maxSide: CGFloat = 8190
+    static let maxPixels: CGFloat = 16_000_000
+
+    static func step(_ zoom: CGFloat) -> CGFloat { steps.first { $0 >= zoom - 0.01 } ?? 24 }
+
+    static func scale(_ size: CGSize, zoom: CGFloat) -> CGFloat {
+        let w: CGFloat = max(1, size.width)
+        let h: CGFloat = max(1, size.height)
+        var s: CGFloat = UIScreen.main.scale * step(zoom)
+        s = min(s, maxSide / max(w, h))
+        s = min(s, (maxPixels / (w * h)).squareRoot())
+        return max(0.25, s)
+    }
+
+    private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.totalCostLimit = 96 * 1024 * 1024
+        return c
+    }()
+
+    static func clear() { cache.removeAllObjects() }
+
+    /// the tape's bitmap at this sharpness, made once
+    static func picture(id: String, size: CGSize, style: WashiStyle, scale: CGFloat) -> UIImage {
+        let key = "\(id)|\(size.width)x\(size.height)|\(scale)|\(style.signature)" as NSString
+        if let c = cache.object(forKey: key) { return c }
+        let img = style.image(w: size.width, h: size.height, seed: id, scale: scale)
+        cache.setObject(img, forKey: key, cost: img.memoryCost)
+        return img
+    }
+}
+
+/// a washi tape's picture: redrawn when you look closer (PageView.sharpenTapes)
+final class WashiPictureLayer: CALayer {
+    var itemId = ""
+    var size = CGSize.zero
+    var style = WashiStyle()
+    private(set) var pixelWidth = 0
+
+    override init() { super.init() }
+    override init(layer: Any) {
+        super.init(layer: layer)
+        if let w = layer as? WashiPictureLayer { itemId = w.itemId; size = w.size; style = w.style; pixelWidth = w.pixelWidth }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    @MainActor func show(zoom: CGFloat) {
+        let s: CGFloat = WashiSharp.scale(size, zoom: zoom)
+        if contents != nil && abs(contentsScale - s) < 0.01 { return }
+        let img = WashiSharp.picture(id: itemId, size: size, style: style, scale: s)
+        contents = img.cgImage
+        contentsScale = img.scale
+        pixelWidth = img.cgImage?.width ?? 0
     }
 }
 
@@ -330,12 +393,12 @@ extension EditorViewController {
                 o.height = st.width
             }
             look.width = o.height
-            let png = look.image(w: CGFloat(o.width), h: CGFloat(o.height), seed: o.id, scale: 2).pngData()?.base64EncodedString() ?? ""
+            let png = look.previewBase64(w: CGFloat(o.width), h: CGFloat(o.height), seed: o.id)
             changes.append((id, o.updatingData { d in
                 d["washi"] = look.dict
                 d["base"] = look.top.base
                 d["opacity"] = look.opacity
-                if png.count < 400_000 { d["preview"] = png } else { d["preview"] = nil }
+                if let p = png { d["preview"] = p } else { d["preview"] = nil }
             }))
         }
         if !changes.isEmpty { model.commit(changes) }
@@ -384,9 +447,9 @@ extension EditorViewController {
         let now = isoNow()
         let id = newId()
         // the picture kept for exports made elsewhere (web, Android)
-        let png = st.image(w: len, h: w, seed: id, scale: 2).pngData()?.base64EncodedString() ?? ""
+        let png = st.previewBase64(w: len, h: w, seed: id)
         var data: [String: Any] = ["kind": "washi", "stroke": "", "fill": "", "strokeWidth": 0, "revealed": false, "washi": st.dict, "base": st.top.base, "opacity": st.opacity]
-        if png.count < 400_000 { data["preview"] = png }
+        if let p = png { data["preview"] = p }
         let d: [String: Any] = ["id": id, "ownerId": page.page.ownerId, "type": "shape", "x": Double(ox), "y": Double(oy), "width": Double(len), "height": Double(w),
                                 "rotation": Double(rot), "z": model.nextZ(page.page.ownerId), "locked": false, "data": data, "createdAt": now, "updatedAt": now]
         if let o = EdObject(d) { model.commit([(o.id, o)]) }
@@ -410,7 +473,7 @@ extension EditorViewController {
         let st = washiStyle
         optionStack.addArrangedSubview(divider())
         // your tape: tap for My tapes
-        let look = optionPill(st.image(w: 70, h: 16, seed: "preview", scale: UIScreen.main.scale), "", label: "My tapes") { _ in }
+        let look = optionPill(st.thumb(w: 84, h: 24, seed: "preview"), "", label: "My tapes") { _ in }
         look.menu = myTapesMenu()
         look.showsMenuAsPrimaryAction = true
         optionStack.addArrangedSubview(look)
@@ -452,7 +515,7 @@ extension EditorViewController {
     private func myTapesMenu() -> UIMenu {
         let mine = EditorViewController.myTapes
         let saved = mine.enumerated().map { i, d in
-            UIAction(title: "My tape \(i + 1)", image: WashiStyle(d).image(w: 70, h: 16, seed: "m\(i)", scale: UIScreen.main.scale)) { [weak self] _ in self?.washiStyle = WashiStyle(d) }
+            UIAction(title: "My tape \(i + 1)", image: WashiStyle(d).thumb(w: 96, h: 30, seed: "m\(i)")) { [weak self] _ in self?.washiStyle = WashiStyle(d) }
         }
         return UIMenu(title: "My tapes", children: [UIMenu(options: .displayInline, children: saved),
             UIAction(title: "Save this tape", image: UIImage(systemName: "plus")) { [weak self] _ in
@@ -473,12 +536,9 @@ extension EditorViewController {
         let p = PHPickerViewController(configuration: c)
         let d = TapePhotoDelegate { [weak self] img in
             guard let self = self, let img = img else { return }
-            let h: CGFloat = 64, w = max(8, img.size.width * h / max(1, img.size.height))
-            let f = UIGraphicsImageRendererFormat(); f.scale = 1
-            let small = UIGraphicsImageRenderer(size: CGSize(width: min(w, 512), height: h), format: f).image { _ in img.draw(in: CGRect(x: 0, y: 0, width: min(w, 512), height: h)) }
-            guard let png = small.pngData()?.base64EncodedString() else { return }
+            guard let tile = WashiStyle.tile(from: img) else { self.showToast("That photo couldn’t be used"); return }
             var s = self.washiStyleRaw
-            if self.washiEditingBottomRaw, var b = s.bottom { b.pattern = "photo"; b.tile = png; s.bottom = b } else { s.top.pattern = "photo"; s.top.tile = png }
+            if self.washiEditingBottomRaw, var b = s.bottom { b.pattern = "photo"; b.tile = tile; s.bottom = b } else { s.top.pattern = "photo"; s.top.tile = tile }
             self.washiStyleRaw = s
             self.applyWashiToSelection()
             onDone?()
@@ -491,11 +551,174 @@ extension EditorViewController {
 
 extension WashiStyle {
     /// a small sample of a pattern for menus
-    static func swatch(_ pattern: String, base: String, ink: String) -> UIImage {
+    @MainActor static func swatch(_ pattern: String, base: String, ink: String) -> UIImage {
         var p = WashiPart(); p.pattern = pattern; p.base = base; p.ink = ink
-        return UIGraphicsImageRenderer(size: CGSize(width: 40, height: 16)).image { c in
-            WashiStyle.drawPattern(p, in: CGRect(x: 0, y: 0, width: 40, height: 16), ctx: c.cgContext, seed: "sw")
+        let size = CGSize(width: 58, height: 26)
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = UIScreen.main.scale
+        f.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: size, format: f).image { c in
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 4).addClip()
+            WashiStyle.drawPattern(p, in: CGRect(origin: .zero, size: size), ctx: c.cgContext, seed: "sw")
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
+    /// the whole tape, small, at the size it is shown (menus, My tapes)
+    @MainActor func thumb(w: CGFloat, h: CGFloat, seed: String) -> UIImage {
+        let th: CGFloat = min(h, max(12, CGFloat(width)))
+        let tape = image(w: w, h: th, seed: seed, scale: UIScreen.main.scale)
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = UIScreen.main.scale
+        f.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: f).image { _ in
+            tape.draw(in: CGRect(x: 0, y: (h - th) / 2, width: w, height: th), blendMode: .normal, alpha: CGFloat(opacity))
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
+    /// what tells two looks apart (for the picture cache)
+    var signature: String {
+        func part(_ p: WashiPart) -> String {
+            var t = "-"
+            if let tile = p.tile { t = "\(tile.utf8.count).\(tile.hashValue)" }
+            return [p.pattern, p.base, p.ink, t].joined(separator: ",")
         }
+        var second = "-"
+        if let b = bottom { second = part(b) }
+        let numbers: String = "\(split),\(width),\(opacity)"
+        let fields: [String] = [part(top), second, numbers, edgeTop, edgeBottom, ends, stickers]
+        return fields.joined(separator: "|")
+    }
+
+    /// the picture kept in the item for exports and other devices: as sharp as fits (4×, else 3×, 2×, 1×)
+    func previewBase64(w: CGFloat, h: CGFloat, seed: String) -> String? {
+        // photos make big pictures: a tighter limit while there is a smaller size to go to (items sync)
+        let photo = top.pattern == "photo" || bottom?.pattern == "photo"
+        let sharpest: CGFloat = min(8190 / max(1, w, h), (6_000_000 / max(1, w * h)).squareRoot())
+        for s in [4, 3, 2, 1] as [CGFloat] {
+            let limit = photo && s > 2 ? 250_000 : 400_000
+            let png: String? = autoreleasepool { () -> String? in
+                image(w: w, h: h, seed: seed, scale: min(s, sharpest)).pngData()?.base64EncodedString()
+            }
+            if let t = png, t.count < limit { return t }
+        }
+        return nil
+    }
+
+    // MARK: photo pattern
+
+    static let tileLimit = 350_000
+    private static let tiles: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.totalCostLimit = 32 * 1024 * 1024
+        return c
+    }()
+
+    /// a tile's picture, decoded once
+    static func decodedTile(_ t: String) -> UIImage? {
+        let key = "\(t.utf8.count).\(t.hashValue)" as NSString
+        if let c = tiles.object(forKey: key) { return c }
+        guard let data = Data(base64Encoded: t), let raw = UIImage(data: data) else { return nil }
+        let img = raw.preparingForDisplay() ?? raw
+        tiles.setObject(img, forKey: key, cost: img.memoryCost)
+        return img
+    }
+
+    /// a photo cut to a strip: 320 px high and up to 2048 wide, smaller only if needed to stay under the limit
+    static func tile(from photo: UIImage) -> String? {
+        let pw: CGFloat = photo.size.width * photo.scale
+        let ph: CGFloat = photo.size.height * photo.scale
+        guard pw > 0, ph > 0 else { return nil }
+        let clear = hasSeeThrough(photo)
+        for target in [320, 256, 192, 144, 96, 64] as [CGFloat] {
+            let h: CGFloat = min(target, ph.rounded())
+            let full: CGFloat = max(8, (pw * h / ph).rounded())
+            // a very long photo is cut at both sides, not squeezed
+            let w: CGFloat = min(full, (target * 6.4).rounded())
+            let f = UIGraphicsImageRendererFormat()
+            f.scale = 1
+            f.opaque = !clear
+            f.preferredRange = .standard
+            // (draw() turns the photo the right way up)
+            let small = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: f).image { c in
+                c.cgContext.interpolationQuality = .high
+                photo.draw(in: CGRect(x: (w - full) / 2, y: 0, width: full, height: h))
+            }
+            if clear {
+                if let t = small.pngData()?.base64EncodedString(), t.count <= tileLimit { return t }
+            } else {
+                for q in [0.85, 0.72, 0.6] as [CGFloat] {
+                    if let t = small.jpegData(compressionQuality: q)?.base64EncodedString(), t.count <= tileLimit { return t }
+                }
+            }
+        }
+        return nil
+    }
+
+    /// does the picture really have see-through parts (not only an alpha channel)
+    private static func hasSeeThrough(_ img: UIImage) -> Bool {
+        guard let cg = img.cgImage else { return false }
+        switch cg.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return false
+        default: break
+        }
+        let n = 256
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        let space = CGColorSpaceCreateDeviceRGB()
+        let info: UInt32 = CGImageAlphaInfo.premultipliedLast.rawValue
+        let drawn: Bool = px.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space, bitmapInfo: info) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
+            return true
+        }
+        guard drawn else { return true }
+        return stride(from: 3, to: px.count, by: 4).contains { px[$0] < 250 }
+    }
+}
+
+extension EditorViewController {
+    /// sharp washi pictures drawn for one export (the notebook itself isn't changed): id → PNG, base64
+    func tapePictures(owners: Set<String>, covered: Bool) -> [String: String] {
+        let tapes: [EdObject] = model.objects.values.filter { (o: EdObject) -> Bool in
+            guard o.type == "shape", o.data["kind"] as? String == "washi", o.data["washi"] != nil else { return false }
+            guard owners.contains(o.ownerId), !model.hiddenLayers.contains(o.layer) else { return false }
+            return covered || !(o.data["revealed"] as? Bool ?? false)
+        }.sorted { $0.id < $1.id }
+        var out: [String: String] = [:]
+        // past this the rest use the pictures saved with them (the whole file has to fit in memory)
+        var room = 16_000_000
+        for o in tapes {
+            if room <= 0 { break }
+            let style = WashiStyle(o.data["washi"] as? [String: Any])
+            let w = CGFloat(o.width), h = CGFloat(o.height)
+            let sharpest: CGFloat = min(8190 / max(1, w, h), (6_000_000 / max(1, w * h)).squareRoot())
+            for s in [6, 4, 3] as [CGFloat] {
+                let png: String? = autoreleasepool { () -> String? in
+                    style.image(w: w, h: h, seed: o.id, scale: min(s, sharpest)).pngData()?.base64EncodedString()
+                }
+                if let t = png, t.count <= min(900_000, room) {
+                    out[o.id] = t
+                    room -= t.count
+                    break
+                }
+            }
+        }
+        return out
+    }
+
+    /// after scrolling or zooming settles: washi on screen is redrawn for how close you're looking
+    func scheduleTapeSharpen() {
+        tapeSettle?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.sharpenTapes() }
+        tapeSettle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
+    }
+
+    private func sharpenTapes() {
+        // never in the middle of a pinch
+        if scroll.isZooming || scroll.isZoomBouncing { scheduleTapeSharpen(); return }
+        let zoom: CGFloat = scroll.zoomScale
+        let visible: CGRect = scroll.convert(scroll.bounds, to: content).insetBy(dx: -40, dy: -80)
+        for v in pageViews where v.loaded { v.sharpenTapes(zoom: zoom, visible: content.convert(visible, to: v)) }
     }
 }
 
