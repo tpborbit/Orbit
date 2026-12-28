@@ -24,5 +24,11 @@ export function withTapes(objs: CanvasObject[], mode: TapeMode, layers: DocLayer
 /** a covered page is one picture: under a tape drawn on the PDF's own page, the words could still be selected and copied */
 export const needsPicture = (objs: CanvasObject[], mode: TapeMode) => mode === 'covered' && objs.some(isTape)
 
+/** washi pictures the iPad drew for this one file (sharper than the saved ones; the notebook isn't changed) */
+export function withPictures(objs: CanvasObject[], pictures?: Record<string, string>): CanvasObject[] {
+  if (!pictures) return objs
+  return objs.map((o) => (isTape(o) && loose(o).kind === 'washi' && pictures[o.id] ? ({ ...o, data: { ...o.data, preview: pictures[o.id] } } as unknown as CanvasObject) : o))
+}
+
 /** for the file's name */
 export const tapeLabel = (mode: TapeMode) => (mode === 'covered' ? ' (practice)' : mode === 'removed' ? ' (answers)' : '')

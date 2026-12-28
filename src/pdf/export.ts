@@ -38,7 +38,7 @@ import { ObjectNode, TemplateLines } from '../canvas/nodes'
 import { objectBounds, unionRects } from '../canvas/geometry'
 import { invertRgb, renderPage } from './pdf'
 import { loadWashi } from '../canvas/washi'
-import { covers, isTape, needsPicture, withTapes, type TapeMode } from './tapes'
+import { covers, isTape, needsPicture, withTapes, type TapeMode, withPictures } from './tapes'
 
 /** Object types drawn as true vectors in the standard export. Everything else is embedded as a high-res image. */
 const VECTOR_TYPES = new Set<CanvasObject['type']>(['stroke', 'shape', 'image'])
@@ -59,6 +59,8 @@ export interface ExportOptions {
   invert?: boolean
   /** tapes as they are (default), all covered or all removed; only the file, never the notebook */
   tapes?: TapeMode
+  /** washi pictures drawn sharp for this file, by item id (PNG, base64): used instead of the saved ones */
+  tapePictures?: Record<string, string>
   /** filled in: the pages that became one picture (their original page must not go into the file) */
   pictured?: Set<string>
 }
@@ -436,7 +438,8 @@ export async function exportDocumentPdf(doc: OrbitDocument, data: CanvasData, op
 async function exportPdf(doc: OrbitDocument, data: CanvasData, opts: ExportOptions): Promise<Uint8Array> {
   // hidden layers stay out of the export
   const hiddenLayers = new Set((doc.layers ?? []).filter((l) => l.hidden).map((l) => l.id))
-  const all = (await inkOf(doc)).filter((o) => !hiddenLayers.has(String((o.data as { layer?: string } | undefined)?.layer ?? '')))
+  const shown = (await inkOf(doc)).filter((o) => !hiddenLayers.has(String((o.data as { layer?: string } | undefined)?.layer ?? '')))
+  const all = withPictures(shown, opts.tapePictures)
   const total = doc.pages.length
   const withAnn = opts.annotations !== false
   const withBg = opts.background !== false
@@ -637,7 +640,7 @@ export async function renderPageImage(
   p: DocPage,
   data: CanvasData,
   scale: number,
-  opts: { annotations?: boolean; background?: boolean; invert?: boolean; tapes?: TapeMode } = {},
+  opts: { annotations?: boolean; background?: boolean; invert?: boolean; tapes?: TapeMode; tapePictures?: Record<string, string> } = {},
   all?: CanvasObject[],
 ): Promise<HTMLCanvasElement> {
   const withAnn = opts.annotations !== false
@@ -646,7 +649,7 @@ export async function renderPageImage(
   // hidden layers stay out of pictures and Present too
   const hidden = new Set((doc.layers ?? []).filter((l) => l.hidden).map((l) => l.id))
   const stored = all ?? ((await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()) as CanvasObject[]).filter((o) => !hidden.has(String((o.data as { layer?: string } | undefined)?.layer ?? '')))
-  let objs = pageObjects(stored, doc, p, withAnn, opts.tapes)
+  let objs = pageObjects(withPictures(stored, opts.tapePictures), doc, p, withAnn, opts.tapes)
   if (inv) objs = objs.map(invertObject)
   const fid = p.source.kind === 'pdf' ? (p.source.fileId ?? doc.fileId) : undefined
   const bg = withBg && p.source.kind === 'pdf' && fid ? await renderPage(fid, p.source.index, scale, inv) : null

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CanvasObject } from '../db/types'
-import { covers, needsPicture, tapeLabel, withTapes } from './tapes'
+import { covers, needsPicture, tapeLabel, withPictures, withTapes } from './tapes'
 
 const obj = (id: string, z: number, data: Record<string, unknown>, type = 'shape') => ({ id, ownerId: 'd:p', type, x: 0, y: 0, width: 10, height: 10, rotation: 0, z, locked: false, data }) as unknown as CanvasObject
 const page = () => [obj('open', 3, { kind: 'washi', revealed: true, opacity: 0.6 }), obj('text', 1, { text: 'answer' }, 'text'), obj('locked', 2, { kind: 'tape', revealed: false }), obj('box', 4, { kind: 'rect' })]
@@ -38,4 +38,16 @@ describe('tapes in an exported file', () => {
     expect(withTapes(objs, 'covered')).toBe(objs)
   })
   it('names the file', () => expect([tapeLabel('as'), tapeLabel('covered'), tapeLabel('removed')]).toEqual(['', ' (practice)', ' (answers)']))
+})
+
+describe('washi pictures drawn for one export', () => {
+  it('replaces only those washi tapes’ pictures and leaves the notebook’s items as they were', () => {
+    const objs = [obj('w', 1, { kind: 'washi', preview: 'old' }), obj('other', 2, { kind: 'washi', preview: 'kept' }), obj('t', 3, { kind: 'tape' })]
+    const before = JSON.stringify(objs)
+    const out = withPictures(objs, { w: 'sharp', t: 'no' })
+    expect(out.map((o) => data(o).preview)).toEqual(['sharp', 'kept', undefined])
+    expect(out[1]).toBe(objs[1])
+    expect(JSON.stringify(objs)).toBe(before)
+    expect(withPictures(objs)).toBe(objs)
+  })
 })

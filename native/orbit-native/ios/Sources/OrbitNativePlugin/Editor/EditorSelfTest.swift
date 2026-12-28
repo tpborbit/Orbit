@@ -1913,6 +1913,94 @@ extension EditorViewController {
         let covered = toggleTape(page, CGPoint(x: 200, y: 635)) && (model.objects[o.id]?.data["revealed"] as? Bool) == false
         SelfTest.log(opened && covered ? "study tape PASS (tap opens, tap covers)" : "study tape FAIL (open \(opened), cover \(covered))")
         model.commit([(o.id, nil)])
+        selfTestTapePhoto()
+        selfTestTapeSharp(page)
+    }
+
+    /// your own picture tape: the photo is kept about 320 px high, JPEG (PNG when see-through), small enough to sync
+    func selfTestTapePhoto() {
+        func photo(clear: Bool) -> UIImage {
+            let f = UIGraphicsImageRendererFormat()
+            f.scale = 1
+            f.opaque = !clear
+            return UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 900), format: f).image { c in
+                for i in 0..<80 {
+                    UIColor(hue: CGFloat(i % 16) / 16, saturation: 0.6, brightness: 0.95, alpha: 1).setFill()
+                    let x: CGFloat = CGFloat(i % 10) * 160
+                    let y: CGFloat = CGFloat(i / 10) * 112
+                    c.cgContext.fillEllipse(in: CGRect(x: x, y: y, width: clear ? 120 : 220, height: clear ? 90 : 160))
+                }
+            }
+        }
+        let solid = WashiStyle.tile(from: photo(clear: false)) ?? ""
+        let cut = WashiStyle.tile(from: photo(clear: true)) ?? ""
+        let high: CGFloat = WashiStyle.decodedTile(solid)?.size.height ?? 0
+        let jpeg = solid.hasPrefix("/9j/"), png = cut.hasPrefix("iVBOR")
+        let small = solid.count <= WashiStyle.tileLimit && cut.count <= WashiStyle.tileLimit
+        let ok = jpeg && png && small && high >= 256
+        SelfTest.log(ok ? "tape photo PASS (\(Int(high)) px high, \(solid.count / 1000) KB JPEG, see-through kept as PNG)" : "tape photo FAIL (jpeg \(jpeg), png \(png), height \(high), sizes \(solid.count) \(cut.count))")
+    }
+
+    /// zoomed to 3×, a washi tape's picture has the pixels for it; then the Customise panel with My tapes
+    func selfTestTapeSharp(_ page: PageView) {
+        let before = config.shape["washi"]
+        var st = WashiStyle()
+        st.top.pattern = "stars"
+        st.top.base = "#cfe8ff"
+        st.top.ink = "#d9425f"
+        st.width = 34
+        config.shape["washi"] = st.dict
+        let had = Set(model.on(page.page.ownerId).map { $0.id })
+        addWashi(page: page, from: CGPoint(x: 100, y: 660), to: CGPoint(x: 340, y: 660))
+        guard let o = model.on(page.page.ownerId).first(where: { !had.contains($0.id) }) else { SelfTest.log("tape sharp FAIL (no tape)"); config.shape["washi"] = before; return }
+        SelfTest.busy += 1
+        let zoom0 = scroll.zoomScale, offset0 = scroll.contentOffset
+        let mine0 = EditorViewController.myTapes
+        scroll.setZoomScale(3, animated: false)
+        view.layoutIfNeeded()
+        scroll.scrollRectToVisible(scroll.convert(o.pageBounds.insetBy(dx: -20, dy: -80), from: page), animated: false)
+        loadVisible()
+        let wanted: Int = Int((CGFloat(o.width) * UIScreen.main.scale * 3 * 0.98).rounded(.down))
+
+        func later(_ s: Double, _ run: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: run) }
+        func poll(_ tries: Int, _ ready: @escaping () -> Bool, _ then: @escaping (Bool) -> Void) {
+            if ready() { then(true); return }
+            if tries <= 0 { then(false); return }
+            later(0.25) { poll(tries - 1, ready, then) }
+        }
+        func pixels() -> Int { (page.layer(for: o.id)?.sublayers?.first as? WashiPictureLayer)?.pixelWidth ?? 0 }
+        let finish: () -> Void = { [weak self] in
+            guard let self = self else { SelfTest.busy -= 1; return }
+            EditorViewController.myTapes = mine0
+            self.config.shape["washi"] = before
+            self.model.commit([(o.id, nil)])
+            self.rebuildTools()
+            SelfTest.busy -= 1
+        }
+        poll(40, { pixels() >= wanted }) { [weak self] sharp in
+            SelfTest.log(sharp ? "tape sharp PASS (\(pixels()) px wide at zoom 3)" : "tape sharp FAIL (\(pixels()) px wide, wanted \(wanted))")
+            later(0.5) {
+                SelfTest.picture("tape-zoomed")
+                guard let self = self else { finish(); return }
+                self.scroll.setZoomScale(zoom0, animated: false)
+                self.scroll.setContentOffset(offset0, animated: false)
+                var other = st
+                other.top.pattern = "gingham"
+                other.top.ink = "#7bbf6a"
+                EditorViewController.myTapes = [st.dict, other.dict] + mine0
+                self.setTapeTool()
+                self.openTapePanel(from: self.toolBar)
+                poll(40, { [weak self] in
+                    guard let p = self?.presentedViewController as? TapePanelController else { return false }
+                    return p.viewIfLoaded?.window != nil && !p.isBeingPresented
+                }) { [weak self] up in
+                    later(0.5) {
+                        if up { SelfTest.picture("tape-panel") } else { SelfTest.log("tape sharp FAIL (no panel)") }
+                        if let p = self?.presentedViewController as? TapePanelController { p.dismiss(animated: false, completion: finish) } else { finish() }
+                    }
+                }
+            }
+        }
     }
 
     /// a line drawn from page 1 down onto page 2 erases from page 2

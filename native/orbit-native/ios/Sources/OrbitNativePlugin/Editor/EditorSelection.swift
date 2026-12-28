@@ -269,7 +269,7 @@ extension EditorViewController {
         // washi tapes picked: their look in the Customise panel (opacity, pattern, edges…)
         if let tape = items.first(where: { ($0.data["kind"] as? String) == "washi" }) {
             var tb: UIButton?
-            tb = button(nil, "sliders-horizontal") { [weak self] in
+            tb = button(nil, TapeIcon.roll.rawValue) { [weak self] in
                 guard let self = self else { return }
                 if let w = tape.data["washi"] as? [String: Any] { var st = WashiStyle(w); st.width = tape.height; self.washiStyleRaw = st }
                 self.washiEditingBottomRaw = false

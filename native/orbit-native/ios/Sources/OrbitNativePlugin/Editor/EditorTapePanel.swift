@@ -55,9 +55,10 @@ final class TapePanelController: UIViewController {
         let part = editingBottom ? (st.bottom ?? st.top) : st.top
 
         preview.contentMode = .scaleAspectFit
-        preview.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        preview.heightAnchor.constraint(equalToConstant: Self.previewHeight).isActive = true
         refreshPreview()
         stack.addArrangedSubview(preview)
+        addMyTapes()
 
         header("Parts")
         stack.addArrangedSubview(seg(["One part", "Two parts"], selected: st.bottom == nil ? 0 : 1, id: "tape-parts") { [weak self] i in
@@ -126,6 +127,7 @@ final class TapePanelController: UIViewController {
             guard let self = self else { return }
             EditorViewController.myTapes = EditorViewController.myTapes + [self.style.dict]
             self.host?.showToast("Saved to My tapes")
+            self.rebuild()
         })
         save.heightAnchor.constraint(equalToConstant: 44).isActive = true
         stack.setCustomSpacing(16, after: stack.arrangedSubviews.last ?? stack)
@@ -133,6 +135,42 @@ final class TapePanelController: UIViewController {
 
         view.layoutIfNeeded()
         scroll.contentOffset.y = min(y, max(0, scroll.contentSize.height - scroll.bounds.height))
+    }
+
+    /// your saved tapes as a grid: tap to use, hold to remove
+    private func addMyTapes() {
+        let mine = EditorViewController.myTapes
+        if mine.isEmpty { return }
+        header("My tapes · hold to remove")
+        let views: [UIView] = mine.enumerated().map { (i: Int, d: [String: Any]) -> UIView in
+            let saved = WashiStyle(d)
+            let b = UIButton(type: .custom)
+            b.setImage(saved.thumb(w: 104, h: 34, seed: "m\(i)"), for: .normal)
+            b.imageView?.contentMode = .scaleAspectFit
+            b.backgroundColor = .secondarySystemBackground
+            b.layer.cornerRadius = 8
+            b.accessibilityLabel = "My tape \(i + 1)"
+            b.accessibilityIdentifier = "tape-mine-\(i)"
+            b.addAction(UIAction { [weak self] _ in self?.use(saved) }, for: .touchUpInside)
+            let remove = UIAction(title: "Remove", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
+                var m = EditorViewController.myTapes
+                if m.indices.contains(i) { m.remove(at: i) }
+                EditorViewController.myTapes = m
+                self?.rebuild()
+            }
+            // (a menu that isn't the main action opens on a hold)
+            b.menu = UIMenu(title: "My tape \(i + 1)", children: [remove])
+            b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            return b
+        }
+        flow(views, perRow: 3)
+    }
+
+    private func use(_ s: WashiStyle) {
+        if s.bottom == nil { editingBottom = false; host?.washiEditingBottomRaw = false }
+        style = s
+        host?.applyWashiToSelection(width: true)
+        rebuild()
     }
 
     private func header(_ t: String) {
@@ -165,7 +203,7 @@ final class TapePanelController: UIViewController {
         b.accessibilityLabel = label
         if on { b.accessibilityTraits.insert(.selected) }
         b.addAction(UIAction { _ in f() }, for: .touchUpInside)
-        b.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 38).isActive = true
         return b
     }
 
@@ -338,17 +376,25 @@ final class TapePanelController: UIViewController {
         change(s, rebuild: true)
     }
 
+    static let previewHeight: CGFloat = 80
+
     private func refreshPreview() {
         let st = style
-        let w: CGFloat = 340, h = CGFloat(min(40, max(14, st.width)))
-        let img = st.image(w: w, h: h, seed: "panel", scale: UIScreen.main.scale)
+        // drawn at the size it is shown, at the screen's scale
+        let w: CGFloat = view.bounds.width > 100 ? view.bounds.width - 32 : 368
+        let box: CGFloat = Self.previewHeight
+        let h: CGFloat = CGFloat(min(56, max(14, st.width)))
+        let img = st.image(w: w - 24, h: h, seed: "panel", scale: UIScreen.main.scale)
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = UIScreen.main.scale
+        f.preferredRange = .standard
         // see-through shown over faint lines, like on a page
-        preview.image = UIGraphicsImageRenderer(size: CGSize(width: w, height: 44)).image { c in
+        preview.image = UIGraphicsImageRenderer(size: CGSize(width: w, height: box), format: f).image { _ in
             UIColor.secondarySystemBackground.setFill()
-            UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: w, height: 44), cornerRadius: 8).fill()
+            UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: w, height: box), cornerRadius: 10).fill()
             UIColor.systemGray3.setStroke()
-            for y in stride(from: CGFloat(8), to: 44, by: 9) { let p = UIBezierPath(); p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y)); p.lineWidth = 0.6; p.stroke() }
-            img.draw(in: CGRect(x: 0, y: (44 - h) / 2, width: w, height: h), blendMode: .normal, alpha: CGFloat(st.opacity))
+            for y in stride(from: CGFloat(10), to: box, by: 12) { let p = UIBezierPath(); p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y)); p.lineWidth = 0.6; p.stroke() }
+            img.draw(in: CGRect(x: 12, y: (box - h) / 2, width: w - 24, height: h), blendMode: .normal, alpha: CGFloat(st.opacity))
         }
         preview.accessibilityLabel = "Tape preview, \(Int((st.opacity * 100).rounded()))% opacity"
     }

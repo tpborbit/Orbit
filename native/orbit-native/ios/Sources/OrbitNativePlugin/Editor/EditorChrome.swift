@@ -53,6 +53,7 @@ extension EditorViewController {
     func icon(_ name: String, size: CGFloat = 20) -> UIImage? {
         if LucideData.icons[name] != nil { return Lucide.image(name, size: size) }
         if name == "laser" { return laserIcon(size) }
+        if let tape = TapeIcon(rawValue: name) { return tape.image(size: size) }
         return UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size * 0.85, weight: .medium))
     }
 
@@ -907,7 +908,7 @@ extension EditorViewController {
         }
         textRef = textBtn
         buttons["text"] = textBtn
-        buttons["tape"] = toolButton("rectangle.dashed", "Washi", active: isTapeTool) { [weak self] in self?.setTapeTool() }
+        buttons["tape"] = toolButton(TapeIcon.roll.rawValue, "Washi", active: isTapeTool) { [weak self] in self?.setTapeTool() }
         let shapesActive = tool == .shape && !isUnderlineTool && !isTapeTool
         let shapeBtn = toolButton("shapes", "Shapes (tap again for options)", active: shapesActive) { [weak self] in
             guard let self = self else { return }
@@ -1292,7 +1293,7 @@ extension EditorViewController {
 
     static let allToolbarItems: [(String, String, String)] = [
         ("select", "Select", "square-dashed-mouse-pointer"), ("hand", "Pan", "hand"), ("pen", "Pen", "pen-tool"), ("pencil", "Pencil", "pencil"),
-        ("highlighter", "Highlighter", "highlighter"), ("eraser", "Eraser", "eraser"), ("text", "Text", "type"), ("shape", "Shapes", "shapes"), ("underline", "Underline", "underline"), ("tape", "Washi tape", "rectangle.dashed"),
+        ("highlighter", "Highlighter", "highlighter"), ("eraser", "Eraser", "eraser"), ("text", "Text", "type"), ("shape", "Shapes", "shapes"), ("underline", "Underline", "underline"), ("tape", "Washi tape", "tape-roll"),
         ("laser", "Laser pointer", "laser"), ("record", "Record audio", "mic"), ("image", "Image", "image-plus"),
         ("sticker", "Stickers & GIFs", "sticker"), ("ruler", "Ruler", "ruler"), ("insert", "Insert", "plus"),
     ]

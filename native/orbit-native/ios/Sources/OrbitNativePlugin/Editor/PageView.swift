@@ -191,6 +191,10 @@ final class PageView: UIView {
     var hiddenBadge: UILabel?
     private var snaps: [String: Snap] = [:]
     private var byId: [String: EdObject] = [:]
+    /// washi tape is drawn for how close you're looking: the settled zoom, for the tapes in this part of the page
+    private var tapeZoom: CGFloat = 1
+    private var tapeArea: CGRect = .null
+    private var tapeLater: DispatchWorkItem?
     /// the focus timer's state (drawn natively, updated every second while it runs)
     var focus: FocusState?
 
@@ -431,6 +435,36 @@ final class PageView: UIView {
 
     func layer(for id: String) -> CALayer? { layers[id]?.layer }
 
+    private func washiZoom(_ o: EdObject) -> CGFloat {
+        guard tapeArea.intersects(o.pageBounds) else { return 1 }
+        // being resized: a plain picture for now (a big one at every step would stutter), sharp once it stops
+        let old = layers[o.id]?.layer.sublayers?.first as? WashiPictureLayer
+        if let w = old, abs(w.size.width - CGFloat(o.width)) > 0.01 || abs(w.size.height - CGFloat(o.height)) > 0.01 {
+            tapeLater?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self = self else { return }
+                self.sharpenTapes(zoom: self.tapeZoom, visible: self.tapeArea)
+            }
+            tapeLater = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+            return 1
+        }
+        return tapeZoom
+    }
+
+    /// redraw washi for this zoom (tapes off screen go back to the plain size, to save memory)
+    func sharpenTapes(zoom: CGFloat, visible: CGRect) {
+        tapeZoom = zoom
+        tapeArea = visible
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (_, l) in layers {
+            guard let w = l.layer.sublayers?.first as? WashiPictureLayer else { continue }
+            w.show(zoom: w.frame.intersects(visible) ? zoom : 1)
+        }
+        CATransaction.commit()
+    }
+
     func makeLayer(_ o: EdObject) -> CALayer? {
         if o.isStroke {
             let p = Ink.strokePath(points: o.points, tool: o.tool, size: o.size, pressure: o.pressure)
@@ -498,7 +532,7 @@ final class PageView: UIView {
                 return PageView.arrowLayer(from: a, to: b, color: Invert.show(strokeHex.isEmpty ? "#1d1d1f" : strokeHex, inv), width: sw, head: heads == "none" ? 0 : 8 + sw * 2, frame: bounds, dash: dash, opacity: opacity, startHead: heads == "both")
             }
             if kind == "tape" { return PageView.tapeLayer(o, d, frame: bounds, invert: invert) }
-            if kind == "washi" { return PageView.washiLayer(o, d, frame: bounds) }
+            if kind == "washi" { return PageView.washiLayer(o, d, frame: bounds, zoom: washiZoom(o)) }
             let l = CAShapeLayer()
             l.frame = bounds
             let path = CGMutablePath()

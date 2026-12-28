@@ -1451,8 +1451,9 @@ export async function openNativeEditor(
           }
           case 'export': {
             // Export / share / print from the native sheet: the same files the web's Export dialog makes
-            const a = c as unknown as { pageIds: string[]; format: 'pdf' | 'png'; mode: 'vector' | 'flatten'; annotations: boolean; background: boolean; invert?: boolean; tapes?: TapeMode }
+            const a = c as unknown as { pageIds: string[]; format: 'pdf' | 'png'; mode: 'vector' | 'flatten'; annotations: boolean; background: boolean; invert?: boolean; tapes?: TapeMode; tapePictures?: Record<string, string> }
             const tapes = a.tapes ?? 'as'
+            const tapePictures = a.tapePictures
             await chain
             const cur = (await db.documents.get(doc.id)) ?? doc
             const sub = { ...cur, pages: cur.pages.filter((p) => a.pageIds.includes(p.id)) }
@@ -1476,18 +1477,18 @@ export async function openNativeEditor(
                 // large PDFs: only the annotations are made here; the app puts them over the original pages
                 // one page at a time from the file on disk (the whole PDF in memory ran the app out of memory)
                 const pictured = new Set<string>()
-                const overlay = await exportDocumentPdf(sub, data, { tapes, pictured, mode: 'vector', annotations: a.annotations, background: true, overlay: true, onProgress: (d, t) => send({ exportProgress: (d / t) * 0.5 }) })
+                const overlay = await exportDocumentPdf(sub, data, { tapes, tapePictures, pictured, mode: 'vector', annotations: a.annotations, background: true, overlay: true, onProgress: (d, t) => send({ exportProgress: (d / t) * 0.5 }) })
                 const merge = sub.pages.map((p) => (p.source.kind === 'pdf' && !pictured.has(p.id) ? { fileId: p.source.fileId ?? cur.fileId ?? '', index: p.source.index } : null))
                 send({ exported: { name: `${base}.pdf`, mime: 'application/pdf', b64: bytesToBase64(overlay), merge } })
                 break
               } else if (a.format === 'pdf') {
-                bytes = await exportDocumentPdf(sub, data, { tapes, mode: a.mode, annotations: a.annotations, background: a.background, invert: a.invert, onProgress: (d, t) => send({ exportProgress: d / t }) })
+                bytes = await exportDocumentPdf(sub, data, { tapes, tapePictures, mode: a.mode, annotations: a.annotations, background: a.background, invert: a.invert, onProgress: (d, t) => send({ exportProgress: d / t }) })
                 name = `${base}${a.mode === 'flatten' ? ' (flattened)' : ''}.pdf`
                 mime = 'application/pdf'
               } else {
                 const images: Array<{ name: string; bytes: Uint8Array }> = []
                 for (let k = 0; k < sub.pages.length; k++) {
-                  const cv = await renderPageImage(sub, sub.pages[k], data, 200 / 72, { annotations: a.annotations, background: a.background, invert: a.invert, tapes })
+                  const cv = await renderPageImage(sub, sub.pages[k], data, 200 / 72, { annotations: a.annotations, background: a.background, invert: a.invert, tapes, tapePictures })
                   images.push({ name: `${safe(cur.title)}${tapeLabel(tapes)} - page ${cur.pages.indexOf(sub.pages[k]) + 1}.png`, bytes: await canvasToBytes(cv, 'image/png') })
                   send({ exportProgress: (k + 1) / sub.pages.length })
                 }

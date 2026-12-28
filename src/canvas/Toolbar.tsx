@@ -126,6 +126,17 @@ function LaserIcon({ size = 20 }: { size?: number }) {
   )
 }
 
+/** a roll of washi with its loose end cut zigzag (the same drawing as the iPad's) */
+function TapeRollIcon() {
+  return (
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="10.5" cy="11.5" r="8.5" />
+      <circle cx="10.5" cy="11.5" r="3.2" />
+      <path d="M10.5 20H22l-2-2.1 2-2.1-2-1.9 2-1.4h-3.06" />
+    </svg>
+  )
+}
+
 const TOOL_META: Record<Tool, { label: string; key: string; icon: ReactNode }> = {
   select: { label: 'Select', key: 'V', icon: <MousePointer2 size={20} /> },
   hand: { label: 'Pan', key: 'H', icon: <Hand size={20} /> },
@@ -160,7 +171,7 @@ export const TOOLBAR_ICON: Record<ToolbarItem, ReactNode> = {
   record: <Mic size={20} />,
   ruler: <Ruler size={20} />,
   underline: <Underline size={20} />,
-  tape: <RectangleHorizontal size={20} />,
+  tape: <TapeRollIcon />,
   insert: <Plus size={20} />,
 }
 
