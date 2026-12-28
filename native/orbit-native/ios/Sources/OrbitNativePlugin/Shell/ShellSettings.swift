@@ -16,6 +16,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     /// the left side's groups of pages
     private var pages: [(String?, [Page])] = []
     private(set) var pageId = UserDefaults.standard.string(forKey: "orbit-settings-page") ?? "appearance"
+    private var translateState: OfflineTranslate.State?
     /// narrow windows show the list or a page, not both
     private var narrowPage = false
     private var narrow: Bool { bounds.width < 700 }
@@ -53,6 +54,11 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     override init(frame: CGRect) {
         super.init(frame: frame)
         accessibilityIdentifier = "shell-settings"
+        // (a Wikipedia pack is coming down: how far it is)
+        NotificationCenter.default.addObserver(forName: OfflineWiki.changed, object: nil, queue: .main) { [weak self] _ in
+            guard let self = self, self.window != nil, self.pageId == "lookup" else { return }
+            self.apply(self.st)
+        }
         index.axis = .vertical
         index.spacing = 2
         indexScroll.showsVerticalScrollIndicator = false
@@ -442,6 +448,17 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             ]),
             Group(title: "Bring files in", rows: store.bring),
         ], parent: "keep")
+        let packs = WikiPack.all.filter { OfflineWiki.has($0.id) }.count
+        let loading = PackLoader.shared.going.count
+        let pLookUp = Page(id: "lookup", title: "Look Up offline", hint: "Look up and translate words without internet", symbol: "character.book.closed.fill", tint: col(72, 158, 128),
+             status: loading > 0 ? "Downloading…" : packs > 0 ? "\(packs) of \(WikiPack.all.count) on this iPad" : "Not downloaded", groups: [
+            Group(title: "Translate", rows: [translateRow()], footer: "By your iPad's own translator. With internet, Samut uses Google Translate."),
+            Group(title: "Wikipedia", rows: WikiPack.all.map { p in
+                let w = OfflineLookUpUI.words(p)
+                return Row.button(p.name, w.sub, w.button, w.remove, { [weak self] in self?.packTap(p) })
+            }, footer: "The first paragraphs of each article, without pictures. Text from Wikipedia, CC BY-SA 4.0."),
+            Group(title: "Dictionary", rows: [.info("Your iPad's dictionaries", "Used by itself when there is no internet. Add languages in the iPad's Settings › General › Dictionary")]),
+        ])
         let pCalendars = Page(id: "calendars", title: "Calendars", hint: "Your iPad's calendars in the Planner and Today, where you can add and change events", symbol: "calendar", tint: col(214, 78, 78),
              status: st.calendars.bool("connected") ? "Connected" : "Off", groups: [Group(title: nil, rows: calendarRows())])
         let pData = Page(id: "data", title: "Privacy & data", hint: "What's stored, what's sent, and what's deleted", symbol: "lock.fill", tint: col(96, 104, 120), status: "\(used) used", groups: [
@@ -477,9 +494,41 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             (nil, [pAccount]),
             ("Look", [pAppearance, pBars, pMenu, pPets]),
             ("Notes", [pPencil, pPaper, pHandwriting]),
-            ("Library", [pKeep, pStorage, pCalendars, pReminders, pData]),
+            ("Library", [pKeep, pStorage, pLookUp, pCalendars, pReminders, pData]),
             ("Samut", [pAbout]),
         ]
+    }
+
+    /// Thai ↔ English on the iPad: iPadOS downloads the languages itself
+    private func translateRow() -> Row {
+        if translateState == nil {
+            translateState = .no
+            OfflineTranslate.state { [weak self] s in
+                guard let self = self else { return }
+                self.translateState = s
+                if s != .no, self.window != nil { self.apply(self.st) }
+            }
+        }
+        switch translateState ?? .no {
+        case .ready: return .info("Thai ↔ English", "On this iPad")
+        case .canDownload: return .button("Thai ↔ English", "Your iPad asks once, then downloads both languages", "Download", false, { [weak self] in
+            guard let self = self, let host = self.window?.rootViewController else { return }
+            OfflineTranslate.download(in: host) { [weak self] in
+                guard let self = self else { return }
+                self.translateState = nil
+                self.apply(self.st)
+            }
+        })
+        case .no: return .info("Thai ↔ English", "Needs iPadOS 18 or later")
+        }
+    }
+
+    private func packTap(_ p: WikiPack) {
+        guard OfflineWiki.has(p.id), PackLoader.shared.going[p.id] == nil else { OfflineLookUpUI.tap(p); return }
+        let a = UIAlertController(title: "Remove \(p.name)?", message: "It frees \(p.mb) MB. You can download it again.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Remove", style: .destructive) { _ in OfflineLookUpUI.tap(p) })
+        root?.present(a)
     }
 
     /// Around the pages, one row per theme: a few colours, or any colour

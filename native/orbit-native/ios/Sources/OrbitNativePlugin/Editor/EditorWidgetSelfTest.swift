@@ -77,6 +77,36 @@ extension EditorViewController {
                     }
                 }
             }),
+            ("look up without internet: a word from a pack on the iPad", {
+                let old = OfflineWiki.dir
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("samut-wiki-\(UUID().uuidString)", isDirectory: true)
+                try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+                OfflineWiki.dir = tmp
+                try? Data(base64Encoded: OfflineTestPack.data)?.write(to: OfflineWiki.file("en-medicine"))
+                let whole = OfflineWiki.isPack(OfflineWiki.file("en-medicine"))
+                let a = OfflineWiki.find("Kidneys,").found?.text ?? ""
+                let b = OfflineWiki.find("cafe-au lait").found?.text ?? ""
+                let n = OfflineWiki.find("kidn").near
+                let none = OfflineWiki.find("zebra").found == nil
+                let ok = whole && a.hasPrefix("The kidneys are") && b.contains("☕") && n.contains("Kidney stone") && none
+                SelfTest.log(ok ? "offline wiki PASS" : "offline wiki FAIL (\(whole) \(a) | \(b) | \(n) | \(none))")
+                // the panel itself, as if there were no internet
+                OrbitNet.pretendOffline = true
+                SelfTest.busy += 1
+                LookUpController.canShow("kidney") { ours in
+                    SelfTest.log(ours ? "offline look up opens PASS" : "offline look up opens FAIL")
+                    guard let h = OrbitShell.root?.host else { OrbitNet.pretendOffline = false; OfflineWiki.dir = old; SelfTest.busy -= 1; return }
+                    let vc = LookUpController(term: "kidney", host: nil)
+                    h.present(vc, animated: false)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                        SelfTest.picture("look-up-offline")
+                        vc.dismiss(animated: false)
+                        OrbitNet.pretendOffline = false
+                        OfflineWiki.dir = old
+                        SelfTest.busy -= 1
+                    }
+                }
+            }),
             ("sync folder: the folder itself picked on the second iPad", {
                 let fm = FileManager.default
                 let top = fm.temporaryDirectory.appendingPathComponent("samut-inside-\(UUID().uuidString)", isDirectory: true)

@@ -570,7 +570,14 @@ extension EditorViewController {
     /// Orbit's Look Up (dictionary, Wikipedia, search, Google Translate), native
     /// Look Up; given where the word is (in this view), it opens beside it — above or below, never over it
     func lookUp(_ term: String, from rect: CGRect? = nil) {
-        let vc = LookUpController(term: term, host: self)
+        LookUpController.canShow(term) { [weak self] ours in
+            let word = term.trimmingCharacters(in: .whitespacesAndNewlines)
+            self?.showLookUp(ours ? nil : UIReferenceLibraryViewController(term: word), term, from: rect)
+        }
+    }
+
+    private func showLookUp(_ system: UIViewController?, _ term: String, from rect: CGRect?) {
+        let vc: UIViewController = system ?? LookUpController(term: term, host: self)
         if let r = rect, !r.isNull, r.width > 0 {
             vc.modalPresentationStyle = .popover
             vc.preferredContentSize = CGSize(width: 420, height: min(560, max(320, view.bounds.height - r.maxY - 40, r.minY - 40)))

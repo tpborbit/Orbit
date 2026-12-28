@@ -21,6 +21,19 @@ final class LookUpController: UIViewController {
     private var wikiDone = false
     private let nothing = UILabel()
 
+    /// Is there something for our own Look Up to show? Without internet that is what's on the iPad (Wikipedia packs, the
+    /// iPad's translator). When none of that has the word: iPadOS's own Look Up, with the dictionaries that are here
+    static func canShow(_ term: String, _ done: @escaping (Bool) -> Void) {
+        guard !OrbitNet.isOnline else { return done(true) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let got = OfflineWiki.find(term).found != nil
+            DispatchQueue.main.async {
+                if got { return done(true) }
+                OfflineTranslate.state { done($0 == .ready) }
+            }
+        }
+    }
+
     static func isThai(_ s: String) -> Bool { s.unicodeScalars.contains { (0x0E00...0x0E7F).contains(Int($0.value)) } }
 
     /// single words / short phrases get a dictionary lookup
@@ -31,7 +44,7 @@ final class LookUpController: UIViewController {
         return ok ? w.lowercased() : nil
     }
 
-    init(term: String, host: EditorViewController) {
+    init(term: String, host: EditorViewController?) {
         self.term = String(term.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).prefix(300))
         self.host = host
         super.init(nibName: nil, bundle: nil)
@@ -83,6 +96,7 @@ final class LookUpController: UIViewController {
         wikiBox.spacing = 8
         stack.addArrangedSubview(dictBox)
         stack.addArrangedSubview(wikiBox)
+        if !OrbitNet.isOnline { stack.insertArrangedSubview(label("No internet: this is what's on your iPad.", size: 13, color: .secondaryLabel), at: 2) }
         // Google Translate under the dictionary and Wikipedia
         transBox.axis = .vertical
         transBox.spacing = 6
@@ -97,8 +111,23 @@ final class LookUpController: UIViewController {
         // links: Search the web, Translate
         let toThai = !LookUpController.isThai(term)
         let q = term.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let own = link("iPad dictionary", "book-open", "")
+        own.removeTarget(nil, action: nil, for: .allEvents)
+        own.accessibilityIdentifier = "lookup-ipad"
+        own.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            self.present(UIReferenceLibraryViewController(term: self.term), animated: true)
+        }, for: .primaryActionTriggered)
+        stack.addArrangedSubview(own)
+        guard OrbitNet.isOnline else { load(); return }
         stack.addArrangedSubview(link("Search the web", "globe", "https://www.google.com/search?q=\(q)"))
         stack.addArrangedSubview(link(toThai ? "Translate to Thai" : "Translate to English", "languages", "https://translate.google.com/?sl=auto&tl=\(toThai ? "th" : "en")&text=\(q)&op=translate"))
+        let offline = link("Download for offline", "download", "")
+        offline.removeTarget(nil, action: nil, for: .allEvents)
+        offline.accessibilityIdentifier = "lookup-offline"
+        offline.menu = UIMenu(children: [UIDeferredMenuElement.uncached { give in give(OfflineLookUpUI.menu().children) }])
+        offline.showsMenuAsPrimaryAction = true
+        stack.addArrangedSubview(offline)
         load()
     }
 
@@ -112,7 +141,7 @@ final class LookUpController: UIViewController {
                 guard let self = self else { return }
                 wait.removeFromSuperview()
                 guard let t = text, !t.isEmpty else {
-                    self.transBox.addArrangedSubview(self.label("Couldn’t translate right now — use the Translate button below.", size: 14, color: .secondaryLabel))
+                    self.transBox.addArrangedSubview(self.label(OrbitNet.isOnline ? "Couldn’t translate right now — use the Translate button below." : "To translate without internet, download Thai and English in Settings › Look Up offline.", size: 14, color: .secondaryLabel))
                     return
                 }
                 let box = UIView()
@@ -166,6 +195,11 @@ final class LookUpController: UIViewController {
         }
         func apple() {
             if #available(iOS 18.0, *) { AppleTranslate.run(text, to: tl, in: host, done: done) } else { done(nil) }
+        }
+        // without internet: the iPad's own translator, when its languages are here
+        guard OrbitNet.isOnline else {
+            OfflineTranslate.state { s in if s == .ready { apple() } else { done(nil) } }
+            return
         }
         google(0)
     }
@@ -254,6 +288,12 @@ final class LookUpController: UIViewController {
 
     private func load() {
         let thai = LookUpController.isThai(term)
+        guard OrbitNet.isOnline else {
+            dictDone = true
+            wikiBox.addArrangedSubview(placeholder())
+            offlineWiki(thai ? "th" : "en")
+            return
+        }
         if let word = LookUpController.dictionaryWord(term) {
             dictBox.addArrangedSubview(placeholder())
             let w = word.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? word
@@ -265,7 +305,36 @@ final class LookUpController: UIViewController {
         let lang = thai ? "th" : "en"
         let t = term.replacingOccurrences(of: " ", with: "_").addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? term
         getJSON("https://\(lang).wikipedia.org/api/rest_v1/page/summary/\(t)?redirect=true") { [weak self] j in
-            self?.showWiki(j as? [String: Any], lang: lang)
+            guard let self = self else { return }
+            // (not answered, or nothing under that name: perhaps in a pack on the iPad)
+            if j == nil, OfflineWiki.any { self.offlineWiki(lang) } else { self.showWiki(j as? [String: Any], lang: lang) }
+        }
+    }
+
+    /// Wikipedia from the packs on the iPad
+    private func offlineWiki(_ lang: String, _ other: String? = nil) {
+        let word = other ?? term
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let r = OfflineWiki.find(word)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if let f = r.found {
+                    self.showWiki(["title": f.title, "extract": f.text, "offline": true], lang: lang)
+                    return
+                }
+                self.showWiki(nil, lang: lang)
+                guard !r.near.isEmpty else { return }
+                self.wikiBox.addArrangedSubview(self.section("Did you mean", "book-open"))
+                for t in r.near {
+                    let b = UIButton(type: .system)
+                    b.setTitle(t, for: .normal)
+                    b.contentHorizontalAlignment = .leading
+                    b.titleLabel?.font = .systemFont(ofSize: 16)
+                    b.addAction(UIAction { [weak self] _ in self?.offlineWiki(lang, t) }, for: .touchUpInside)
+                    self.wikiBox.addArrangedSubview(b)
+                }
+                self.checkNothing()
+            }
         }
     }
 
@@ -315,7 +384,8 @@ final class LookUpController: UIViewController {
         let urls = j["content_urls"] as? [String: Any]
         let url = ((urls?["mobile"] as? [String: Any])?["page"] as? String) ?? ((urls?["desktop"] as? [String: Any])?["page"] as? String)
             ?? "https://\(lang).wikipedia.org/wiki/\(title.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? title)"
-        wikiBox.addArrangedSubview(section("Wikipedia", "book-open"))
+        let kept = j["offline"] as? Bool ?? false
+        wikiBox.addArrangedSubview(section(kept ? "Wikipedia · on this iPad" : "Wikipedia", "book-open"))
         let text = UIStackView(arrangedSubviews: [label(title, size: 17, weight: .semibold), label(extract, size: 15)])
         text.axis = .vertical
         text.spacing = 4
@@ -336,6 +406,8 @@ final class LookUpController: UIViewController {
             }.resume()
         }
         wikiBox.addArrangedSubview(row)
+        if kept { wikiBox.addArrangedSubview(label("From Wikipedia, CC BY-SA 4.0", size: 12, color: .secondaryLabel)) }
+        guard OrbitNet.isOnline else { return }
         let more = UIButton(type: .system)
         more.setTitle("Read more on Wikipedia", for: .normal)
         more.contentHorizontalAlignment = .leading
@@ -344,6 +416,7 @@ final class LookUpController: UIViewController {
     }
 
     private func checkNothing() {
+        if !OrbitNet.isOnline { nothing.text = "Nothing on this iPad for this word. Try the iPad dictionary." }
         nothing.isHidden = !(dictDone && wikiDone && dictBox.arrangedSubviews.isEmpty && wikiBox.arrangedSubviews.isEmpty)
     }
 }
@@ -362,21 +435,30 @@ extension LookUpController: UIContextMenuInteractionDelegate {
 struct AppleTranslate: View {
     let text: String
     let target: String
+    /// only get the languages (iPadOS asks first)
+    var onlyPrepare = false
     let done: (String?) -> Void
     @State private var cfg: TranslationSession.Configuration?
     var body: some View {
         Color.clear.frame(width: 1, height: 1)
             .translationTask(cfg) { session in
+                if onlyPrepare {
+                    try? await session.prepareTranslation()
+                    await MainActor.run { done(nil) }
+                    return
+                }
                 let out = try? await session.translate(text).targetText
                 await MainActor.run { done(out) }
             }
-            .onAppear { cfg = TranslationSession.Configuration(source: nil, target: Locale.Language(identifier: target)) }
+            .onAppear { cfg = TranslationSession.Configuration(source: Locale.Language(identifier: target == "th" ? "en" : "th"), target: Locale.Language(identifier: target)) }
     }
 
-    static func run(_ text: String, to tl: String, in host: UIViewController, done: @escaping (String?) -> Void) {
+    static func prepare(in host: UIViewController, done: @escaping () -> Void) { run("", to: "th", in: host, onlyPrepare: true) { _ in done() } }
+
+    static func run(_ text: String, to tl: String, in host: UIViewController, onlyPrepare: Bool = false, done: @escaping (String?) -> Void) {
         var hc: UIHostingController<AppleTranslate>?
         var finished = false
-        let v = AppleTranslate(text: text, target: tl) { r in
+        let v = AppleTranslate(text: text, target: tl, onlyPrepare: onlyPrepare) { r in
             guard !finished else { return }
             finished = true
             hc?.willMove(toParent: nil); hc?.view.removeFromSuperview(); hc?.removeFromParent(); hc = nil
@@ -388,7 +470,7 @@ struct AppleTranslate: View {
         host.addChild(h); host.view.addSubview(h.view); h.didMove(toParent: host)
         hc = h
         // no answer (language not downloaded and the offer dismissed): give up after a while
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { if !finished { finished = true; h.view.removeFromSuperview(); h.removeFromParent(); done(nil) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (onlyPrepare ? 900 : 60)) { if !finished { finished = true; h.view.removeFromSuperview(); h.removeFromParent(); done(nil) } }
     }
 }
 #else

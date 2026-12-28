@@ -326,6 +326,8 @@ enum OrbitShell {
         OrbitWidgets.started()
         ShellTaskReminder.schedule(inst.state.tasks)
         ShellNotificationTap.openTasks()
+        OrbitNet.start()
+        PackLoader.shared.resume()
     }
 
     /// what changed (or, without "partial", everything); false: it couldn't be taken in, the web app sends it all again

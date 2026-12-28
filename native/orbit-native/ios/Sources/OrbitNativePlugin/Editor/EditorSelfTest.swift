@@ -842,6 +842,8 @@ extension EditorViewController {
                 r.settings.open("appearance")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                     SelfTest.picture("settings-look")
+                    r.settings.open("lookup")
+                    SelfTest.picture("settings-lookup")
                     r.settings.open("storage")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                         SelfTest.picture("settings-storage")
