@@ -814,7 +814,7 @@
      "id": "save-your-tapes",
      "title": "Save your tapes",
      "how": "Open the tape preview menu and tap Save this tape.",
-     "more": "Saved tapes also show at the top of Customise: tap to use, hold to remove.",
+     "more": "Remove deletes a saved one.",
      "where": "Notebook › toolbar › Washi › My tapes"
     },
     {
@@ -1375,6 +1375,13 @@
      "title": "Look up a word",
      "how": "Select a word and tap Look Up.",
      "more": "Dictionary with sound, Wikipedia, web search and Thai or English translation.",
+     "where": "Notebook › text menu › Look Up"
+    },
+    {
+     "id": "look-up-without-internet",
+     "title": "Look up without internet",
+     "how": "Do the same. Samut uses what is on your iPad.",
+     "more": "Medicine from Wikipedia comes with Samut. Get the translator in Settings › Look Up offline. When a word isn’t there, your iPad’s own Look Up opens.",
      "where": "Notebook › text menu › Look Up"
     },
     {

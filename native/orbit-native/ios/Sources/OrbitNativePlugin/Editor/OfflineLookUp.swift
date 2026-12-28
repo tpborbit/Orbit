@@ -40,7 +40,7 @@ struct WikiPack {
 
     static let all: [WikiPack] = [
         WikiPack(id: "en-medicine", lang: "en", name: "Medicine & pharmacy", about: "72,000 articles: drugs, diseases, anatomy. English", mb: 28, version: 1, inside: true),
-        WikiPack(id: "en-all", lang: "en", name: "All topics", about: "The most read articles of the English Wikipedia", mb: 300, version: 1),
+        WikiPack(id: "en-all", lang: "en", name: "All topics", about: "1.2 million of the most read English articles", mb: 440, version: 1),
         WikiPack(id: "th-all", lang: "th", name: "วิกิพีเดียภาษาไทย", about: "The Thai Wikipedia, 187,000 articles", mb: 92, version: 1),
     ]
     var url: URL { URL(string: "https://github.com/tpborbit/Orbit/releases/download/offline-packs-\(version)/\(id).samutpack")! }

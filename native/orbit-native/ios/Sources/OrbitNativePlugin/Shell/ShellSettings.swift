@@ -455,11 +455,11 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
              status: loading > 0 ? "Downloading…" : packs > 1 ? "\(packs) Wikipedias on this iPad" : "Medicine is on this iPad", groups: [
             Group(title: "Translate", rows: [translateRow()], footer: "By your iPad's own translator. With internet, Samut uses Google Translate."),
             Group(title: "Wikipedia", rows: WikiPack.all.filter(OfflineLookUpUI.shown).map { p in
-                if p.inside { return Row.info(p.name, p.about + ". Comes with Samut") }
+                if p.inside { return Row.info(p.name, "Comes with Samut") }
                 let w = OfflineLookUpUI.words(p)
                 return Row.button(p.name, w.sub, w.button, w.remove, { [weak self] in self?.packTap(p) })
-            }, footer: "The first paragraphs of each article, without pictures. Text from Wikipedia, CC BY-SA 4.0."),
-            Group(title: "Dictionary", rows: [.info("Your iPad's dictionaries", "Used by itself when there is no internet. Add languages in the iPad's Settings › General › Dictionary")]),
+            }, footer: "Medicine & pharmacy has 72,000 English articles about drugs, diseases and anatomy. The first paragraphs of each article, without pictures. Text from Wikipedia, CC BY-SA 4.0."),
+            Group(title: "Dictionary", rows: [.info("Your iPad's dictionaries", "Used by itself")], footer: "Without internet, Samut opens your iPad's own Look Up when nothing above has the word. Add languages in the iPad's Settings › General › Dictionary."),
         ])
         let pCalendars = Page(id: "calendars", title: "Calendars", hint: "Your iPad's calendars in the Planner and Today, where you can add and change events", symbol: "calendar", tint: col(214, 78, 78),
              status: st.calendars.bool("connected") ? "Connected" : "Off", groups: [Group(title: nil, rows: calendarRows())])

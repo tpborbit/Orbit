@@ -153,6 +153,10 @@ final class SettingsIndexRow: UIControl {
 /// Settings › About › What's new: the latest changes, newest first
 enum OrbitNews {
     static let items: [(String, String, String)] = [
+        ("character.book.closed", "Look up without internet", "Medicine from Wikipedia is inside Samut now, and your iPad’s own Look Up opens by itself when you’re offline. Settings › Look Up offline."),
+        ("rectangle.dashed", "Sharper washi tape", "Clear when you zoom in and in PDFs. Your own pictures keep far more detail, and My tapes shows on top of the tape panel."),
+        ("arrow.triangle.2.circlepath", "Sync & backup in one place", "Settings › Sync & backup: choose iCloud, Google Drive or OneDrive once. One line tells you if everything is synced, and changes from your other iPad come in by themselves."),
+        ("underline", "Underlines your way", "The line shows its style while you draw. In Style, set how high the waves are and how close. Works on lines you drew before too."),
         ("hand.tap", "A walkthrough of the real app", "Pages open, the button lights up, you tap it. Settings › About & help › Walkthrough."),
         ("shuffle", "Flash cards your way", "Study options: random order, how many cards, answer first, only hard ones. And cards can fill the whole screen."),
         ("map", "Everything in one list", "All that Samut can do, in short chapters with pictures and search. Settings › About & help › Full list."),
@@ -163,8 +167,6 @@ enum OrbitNews {
         ("pencil.tip.crop.circle", "Squeeze for tools", "Squeeze an Apple Pencil Pro and the tools open by its tip."),
         ("book.closed", "Orbit is now Samut", "A new name and a new icon. It’s the same app, and everything you made is still here."),
         ("rectangle.on.rectangle.angled", "Flash cards from a PDF", "Import › PDF or zip: a table of words and meanings becomes cards. Newer Anki decks open too, with their covered pictures."),
-        ("arrow.triangle.2.circlepath", "Sync & backup in one place", "Settings › Sync & backup: choose iCloud, Google Drive or OneDrive once. One line tells you if everything is synced, and changes from your other iPad come in by themselves."),
-        ("underline", "Underlines your way", "The line shows its style while you draw. In Style, set how high the waves are and how close. Works on lines you drew before too."),
         ("repeat", "Repeat on weekdays", "Hold a task, Repeat, Weekdays. Or type “gym every mon thu”."),
         ("square.grid.2x2", "Widgets", "Seven for the Home Screen, each in several sizes, and small ones for the Lock Screen. Tick tasks and start the focus timer right there. Hold the Home Screen, tap Edit, Add Widget, then Samut."),
         ("rectangle.on.rectangle", "Flash cards at your pace", "New cards come a few at a time, paced to your exam. Undo an answer, skip a card, and practise the ones you forgot."),
