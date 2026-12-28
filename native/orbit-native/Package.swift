@@ -21,6 +21,6 @@ let package = Package(
             ],
             path: "ios/Sources/OrbitNativePlugin",
             // Sarabun (open font licence), for "TH Sarabun New" text when that font isn't on the iPad
-            resources: [.copy("Fonts"), .copy("Guide")])
+            resources: [.copy("Fonts"), .copy("Guide"), .copy("Wiki")])
     ]
 )

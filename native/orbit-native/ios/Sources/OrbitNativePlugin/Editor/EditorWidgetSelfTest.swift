@@ -79,6 +79,8 @@ extension EditorViewController {
             }),
             ("look up without internet: a word from a pack on the iPad", {
                 let old = OfflineWiki.dir
+                let med = OfflineWiki.find("Paracetamol").found?.text ?? ""
+                SelfTest.log(med.hasPrefix("Paracetamol") && OfflineWiki.find("ACE inhibitors").found != nil ? "offline medicine PASS" : "offline medicine FAIL (\(med.prefix(60)))")
                 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("samut-wiki-\(UUID().uuidString)", isDirectory: true)
                 try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
                 OfflineWiki.dir = tmp

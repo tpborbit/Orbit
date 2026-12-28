@@ -122,6 +122,7 @@ final class LookUpController: UIViewController {
         guard OrbitNet.isOnline else { load(); return }
         stack.addArrangedSubview(link("Search the web", "globe", "https://www.google.com/search?q=\(q)"))
         stack.addArrangedSubview(link(toThai ? "Translate to Thai" : "Translate to English", "languages", "https://translate.google.com/?sl=auto&tl=\(toThai ? "th" : "en")&text=\(q)&op=translate"))
+        OfflineWiki.ask()
         let offline = link("Download for offline", "download", "")
         offline.removeTarget(nil, action: nil, for: .allEvents)
         offline.accessibilityIdentifier = "lookup-offline"

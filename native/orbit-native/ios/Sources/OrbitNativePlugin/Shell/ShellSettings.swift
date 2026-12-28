@@ -448,12 +448,14 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             ]),
             Group(title: "Bring files in", rows: store.bring),
         ], parent: "keep")
+        if pageId == "lookup" { DispatchQueue.main.async { OfflineWiki.ask() } }
         let packs = WikiPack.all.filter { OfflineWiki.has($0.id) }.count
         let loading = PackLoader.shared.going.count
         let pLookUp = Page(id: "lookup", title: "Look Up offline", hint: "Look up and translate words without internet", symbol: "character.book.closed.fill", tint: col(72, 158, 128),
-             status: loading > 0 ? "Downloading…" : packs > 0 ? "\(packs) of \(WikiPack.all.count) on this iPad" : "Not downloaded", groups: [
+             status: loading > 0 ? "Downloading…" : packs > 1 ? "\(packs) Wikipedias on this iPad" : "Medicine is on this iPad", groups: [
             Group(title: "Translate", rows: [translateRow()], footer: "By your iPad's own translator. With internet, Samut uses Google Translate."),
-            Group(title: "Wikipedia", rows: WikiPack.all.map { p in
+            Group(title: "Wikipedia", rows: WikiPack.all.filter(OfflineLookUpUI.shown).map { p in
+                if p.inside { return Row.info(p.name, p.about + ". Comes with Samut") }
                 let w = OfflineLookUpUI.words(p)
                 return Row.button(p.name, w.sub, w.button, w.remove, { [weak self] in self?.packTap(p) })
             }, footer: "The first paragraphs of each article, without pictures. Text from Wikipedia, CC BY-SA 4.0."),
@@ -525,7 +527,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
     private func packTap(_ p: WikiPack) {
         guard OfflineWiki.has(p.id), PackLoader.shared.going[p.id] == nil else { OfflineLookUpUI.tap(p); return }
-        let a = UIAlertController(title: "Remove \(p.name)?", message: "It frees \(p.mb) MB. You can download it again.", preferredStyle: .alert)
+        let a = UIAlertController(title: "Remove \(p.name)?", message: "It frees \(OfflineWiki.mb(p)) MB. You can download it again.", preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.addAction(UIAlertAction(title: "Remove", style: .destructive) { _ in OfflineLookUpUI.tap(p) })
         root?.present(a)

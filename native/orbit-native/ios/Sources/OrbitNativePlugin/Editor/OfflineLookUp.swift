@@ -35,9 +35,11 @@ struct WikiPack {
     let mb: Int
     /// changes when a newer one is made
     let version: Int
+    /// inside the app, nothing to download
+    var inside = false
 
     static let all: [WikiPack] = [
-        WikiPack(id: "en-medicine", lang: "en", name: "Medicine & pharmacy", about: "72,000 articles: drugs, diseases, anatomy. English", mb: 28, version: 1),
+        WikiPack(id: "en-medicine", lang: "en", name: "Medicine & pharmacy", about: "72,000 articles: drugs, diseases, anatomy. English", mb: 28, version: 1, inside: true),
         WikiPack(id: "en-all", lang: "en", name: "All topics", about: "The most read articles of the English Wikipedia", mb: 300, version: 1),
         WikiPack(id: "th-all", lang: "th", name: "วิกิพีเดียภาษาไทย", about: "The Thai Wikipedia, 187,000 articles", mb: 92, version: 1),
     ]
@@ -57,7 +59,33 @@ enum OfflineWiki {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("SamutWiki", isDirectory: true)
     }()
-    static func file(_ id: String) -> URL { dir.appendingPathComponent(id + ".samutpack") }
+    static let usual = dir
+    static func file(_ id: String) -> URL {
+        if dir == usual, WikiPack.all.contains(where: { $0.id == id && $0.inside }), let base = Bundle.module.resourceURL {
+            return base.appendingPathComponent("Wiki", isDirectory: true).appendingPathComponent(id + ".samutpack")
+        }
+        return dir.appendingPathComponent(id + ".samutpack")
+    }
+    /// which packs can be downloaded now, and how big they are (MB); asked for once
+    private(set) static var there: [String: Int] = [:]
+    private static var asked = false
+    static func ask() {
+        guard !asked, OrbitNet.isOnline else { return }
+        asked = true
+        for p in WikiPack.all where !p.inside {
+            var r = URLRequest(url: p.url, timeoutInterval: 15)
+            r.httpMethod = "HEAD"
+            URLSession.shared.dataTask(with: r) { _, resp, _ in
+                guard let h = resp as? HTTPURLResponse, h.statusCode == 200, h.expectedContentLength > 0 else { return }
+                let mb = Int((Double(h.expectedContentLength) / 1_000_000).rounded())
+                DispatchQueue.main.async {
+                    there[p.id] = mb
+                    NotificationCenter.default.post(name: changed, object: nil)
+                }
+            }.resume()
+        }
+    }
+    static func mb(_ p: WikiPack) -> Int { there[p.id] ?? p.mb }
     static func has(_ id: String) -> Bool { FileManager.default.fileExists(atPath: file(id).path) }
     static var any: Bool { WikiPack.all.contains { has($0.id) } }
 
@@ -186,7 +214,7 @@ final class PackLoader: NSObject, URLSessionDownloadDelegate {
         failed[p.id] = nil
         let space = (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? Int64.max
         // (twice: it is there twice for a moment)
-        guard space > Int64(p.mb) * 2_100_000 else {
+        guard space > Int64(OfflineWiki.mb(p)) * 2_100_000 else {
             failed[p.id] = "Not enough space on this iPad"
             tell(true)
             return
@@ -194,7 +222,7 @@ final class PackLoader: NSObject, URLSessionDownloadDelegate {
         going[p.id] = 0
         let t = session.downloadTask(with: p.url)
         t.taskDescription = p.id
-        t.countOfBytesClientExpectsToReceive = Int64(p.mb) * 1_000_000
+        t.countOfBytesClientExpectsToReceive = Int64(OfflineWiki.mb(p)) * 1_000_000
         t.resume()
         UserDefaults.standard.set(Array(going.keys), forKey: wantedKey)
         tell(true)
@@ -297,18 +325,21 @@ enum OfflineTranslate {
 enum OfflineLookUpUI {
     static func words(_ p: WikiPack) -> (sub: String, button: String, remove: Bool) {
         let l = PackLoader.shared
-        if let part = l.going[p.id] { return ("Downloading… \(Int((part * 100).rounded()))% of \(p.mb) MB", "Cancel", false) }
-        if OfflineWiki.has(p.id) { return ("On this iPad · \(p.mb) MB", "Remove", true) }
+        let mb = OfflineWiki.mb(p)
+        if let part = l.going[p.id] { return ("Downloading… \(Int((part * 100).rounded()))% of \(mb) MB", "Cancel", false) }
+        if OfflineWiki.has(p.id) { return ("On this iPad · \(mb) MB", "Remove", true) }
         if let f = l.failed[p.id] { return (f, "Download", false) }
-        return ("\(p.about) · \(p.mb) MB", "Download", false)
+        return ("\(p.about) · \(mb) MB", "Download", false)
     }
+    /// can it be got, or is it here?
+    static func shown(_ p: WikiPack) -> Bool { p.inside || OfflineWiki.has(p.id) || OfflineWiki.there[p.id] != nil || PackLoader.shared.going[p.id] != nil }
     static func tap(_ p: WikiPack) {
         let l = PackLoader.shared
         if l.going[p.id] != nil { l.cancel(p.id) } else if OfflineWiki.has(p.id) { OfflineWiki.remove(p.id) } else { l.start(p) }
     }
     /// "Download for offline" in Look Up
     static func menu() -> UIMenu {
-        let rows: [UIAction] = WikiPack.all.map { p in
+        let rows: [UIAction] = WikiPack.all.filter(shown).map { p in
             let w = words(p)
             let there = OfflineWiki.has(p.id)
             return UIAction(title: p.name, subtitle: w.sub, image: UIImage(systemName: there ? "checkmark.circle.fill" : "arrow.down.circle"), attributes: there ? .disabled : []) { _ in tap(p) }
