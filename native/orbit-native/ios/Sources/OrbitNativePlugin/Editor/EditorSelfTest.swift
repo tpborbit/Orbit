@@ -2158,6 +2158,9 @@ extension EditorViewController {
         guard let o = model.objects[id] else { return }
         let h = pictureHandles(o)
         var ok = selHit(h.right) == .stretchW && selHit(h.top) == .stretchH && selHit(h.corner) == .corner
+        // its middle moves it, however small it is on the screen
+        let middle = selHit(CGPoint(x: o.x + o.width / 2, y: o.y + o.height / 2)) == .move
+        SelfTest.log(middle ? "middle moves it PASS" : "middle moves it FAIL")
         beginSelDrag(.stretchW, at: h.right); updateSelDrag(CGPoint(x: h.right.x + 60, y: h.right.y)); endSelDrag()
         ok = ok && abs((model.objects[id]?.width ?? 0) - 180) < 1
         if let n = model.objects[id] {

@@ -1281,14 +1281,18 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     func selHit(_ p: CGPoint) -> SelDrag? {
         guard !selection.isEmpty else { return nil }
         guard let h = selectionFrame() else { return nil }
-        let r = CGFloat(22 / zoom)
-        func near(_ q: CGPoint) -> Bool { hypot(p.x - q.x, p.y - q.y) <= r }
-        if near(h.turn) { return .turn }
-        // corners before sides: on a small item they're close together
-        // (the nearest one: on something small several are within reach)
-        let corners = [(SelDrag.corner, h.corner), (.cornerTL, h.tl), (.cornerTR, h.tr), (.cornerBL, h.bl)].filter { near($0.1) }
-        if let c = corners.min(by: { hypot(p.x - $0.1.x, p.y - $0.1.y) < hypot(p.x - $1.1.x, p.y - $1.1.y) }) { return c.0 }
-        for (k, q) in [(SelDrag.stretchW, h.right), (.stretchH, h.top), (.edgeL, h.left), (.edgeB, h.bottom)] where near(q) { return k }
+        // a finger's reach around a handle; inside something small only a third of it, so its middle still moves it
+        // (on an iPhone a text box was all handles)
+        let area = CGMutablePath()
+        area.addLines(between: h.outline)
+        area.closeSubpath()
+        let short = min(hypot(h.tr.x - h.tl.x, h.tr.y - h.tl.y), hypot(h.bl.x - h.tl.x, h.bl.y - h.tl.y))
+        let r = area.contains(p) ? min(CGFloat(22 / zoom), short / 3) : CGFloat(22 / zoom)
+        func far(_ q: CGPoint) -> CGFloat { hypot(p.x - q.x, p.y - q.y) }
+        if far(h.turn) <= r { return .turn }
+        // the nearest one: on something small several are within reach
+        let all: [(SelDrag, CGPoint)] = [(.corner, h.corner), (.cornerTL, h.tl), (.cornerTR, h.tr), (.cornerBL, h.bl), (.stretchW, h.right), (.stretchH, h.top), (.edgeL, h.left), (.edgeB, h.bottom)]
+        if let c = all.filter({ far($0.1) <= r }).min(by: { far($0.1) < far($1.1) }) { return c.0 }
         if let o = singlePicture {
             let l = o.local(p)
             let pad = CGFloat(12 / zoom)
