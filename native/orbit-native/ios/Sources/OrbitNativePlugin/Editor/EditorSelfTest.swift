@@ -1178,7 +1178,7 @@ extension EditorViewController {
             }))
             func turn(_ side: Bool) {
                 let sc = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-                sc?.requestGeometryUpdate(.iOS(interfaceOrientations: side ? .landscapeRight : .portrait)) { e in SelfTest.log("turn: \(e)") }
+                if #available(iOS 16.0, *) { sc?.requestGeometryUpdate(.iOS(interfaceOrientations: side ? .landscapeRight : .portrait)) { e in SelfTest.log("turn: \(e)") } }
             }
             out.append(("tour phone: on its side", { turn(true); OrbitShell.root?.go("/"); snap("side-today") }))
             out.append(("tour phone: on its side, notebooks", { OrbitShell.root?.go("/documents"); snap("side-notebooks") }))
@@ -1187,7 +1187,7 @@ extension EditorViewController {
             out.append(("tour phone: on its side, a notebook 2", { snap("side-editor") }))
             out.append(("tour phone: upright, a notebook", { turn(false); ShellNotebooks.openEditor()?.setTool(.ink(.ballpoint)); snap("samut-editor") }))
             out.append(("tour phone: close notebook", { ShellNotebooks.openEditor()?.close("back") }))
-            out.append(("tour phone: the walkthrough", { if let w = SamutWalk.tours.first { SamutWalk.show(w) }; snap("samut-walk") }))
+            out.append(("tour phone: the walkthrough", { SamutWalk.start("main"); snap("samut-walk") }))
         }
         out.append(("tour: back to Samut", { OrbitShell.command("settings", ["patch": ["uiStyle": "original", "cute": true, "theme": "system"]]) }))
         return out
