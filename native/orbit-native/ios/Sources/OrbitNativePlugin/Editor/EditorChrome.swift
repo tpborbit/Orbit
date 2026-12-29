@@ -620,7 +620,7 @@ extension EditorViewController {
         for tag in [201, 202] { right.viewWithTag(tag)?.isHidden = compactWidth }
         right.viewWithTag(203)?.isHidden = compactWidth || config.board
         let rs = right.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        right.frame = CGRect(x: w - 12 - rs.width, y: safe.top + 6, width: rs.width, height: 38)
+        right.frame = CGRect(x: w - safe.right - 12 - rs.width, y: safe.top + 6, width: rs.width, height: 38)
         if let left = topBar.contentView.viewWithTag(101) {
             // with tabs showing, the title box only needs ‹ and the pages button (the tab names the notebook)
             // narrow windows (Split View) keep the tabs too: they matter more than the title (they scroll sideways)
@@ -628,7 +628,7 @@ extension EditorViewController {
             titleLabel.isHidden = tabsOn
             let ls = left.systemLayoutSizeFitting(CGSize(width: max(200, right.frame.minX - 24), height: 38), withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .required)
             // beside the window's own buttons (iPadOS 26 windows), not under them
-            let lx = 12 + view.windowControlsInset
+            let lx = 12 + safe.left + view.windowControlsInset
             left.frame = CGRect(x: lx, y: safe.top + 6, width: min(ls.width, right.frame.minX - lx - 12), height: 38)
             if let t = chrome.tabs {
                 t.isHidden = !tabsOn
@@ -644,12 +644,12 @@ extension EditorViewController {
             let x = toolbarSide == "left" ? 10 + safe.left : w - 10 - safe.right - 56
             setToolBarFrame(CGRect(x: x, y: top + (bottom - top - th) / 2, width: 56, height: th))
         case "bottom":
-            let tw = chrome.compact ? w - 16 : min(w - 24, toolbarLength)
+            let tw = chrome.compact ? w - 16 - safe.left - safe.right : min(w - 24 - safe.left - safe.right, toolbarLength)
             let th = toolbarHeight
-            setToolBarFrame(CGRect(x: (w - tw) / 2, y: h - safe.bottom - 10 - th, width: tw, height: th))
+            setToolBarFrame(CGRect(x: safe.left + (w - safe.left - safe.right - tw) / 2, y: h - safe.bottom - 10 - th, width: tw, height: th))
         default:
-            let tw = chrome.compact ? w - 16 : min(w - 24, toolbarLength)
-            setToolBarFrame(CGRect(x: (w - tw) / 2, y: safe.top + 50, width: tw, height: toolbarHeight))
+            let tw = chrome.compact ? w - 16 - safe.left - safe.right : min(w - 24 - safe.left - safe.right, toolbarLength)
+            setToolBarFrame(CGRect(x: safe.left + (w - safe.left - safe.right - tw) / 2, y: safe.top + 50, width: tw, height: toolbarHeight))
         }
         layoutMini()
 

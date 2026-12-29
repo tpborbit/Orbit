@@ -624,6 +624,8 @@ final class ShellRootView: UIView {
         backgroundColor = paper && section != "web" ? paperBg : .clear
         paperBar.backgroundColor = paper ? paperBg : .clear
         content.backgroundColor = paper ? (s.theme.dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.973, blue: 0.957, alpha: 1)) : s.theme.bg
+        // iPhone on its side: beside the camera the page's own colour goes on
+        if phone, section != "web" { backgroundColor = content.backgroundColor }
         content.layer.cornerRadius = paper && !phone && !focusFull ? 14 : 0
         content.layer.maskedCorners = [.layerMaxXMinYCorner]
         sidebar.isHidden = phone || paper || focusFull
@@ -673,7 +675,8 @@ final class ShellRootView: UIView {
         sidebar.frame = CGRect(x: 0, y: 0, width: ShellRootView.sidebarWidth, height: bounds.height)
         let barH = paperBarH
         paperBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: barH)
-        content.frame = CGRect(x: w, y: barH, width: bounds.width - w, height: bounds.height - barH - phoneBarH)
+        let sl: CGFloat = phone ? safeAreaInsets.left : 0, sr: CGFloat = phone ? safeAreaInsets.right : 0
+        content.frame = CGRect(x: w + sl, y: barH, width: bounds.width - w - sl - sr, height: bounds.height - barH - phoneBarH)
         phoneBar.frame = CGRect(x: 0, y: bounds.height - phoneBarH, width: bounds.width, height: phoneBarH)
         // (bounds and centre: a page may still be settling in)
         var all: [UIView] = [notebooks, settings]
