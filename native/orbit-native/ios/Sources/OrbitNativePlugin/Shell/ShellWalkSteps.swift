@@ -381,7 +381,7 @@ extension SamutWalk {
         return steps.map { one in
             var w = one
             let go = one.before
-            w.before = { OrbitShell.root?.settings.showList(); go?() }
+            w.before = { OrbitShell.root?.settings.showList(); go() }
             return w
         }
     }
