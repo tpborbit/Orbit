@@ -508,6 +508,9 @@ final class ShellRootView: UIView {
         addSubview(paperBar)
         paperBar.root = self
         paperBar.isHidden = true
+        phoneBar.root = self
+        phoneBar.isHidden = !phone
+        addSubview(phoneBar)
         addSubview(pill)
         sidebar.onPick = { [weak self] route in
             // Notebooks opens the folder you were in; tapped again while there, it goes to the top
@@ -579,9 +582,13 @@ final class ShellRootView: UIView {
     /// Paper: folder tabs across the top instead of the sidebar (web pages keep the sidebar)
     let paperBar = ShellPaperBar()
     /// (web pages too: the tab bar stays on top and the page sits under it)
-    var paperLayout: Bool { OrbitShell.state.theme.paper }
+    var paperLayout: Bool { OrbitShell.state.theme.paper && !phone }
+    /// iPhone: the sections along the bottom, no sidebar and no folder tabs
+    let phone = UIDevice.current.userInterfaceIdiom == .phone
+    let phoneBar = ShellPhoneBar()
+    var phoneBarH: CGFloat { phone && !focusFull ? safeAreaInsets.bottom + ShellPhoneBar.height : 0 }
     var paperBarH: CGFloat { paperLayout && !focusFull ? safeAreaInsets.top + 58 : 0 }
-    var sideW: CGFloat { paperLayout || focusFull ? 0 : ShellRootView.sidebarWidth }
+    var sideW: CGFloat { phone || paperLayout || focusFull ? 0 : ShellRootView.sidebarWidth }
     /// Focus fills the whole screen: no tabs, no sidebar (its own buttons leave it)
     var focusFull: Bool { section == "/focus" && FocusBig.on }
     /// where the Focus page's × goes back to
@@ -617,11 +624,13 @@ final class ShellRootView: UIView {
         backgroundColor = paper && section != "web" ? paperBg : .clear
         paperBar.backgroundColor = paper ? paperBg : .clear
         content.backgroundColor = paper ? (s.theme.dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.973, blue: 0.957, alpha: 1)) : s.theme.bg
-        content.layer.cornerRadius = paper && !focusFull ? 14 : 0
+        content.layer.cornerRadius = paper && !phone && !focusFull ? 14 : 0
         content.layer.maskedCorners = [.layerMaxXMinYCorner]
-        sidebar.isHidden = paper || focusFull
-        paperBar.isHidden = !paper || focusFull
-        if paper && !immersive { paperBar.apply(s, current: r) }
+        sidebar.isHidden = phone || paper || focusFull
+        paperBar.isHidden = phone || !paper || focusFull
+        phoneBar.isHidden = !phone || focusFull
+        if phone, !immersive { phoneBar.apply(s, current: r) }
+        if paper && !phone && !immersive { paperBar.apply(s, current: r) }
         content.isHidden = section == "web"
         notebooks.isHidden = section != "notebooks"
         settings.isHidden = section != "settings"
@@ -664,7 +673,8 @@ final class ShellRootView: UIView {
         sidebar.frame = CGRect(x: 0, y: 0, width: ShellRootView.sidebarWidth, height: bounds.height)
         let barH = paperBarH
         paperBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: barH)
-        content.frame = CGRect(x: w, y: barH, width: bounds.width - w, height: bounds.height - barH)
+        content.frame = CGRect(x: w, y: barH, width: bounds.width - w, height: bounds.height - barH - phoneBarH)
+        phoneBar.frame = CGRect(x: 0, y: bounds.height - phoneBarH, width: bounds.width, height: phoneBarH)
         // (bounds and centre: a page may still be settling in)
         var all: [UIView] = [notebooks, settings]
         for p in pages.values { all.append(p) }
@@ -673,7 +683,10 @@ final class ShellRootView: UIView {
             p.center = CGPoint(x: content.bounds.midX, y: content.bounds.midY)
         }
         let ps = pill.sizeThatFits(.zero)
-        if paperLayout {
+        if phone {
+            // over the tabs, on the right: the page's own title and buttons keep the top
+            pill.frame = CGRect(x: bounds.width - ps.width - 14, y: bounds.height - phoneBarH - ps.height - 10, width: ps.width, height: ps.height)
+        } else if paperLayout {
             // in the bar, after + Add to today · search · insights · settings (as in the Paper design)
             pill.frame = CGRect(x: paperBar.leftEnd + 10, y: safeAreaInsets.top + 10, width: ps.width, height: ps.height)
         } else {

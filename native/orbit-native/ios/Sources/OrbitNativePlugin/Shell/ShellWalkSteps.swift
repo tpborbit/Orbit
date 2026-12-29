@@ -54,6 +54,7 @@ extension SamutWalk {
     private static func tab(_ name: String) -> () -> CGRect? {
         {
             guard let r = OrbitShell.root else { return nil }
+            if r.phone { return rect(within(r.phoneBar, "phone-tab-" + name) ?? within(r.phoneBar, "phone-tab-More")) }
             return rect(r.paperLayout ? within(r.paperBar, "paper-tab-" + name) : within(r.sidebar, name))
         }
     }
