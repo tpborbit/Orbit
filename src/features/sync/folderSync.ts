@@ -919,7 +919,8 @@ export async function selfTestSync() {
     await syncLibrary(false)
     log('new work kept', !!(await db.documents.get(id)))
     // a folder file that doesn't read whole (as iCloud's half-downloaded copy): never written over
-    await OrbitNative.syncWrite({ slot: 'other', path: 'library.json', text: '{"v":1,"tab' })
+    // (in turn: a pass already under way had read the whole one, and wrote after this)
+    await inTurn('library', () => OrbitNative.syncWrite({ slot: 'other', path: 'library.json', text: '{"v":1,"tab' }))
     await syncLibrary(true)
     const after = await OrbitNative.syncRead({ slot: 'other', path: 'library.json' })
     log('unread file not overwritten', after.text === '{"v":1,"tab', String(after.text?.length))
