@@ -777,6 +777,8 @@ extension EditorViewController {
                     look(80, { ShellNotebooks.openEditor()?.view.window != nil }) { ok in
                         SelfTest.log(ok ? "new notebook opens PASS (\(Int(Date().timeIntervalSince(t) * 1000)) ms)" : "new notebook opens FAIL")
                         ShellNotebooks.openEditor()?.close("back")
+                        // the library is there at once, not when the web app has finished saving
+                        SelfTest.log(!r.isHidden && r.section == "notebooks" ? "back at once PASS" : "back at once FAIL (hidden \(r.isHidden), \(r.section))")
                         look(40, { ShellNotebooks.openEditor() == nil }) { _ in SelfTest.busy -= 1 }
                     }
                 }

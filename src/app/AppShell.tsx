@@ -230,6 +230,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!shellWait) return
     if (shell.active) return setShellWait(false)
+    // (iPad: waited for as long as it takes, under the start screen. After 3 s the old web pages came up instead,
+    // whenever starting took longer)
+    if (isIosApp) return
     const t = setTimeout(() => setShellWait(false), 3000)
     return () => clearTimeout(t)
   }, [shell.active, shellWait])
@@ -241,7 +244,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [shellWait])
   // a page the native layout draws itself (Paper / sidebar pages): nothing underneath it, so the older web
   // version never shows through (switching notebooks, Split View, a sheet closing)
-  const coveredByNative = (shell.active && shell.native && !immersive) || (shellWait && !shell.active)
+  // (iPad: every page but the passing ones is drawn natively, also while the native side hasn't said so yet: back from a
+  // notebook the old web page showed for a while)
+  const coveredByNative = (isIosApp && !immersive && !/^\/(shared|approve)/.test(loc.pathname)) || (shell.active && shell.native && !immersive) || (shellWait && !shell.active)
   const toggle = () => {
     const next = !expanded
     setExpanded(next)

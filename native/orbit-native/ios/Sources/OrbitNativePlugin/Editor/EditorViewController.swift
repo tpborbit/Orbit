@@ -475,7 +475,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             // never left behind (the next notebook didn't open)
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak snap] in EditorViewController.dropCover(snap) }
         }
-        if reason == "back" { OrbitZoom.closing(self, id: config.docId) }
+        if reason == "back" {
+            (OrbitShell.instance(for: presentingViewController)?.root ?? OrbitShell.root)?.cameBack()
+            OrbitZoom.closing(self, id: config.docId)
+        }
         // (only what was changed here: another window may have newer ones)
         onClose?(reason, pid, EditorViewController.changed(config.toolsJSON(), since: toolsSent))
         leaving = true

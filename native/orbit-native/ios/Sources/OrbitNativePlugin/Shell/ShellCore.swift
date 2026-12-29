@@ -545,6 +545,18 @@ final class ShellRootView: UIView {
     /// sidebar tap: native pages show here; web pages are the web app's
     /// a page asked for here, until the web app has caught up (older states still on their way don't undo it)
     private var pending: (route: String, at: Date, from: String)?
+    /// the page you were on before a notebook was opened over it
+    private var beforeNotebook = "/documents"
+
+    /// Back from a notebook: the page is there at once. (The web app first finishes saving the notebook, then says where
+    /// it is: until then nothing native showed, and the old web page came through for a while)
+    func cameBack() {
+        let was = OrbitShell.state.route
+        guard was.hasPrefix("/doc/") || was.hasPrefix("/board/") else { return }
+        pending = (beforeNotebook, Date(), was)
+        apply(OrbitShell.state)
+    }
+
 
     func go(_ route: String) {
         forceWeb = false
@@ -579,7 +591,7 @@ final class ShellRootView: UIView {
         var r = s.route
         if let p = pending {
             // (a notebook opened meanwhile wins)
-            if p.route == r || Date().timeIntervalSince(p.at) > 2 || (r.hasPrefix("/doc/") && p.from != r) { pending = nil } else { r = p.route }
+            if p.route == r || Date().timeIntervalSince(p.at) > (p.from.hasPrefix("/doc/") || p.from.hasPrefix("/board/") ? 12 : 2) || (r.hasPrefix("/doc/") && p.from != r) { pending = nil } else { r = p.route }
         }
         let look = "\(s.theme.dark)|\(s.theme.style)|\(s.theme.accent)|\(s.theme.bg)|\(s.theme.pDark)"
         let old = !themeKey.isEmpty && look != themeKey && !isHidden && window != nil ? snapshotView(afterScreenUpdates: false) : nil
@@ -595,6 +607,7 @@ final class ShellRootView: UIView {
         immersive = r.hasPrefix("/board/") || r.hasPrefix("/doc/")
         section = forceWeb ? "web" : r == "/documents" ? "notebooks" : r == "/settings" ? "settings" : pages[r] != nil ? r : "web"
         isHidden = immersive || !active
+        if !immersive { beforeNotebook = r }
         if section != "/focus", !immersive { beforeFocus = section == "notebooks" ? "/documents" : section == "settings" ? "/settings" : section == "web" ? "/" : section }
         // system controls on the pages (date pills, switches, menus) follow the theme's light or dark
         overrideUserInterfaceStyle = s.theme.dark ? .dark : .light

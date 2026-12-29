@@ -1,4 +1,5 @@
 import UIKit
+import Capacitor
 
 /// What you see from the moment Orbit opens until your page is up: a native start screen (no white page or
 /// "Loading…" while the web engine starts underneath), and the native sign-in, new-password, waiting-for-approval
@@ -62,8 +63,13 @@ final class ShellGate: UIView, UITextFieldDelegate {
         g.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         host.view.addSubview(g)
         g.rebuild()
-        // never stuck here: if the web app doesn't answer, it steps aside
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak g] in if g?.kind == "boot" { g?.apply(["kind": "none"]) } }
+        // never stuck here: if the web app doesn't answer, there is a way to try again (what is under it is only the old
+        // web layout: never shown while the native pages aren't there)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak g, weak host] in
+            guard let g = g, g.kind == "boot" else { return }
+            let there = OrbitShell.instance(for: host)?.root != nil
+            g.apply(there ? ["kind": "none"] : ["kind": "error", "error": "It is taking longer than usual. Your notes are safe on this iPad."])
+        }
     }
 
     /// stays on top of the native layout added later
@@ -409,6 +415,8 @@ final class ShellGate: UIView, UITextFieldDelegate {
         updateBusy()
         var d = extra
         d["action"] = action
+        // (the web app may be what doesn't answer: loaded again from here)
+        if action == "reload", let web = (host as? CAPBridgeViewController)?.webView { kind = "boot"; rebuild(); web.reload(); return }
         send?(d)
     }
 

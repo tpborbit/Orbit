@@ -475,7 +475,8 @@ export function useNativeShellBridge() {
       window.clearTimeout(pendingAway)
       // (not on screen: no frames are drawn, but the widgets still want to know)
       const soon = (f: () => void) => {
-        if (document.visibilityState === 'hidden') pendingAway = window.setTimeout(f, 50)
+        // (nor while the start screen covers this: the native pages came late)
+        if (!started || document.visibilityState === 'hidden') pendingAway = window.setTimeout(f, started ? 50 : 0)
         else pending = requestAnimationFrame(f)
       }
       soon(() => {
