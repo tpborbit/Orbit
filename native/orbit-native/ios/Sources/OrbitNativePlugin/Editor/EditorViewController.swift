@@ -27,7 +27,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var quizPeeked = Set<String>()
     weak var quizPill: UIView?
     /// closed: on its way off the screen
-    private var leaving = false
+    private(set) var leaving = false
     let scroll = UIScrollView()
     let content = UIView()
     var pageViews: [PageView] = []

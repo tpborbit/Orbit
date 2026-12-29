@@ -151,18 +151,21 @@ extension OrbitNativePlugin {
     /// something else was tapped. So it's waited for, and looked at again until the notebook is really there.
     static func put(_ vc: UIViewController, on host: UIViewController, _ done: @escaping (Bool) -> Void) {
         var said = false
-        attempt(vc, on: host, tries: 0) { ok in
+        attempt(vc, on: host, tries: 0, settled: { said }) { ok in
             guard !said else { return }
             said = true
             done(ok)
         }
     }
 
-    private static func attempt(_ vc: UIViewController, on host: UIViewController, tries: Int, _ done: @escaping (Bool) -> Void) {
+    private static func attempt(_ vc: UIViewController, on host: UIViewController, tries: Int, settled: @escaping () -> Bool, _ done: @escaping (Bool) -> Void) {
+        // (shown, and perhaps already left again: looking once more would bring it back)
+        if settled() { return }
+        if tries > 0, (vc as? EditorViewController)?.leaving == true { return done(true) }
         let again: () -> Void = { [weak host] in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 guard let h = host else { return done(false) }
-                attempt(vc, on: h, tries: tries + 1, done)
+                attempt(vc, on: h, tries: tries + 1, settled: settled, done)
             }
         }
         // (about ten seconds)
