@@ -617,8 +617,12 @@ extension EditorViewController {
         topBar.frame = CGRect(x: 0, y: 0, width: w, height: safe.top + 50)
         let right = chrome.headerRight
         // split view: search, full screen and the page counter fold into ⋯ (more room for the tabs)
-        for tag in [201, 202] { right.viewWithTag(tag)?.isHidden = compactWidth }
-        right.viewWithTag(203)?.isHidden = compactWidth || config.board
+        // (only when it changes, and never inside the turning animation: a stack kept the page counter on screen)
+        UIView.performWithoutAnimation {
+            for (tag, off) in [(201, compactWidth), (202, compactWidth), (203, compactWidth || config.board)] {
+                if let v = right.viewWithTag(tag), v.isHidden != off { v.isHidden = off }
+            }
+        }
         let rs = right.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         right.frame = CGRect(x: w - safe.right - 12 - rs.width, y: safe.top + 6, width: rs.width, height: 38)
         if let left = topBar.contentView.viewWithTag(101) {
