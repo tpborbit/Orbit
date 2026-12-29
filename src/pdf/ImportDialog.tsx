@@ -27,7 +27,8 @@ const isOrbitName = (f: File) => /\.orbit(\.zip)?$/i.test(f.name)
 const supported = (f: File) => isOrbitName(f) || isPdfFile(f) || isForeignNotebook(f) || isImageFile(f) || isOfficeFile(f)
 
 /** one file of any kind into the library (the iPad's native Import): PDF, Word / PowerPoint, picture, .note, .goodnotes, .orbit PDF */
-export async function importAnyFile(f: File, folderId?: string, opts: { as?: 'notebook' | 'planner' | 'board'; projectId?: string } = {}) {
+export async function importAnyFile(f: File, folderId?: string, opts: { as?: 'notebook' | 'planner' | 'board'; projectId?: string; onProgress?: (words: string, part?: number) => void } = {}) {
+  if (isOfficeFile(f)) opts.onProgress?.('Turning it into pages…')
   if (isOfficeFile(f)) f = await officeToPdf(f)
   const bundle = (await mayBeOrbitFile(f)) ? await readOrbitBundle(f).catch(() => null) : null
   if (isOrbitName(f) && !bundle) throw new Error('This Samut file can’t be read (it may not have finished downloading)')
@@ -35,7 +36,7 @@ export async function importAnyFile(f: File, folderId?: string, opts: { as?: 'no
   if (bundle) doc = await importOrbitBundle(bundle, folderId)
   else if (isImageFile(f)) doc = await notebookFromPictures([f], f.name.replace(/\.[^.]+$/, ''), folderId)
   else if (isForeignNotebook(f)) doc = await importForeignNotebook(f, folderId)
-  else doc = await importPdfQuick(f, { planner: opts.as === 'planner', folderId, projectId: opts.projectId || undefined })
+  else doc = await importPdfQuick(f, { planner: opts.as === 'planner', folderId, projectId: opts.projectId || undefined, onProgress: opts.onProgress })
   if (opts.as === 'board') return { doc, board: await placeOnNewBoard(doc) }
   return { doc, board: null }
 }
@@ -85,7 +86,7 @@ export async function placeOnNewBoard(doc: OrbitDocument) {
 }
 
 /** one PDF straight into the library (no review step): used when several files are imported together */
-export async function importPdfQuick(f: File, opts: { planner: boolean; folderId?: string; workspaceId?: string; projectId?: string }) {
+export async function importPdfQuick(f: File, opts: { planner: boolean; folderId?: string; workspaceId?: string; projectId?: string; onProgress?: (words: string, part?: number) => void }) {
   if (f.size > MAX_PDF_BYTES) throw new Error(`${formatBytes(f.size)} — the limit is ${formatBytes(MAX_PDF_BYTES)}`)
   let pdf: PDFDocumentProxy
   try {
@@ -100,7 +101,8 @@ export async function importPdfQuick(f: File, opts: { planner: boolean; folderId
   try {
     if (pdf.numPages < 1) throw new PdfError('empty', 'This PDF has no pages.')
     const title = await pdfTitle(pdf, f.name)
-    const info = await readPageInfo(pdf)
+    const total = pdf.numPages
+    const info = await readPageInfo(pdf, (n) => opts.onProgress?.(`Page ${n} of ${total}`, (n / total) * 0.9))
     const pages: DocPage[] = info.map((pi, index) => ({ id: newId(), source: { kind: 'pdf', index }, width: pi.width, height: pi.height, rotation: pi.rotation }))
     const fileId = newId()
     const now = nowIso()

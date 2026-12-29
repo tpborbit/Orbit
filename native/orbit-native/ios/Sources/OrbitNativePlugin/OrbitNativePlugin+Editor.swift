@@ -139,11 +139,44 @@ extension OrbitNativePlugin {
         DispatchQueue.main.async { [weak self] in
             guard let self = self, let vc = OrbitEditorHost.slot(self).parked, let host = self.bridge?.viewController else { call.resolve(); return }
             OrbitEditorHost.slot(self).parked = nil
-            host.present(vc, animated: false) {
+            OrbitNativePlugin.put(vc, on: host) { _ in
                 vc.addObjects(objects)
                 call.resolve()
             }
         }
+    }
+
+    /// Shows the notebook as soon as nothing is in its way. A sheet still sliding away (New notebook's Create, the import's
+    /// folder list) neither lets anything be shown over it nor answers another "close": the notebook never came until
+    /// something else was tapped. So it's waited for, and looked at again until the notebook is really there.
+    static func put(_ vc: UIViewController, on host: UIViewController, _ done: @escaping (Bool) -> Void) {
+        var said = false
+        attempt(vc, on: host, tries: 0) { ok in
+            guard !said else { return }
+            said = true
+            done(ok)
+        }
+    }
+
+    private static func attempt(_ vc: UIViewController, on host: UIViewController, tries: Int, _ done: @escaping (Bool) -> Void) {
+        let again: () -> Void = { [weak host] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                guard let h = host else { return done(false) }
+                attempt(vc, on: h, tries: tries + 1, done)
+            }
+        }
+        // (about ten seconds)
+        guard tries < 200 else { OrbitTrail.note("the notebook couldn't be shown"); return done(false) }
+        // there (its own answer didn't come)
+        if host.presentedViewController === vc, !vc.isBeingDismissed { return vc.view.window == nil ? again() : done(true) }
+        if let up = host.presentedViewController {
+            // (a notebook being left closes itself)
+            if !(up is EditorViewController), !up.isBeingDismissed, !up.isBeingPresented { up.dismiss(animated: false) }
+            return again()
+        }
+        host.present(vc, animated: false) { done(true) }
+        // (iPadOS refuses without a word; when it didn't, the next look finds the notebook there)
+        again()
     }
 
     @objc func openEditor(_ call: CAPPluginCall) {
@@ -229,10 +262,10 @@ extension OrbitNativePlugin {
             OrbitEditorHost.slot(self).current = vc
             // an alert or sheet still up (a message, a quiz, a picker) would stop iPadOS from showing the notebook:
             // it's closed first, then the notebook opens
-            if let up = host.presentedViewController, !(up is EditorViewController) {
-                up.dismiss(animated: false) { host.present(vc, animated: false) { OrbitZoom.opened(vc, id: cfg.docId); call.resolve() } }
-            } else {
-                host.present(vc, animated: false) { OrbitZoom.opened(vc, id: cfg.docId); call.resolve() }
+            OrbitNativePlugin.put(vc, on: host) { ok in
+                guard ok else { return call.reject("The notebook couldn't be shown. Please try again") }
+                OrbitZoom.opened(vc, id: cfg.docId)
+                call.resolve()
             }
         }
     }

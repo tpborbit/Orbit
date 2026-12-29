@@ -34,6 +34,7 @@ import { activeLayers, onAmbienceChange } from '../cafe/ambience'
 import { knownPet, petFrames } from './petArt'
 import { toolIconPngs } from './iconPng'
 import { useNativeEditorOpen } from './openState'
+import { importingNow } from './importState'
 import { storeImage } from '../../lib/files'
 import { makeObject } from '../../canvas/store'
 import { toDateKey } from '../../lib/util'
@@ -65,6 +66,8 @@ export interface NativeEditorConfig {
   layers?: DocLayer[]
   docId: string
   title: string
+  /** the notebook's file is still coming in */
+  importing?: import('./importState').ImportState
   paper: string
   startPageId?: string
   pages: Array<{ id: string; width: number; height: number; kind: 'pdf' | 'template'; template?: string; fileId?: string; index?: number; from?: { fileId: string; index: number }; flagged?: boolean; owner?: string }>
@@ -140,6 +143,8 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
   return {
     docId: doc.id,
     title: doc.title,
+    // its file is still coming in: said over the blank page
+    importing: importingNow(doc.id),
     paper: doc.paper,
     layers: doc.layers ?? [],
     invert: !!doc.invert,
@@ -377,7 +382,10 @@ export async function openNativeEditor(
     recentDocs.splice(0, recentDocs.length, doc.id, ...recentDocs.filter((id) => id !== doc.id).slice(0, 5))
     trail(`opening ${doc.pages.length}-page notebook`)
     // sync folders: this notebook's items from them first (at most 3 s, then it opens anyway)
-    const fromFolder = await Promise.race([import('../sync/folderSync').then((m) => (m.setOpenNotebook(doc.id), m.syncNotebook(doc.id, false))).catch(() => 0), new Promise<number>((r) => setTimeout(() => r(0), 3000))])
+    // (just made here: the folder can't have anything of it, and waiting for that kept a new notebook from opening)
+    const isNew = Date.now() - Date.parse(doc.createdAt) < 120_000
+    if (isNew) void import('../sync/folderSync').then((m) => m.setOpenNotebook(doc.id)).catch(() => {})
+    const fromFolder = isNew ? 0 : await Promise.race([import('../sync/folderSync').then((m) => (m.setOpenNotebook(doc.id), m.syncNotebook(doc.id, false))).catch(() => 0), new Promise<number>((r) => setTimeout(() => r(0), 3000))])
     // changed from another device: the notebook kept ready here gets everything again
     if (fromFolder) warmAt.delete(doc.id)
     // kept ready in this window: only what changed since goes across
@@ -446,8 +454,9 @@ export async function openNativeEditor(
     let liveHand: import('../handwriting/live').LiveHand | undefined
     // pages added from outside (a file imported into this notebook): the open editor picks them up
     const onPages = (ev: Event) => {
-      const d = (ev as CustomEvent<{ docId: string; focus?: string }>).detail
+      const d = (ev as CustomEvent<{ docId: string; focus?: string; title?: string; all?: boolean }>).detail
       if (closed || d?.docId !== doc.id) return
+      if (d.title) send({ title: d.title })
       void (async () => {
         const cur = await db.documents.get(doc.id)
         if (!cur) return
@@ -457,15 +466,24 @@ export async function openNativeEditor(
         const owners = cur.pages.filter((p) => !had.has(p.id)).map((p) => `${doc.id}:${p.id}`)
         const items = ((await db.canvasObjects.where('ownerId').anyOf(owners).toArray()) as CanvasObject[]).filter((o) => !known.has(o.id))
         for (const o of items) known.set(o.id, o.updatedAt)
-        send({ pages: configPages(cur), focus: d.focus, objects: items.filter((o) => NATIVE_TYPES.has(o.type)) })
+        // (it was blank when it opened: now it has a file, a kind…)
+        if (d.all) Object.assign(doc, cur)
+        send({ pages: configPages(cur), allNew: !!d.all, focus: d.focus, objects: items.filter((o) => NATIVE_TYPES.has(o.type)) })
         const rich = items.filter((o) => !NATIVE_TYPES.has(o.type))
         if (rich.length) {
           send({ remote: { put: rich, del: [] } })
           void renderSnapshots(cur, rich, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
         }
+        if (d.all) send({ importing: { done: true } })
       })()
     }
     window.addEventListener('orbit:doc-pages', onPages)
+    // its file is still coming in: how far it is
+    const onImporting = (ev: Event) => {
+      if (closed || (ev as CustomEvent<{ docId: string }>).detail?.docId !== doc.id) return
+      send({ importing: importingNow(doc.id) ?? { done: true } })
+    }
+    window.addEventListener('orbit:doc-importing', onImporting)
     const send = (payload: Record<string, unknown>) => {
       if (closed) return
       const json = JSON.stringify(payload)
@@ -1655,6 +1673,7 @@ export async function openNativeEditor(
       )
       useNativeEditorOpen.setState({ open: true })
       const opened = () => {
+        useNativeEditorOpen.setState({ shown: true })
         // the iPad has everything now: only the items drawn here as pictures are kept (a full notebook's ink took
         // tens of MB here for as long as it was open)
         config = { ...config, objects: config.objects.filter((o) => !NATIVE_TYPES.has(o.type)) }
@@ -1673,16 +1692,17 @@ export async function openNativeEditor(
             e = e2
           }
         }
-        useNativeEditorOpen.setState({ open: false })
+        useNativeEditorOpen.setState({ open: false, shown: false })
         handles.forEach((h) => void h.then((x) => x.remove()))
         reject(e)
       })
     })
     closed = true
     window.removeEventListener('orbit:doc-pages', onPages)
+    window.removeEventListener('orbit:doc-importing', onImporting)
     // closed: this notebook goes to the backup folders (iCloud Drive, Google Drive…) if any are on
     void import('../backup/folderBackup').then((m) => m.backupAfterClose(doc.id))
-    useNativeEditorOpen.setState({ open: false })
+    useNativeEditorOpen.setState({ open: false, shown: false })
     sub.unsubscribe()
     unIncoming()
     unFocus()

@@ -153,6 +153,7 @@ final class SettingsIndexRow: UIControl {
 /// Settings › About › What's new: the latest changes, newest first
 enum OrbitNews {
     static let items: [(String, String, String)] = [
+        ("square.and.arrow.down", "Imports open at once", "Import a file and its notebook opens straight away, telling you how far it is. Go back if you like, it goes on by itself."),
         ("character.book.closed", "Look up without internet", "Medicine from Wikipedia is inside Samut now, and your iPad’s own Look Up opens by itself when you’re offline. Settings › Look Up offline."),
         ("rectangle.dashed", "Sharper washi tape", "Clear when you zoom in and in PDFs. Your own pictures keep far more detail, and My tapes shows on top of the tape panel."),
         ("arrow.triangle.2.circlepath", "Sync & backup in one place", "Settings › Sync & backup: choose iCloud, Google Drive or OneDrive once. One line tells you if everything is synced, and changes from your other iPad come in by themselves."),

@@ -2,4 +2,4 @@
  * native editor plays the video itself), so the sound never plays twice. */
 import { create } from 'zustand'
 
-export const useNativeEditorOpen = create<{ open: boolean }>(() => ({ open: false }))
+export const useNativeEditorOpen = create<{ open: boolean; /** on screen (not only on its way) */ shown?: boolean }>(() => ({ open: false }))

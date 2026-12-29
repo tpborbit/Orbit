@@ -759,6 +759,28 @@ extension EditorViewController {
                     nav?.dismiss(animated: false)
                 }
             }),
+            ("native shell: Create in the New notebook sheet opens it by itself", {
+                guard let r = OrbitShell.root else { return }
+                r.go("/documents")
+                r.notebooks.newNotebook()
+                SelfTest.busy += 1
+                func look(_ tries: Int, _ ready: @escaping () -> Bool, _ then: @escaping (Bool) -> Void) {
+                    if ready() { return then(true) }
+                    guard tries > 0 else { return then(false) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { look(tries - 1, ready, then) }
+                }
+                let sheet: () -> ShellNewNotebook? = { (r.host?.presentedViewController as? UINavigationController)?.viewControllers.first as? ShellNewNotebook }
+                look(60, { sheet().map { $0.view.window != nil && $0.navigationController?.isBeingPresented == false } ?? false }) { up in
+                    guard up, let s = sheet() else { SelfTest.log("new notebook opens FAIL (no sheet)"); SelfTest.busy -= 1; return }
+                    let t = Date()
+                    s.create()
+                    look(80, { ShellNotebooks.openEditor()?.view.window != nil }) { ok in
+                        SelfTest.log(ok ? "new notebook opens PASS (\(Int(Date().timeIntervalSince(t) * 1000)) ms)" : "new notebook opens FAIL")
+                        ShellNotebooks.openEditor()?.close("back")
+                        look(40, { ShellNotebooks.openEditor() == nil }) { _ in SelfTest.busy -= 1 }
+                    }
+                }
+            }),
             ("native shell: import options", {
                 guard let r = OrbitShell.root else { return }
                 r.notebooks.askWhere(title: "Where should this go?", subtitle: "Lecture 5.pdf", button: "Import here", start: "", importing: true, extra: { _ in }) { _ in }
@@ -879,6 +901,23 @@ extension EditorViewController {
                 r.go("/documents")
                 SelfTest.log("thai pdf importing")
                 OrbitShell.command("importPaths", ["paths": [tmp.path], "names": ["Thai test.pdf"], "folderId": ""])
+                // the notebook is there at once, saying how far the file is; then its pages come in
+                SelfTest.busy += 1
+                var card = false, looks = 0
+                func watch() {
+                    looks += 1
+                    let e = ShellNotebooks.openEditor()
+                    let v = e?.view.viewWithTag(ImportingView.tagNumber)
+                    if v != nil, !card { card = true; SelfTest.picture("importing") }
+                    let pdf = e?.config.pages.first?.fileId != nil
+                    if (card && v == nil && pdf) || looks > 200 {
+                        SelfTest.log(card && pdf && v == nil ? "import opens first PASS" : "import opens first FAIL (said \(card), pages \(pdf), gone \(v == nil))")
+                        SelfTest.busy -= 1
+                        return
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { watch() }
+                }
+                watch()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
                     let ok = OrbitShell.state.docs.contains { $0.title.hasPrefix("Thai test") }
                     SelfTest.log(ok ? "thai pdf import PASS (still running after opening)" : "thai pdf import FAIL (not in the library)")

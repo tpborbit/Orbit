@@ -2054,6 +2054,7 @@ final class ShellNewNotebook: UITableViewController {
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         let create = UIBarButtonItem(title: "Create", primaryAction: UIAction { [weak self] _ in self?.create() })
         create.style = .done
+        create.accessibilityIdentifier = "new-notebook-create"
         navigationItem.rightBarButtonItem = create
         titleField.placeholder = "e.g. Physics notes"
         titleField.autocapitalizationType = .sentences
@@ -2068,7 +2069,7 @@ final class ShellNewNotebook: UITableViewController {
         titleField.becomeFirstResponder()
     }
 
-    private func create() {
+    func create() {
         OrbitShell.command("newNotebook", ["title": titleField.text ?? "", "template": template, "paper": paper, "size": size, "landscape": landscape, "count": count, "folderId": folder])
         dismiss(animated: true)
     }

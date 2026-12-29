@@ -274,6 +274,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             self?.setSaved(false)
         }
         updateUndo()
+        showImporting(config.importing)
     }
 
     override func viewDidLayoutSubviews() {
@@ -568,6 +569,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         view.viewWithTag(EditorViewController.switchingTag)?.removeFromSuperview()
         config.title = c.title
         titleLabel.text = c.title
+        config.importing = c.importing
+        showImporting(c.importing)
         config.openDocs = c.openDocs
         config.openDocColors = c.openDocColors
         config.pageClip = c.pageClip
@@ -3282,11 +3285,15 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if let r = d["remote"] as? [String: Any] {
             model.applyRemote(put: r["put"] as? [[String: Any]] ?? [], del: r["del"] as? [String] ?? [])
         }
+        if let i = d["importing"] as? [String: Any] { showImporting(i) }
+        if let t = d["title"] as? String, !t.isEmpty { showTitle(t) }
         if let list = d["pages"] as? [[String: Any]] {
             model.flush()
             config.pages = list.compactMap { EdPage($0, docId: config.docId) }
             model.applyRemote(put: d["objects"] as? [[String: Any]] ?? [], del: [])
             layoutPages()
+            // a blank page made way for a file's: its pages may be wider
+            if d["allNew"] as? Bool == true { view.setNeedsLayout(); view.layoutIfNeeded() }
             if let f = d["focus"] as? String, let i = config.pages.firstIndex(where: { $0.id == f }) { go(to: i, animated: false) }
             pageLabel.text = nil
             loadVisible()

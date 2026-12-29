@@ -49,6 +49,8 @@ import { checkFolders, chooseFolder, fillFolders, foldersOff, forgetFolderNotes,
 import { writableTargets, savePlannerEvent as saveEv, deletePlannerEvent, useCalendars, connectDeviceCalendars, disconnectDeviceCalendars, setCalendarShown, setAccountShown, accountOf, loadCalendars } from '../calendar/events'
 import { TOOLBAR_ITEM_LABEL } from '../../canvas/ToolbarCustomizer'
 import { importAnyFile, importIntoDoc } from '../../pdf/ImportDialog'
+import { useNativeEditorOpen } from '../nativeEditor/openState'
+import { clearLeftImports, importOpened, opensFirst } from './openImport'
 import { searchEverything } from '../../pdf/searchAll'
 import type { ToolbarItem } from '../../db/types'
 import { OrbitNative, handleWidgetOpen, isAndroidApp, isIosApp, readNativeFile } from '../../native'
@@ -387,6 +389,14 @@ export function useNativeShellBridge() {
   navRef.current = navigate
   useEffect(() => {
     const nav = (to: string) => navRef.current(to)
+    /** one file: its notebook opens blank at once, and fills when the file is in */
+    const importFirst = (name: string, file: () => Promise<File>, c: Record<string, unknown>) =>
+      importOpened(name, file, c, async (id) => {
+        nav(`/doc/${id}`)
+        // (on screen, or after a few seconds anyway)
+        for (let i = 0; i < 60 && !useNativeEditorOpen.getState().shown; i++) await new Promise((r) => setTimeout(r, 100))
+      })
+    const importFailed = (name: string, e: unknown) => void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `${name}: ${e instanceof Error ? e.message : String(e)}` }) })
     if (!nativeShellEnabled()) return
     // where you were last time (a section, not a notebook): Orbit opens there again
     const LAST = 'orbit-shell-last-route'
@@ -601,6 +611,7 @@ export function useNativeShellBridge() {
     // once a day: notebooks changed since their last backup go to the backup folders (if any are on)
     dailyBackup()
     resumeBackups()
+    void clearLeftImports().catch(() => {})
     if (sessionStorage.getItem('samut-folder-off')) {
       sessionStorage.removeItem('samut-folder-off')
       setTimeout(() => toast('Your backup is restored. Syncing with your cloud is off now. Turn it on again in Settings › Sync & backup.', 'info', { duration: 12000 }), 2500)
@@ -1470,6 +1481,11 @@ export function useNativeShellBridge() {
         case 'importPaths': {
           const paths = (c.paths as string[]) ?? []
           const names = (c.names as string[]) ?? []
+          if (isIosApp && paths.length === 1 && opensFirst(names[0] ?? '', c)) {
+            const name = names[0] || 'file'
+            void importFirst(name, async () => readNativeFile(paths[0]).then((b) => new File([b], name, { type: b.type })), c).catch((e) => importFailed(name, e))
+            break
+          }
           let done = 0
           let last = ''
           for (let i = 0; i < paths.length; i++) {
@@ -1521,6 +1537,10 @@ export function useNativeShellBridge() {
           const f = incomingFiles.get(s('key'))
           incomingFiles.delete(s('key'))
           if (!f) break
+          if (isIosApp && opensFirst(f.name, c)) {
+            void importFirst(f.name, async () => f, c).catch((e) => importFailed(f.name, e))
+            break
+          }
           try {
             const to = await bringIn(f, c)
             if (to) nav(to)
@@ -1533,6 +1553,11 @@ export function useNativeShellBridge() {
           const r = await OrbitNative.openWebImport({ url: s('url') }).catch(() => ({ data: '', name: '', mime: '' }))
           if (!r.data) break
           const bin = Uint8Array.from(atob(r.data), (x) => x.charCodeAt(0))
+          const linked = new File([bin], r.name || 'download.pdf', { type: r.mime || 'application/pdf' })
+          if (isIosApp && opensFirst(linked.name, c)) {
+            void importFirst(linked.name, async () => linked, c).catch((e) => importFailed(linked.name, e))
+            break
+          }
           try {
             const to = await bringIn(new File([bin], r.name || 'download.pdf', { type: r.mime || 'application/pdf' }), c)
             if (to) nav(to)

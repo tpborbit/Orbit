@@ -12,6 +12,8 @@ struct EditorConfig {
     /// a whiteboard (one big canvas): no pages, tabs or page menu
     var board = false
     var title: String
+    /// its file is still coming in: { name, words, part?, failed? }
+    var importing: [String: Any]?
     var pages: [EdPage]
     var invert: Bool
     var inputMode: String
@@ -64,6 +66,7 @@ struct EditorConfig {
         layers = d["layers"] as? [[String: Any]] ?? []
         board = d["board"] as? Bool ?? false
         title = d["title"] as? String ?? ""
+        importing = d["importing"] as? [String: Any]
         pages = pageList.compactMap { EdPage($0, docId: docId) }
         invert = d["invert"] as? Bool ?? false
         usePressure = d["pressure"] as? Bool ?? true
