@@ -449,7 +449,7 @@ extension SamutWalk {
             if from == nil { from = c.center }
             return hypot(c.center.x - (from?.x ?? 0), c.center.y - (from?.y ?? 0)) > 24
         }
-        move.act = { if let c = calc { c.center.x += c.frame.minX > 80 ? -40 : 40; c.keepInside() } }
+        move.act = { if let c = calc { if c.bounds.width + 100 > (c.superview?.bounds.width ?? 0) { c.center.y += 40 } else { c.center.x += c.frame.minX > 80 ? -40 : 40 }; c.keepInside() } }
         out.append(move)
 
         var size: CGSize?

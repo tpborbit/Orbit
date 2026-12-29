@@ -618,7 +618,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         return UIMenu(children: [
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Open", image: UIImage(systemName: "book")) { _ in OrbitShell.command("openDoc", ["id": d.id]) },
-                UIAction(title: "Open in new window", image: UIImage(systemName: "rectangle.split.2x1")) { _ in OrbitShell.command("newWindow", ["id": d.id]) },
+                UIAction(title: "Open in new window", image: UIImage(systemName: "rectangle.split.2x1"), attributes: UIApplication.shared.supportsMultipleScenes ? [] : .hidden) { _ in OrbitShell.command("newWindow", ["id": d.id]) },
             ]),
             UIAction(title: "Select", image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in self?.setSelecting(true, with: d.id) },
             UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.rename(d) },

@@ -220,6 +220,9 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         showPage(animated: true)
     }
 
+    /// the list of pages (a narrow window shows the list or a page)
+    func showList() { if narrow, narrowPage { narrowPage = false; showPage(animated: false) } }
+
     var rowCount: Int { sections.reduce(0) { $0 + $1.rows.count } }
     func search(_ q: String) { searchBox.text = q; searched() }
 
@@ -352,13 +355,13 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             .menu("Text font", "Lists, buttons, menus and typed notes", opts("fonts"), s("bodyFont", "default"), { [weak self] v in self?.set(["bodyFont": v]) })]
 
         let penNames = ["pencil-write-finger-nav": "Pencil writes", "pencil-only": "Pencil only", "finger-draw": "Finger draws"]
-        let touch: [Row] = [
-            .menu("Fingers and Pencil", "How fingers behave on the writing surface", [("pencil-write-finger-nav", "Pencil writes, finger navigates"), ("pencil-only", "Pencil only"), ("finger-draw", "Finger draws too")], OrbitDevice.inputMode(s("inputMode", "pencil-write-finger-nav")), { [weak self] v in
-                if OrbitDevice.phone { OrbitDevice.keepInputMode(v); self.map { $0.apply($0.st) } } else { self?.set(["inputMode": v]) }
-            }),
-            .toggle("Snap to grid", "Objects snap to a 24-point grid while dragging", s("snapToGrid", false), { [weak self] v in self?.set(["snapToGrid": v]) }),
+        let snap = Row.toggle("Snap to grid", "Objects snap to a 24-point grid while dragging", s("snapToGrid", false), { [weak self] v in self?.set(["snapToGrid": v]) })
+        let touch: [Row] = OrbitDevice.phone ? [.info("Fingers", "One writes, two move the page"), snap] : [
+            .menu("Fingers and Pencil", "How fingers behave on the writing surface", [("pencil-write-finger-nav", "Pencil writes, finger navigates"), ("pencil-only", "Pencil only"), ("finger-draw", "Finger draws too")], OrbitDevice.inputMode(s("inputMode", "pencil-write-finger-nav")), { [weak self] v in self?.set(["inputMode": v]) }), snap,
         ]
-        let pencil: [Row] = [
+        let pencil: [Row] = OrbitDevice.phone ? [
+            .toggle("Scratch to erase", "Scribble over ink with a pen to erase it", UserDefaults.standard.object(forKey: "orbit-scratch-erase") as? Bool ?? true, { v in UserDefaults.standard.set(v, forKey: "orbit-scratch-erase") }),
+        ] : [
             .toggle("Pressure sensitivity", "Uses Apple Pencil pressure", s("pressure", true), { [weak self] v in self?.set(["pressure": v]) }),
             .segment("Pencil pressure", "Soft: a light hand gets bold lines. Firm: press harder for bold.", [("soft", "Soft"), ("normal", "Normal"), ("firm", "Firm")], UserDefaults.standard.string(forKey: "orbit-pencil-pressure") ?? "normal", { v in UserDefaults.standard.set(v, forKey: "orbit-pencil-pressure") }),
             .toggle("Scratch to erase", "Scribble over ink with a pen to erase it", UserDefaults.standard.object(forKey: "orbit-scratch-erase") as? Bool ?? true, { v in UserDefaults.standard.set(v, forKey: "orbit-scratch-erase") }),
@@ -418,8 +421,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         ])
         let pPets = Page(id: "pets", title: "Pets", hint: "They wander around in every theme. Tap one, or drag it anywhere", symbol: "pawprint.fill", tint: col(214, 140, 70),
              status: petStatus, groups: [Group(title: nil, rows: [.view(petsHeight(), { [weak self] t in self?.petsGrid(t) ?? UIView() })])])
-        let pPencil = Page(id: "pencil", title: "Pencil & touch", hint: "How the Pencil and your fingers behave on a page", symbol: "pencil.tip", tint: col(236, 122, 60),
-             status: penStatus, groups: [Group(title: "Touch", rows: touch), Group(title: "Pencil", rows: pencil)])
+        let pPencil = Page(id: "pencil", title: OrbitDevice.phone ? "Writing" : "Pencil & touch", hint: OrbitDevice.phone ? "How your fingers behave on a page" : "How the Pencil and your fingers behave on a page", symbol: "pencil.tip", tint: col(236, 122, 60),
+             status: penStatus, groups: [Group(title: "Touch", rows: touch), Group(title: OrbitDevice.phone ? "Ink" : "Pencil", rows: pencil)])
         let pReminders = Page(id: "reminders", title: "Reminders", hint: "A notification when a task is due", symbol: "bell.fill", tint: col(214, 140, 70),
              status: ShellTaskReminder.on ? "On" : "Off", groups: [Group(title: nil, rows: [
         .toggle("Remind me of tasks with a time", ShellTaskReminder.denied ? "Allow notifications for Samut in the \(OrbitDevice.name)'s Settings" : "At the time they're due. Not for exams", ShellTaskReminder.on, { [weak self] v in
@@ -1128,7 +1131,10 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         c.textProperties.color = t.text
         c.secondaryTextProperties.font = t.font(12)
         c.secondaryTextProperties.color = t.text2
-        switch sections[ip.section].rows[ip.row] {
+        // a narrow page: long choices as a menu (beside a row of them the words had room for one letter a line)
+        var row = sections[ip.section].rows[ip.row]
+        if narrow, case .segment(let a, let b, let o, let cur, let act) = row, o.count > 3 || (b?.count ?? 0) > 24 { row = .menu(a, b, o, cur, act) }
+        switch row {
         case .toggle(let title, let hint, let on, let act):
             c.text = title
             c.secondaryText = hint
@@ -1382,9 +1388,10 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
     // MARK: pets
 
+    private var petCols: Int { bounds.width > 0 && narrow ? 4 : 7 }
     private func petsHeight() -> CGFloat {
         let n = st.option("pets").count
-        return CGFloat((n + 6) / 7) * 96 + 4
+        return CGFloat((n + petCols - 1) / petCols) * 96 + 4
     }
 
     private func petsGrid(_ t: ShellTheme) -> UIView {
@@ -1392,7 +1399,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         v.accessibilityIdentifier = "desk-pets"
         let on = Set(s("pets", [String]()))
         let pets = st.option("pets")
-        let cols = 7
+        let cols = petCols
         for (i, p) in pets.enumerated() {
             let k = p["k"] as? String ?? ""
             let sel = on.contains(k)

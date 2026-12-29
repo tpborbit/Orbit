@@ -5,9 +5,9 @@ import UIKit
 enum OrbitTour {
     static let tips: [(icon: String, title: String, body: String)] = [
         ("hand.tap", "Two-finger tap to undo", "Tap the page with two fingers to undo. Three fingers to redo."),
-        ("scribble.variable", "Hold to make a shape", "Draw a line or circle and keep the Pencil down — it snaps to a perfect shape. Keep holding to turn and stretch it."),
+        ("scribble.variable", "Hold to make a shape", "Draw a line or circle and keep \(OrbitDevice.phone ? "your finger" : "the Pencil") down — it snaps to a perfect shape. Keep holding to turn and stretch it."),
         ("pencil.tip.crop.circle", "Tap a tool again for options", "Tap the pen, eraser or select tool a second time for its colours, sizes and settings."),
-        ("hand.point.up.left", "A finger tap selects", "Tap a shaped line, a picture or a text box with your finger to select it, while the Pencil keeps writing."),
+        OrbitDevice.phone ? ("hand.draw", "Read, then write", "With the hand, one finger moves the page. Tap the pen to write; then two fingers move the page.") : ("hand.point.up.left", "A finger tap selects", "Tap a shaped line, a picture or a text box with your finger to select it, while the Pencil keeps writing."),
         ("character.cursor.ibeam", "Text: tap, then tap again", "Tap a text box once to move or size it. Tap it again to type."),
         ("ruler", "Turn the ruler with two fingers", "Open the ruler from the toolbar, then twist it with two fingers. It shows cm and inches at your page's size."),
         ("plusminus.circle", "Answers go on the page", "In the calculator, To page puts the answer, the working or a graph onto your page."),

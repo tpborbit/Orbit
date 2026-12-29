@@ -259,7 +259,7 @@ final class SignatureController: UIViewController {
         clear.setTitle("Clear", for: .normal)
         clear.addAction(UIAction { [weak self] _ in self?.pad.clear() }, for: .touchUpInside)
         let hint = UILabel()
-        hint.text = "Sign on the line with Apple Pencil or your finger"
+        hint.text = OrbitDevice.phone ? "Sign on the line with your finger" : "Sign on the line with Apple Pencil or your finger"
         hint.font = .systemFont(ofSize: 13); hint.textColor = .secondaryLabel
         pad.layer.cornerRadius = 12; pad.layer.borderWidth = 1; pad.layer.borderColor = UIColor.separator.cgColor; pad.clipsToBounds = true
         let stack = UIStackView(arrangedSubviews: [kind, pad, hint, clear])

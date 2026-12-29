@@ -5,9 +5,7 @@ enum OrbitDevice {
     static let phone = UIDevice.current.userInterfaceIdiom == .phone
     static let name: String = phone ? "iPhone" : "iPad"
 
-    /// fingers and Pencil on this device. The iPhone keeps its own choice: the one that syncs is the iPad's
-    static func inputMode(_ shared: String) -> String {
-        phone ? UserDefaults.standard.string(forKey: "orbit-phone-input") ?? "finger-draw" : shared
-    }
-    static func keepInputMode(_ m: String) { UserDefaults.standard.set(m, forKey: "orbit-phone-input") }
+    /// fingers and Pencil on this device. The setting that syncs is the iPad's: on an iPhone one finger always
+    /// writes, two move the page (and Pan moves it with one)
+    static func inputMode(_ shared: String) -> String { phone ? "finger-draw" : shared }
 }

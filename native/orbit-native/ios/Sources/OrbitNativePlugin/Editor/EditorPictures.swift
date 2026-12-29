@@ -1041,7 +1041,7 @@ final class StickerPanelController: UIViewController, UICollectionViewDataSource
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { items.count }
 
     func collectionView(_ collectionView: UICollectionView, layout l: UICollectionViewLayout, sizeForItemAt ip: IndexPath) -> CGSize {
-        CGSize(width: 110, height: 110)
+        OrbitDevice.phone ? CGSize(width: 98, height: 98) : CGSize(width: 110, height: 110)
     }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {

@@ -323,9 +323,13 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             loadVisible()
         } else if abs(oldFit - fitScale) > 0.001 {
             // rotated: keep the same zoom relative to the width
+            let atTop = abs(scroll.contentOffset.y + scroll.contentInset.top) < 1
             scroll.zoomScale = scroll.zoomScale * fitScale / max(0.0001, oldFit)
             scroll.contentInset.top = top
+            scroll.contentInset.bottom = bottomInset
             centerContent()
+            // at its very top it stays there (turned upright, the first lines were under the toolbar)
+            if atTop { scroll.contentOffset.y = -top }
             // the words being typed stay on their place on the page
             positionTextView()
         } else if abs(scroll.contentInset.top - top) > 0.5 || abs(scroll.contentInset.bottom - bottomInset) > 0.5 {
@@ -418,7 +422,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         fingerHold?.isEnabled = !pencilOnly
         fingerSelPan?.isEnabled = !pencilOnly
         // remembered by the web app too (Settings → Pencil & touch)
-        if OrbitDevice.phone { OrbitDevice.keepInputMode(config.inputMode) } else { onCommand?(["cmd": "input-mode", "mode": config.inputMode]) }
+        if !OrbitDevice.phone { onCommand?(["cmd": "input-mode", "mode": config.inputMode]) }
     }
 
     func setTool(_ t: Tool) {
