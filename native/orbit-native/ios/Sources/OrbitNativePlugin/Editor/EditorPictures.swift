@@ -722,7 +722,7 @@ final class PhotoStripController: UIViewController, UICollectionViewDataSource, 
             // refused once: iPadOS doesn't ask again, so the way back is a tap away
             status.text = "Samut can't see your photos yet. Camera, Photos and Files above still work."
             var c = UIButton.Configuration.filled()
-            c.title = "Allow in iPad Settings"
+            c.title = "Allow in \(OrbitDevice.name) Settings"
             c.image = UIImage(systemName: "gearshape")
             c.imagePadding = 6
             c.cornerStyle = .capsule

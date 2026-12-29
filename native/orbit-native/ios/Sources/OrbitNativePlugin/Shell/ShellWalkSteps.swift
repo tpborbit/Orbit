@@ -139,7 +139,7 @@ extension SamutWalk {
         out.append(c)
 
         var mark: Int?
-        var d = WalkStep(id: "write", title: say("Write something", "ลองเขียนดู"), body: say("Write or draw here with your Pencil. No Pencil with you? Tap **Next**.", "เขียนหรือวาดตรงนี้ด้วย Pencil ถ้าไม่มี Pencil แตะ **ถัดไป**"), find: paper)
+        var d = WalkStep(id: "write", title: say("Write something", "ลองเขียนดู"), body: OrbitDevice.phone ? say("Write or draw here with your finger.", "เขียนหรือวาดตรงนี้ด้วยนิ้ว") : say("Write or draw here with your Pencil. No Pencil with you? Tap **Next**.", "เขียนหรือวาดตรงนี้ด้วย Pencil ถ้าไม่มี Pencil แตะ **ถัดไป**"), find: paper)
         d.done = {
             guard let e = editor else { return false }
             if mark == nil { mark = e.model.undoCount; e.setTool(.ink(e.config.penType)) }
@@ -326,7 +326,7 @@ extension SamutWalk {
         range.patient = true
         return [
             range,
-            read("pl-event", say("Add an event", "เพิ่มกิจกรรม"), say("Classes can repeat every week. Your iPad’s calendars show here too.", "คาบเรียนตั้งให้ซ้ำทุกสัปดาห์ได้ ปฏิทินใน iPad ก็แสดงที่นี่ด้วย"), r, "Add event"),
+            read("pl-event", say("Add an event", "เพิ่มกิจกรรม"), say("Classes can repeat every week. Your \(OrbitDevice.name)’s calendars show here too.", "คาบเรียนตั้งให้ซ้ำทุกสัปดาห์ได้ ปฏิทินใน \(OrbitDevice.name) ก็แสดงที่นี่ด้วย"), r, "Add event"),
             read("pl-move", say("Go back and forth", "เลื่อนวันไปมา"), say("The arrows move one day, week or month. **Today** brings you back.", "ลูกศรเลื่อนทีละวัน สัปดาห์ หรือเดือน แตะ **Today** เพื่อกลับมาวันนี้"), r, "Today"),
         ]
     }
@@ -374,7 +374,7 @@ extension SamutWalk {
             read("se-look", say("Change the look", "เปลี่ยนหน้าตา"), say("Themes, colours, fonts and dark mode.", "ธีม สี ฟอนต์ และโหมดมืด"), r, "settings-page-appearance"),
             read("se-pets", say("Pets", "สัตว์เลี้ยง"), say("Choose who walks around your pages.", "เลือกว่าให้ใครมาเดินเล่นบนหน้าของคุณ"), r, "settings-page-pets"),
             read("se-hand", say("My handwriting", "ลายมือของฉัน"), say("Write each letter once. After that you can type in your own hand, in Thai and English.", "เขียนตัวอักษรตัวละครั้ง แล้วพิมพ์ออกมาเป็นลายมือคุณเองได้ ทั้งไทยและอังกฤษ"), r, "settings-page-handwriting"),
-            read("se-keep", say("Keep your notes safe", "เก็บโน้ตให้ปลอดภัย"), say("Your notes stay on this iPad. Choose **iCloud** in Sync & backup to have them on another one too.", "โน้ตอยู่ใน iPad เครื่องนี้เสมอ เลือก **iCloud** ใน Sync & backup ถ้าอยากใช้กับอีกเครื่อง"), r, "settings-page-keep"),
+            read("se-keep", say("Keep your notes safe", "เก็บโน้ตให้ปลอดภัย"), say("Your notes stay on this \(OrbitDevice.name). Choose **iCloud** in Sync & backup to have them on another one too.", "โน้ตอยู่ใน \(OrbitDevice.name) เครื่องนี้เสมอ เลือก **iCloud** ใน Sync & backup ถ้าอยากใช้กับอีกเครื่อง"), r, "settings-page-keep"),
             read("se-help", say("See a tour again", "ดูทัวร์อีกครั้ง"), say("**About & help** has the walkthrough and the full list of everything Samut can do.", "ใน **About & help** มีทัวร์นี้ และรายการทุกอย่างที่ Samut ทำได้"), r, "settings-page-about"),
         ]
     }

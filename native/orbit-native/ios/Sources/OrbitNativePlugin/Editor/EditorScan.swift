@@ -64,7 +64,7 @@ enum ScanPDF {
 
 extension EditorViewController {
     func scanDocument() {
-        guard VNDocumentCameraViewController.isSupported else { showToast("This iPad can't scan documents"); return }
+        guard VNDocumentCameraViewController.isSupported else { showToast("This \(OrbitDevice.name) can't scan documents"); return }
         let d = ScanDelegate(host: self)
         scanDelegate = d
         let cam = VNDocumentCameraViewController()

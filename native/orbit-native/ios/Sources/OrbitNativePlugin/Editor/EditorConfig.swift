@@ -71,7 +71,7 @@ struct EditorConfig {
         invert = d["invert"] as? Bool ?? false
         usePressure = d["pressure"] as? Bool ?? true
         snapToGrid = d["snapToGrid"] as? Bool ?? false
-        inputMode = d["inputMode"] as? String ?? "pencil-write-finger-nav"
+        inputMode = OrbitDevice.inputMode(d["inputMode"] as? String ?? "pencil-write-finger-nav")
         toolbar = d["toolbar"] as? [String] ?? []
         pageClip = Int(num(d["pageClip"], 0))
         toolbarSide = d["toolbarSide"] as? String ?? "top"
@@ -118,7 +118,10 @@ struct EditorConfig {
         for (k, v) in self.ink { ink[k.rawValue] = ["color": v.color, "size": v.size, "sizes": v.sizes] }
         var o = options
         o["laser"] = ["mode": laserMode]
-        return ["tool": tool, "penType": penType.rawValue, "ink": ink, "eraser": ["mode": eraserMode, "size": eraserSize, "only": eraserOnly], "text": text, "shape": shape,
-                "options": o, "toolbar": toolbar, "inputMode": inputMode]
+        var out: [String: Any] = ["tool": tool, "penType": penType.rawValue, "ink": ink, "eraser": ["mode": eraserMode, "size": eraserSize, "only": eraserOnly], "text": text, "shape": shape,
+                "options": o, "toolbar": toolbar]
+        // (an iPhone's choice stays on the iPhone)
+        if !OrbitDevice.phone { out["inputMode"] = inputMode }
+        return out
     }
 }

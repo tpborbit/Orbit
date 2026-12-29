@@ -68,7 +68,7 @@ final class ShellGate: UIView, UITextFieldDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak g, weak host] in
             guard let g = g, g.kind == "boot" else { return }
             let there = OrbitShell.instance(for: host)?.root != nil
-            g.apply(there ? ["kind": "none"] : ["kind": "error", "error": "It is taking longer than usual. Your notes are safe on this iPad."])
+            g.apply(there ? ["kind": "none"] : ["kind": "error", "error": "It is taking longer than usual. Your notes are safe on this \(OrbitDevice.name)."])
         }
     }
 
@@ -271,7 +271,7 @@ final class ShellGate: UIView, UITextFieldDelegate {
             line.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
             cardStack.addArrangedSubview(line)
             cardStack.addArrangedSubview(button("Use Samut without an account", style: .plain) { [weak self] in self?.act("noAccount") })
-            cardStack.addArrangedSubview(label("Everything stays on this iPad. You can sign in later.", t.font(12), t.text2, lines: 0))
+            cardStack.addArrangedSubview(label("Everything stays on this \(OrbitDevice.name). You can sign in later.", t.font(12), t.text2, lines: 0))
         }
     }
 
@@ -313,12 +313,12 @@ final class ShellGate: UIView, UITextFieldDelegate {
     private func buildChoose() {
         let mail = state["email"] as? String ?? ""
         cardStack.addArrangedSubview(label("Welcome, \(mail)", t.font(17, .semibold), t.text, lines: 0))
-        cardStack.addArrangedSubview(label("This iPad has notebooks from a different account. What should happen to them?", t.font(14), t.text2, lines: 0))
+        cardStack.addArrangedSubview(label("This \(OrbitDevice.name) has notebooks from a different account. What should happen to them?", t.font(14), t.text2, lines: 0))
         addMessage()
         let add = button("Add them to this account", style: .primary) { [weak self] in self?.act("upload") }
         primaryButton = add
         cardStack.addArrangedSubview(add)
-        cardStack.addArrangedSubview(button("Start empty on this iPad", style: .plain) { [weak self] in self?.confirmFresh() })
+        cardStack.addArrangedSubview(button("Start empty on this \(OrbitDevice.name)", style: .plain) { [weak self] in self?.confirmFresh() })
         cardStack.addArrangedSubview(button("Use a different account", symbol: "rectangle.portrait.and.arrow.right", style: .plain) { [weak self] in self?.act("signOut") })
     }
 
@@ -445,9 +445,9 @@ final class ShellGate: UIView, UITextFieldDelegate {
     }
 
     private func confirmFresh() {
-        let a = UIAlertController(title: "Remove them from this iPad?", message: "They stay in the other account’s cloud. This iPad then shows only this account’s notebooks.", preferredStyle: .alert)
+        let a = UIAlertController(title: "Remove them from this \(OrbitDevice.name)?", message: "They stay in the other account’s cloud. This \(OrbitDevice.name) then shows only this account’s notebooks.", preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        a.addAction(UIAlertAction(title: "Remove from iPad", style: .destructive) { [weak self] _ in self?.act("fresh") })
+        a.addAction(UIAlertAction(title: "Remove from \(OrbitDevice.name)", style: .destructive) { [weak self] _ in self?.act("fresh") })
         window?.rootViewController?.present(a, animated: true)
     }
 

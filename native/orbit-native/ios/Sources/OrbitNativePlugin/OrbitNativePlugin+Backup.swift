@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// Orbit's editable data inside); older copies go into Versions/<notebook>/ (the last 10 are kept).
 enum OrbitBackup {
     struct Slot { let id: String; let name: String; let symbol: String }
-    static let slots: [Slot] = [Slot(id: "local", name: "On this iPad", symbol: "ipad"), Slot(id: "icloud", name: "iCloud Drive", symbol: "icloud"), Slot(id: "gdrive", name: "Google Drive", symbol: "externaldrive.connected.to.line.below"), Slot(id: "onedrive", name: "OneDrive", symbol: "cloud"), Slot(id: "dropbox", name: "Dropbox", symbol: "shippingbox"), Slot(id: "other", name: "Another folder", symbol: "folder")]
+    static let slots: [Slot] = [Slot(id: "local", name: "On this \(OrbitDevice.name)", symbol: "ipad"), Slot(id: "icloud", name: "iCloud Drive", symbol: "icloud"), Slot(id: "gdrive", name: "Google Drive", symbol: "externaldrive.connected.to.line.below"), Slot(id: "onedrive", name: "OneDrive", symbol: "cloud"), Slot(id: "dropbox", name: "Dropbox", symbol: "shippingbox"), Slot(id: "other", name: "Another folder", symbol: "folder")]
     /// how many older copies of each notebook stay in Versions/ (Settings › Storage)
     static var keep: Int {
         get { max(1, UserDefaults.standard.object(forKey: "orbit-backup-keep") as? Int ?? 10) }
@@ -121,7 +121,7 @@ enum OrbitBackup {
     }
 
     static func folderName(_ id: String) -> String? {
-        if id == "local" { return "Files → On My iPad → Samut → Orbit Backups" }
+        if id == "local" { return "Files → On My \(OrbitDevice.name) → Samut → Orbit Backups" }
         guard let u = folder(id) else { return id == "icloud" && OrbitSyncFolder.home != nil ? "iCloud Drive / Samut / Backups" : nil }
         // "iCloud Drive / Orbit Backups": the last two parts of the path
         let parts = u.pathComponents.filter { !$0.hasPrefix("com~") && $0 != "/" && $0 != "Mobile Documents" }

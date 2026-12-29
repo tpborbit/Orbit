@@ -60,7 +60,7 @@ enum NotebookLock {
 
     /// choose the lock password (twice); done(true) once it's set
     static func choosePassword(from vc: UIViewController, done: @escaping (Bool) -> Void) {
-        let a = UIAlertController(title: "Choose a lock password", message: "Locked notebooks open with \(biometryName.isEmpty ? "this password" : biometryName + " or this password"). It's kept only on this iPad.", preferredStyle: .alert)
+        let a = UIAlertController(title: "Choose a lock password", message: "Locked notebooks open with \(biometryName.isEmpty ? "this password" : biometryName + " or this password"). It's kept only on this \(OrbitDevice.name).", preferredStyle: .alert)
         a.addTextField { $0.isSecureTextEntry = true; $0.placeholder = "Password" }
         a.addTextField { $0.isSecureTextEntry = true; $0.placeholder = "Again" }
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in done(false) })

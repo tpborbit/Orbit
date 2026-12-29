@@ -96,7 +96,7 @@ final class LookUpController: UIViewController {
         wikiBox.spacing = 8
         stack.addArrangedSubview(dictBox)
         stack.addArrangedSubview(wikiBox)
-        if !OrbitNet.isOnline { stack.insertArrangedSubview(label("No internet: this is what's on your iPad.", size: 13, color: .secondaryLabel), at: 2) }
+        if !OrbitNet.isOnline { stack.insertArrangedSubview(label("No internet: this is what's on your \(OrbitDevice.name).", size: 13, color: .secondaryLabel), at: 2) }
         // Google Translate under the dictionary and Wikipedia
         transBox.axis = .vertical
         transBox.spacing = 6
@@ -111,7 +111,7 @@ final class LookUpController: UIViewController {
         // links: Search the web, Translate
         let toThai = !LookUpController.isThai(term)
         let q = term.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        let own = link("iPad dictionary", "book-open", "")
+        let own = link("\(OrbitDevice.name) dictionary", "book-open", "")
         own.removeTarget(nil, action: nil, for: .allEvents)
         own.accessibilityIdentifier = "lookup-ipad"
         own.addAction(UIAction { [weak self] _ in
@@ -386,7 +386,7 @@ final class LookUpController: UIViewController {
         let url = ((urls?["mobile"] as? [String: Any])?["page"] as? String) ?? ((urls?["desktop"] as? [String: Any])?["page"] as? String)
             ?? "https://\(lang).wikipedia.org/wiki/\(title.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? title)"
         let kept = j["offline"] as? Bool ?? false
-        wikiBox.addArrangedSubview(section(kept ? "Wikipedia · on this iPad" : "Wikipedia", "book-open"))
+        wikiBox.addArrangedSubview(section(kept ? "Wikipedia · on this \(OrbitDevice.name)" : "Wikipedia", "book-open"))
         let text = UIStackView(arrangedSubviews: [label(title, size: 17, weight: .semibold), label(extract, size: 15)])
         text.axis = .vertical
         text.spacing = 4
@@ -417,7 +417,7 @@ final class LookUpController: UIViewController {
     }
 
     private func checkNothing() {
-        if !OrbitNet.isOnline { nothing.text = "Nothing on this iPad for this word. Try the iPad dictionary." }
+        if !OrbitNet.isOnline { nothing.text = "Nothing on this \(OrbitDevice.name) for this word. Try the \(OrbitDevice.name) dictionary." }
         nothing.isHidden = !(dictDone && wikiDone && dictBox.arrangedSubviews.isEmpty && wikiBox.arrangedSubviews.isEmpty)
     }
 }

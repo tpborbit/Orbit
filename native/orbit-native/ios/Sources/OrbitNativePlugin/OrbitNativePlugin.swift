@@ -400,7 +400,7 @@ public class OrbitNativePlugin: CAPPlugin, CAPBridgedPlugin, UIPencilInteraction
                 }
             }
         } else {
-            guard let cal = eventStore.calendar(withIdentifier: call.getString("calendarId") ?? "") else { return call.reject("That calendar isn’t on this iPad any more.") }
+            guard let cal = eventStore.calendar(withIdentifier: call.getString("calendarId") ?? "") else { return call.reject("That calendar isn’t on this \(OrbitDevice.name) any more.") }
             event = EKEvent(eventStore: eventStore)
             event.calendar = cal
         }

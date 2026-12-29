@@ -343,7 +343,7 @@ final class HandwritingPad: UIView {
 
     /// only the Apple Pencil writes here (a resting hand or finger never makes a mark), unless Settings ›
     /// Pencil & touch is "Finger draws too"
-    static var fingerWrites: Bool { OrbitShell.state.setting("inputMode", "pencil-write-finger-nav") == "finger-draw" }
+    static var fingerWrites: Bool { OrbitDevice.inputMode(OrbitShell.state.setting("inputMode", "pencil-write-finger-nav")) == "finger-draw" }
     private var writing = false
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

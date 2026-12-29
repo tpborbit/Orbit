@@ -276,7 +276,7 @@ extension OrbitNativePlugin {
     @objc func openWindow(_ call: CAPPluginCall) {
         let docId = call.getString("docId") ?? ""
         DispatchQueue.main.async {
-            guard UIApplication.shared.supportsMultipleScenes else { return call.reject("This iPad can't open another window.") }
+            guard UIApplication.shared.supportsMultipleScenes else { return call.reject("This \(OrbitDevice.name) can't open another window.") }
             UIApplication.shared.requestSceneSessionActivation(nil, userActivity: OrbitWindows.activity(docId), options: nil) { e in
                 call.reject(e.localizedDescription)
             }

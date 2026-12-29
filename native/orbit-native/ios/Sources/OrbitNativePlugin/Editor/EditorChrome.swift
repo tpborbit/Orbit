@@ -956,6 +956,8 @@ extension EditorViewController {
         }
         var order = config.toolbar.filter { buttons[$0] != nil }
         if order.isEmpty { order = EditorViewController.allToolbarItems.map { $0.0 } }
+        // iPhone: Pan first, to change between reading and writing
+        if OrbitDevice.phone { order.removeAll { $0 == "hand" }; order.insert("hand", at: 0) }
         for k in order {
             guard let b = buttons[k] else { continue }
             // your own icon for this tool (Settings → icons: a built-in icon, emoji or your picture)

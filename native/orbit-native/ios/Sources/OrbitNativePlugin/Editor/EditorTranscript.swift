@@ -20,7 +20,7 @@ final class TranscriptPanel: UITableViewController {
         state = t["state"] as? String ?? ""
         lines = (t["lines"] as? [[String: Any]] ?? []).map { (num($0["t"]), $0["text"] as? String ?? "") }
         let lang = t["lang"] as? String ?? ""
-        let langs: [(String, String)] = [("", "iPad's language"), ("en-US", "English"), ("th-TH", "Thai"), ("zh-CN", "Chinese"), ("ja-JP", "Japanese"), ("ko-KR", "Korean"), ("fr-FR", "French"), ("de-DE", "German"), ("es-ES", "Spanish")]
+        let langs: [(String, String)] = [("", "\(OrbitDevice.name)'s language"), ("en-US", "English"), ("th-TH", "Thai"), ("zh-CN", "Chinese"), ("ja-JP", "Japanese"), ("ko-KR", "Korean"), ("fr-FR", "French"), ("de-DE", "German"), ("es-ES", "Spanish")]
         let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: UIMenu(children: [
             UIAction(title: "Copy all", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in UIPasteboard.general.string = self?.plain },
             UIAction(title: "Put on page", image: UIImage(systemName: "text.insert")) { [weak self] _ in

@@ -154,9 +154,9 @@ final class SettingsIndexRow: UIControl {
 enum OrbitNews {
     static let items: [(String, String, String)] = [
         ("square.and.arrow.down", "Imports open at once", "Import a file and its notebook opens straight away, telling you how far it is. Go back if you like, it goes on by itself."),
-        ("character.book.closed", "Look up without internet", "Medicine from Wikipedia is inside Samut now, and your iPad’s own Look Up opens by itself when you’re offline. Settings › Look Up offline."),
+        ("character.book.closed", "Look up without internet", "Medicine from Wikipedia is inside Samut now, and your \(OrbitDevice.name)’s own Look Up opens by itself when you’re offline. Settings › Look Up offline."),
         ("rectangle.dashed", "Sharper washi tape", "Clear when you zoom in and in PDFs. Your own pictures keep far more detail, and My tapes shows on top of the tape panel."),
-        ("arrow.triangle.2.circlepath", "Sync & backup in one place", "Settings › Sync & backup: choose iCloud, Google Drive or OneDrive once. One line tells you if everything is synced, and changes from your other iPad come in by themselves."),
+        ("arrow.triangle.2.circlepath", "Sync & backup in one place", "Settings › Sync & backup: choose iCloud, Google Drive or OneDrive once. One line tells you if everything is synced, and changes from your other \(OrbitDevice.name) come in by themselves."),
         ("underline", "Underlines your way", "The line shows its style while you draw. In Style, set how high the waves are and how close. Works on lines you drew before too."),
         ("hand.tap", "A walkthrough of the real app", "Pages open, the button lights up, you tap it. Settings › About & help › Walkthrough."),
         ("shuffle", "Flash cards your way", "Study options: random order, how many cards, answer first, only hard ones. And cards can fill the whole screen."),

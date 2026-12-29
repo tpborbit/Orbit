@@ -158,6 +158,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         default: tool = .ink(InkTool(rawValue: config.tool) ?? config.penType)
         }
         previousTool = .ink(config.penType)
+        // iPhone: a notebook with something in it opens to read, one finger moves the page; tap the pen to write
+        if OrbitDevice.phone, !objects.isEmpty || config.pages.count > 1 || config.importing != nil { tool = .hand }
         super.init(nibName: nil, bundle: nil)
         // over the web app, which keeps running underneath (recording, playback, pickers)
         modalPresentationStyle = .overFullScreen
@@ -293,7 +295,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let top = chromeTop + 12
         let bottomInset = safe.bottom + 40 + (toolbarSide == "bottom" ? toolbarHeight + 10 : 0)
         let oldFit = fitScale
-        fitScale = max(0.05, (view.bounds.width - 32) / max(1, content.bounds.width))
+        fitScale = max(0.05, (view.bounds.width - (OrbitDevice.phone ? 12 : 32)) / max(1, content.bounds.width))
         scroll.minimumZoomScale = fitScale * 0.5
         scroll.maximumZoomScale = fitScale * 8
         if !didLayoutOnce {
@@ -393,12 +395,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         let fingers = config.inputMode == "finger-draw"
         let pencilOnly = config.inputMode == "pencil-only"
         pencilInput?.allowedTouchTypes = fingers ? [NSNumber(value: UITouch.TouchType.pencil.rawValue), NSNumber(value: UITouch.TouchType.direct.rawValue)] : [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
-        scroll.panGestureRecognizer.minimumNumberOfTouches = fingers || pencilOnly ? 2 : 1
+        // (Pan: one finger moves the page, whatever the mode)
+        scroll.panGestureRecognizer.minimumNumberOfTouches = (fingers || pencilOnly) && tool != .hand ? 2 : 1
+        pencilInput?.isEnabled = tool != .hand
         fingerTap?.isEnabled = !pencilOnly
         fingerHold?.isEnabled = !pencilOnly
         fingerSelPan?.isEnabled = !pencilOnly
         // remembered by the web app too (Settings → Pencil & touch)
-        onCommand?(["cmd": "input-mode", "mode": config.inputMode])
+        if OrbitDevice.phone { OrbitDevice.keepInputMode(config.inputMode) } else { onCommand?(["cmd": "input-mode", "mode": config.inputMode]) }
     }
 
     func setTool(_ t: Tool) {
@@ -420,6 +424,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         if t != .connector { connectFrom = nil; clearConnectMark() }
         // hand: the Pencil scrolls too
         pencilInput?.isEnabled = t != .hand
+        if changed, previousTool == .hand || t == .hand { scroll.panGestureRecognizer.minimumNumberOfTouches = t != .hand && config.inputMode != "pencil-write-finger-nav" ? 2 : 1 }
         var types = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         if t == .hand { types.append(NSNumber(value: UITouch.TouchType.pencil.rawValue)) }
         scroll.panGestureRecognizer.allowedTouchTypes = types

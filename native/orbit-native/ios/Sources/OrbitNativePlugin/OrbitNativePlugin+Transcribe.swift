@@ -15,7 +15,7 @@ extension OrbitNativePlugin {
         SFSpeechRecognizer.requestAuthorization { status in
             guard status == .authorized else { call.reject("Speech recognition isn't allowed (Settings › Samut)"); return }
             let locale = lang.isEmpty ? Locale.current : Locale(identifier: lang)
-            guard let rec = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(), rec.isAvailable else { call.reject("This language can't be written out on this iPad"); return }
+            guard let rec = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(), rec.isAvailable else { call.reject("This language can't be written out on this \(OrbitDevice.name)"); return }
             let ext = type.contains("webm") ? "webm" : type.contains("ogg") ? "ogg" : "m4a"
             let src = FileManager.default.temporaryDirectory.appendingPathComponent("orbit-rec-\(UUID().uuidString).\(ext)")
             do { try data.write(to: src) } catch { call.reject("Couldn't read the recording"); return }

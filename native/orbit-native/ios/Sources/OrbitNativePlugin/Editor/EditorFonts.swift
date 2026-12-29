@@ -116,7 +116,7 @@ final class FontPickerController: UITableViewController, UISearchResultsUpdating
             guard let f = UIFont(name: x.ps, size: 19) else { return nil }
             return (key: "ps:" + x.ps, label: x.family, font: f)
         }
-        if !ipad.isEmpty { out.append(("On this iPad", ipad)) }
+        if !ipad.isEmpty { out.append(("On this \(OrbitDevice.name)", ipad)) }
         sections = out
         tableView.reloadData()
     }
@@ -130,7 +130,7 @@ final class FontPickerController: UITableViewController, UISearchResultsUpdating
     override func tableView(_ tableView: UITableView, numberOfRowsInSection s: Int) -> Int { sections.isEmpty ? 1 : sections[s].1.count }
     override func tableView(_ tableView: UITableView, titleForHeaderInSection s: Int) -> String? { sections.isEmpty ? nil : sections[s].0 }
     override func tableView(_ tableView: UITableView, titleForFooterInSection s: Int) -> String? {
-        s == max(1, sections.count) - 1 ? "Import a .ttf or .otf file to write with your own font. Fonts installed on the iPad (Settings → General → Fonts) show here too." : nil
+        s == max(1, sections.count) - 1 ? "Import a .ttf or .otf file to write with your own font. Fonts installed on the \(OrbitDevice.name) (Settings → General → Fonts) show here too." : nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {

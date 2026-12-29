@@ -203,7 +203,7 @@ final class ShellVersions: ShellPage {
         let v = st.versions
         let title = v["title"] as? String ?? ""
         let list = v["list"] as? [[String: Any]] ?? []
-        var out: [UIView] = [header("Version history", title.isEmpty ? "Kept on this iPad" : "\(title) · kept on this iPad", buttons: [
+        var out: [UIView] = [header("Version history", title.isEmpty ? "Kept on this \(OrbitDevice.name)" : "\(title) · kept on this \(OrbitDevice.name)", buttons: [
             button("Notebooks", symbol: "chevron.left") { [weak self] in self?.root?.go("/documents") },
         ])]
         var rows: [UIView] = []

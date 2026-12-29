@@ -166,7 +166,7 @@ final class ShellEventEditor: UITableViewController {
     private func delete() {
         guard let e = event else { return }
         let rep = !e.str("repeat").isEmpty || e.bool("recurring")
-        let a = UIAlertController(title: "Delete “\(e.str("title"))”?", message: rep ? "Every repeat of it is deleted." : isDevice ? "It's also removed from your iPad's calendar." : nil, preferredStyle: .alert)
+        let a = UIAlertController(title: "Delete “\(e.str("title"))”?", message: rep ? "Every repeat of it is deleted." : isDevice ? "It's also removed from your \(OrbitDevice.name)'s calendar." : nil, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
             OrbitShell.command("deleteEvent", ["id": e.str("id"), "eventId": e.str("eventId"), "calendarId": e.str("calendarId")])
@@ -193,7 +193,7 @@ final class ShellEventEditor: UITableViewController {
         if section == 1, event?.bool("recurring") == true { return "This repeats: a change applies to this time and the later ones." }
         if section == 1, let id = event?.str("id"), id.contains("@") || !(event?.str("repeat").isEmpty ?? true) { return "This repeats: a change applies to every time." }
         if section == 2, event != nil, !readOnly { return "Pick another calendar to move the event there." }
-        if section == 3, target != "orbit", !alerts.isEmpty { return "Your iPad's calendar reminds you." }
+        if section == 3, target != "orbit", !alerts.isEmpty { return "Your \(OrbitDevice.name)'s calendar reminds you." }
         return nil
     }
     override func tableView(_ tableView: UITableView, heightForRowAt ip: IndexPath) -> CGFloat { rows[ip.section][ip.row] == .notes ? 130 : UITableView.automaticDimension }
@@ -326,7 +326,7 @@ final class ShellEventEditor: UITableViewController {
             m.image = dot(cur?.str("color") ?? "#0a84ff")
             cfg = m
         case .connect:
-            cfg.text = "Show my iPad calendars…"
+            cfg.text = "Show my \(OrbitDevice.name) calendars…"
             cfg.secondaryText = "iCloud, Google, Outlook"
             cfg.textProperties.color = view.tintColor
             c.selectionStyle = .default

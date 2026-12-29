@@ -215,7 +215,7 @@ final class PackLoader: NSObject, URLSessionDownloadDelegate {
         let space = (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? Int64.max
         // (twice: it is there twice for a moment)
         guard space > Int64(OfflineWiki.mb(p)) * 2_100_000 else {
-            failed[p.id] = "Not enough space on this iPad"
+            failed[p.id] = "Not enough space on this \(OrbitDevice.name)"
             tell(true)
             return
         }
@@ -327,7 +327,7 @@ enum OfflineLookUpUI {
         let l = PackLoader.shared
         let mb = OfflineWiki.mb(p)
         if let part = l.going[p.id] { return ("Downloading… \(Int((part * 100).rounded()))% of \(mb) MB", "Cancel", false) }
-        if OfflineWiki.has(p.id) { return ("On this iPad · \(mb) MB", "Remove", true) }
+        if OfflineWiki.has(p.id) { return ("On this \(OrbitDevice.name) · \(mb) MB", "Remove", true) }
         if let f = l.failed[p.id] { return (f, "Download", false) }
         return ("\(p.about) · \(mb) MB", "Download", false)
     }
