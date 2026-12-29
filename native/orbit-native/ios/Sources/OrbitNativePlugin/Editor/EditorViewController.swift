@@ -279,6 +279,22 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         showImporting(config.importing)
     }
 
+    /// iPhone: a panel that is a popover on the iPad comes up from the bottom, half the screen, with a handle to pull
+    override func present(_ vc: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
+        if OrbitDevice.phone {
+            if vc.modalPresentationStyle == .popover, let p = vc.popoverPresentationController, p.delegate == nil {
+                let sheet = p.adaptiveSheetPresentationController
+                sheet.detents = [.medium(), .large()]
+                sheet.prefersGrabberVisible = true
+                sheet.prefersScrollingExpandsWhenScrolledToEdge = false
+                if !(vc is UINavigationController) { vc.additionalSafeAreaInsets.top = 14 }
+            } else if vc.modalPresentationStyle == .formSheet || vc.modalPresentationStyle == .pageSheet {
+                vc.sheetPresentationController?.prefersGrabberVisible = true
+            }
+        }
+        super.present(vc, animated: animated, completion: completion)
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         defer { paintChrome() } // new or moved buttons in the bars' colours

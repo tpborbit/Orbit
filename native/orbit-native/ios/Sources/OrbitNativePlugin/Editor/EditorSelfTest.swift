@@ -1097,7 +1097,7 @@ extension EditorViewController {
                                                 ("sage-light", ["uiStyle": "paper", "paperPalette": "sage", "theme": "light"]),
                                                 ("ocean-dark", ["uiStyle": "paper", "paperPalette": "ocean", "theme": "dark"]),
                                                 ("classic-dark", ["uiStyle": "paper", "paperPalette": "classic", "theme": "dark"])]
-        for (look, patch) in looks {
+        for (look, patch) in OrbitDevice.phone ? Array(looks.prefix(1)) + Array(looks.suffix(1)) : looks {
             out.append(("tour \(look): theme", { OrbitShell.command("settings", ["patch": patch]) }))
             let pages: [(String, String)] = [("today", "/"), ("notebooks", "/documents"), ("planner-day", "/planner"), ("tasks", "/tasks"), ("projects", "/projects"),
                                              ("focus", "/focus"), ("study", "/study"), ("insights", "/analytics"), ("workspace", "/workspace"), ("trash", "/trash"), ("settings", "/settings")]
@@ -1155,6 +1155,39 @@ extension EditorViewController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SelfTest.log("snap \(look)-editor") }
             }))
             out.append(("tour \(look): close notebook", { ShellNotebooks.openEditor()?.close("back") }))
+        }
+        if OrbitDevice.phone {
+            // the iPhone's own pictures: the first theme, the sheets, settings, the start screen, and on its side
+            out.append(("tour phone: Samut theme", { OrbitShell.command("settings", ["patch": ["uiStyle": "original", "cute": false, "theme": "light"]]) }))
+            for (n, route) in [("today", "/"), ("notebooks", "/documents"), ("tasks", "/tasks")] {
+                out.append(("tour phone: \(n)", { closeAll(); OrbitShell.root?.go(route); snap("samut-\(n)") }))
+            }
+            out.append(("tour phone: new notebook", { OrbitShell.root?.go("/documents"); OrbitShell.root?.notebooks.newNotebook(); snap("samut-new-notebook") }))
+            out.append(("tour phone: close", { closeAll() }))
+            for id in ["appearance", "bars", "menu", "storage", "pencil", "pets", "about"] {
+                out.append(("tour phone: settings \(id)", { OrbitShell.root?.go("/settings"); OrbitShell.root?.settings.open(id); snap("samut-settings-\(id)") }))
+            }
+            out.append(("tour phone: add a card", { OrbitShell.root?.go("/"); OrbitShell.root?.pages["/"]?.openCardsAdd(deck: nil); snap("samut-card-add") }))
+            out.append(("tour phone: close 2", { closeAll() }))
+            out.append(("tour phone: start screen", {
+                guard let host = OrbitShell.root?.host else { return }
+                let g = ShellGate.gate(for: host)
+                g.apply(["kind": "signin"])
+                snap("samut-start")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { g.apply(["kind": "none"]) }
+            }))
+            func turn(_ side: Bool) {
+                let sc = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+                sc?.requestGeometryUpdate(.iOS(interfaceOrientations: side ? .landscapeRight : .portrait)) { e in SelfTest.log("turn: \(e)") }
+            }
+            out.append(("tour phone: on its side", { turn(true); OrbitShell.root?.go("/"); snap("side-today") }))
+            out.append(("tour phone: on its side, notebooks", { OrbitShell.root?.go("/documents"); snap("side-notebooks") }))
+            out.append(("tour phone: on its side, focus", { OrbitShell.root?.go("/focus"); snap("side-focus") }))
+            out.append(("tour phone: on its side, a notebook", { guard let d = OrbitShell.state.docs.first else { return }; OrbitShell.root?.go("/documents"); OrbitShell.command("openDoc", ["id": d.id]) }))
+            out.append(("tour phone: on its side, a notebook 2", { snap("side-editor") }))
+            out.append(("tour phone: upright, a notebook", { turn(false); ShellNotebooks.openEditor()?.setTool(.ink(.ballpoint)); snap("samut-editor") }))
+            out.append(("tour phone: close notebook", { ShellNotebooks.openEditor()?.close("back") }))
+            out.append(("tour phone: the walkthrough", { if let w = SamutWalk.tours.first { SamutWalk.show(w) }; snap("samut-walk") }))
         }
         out.append(("tour: back to Samut", { OrbitShell.command("settings", ["patch": ["uiStyle": "original", "cute": true, "theme": "system"]]) }))
         return out

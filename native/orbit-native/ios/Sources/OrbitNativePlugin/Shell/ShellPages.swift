@@ -82,6 +82,8 @@ class ShellPage: UIView {
         super.init(frame: frame)
         scroll.alwaysBounceVertical = true
         scroll.keyboardDismissMode = .onDrag
+        // (the room under the clock is in the column already: on an iPhone it counted twice)
+        if OrbitDevice.phone { scroll.contentInsetAdjustmentBehavior = .never }
         addSubview(scroll)
         stack.axis = .vertical
         stack.spacing = 18

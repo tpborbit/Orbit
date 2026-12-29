@@ -295,7 +295,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         let onPage = !narrow || narrowPage || !query.isEmpty
         let onList = !narrow || !onPage
         let iw: CGFloat = narrow ? bounds.width - 32 : min(280, max(230, bounds.width * 0.27))
-        titleLabel.frame = CGRect(x: 28, y: top, width: iw, height: 44)
+        titleLabel.frame = CGRect(x: narrow ? 18 : 28, y: top, width: iw, height: 52)
         titleLabel.isHidden = !onList
         let sy = top + 58
         // the search stays in reach on a narrow page's results too
@@ -367,13 +367,9 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             .menu("Paper colour", "For new boards", opts("paperColors"), s("paperColor", "white"), { [weak self] v in self?.set(["paperColor": v]) }),
             .menu("Paper pattern", nil, opts("paperPatterns"), s("paperPattern", "blank"), { [weak self] v in self?.set(["paperPattern": v]) }),
         ]
-        var toolbarPlace: [Row] = [
+        let toolbarPlace: [Row] = [
             .segment("Toolbar position", "On this \(OrbitDevice.name). You can also drag the toolbar's grip to any side.", [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], s("toolbarSide", "top"), { [weak self] v in self?.set(["toolbarSide": v]) })
         ]
-        // the size of the phone's bars only matters on a phone
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            toolbarPlace.append(.segment("Phone toolbar size", "Top bar and tools in notes on phones", [("small", "Small"), ("medium", "Medium"), ("large", "Large")], s("phoneUiSize", "medium"), { [weak self] v in self?.set(["phoneUiSize": v]) }))
-        }
 
         let used = ByteCountFormatter.string(fromByteCount: Int64(st.storage), countStyle: .file)
         let themeName: String = {
@@ -415,10 +411,10 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             Group(title: "Bar colours", rows: barColourRows(), footer: "Auto icons turn dark over light backgrounds and light over dark ones, so they always show."),
             Group(title: "Tools", rows: toolbarRows(), footer: "The arrows change the order. Hidden tools can come back any time."),
         ])
-        let pMenu = Page(id: "menu", title: "Sidebar & icons", hint: "What the sidebar shows, and Samut's icons", symbol: "sidebar.left", tint: col(120, 124, 138),
+        let pMenu = Page(id: "menu", title: OrbitDevice.phone ? "Menu & icons" : "Sidebar & icons", hint: OrbitDevice.phone ? "What the menu shows, and Samut's icons" : "What the sidebar shows, and Samut's icons", symbol: "sidebar.left", tint: col(120, 124, 138),
              status: ShellSidebar.hidden.isEmpty ? "Everything shown" : "\(ShellSidebar.hidden.count) hidden", groups: [
             Group(title: "Icons", rows: [.link("App icons", "Swap any icon for Samut's icons, an emoji or your own picture", { [weak self] in self?.web("icons") })]),
-            Group(title: "Show in the sidebar", rows: sidebarRows(), footer: "Hidden sections stay one search away; Notebooks, Today and Settings always show."),
+            Group(title: OrbitDevice.phone ? "Show in the menu" : "Show in the sidebar", rows: sidebarRows(), footer: "Hidden sections stay one search away; Notebooks, Today and Settings always show."),
         ])
         let pPets = Page(id: "pets", title: "Pets", hint: "They wander around in every theme. Tap one, or drag it anywhere", symbol: "pawprint.fill", tint: col(214, 140, 70),
              status: petStatus, groups: [Group(title: nil, rows: [.view(petsHeight(), { [weak self] t in self?.petsGrid(t) ?? UIView() })])])

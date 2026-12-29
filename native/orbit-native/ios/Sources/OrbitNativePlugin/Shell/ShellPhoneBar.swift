@@ -31,13 +31,13 @@ final class ShellPhoneBar: UIView {
 
     func apply(_ s: ShellState, current: String) {
         let t = s.theme
-        let key = "\(current)|\(t.dark)|\(t.style)|\(t.accent)|\(t.pDark)|\(t.panel)|\(ShellSidebar.hidden.sorted())|\(s.open)"
+        let key = "\(current)|\(t.dark)|\(t.style)|\(t.accent)|\(t.panel)|\(ShellSidebar.hidden.sorted())|\(s.open)"
         guard key != lastKey else { return }
         lastKey = key
         backgroundColor = t.paper ? (t.dark ? UIColor(white: 0.12, alpha: 1) : UIColor(red: 0.95, green: 0.937, blue: 0.91, alpha: 1)) : t.panel
         line.backgroundColor = t.separator
         row.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let ink: UIColor = t.paper ? (t.dark ? t.pLight : t.pDark) : t.accentText
+        let ink: UIColor = t.paper ? t.accent : t.accentText
         func item(_ label: String, _ symbol: String, on: Bool) -> UIButton {
             var c = UIButton.Configuration.plain()
             c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))
