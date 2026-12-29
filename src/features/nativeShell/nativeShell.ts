@@ -661,6 +661,8 @@ export function useNativeShellBridge() {
           nav(s('to') || '/')
           break
         case 'openDoc':
+          // the same notebook again while it is still closing (its last writing being saved): once it has
+          for (let i = 0; i < 200 && location.hash.split('?')[0] === `#/doc/${s('id')}` && !useNativeEditorOpen.getState().open; i++) await new Promise((r) => setTimeout(r, 50))
           nav(`/doc/${s('id')}${c.pageId ? `?pageId=${s('pageId')}` : ''}`)
           break
         case 'todayCanvas':

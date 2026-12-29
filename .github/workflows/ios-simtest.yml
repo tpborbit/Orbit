@@ -10,6 +10,11 @@ on:
         description: 'Paper tour only: every page and sheet in Paper themes, named screenshots'
         type: boolean
         default: false
+      device:
+        description: 'iPad or iPhone'
+        type: choice
+        options: [iPad, iPhone]
+        default: iPad
 
 jobs:
   simtest:
@@ -45,7 +50,7 @@ jobs:
           mkdir -p out/shots
           APP=$(find "$RUNNER_TEMP/dd/Build/Products" -name "App.app" -maxdepth 3 | head -1)
           RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]; print(r[-1]['identifier'])")
-          DT=$(xcrun simctl list devicetypes -j | python3 -c "import json,sys; d=[x['identifier'] for x in json.load(sys.stdin)['devicetypes'] if x['name'].startswith('iPad')]; p=[x for x in d if 'iPad-Pro-13' in x or 'iPad-Air-13' in x]; print((p or d)[-1])")
+          DT=$(xcrun simctl list devicetypes -j | python3 -c "import json,sys; n=sys.argv[1]; d=[x['identifier'] for x in json.load(sys.stdin)['devicetypes'] if x['name'].startswith(n)]; p=[x for x in d if 'iPad-Pro-13' in x or 'iPad-Air-13' in x] if n=='iPad' else [x for x in d if x.endswith('iPhone-16') or x.endswith('iPhone-17')]; print((p or d)[-1])" "${{ inputs.device || 'iPad' }}")
           echo "device $DT on $RT"
           UDID=$(xcrun simctl create OrbitTest "$DT" "$RT")
           xcrun simctl boot "$UDID"

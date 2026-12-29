@@ -776,10 +776,20 @@ extension EditorViewController {
                     s.create()
                     look(80, { ShellNotebooks.openEditor()?.view.window != nil }) { ok in
                         SelfTest.log(ok ? "new notebook opens PASS (\(Int(Date().timeIntervalSince(t) * 1000)) ms)" : "new notebook opens FAIL")
+                        let s0: String = ShellNotebooks.openEditor()?.config.docId ?? ""
                         ShellNotebooks.openEditor()?.close("back")
                         // the library is there at once, not when the web app has finished saving
                         SelfTest.log(!r.isHidden && r.section == "notebooks" ? "back at once PASS" : "back at once FAIL (hidden \(r.isHidden), \(r.section))")
-                        look(40, { ShellNotebooks.openEditor() == nil }) { _ in SelfTest.busy -= 1 }
+                        // the same notebook tapped again straight away opens again
+                        let id = s0
+                        look(40, { ShellNotebooks.openEditor() == nil }) { _ in
+                            OrbitShell.command("openDoc", ["id": id])
+                            look(80, { ShellNotebooks.openEditor()?.view.window != nil }) { again in
+                                SelfTest.log(again ? "open again at once PASS" : "open again at once FAIL")
+                                ShellNotebooks.openEditor()?.close("back")
+                                look(40, { ShellNotebooks.openEditor() == nil }) { _ in SelfTest.busy -= 1 }
+                            }
+                        }
                     }
                 }
             }),

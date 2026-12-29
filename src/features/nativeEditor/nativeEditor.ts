@@ -369,7 +369,7 @@ export async function openNativeEditor(
   onRequest?: (req: NativeRequest) => Promise<CanvasObject[]>,
 ): Promise<{ reason: 'back' | 'classic' | 'open' | 'versions'; pageId?: string; docId?: string }> {
   // another one is still opening (a quick double tap, two windows): wait for it rather than the web editor
-  for (let i = 0; opening && i < 100; i++) await new Promise((r) => setTimeout(r, 50))
+  for (let i = 0; opening && i < 240; i++) await new Promise((r) => setTimeout(r, 50))
   if (opening) return { reason: isIosApp ? 'back' : 'classic' }
   // a locked notebook: Face ID or the lock password first
   if (doc.locked && isIosApp) {
