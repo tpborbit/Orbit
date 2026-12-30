@@ -1066,6 +1066,7 @@ extension EditorViewController {
             }
             b.addSubview(dot)
             b.accessibilityLabel = "Colour \(c)"
+            b.accessibilityIdentifier = on ? "pen-colour-on" : "pen-colour-\(i)"
             b.accessibilityTraits = on ? [.button, .selected] : .button
             b.tag = i
             b.addAction(UIAction { [weak self, weak b] _ in
@@ -1094,6 +1095,7 @@ extension EditorViewController {
         plus.frame = CGRect(x: 9.5, y: 13.5, width: 13, height: 13)
         add.addSubview(plus)
         add.accessibilityLabel = "Add colour"
+        add.accessibilityIdentifier = "pen-colour-add"
         add.addAction(UIAction { [weak self, weak add] _ in self?.openPalettePanel(t, editIndex: nil, from: add) }, for: .touchUpInside)
         pal.addArrangedSubview(add)
         // hold a colour ~0.4 s, then drag it to a new place
@@ -1123,6 +1125,7 @@ extension EditorViewController {
             dot.isUserInteractionEnabled = false
             b.addSubview(dot)
             b.accessibilityLabel = String(format: "Size %d (%.1f)", i + 1, sz)
+            b.accessibilityIdentifier = active ? "pen-size-on" : "pen-size-\(i)"
             b.addAction(UIAction { [weak self, weak b] _ in
                 guard let self = self else { return }
                 if active { self.openSizeEditor(t, slot: i, from: b) } else {
@@ -1134,10 +1137,12 @@ extension EditorViewController {
         }
         if t == .highlighter {
             let straight = (config.options["highlighterStraight"] as? Bool) ?? config.highlighterStraight
-            optionStack.addArrangedSubview(toolButton("minus", straight ? "Straight lines: on" : "Straight lines: off", active: straight) { [weak self] in
+            let line = toolButton("minus", straight ? "Straight lines: on" : "Straight lines: off", active: straight) { [weak self] in
                 self?.config.options["highlighterStraight"] = !straight
                 self?.rebuildTools()
-            })
+            }
+            line.accessibilityIdentifier = "highlighter-straight"
+            optionStack.addArrangedSubview(line)
         }
     }
 
@@ -1210,6 +1215,7 @@ extension EditorViewController {
         let slider = UISlider()
         slider.minimumValue = t == .highlighter ? 4 : 0.6
         slider.maximumValue = t == .highlighter ? 40 : t == .brush ? 24 : 14
+        slider.accessibilityIdentifier = "pen-size-slider"
         slider.minimumTrackTintColor = accent
         let k = EditorViewController.slotScale(t)
         func show() {
@@ -1544,6 +1550,7 @@ extension EditorViewController {
             favRow.addArrangedSubview(add)
         }
         favRow.addArrangedSubview(UIView())
+        favRow.accessibilityIdentifier = "pen-favourites"
         stack.addArrangedSubview(favRow)
         let favNote = UILabel()
         favNote.text = EditorViewController.penFavourites.isEmpty ? "Keeps the pen type, colour and size — one tap to get it back" : "Tap one to use it · hold to remove"
@@ -1684,6 +1691,7 @@ extension EditorViewController {
         scratchRow.alignment = .center
         scratchRow.isLayoutMarginsRelativeArrangement = true
         scratchRow.layoutMargins = UIEdgeInsets(top: 6, left: 6, bottom: 0, right: 4)
+        scratchRow.accessibilityIdentifier = "pen-scratch"
         stack.addArrangedSubview(scratchRow)
         stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
         // Stabilization: steadies the line while you write — 0 follows the Pencil exactly
@@ -1700,6 +1708,7 @@ extension EditorViewController {
         stab.minimumTrackTintColor = accent
         stab.value = Float(stabilization)
         stab.accessibilityLabel = "Stabilization"
+        stab.accessibilityIdentifier = "pen-stab"
         stab.addAction(UIAction { [weak self] _ in
             guard let self = self else { return }
             let v = Double((stab.value * 20).rounded() / 20)
@@ -1719,5 +1728,6 @@ extension EditorViewController {
                                                 withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
         vc.preferredContentSize = CGSize(width: 310, height: max(250, ceil(fit.height) + 40))
         popover(vc, from: anchor) { [weak self] in self?.rebuildTools() }
+        SamutWalk.arrived("pens")
     }
 }

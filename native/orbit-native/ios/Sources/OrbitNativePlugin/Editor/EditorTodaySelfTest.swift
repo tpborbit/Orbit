@@ -223,6 +223,15 @@ extension EditorViewController {
             ("walkthrough text to handwriting", { SelfTest.walk("handwrite", snaps: ["hw-type", "hw-turn", "hw-live"]) }),
             ("walkthrough focus in the notebook", { SelfTest.walk("notefocus", snaps: ["fc-round", "fc-present-end", "fc-pill"]) }),
             ("walkthrough calculator", { SelfTest.walk("calculator", snaps: ["cc-sum", "cc-modes", "cc-page"]) }),
+            ("walkthrough pens", { SelfTest.walk("pens", snaps: ["pn-types", "pn-stab", "pn-palettes", "pn-thick"]) }),
+            ("walkthrough tools", { SelfTest.walk("tools", snaps: ["ts-erase-how", "ts-laser-how", "ts-bar-how"]) }),
+            ("walkthrough own tape", { SelfTest.walk("tape", snaps: ["tp-pattern", "tp-edge", "tp-save", "tp-lay", "tp-bye"]) }),
+            ("walkthrough own tape in Thai", { SelfTest.walk("tape", snaps: ["tp-colour"], thai: true) }),
+            ("notebook menu: show me how", {
+                guard let e = SamutWalk.editor else { SelfTest.log("show me how FAIL (no notebook)"); return }
+                let n = SamutWalk.menu(from: e).children.count
+                SelfTest.log(n == SamutWalk.inNotebook.count ? "show me how PASS (\(n) tours)" : "show me how FAIL (\(n))")
+            }),
             ("walkthrough today", { SelfTest.walk("today", snaps: ["td-plan", "td-cards"]) }),
             ("walkthrough tasks", { SelfTest.walk("tasks", snaps: ["tk-add"]) }),
             ("walkthrough planner", { SelfTest.walk("planner", snaps: ["pl-range"]) }),

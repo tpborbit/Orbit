@@ -4,12 +4,12 @@ import UIKit
 /// All in the practice notebook (your own notes are not touched).
 extension SamutWalk {
     /// tours that can be offered while a notebook is open
-    static let inNotebook: Set<String> = ["editor", "handwrite", "notefocus", "calculator"]
+    static let inNotebook: Set<String> = ["editor", "pens", "tools", "tape", "handwrite", "notefocus", "calculator"]
 
     // MARK: shared
 
     /// the practice notebook on screen, with nothing open over it
-    private static func inPractice() {
+    static func inPractice() {
         if let e = editor, e.config.title != practice {
             be("/documents") { openPractice() }
         } else {
@@ -19,18 +19,18 @@ extension SamutWalk {
     }
 
     /// close a panel or sheet the step before left open
-    private static func closeOver() {
+    static func closeOver() {
         if let e = editor, let p = e.presentedViewController, !p.isBeingDismissed { e.dismiss(animated: true) }
     }
 
     /// the panel or sheet that is open over the notebook, if it is this kind
-    private static func over<T: UIViewController>(_ type: T.Type) -> T? {
+    static func over<T: UIViewController>(_ type: T.Type) -> T? {
         guard let p = editor?.presentedViewController, !p.isBeingDismissed else { return nil }
         return p as? T
     }
 
     /// a first card to read; the practice notebook opens behind it
-    private static func intro(_ id: String, _ title: String, _ body: String) -> WalkStep {
+    static func intro(_ id: String, _ title: String, _ body: String) -> WalkStep {
         var s = bye(id, title, body)
         s.nextWord = say("Start", "เริ่มเลย")
         s.before = { inPractice() }
@@ -39,7 +39,7 @@ extension SamutWalk {
 
     /// Tap a button that opens a menu, then a line in it. The dark would cover the menu, so the light goes off
     /// as soon as the menu opens and the page is free to use.
-    private static func menuStep(_ id: String, _ title: String, _ body: String, _ button: @escaping () -> UIButton?) -> WalkStep {
+    static func menuStep(_ id: String, _ title: String, _ body: String, _ button: @escaping () -> UIButton?) -> WalkStep {
         var open = false
         weak var watched: UIButton?
         var s = WalkStep(id: id, title: title, body: body, find: {
@@ -55,7 +55,7 @@ extension SamutWalk {
         return s
     }
 
-    private static var moreButton: UIButton? {
+    static var moreButton: UIButton? {
         guard let e = editor, e.presentedViewController == nil else { return nil }
         return e.pageMenuButton
     }

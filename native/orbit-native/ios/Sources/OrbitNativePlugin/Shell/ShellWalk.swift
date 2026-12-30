@@ -76,6 +76,28 @@ enum SamutWalk {
         w.walk.begin(t)
     }
 
+    /// the notebook a tour was started from: back to it afterwards
+    private static var comeBack: String?
+
+    /// ⋯ › Show me how, in a notebook: the tours about writing and its tools
+    static func menu(from e: EditorViewController) -> UIMenu {
+        let own = tours.filter { inNotebook.contains($0.id) }
+        return UIMenu(title: say("Show me how", "สอนวิธีใช้"), image: UIImage(systemName: "questionmark.circle"), children: own.map { t in
+            UIAction(title: t.title, image: UIImage(systemName: t.symbol)) { [weak e] _ in
+                comeBack = e?.config.title == practice ? nil : e?.config.docId
+                start(t.id)
+            }
+        })
+    }
+
+    /// the tour is over: the notebook you were in, again
+    static func goBack() {
+        guard let id = comeBack else { return }
+        comeBack = nil
+        guard editor?.config.docId != id else { return }
+        be("/documents") { OrbitShell.command("openDoc", ["id": id]) }
+    }
+
     /// `only`: this one, if it is still the one on screen (another tour may have started while it faded)
     static func stop(_ only: WalkView? = nil) {
         if let o = only, window?.walk !== o { return }
@@ -363,7 +385,7 @@ final class WalkView: UIView {
         if let t = tour { SamutWalk.seen.insert(t.id) }
         SamutWalk.shutMenus()
         end()
-        OrbitMotion.fade(0.2, { self.alpha = 0 }, done: { SamutWalk.stop(self) })
+        OrbitMotion.fade(0.2, { self.alpha = 0 }, done: { SamutWalk.stop(self); SamutWalk.goBack() })
     }
 
     func tappedNext() {

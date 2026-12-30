@@ -82,7 +82,7 @@ final class TapePanelController: UIViewController {
             })
         }
 
-        header(st.bottom == nil ? "Pattern" : (editingBottom ? "Bottom part · pattern" : "Top part · pattern"))
+        header(st.bottom == nil ? "Pattern" : (editingBottom ? "Bottom part · pattern" : "Top part · pattern"), key: "Pattern")
         var pats = WashiStyle.patterns.map { k, t in
             tile(WashiStyle.swatch(k, base: part.base, ink: part.ink), on: part.pattern == k, label: t) { [weak self] in self?.changePart { $0.pattern = k } }
         }
@@ -129,6 +129,7 @@ final class TapePanelController: UIViewController {
             self.host?.showToast("Saved to My tapes")
             self.rebuild()
         })
+        save.accessibilityIdentifier = "tape-save"
         save.heightAnchor.constraint(equalToConstant: 44).isActive = true
         stack.setCustomSpacing(16, after: stack.arrangedSubviews.last ?? stack)
         stack.addArrangedSubview(save)
@@ -173,8 +174,30 @@ final class TapePanelController: UIViewController {
         rebuild()
     }
 
-    private func header(_ t: String) {
+    /// (walkthrough) a part of the panel by its heading: the heading and what is under it, up to the next one
+    func part(_ key: String) -> [UIView] {
+        let all = stack.arrangedSubviews
+        guard let i = all.firstIndex(where: { $0.accessibilityIdentifier == "tape-head-" + key }) else { return [] }
+        var out: [UIView] = [all[i]]
+        for v in all[(i + 1)...] {
+            if v.accessibilityIdentifier?.hasPrefix("tape-head-") == true || v is UIButton { break }
+            out.append(v)
+        }
+        return out
+    }
+
+    /// (walkthrough) scrolled so that these parts can be seen together
+    func bringPart(_ keys: [String]) {
+        view.layoutIfNeeded()
+        let r = keys.flatMap { part($0) }.reduce(CGRect.null) { $0.union($1.convert($1.bounds, to: scroll)) }
+        guard !r.isNull else { return }
+        let far = max(0, scroll.contentSize.height - scroll.bounds.height)
+        scroll.setContentOffset(CGPoint(x: 0, y: min(max(0, r.midY - scroll.bounds.height / 2), far)), animated: true)
+    }
+
+    private func header(_ t: String, key: String? = nil) {
         let l = UILabel()
+        l.accessibilityIdentifier = "tape-head-" + (key ?? t)
         l.text = t.uppercased()
         l.font = .systemFont(ofSize: 12, weight: .semibold)
         l.textColor = .secondaryLabel

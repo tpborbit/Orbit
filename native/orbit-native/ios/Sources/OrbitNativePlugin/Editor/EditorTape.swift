@@ -409,6 +409,7 @@ extension EditorViewController {
         p.preferredContentSize = CGSize(width: 400, height: 640)
         // from a selection: keep it (the panel changes the picked tapes)
         popover(p, from: anchor) { [weak self] in if self?.selection.isEmpty ?? true { self?.rebuildTools() } }
+        SamutWalk.arrived("tape")
     }
 
     /// which part the pattern and colour buttons change (two parts: top or bottom)
@@ -476,6 +477,7 @@ extension EditorViewController {
         let look = optionPill(st.thumb(w: 84, h: 24, seed: "preview"), "", label: "My tapes") { _ in }
         look.menu = myTapesMenu()
         look.showsMenuAsPrimaryAction = true
+        look.accessibilityIdentifier = "tape-mine"
         optionStack.addArrangedSubview(look)
         let cust = optionPill(UIImage(systemName: "slider.horizontal.3"), "Customise", label: "Customise washi") { [weak self] b in self?.openTapePanel(from: b) }
         cust.accessibilityIdentifier = "tape-customise"

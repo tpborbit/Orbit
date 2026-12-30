@@ -8,6 +8,9 @@ extension SamutWalk {
         WalkTour(id: "main", title: say("Start here", "เริ่มตรงนี้"), line: say("The main things, about 2 minutes", "เรื่องหลัก ๆ ประมาณ 2 นาที"), symbol: "play.circle.fill", steps: mainSteps),
         WalkTour(id: "notebooks", title: "Notebooks", line: say("Folders, imports and search", "โฟลเดอร์ นำเข้าไฟล์ และค้นหา"), symbol: "books.vertical", steps: notebookSteps),
         WalkTour(id: "editor", title: say("Writing", "การเขียน"), line: say("Every tool, in a practice notebook", "เครื่องมือทั้งหมด ในสมุดฝึก"), symbol: "pencil.tip", steps: editorSteps),
+        WalkTour(id: "pens", title: say("All pen settings", "ตั้งค่าปากกาทั้งหมด"), line: say("Types, colours, palettes, sizes and favourites", "ชนิด สี จานสี ขนาด และปากกาโปรด"), symbol: "paintpalette", steps: penSteps),
+        WalkTour(id: "tools", title: say("Settings of every tool", "ตั้งค่าเครื่องมืออื่น ๆ"), line: say("Highlighter, eraser, shapes, underline, laser and toolbar", "ไฮไลต์ ยางลบ รูปทรง ขีดเส้นใต้ เลเซอร์ และแถบเครื่องมือ"), symbol: "slider.horizontal.3", steps: toolSteps),
+        WalkTour(id: "tape", title: say("Make your own tape", "ทำเทปของตัวเอง"), line: say("Patterns, colours, edges, and saving it", "ลาย สี ขอบ และการบันทึกเก็บไว้"), symbol: "bandage", steps: tapeSteps),
         WalkTour(id: "handwrite", title: say("Text to handwriting", "พิมพ์เป็นลายมือ"), line: say("Typed words, in your own hand", "ข้อความที่พิมพ์ เป็นลายมือคุณ"), symbol: "signature", steps: handwriteSteps),
         WalkTour(id: "notefocus", title: say("Focus in the notebook", "โฟกัสในสมุด"), line: say("More room, full screen and a timer", "ที่กว้างขึ้น เต็มจอ และจับเวลา"), symbol: "scope", steps: noteFocusSteps),
         WalkTour(id: "calculator", title: say("Scientific calculator", "เครื่องคิดเลข"), line: say("Open it, use it, put answers on the page", "เปิด ใช้ และใส่คำตอบลงหน้า"), symbol: "plus.forwardslash.minus", steps: calculatorSteps),
@@ -275,6 +278,10 @@ extension SamutWalk {
         out.append(find)
         out.append(WalkStep(id: "ed-more", title: say("Everything else", "ที่เหลืออยู่ตรงนี้"), body: say("Export, print, add pages, present, lock and version history.", "ส่งออก พิมพ์ เพิ่มหน้า นำเสนอ ล็อก และประวัติเวอร์ชัน"), find: at("More")))
         out.append(WalkStep(id: "ed-move", title: say("Your toolbar, your way", "จัดแถบเครื่องมือเอง"), body: say("Drag this grip to any side of the screen. The button at the other end chooses your tools.", "ลากตรงนี้ไปไว้ด้านไหนของจอก็ได้ ปุ่มอีกฝั่งใช้เลือกเครื่องมือ"), find: at("Move toolbar")))
+
+        var more = WalkStep(id: "ed-more", title: say("Calculator and more", "เครื่องคิดเลขและอื่น ๆ"), body: say("**⋯** has the **Calculator**, a focus timer, and **Show me how** for every tool.", "ใน **⋯** มี **Calculator** ตัวจับเวลาโฟกัส และ **สอนวิธีใช้** ของทุกเครื่องมือ"), find: { rect(moreButton) })
+        more.before = { closeOver() }
+        out.append(more)
 
         var last = bye("ed-bye", say("Now it’s your page", "ตาคุณแล้ว"), say("Keep playing in this practice notebook. You can delete it any time.", "ลองเล่นในสมุดฝึกนี้ต่อได้เลย จะลบทิ้งเมื่อไหร่ก็ได้"))
         last.before = { if let e = editor { if e.presentedViewController != nil { e.dismiss(animated: true) }; e.setTool(.ink(e.config.penType)) } }

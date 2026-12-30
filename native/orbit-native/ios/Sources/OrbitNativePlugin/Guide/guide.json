@@ -52,9 +52,9 @@
     {
      "id": "short-tours-inside-a-notebook",
      "title": "Short tours inside a notebook",
-     "how": "Open Walkthrough and pick Text to handwriting, Focus in the notebook or Scientific calculator.",
-     "more": "They run in a practice notebook.",
-     "where": "Settings › About & help › Walkthrough",
+     "how": "In a notebook, choose ⋯ › Show me how, then pick one: pens, other tools, your own tape, handwriting, focus or the calculator.",
+     "more": "They run in a practice notebook. When it ends, you are back in your own notebook.",
+     "where": "Notebook › ⋯ (More) › Show me how",
      "go": "settings:about"
     },
     {

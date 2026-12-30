@@ -3111,6 +3111,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             pageMenuButton.menu = UIMenu(title: config.title, children: [UIMenu(options: .displayInline, children: [status])] + compactItems + [
                 UIAction(title: "Focus", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
                 UIAction(title: "Calculator", image: UIImage(systemName: "plus.forwardslash.minus")) { [weak self] _ in self?.toggleCalculator() },
+                SamutWalk.menu(from: self),
             ])
             return
         }
@@ -3126,6 +3127,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
                 UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus"), attributes: UIApplication.shared.supportsMultipleScenes ? [] : .disabled) { [weak self] _ in self?.onCommand?(["cmd": "new-window"]) },
                 UIAction(title: "Focus", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() },
                 UIAction(title: "Calculator", image: UIImage(systemName: "plus.forwardslash.minus")) { [weak self] _ in self?.toggleCalculator() },
+                SamutWalk.menu(from: self),
                 UIAction(title: "Present", image: UIImage(systemName: "play.rectangle")) { [weak self] _ in
                     guard let self = self else { return }
                     self.model.flush()

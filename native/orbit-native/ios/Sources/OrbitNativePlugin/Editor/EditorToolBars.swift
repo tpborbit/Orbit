@@ -192,6 +192,7 @@ extension EditorViewController {
             let style = optionPill(underlineStyle.preview(chromeInk).withRenderingMode(.alwaysTemplate), underlineStyle.title, label: "Underline style") { [weak self] b in
                 self?.openUnderlinePanel(from: b, forSelection: false)
             }
+            style.accessibilityIdentifier = "underline-style"
             optionStack.addArrangedSubview(style)
             optionStack.addArrangedSubview(divider())
             let stroke = (config.shape["stroke"] as? String ?? "#1d1d1f").lowercased()
