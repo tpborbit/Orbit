@@ -511,8 +511,13 @@ extension EditorViewController {
             let old = Set(self.model.on(o.ownerId).map { $0.id })
             handwritingId = "test-hand"
             handwriteTextBox(o)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
-                guard let self = self else { return }
+            // (a busy Mac answers late: up to 40 s, and the time is in the log)
+            SelfTest.busy += 1
+            let began = Date()
+            func seen(_ tries: Int) {
+                if tries > 0, self.model.objects[o.id] != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { seen(tries - 1) }; return }
+                SelfTest.busy -= 1
+                SelfTest.log("hw \(name) took \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
                 let added = strokes(o.ownerId) - before, gone = self.model.objects[o.id] == nil
                 // the ink is where the typed words were: same left edge, first baseline within half a ruled line (12)
                 let mine = self.model.on(o.ownerId).filter { $0.isStroke && !old.contains($0.id) }
@@ -526,6 +531,7 @@ extension EditorViewController {
                 SelfTest.log(added > 4 && gone ? "hw \(name) PASS (\(added) strokes)" : "hw \(name) FAIL (strokes +\(added), box gone \(gone))")
                 if let s = snap { SelfTest.log("snap \(s)") }
             }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { seen(80) }
         }
         let first: [(String, () -> Void)] = [
             ("handwriting: the test hand", { OrbitShell.command("handwritingTestHand") }),
