@@ -16,6 +16,7 @@ vi.mock('../native', () => ({ backgroundSyncPreferred: () => false, finishInBack
 let onPull: () => Promise<RemoteRow[]> = async () => []
 const pushed: RemoteRow[] = []
 const removed: string[] = []
+let room: { used: number; cap: number } | null = null
 const once = (rows: RemoteRow[]) => {
   let sent = false
   onPull = async () => (sent ? [] : ((sent = true), rows))
@@ -27,6 +28,7 @@ vi.mock('./backend', () => ({
     user: async () => ({ id: 'u', email: null }),
     push: async (rows: RemoteRow[]) => void pushed.push(...rows),
     pull: () => onPull(),
+    space: async () => room,
     uploadFile: async (id: string) => {
       if (id === 'bad') throw new Error('The object could not be read')
     },
@@ -227,5 +229,29 @@ it('a PDF removed from the bin elsewhere together with its notebook doesn’t co
   await syncNow()
   expect(await db.files.get('binpdf')).toBeUndefined()
   expect(pushed.some((r) => r.key === 'binpdf')).toBe(false)
+  stopSync()
+})
+
+it('a full cloud: the file waits on this device, small things still go, and it goes once there is room', async () => {
+  onPull = async () => []
+  room = { used: 100, cap: 100 }
+  const { useSync } = await import('./engine')
+  const T = '2026-12-30T00:00:00.000Z'
+  await startSync()
+  await db.files.add({ id: 'late', name: 'z.pdf', type: 'application/pdf', size: 1, blob: new Blob(['z']), createdAt: T } as never)
+  await db.tasks.add({ id: 'small', title: 'Read', createdAt: T, updatedAt: T } as never)
+  await vi.waitFor(async () => {
+    await syncNow()
+    expect(pushed.some((r) => r.key === 'small')).toBe(true)
+    expect(useSync.getState().noRoom).toBe(1)
+  })
+  expect(pushed.some((r) => r.key === 'late')).toBe(false)
+  expect(await db.syncOutbox.get('files:late')).toBeTruthy()
+  expect(await db.files.get('late')).toBeTruthy()
+  expect(useSync.getState().notice).toContain('full')
+  room = { used: 10, cap: 100 }
+  await syncNow()
+  expect(pushed.some((r) => r.key === 'late')).toBe(true)
+  expect(useSync.getState().noRoom).toBe(0)
   stopSync()
 })

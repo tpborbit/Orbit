@@ -34,6 +34,10 @@ export class OfflineError extends Error {
 }
 export const isOffline = (e: unknown) => !!(e && typeof e === 'object' && 'offline' in e) || (e instanceof TypeError && /fetch|network|load/i.test(e.message))
 
+export interface CloudSpace {
+  used: number
+  cap: number
+}
 export interface SyncBackend {
   /** the signed-in account; null = signed out; throws OfflineError when that can't be checked */
   user(): Promise<SyncUser | null>
@@ -54,6 +58,8 @@ export interface SyncBackend {
   pull(since: number, limit: number): Promise<RemoteRow[]>
   uploadFile(id: string, blob: Blob): Promise<void>
   downloadFile(id: string): Promise<Blob>
+  /** room for files in this account's cloud, in bytes (null: the server doesn't say) */
+  space?(): Promise<CloudSpace | null>
   /** files deleted for good */
   removeFiles?(ids: string[]): Promise<void>
   /** everything of this account in the cloud, and the account itself */
@@ -196,6 +202,11 @@ class SupabaseBackend implements SyncBackend {
     const { data, error } = await this.sb.storage.from(BUCKET).download(`${u.id}/${id}`)
     if (error || !data) throw new Error(error?.message ?? 'download failed')
     return data
+  }
+  async space() {
+    const { data, error } = await this.sb.rpc('my_cloud_space')
+    const r = (Array.isArray(data) ? data[0] : data) as { used: number; cap: number } | null | undefined
+    return error || !r ? null : { used: Number(r.used), cap: Number(r.cap) }
   }
   async removeFiles(ids: string[]) {
     const u = await this.user()

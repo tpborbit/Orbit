@@ -631,6 +631,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             case "error": return ("Couldn't sync", "Couldn't sync", a.str("error") + " Your notes are safe on this \(OrbitDevice.name).", "exclamationmark.icloud", false)
             default: break
             }
+            if a.num("noRoom") > 0 { return ("Samut cloud is full", "Samut cloud is full", "New files stay on this \(OrbitDevice.name), where they're safe. Free some space, or choose your own storage below.", "exclamationmark.icloud", false) }
             let left = Int(a.num("pending"))
             if left > 0 { return ("\(left) left", "\(left) change\(left == 1 ? "" : "s") left to go up", "With your Samut account. It goes on by itself.", "arrow.up.circle", true) }
             let last = a.num("lastSync")
@@ -720,8 +721,44 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         return v
     }
 
+    /// "0.9 GB of 20 GB used", and a bar: orange from 80 %
+    private func spaceBar(_ t: ShellTheme) -> UIView {
+        let used = st.account.num("used"), cap = max(1, st.account.num("cap"))
+        let part = min(1, max(0, used / cap))
+        func gb(_ n: Double) -> String {
+            let g = n / 1_073_741_824
+            return g >= 10 || g == g.rounded() ? "\(Int(g.rounded())) GB" : g < 0.1 ? "\(Int((n / 1_048_576).rounded(.up))) MB" : String(format: "%.1f GB", g)
+        }
+        let v = UIView()
+        v.isAccessibilityElement = true
+        v.accessibilityIdentifier = "cloud-space"
+        let words = UILabel()
+        words.text = "Samut cloud: \(gb(used)) of \(gb(cap)) used" + (part >= 1 ? " · full" : part >= 0.8 ? " · almost full" : "")
+        words.font = t.font(14, .medium)
+        words.textColor = t.text
+        words.adjustsFontSizeToFitWidth = true
+        words.minimumScaleFactor = 0.8
+        v.accessibilityLabel = words.text
+        let bar = UIProgressView(progressViewStyle: .bar)
+        bar.progress = Float(used > 0 ? max(0.01, part) : 0)
+        bar.progressTintColor = part >= 0.8 ? .systemOrange : t.accentText
+        bar.trackTintColor = t.hover
+        bar.layer.cornerRadius = 4
+        bar.clipsToBounds = true
+        for x in [words, bar] as [UIView] { x.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(x) }
+        NSLayoutConstraint.activate([
+            words.leadingAnchor.constraint(equalTo: v.leadingAnchor), words.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            words.bottomAnchor.constraint(equalTo: v.centerYAnchor, constant: 1),
+            bar.leadingAnchor.constraint(equalTo: v.leadingAnchor), bar.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            bar.topAnchor.constraint(equalTo: v.centerYAnchor, constant: 9), bar.heightAnchor.constraint(equalToConstant: 8),
+        ])
+        return v
+    }
+
     private func keepGroups(_ backup: String) -> [Group] {
         var out: [Group] = [Group(title: nil, rows: [.view(96, { [weak self] t in self?.keepCard(t) ?? UIView() })])]
+        // (notebooks in Samut's cloud: how much of its room they take)
+        if keepSlot == nil, !st.account.str("email").isEmpty, st.account.num("cap") > 0 { out[0].rows.append(.view(66, { [weak self] t in self?.spaceBar(t) ?? UIView() })) }
         let slot = keepSlot
         let signedIn = !st.account.str("email").isEmpty
         var rows: [Row] = []

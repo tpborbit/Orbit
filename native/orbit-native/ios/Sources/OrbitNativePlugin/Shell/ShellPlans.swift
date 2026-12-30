@@ -45,7 +45,6 @@ final class ShellPlansController: UIViewController {
 
         let paid: [(String, String, String)] = [
             ("book.closed", "Unlimited notebooks", "As many as your courses need"),
-            ("arrow.triangle.2.circlepath", "Sync between devices", "Your notes on each of them"),
             ("pencil", "My handwriting", "Typed text, in your own hand"),
             ("square.and.arrow.down", "Anki import", "Bring the decks you already have"),
             ("doc.text", "Handouts and practice sheets", "Made from your own pages"),
@@ -54,23 +53,25 @@ final class ShellPlansController: UIViewController {
         let list = UIStackView(arrangedSubviews: paid.map { row($0.0, $0.1, $0.2) })
         list.axis = .vertical
         list.spacing = 14
-        page.addArrangedSubview(section("In Lifetime and Yearly", list))
+        page.addArrangedSubview(section("In every paid plan", list))
 
-        let free = label("5 notebooks, planner, tasks, exams, focus, Study with me, basic cards and backup to your own cloud.", t.font(14), t.text2)
+        let free = label("5 notebooks, planner, tasks, exams, focus, Study with me, basic cards, and sync and backup through your own iCloud, Google Drive or OneDrive.", t.font(14), t.text2)
         page.addArrangedSubview(section("Free", free))
 
         cards.axis = .horizontal
         cards.spacing = 12
         cards.distribution = .fillEqually
-        cards.addArrangedSubview(card("Lifetime", price: "฿590", per: "once", line: "Pay once. Yours forever.", small: "No renewal", mine: true))
-        cards.addArrangedSubview(card("Yearly", price: "฿249", per: "a year", line: "7 days free, then ฿249 a year", small: "Renews yearly until cancelled", mine: false))
+        cards.addArrangedSubview(card("Lifetime", price: "฿790", per: "once", line: "Notebooks sync through your own storage", small: "฿590 in the first 3 months", mine: true))
+        cards.addArrangedSubview(card("Yearly", price: "฿499", per: "a year", line: "With 20 GB of Samut cloud", small: "7 days free, then ฿499 a year until cancelled", mine: false))
+        cards.addArrangedSubview(card("Monthly", price: "฿59", per: "a month", line: "With 20 GB of Samut cloud", small: "Renews monthly until cancelled", mine: false))
         page.addArrangedSubview(section("Coming prices", cards))
+        page.addArrangedSubview(label("Have Lifetime and want Samut cloud too? 20 GB is ฿299 a year.", t.font(14), t.text2))
 
         // (payments are off: no buy button and no Restore purchase; see SamutPlans.paymentsOn)
 
         let keep = UIStackView(arrangedSubviews: [
             label("Your notes always stay yours.", t.font(14, .semibold), t.text),
-            label("If you stop paying, you can still open and export everything.", t.font(14), t.text2),
+            label("If you stop paying, you can still open and export everything. Samut cloud keeps its copy for 90 days.", t.font(14), t.text2),
         ])
         keep.axis = .vertical
         keep.spacing = 3

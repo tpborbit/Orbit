@@ -17,7 +17,7 @@ import { filesNeeded } from '../db/trash'
 import { heldBack, notebooksInCloud, onHeldChange, setNotebooksInCloud } from './held'
 import type { CanvasObject, OrbitDocument } from '../db/types'
 import { backgroundSyncPreferred, finishInBackground, isAndroidApp, isNativeApp, keepSyncingInBackground } from '../native'
-import { OfflineError, getBackend, isOffline, type AccessStatus, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
+import { OfflineError, getBackend, isOffline, type AccessStatus, type CloudSpace, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
 
 /** everything the user owns; `thumbs` is a rebuildable cache, the sync tables are local */
 export const SYNCED_TABLES = [
@@ -59,7 +59,13 @@ export const useSync = create<{
   authChecked: boolean
   /** has the admin let this account in? (null when signed out) */
   access: AccessStatus | null
+  /** room for files in the account's cloud (null: not known) */
+  space: CloudSpace | null
+  /** files that wait on this device because that cloud is full */
+  noRoom: number
 }>(() => ({
+  space: null,
+  noRoom: 0,
   access: null,
   notice: null,
   authChecked: false,
@@ -275,7 +281,9 @@ export function stopSync() {
   unsubscribeLive = null
   window.clearInterval(interval)
   window.clearTimeout(timer)
-  useSync.setState({ state: 'off', user: null, access: null })
+  spaceAt = 0
+  noRoom.clear()
+  useSync.setState({ state: 'off', user: null, access: null, space: null, noRoom: 0 })
   try {
     localStorage.removeItem(LAST_USER)
   } catch {
@@ -401,6 +409,8 @@ async function runOnce() {
         throw e
       }
     }
+    // (waiting for room: looked at again each time)
+    await lookAtSpace(noRoom.size > 0)
     await push()
     await pull()
     looked = Date.now()
@@ -431,6 +441,26 @@ const tooBig = new Set<string>()
  *  everything after it from syncing (outbox key → when to try again) */
 const stuck = new Map<string, number>()
 const STUCK_FOR = 10 * 60_000
+/** of these, the ones the account's cloud has no room for: they wait here, and go once there is room */
+const noRoom = new Set<string>()
+let spaceAt = 0
+/** how much room there is (asked at most every 10 minutes; at once with `now`) */
+async function lookAtSpace(now = false) {
+  if (!backend?.space || (!now && Date.now() - spaceAt < STUCK_FOR)) return
+  const space = await backend.space().catch(() => undefined)
+  if (space === undefined) return
+  spaceAt = Date.now()
+  if (!space || space.used < space.cap) {
+    for (const k of noRoom) stuck.delete(k)
+    noRoom.clear()
+  }
+  useSync.setState({ space, noRoom: noRoom.size })
+}
+function waitForRoom(k: string) {
+  noRoom.add(k)
+  stuck.set(k, Date.now() + STUCK_FOR)
+  useSync.setState({ noRoom: noRoom.size })
+}
 /** files whose bytes couldn't be downloaded yet (id → their record), kept on the device and
  * retried on every sync until each one is here — so every device ends up with an offline copy */
 const missing = new Map<string, object>()
@@ -472,7 +502,9 @@ async function fetchMissingFiles() {
 const fileNotes = () => {
   const out: string[] = []
   if (tooBig.size) out.push(`${tooBig.size} file${tooBig.size === 1 ? ' is' : 's are'} over 50 MB and stay${tooBig.size === 1 ? 's' : ''} on this device only`)
-  if (stuck.size) out.push(`${stuck.size} file${stuck.size === 1 ? '' : 's'} couldn’t be uploaded yet (tried again every 10 minutes)`)
+  const failed = [...stuck.keys()].filter((k) => !noRoom.has(k)).length
+  if (noRoom.size) out.push(`Samut’s cloud is full: ${noRoom.size} file${noRoom.size === 1 ? '' : 's'} wait${noRoom.size === 1 ? 's' : ''} on this device`)
+  if (failed) out.push(`${failed} file${failed === 1 ? '' : 's'} couldn’t be uploaded yet (tried again every 10 minutes)`)
   if (missing.size) out.push(`${missing.size} file${missing.size === 1 ? '' : 's'} still downloading for offline use`)
   return out.length ? out.join(' · ') : null
 }
@@ -523,15 +555,31 @@ async function pushBatches(markPushed: () => void) {
           continue
         }
         if (blob) {
+          const room = useSync.getState().space
+          if (room && room.used + blob.size > room.cap) {
+            waitForRoom(e.k)
+            continue
+          }
           try {
             await backend!.uploadFile(e.key, blob)
+            if (room) useSync.setState({ space: { ...room, used: room.used + blob.size } })
           } catch (err) {
+            // refused by the server: filled from another device meanwhile?
+            if (/row-level security|unauthorized|403/i.test(String((err as Error)?.message))) {
+              await lookAtSpace(true)
+              const left = useSync.getState().space
+              if (left && left.used >= left.cap) {
+                waitForRoom(e.k)
+                continue
+              }
+            }
             // the connection, not this file: the whole sync tries again
             if (!navigator.onLine || isOffline(err) || /failed to fetch|network|load failed|timed? ?out|connection/i.test(String((err as Error)?.message))) throw err
             later(err)
             continue
           }
           stuck.delete(e.k)
+          noRoom.delete(e.k)
         }
         rows.push({ tbl: e.table, key: e.key, data: metaOnly, deleted: false })
       } else rows.push({ tbl: e.table, key: e.key, data: rec, deleted: false })
@@ -541,7 +589,10 @@ async function pushBatches(markPushed: () => void) {
       markPushed()
       // PDFs and pictures deleted for good leave the cloud too (if it can't be done now, nothing else waits for it)
       const gone = rows.filter((r) => r.tbl === 'files' && r.deleted).map((r) => r.key)
-      if (gone.length) await backend!.removeFiles?.(gone).catch((e) => console.warn('[orbit] sync: file not removed', e))
+      if (gone.length) {
+        await backend!.removeFiles?.(gone).catch((e) => console.warn('[orbit] sync: file not removed', e))
+        await lookAtSpace(true)
+      }
     }
     // clear what was sent — unless it changed again while uploading
     await db.transaction('rw', db.syncOutbox, async () => {

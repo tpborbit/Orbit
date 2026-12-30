@@ -539,7 +539,7 @@ export function useNativeShellBridge() {
           video: { id: useFocus.getState().videoId ?? '', queue: useFocus.getState().queue },
           account: (() => {
             const y = useSync.getState()
-            return { admin: isAdmin(y.user?.id), canDelete: ACCOUNT_DELETE_READY, email: y.user?.email ?? '', state: y.state, pending: y.pending, lastSync: y.lastSync ?? 0, error: y.error ?? '' }
+            return { admin: isAdmin(y.user?.id), canDelete: ACCOUNT_DELETE_READY, email: y.user?.email ?? '', state: y.state, pending: y.pending, lastSync: y.lastSync ?? 0, error: y.error ?? '', used: y.space?.used ?? 0, cap: y.space?.cap ?? 0, noRoom: y.noRoom }
           })(),
           // Settings › Where your notes are kept
           keep: { ...useFolders.getState(), cloud: notebooksInCloud() },
@@ -601,7 +601,7 @@ export function useNativeShellBridge() {
     ]
     const unOpen = useOpenDocs.subscribe(push)
     const unSide = useToolbarSide.subscribe(push)
-    const unSync = useSync.subscribe((a, b) => { if (a.state !== b.state || a.pending !== b.pending || a.user?.email !== b.user?.email || a.lastSync !== b.lastSync) push() })
+    const unSync = useSync.subscribe((a, b) => { if (a.state !== b.state || a.pending !== b.pending || a.user?.email !== b.user?.email || a.lastSync !== b.lastSync || a.space !== b.space || a.noRoom !== b.noRoom) push() })
     const unCal = useCalendars.subscribe(push)
     const unKeep = useFolders.subscribe(push)
     const unHeld = onHeldChange(push)
