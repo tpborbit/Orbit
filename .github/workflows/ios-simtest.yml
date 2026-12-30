@@ -10,6 +10,10 @@ on:
         description: 'Paper tour only: every page and sheet in Paper themes, named screenshots'
         type: boolean
         default: false
+      only:
+        description: 'Only self-test steps with one of these words (comma between)'
+        type: string
+        default: ''
       device:
         description: 'iPad or iPhone'
         type: choice
@@ -45,6 +49,8 @@ jobs:
           grep -nE "Stack dump|Segmentation|Assertion|nonzero exit|Please submit a bug|While (type-checking|evaluating|emitting)|Abort trap|Illegal instruction" build.log | head -30 || true
           exit $st
       - name: Run the self-test on an iPad simulator
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           set -x
           mkdir -p out/shots
@@ -64,7 +70,7 @@ jobs:
           DATA=$(xcrun simctl get_app_container "$UDID" com.ponpaul.orbit data)
           mkdir -p "$DATA/Documents" && cp "$GITHUB_WORKSPACE/e2e/fixtures/selftest.docx" "$GITHUB_WORKSPACE/e2e/fixtures/selftest.pptx" "$GITHUB_WORKSPACE/e2e/fixtures/selftest-locked.pdf" "$GITHUB_WORKSPACE/e2e/fixtures/selftest-thai.pdf" "$GITHUB_WORKSPACE/e2e/fixtures/selftest-deck.apkg" "$DATA/Documents/" || true
           xcrun simctl spawn "$UDID" log stream --style compact --level debug --predicate 'process == "App"' > out/device.log 2>&1 &
-          SIMCTL_CHILD_ORBIT_TOUR=${{ inputs.tour && '1' || '0' }} SIMCTL_CHILD_ORBIT_SELFTEST=1 xcrun simctl launch --console-pty "$UDID" com.ponpaul.orbit > out/console.log 2>&1 &
+          SIMCTL_CHILD_ORBIT_TOUR=${{ inputs.tour && '1' || '0' }} SIMCTL_CHILD_ORBIT_ONLY="$ONLY" SIMCTL_CHILD_ORBIT_SELFTEST=1 xcrun simctl launch --console-pty "$UDID" com.ponpaul.orbit > out/console.log 2>&1 &
           # a CPU sample of the app at every step: shows what the main thread is busy with when it freezes
           ( seen=0; mkdir -p out/samples
             while sleep 1; do

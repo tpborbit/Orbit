@@ -10,6 +10,8 @@ enum SelfTest {
     static let on = ProcessInfo.processInfo.environment["ORBIT_SELFTEST"] == "1" || tour
     /// the Paper tour: every page and sheet in Paper palettes, light and dark, a named screenshot each
     static let tour = ProcessInfo.processInfo.environment["ORBIT_TOUR"] == "1"
+    /// only the steps with one of these in their name (quick check of one thing): "walkthrough pens,show me how"
+    static let only: [String] = (ProcessInfo.processInfo.environment["ORBIT_ONLY"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     static var shot = 0
     /// runs once, from the first editor (later editors opened by a step don't start it again)
     static var started = false
@@ -961,7 +963,8 @@ extension EditorViewController {
         if let i = all.firstIndex(where: { $0.0 == "close editor → home (pets)" }) { all.insert(contentsOf: speedSelfTestSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.speedShellSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.widgetShellSteps(), at: i) }
-        let steps = SelfTest.tour ? paperTour() : all
+        let steps: [(String, () -> Void)] = SelfTest.tour ? paperTour() : SelfTest.only.isEmpty ? all
+            : all.filter { step in SelfTest.only.contains { step.0.contains($0) } }
         selfTestFirstTool = tool
         // heartbeat: when these stop, the main thread froze
         var beat = 0
@@ -980,7 +983,7 @@ extension EditorViewController {
             let go = {
                 guard i < steps.count else {
                     // at last every button of the app, pressed once (Shell/ShellPressTest.swift)
-                    if SelfTest.tour { SelfTest.log("done") } else { PressTest.start { SelfTest.log("done") } }
+                    if SelfTest.tour || !SelfTest.only.isEmpty { SelfTest.log("done") } else { PressTest.start { SelfTest.log("done") } }
                     return
                 }
                 let (name, run) = steps[i]

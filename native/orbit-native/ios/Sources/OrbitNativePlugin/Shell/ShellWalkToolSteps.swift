@@ -12,13 +12,18 @@ extension SamutWalk {
         e.setTool(.ink(e.config.penType))
     }
 
+    /// scrolled into view once the toolbar, just made again, has its places
+    private static func soon(_ key: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { editor?.view.layoutIfNeeded(); bring(key) }
+    }
+
     /// tap a tool's button (again) to open its panel
-    private static func panelStep(_ id: String, _ key: String, _ title: String, _ body: String, hold: @escaping (EditorViewController) -> Void, shown: @escaping () -> Bool, _ act: @escaping (EditorViewController) -> Void) -> WalkStep {
-        var s = WalkStep(id: id, title: title, body: body, find: at(key))
+    private static func panelStep(_ id: String, _ key: String, or other: String? = nil, _ title: String, _ body: String, hold: @escaping (EditorViewController) -> Void, shown: @escaping () -> Bool, _ act: @escaping (EditorViewController) -> Void) -> WalkStep {
+        var s = WalkStep(id: id, title: title, body: body, find: other.map { at(key, $0) } ?? at(key))
         s.before = {
             closeOver()
             if let e = editor { e.clearSelection(); hold(e) }
-            bring(key)
+            soon(key)
         }
         s.done = shown
         s.act = { if let e = editor { act(e) } }
@@ -73,14 +78,14 @@ extension SamutWalk {
         var pick = WalkStep(id: "pn-colour", title: say("Change the colour", "เปลี่ยนสี"),
                             body: say("Tap another colour. To move one, **hold it, then drag**.", "แตะสีอื่น ถ้าอยากย้ายที่ ให้ **แตะค้างแล้วลาก**"),
                             find: { editor?.presentedViewController == nil ? rect(editor?.chrome.paletteStack) : nil })
-        pick.before = { holdPen(); bring("pen-colour-on") }
+        pick.before = { holdPen(); soon("pen-colour-on") }
         pick.done = changes { editor?.config.ink[pen]?.color }
         pick.patient = true
         out.append(pick)
 
-        out.append(panelStep("pn-edit", "pen-colour-on", say("Edit a colour", "แก้สี"), say("Tap the colour **in use once more**.", "แตะสี **ที่ใช้อยู่อีกครั้ง**"),
+        out.append(panelStep("pn-edit", "pen-colour-on", or: "pen-colour-0", say("Edit a colour", "แก้สี"), say("Tap the colour **in use once more**.", "แตะสี **ที่ใช้อยู่อีกครั้ง**"),
                         hold: { $0.setTool(.ink($0.config.penType)) }, shown: { over(PalettePanelController.self) != nil },
-                        { e in e.openPalettePanel(e.config.penType, editIndex: view("pen-colour-on")?.tag ?? 0, from: view("pen-colour-on")) }))
+                        { e in e.openPalettePanel(e.config.penType, editIndex: view("pen-colour-on")?.tag ?? 0, from: view("pen-colour-on") ?? view("pen-colour-0")) }))
         out.append(look("pn-tabs", "colour-tabs", say("Three ways to colour", "เลือกสีได้สามแบบ"),
                         say("**Colours** has ready ones. **Custom** mixes your own or takes a code. **Palettes** keeps whole sets.", "**Colours** มีสีสำเร็จ **Custom** ผสมเองหรือใส่รหัสสี **Palettes** เก็บเป็นชุด")))
         var sets = look("pn-palettes", "palette-new", say("Your own palette", "จานสีของคุณเอง"),
@@ -95,7 +100,7 @@ extension SamutWalk {
         out.append(sets)
 
         var plus = WalkStep(id: "pn-plus", title: say("Add a colour", "เพิ่มสี"), body: say("The rainbow **＋** adds a new colour to your toolbar.", "ปุ่มสีรุ้ง **＋** เพิ่มสีใหม่บนแถบเครื่องมือ"), find: at("pen-colour-add"))
-        plus.before = { holdPen(); bring("pen-colour-add") }
+        plus.before = { holdPen(); soon("pen-colour-add") }
         out.append(plus)
 
         // sizes
@@ -136,7 +141,7 @@ extension SamutWalk {
                          say("One rule for all of them: **tap a tool again** to change how it works.", "กฎเดียวใช้ได้ทุกอัน: **แตะเครื่องมือซ้ำ** เพื่อปรับแต่ง")))
 
         var line = WalkStep(id: "ts-high", title: say("Straight highlighter", "ไฮไลต์เส้นตรง"), body: say("Tap this for perfectly straight lines. Tap it again for free ones.", "แตะปุ่มนี้เพื่อให้เส้นตรงเป๊ะ แตะอีกครั้งเพื่อลากอิสระ"), find: at("highlighter-straight"))
-        line.before = { closeOver(); editor?.clearSelection(); editor?.setTool(.ink(.highlighter)); bring("highlighter-straight") }
+        line.before = { closeOver(); editor?.clearSelection(); editor?.setTool(.ink(.highlighter)); soon("highlighter-straight") }
         line.done = changes { editor.map { "\(($0.config.options["highlighterStraight"] as? Bool) ?? $0.config.highlighterStraight)" } }
         line.patient = true
         out.append(line)
@@ -210,7 +215,7 @@ extension SamutWalk {
                          say("Tape makes notes pretty, and **hides answers** so you can test yourself. Let’s design one.", "เทปทำให้โน้ตสวย และ **ปิดคำตอบ** ไว้ทดสอบตัวเอง มาออกแบบกัน")))
 
         var tool = WalkStep(id: "tp-tool", title: say("The Tape tool", "เครื่องมือเทป"), body: say("Tap **Tape**.", "แตะเครื่องมือ **Tape**"), find: at("tool:tape"))
-        tool.before = { holdPen(); bring("tool:tape") }
+        tool.before = { holdPen(); soon("tool:tape") }
         tool.done = { editor?.tool == .shape && editor?.config.shape["kind"] as? String == "washi" }
         tool.act = { editor?.setTapeTool() }
         tool.patient = true
@@ -234,7 +239,7 @@ extension SamutWalk {
         out.append(save)
 
         var mine = WalkStep(id: "tp-mine", title: say("My tapes", "เทปของฉัน"), body: say("Your saved tapes wait here. Tap to change tape quickly.", "เทปที่บันทึกไว้อยู่ตรงนี้ แตะเพื่อเปลี่ยนเทปได้เร็ว ๆ"), find: at("tape-mine"))
-        mine.before = { closeOver(); editor?.setTapeTool(); bring("tape-mine") }
+        mine.before = { closeOver(); editor?.setTapeTool(); soon("tape-mine") }
         out.append(mine)
 
         var count: Int?

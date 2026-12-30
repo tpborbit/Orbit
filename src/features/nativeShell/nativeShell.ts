@@ -389,6 +389,13 @@ export function useNativeShellBridge() {
   navRef.current = navigate
   useEffect(() => {
     const nav = (to: string) => navRef.current(to)
+    /** the notebook before is closed for good (its last writing saved, its page left): opening another one while
+     *  that was still going on was undone by its step back, so nothing opened */
+    const closed = async (id?: string) => {
+      const here = () => location.hash.split('?')[0]
+      const waiting = () => (isIosApp ? here().startsWith('#/doc/') : !!id && here() === `#/doc/${id}`)
+      for (let i = 0; i < 200 && waiting() && !useNativeEditorOpen.getState().open; i++) await new Promise((r) => setTimeout(r, 50))
+    }
     /** one file: its notebook opens blank at once, and fills when the file is in */
     const importFirst = (name: string, file: () => Promise<File>, c: Record<string, unknown>) =>
       importOpened(name, file, c, async (id) => {
@@ -662,7 +669,7 @@ export function useNativeShellBridge() {
           break
         case 'openDoc':
           // the same notebook again while it is still closing (its last writing being saved): once it has
-          for (let i = 0; i < 200 && location.hash.split('?')[0] === `#/doc/${s('id')}` && !useNativeEditorOpen.getState().open; i++) await new Promise((r) => setTimeout(r, 50))
+          await closed(s('id'))
           nav(`/doc/${s('id')}${c.pageId ? `?pageId=${s('pageId')}` : ''}`)
           break
         case 'todayCanvas':
@@ -701,6 +708,7 @@ export function useNativeShellBridge() {
             updatedAt: now,
           }
           await db.documents.add(doc)
+          await closed()
           nav(`/doc/${doc.id}`)
           break
         }
