@@ -35,6 +35,8 @@ final class EdConfig {
     boolean inputModeChanged;
     int pageClip;
     JSONObject options = new JSONObject(), text = new JSONObject(), shape = new JSONObject();
+    /** the app theme's colours by name (accent, pDark, pMid…), for the bars */
+    JSONObject palette;
 
     static EdConfig parse(JSONObject d) {
         EdConfig c = new EdConfig();
@@ -69,6 +71,7 @@ final class EdConfig {
         c.accent = theme != null ? theme.optString("accent", "#ff5fa2") : "#ff5fa2";
         if (c.accent.isEmpty()) c.accent = "#ff5fa2";
         c.dark = theme != null && theme.optBoolean("dark", false);
+        c.palette = theme != null ? theme.optJSONObject("palette") : null;
         JSONObject t = d.optJSONObject("tools");
         if (t == null) t = new JSONObject();
         c.tool = t.optString("tool", "fountain");
@@ -103,8 +106,6 @@ final class EdConfig {
         else for (String s : def) out.add(s);
     }
 
-    /** the Tape tool lays study tape (covers answers) rather than washi */
-    boolean studyTape() { return "tape".equals(shape.optString("tapeKind", "tape")); }
     static final double[] UL_SIZES = {1.5, 3, 5};
     double[] underlineSizes() {
         JSONObject all = shape.optJSONObject("ulSizes");

@@ -84,8 +84,8 @@ final class Pictures {
         } catch (Exception ignored) {}
     }
     void store(Bitmap b, EdConfig.Page p, double x, double y, double width) { store(png(b), "image/png", p, x, y, width); }
-    private interface Got { void on(byte[] d, String type); }
-    private void read(Uri u, Got then) {
+    interface Got { void on(byte[] d, String type); }
+    void read(Uri u, Got then) {
         ContentResolver cr = s.getContext().getContentResolver();
         new Thread(() -> {
             byte[] d = null;

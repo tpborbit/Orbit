@@ -58,6 +58,21 @@ final class PdfText implements NotebookView.Overlay {
         if (id.equals(waiting)) { waiting = null; for (EdConfig.Page q : s.cfg.pages) if (q.id.equals(id)) choose(q); }
     }
 
+    /** the PDF's own words inside a circled area */
+    String within(EdConfig.Page q, android.graphics.RectF box) {
+        Words w = kept.get(q.id);
+        StringBuilder t = new StringBuilder();
+        Run last = null;
+        for (int i = 0; w != null && i < w.runs.size(); i++) {
+            Run n = w.runs.get(i);
+            if (!box.contains(n.x + n.w / 2, n.y + n.h / 2)) continue;
+            if (last != null) t.append(Math.abs(n.y - last.y) < n.h * 0.5 ? " " : "\n");
+            t.append(n.t);
+            last = n;
+        }
+        return t.toString().trim();
+    }
+
     // links inside the PDF (planners, contents pages)
     private final Map<String, JSONArray> links = new HashMap<>();
     void links(JSONObject o) { for (java.util.Iterator<String> k = o.keys(); k.hasNext();) { String id = k.next(); links.put(id, o.optJSONArray(id)); } }

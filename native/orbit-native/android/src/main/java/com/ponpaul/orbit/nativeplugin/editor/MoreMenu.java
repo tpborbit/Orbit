@@ -40,7 +40,7 @@ final class MoreMenu {
         l.add(Ui.LINE);
         l.add(new Ui.Item("contrast", "Invert colours", this::invert).on(s.cfg.invert));
         l.add(new Ui.Item("pencil", "Rename…", s::rename));
-        l.add(new Ui.Item("sliders-horizontal", "Tool bar…", () -> new BarSettings(s, s.bar).open(at)));
+        l.add(new Ui.Item("sliders-horizontal", "Toolbar settings…", () -> new BarSettings(s, s.bar).open(at)));
         if (!board) l.add(new Ui.Item("history", "Earlier versions…", () -> s.close("versions")));
         if (!board) l.add(new Ui.Item("app-window", "Open in the classic editor", () -> s.close("classic")));
         l.add(new Ui.Item("keyboard", "Shortcuts and gestures", this::help));
@@ -187,7 +187,7 @@ final class MoreMenu {
         LinearLayout c = ui.col();
         c.setPadding(ui.px(20), 0, ui.px(20), ui.px(20));
         String[][] a = {{"Gestures", ""}, {"Two fingers tap", "Undo"}, {"Three fingers tap", "Redo"}, {"Hold the page", "Paste, type, comment"}, {"Hold an item", "Its menu"}, {"Double tap", "Zoom in, or type in a text box"}, {"Hold still after a line", "A clean shape"}, {"Scribble over ink", "Erase it"}, {"S Pen button", "Erase while it's held"},
-            {"Keyboard", ""}, {"Ctrl Z / Ctrl Shift Z", "Undo / redo"}, {"Ctrl C X V D A", "Copy, cut, paste, duplicate, all"}, {"Ctrl F, Ctrl G, Ctrl P", "Search, go to page, export"}, {"P H E L T S", "Pen, highlighter, eraser, select, text, shapes"}, {"Ctrl + − 0", "Zoom in, out, fit"}, {"Ctrl B I U", "Bold, italic, underline while typing"}};
+            {"Keyboard", ""}, {"Ctrl Z / Ctrl Shift Z", "Undo / redo"}, {"Ctrl C X V D A", "Copy, cut, paste, duplicate, all"}, {"Ctrl G / Ctrl Shift G", "Group / ungroup"}, {"Ctrl ] / Ctrl [", "Bring to front / send to back"}, {"Delete, Esc, arrows", "Remove, let go, nudge (Shift: 10)"}, {"Ctrl F, Ctrl G, Ctrl P", "Search, go to page (nothing chosen), export"}, {"P N R B I", "Fountain, ballpoint, brush, pencil, highlighter"}, {"E L V T S K H C", "Eraser, lasso, text, shapes, laser, pan, connector"}, {"Ctrl + − 0, Shift 1", "Zoom in, out, fit width, fit page"}, {"Ctrl B I U", "Bold, italic, underline while typing"}};
         for (String[] k : a) {
             if (k[1].isEmpty()) { c.addView(ui.head(k[0])); continue; }
             LinearLayout r = ui.row();

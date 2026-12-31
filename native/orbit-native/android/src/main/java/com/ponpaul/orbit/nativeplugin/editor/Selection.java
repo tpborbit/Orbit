@@ -33,12 +33,40 @@ final class Selection {
     }
     private void data(String type, String k, Object v) { change(o -> !type.equals(o.type) ? null : o.with(d -> { if (v == null) d.remove(k); else d.put(k, v); })); }
 
+    /** the selected underlines made again with a change */
+    void underline(java.util.function.Consumer<Underline.Look> edit) {
+        if (s.pages.selPage == null) return;
+        List<String> keep = new java.util.ArrayList<>(s.pages.sel), added = new java.util.ArrayList<>(), gone = new java.util.ArrayList<>();
+        Map<String, EdObj> ch = new LinkedHashMap<>();
+        for (Underline.Look look : Underline.looks(s.pages.selected(), s.pages.selectionPageItems())) {
+            Underline.Look next = Underline.copy(look);
+            edit.accept(next);
+            List<EdObj> put = new java.util.ArrayList<>();
+            for (EdObj p : look.parts) keep.remove(p.id);
+            added.addAll(Underline.remake(look, next, put, gone));
+            for (EdObj o : put) ch.put(o.id, o);
+        }
+        if (ch.isEmpty()) return;
+        for (String id : gone) ch.put(id, null);
+        s.model.commit(ch);
+        keep.addAll(added);
+        s.pages.select(s.pages.selPage, keep);
+    }
+
     // MARK: the bar
 
     boolean shown() { return bar != null; }
+    /** My stickers › From this page is waiting for something to be circled */
+    boolean stickerWanted;
     void show(RectF r) {
         if (bar != null) { s.removeView(bar); bar = null; }
+        closeArea();
         if (r == null || s.pages.sel.isEmpty() || s.pages.tool.equals("connector")) return;
+        if (stickerWanted) {
+            stickerWanted = false;
+            List<String> ids = new ArrayList<>(s.pages.sel);
+            s.postDelayed(() -> { if (ids.equals(s.pages.sel)) Stickers.ask(s, s.pages.selected(), null); }, 250);
+        }
         LinearLayout l = ui.row();
         l.setPadding(ui.px(6), 0, ui.px(6), 0);
         fill(l);
@@ -87,10 +115,13 @@ final class Selection {
         Set<String> types = new HashSet<>();
         for (EdObj o : items) types.add(o.type);
         EdObj one = items.size() == 1 ? items.get(0) : null;
-        boolean ink = types.contains("stroke"), shape = false, tape = false, text = types.contains("text");
+        boolean ink = types.contains("stroke"), text = types.contains("text"), words = false;
         EdObj washi = null;
-        for (EdObj o : items) if ("shape".equals(o.type)) { if (NotebookView.isTape(o)) { tape = true; if (NotebookView.isWashi(o)) washi = o; } else shape = true; }
-        if (ink || shape || text || types.contains("connector")) {
+        for (EdObj o : items) {
+            if (NotebookView.isWashi(o)) washi = o;
+            words |= o.isStroke() && !"highlighter".equals(o.tool);
+        }
+        if (ink || types.contains("connector")) {
             colours(l, items);
             if (ink) {
                 add(l, "minus", "Thinner", () -> change(o -> o.isStroke() ? o.with(d -> d.put("size", Math.max(0.3, o.size * 0.8))) : null));
@@ -102,41 +133,85 @@ final class Selection {
                 l.addView(z, ui.size(-2, 34));
                 add(l, "plus", "Thicker", () -> change(o -> o.isStroke() ? o.with(d -> d.put("size", Math.min(80, o.size * 1.25))) : null));
             }
-            if (shape) {
-                add(l, "paint-bucket", "Fill", this::fillMenu);
-                add(l, "pencil-line", "Line", this::lineMenu);
-            }
-            if (text) {
-                ToolPanels tp = new ToolPanels(s);
-                String f = "sans"; double fs = 20;
-                for (EdObj o : items) if ("text".equals(o.type)) { f = o.data().optString("font", "sans"); fs = o.data().optDouble("fontSize", 20); }
-                final String ff = f; final double z = fs;
-                add(l, "type", "Font", v -> tp.fonts(v, ff, k -> resize(d -> d.put("font", k))));
-                add(l, "a-large-small", "Text size", v -> tp.textSizes(v, z, k -> resize(d -> d.put("fontSize", k))));
-                if (one != null) add(l, "square-pen", "Edit text", () -> { EdConfig.Page p = s.pages.selPage; s.pages.clearSelection(); s.typing.start(p, 0, 0, one); });
-            }
             line(l);
+        }
+        // underlines (and plain lines): style, height, spacing, colour and thickness in one panel
+        Set<String> underlines = new HashSet<>();
+        if (types.contains("shape")) {
+            List<Underline.Look> looks = Underline.looks(items, s.pages.selectionPageItems());
+            for (Underline.Look k : looks) if (!k.adopted) for (EdObj p : k.parts) underlines.add(p.id);
+            if (!looks.isEmpty()) add(l, "underline", "Underline style", v -> new ToolPanels(s).underlineSelected(v));
+        }
+        boolean allUnderline = true;
+        for (EdObj o : items) allUnderline &= underlines.contains(o.id);
+        // shapes: line colour, fill, width, dashed
+        if (types.contains("shape") && !allUnderline) {
+            add(l, "pencil-line", "Line", v -> colourMenu(v, "Line colour", false, c -> data("shape", "stroke", c)));
+            add(l, "droplet", "Fill", v -> colourMenu(v, "Fill", true, c -> data("shape", "fill", c.isEmpty() ? "" : c + "55")));
+            add(l, "minus", "Line width", v -> {
+                List<Ui.Item> w = new ArrayList<>();
+                for (int z : new int[] {1, 2, 3, 4, 6, 8, 12}) w.add(new Ui.Item(null, String.valueOf(z), () -> data("shape", "strokeWidth", z)));
+                ui.menu(v, "Line width", w, 180);
+            });
+            boolean dashed = false;
+            for (EdObj o : items) if ("shape".equals(o.type)) dashed |= o.data().optBoolean("dash");
+            final boolean was = dashed;
+            add(l, "square-dashed", "Dashed line", () -> data("shape", "dash", !was));
+        }
+        // text: font, size, colour
+        if (text) {
+            ToolPanels tp = new ToolPanels(s);
+            String f = "sans";
+            for (EdObj o : items) if ("text".equals(o.type)) f = o.data().optString("font", "sans");
+            final String ff = f;
+            add(l, "type", "Font", v -> tp.fonts(v, ff, k -> resize(d -> d.put("font", k))));
+            add(l, "minus", "Smaller text", () -> resize(d -> d.put("fontSize", Math.max(8, d.optDouble("fontSize", 20) - 2))));
+            add(l, "plus", "Larger text", () -> resize(d -> d.put("fontSize", Math.min(200, d.optDouble("fontSize", 20) + 2))));
+            add(l, "palette", "Text colour", v -> colourMenu(v, "Text colour", false, this::textColour));
+            if (one != null) add(l, "square-pen", "Edit text", () -> { EdConfig.Page p = s.pages.selPage; s.pages.clearSelection(); s.typing.start(p, 0, 0, one); });
         }
         if (one != null && "image".equals(one.type)) {
             add(l, "crop", "Crop", () -> s.pictures.crop(one));
             add(l, "rotate-cw", "Rotate 90°", this::quarter);
+            add(l, "replace", "Replace picture", () -> s.pictures.replace(one));
             if (one.data().optString("originalFileId").isEmpty()) add(l, "wand-2", "Cut out the background", () -> s.pictures.cutOut(one));
             else add(l, "image", "Put the background back", () -> s.pictures.uncut(one));
-            add(l, "replace", "Replace picture", () -> s.pictures.replace(one));
         }
-        if (types.contains("image") || shape || tape) add(l, "contrast", "Opacity", this::opacity);
-        if (washi != null) { final EdObj w = washi; add(l, "sliders-horizontal", "Customise tape", v -> {
+        if (types.contains("image") || types.contains("shape")) add(l, "contrast", "Opacity", this::opacity);
+        if (words) add(l, "scan-text", "Read text", () -> new HandRead(s).read(s.pages.selected(), false));
+        if (washi != null) { final EdObj w = washi; add(l, "sliders-horizontal", "Customise washi", v -> {
             Washi st = new Washi(w.data().optJSONObject("washi"));
             st.width = w.h;
-            new ToolPanels(s).washi(v, st, n -> change(o -> { if (!NotebookView.isWashi(o)) return null; EdObj x = o.with(d -> { d.put("washi", n.json()); d.put("base", n.top.base); d.put("opacity", n.opacity); String png = n.previewPng((float) o.w, (float) n.width, o.id); if (png.length() < 400_000) d.put("preview", png); }); x.h = n.width; return x; }));
+            new ToolPanels(s).washi(v, st, n -> change(o -> { if (!NotebookView.isWashi(o)) return null; EdObj x = o.with(d -> { d.put("washi", n.json()); d.put("base", n.top.base); d.put("opacity", n.opacity); String png = n.previewPng((float) o.w, (float) n.width, o.id); if (png.isEmpty()) d.remove("preview"); else d.put("preview", png); });
+                // wider or narrower about its middle line
+                double th = Math.toRadians(o.rot), half = (o.h - n.width) / 2;
+                x.x -= Math.sin(th) * half; x.y += Math.cos(th) * half; x.h = n.width; x.set("x", x.x); x.set("y", x.y); x.set("height", x.h); return x; }));
         }); }
-        if (ink) add(l, "scan-text", "Read handwriting", () -> new HandRead(s).read(s.pages.selected(), false));
-        if (ink || shape || text || types.contains("image") || washi != null) line(l);
         add(l, "copy", "Copy", () -> { s.clip.copy(); ui.toast("Copied"); });
         add(l, "scissors", "Cut", s.clip::cut);
         add(l, "files", "Duplicate", s.pages::duplicateSelection);
-        add(l, "ellipsis", "More", v -> more(v, null));
+        add(l, "ellipsis", "More for the selection", v -> more(v, null));
         l.addView(ui.icon("trash-2", "Delete", 19, ui.red, s.pages::deleteSelection), ui.size(42, 44));
+        add(l, "check", "Done", s.pages::clearSelection);
+    }
+    private void textColour(String c) {
+        change(o -> !"text".equals(o.type) ? null : o.with(d -> { d.put("color", c); org.json.JSONArray sp = d.optJSONArray("spans"); if (sp != null) { org.json.JSONArray n = new org.json.JSONArray(sp.toString()); for (int i = 0; i < n.length(); i++) n.getJSONObject(i).remove("c"); d.put("spans", n); } }));
+    }
+    /** the palette's colours (and No fill), with the whole colour panel behind More */
+    private void colourMenu(View at, String title, boolean none, java.util.function.Consumer<String> pick) {
+        LinearLayout c = ui.col();
+        c.addView(ui.head(title));
+        Ui.Flow f = ui.flow(4);
+        Ui.Pop[] p = new Ui.Pop[1];
+        List<String> l = new ArrayList<>();
+        if (none) l.add("");
+        l.addAll(new ColorPanel(s, "ink").palette());
+        for (String x : l) f.put(ui.dot(x, 28, false, x.isEmpty() ? "No fill" : title + " " + x, () -> { p[0].close(); pick.accept(x); }), ui.px(37), ui.px(38));
+        FrameLayout any = ui.icon("plus", "More colours", 18, ui.ink, null);
+        any.setOnClickListener(v -> { p[0].close(); new ColorPanel(s, "ink").open(at, "", -1, pick); });
+        f.put(any, ui.px(37), ui.px(38));
+        c.addView(f);
+        p[0] = ui.pop(c, at, 300);
     }
     /** text boxes changed: as tall as their words need */
     private void resize(EdObj.Edit f) {
@@ -165,8 +240,8 @@ final class Selection {
         ColorPanel cp = new ColorPanel(s, "ink");
         String now = colourOf(items);
         List<String> p = cp.palette();
-        for (String c : p.subList(0, Math.min(7, p.size()))) l.addView(ui.dot(c, 22, c.equalsIgnoreCase(now), "Colour " + c, () -> colour(c)), ui.size(33, 44));
-        add(l, "palette", "More colours", v -> cp.open(v, now, -1, this::colour));
+        for (String c : p) l.addView(ui.dot(c, 22, c.equalsIgnoreCase(now), "Ink colour " + c, () -> colour(c)), ui.size(33, 44));
+        add(l, "plus", "More colours", v -> cp.open(v, now, -1, this::colour));
     }
     private void sizes(View at) {
         LinearLayout c = ui.col();
@@ -177,41 +252,10 @@ final class Selection {
         c.addView(f);
         p[0] = ui.pop(c, at, 270);
     }
-    private void fillMenu(View at) {
-        LinearLayout c = ui.col();
-        c.addView(ui.head("Fill"));
-        Ui.Flow f = ui.flow(4);
-        List<String> l = new ArrayList<>();
-        l.add("");
-        l.addAll(new ColorPanel(s, "ink").palette());
-        l.addAll(java.util.Arrays.asList("#fff3a3", "#c9f2c7", "#bfe6ff", "#ffd1dc", "#e3d2ff", "#ffffff"));
-        boolean[] light = {true};
-        String[] last = {""};
-        Runnable set = () -> change(o -> "shape".equals(o.type) && !NotebookView.isTape(o) ? o.with(d -> d.put("fill", last[0].isEmpty() ? "" : last[0] + (light[0] ? "55" : ""))) : null);
-        for (String x : l) f.put(ui.dot(x, 28, false, x.isEmpty() ? "No fill" : "Fill " + x, () -> { last[0] = x; set.run(); }), ui.px(37), ui.px(38));
-        c.addView(f);
-        c.addView(ui.segments(new String[] {"Light", "Solid"}, 0, k -> { light[0] = k == 0; if (!last[0].isEmpty()) set.run(); }), ui.m(Ui.full(), 0, 8, 0, 0));
-        ui.pop(c, at, 300);
-    }
-    private void lineMenu(View at) {
-        double w = 2;
-        String style = "solid";
-        for (EdObj o : s.pages.selected()) if ("shape".equals(o.type)) { w = o.data().optDouble("strokeWidth", 2); style = o.data().optBoolean("dotted") ? "dotted" : o.data().optBoolean("dash") ? "dashed" : "solid"; }
-        LinearLayout c = ui.col();
-        LinearLayout sl = ui.slider("Line width", w, 0.5, 20, Ui::one, v -> {});
-        ((Ui.Slide) sl.getTag()).done = () -> data("shape", "strokeWidth", Math.round(((Ui.Slide) sl.getTag()).value * 2) / 2.0);
-        c.addView(sl);
-        String[] k = {"solid", "dashed", "dotted"};
-        c.addView(ui.segments(new String[] {"Solid", "Dashed", "Dotted"}, java.util.Arrays.asList(k).indexOf(style), i -> change(o -> "shape".equals(o.type) ? o.with(d -> { d.remove("dash"); d.remove("dotted"); if (i == 1) d.put("dash", true); if (i == 2) d.put("dotted", true); }) : null)), ui.m(Ui.full(), 0, 8, 0, 0));
-        ui.pop(c, at, 290);
-    }
     private void opacity(View at) {
-        double v0 = 1;
-        for (EdObj o : s.pages.selected()) if ("image".equals(o.type) || "shape".equals(o.type)) v0 = o.data().optDouble("opacity", 1);
-        LinearLayout c = ui.slider("Opacity", v0, 0.05, 1, Ui::percent, v -> {});
-        Ui.Slide sl = (Ui.Slide) c.getTag();
-        sl.done = () -> change(o -> "image".equals(o.type) || "shape".equals(o.type) ? o.with(d -> d.put("opacity", Math.round(sl.value * 100) / 100.0)) : null);
-        ui.pop(c, at, 280);
+        List<Ui.Item> l = new ArrayList<>();
+        for (int z : new int[] {100, 75, 50, 25}) l.add(new Ui.Item(null, z + "%", () -> change(o -> "image".equals(o.type) || "shape".equals(o.type) ? o.with(d -> d.put("opacity", z / 100.0)) : null)));
+        ui.menu(at, "Opacity", l, 180);
     }
     /** a quarter turn about its middle */
     void quarter() {
@@ -238,34 +282,68 @@ final class Selection {
         for (EdObj o : items) { ink |= o.isStroke() && !"highlighter".equals(o.tool); text |= "text".equals(o.type); groups.add(o.group()); }
         boolean grouped = groups.size() == 1 && !groups.contains("");
         List<Ui.Item> l = new ArrayList<>();
-        if (xy != null) {
-            l.add(new Ui.Item("copy", "Copy", () -> { s.clip.copy(); ui.toast("Copied"); }));
-            l.add(new Ui.Item("scissors", "Cut", s.clip::cut));
-            l.add(new Ui.Item("files", "Duplicate", s.pages::duplicateSelection));
-            l.add(Ui.LINE);
-        }
+        if (xy != null && !Stickers.usable(items).isEmpty()) l.add(new Ui.Item("sticker", "Save as sticker…", () -> Stickers.ask(s, items, null)));
+        else if (!Stickers.usable(items).isEmpty()) l.add(new Ui.Item("sticker", "Save as sticker", () -> Stickers.ask(s, items, at)));
         if (ink) {
             l.add(new Ui.Item("scan-text", "Read text", () -> new HandRead(s).read(items, false)));
             l.add(new Ui.Item("text-cursor-input", "Convert to text", () -> new HandRead(s).read(items, true)));
         }
-        if (one != null && "image".equals(one.type)) {
-            l.add(new Ui.Item("sticker", "Save as sticker", () -> s.cmd("save-sticker", "fileId", one.data().optString("fileId"))));
-            l.add(new Ui.Item("scaling", "Original size", () -> change(o -> { EdObj n = o.dup(); JSONObject c = o.data().optJSONObject("crop"); double nw = c != null ? c.optDouble("width") : o.data().optDouble("naturalWidth", o.w), nh = c != null ? c.optDouble("height") : o.data().optDouble("naturalHeight", o.h), k = Math.min(1, s.pages.selPage.w * 0.95 / nw); n.w = nw * k; n.h = nh * k; n.stamp(); return n; })));
-        }
         if (text) l.add(new Ui.Item("signature", "Turn into my handwriting", () -> toHandwriting(items)));
-        if (s.cfg.layers.length() > 0) l.add(new Ui.Item("layers", "Move to layer…", () -> layers(at)));
+        if (s.cfg.layers.length() > 0) l.add(new Ui.Item("layers", "Move to layer", () -> layers(at)));
+        l.add(new Ui.Item("scissors", "Cut", s.clip::cut));
+        l.add(new Ui.Item("copy", "Copy", () -> { s.clip.copy(); ui.toast("Copied"); }));
+        l.add(new Ui.Item("files", "Duplicate", s.pages::duplicateSelection));
         l.add(new Ui.Item("link-2", one != null && one.link() != null ? "Edit link…" : "Add link…", () -> link(items.get(0))));
         if (items.size() > 1 || grouped) l.add(new Ui.Item(grouped ? "ungroup" : "group", grouped ? "Ungroup" : "Group", () -> { String g = EdObj.newId(); change(o -> { EdObj n = o.dup(); n.set("groupId", grouped ? null : g); n.stamp(); return n; }); }));
-        if (items.size() > 1) l.add(new Ui.Item("between-horizontal-start", "Line up…", () -> align(at)));
-        l.add(new Ui.Item("rotate-cw", "Rotate 90°", this::quarter));
         l.add(new Ui.Item("bring-to-front", "Bring to front", () -> order(true)));
         l.add(new Ui.Item("send-to-back", "Send to back", () -> order(false)));
         l.add(new Ui.Item("lock", "Lock", () -> { change(o -> { EdObj n = o.dup(); n.set("locked", true); n.stamp(); return n; }); s.pages.clearSelection(); ui.toast("Locked. Hold it to unlock"); }));
-        l.add(Ui.LINE);
         if (!s.cfg.board) l.add(new Ui.Item("graduation-cap", "Flash card…", () -> new FlashCard(s).open()));
-        l.add(new Ui.Item("camera", "Screenshot…", () -> shot(at)));
-        if (xy != null) { l.add(Ui.LINE); l.add(new Ui.Item("trash-2", "Delete", s.pages::deleteSelection).danger()); }
+        l.add(new Ui.Item("camera", "Screenshot", () -> shot(at)));
+        if (items.size() > 1) l.add(new Ui.Item("between-horizontal-start", "Line up…", () -> align(at)));
+        l.add(new Ui.Item("rotate-cw", "Rotate 90°", this::quarter));
+        if (one != null && "image".equals(one.type)) {
+            l.add(new Ui.Item("scan-text", "Text in picture (OCR)", () -> { RectF r = one.pageBounds(); EdConfig.Page p = s.pages.selPage; Bitmap b = s.pages.picture(p, r, 3, false); ui.toast("Reading the text…"); ReadArea.read(s, b, t -> ReadArea.show(s, t, p, r)); }));
+            l.add(new Ui.Item("scaling", "Original size", () -> change(o -> { EdObj n = o.dup(); JSONObject c = o.data().optJSONObject("crop"); double nw = c != null ? c.optDouble("width") : o.data().optDouble("naturalWidth", o.w), nh = c != null ? c.optDouble("height") : o.data().optDouble("naturalHeight", o.h), k = Math.min(1, s.pages.selPage.w * 0.95 / nw); n.w = nw * k; n.h = nh * k; n.stamp(); return n; })));
+        }
+        if (xy != null) {
+            if (one != null) l.add(new Ui.Item("message-square-plus", "Comment", () -> { RectF r = one.pageBounds(); addComment(s.pages.selPage, r.right + 4, r.top - 30, null); }));
+            if (one != null && "text".equals(one.type) && !one.data().optString("text").isEmpty()) l.add(new Ui.Item("book-a", "Look Up", () -> PdfText.lookUp(s, one.data().optString("text"))));
+            l.add(Ui.LINE);
+            l.add(new Ui.Item("trash-2", "Delete", s.pages::deleteSelection).danger());
+        }
         if (xy != null) ui.menuAt(xy[0], xy[1], null, l); else ui.menu(at, null, l, 280);
+    }
+
+    // MARK: an area with nothing of yours in it: Read text, Copy, Share, Flash card
+
+    private View areaBar;
+    boolean closeArea() { if (areaBar == null) return false; s.removeView(areaBar); areaBar = null; return true; }
+    void area(EdConfig.Page p, RectF box) {
+        closeArea();
+        LinearLayout row = ui.row();
+        row.setPadding(ui.px(6), ui.px(2), ui.px(6), ui.px(2));
+        java.util.function.Supplier<Bitmap> pic = () -> s.pages.picture(p, box, 3, false);
+        row.addView(ui.button("Read text", false, () -> {
+            closeArea();
+            String words = s.pdfText.within(p, box);
+            if (!words.isEmpty()) ReadArea.show(s, words, p, box);
+            else { ui.toast("Reading the text…"); ReadArea.read(s, pic.get(), t -> ReadArea.show(s, t, p, box)); }
+        }), ui.size(-2, 44));
+        row.addView(ui.button("Copy", false, () -> { closeArea(); s.pictures.copy(pic.get()); }), ui.size(-2, 44));
+        row.addView(ui.button("Share", false, () -> { closeArea(); s.pictures.share(pic.get(), s.cfg.title + ".png"); }), ui.size(-2, 44));
+        if (!s.cfg.board) row.addView(ui.button("Flash card", false, () -> { closeArea(); new FlashCard(s).open(pic.get()); }), ui.size(-2, 44));
+        row.addView(ui.icon("x", "Close", 18, ui.ink, this::closeArea), ui.size(44, 44));
+        HorizontalScrollView h = new HorizontalScrollView(s.getContext());
+        h.setHorizontalScrollBarEnabled(false);
+        h.addView(row);
+        h.setBackground(ui.round(ui.panel, 14, true));
+        h.setElevation(ui.px(9));
+        areaBar = h;
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        at.topMargin = (int) s.pages.topInset + ui.px(10);
+        at.leftMargin = at.rightMargin = ui.px(10);
+        s.addView(h, at);
     }
 
     private void layers(View at) {
@@ -277,7 +355,7 @@ final class Selection {
         }
         ui.menu(at, "Move to layer", l);
     }
-    private void order(boolean front) {
+    void order(boolean front) {
         double z = 0, lo = 0;
         for (EdObj o : s.model.on(s.pages.selPage.owner)) { z = Math.max(z, o.z); lo = Math.min(lo, o.z); }
         double[] at = {front ? z + 1 : lo - s.pages.sel.size()};

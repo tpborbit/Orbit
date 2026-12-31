@@ -40,9 +40,11 @@ final class ToolBar extends FrameLayout {
     private int toolAt, optAt;
     private String optsFor = "";
 
-    static final String[][] ALL = {{"select", "Select", "lasso"}, {"hand", "Hand", "hand"}, {"pen", "Pen", "pen-tool"}, {"pencil", "Pencil", "pencil"}, {"highlighter", "Highlighter", "highlighter"}, {"eraser", "Eraser", "eraser"},
-        {"text", "Text", "type"}, {"shape", "Shapes", "shapes"}, {"underline", "Underline", "underline"}, {"tape", "Tape", "bandage"}, {"image", "Pictures", "image-plus"}, {"sticker", "Stickers & GIFs", "sticker"},
-        {"laser", "Laser pointer", "wand-sparkles"}, {"record", "Record audio", "mic"}, {"connector", "Connector", "spline"}, {"ruler", "Ruler", "ruler"}, {"insert", "Insert", "plus"}};
+    static final String[][] ALL = {{"select", "Select", "lasso"}, {"hand", "Pan", "hand"}, {"pen", "Pen", "pen-tool"}, {"pencil", "Pencil", "pencil"}, {"highlighter", "Highlighter", "highlighter"}, {"eraser", "Eraser", "eraser"},
+        {"text", "Text", "type"}, {"shape", "Shapes", "shapes"}, {"underline", "Underline", "underline"}, {"tape", "Washi tape", "bandage"}, {"laser", "Laser pointer", "wand-sparkles"}, {"record", "Record audio", "mic"},
+        {"image", "Image", "image-plus"}, {"sticker", "Stickers & GIFs", "sticker"}, {"ruler", "Ruler", "ruler"}, {"insert", "Insert", "plus"}, {"connector", "Connector", "spline"}};
+    /** tools that can't be taken off the toolbar */
+    static boolean stays(String k) { return k.equals("pen") || k.equals("eraser") || k.equals("select"); }
     static String[] info(String k) { for (String[] a : ALL) if (a[0].equals(k)) return a; return null; }
 
     ToolBar(EditorScreen s) {
@@ -50,8 +52,6 @@ final class ToolBar extends FrameLayout {
         this.s = s; ui = s.ui; cfg = s.cfg;
         prefs = getContext().getSharedPreferences("orbit", 0);
         side = cfg.toolbarSide;
-        // a phone keeps its tools by the thumb unless you've moved them
-        if (ui.phone() && !prefs.getBoolean("bar-moved", false)) side = "bottom";
         mini = prefs.getBoolean("bar-mini", false);
         setClipChildren(false);
         setClipToPadding(false);
@@ -94,12 +94,14 @@ final class ToolBar extends FrameLayout {
         if (two && !ph) cell = 46;
         tools = strip(v); opts = strip(v);
         for (String k : list) tools.addView(tool(k), cell(cell, 44));
+        int seen = cfg.options.optInt("toolbarVisibleTools", 0);
+        int window = seen > 0 && seen < list.size() ? ui.px(cell) * Math.max(3, seen) : 0;
         new ToolOptions(s, this).fill(opts, v);
         View grip = grip(v);
         LinearLayout end = strip(v);
         undo = ui.icon("undo-2", "Undo", () -> { s.undo(); });
         redo = ui.icon("redo-2", "Redo", () -> { s.redo(); });
-        View set = ui.icon("sliders-horizontal", "Tool bar settings", null);
+        View set = ui.icon("sliders-horizontal", "Toolbar settings", null);
         set.setOnClickListener(x -> new BarSettings(s, this).open(set));
         end.addView(undo, cell(ph ? 40 : 42, 44));
         end.addView(redo, cell(ph ? 40 : 42, 44));
@@ -112,20 +114,30 @@ final class ToolBar extends FrameLayout {
             col.addView(top ? a : b, new LinearLayout.LayoutParams(-1, ui.px(48)));
             col.addView(top ? b : a, ui.m(new LinearLayout.LayoutParams(-1, ui.px(48)), 0, 6, 0, 0));
             col.setClipChildren(false);
+            if (window > 0) narrow(toolScroll, window, false);
             addView(col, new LayoutParams(-1, -2));
         } else {
             LinearLayout in = strip(v);
-            in.addView(tools);
+            if (window > 0) in.addView(scroll(tools, v), v ? new LinearLayout.LayoutParams(-1, window) : new LinearLayout.LayoutParams(window, -1));
+            else in.addView(tools);
             in.addView(line(v));
             in.addView(opts);
             optScroll = null;
             LinearLayout one = row(grip, toolScroll = scroll(in, v), end);
             addView(one, v ? new LayoutParams(ui.px(54), -1) : new LayoutParams(-1, ui.px(52)));
         }
+        Chrome.paint(this, s.chrome.toolbarInk(), ui.ink);
         toolScroll.post(() -> { if (toolScroll == null) return; if (vertical()) toolScroll.scrollTo(0, toolAt); else toolScroll.scrollTo(toolAt, 0); if (optScroll != null) optScroll.scrollTo(optAt, 0); });
         updateUndo();
     }
 
+    /** only so many tools in view: the rest scroll inside */
+    private void narrow(View scroll, int width, boolean v) {
+        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) scroll.getLayoutParams();
+        p.width = width; p.weight = 0;
+        LinearLayout row = (LinearLayout) scroll.getParent();
+        row.addView(new View(getContext()), row.indexOfChild(scroll) + 1, new LinearLayout.LayoutParams(0, 1, 1));
+    }
     private LinearLayout strip(boolean v) {
         LinearLayout l = v ? ui.col() : ui.row();
         l.setGravity(v ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER_VERTICAL);
@@ -164,8 +176,9 @@ final class ToolBar extends FrameLayout {
     private LinearLayout row(View grip, View scroll, View end) {
         boolean v = vertical();
         LinearLayout l = strip(v);
-        l.setBackground(ui.round(ui.panel, 16, true));
-        l.setElevation(ui.px(5));
+        Integer fill = s.chrome.toolbarFill();
+        l.setBackground(ui.round(fill != null ? fill : 0, 18, fill != null));
+        l.setElevation(fill != null ? ui.px(5) : 0);
         l.setClipToOutline(true);
         l.setClickable(true);
         if (grip != null) l.addView(grip, v ? ui.size(-1, 26) : ui.size(26, -1)); else l.addView(new View(getContext()), cell(8, 8));
@@ -182,8 +195,8 @@ final class ToolBar extends FrameLayout {
         if (k.equals("select") && s.pages.boxSelect()) icon = "square-dashed-mouse-pointer";
         if (k.equals("pen")) icon = penIcon(cfg.penType);
         if (k.equals("record") && s.recording) icon = "square-stop";
-        if (k.equals("tape") && cfg.studyTape()) name = "Study tape";
         FrameLayout f = ui.icon(icon, name + (on && !k.equals("hand") ? " (tap again for options)" : ""), 21, k.equals("record") && s.recording ? ui.red : ui.ink, null);
+        if (k.equals("record") && s.recording) ((Icon) f.getChildAt(0).getBackground()).keep = true;
         ui.lit(f, on);
         f.setSelected(on);
         f.setTag(k);
@@ -195,9 +208,46 @@ final class ToolBar extends FrameLayout {
             f.addView(c, ui2(16, 3));
         }
         f.setOnClickListener(v -> tap(k, v));
+        hold(k, f);
         return f;
     }
     private LayoutParams ui2(double w, double h) { LayoutParams p = new LayoutParams(ui.px(w), ui.px(h), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL); p.bottomMargin = ui.px(4); return p; }
+
+    /** hold a pen for its settings; hold any other tool (and drag) to move the whole toolbar */
+    @SuppressLint("ClickableViewAccessibility")
+    private void hold(String k, View f) {
+        if (k.equals("pen") || k.equals("pencil") || k.equals("highlighter")) {
+            f.setOnLongClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                String t = k.equals("pen") ? cfg.penType : k;
+                if (!s.pages.tool.equals(t)) s.setTool(t);
+                View now = findToolButton(k);
+                new ToolPanels(s).pen(now != null ? now : this, t);
+                return true;
+            });
+            return;
+        }
+        Drag drag = new Drag(false);
+        boolean[] held = {false};
+        f.setOnLongClickListener(v -> { held[0] = true; v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); v.getParent().requestDisallowInterceptTouchEvent(true); return true; });
+        f.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { held[0] = false; drag.down(e); return false; }
+            if (!held[0]) return false;
+            if (e.getActionMasked() == MotionEvent.ACTION_MOVE) drag.moveTo(v, e);
+            else if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) { drag.end(v, e); v.setPressed(false); return true; }
+            return false;
+        });
+    }
+    private View findToolButton(String k) {
+        if (tools == null) return null;
+        for (int i = 0; i < tools.getChildCount(); i++) {
+            View c = tools.getChildAt(i);
+            String d = String.valueOf(c.getContentDescription());
+            String[] a = info(k);
+            if (a != null && (d.equals(a[1]) || d.startsWith(a[1] + " ("))) return c;
+        }
+        return null;
+    }
 
     static String penIcon(String pen) {
         switch (pen) { case "brush": return "paintbrush"; case "pen": return "pen-line"; case "ballpoint": return "pencil-line"; default: return "pen-tool"; }
@@ -297,12 +347,12 @@ final class ToolBar extends FrameLayout {
         View h = new View(getContext()) {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void onDraw(Canvas c) {
-                p.setColor(ui.soft);
+                p.setColor(Chrome.alpha(s.chrome.toolbarInk(), 0.55));
                 float cx = getWidth() / 2f, cy = getHeight() / 2f, d = ui.px(5), r = ui.px(1.6);
                 for (int i = -1; i <= 1; i++) for (int j = 0; j < 2; j++) { float a = i * d * 1.25f, b = (j - 0.5f) * d * 1.2f; if (v) c.drawCircle(cx + a, cy + b, r, p); else c.drawCircle(cx + b, cy + a, r, p); }
             }
         };
-        h.setContentDescription("Move the tool bar (drag, or tap for places)");
+        h.setContentDescription("Move the toolbar (drag, or tap for places)");
         h.setOnTouchListener(new Drag(false));
         h.setOnClickListener(x -> placesMenu(h));
         return h;
@@ -312,44 +362,59 @@ final class ToolBar extends FrameLayout {
         for (String[] a : new String[][] {{"top", "Top", "panel-top"}, {"bottom", "Bottom", "panel-bottom"}, {"left", "Left", "panel-left"}, {"right", "Right", "panel-right"}})
             l.add(new Ui.Item(a[2], a[1], () -> move(a[0])).on(!mini && side.equals(a[0])));
         l.add(Ui.LINE);
-        l.add(new Ui.Item("minimize-2", "Shrink to a button", () -> shrink(true)));
+        l.add(new Ui.Item("minimize-2", "Minimise toolbar", () -> shrink(true)));
         l.add(new Ui.Item("sliders-horizontal", "Customise…", () -> new BarSettings(s, this).open(at)));
-        ui.menu(at, "Tool bar", l, 260);
+        ui.menu(at, "Toolbar", l, 260);
     }
 
     private final class Drag implements OnTouchListener {
         final boolean floating;
         float x0, y0;
-        boolean moving;
+        boolean moving, held;
+        private Runnable press;
         Drag(boolean floating) { this.floating = floating; }
+        void down(MotionEvent e) { x0 = e.getRawX(); y0 = e.getRawY(); moving = false; held = false; }
+        void moveTo(View v, MotionEvent e) {
+            float dx = e.getRawX() - x0, dy = e.getRawY() - y0;
+            if (!moving && Math.hypot(dx, dy) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
+                moving = true;
+                if (press != null) v.removeCallbacks(press);
+                if (!floating) { hintView = new Hint(); s.addView(hintView, s.indexOfChild(ToolBar.this), new LayoutParams(-1, -1)); animate().alpha(0.85f).scaleX(0.97f).scaleY(0.97f).setDuration(120).start(); }
+            }
+            if (moving) {
+                setTranslationX(dx); setTranslationY(dy);
+                if (hintView != null) hintView.at(near(e));
+            }
+        }
+        void end(View v, MotionEvent e) {
+            if (press != null) v.removeCallbacks(press);
+            if (hintView != null) { s.removeView(hintView); hintView = null; }
+            if (!moving) return;
+            moving = false;
+            if (floating) {
+                float W = Math.max(1, s.getWidth() - getWidth()), H = Math.max(1, s.getHeight() - getHeight());
+                prefs.edit().putFloat("bar-mini-x", Math.max(0, Math.min(1, getX() / W))).putFloat("bar-mini-y", Math.max(0, Math.min(1, getY() / H))).apply();
+                setTranslationX(0); setTranslationY(0);
+                place();
+            } else {
+                performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+                move(near(e));
+            }
+        }
         @SuppressLint("ClickableViewAccessibility")
         @Override public boolean onTouch(View v, MotionEvent e) {
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: x0 = e.getRawX(); y0 = e.getRawY(); moving = false; v.getParent().requestDisallowInterceptTouchEvent(true); return true;
-                case MotionEvent.ACTION_MOVE: {
-                    float dx = e.getRawX() - x0, dy = e.getRawY() - y0;
-                    if (!moving && Math.hypot(dx, dy) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
-                        moving = true;
-                        if (!floating) { hintView = new Hint(); s.addView(hintView, s.indexOfChild(ToolBar.this), new LayoutParams(-1, -1)); animate().alpha(0.85f).scaleX(0.97f).scaleY(0.97f).setDuration(120).start(); }
-                    }
-                    if (moving) {
-                        setTranslationX(dx); setTranslationY(dy);
-                        if (hintView != null) hintView.at(near(e));
-                    }
+                case MotionEvent.ACTION_DOWN:
+                    down(e);
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                    // the floating button: hold it to switch tools
+                    if (floating) v.postDelayed(press = () -> { held = true; v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); v.performLongClick(); }, ViewConfiguration.getLongPressTimeout());
                     return true;
-                }
+                case MotionEvent.ACTION_MOVE: if (!held) moveTo(v, e); return true;
                 case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: {
-                    if (hintView != null) { s.removeView(hintView); hintView = null; }
-                    if (!moving) { if (e.getActionMasked() == MotionEvent.ACTION_UP) v.performClick(); return true; }
-                    if (floating) {
-                        float W = Math.max(1, s.getWidth() - getWidth()), H = Math.max(1, s.getHeight() - getHeight());
-                        prefs.edit().putFloat("bar-mini-x", Math.max(0, Math.min(1, getX() / W))).putFloat("bar-mini-y", Math.max(0, Math.min(1, getY() / H))).apply();
-                        setTranslationX(0); setTranslationY(0);
-                        place();
-                    } else {
-                        performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
-                        move(near(e));
-                    }
+                    boolean tap = !moving && !held && e.getActionMasked() == MotionEvent.ACTION_UP;
+                    end(v, e);
+                    if (tap) v.performClick();
                     return true;
                 }
                 default: return true;
@@ -390,14 +455,34 @@ final class ToolBar extends FrameLayout {
         String t = s.pages.tool, icon = "pen-tool";
         for (String[] a : ALL) if (isOn(a[0]) && !a[0].equals("ruler") && !a[0].equals("record")) icon = a[0].equals("pen") ? penIcon(cfg.penType) : a[2];
         EdConfig.InkOpt o = cfg.ink.get(t);
-        FrameLayout f = ui.icon(icon, "Show the tool bar", 23, ui.ink, null);
-        f.setBackground(ui.circle(ui.panel));
+        FrameLayout f = ui.icon(icon, "Show the toolbar", 23, ui.ink, null);
+        Integer fill = s.chrome.toolbarFill();
+        f.setBackground(ui.circle(fill != null ? fill : ui.panel));
+        if (fill != null) ((Icon) f.getChildAt(0).getBackground()).setColor(s.chrome.toolbarInk());
         f.setElevation(ui.px(8));
         if (o != null) { View c = new View(getContext()); c.setBackground(ui.round(NotebookView.parseColor(o.color, 1), 2, false)); LayoutParams p = ui2(18, 4); p.bottomMargin = ui.px(9); f.addView(c, p); }
         f.setOnTouchListener(new Drag(true));
         f.setOnClickListener(v -> shrink(false));
+        f.setOnLongClickListener(v -> { miniMenu(f); return true; });
         addView(f, new LayoutParams(ui.px(52), ui.px(52), Gravity.CENTER));
         undo = redo = null;
         toolScroll = optScroll = null;
+    }
+
+    /** a small tool picker where the S Pen is */
+    void quickTools(float x, float y) {
+        List<Ui.Item> l = new ArrayList<>();
+        for (String[] a : new String[][] {{cfg.penType, "Pen", penIcon(cfg.penType)}, {"pencil", "Pencil", "pencil"}, {"highlighter", "Highlighter", "highlighter"}, {"eraser", "Eraser", "eraser"}, {"lasso", "Lasso", "lasso"}, {"text", "Text", "type"}, {"hand", "Pan", "hand"}})
+            l.add(new Ui.Item(a[2], a[1], () -> s.setTool(a[0])).on(s.pages.tool.equals(a[0])));
+        s.ui.menuAt(x, y, "Tool", l);
+    }
+    private void miniMenu(View at) {
+        List<Ui.Item> l = new ArrayList<>();
+        String t = s.pages.tool;
+        for (String[] a : new String[][] {{cfg.penType, "Pen", penIcon(cfg.penType)}, {"pencil", "Pencil", "pencil"}, {"highlighter", "Highlighter", "highlighter"}, {"eraser", "Eraser", "eraser"}, {"lasso", "Lasso", "lasso"}, {"text", "Text", "type"}, {"hand", "Pan", "hand"}})
+            l.add(new Ui.Item(a[2], a[1], () -> s.setTool(a[0])).on(t.equals(a[0])));
+        l.add(Ui.LINE);
+        l.add(new Ui.Item("maximize-2", "Show the toolbar", () -> shrink(false)));
+        ui.menu(at, "Tool", l, 240);
     }
 }

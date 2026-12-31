@@ -46,6 +46,12 @@ final class NotebookView extends View {
         void stylusSeen();
         /** the selection's box on screen (null: nothing selected, or it's being moved) */
         void selection(RectF screen);
+        /** the S Pen's button clicked while hovering (once or twice), at this point of the view */
+        default void penButton(int clicks, float x, float y) {}
+        /** a finger swiped in from the left edge */
+        default void edgeSwipe() {}
+        /** an area circled with nothing of yours in it (page units) */
+        default void area(EdConfig.Page p, RectF box) {}
         void textTap(EdConfig.Page page, double x, double y, EdObj existing);
         /** held still with a finger: the item there (or null), page and screen place */
         void longPress(EdConfig.Page page, double x, double y, EdObj hit, float sx, float sy);
@@ -76,77 +82,111 @@ final class NotebookView extends View {
     private long laserUp;
     private final Paint laserPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     static final long LASER_FADE = 700;
-    String laserColour() { return getContext().getSharedPreferences("orbit", 0).getString("orbit-laser-colour", "#ff2d55"); }
-    String laserLook() { return getContext().getSharedPreferences("orbit", 0).getString("orbit-laser-look", "line"); }
-    /** fade: the line goes as you lift · stay: it stays until you write again */
+    private android.content.SharedPreferences look() { return getContext().getSharedPreferences("orbit", 0); }
+    String laserColour() { return look().getString("orbit-laser-colour", "#ff2d55"); }
+    /** dot (the red laser) · pointer (an arrow) · spotlight (dims everything but a circle) */
+    String laserLook() { String k = look().getString("orbit-laser-look", "dot"); return k.equals("line") ? "dot" : k; }
+    /** how thick the dot and its trail are (×), how long the trail lasts (s), the spotlight's darkness and circle */
+    float laserNumber(String key, float def) { return look().getFloat("orbit-" + key, def); }
+    void laserNumber(String key, double v) { look().edit().putFloat("orbit-" + key, (float) v).apply(); invalidate(); }
+    String pointerColour() { return look().getString("orbit-pointer-colour", "grey"); }
+    void setPointerColour(String c) { look().edit().putString("orbit-pointer-colour", c).apply(); }
+    /** the pointer arrow's colour (for the bar's dot) */
+    String pointerHex() {
+        String c = pointerColour();
+        if (c.equals("white")) return "#ffffff";
+        EdConfig.InkOpt o = cfg.ink.get(cfg.penType);
+        return c.equals("pen") ? o != null ? o.color : "#1d3a8a" : "#5e6b70";
+    }
     String laserMode() { org.json.JSONObject l = cfg.options.optJSONObject("laser"); return l != null ? l.optString("mode", "fade") : "fade"; }
     void setLaser(String colour, String look) {
-        android.content.SharedPreferences.Editor ed = getContext().getSharedPreferences("orbit", 0).edit();
+        android.content.SharedPreferences.Editor ed = look().edit();
         if (colour != null) ed.putString("orbit-laser-colour", colour);
         if (look != null) ed.putString("orbit-laser-look", look);
         ed.apply();
+        invalidate();
     }
+    /** one point of the laser: where, when, and whether a new line starts there */
+    private void laserPoint(float x, float y, boolean start) { laserPts.add(new float[] {x, y, android.os.SystemClock.uptimeMillis() - LASER_T0, start ? 1 : 0}); }
+    private static final long LASER_T0 = android.os.SystemClock.uptimeMillis();
     /** the self-test: how many points the laser shows now */
     int laserShown() { return laserPts.size(); }
 
     void clearLaser() { laserPts.clear(); invalidate(); }
     private void drawLaser(Canvas c) {
         if (laserPts.isEmpty()) return;
-        float a = 1;
-        if (!lasering && !("stay".equals(laserMode()) && "line".equals(laserLook()))) {
-            a = 1 - (android.os.SystemClock.uptimeMillis() - laserUp) / (float) LASER_FADE;
+        String look = laserLook();
+        float[] tip = laserPts.get(laserPts.size() - 1);
+        long gone = android.os.SystemClock.uptimeMillis() - laserUp;
+        if (look.equals("spotlight") || look.equals("pointer")) {
+            // they linger a moment after the pen lifts, then fade
+            float wait = look.equals("spotlight") ? 800 : 600, fade = look.equals("spotlight") ? 400 : 350;
+            float a = lasering ? 1 : Math.min(1, 1 - (gone - wait) / fade);
             if (a <= 0) { laserPts.clear(); return; }
+            if (look.equals("spotlight")) {
+                float r = Math.min(getWidth(), getHeight()) * laserNumber("spotlight-size", 0.16f);
+                Path dim = new Path();
+                dim.setFillType(Path.FillType.EVEN_ODD);
+                dim.addRect(0, 0, getWidth(), getHeight(), Path.Direction.CW);
+                dim.addCircle(tip[0], tip[1], r, Path.Direction.CW);
+                laserPaint.setStyle(Paint.Style.FILL);
+                laserPaint.setColor(Color.BLACK);
+                laserPaint.setAlpha((int) (255 * laserNumber("spotlight-dark", 0.55f) * a));
+                c.drawPath(dim, laserPaint);
+            } else drawPointer(c, tip[0] - 2 * density, tip[1] - 2 * density, a);
+            if (!lasering) postInvalidateOnAnimation();
+            return;
         }
+        boolean stay = "stay".equals(laserMode());
+        float size = laserNumber("laser-size", 1), trail = laserNumber("laser-trail", 0.7f) * 1000, now = android.os.SystemClock.uptimeMillis() - LASER_T0;
+        int from = 0;
+        if (!stay) while (from < laserPts.size() && now - laserPts.get(from)[2] > trail) from++;
         int col = parseColor(laserColour(), 1);
+        Path path = new Path();
+        for (int i = from; i < laserPts.size(); i++) {
+            float[] q = laserPts.get(i);
+            if (i == from || q[3] == 1) path.moveTo(q[0], q[1]);
+            else { float[] p0 = laserPts.get(i - 1); path.quadTo(p0[0], p0[1], (p0[0] + q[0]) / 2, (p0[1] + q[1]) / 2); }
+        }
         laserPaint.setStrokeCap(Paint.Cap.ROUND);
         laserPaint.setStrokeJoin(Paint.Join.ROUND);
-        if ("spotlight".equals(laserLook())) {
-            // everything dims but a circle round the pen
-            float[] q = laserPts.get(laserPts.size() - 1);
-            Path dim = new Path();
-            dim.setFillType(Path.FillType.EVEN_ODD);
-            dim.addRect(0, 0, getWidth(), getHeight(), Path.Direction.CW);
-            dim.addCircle(q[0], q[1], 84 * density, Path.Direction.CW);
-            laserPaint.setStyle(Paint.Style.FILL);
-            laserPaint.setColor(Color.BLACK);
-            laserPaint.setAlpha((int) (150 * a));
-            c.drawPath(dim, laserPaint);
-        } else if ("dot".equals(laserLook())) {
-            float[] q = laserPts.get(laserPts.size() - 1);
-            laserPaint.setStyle(Paint.Style.FILL);
-            laserPaint.setColor(col);
-            laserPaint.setAlpha((int) (70 * a));
-            c.drawCircle(q[0], q[1], 14 * density, laserPaint);
-            laserPaint.setAlpha((int) (255 * a));
-            c.drawCircle(q[0], q[1], 6 * density, laserPaint);
-            laserPaint.setColor(Color.WHITE);
-            laserPaint.setAlpha((int) (230 * a));
-            c.drawCircle(q[0], q[1], 2.5f * density, laserPaint);
-        } else {
-            Path path = new Path();
-            float[] f = laserPts.get(0);
-            path.moveTo(f[0], f[1]);
-            for (int i = 1; i < laserPts.size(); i++) {
-                float[] p0 = laserPts.get(i - 1), p1 = laserPts.get(i);
-                path.quadTo(p0[0], p0[1], (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2);
-            }
-            float[] l = laserPts.get(laserPts.size() - 1);
-            path.lineTo(l[0], l[1]);
+        if (laserPts.size() - from > 1) {
             laserPaint.setStyle(Paint.Style.STROKE);
-            laserPaint.setColor(col);
-            laserPaint.setAlpha((int) (60 * a));
-            laserPaint.setStrokeWidth(14 * density);
-            c.drawPath(path, laserPaint);
-            laserPaint.setAlpha((int) (255 * a));
-            laserPaint.setStrokeWidth(4 * density);
-            c.drawPath(path, laserPaint);
-            laserPaint.setColor(Color.WHITE);
-            laserPaint.setAlpha((int) (200 * a));
-            laserPaint.setStrokeWidth(1.4f * density);
-            c.drawPath(path, laserPaint);
+            laserPaint.setColor(col); laserPaint.setAlpha(60); laserPaint.setStrokeWidth(14 * density * size); c.drawPath(path, laserPaint);
+            laserPaint.setAlpha(255); laserPaint.setStrokeWidth(4 * density * size); c.drawPath(path, laserPaint);
+            laserPaint.setColor(Color.WHITE); laserPaint.setAlpha(200); laserPaint.setStrokeWidth(1.4f * density * size); c.drawPath(path, laserPaint);
         }
-        if (!lasering && a < 1) postInvalidateOnAnimation();
-        else if (!lasering && !"stay".equals(laserMode())) postInvalidateOnAnimation();
+        // the dot itself, while the pen is down
+        if (lasering) {
+            laserPaint.setStyle(Paint.Style.FILL);
+            laserPaint.setColor(col); laserPaint.setAlpha(70); c.drawCircle(tip[0], tip[1], 13 * density * size, laserPaint);
+            laserPaint.setAlpha(255); c.drawCircle(tip[0], tip[1], 6 * density * size, laserPaint);
+            laserPaint.setColor(Color.WHITE); laserPaint.setAlpha(230); c.drawCircle(tip[0], tip[1], 2.5f * density * size, laserPaint);
+        }
+        if (!stay) {
+            if (from >= laserPts.size() && !lasering) laserPts.clear();
+            else postInvalidateOnAnimation();
+        }
+    }
+
+    /** the soft arrow with a white edge */
+    private void drawPointer(Canvas c, float x, float y, float a) {
+        Path p = new Path();
+        float d = density;
+        p.moveTo(x, y); p.lineTo(x + 30 * d, y + 21 * d); p.lineTo(x + 16 * d, y + 24 * d); p.lineTo(x + 8 * d, y + 37 * d); p.close();
+        String which = pointerColour();
+        laserPaint.setStrokeJoin(Paint.Join.ROUND);
+        laserPaint.setStyle(Paint.Style.FILL);
+        laserPaint.setColor(which.equals("grey") ? Color.rgb(94, 107, 112) : parseColor(pointerHex(), 1));
+        laserPaint.setAlpha((int) (255 * a));
+        laserPaint.setShadowLayer(3 * d, 0, 2 * d, Color.argb((int) (90 * a), 0, 0, 0));
+        c.drawPath(p, laserPaint);
+        laserPaint.clearShadowLayer();
+        laserPaint.setStyle(Paint.Style.STROKE);
+        laserPaint.setStrokeWidth(2.5f * d);
+        laserPaint.setColor(which.equals("white") ? Color.rgb(64, 64, 64) : Color.WHITE);
+        laserPaint.setAlpha((int) (255 * a));
+        c.drawPath(p, laserPaint);
     }
 
     final float density;
@@ -187,6 +227,7 @@ final class NotebookView extends View {
     // held still at the end of a stroke: the clean shape it becomes
     private Shapes.Found held;
     private double[] heldBase, heldGrab;
+    private double heldTurn;
     private float holdX, holdY;
     private final Runnable hold = this::recogniseHeld;
 
@@ -369,6 +410,9 @@ final class NotebookView extends View {
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
+        // the middle of the left edge is ours (the pages), not the back gesture's
+        if (android.os.Build.VERSION.SDK_INT >= 29) setSystemGestureExclusionRects(java.util.Collections.singletonList(new android.graphics.Rect(0, h / 2 - (int) (100 * density), (int) (24 * density), h / 2 + (int) (100 * density))));
+        pressureGain = gain(getContext().getSharedPreferences("orbit", 0).getString("orbit-pencil-pressure", "normal"));
         layoutPages();
         refit(ow != w || !laidOut);
     }
@@ -958,7 +1002,7 @@ final class NotebookView extends View {
             d.put("kind", "washi"); d.put("stroke", ""); d.put("fill", ""); d.put("strokeWidth", 0); d.put("revealed", false);
             d.put("washi", st.json()); d.put("base", st.top.base); d.put("opacity", st.opacity);
             String png = st.previewPng((float) len, (float) w, id);
-            if (png.length() < 400_000) d.put("preview", png);
+            if (!png.isEmpty()) d.put("preview", png);
             org.json.JSONObject o = new org.json.JSONObject();
             String now = EdObj.isoNow();
             o.put("id", id); o.put("ownerId", page.owner); o.put("type", "shape");
@@ -1013,6 +1057,16 @@ final class NotebookView extends View {
         return b;
     }
 
+    /** only these items, on nothing (a sticker of your own) */
+    Bitmap alone(RectF r, float k, java.util.Collection<EdObj> items) {
+        Bitmap b = Bitmap.createBitmap(Math.max(1, Math.round(r.width() * k)), Math.max(1, Math.round(r.height() * k)), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.scale(k, k);
+        c.translate(-r.left, -r.top);
+        for (EdObj o : items) drawItem(c, o);
+        return b;
+    }
+
     void setSnaps(Map<String, Snap> add) {
         for (Map.Entry<String, Snap> e : add.entrySet()) {
             EdObj o = model.objs.get(e.getKey());
@@ -1037,11 +1091,15 @@ final class NotebookView extends View {
 
     // MARK: shapes, underlines, tapes, connectors
 
+    /** a line's end, on a shape's corner or middle when it's near (unless turned off) */
+    private double[] snapEnd(double x, double y) {
+        return cfg.shape.optBoolean("snap", true) ? Shapes.snap(x, y, model.on(selPage.owner), 12 * density / scale()) : new double[] {x, y};
+    }
     private double[] squared() {
         double x1 = shX1, y1 = shY1;
-        String k = "shape".equals(tool) ? cfg.shape.optString("kind", "rect") : "";
-        if (k.equals("line") || k.equals("arrow") || k.equals("double")) {
-            double[] b = Shapes.snap(x1, y1, model.on(selPage.owner), 12 * density / scale());
+        String k = "shape".equals(tool) ? Shapes.kind(cfg) : "";
+        if (Shapes.open(k)) {
+            double[] b = snapEnd(x1, y1);
             if (b[0] != x1 || b[1] != y1) return b;
             // nearly level or upright: exactly so
             double dx = x1 - shX0, dy = y1 - shY0;
@@ -1057,16 +1115,11 @@ final class NotebookView extends View {
     private void drawShaping(Canvas c) {
         double[] e = squared();
         if ("underline".equals(tool)) {
-            Shapes.drawUnderline(c, cfg.shape.optString("underline", "straight"), Math.min(shX0, e[0]), Math.max(shX0, e[0]), shY0, cfg.underlineWidth(), cfg.shape.optString("stroke", "#1d1d1f"), cfg.invert);
+            double[] adj = Underline.adjust(cfg, Underline.style(cfg));
+            if (Math.abs(e[0] - shX0) >= 2) Underline.draw(c, Underline.style(cfg), shX0, e[0], shY0, cfg.underlineWidth(), adj[0], adj[1], cfg.shape.optString("stroke", "#1d1d1f"), cfg.invert);
             return;
         }
         if ("tape".equals(tool)) {
-            if (cfg.studyTape()) {
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(parseColor(cfg.shape.optString("tapeColour", "#ff9f0a"), 1));
-                c.drawRoundRect((float) Math.min(shX0, e[0]), (float) Math.min(shY0, e[1]), (float) Math.max(shX0, e[0]), (float) Math.max(shY0, e[1]), 4, 4, paint);
-                return;
-            }
             Washi st = washiStyle();
             double len = Math.max(1, Math.hypot(shX1 - shX0, shY1 - shY0));
             c.translate((float) shX0, (float) shY0);
@@ -1088,18 +1141,9 @@ final class NotebookView extends View {
         try {
             double z = model.nextZ(selPage.owner);
             if ("tape".equals(tool)) {
-                if (cfg.studyTape()) {
-                    if (far < 8 * density) { tapeTap(selPage, shX0, shY0); invalidate(); return; }
-                    JSONObject d = new JSONObject();
-                    d.put("kind", "tape"); d.put("stroke", ""); d.put("fill", cfg.shape.optString("tapeColour", "#ff9f0a")); d.put("strokeWidth", 0); d.put("radius", 4); d.put("revealed", false);
-                    double h = Math.max(14, Math.abs(e[1] - shY0));
-                    EdObj o = Shapes.make(selPage.owner, z, Math.min(shX0, e[0]), Math.abs(e[1] - shY0) < 14 ? shY0 - 7 : Math.min(shY0, e[1]), Math.abs(e[0] - shX0), h, d);
-                    ch.put(o.id, o);
-                } else {
-                    if (far < 8 * density && tapeTap(selPage, shX0, shY0)) { invalidate(); return; }
-                    addWashi(selPage, shX0, shY0, shX1, shY1);
-                    return;
-                }
+                if (far < 8 * density && tapeTap(selPage, shX0, shY0)) { invalidate(); return; }
+                addWashi(selPage, shX0, shY0, shX1, shY1);
+                return;
             } else if ("underline".equals(tool)) {
                 double x0 = Math.min(shX0, e[0]), x1 = Math.max(shX0, e[0]), y = shY0;
                 if (x1 - x0 < 12) {
@@ -1109,12 +1153,16 @@ final class NotebookView extends View {
                     if (box == null) { invalidate(); return; }
                     x0 = box.x + 4; x1 = box.x + box.w - 4; y = box.y + box.h + 2;
                 }
-                for (EdObj o : Shapes.makeUnderline(selPage.owner, z, cfg.shape.optString("underline", "straight"), x0, x1, y, cfg.underlineWidth(), cfg.shape.optString("stroke", "#1d1d1f"))) ch.put(o.id, o);
+                // from where the drag began to where it ended (waves and dashes start there)
+                boolean back = e[0] < shX0;
+                for (EdObj o : Underline.make(cfg, selPage.owner, z, back ? x1 : x0, back ? x0 : x1, y)) ch.put(o.id, o);
             } else {
-                boolean flat = Arrays.asList("line", "arrow", "double").contains(cfg.shape.optString("kind"));
+                boolean flat = Shapes.open(Shapes.kind(cfg));
                 if (far < 8 * density) e = new double[] {shX0 + 160, shY0 + (flat ? 0 : 110)};
                 EdObj o = Shapes.tool(cfg, selPage.owner, z, shX0, shY0, e[0], e[1]);
                 ch.put(o.id, o);
+                // back to the pen after drawing, if chosen
+                if ("pen".equals(cfg.shape.optString("after")) && listener != null) post(() -> listener.send("drew-shape"));
             }
         } catch (Exception ignored) {}
         model.commit(ch);
@@ -1279,6 +1327,8 @@ final class NotebookView extends View {
         l.sort((a, b) -> Double.compare(a.z, b.z));
         return l;
     }
+    /** everything on the selection's page (to find an underline's other parts) */
+    List<EdObj> selectionPageItems() { return selPage == null ? new ArrayList<>() : model.on(selPage.owner); }
     RectF selectionBox() { return selBox == null ? null : new RectF(selBox); }
     int selectAll(EdConfig.Page p) {
         List<String> ids = new ArrayList<>();
@@ -1376,7 +1426,8 @@ final class NotebookView extends View {
     /** the lasso tool's Box mode (else a freehand loop) */
     boolean boxSelect() { return pref("select-box", false); }
     boolean pref(String k, boolean def) { return getContext().getSharedPreferences("orbit", 0).getBoolean(k, def); }
-    void pref(String k, Boolean v) { getContext().getSharedPreferences("orbit", 0).edit().putBoolean(k, v).apply(); }
+    // (its own name: as an overload of pref, a plain true or false chose the getter above and nothing was kept)
+    void setPref(String k, boolean v) { getContext().getSharedPreferences("orbit", 0).edit().putBoolean(k, v).apply(); }
 
     /** on the selection's frame, dots or inside: start moving it */
     private boolean grab(float x, float y) {
@@ -1652,6 +1703,15 @@ final class NotebookView extends View {
         // nothing touched, but it's wholly on something: that
         if (ids.isEmpty() && around != null) ids.addAll(withGroup(around));
         select(selPage, ids);
+        // nothing of yours circled (a picture or a scan inside the PDF): the area itself can be read or copied
+        if (ids.isEmpty() && listener != null) {
+            RectF box = null;
+            for (int i = 0; i + 1 < poly.length; i += 3) {
+                if (box == null) box = new RectF((float) poly[i], (float) poly[i + 1], (float) poly[i], (float) poly[i + 1]);
+                else box.union((float) poly[i], (float) poly[i + 1]);
+            }
+            if (box.width() > 12 && box.height() > 12) listener.area(selPage, box);
+        }
     }
 
     static boolean inPoly(double[] p, double x, double y) {
@@ -1731,12 +1791,48 @@ final class NotebookView extends View {
 
     @Override public boolean onHoverEvent(MotionEvent e) {
         boolean pen = e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS;
+        if (pen) penButton((e.getButtonState() & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0, e.getX(), e.getY());
         hovering = pen && e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT;
         eraserX = hovering ? e.getX() : -1;
         eraserY = e.getY();
         invalidate();
         return pen || super.onHoverEvent(e);
     }
+
+    // the S Pen's button, clicked in the air (the iPad's Pencil double tap and squeeze):
+    // once = the eraser and back, twice = a small tool picker where the pen is
+    private boolean buttonDown;
+    private long buttonAt;
+    private int clicks;
+    private float clickX, clickY;
+    private final Runnable clicked = () -> { int n = clicks; clicks = 0; if (listener != null && n > 0) listener.penButton(n, clickX, clickY); };
+    void penButton(boolean down, float x, float y) {
+        if (down == buttonDown) return;
+        buttonDown = down;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (down) buttonAt = now;
+        else if (now - buttonAt < 500) {
+            clickX = x; clickY = y;
+            clicks++;
+            removeCallbacks(clicked);
+            postDelayed(clicked, clicks > 1 ? 0 : 350);
+        }
+    }
+
+    // a finger swiped in from the left edge opens the pages
+    private float swipeX = -1, swipeY;
+    private boolean edge(MotionEvent e) {
+        int act = e.getActionMasked();
+        if (act == MotionEvent.ACTION_DOWN) swipeX = !drawsWith(e, 0) && e.getX() < 24 * density ? e.getX() : -1;
+        if (act == MotionEvent.ACTION_DOWN) { swipeY = e.getY(); return swipeX >= 0; }
+        if (swipeX < 0) return false;
+        if (act == MotionEvent.ACTION_MOVE && e.getX() - swipeX > 48 * density && Math.abs(e.getY() - swipeY) < e.getX() - swipeX) { swipeX = -1; edgeDone = true; if (listener != null) listener.edgeSwipe(); }
+        // gone up or down instead: an ordinary scroll after all
+        else if (act == MotionEvent.ACTION_MOVE && Math.abs(e.getY() - swipeY) > 24 * density) { swipeX = -1; MotionEvent down = MotionEvent.obtain(e); down.setAction(MotionEvent.ACTION_DOWN); edgeOff = true; onTouchEvent(down); edgeOff = false; down.recycle(); }
+        if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL || act == MotionEvent.ACTION_POINTER_DOWN) swipeX = -1;
+        return true;
+    }
+    private boolean edgeDone, edgeOff;
 
     @Override public boolean onGenericMotionEvent(MotionEvent e) {
         // mouse wheel / trackpad: scroll; with Ctrl: zoom
@@ -1755,6 +1851,9 @@ final class NotebookView extends View {
     @SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouchEvent(MotionEvent e) {
         int act = e.getActionMasked();
+        if (act == MotionEvent.ACTION_DOWN) edgeDone = false;
+        if (edgeDone) return true;
+        if (!edgeOff && edge(e)) return true;
         if (act == MotionEvent.ACTION_DOWN) {
             fingers = 1; fingersAt = e.getEventTime(); fingersMoved = false;
             hovering = false;
@@ -1778,8 +1877,8 @@ final class NotebookView extends View {
                 if (selBox != null && drawsWith(e, 0)) { clearSelection(); if (!pen) { down(e); return true; } }
                 if ("laser".equals(tool) && drawsWith(e, 0)) {
                     lasering = true;
-                    if (!"stay".equals(laserMode())) laserPts.clear();
-                    laserPts.add(new float[] {x, y});
+                    if (!"stay".equals(laserMode()) && !"dot".equals(laserLook())) laserPts.clear();
+                    laserPoint(x, y, true);
                     invalidate();
                     return true;
                 }
@@ -1788,7 +1887,7 @@ final class NotebookView extends View {
                     selPage = pageAt(x, y, pt);
                     if (selPage != null) {
                         shaping = true;
-                        double[] a = "shape".equals(tool) && Arrays.asList("line", "arrow", "double").contains(cfg.shape.optString("kind")) ? Shapes.snap(pt[0], pt[1], model.on(selPage.owner), 12 * density / scale()) : pt;
+                        double[] a = "shape".equals(tool) && Shapes.open(Shapes.kind(cfg)) ? snapEnd(pt[0], pt[1]) : pt;
                         shX0 = shX1 = a[0]; shY0 = shY1 = a[1];
                     }
                     return true;
@@ -1810,8 +1909,8 @@ final class NotebookView extends View {
         if (lasering) {
             int i = e.findPointerIndex(drawPointer);
             if (act == MotionEvent.ACTION_MOVE && i >= 0) {
-                for (int h = 0; h < e.getHistorySize(); h++) laserPts.add(new float[] {e.getHistoricalX(i, h), e.getHistoricalY(i, h)});
-                laserPts.add(new float[] {e.getX(i), e.getY(i)});
+                for (int h = 0; h < e.getHistorySize(); h++) laserPoint(e.getHistoricalX(i, h), e.getHistoricalY(i, h), false);
+                laserPoint(e.getX(i), e.getY(i), false);
                 while (laserPts.size() > 1200) laserPts.remove(0);
                 invalidate();
             } else if (ends(e)) { lasering = false; laserUp = SystemClock.uptimeMillis(); invalidate(); }
@@ -1908,8 +2007,11 @@ final class NotebookView extends View {
         float p = h < 0 ? e.getPressure(i) : e.getHistoricalPressure(i, h);
         int t = e.getToolType(i);
         if (t != MotionEvent.TOOL_TYPE_STYLUS && t != MotionEvent.TOOL_TYPE_ERASER) return 0.5;
-        return Math.max(0.05, Math.min(1, p));
+        // Pencil pressure: soft (a light hand gets bold lines), normal, firm (press harder for bold)
+        return Math.max(0.05, Math.min(1, p * pressureGain));
     }
+    float pressureGain = 1;
+    static float gain(String feel) { return "soft".equals(feel) ? 1.4f : "firm".equals(feel) ? 0.7f : 1; }
 
     private void startStroke(MotionEvent e, int i) {
         float[] q = onRuler(e.getX(i), e.getY(i), true);
@@ -1975,6 +2077,7 @@ final class NotebookView extends View {
             if (Math.abs(f.p[2] - f.p[3]) < m * 0.12) { f.p[0] += (f.p[2] - m) / 2; f.p[1] += (f.p[3] - m) / 2; f.p[2] = f.p[3] = m; }
         }
         held = f;
+        heldTurn = 0;
         heldBase = f.p.clone();
         heldGrab = new double[] {live.get(live.size() - 3), live.get(live.size() - 2)};
         performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
@@ -1990,17 +2093,38 @@ final class NotebookView extends View {
         boolean box = !held.kind.equals("polygon");
         if (box) { cx = heldBase[0] + heldBase[2] / 2; cy = heldBase[1] + heldBase[3] / 2; }
         else { for (int i = 0; i < heldBase.length; i += 2) { cx += heldBase[i]; cy += heldBase[i + 1]; } cx /= heldBase.length / 2.0; cy /= heldBase.length / 2.0; }
-        double k = Math.hypot(x - cx, y - cy) / Math.max(4, Math.hypot(heldGrab[0] - cx, heldGrab[1] - cy));
-        k = Math.abs(k - 1) < 0.04 ? 1 : Math.max(0.15, k);
+        double d0 = Math.hypot(heldGrab[0] - cx, heldGrab[1] - cy);
+        if (d0 * s <= 8 * density) return; // the pen sat on the middle: nothing to measure from
+        double k = Math.hypot(x - cx, y - cy) / d0;
+        k = Math.abs(k - 1) < 0.04 ? 1 : Math.max(0.1, k);
+        double turn = Math.atan2(y - cy, x - cx) - Math.atan2(heldGrab[1] - cy, heldGrab[0] - cx);
+        turn = Math.IEEEremainder(turn, 2 * Math.PI);
+        if (Math.abs(turn) < Math.toRadians(4)) turn = 0;
         double[] p = new double[heldBase.length];
         if (box) p = new double[] {cx - heldBase[2] * k / 2, cy - heldBase[3] * k / 2, heldBase[2] * k, heldBase[3] * k};
-        else for (int i = 0; i < p.length; i += 2) { p[i] = cx + (heldBase[i] - cx) * k; p[i + 1] = cy + (heldBase[i + 1] - cy) * k; }
+        else for (int i = 0; i < p.length; i += 2) {
+            double dx = (heldBase[i] - cx) * k, dy = (heldBase[i + 1] - cy) * k;
+            p[i] = cx + dx * Math.cos(turn) - dy * Math.sin(turn); p[i + 1] = cy + dx * Math.sin(turn) + dy * Math.cos(turn);
+        }
         held.p = p;
+        heldTurn = box ? turn : 0;
         invalidate();
+    }
+
+    /** a box or oval as it was turned: about its middle, saved as a turn about its top-left corner */
+    private static EdObj turned(EdObj o, double turn) {
+        if (turn == 0) return o;
+        double cx = o.x + o.w / 2, cy = o.y + o.h / 2, co = Math.cos(turn), si = Math.sin(turn);
+        o.x = cx - o.w / 2 * co + o.h / 2 * si;
+        o.y = cy - o.w / 2 * si - o.h / 2 * co;
+        o.rot = Math.toDegrees(turn);
+        o.set("x", o.x); o.set("y", o.y); o.set("rotation", o.rot);
+        return o;
     }
 
     private void commitHeld() {
         Shapes.Found f = held;
+        double turn = heldTurn;
         EdConfig.Page page = livePage;
         String t = liveTool();
         EdConfig.InkOpt o = cfg.ink.get(t);
@@ -2012,7 +2136,7 @@ final class NotebookView extends View {
             if (op < 0.99) d.put("opacity", op);
             double z = model.nextZ(page.owner);
             if (f.kind.equals("rect")) d.put("radius", 6);
-            one(f.kind.equals("rect") || f.kind.equals("ellipse") ? Shapes.make(page.owner, z, f.p[0], f.p[1], f.p[2], f.p[3], d) : Shapes.fromPoints(page.owner, z, f.kind, f.p, d));
+            one(f.kind.equals("rect") || f.kind.equals("ellipse") ? turned(Shapes.make(page.owner, z, f.p[0], f.p[1], f.p[2], f.p[3], d), turn) : Shapes.fromPoints(page.owner, z, f.kind, f.p, d));
         } catch (Exception ignored) {}
     }
 
@@ -2076,6 +2200,18 @@ final class NotebookView extends View {
         moveErase(e, i);
     }
 
+    /** the bar's three eraser sizes (kept on this device); the one in use changes with its slider */
+    double[] eraserSizes() {
+        String[] p = getContext().getSharedPreferences("orbit", 0).getString("eraser-sizes", "10,24,48").split(",");
+        return p.length == 3 ? new double[] {Double.parseDouble(p[0]), Double.parseDouble(p[1]), Double.parseDouble(p[2])} : new double[] {10, 24, 48};
+    }
+    int eraserSlot() { return getContext().getSharedPreferences("orbit", 0).getInt("eraser-slot", 1); }
+    void useEraserSize(int slot) { getContext().getSharedPreferences("orbit", 0).edit().putInt("eraser-slot", slot).apply(); cfg.eraserSize = eraserSizes()[slot]; }
+    void setEraserSize(double v) {
+        double[] z = eraserSizes();
+        z[Math.max(0, Math.min(2, eraserSlot()))] = v;
+        getContext().getSharedPreferences("orbit", 0).edit().putString("eraser-sizes", z[0] + "," + z[1] + "," + z[2]).apply();
+    }
     private boolean erasable(EdObj o) {
         String only = cfg.eraserOnly;
         if (model.fixed(o)) return false;
@@ -2083,7 +2219,14 @@ final class NotebookView extends View {
             boolean marker = "highlighter".equals(o.tool), pencil = "pencil".equals(o.tool);
             switch (only) { case "all": return true; case "pen": return !marker && !pencil; case "highlighter": return marker; case "pencil": return pencil; default: return false; }
         }
+        // text boxes and pictures go only when picked
+        if ("text".equals(only)) return "text".equals(o.type);
+        if ("pictures".equals(only)) return "image".equals(o.type);
         return ("all".equals(only) || "shapes".equals(only)) && "shape".equals(o.type) && !isTape(o);
+    }
+    private static boolean near(EdObj o, double x, double y, double r) {
+        RectF b = o.pageBounds();
+        return x >= b.left - r && x <= b.right + r && y >= b.top - r && y <= b.bottom + r;
     }
     /** the eraser on a shape: its line, or anywhere on it when it's filled */
     private static boolean onShape(EdObj o, double x, double y, double r) {
@@ -2121,7 +2264,7 @@ final class NotebookView extends View {
             Map<String, EdObj> ch = new LinkedHashMap<>();
             for (EdObj o : new ArrayList<>(model.on(p.owner))) {
                 if (!erasable(o)) continue;
-                if (o.isStroke() ? !o.hit(s[0], s[1], r) : !onShape(o, s[0], s[1], r)) continue;
+                if (o.isStroke() ? !o.hit(s[0], s[1], r) : "shape".equals(o.type) ? !onShape(o, s[0], s[1], r) : !near(o, s[0], s[1], r)) continue;
                 ch.put(o.id, null);
                 if (partial && o.isStroke()) for (double[] run : split(o, s[0], s[1], r)) { EdObj n = o.piece(run); ch.put(n.id, n); }
             }

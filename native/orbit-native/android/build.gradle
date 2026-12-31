@@ -41,6 +41,8 @@ dependencies {
     implementation "androidx.appcompat:appcompat:${project.hasProperty('androidxAppCompatVersion') ? rootProject.ext.androidxAppCompatVersion : '1.7.1'}"
     // Read text / Convert to text: handwriting read on the device (each language fetched once, when first used)
     implementation 'com.google.mlkit:digital-ink-recognition:18.1.0'
+    // words inside a picture or a scan (on the device, free; Latin letters only)
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
     // Scan pages: Google's document scanner (in Play services; nothing added to the app's size)
     implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1'
     // Cut out the background (in Play services too)
