@@ -38,7 +38,8 @@ export function MenuHost() {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   useBackClose(open, () => (sub ? setSub(null) : closeMenu()))
-  useEffect(() => {
+  // (before measuring below: as a plain effect it ran after it and left the menu off the screen)
+  useLayoutEffect(() => {
     setSub(null)
     setPos(null)
   }, [items])

@@ -6,11 +6,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- a focus session's end said on time (OrbitFocusAlarm; without it, a little late) -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
     <!-- device calendars (Settings → Calendars) -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
     <application>
+        <receiver android:name=".OrbitFocusAlarm" android:exported="false" />
         <service
             android:name=".OrbitSyncService"
             android:exported="false"

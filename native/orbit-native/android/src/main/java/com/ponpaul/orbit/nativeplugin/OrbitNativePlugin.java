@@ -73,7 +73,7 @@ public class OrbitNativePlugin extends Plugin {
     public void backgroundSync(PluginCall call) {
         keepSyncing = Boolean.TRUE.equals(call.getBoolean("on", false));
         if (!keepSyncing) stopService();
-        // Android 13+: the "Orbit is syncing" notification needs permission (asked once)
+        // Android 13+: the "Samut is syncing" notification needs permission (asked once)
         if (keepSyncing && Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") == PermissionState.PROMPT) {
             requestPermissionForAlias("notifications", call, "notificationsAnswered");
             return;
@@ -113,6 +113,46 @@ public class OrbitNativePlugin extends Plugin {
         } catch (Exception ignored) {
             // wasn't running
         }
+    }
+
+    /* ------------------------------ focus sessions ------------------------------ */
+
+    /** { on } — the screen stays on (a focus session) */
+    @PluginMethod
+    public void keepAwake(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        getActivity().runOnUiThread(() -> {
+            android.view.Window w = getActivity().getWindow();
+            if (on) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            call.resolve();
+        });
+    }
+
+    /** → { granted } — asks once to show notifications (Android 13+) */
+    @PluginMethod
+    public void notifyPermission(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
+            requestPermissionForAlias("notifications", call, "notifyAnswered");
+            return;
+        }
+        notifyAnswered(call);
+    }
+
+    @PermissionCallback
+    private void notifyAnswered(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("granted", androidx.core.app.NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
+        call.resolve(r);
+    }
+
+    /** { at, title, body, sound } — a notification when the session ends; at 0 takes it back */
+    @PluginMethod
+    public void focusAlarm(PluginCall call) {
+        Double at = call.getDouble("at", 0.0);
+        OrbitFocusAlarm.set(getContext(), at == null ? 0 : at.longValue(), call.getString("title", "Samut"), call.getString("body", ""),
+            Boolean.TRUE.equals(call.getBoolean("sound", true)));
+        call.resolve();
     }
 
     /* ------------------------------ device calendars ------------------------------ */

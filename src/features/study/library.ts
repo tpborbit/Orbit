@@ -1,5 +1,6 @@
 /* Adding a video to the Study With Me library (the same for the iPad's Study page and the web's). */
 import { db } from '../../db/db'
+import type { StudyVideo } from '../../db/types'
 import { newId, nowIso } from '../../lib/util'
 import { fetchOEmbed, parseYouTubeId, watchUrl } from '../../lib/youtube'
 
@@ -24,4 +25,67 @@ export async function addStudyVideo(url: string, o: { playlistId?: string; categ
   await db.videos.add({ id: rowId, videoId: vid, url: watchUrl(vid), title: meta?.title || 'Untitled video', channel: meta?.channel ?? '', description: '', categoryId: o.categoryId || undefined, favorite: false, sample: false, createdAt: now, updatedAt: now })
   const pl = await intoPlaylist(rowId)
   return { message: pl ? `Video added to “${pl.name}”` : 'Video added', id: rowId }
+}
+
+export type VideoSort = 'newest' | 'oldest' | 'name' | 'nameDesc' | 'channel'
+export const VIDEO_SORTS: Array<[VideoSort, string]> = [
+  ['newest', 'Date added · newest first'],
+  ['oldest', 'Date added · oldest first'],
+  ['name', 'Name A–Z'],
+  ['nameDesc', 'Name Z–A'],
+  ['channel', 'Creator'],
+]
+export function sortVideos(list: StudyVideo[], by: string): StudyVideo[] {
+  const cmp = (a: StudyVideo, b: StudyVideo) =>
+    by === 'oldest' ? a.createdAt.localeCompare(b.createdAt)
+    : by === 'name' ? a.title.localeCompare(b.title)
+    : by === 'nameDesc' ? b.title.localeCompare(a.title)
+    : by === 'channel' ? (a.channel || '').localeCompare(b.channel || '') || a.title.localeCompare(b.title)
+    : b.createdAt.localeCompare(a.createdAt)
+  return [...list].sort(cmp)
+}
+
+export async function newPlaylist(name: string, videoIds: string[] = []): Promise<string> {
+  const now = nowIso()
+  const id = newId()
+  await db.playlists.add({ id, name: name.trim() || 'New playlist', videoIds, favorite: false, createdAt: now, updatedAt: now })
+  return id
+}
+
+export type BulkAction = 'playlistAdd' | 'playlistRemove' | 'newPlaylist' | 'favorite' | 'category' | 'delete'
+/** several videos at once (Select); returns what to say, when there is something to say */
+export async function videosBulk(ids: string[], action: string, o: { playlistId?: string; name?: string; on?: boolean; categoryId?: string } = {}): Promise<string | null> {
+  const now = nowIso()
+  if (action === 'playlistAdd' || action === 'playlistRemove') {
+    const pl = await db.playlists.get(o.playlistId ?? '')
+    if (!pl) return null
+    const videoIds = action === 'playlistAdd' ? [...pl.videoIds, ...ids.filter((x) => !pl.videoIds.includes(x))] : pl.videoIds.filter((x) => !ids.includes(x))
+    await db.playlists.update(pl.id, { videoIds, updatedAt: now })
+    return `${ids.length} video${ids.length === 1 ? '' : 's'} ${action === 'playlistAdd' ? 'added to' : 'removed from'} “${pl.name}”`
+  }
+  if (action === 'newPlaylist') await newPlaylist(o.name ?? '', ids)
+  else if (action === 'favorite') await db.videos.bulkUpdate(ids.map((id) => ({ key: id, changes: { favorite: !!o.on, updatedAt: now } })))
+  else if (action === 'category') await db.videos.bulkUpdate(ids.map((id) => ({ key: id, changes: { categoryId: o.categoryId || undefined, updatedAt: now } })))
+  else if (action === 'delete') {
+    await db.videos.bulkDelete(ids)
+    for (const pl of await db.playlists.toArray()) if (pl.videoIds.some((x) => ids.includes(x))) await db.playlists.update(pl.id, { videoIds: pl.videoIds.filter((x) => !ids.includes(x)), updatedAt: now })
+  }
+  return null
+}
+
+/** one video of a playlist to a new place */
+export async function playlistMove(id: string, videoId: string, to: number) {
+  const pl = await db.playlists.get(id)
+  if (!pl) return
+  const ids = pl.videoIds.filter((x) => x !== videoId)
+  ids.splice(Math.max(0, Math.min(ids.length, to || 0)), 0, videoId)
+  await db.playlists.update(pl.id, { videoIds: ids, updatedAt: nowIso() })
+}
+
+/** the whole playlist by date, name or creator */
+export async function playlistSort(id: string, by: string) {
+  const pl = await db.playlists.get(id)
+  if (!pl) return
+  const vids = (await db.videos.bulkGet(pl.videoIds)).filter((v): v is StudyVideo => !!v)
+  await db.playlists.update(pl.id, { videoIds: sortVideos(vids, by).map((v) => v.id), updatedAt: nowIso() })
 }
