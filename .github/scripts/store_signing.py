@@ -16,7 +16,7 @@ token = jwt.encode({"iss": os.environ["ISSUER"], "iat": now, "exp": now + 900, "
                    headers={"kid": os.environ["KEY_ID"], "typ": "JWT"})
 
 
-def asc(method, path, body=None):
+def asc(method, path, body=None, again=4):
     req = urllib.request.Request("https://api.appstoreconnect.apple.com" + path, method=method, data=json.dumps(body).encode() if body else None,
                                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     try:
@@ -27,6 +27,13 @@ def asc(method, path, body=None):
         if method == "DELETE" and e.code == 404:
             return None
         sys.exit(f"::error::Apple said {e.code} to {method} {path.split('?')[0]}: {e.read().decode()[:500]}")
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        # Apple didn't answer. Asking or deleting twice does no harm; making something twice would
+        if method == "POST" or again == 0:
+            raise
+        print(f"Apple didn't answer ({e}); trying again")
+        time.sleep(15)
+        return asc(method, path, body, again - 1)
 
 
 def run(*a, **k):
