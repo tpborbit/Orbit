@@ -381,7 +381,7 @@ const FAILED: Record<string, string> = {
 }
 
 const makingDay = new Map<string, Promise<OrbitDocument>>()
-function getDayNotebook(date: string): Promise<OrbitDocument> {
+export function getDayNotebook(date: string): Promise<OrbitDocument> {
   // (tapped twice: one notebook, not two)
   const busy = makingDay.get(date)
   if (busy) return busy

@@ -1,3 +1,4 @@
+import { isAndroidApp } from '../native'
 import { useMemo, useState } from 'react'
 import { openWithZoom } from '../lib/motion'
 import { useNavigate } from 'react-router-dom'
@@ -62,7 +63,8 @@ export function HomePage() {
       </header>
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <QuickAction icon={<LayoutGrid size={20} />} label="Today’s canvas" onClick={async () => nav(`/board/${(await getDayBoard(today)).id}`)} />
+        {/* (the Android app, as the iPad: a dotted notebook for today) */}
+        <QuickAction icon={<LayoutGrid size={20} />} label={isAndroidApp ? 'Today canvas' : 'Today’s canvas'} onClick={async () => nav(isAndroidApp ? `/doc/${(await (await import('../features/nativeShell/nativeShell')).getDayNotebook(today)).id}` : `/board/${(await getDayBoard(today)).id}`)} />
         <QuickAction icon={<Plus size={20} />} label="New board" onClick={async () => nav(`/board/${(await createBoard({ name: 'Untitled board' })).id}`)} />
         <QuickAction icon={<FileUp size={20} />} label="Import files" onClick={() => nav('/documents')} />
         <QuickAction icon={<Timer size={20} />} label={timer.status === 'idle' ? 'Start focus' : `${formatClock(remaining(timer, now))} ${MODE_LABEL[timer.mode]}`} onClick={() => nav('/focus')} accent={timer.status !== 'idle'} />
