@@ -229,6 +229,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
   const framed = !immersive && !shell.active
   const tabs = framed && paper && tablet
+  // the floating timer sits over a page's top right corner: the header keeps clear of it
+  const timing = useFocus((s) => s.timer.status !== 'idle')
   const bar = framed && phone
   useAndroidBars(immersive, tabs, bar)
   const onFocus = loc.pathname.startsWith('/focus')
@@ -237,7 +239,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {framed && tablet && !paper && <Sidebar expanded={expanded && wide} onToggle={toggle} />}
       <div className={cx('flex min-w-0 flex-1 flex-col', framed && 'pf-desk', tabs && 'pf-tabs-on')}>
         {tabs && <PaperTabs pill={!onFocus && <FocusPill className="pf-pill" />} />}
-        <main className={cx('relative min-h-0 min-w-0 flex-1 overflow-hidden', framed && 'pf-sheet-page')}>
+        <main className={cx('relative min-h-0 min-w-0 flex-1 overflow-hidden', framed && 'pf-sheet-page')} data-pill-top={(!onFocus && framed && !tabs && !phone && timing) || undefined}>
           <div key={loc.pathname.split('/')[1]} className="page-enter h-full">
             {coveredByNative ? null : children}
           </div>

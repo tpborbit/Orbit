@@ -231,3 +231,6 @@ html.cute { --btn-radius: 999px; }
   .pf-tabs { gap: 2px; }
   .pf-tab { padding: 0 9px; letter-spacing: 0.06em; }
 }
+
+/* the floating focus timer is over the top right corner */
+[data-pill-top] .pp-header { padding-right: 9.5rem; }
