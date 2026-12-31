@@ -9,9 +9,17 @@ import UniformTypeIdentifiers
 enum OrbitBackup {
     struct Slot { let id: String; let name: String; let symbol: String }
     static let slots: [Slot] = [Slot(id: "local", name: "On this \(OrbitDevice.name)", symbol: "ipad"), Slot(id: "icloud", name: "iCloud Drive", symbol: "icloud"), Slot(id: "gdrive", name: "Google Drive", symbol: "externaldrive.connected.to.line.below"), Slot(id: "onedrive", name: "OneDrive", symbol: "cloud"), Slot(id: "dropbox", name: "Dropbox", symbol: "shippingbox"), Slot(id: "other", name: "Another folder", symbol: "folder")]
-    /// what can be chosen: the apps of Google Drive, OneDrive and Dropbox don't let another app keep a folder of
-    /// theirs (they are grey in Apple's picker), so they only show where one was picked before
-    static var offered: [Slot] { slots.filter { !["gdrive", "onedrive", "dropbox"].contains($0.id) || isOn($0.id) || place($0.id) != nil } }
+    /// what can be chosen. Google Drive, OneDrive and Dropbox aren't: their apps don't let another app keep a folder of
+    /// theirs (they are grey in Apple's picker). One picked long ago shows only while it is on and its folder still opens
+    static var offered: [Slot] { slots.filter { !cloudApps.contains($0.id) || (isOn($0.id) && opens($0.id)) } }
+    static let cloudApps: Set<String> = ["gdrive", "onedrive", "dropbox"]
+    private static func opens(_ id: String) -> Bool {
+        guard let u = folder(id) else { return false }
+        let held = u.startAccessingSecurityScopedResource()
+        defer { if held { u.stopAccessingSecurityScopedResource() } }
+        var dir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: u.path, isDirectory: &dir) && dir.boolValue
+    }
     /// how many older copies of each notebook stay in Versions/ (Settings › Storage)
     static var keep: Int {
         get { max(1, UserDefaults.standard.object(forKey: "orbit-backup-keep") as? Int ?? 10) }

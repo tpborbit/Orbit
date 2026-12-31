@@ -1,3 +1,4 @@
+import CoreText
 import UIKit
 import OrbitInk
 
@@ -652,6 +653,21 @@ extension EditorViewController {
                     SelfTest.picture("hw-mark")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { g.saveNow(); g.dismiss(animated: false) }
                 }
+            }),
+            ("native shell: My handwriting as a font file", {
+                ShellHandwriting.fontMade = { url in
+                    let descs = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor] ?? []
+                    var n = 0, thai = false
+                    if let d = descs.first {
+                        let f = CTFontCreateWithFontDescriptor(d, 40, nil)
+                        n = CTFontGetGlyphCount(f)
+                        var c: [UniChar] = [0x0E17, 0x61], g: [CGGlyph] = [0, 0]
+                        thai = CTFontGetGlyphsForCharacters(f, &c, &g, 2)
+                    }
+                    SelfTest.log(n > 40 && thai ? "hw font PASS (\(n) glyphs)" : "hw font FAIL (\(descs.count) fonts, \(n) glyphs, ก \(thai))")
+                }
+                OrbitShell.command("handwritingFont", ["id": "test-hand"])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { if ShellHandwriting.fontMade != nil { ShellHandwriting.fontMade = nil; SelfTest.log("hw font FAIL (no file)") } }
             }),
         ]
     }

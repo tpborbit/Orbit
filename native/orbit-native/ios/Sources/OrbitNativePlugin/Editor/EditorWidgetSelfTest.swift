@@ -148,7 +148,17 @@ extension EditorViewController {
                     SelfTest.log(shown ? "plans PASS" : "plans FAIL (not open)")
                     SelfTest.picture("plans")
                     guard shown else { SelfTest.busy -= 1; return }
-                    top?.dismiss(animated: false) { SelfTest.busy -= 1 }
+                    // with room (an iPad on its side) the three stand next to each other
+                    guard UIDevice.current.userInterfaceIdiom == .pad else { top?.dismiss(animated: false) { SelfTest.busy -= 1 }; return }
+                    top?.preferredContentSize = CGSize(width: 940, height: 720)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        func cards(_ v: UIView) -> [UIView] { ["plans-yearly", "plans-monthly", "plans-lifetime"].contains(v.accessibilityIdentifier ?? "") ? [v] : v.subviews.flatMap(cards) }
+                        let f = cards(top?.view ?? UIView()).map { $0.convert($0.bounds, to: nil) }
+                        let side = f.count == 3 && abs(f[0].minY - f[2].minY) < 2 && f[2].minX > f[0].maxX && abs(f[0].height - f[2].height) < 2
+                        SelfTest.log(side ? "plans in columns PASS" : "plans in columns FAIL \(f.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))×\(Int($0.height))" })")
+                        SelfTest.picture("plans-wide")
+                        top?.dismiss(animated: false) { SelfTest.busy -= 1 }
+                    }
                 }
             }),
             ("plan limits: nothing is locked, then as a Free user", {

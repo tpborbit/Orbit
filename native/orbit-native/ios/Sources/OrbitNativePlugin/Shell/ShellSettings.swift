@@ -774,7 +774,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         var rows: [Row] = []
         for (id, symbol, words) in [("icloud", "icloud", "Best for your iPads. Your own storage"), ("gdrive", "externaldrive.connected.to.line.below", "Its app must be on this \(OrbitDevice.name)"),
                                     ("onedrive", "cloud", "Its app must be on this \(OrbitDevice.name)"), ("other", "folder", "A USB drive, or another place in Files")]
-            where !["gdrive", "onedrive"].contains(id) || slot?.id == id || OrbitBackup.offered.contains(where: { $0.id == id }) {
+            where !OrbitBackup.cloudApps.contains(id) || slot?.id == id {
             let on = slot?.id == id
             let name = id == "icloud" ? "iCloud" : id == "other" ? "Another folder" : OrbitBackup.slots.first { $0.id == id }?.name ?? id
             rows.append(.choice(name, on ? "In " + (OrbitSyncFolder.folderName(id) ?? (id == "icloud" ? "your iCloud Drive" : "your folder")) : words, symbol, on, { [weak self] in if !on { self?.keepChoose(id) } }))
@@ -920,7 +920,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             a.popoverPresentationController?.sourceRect = CGRect(x: self.bounds.midX, y: self.bounds.midY, width: 1, height: 1)
             host.present(a, animated: true)
         }))
-        bring.append(.button("Import from iCloud Drive, Google Drive, OneDrive or Dropbox", "PDFs, Word, PowerPoint, pictures, Samut and Goodnotes files", "Import…", false, { [weak self] in
+        bring.append(.button("Import from Files", "PDFs, Word, PowerPoint, pictures, Samut and Goodnotes files", "Import…", false, { [weak self] in
             self?.root?.go("/documents")
             self?.root?.notebooks.importFiles()
         }))
