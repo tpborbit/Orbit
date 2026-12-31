@@ -15,8 +15,13 @@ enum SamutPlans {
         if (top as? UINavigationController)?.viewControllers.first is ShellPlansController { return }
         let nav = UINavigationController(rootViewController: ShellPlansController(about: about))
         nav.modalPresentationStyle = .formSheet
-        nav.preferredContentSize = CGSize(width: 560, height: 760)
+        nav.preferredContentSize = size(in: root.bounds.size)
         root.present(nav)
+    }
+
+    /// on its side the plans stand next to each other, easy to compare; upright they are a list
+    static func size(in window: CGSize) -> CGSize {
+        window.width > window.height && window.width >= 900 ? CGSize(width: min(960, window.width - 80), height: 720) : CGSize(width: 560, height: 760)
     }
 }
 
@@ -32,6 +37,9 @@ final class ShellPlansController: UIViewController {
     private let note = UILabel()
     private var trial = 0
     private var busy = false
+    /// room for three columns
+    private var columns = false
+    private var most: NSLayoutConstraint?
 
     private var t: ShellTheme { OrbitShell.state.theme }
     private var accent: UIColor { t.paper ? (t.dark ? t.pInk : t.pDark) : t.accentText }
@@ -62,8 +70,10 @@ final class ShellPlansController: UIViewController {
             page.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
             page.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -28),
             page.centerXAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerXAnchor),
-            page.widthAnchor.constraint(lessThanOrEqualToConstant: 520), wide,
+            wide,
         ])
+        most = page.widthAnchor.constraint(lessThanOrEqualToConstant: 520)
+        most?.isActive = true
         NotificationCenter.default.addObserver(self, selector: #selector(redraw), name: SamutStore.changed, object: nil)
         redraw()
         Task { [weak self] in
@@ -72,6 +82,25 @@ final class ShellPlansController: UIViewController {
             self?.trial = days
             self?.redraw()
         }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let now = view.bounds.width >= 660
+        guard now != columns else { return }
+        columns = now
+        most?.constant = now ? 880 : 520
+        redraw()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        // the iPad was turned: the sheet takes the other shape
+        coordinator.animate(alongsideTransition: { [weak self] _ in
+            guard let self = self, let w = OrbitShell.root?.window?.bounds.size else { return }
+            let to = SamutPlans.size(in: w)
+            if self.navigationController?.preferredContentSize != to { self.navigationController?.preferredContentSize = to }
+        })
     }
 
     /// has everything already: nothing to sell, except room in the cloud to an owner of Lifetime
@@ -126,17 +155,28 @@ final class ShellPlansController: UIViewController {
     }
 
     private func offer() {
+        let side = UIStackView()
+        side.distribution = .fillEqually
+        side.spacing = 14
+        // the same three questions for each, so the eye can go across
+        let answers: [SamutStore.Item: [(Bool, String)]] = [
+            .yearly: [(true, "Everything in Samut"), (true, "20 GB in Samut’s cloud"), (true, "Renews every year. Stop any time")],
+            .monthly: [(true, "Everything in Samut"), (true, "20 GB in Samut’s cloud"), (true, "Renews every month. Stop any time")],
+            .lifetime: [(true, "Everything in Samut"), (false, "No Samut cloud. Notebooks sync by your own iCloud"), (true, "Paid once. Never renews")],
+        ]
         for (i, name, per, line) in [(SamutStore.Item.yearly, "Yearly", "a year", "Everything, and 20 GB in Samut’s cloud"),
                                      (.monthly, "Monthly", "a month", "Everything, and 20 GB in Samut’s cloud"),
                                      (.lifetime, "Lifetime", "once", "Everything. Notebooks sync by your own iCloud")] {
-            let c = PlanCard(theme: t, accent: accent)
+            let c = PlanCard(theme: t, accent: accent, answers: columns ? answers[i] : nil)
             c.set(name: name, price: SamutStore.shared.price(i), per: per, line: line, badge: i == .yearly && trial > 0 ? "\(trial) days free" : nil)
             c.accessibilityIdentifier = "plans-" + name.lowercased()
             c.addAction(UIAction { [weak self] _ in self?.chosen = i; self?.mark() }, for: .touchUpInside)
             cards[i] = c
+            if columns { side.addArrangedSubview(c); continue }
             page.addArrangedSubview(c)
             page.setCustomSpacing(10, after: c)
         }
+        if columns { page.addArrangedSubview(side) }
         note.numberOfLines = 0
         note.font = t.font(14)
         note.textAlignment = .center
@@ -152,10 +192,21 @@ final class ShellPlansController: UIViewController {
         mark()
         let rows: [(String, String)] = [("books.vertical", "Unlimited notebooks and pages"), ("signature", "My handwriting, also as a font for other apps"), ("eye.slash", "Handouts and practice sheets"), ("rectangle.on.rectangle.angled", "All your Anki decks"),
                                         ("text.quote", "Long recordings, written out"), ("cup.and.saucer", "Cookie oven and Café"), ("square.grid.2x2", "Every pet, widget and your own tapes")]
-        let list = UIStackView(arrangedSubviews: rows.map { row($0.0, $0.1) })
-        list.axis = .vertical
-        list.spacing = 9
-        page.addArrangedSubview(boxed(list))
+        func column(_ some: ArraySlice<(String, String)>) -> UIStackView {
+            let l = UIStackView(arrangedSubviews: some.map { row($0.0, $0.1) })
+            l.axis = .vertical
+            l.spacing = 9
+            return l
+        }
+        if columns {
+            let two = UIStackView(arrangedSubviews: [column(rows[..<4]), column(rows[4...])])
+            two.distribution = .fillEqually
+            two.alignment = .top
+            two.spacing = 20
+            page.addArrangedSubview(boxed(two))
+        } else {
+            page.addArrangedSubview(boxed(column(rows[...])))
+        }
         page.addArrangedSubview(label("If you stop, everything you wrote stays yours to open and export.", t.font(13), t.text2, centre: true))
     }
 
@@ -358,7 +409,8 @@ private final class PlanCard: UIControl {
     private let ring = UIImageView(), name = UILabel(), line = UILabel(), price = UILabel(), per = UILabel(), badge = UILabel()
     private let t: ShellTheme, accent: UIColor
 
-    init(theme: ShellTheme, accent: UIColor) {
+    /// `answers`: a column to compare with the ones beside it (nil: a row in a list)
+    init(theme: ShellTheme, accent: UIColor, answers: [(Bool, String)]? = nil) {
         t = theme
         self.accent = accent
         super.init(frame: .zero)
@@ -375,6 +427,7 @@ private final class PlanCard: UIControl {
         line.textColor = t.text2
         per.textColor = t.text2
         badge.textColor = accent
+        if let a = answers { column(a); return }
         price.textAlignment = .right
         per.textAlignment = .right
         let top = UIStackView(arrangedSubviews: [name, badge, UIView()])
@@ -400,6 +453,59 @@ private final class PlanCard: UIControl {
         isAccessibilityElement = true
         look()
     }
+
+    private func column(_ answers: [(Bool, String)]) {
+        price.font = t.font(30, .bold)
+        price.adjustsFontSizeToFitWidth = true
+        price.minimumScaleFactor = 0.6
+        line.isHidden = true
+        ring.setContentHuggingPriority(.required, for: .horizontal)
+        let top = UIStackView(arrangedSubviews: [name, UIView(), ring])
+        top.alignment = .center
+        let cost = UIStackView(arrangedSubviews: [price, per, UIView()])
+        cost.spacing = 6
+        cost.alignment = .lastBaseline
+        per.setContentCompressionResistancePriority(.required, for: .horizontal)
+        // (kept as an empty line where there is none: the prices stay level across)
+        badge.text = " "
+        let rule = UIView()
+        rule.backgroundColor = t.separator
+        rule.heightAnchor.constraint(equalToConstant: 1).isActive = true
+        let all = UIStackView(arrangedSubviews: [top, cost, badge, rule])
+        all.axis = .vertical
+        all.spacing = 6
+        all.setCustomSpacing(12, after: badge)
+        all.setCustomSpacing(12, after: rule)
+        for (yes, words) in answers {
+            let i = UIImageView(image: UIImage(systemName: yes ? "checkmark" : "minus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+            i.tintColor = yes ? accent : t.text3
+            i.contentMode = .center
+            i.widthAnchor.constraint(equalToConstant: 20).isActive = true
+            let l = UILabel()
+            l.text = words
+            l.font = t.font(14)
+            l.textColor = yes ? t.text : t.text2
+            l.numberOfLines = 0
+            let r = UIStackView(arrangedSubviews: [i, l])
+            r.spacing = 8
+            r.alignment = .firstBaseline
+            all.addArrangedSubview(r)
+            all.setCustomSpacing(9, after: r)
+        }
+        // equal heights: what's left over stays at the bottom
+        all.addArrangedSubview(UIView())
+        all.isUserInteractionEnabled = false
+        all.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(all)
+        NSLayoutConstraint.activate([
+            all.topAnchor.constraint(equalTo: topAnchor, constant: 16), all.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            all.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), all.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+        ])
+        tall = true
+        isAccessibilityElement = true
+        look()
+    }
+    private var tall = false
     required init?(coder: NSCoder) { fatalError() }
 
     func set(name n: String, price p: String, per w: String, line l: String, badge b: String?) {
@@ -407,8 +513,8 @@ private final class PlanCard: UIControl {
         price.text = p
         per.text = w
         line.text = l
-        badge.text = b
-        badge.isHidden = b == nil
+        badge.text = b ?? (tall ? " " : nil)
+        badge.isHidden = b == nil && !tall
         accessibilityLabel = [n, b ?? "", "\(p) \(w)", l].filter { !$0.isEmpty }.joined(separator: ". ")
     }
 
