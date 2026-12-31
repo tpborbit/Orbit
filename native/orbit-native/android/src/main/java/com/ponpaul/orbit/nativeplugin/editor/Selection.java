@@ -315,7 +315,7 @@ final class Selection {
                 ui.toast("Saved to My stickers");
             }));
         }
-        if (text) l.add(new Ui.Item("signature", "Turn into my handwriting", () -> toHandwriting(items)));
+        if (text && s.hand.list().length() > 0) l.add(new Ui.Item("signature", "Turn into my handwriting", () -> toHandwriting(items)));
         if (s.cfg.layers.length() > 0) l.add(new Ui.Item("layers", "Move to layer", () -> layers(at)));
         l.add(new Ui.Item("scissors", "Cut", s.clip::cut));
         l.add(new Ui.Item("copy", "Copy", () -> { s.clip.copy(); ui.toast("Copied"); }));
@@ -456,6 +456,12 @@ final class Selection {
 
     /** read what the writing says, correct it, write it again in My handwriting */
     private void editWords(List<EdObj> items) {
+        // words typed in My handwriting open again where they are; other writing is read, and you check the words first
+        if (HandInk.typed(items)) {
+            List<String> ids = new ArrayList<>();
+            for (EdObj o : items) ids.add(o.id);
+            if (s.hand.open(ids)) return;
+        }
         List<List<EdObj>> lines = HandRead.lines(items);
         if (lines.isEmpty()) return;
         List<EdObj> ink = new ArrayList<>();
@@ -465,18 +471,9 @@ final class Selection {
         HandRead.reader(s.prefs.getString("read-lang", "en-US"), r -> HandRead.words(r, lines, 0, new StringBuilder(), t -> ConvertText.sheet(s, t, ink, p)), ui::toast);
     }
 
-    private void toHandwriting(List<EdObj> items) { EdConfig.Page p = s.pages.selPage; s.pages.clearSelection(); toHandwriting(items, p); }
-    /** text boxes being written by hand: request → the box */
+    private void toHandwriting(List<EdObj> items) { s.pages.clearSelection(); s.hand.turnInto(items); }
+    /** Convert text › Edit words: request → the writing its new ink takes the place of */
     final Map<String, String> handwritten = new java.util.HashMap<>();
-    void toHandwriting(List<EdObj> items, EdConfig.Page p) {
-        for (EdObj o : items) if ("text".equals(o.type) && !o.data().optString("text").trim().isEmpty()) {
-            JSONObject d = o.data();
-            String rid = EdObj.newId();
-            handwritten.put(rid, o.id);
-            s.cmd("handwrite", "requestId", rid, "text", d.optString("text"), "pageId", p.id, "x", o.x + 4, "y", o.y + 4, "width", o.w - 8, "size", d.optDouble("fontSize", 20) * 1.2, "color", d.optString("color", "#1d1d1f"), "replaceIds", new org.json.JSONArray().put(o.id));
-        }
-        ui.toast("Writing it in your hand…");
-    }
 
     // MARK: held still
 

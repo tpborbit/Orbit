@@ -563,7 +563,10 @@ final class ToolPanels {
     }
 
     void text(View anchor) {
-        LinearLayout c = ui.col();
+        LinearLayout all = ui.col(), c = ui.col(), own = ui.col();
+        all.addView(c);
+        all.addView(own);
+        own.setVisibility(View.GONE);
         c.addView(ui.head("Kind"));
         Ui.Flow f = ui.flow(8);
         Ui.Pop[] pop = new Ui.Pop[1];
@@ -573,9 +576,18 @@ final class ToolPanels {
         c.addView(favourites(x -> { for (String k : FAV) if (x.has(k)) put(cfg.text, k, x.opt(k)); else if (!k.equals("variant")) cfg.text.remove(k); pop[0].close(); }, () -> cfg.text));
         c.addView(ui.slider("Size", cfg.text.optDouble("fontSize", 20), 8, 96, Ui::one, v -> put(cfg.text, "fontSize", Math.round(v))));
         c.addView(ui.toggle("Underline", null, cfg.text.optBoolean("underline"), v -> put(cfg.text, "underline", v)));
-        c.addView(ui.button("Convert text", false, () -> { pop[0].close(); ConvertText.sheet(s, "", null, s.page()); }), ui.m(Ui.full(), 0, 10, 0, 0));
+        // My handwriting: its name opens its settings, the switch turns it on
+        Runnable[] mine = new Runnable[1];
+        mine[0] = () -> {
+            own.removeAllViews();
+            own.addView(s.hand.settings(() -> { own.setVisibility(View.GONE); c.setVisibility(View.VISIBLE); }, () -> pop[0].close(), () -> mine[0].run()));
+            own.setVisibility(View.VISIBLE);
+            c.setVisibility(View.GONE);
+        };
+        c.addView(s.hand.row(() -> pop[0].close(), mine[0]), ui.m(Ui.full(), 0, 8, 0, 0));
+        c.addView(ui.button("Convert text", false, () -> { pop[0].close(); ConvertText.sheet(s, "", null, s.page()); }), ui.m(Ui.full(), 0, 8, 0, 0));
         c.addView(ui.hint("Tap the page to type. Tap typed words to change them."));
-        pop[0] = show(c, anchor, 344);
+        pop[0] = show(all, anchor, 344);
     }
 
     static final String[] FAV = {"font", "fontSize", "color", "bold", "italic", "underline", "variant"};

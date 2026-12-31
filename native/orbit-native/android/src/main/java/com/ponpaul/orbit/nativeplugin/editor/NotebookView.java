@@ -200,7 +200,7 @@ final class NotebookView extends View {
     static final class Snap { Bitmap bmp; RectF r; String at = ""; double x, y, w, h, rot; boolean placed, animated; }
     final Map<String, Snap> snaps = new HashMap<>();
     final Gifs gifs = new Gifs(this);
-    boolean moving(String id) { return lifted.containsKey(id) || id.equals(hideId); }
+    boolean moving(String id) { return lifted.containsKey(id) || id.equals(hideId) || waitingInk.contains(id); }
 
     // PDF page images (at most ~140 MB of them)
     private final LinkedHashMap<String, Bitmap> pdf = new LinkedHashMap<>(8, 0.75f, true);
@@ -251,6 +251,8 @@ final class NotebookView extends View {
     private double shX0, shY0, shX1, shY1;
     private boolean shaping;
     String hideId;
+    /** text boxes waiting for their ink: hidden while the ink shown as they were typed stays up */
+    final java.util.Set<String> waitingInk = new java.util.HashSet<>();
     private float tapX, tapY;
     private boolean tapping;
     /** the connector tool: the first item tapped */
@@ -868,7 +870,7 @@ final class NotebookView extends View {
     /** a page's items, those that reach `in` (null: all) */
     private void drawItems(Canvas c, EdConfig.Page p, RectF in) {
         for (EdObj o : model.on(p.owner)) {
-            if (lifted.containsKey(o.id) || o.id.equals(hideId)) continue;
+            if (lifted.containsKey(o.id) || o.id.equals(hideId) || waitingInk.contains(o.id)) continue;
             if (in != null && !"connector".equals(o.type) && !RectF.intersects(in, reach(o))) continue;
             if (!quiz.isEmpty() && covered(o)) continue;
             drawItem(c, o);
@@ -1301,6 +1303,14 @@ final class NotebookView extends View {
 
     // MARK: the selection
 
+    /** typed handwriting (the Text tool opens its words) */
+    HandInk typedInk;
+    private boolean openTyped() {
+        List<EdObj> l = new ArrayList<>();
+        for (String i : sel) if (model.objs.containsKey(i)) l.add(model.objs.get(i));
+        return HandInk.typed(l) && typedInk.open(new ArrayList<>(sel));
+    }
+
     void select(EdConfig.Page p, List<String> ids) {
         sel.clear();
         selPage = p;
@@ -1667,6 +1677,7 @@ final class NotebookView extends View {
                 lifted.clear();
                 // a tap on the only thing selected: type in it, else its menu again
                 EdObj o = sel.size() == 1 ? model.objs.get(sel.get(0)) : null;
+                if (selHandle == MOVE && typedInk != null && "text".equals(tool) && openTyped()) return;
                 if (selHandle == MOVE && o != null && "text".equals(o.type) && listener != null) { EdConfig.Page p = selPage; clearSelection(); listener.textTap(p, 0, 0, o); return; }
                 if (listener != null && selBox != null) listener.selection(screenBox());
                 return;
@@ -2008,6 +2019,9 @@ final class NotebookView extends View {
 
     private void textTapAt(EdConfig.Page p, double x, double y) {
         if (listener == null) return;
+        // words typed in My handwriting: like a text box — a tap selects them, a tap on them again types
+        List<String> ink = typedInk == null ? null : typedInk.at(p, x, y);
+        if (ink != null) { select(p, ink); return; }
         EdObj o = itemAt(p, x, y, false);
         if (o != null && cardTap(o, x, y)) return;
         if (o != null && (!"text".equals(o.type) || model.fixed(o))) o = null;

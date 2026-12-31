@@ -181,7 +181,7 @@ export function glyphFrom(key: string, strokes: number[][]): Glyph {
   return { strokes: strokes.map((s) => s.map((v, i) => (i % 3 === 0 ? r(v - ox) : r(v)))), advance: mark ? 0 : r(max - min + 0.16) }
 }
 
-export function HandwritingGrid({ id, onClose }: { id: string | null; onClose: () => void }) {
+export function HandwritingGrid({ id, onClose, learn }: { id: string | null; onClose: () => void; learn?: boolean }) {
   const settings = useSettings()
   const stored = useLiveQuery(async () => (id ? ((await db.handwritings.get(id)) ?? null) : null), [id])
   const count = useLiveQuery(() => db.handwritings.count(), [])
@@ -197,7 +197,7 @@ export function HandwritingGrid({ id, onClose }: { id: string | null; onClose: (
   const [finger, setFinger] = useState(() => (localStorage.getItem('orbit-hw-finger') ?? String(settings.inputMode === 'finger-draw')) === 'true')
   const [drawn, setDrawn] = useState<number[][]>([])
   const [clearNo, setClearNo] = useState(0)
-  const [learning, setLearning] = useState(false)
+  const [learning, setLearning] = useState(!!learn)
   /** you tapped a tile to redo one letter: stay on it */
   const picked = useRef(false)
   const timer = useRef(0)

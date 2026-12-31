@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
 import { ArrowDown, ArrowUp, Bell, BookOpen, CalendarDays, Cloud, CloudAlert, CloudCheck, FileText, Lock, PanelLeft, Palette, PawPrint, PencilLine, RefreshCw, Signature, SlidersHorizontal, Smartphone, Sparkles, UserRound, WifiOff, HardDrive } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { NavCustomizer } from '../../app/NavCustomizer'
 import { useHiddenNav } from '../../app/hiddenNav'
 import { NAV } from '../../app/nav'
@@ -92,7 +92,13 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
   const [ask, setAsk] = useState<null | 'account' | 'all'>(null)
   const [typed, setTyped] = useState('')
   const [report, setReport] = useState<string | null>(null)
-  const [grid, setGrid] = useState<{ id: string | null } | null>(null)
+  const [grid, setGrid] = useState<{ id: string | null; learn?: boolean } | null>(null)
+  // the Android notebook's "Edit letters…" and "Learn from my words" come here with the handwriting
+  const [asked] = useSearchParams()
+  useEffect(() => {
+    const id = asked.get('hw')
+    if (id) setGrid({ id, learn: asked.get('learn') === '1' })
+  }, [asked])
   const [fontPick, setFontPick] = useState(false)
   const [plans, setPlans] = useState(false)
   const [tryFree, setTryFree] = useState(() => localStorage.getItem('samut-try-free') === '1')
@@ -573,7 +579,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     <>
       {bars.sheet}
       {desk && <ColorSheet title={desk === 'deskDark' ? 'Around the pages · dark theme' : 'Around the pages · light theme'} start={prefs[desk] || (desk === 'deskDark' ? '#121217' : '#f6f6f6')} onDone={(hex) => setPref({ [desk]: hex })} onClose={() => setDesk(null)} />}
-      {grid && <HandwritingGrid id={grid.id} onClose={() => setGrid(null)} />}
+      {grid && <HandwritingGrid id={grid.id} learn={grid.learn} onClose={() => setGrid(null)} />}
       <PaperSheet open={fontPick} onClose={() => setFontPick(false)} title="Which handwriting?" width={420}>
         <PaperGroup>
           {hands.map((h) => (
