@@ -1,0 +1,35 @@
+/* My handwriting: the grid and the writing box, the whole screen */
+.hw { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg); color: var(--text); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.hw > header { display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--separator); }
+.hw-name { display: flex; flex: 1; min-width: 0; align-items: center; gap: 6px; min-height: 44px; text-align: left; }
+.hw-name b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hw-name small { font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.hw-icon { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; }
+.hw-body { flex: 1; min-height: 0; display: flex; flex-direction: column-reverse; }
+.hw-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; }
+.hw-tiles { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); grid-auto-rows: 58px; gap: 6px; align-content: start; }
+.hw-tiles button { position: relative; border: 1px solid var(--separator); border-radius: 10px; background: var(--glass-solid); overflow: hidden; }
+.hw-tiles button[aria-pressed='true'] { border: 2px solid var(--accent); }
+.hw-tiles small { position: absolute; top: 2px; left: 6px; font-size: 12px; color: var(--text-2); }
+.hw-tiles em { position: absolute; top: 2px; right: 6px; font-size: 10px; font-style: normal; color: var(--accent-text); }
+.hw-tiles svg { width: 100%; height: 100%; padding-top: 8px; fill: none; stroke: currentColor; stroke-width: 0.06; stroke-linecap: round; stroke-linejoin: round; }
+.hw-write { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--separator); }
+.hw-caption { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.hw-pickers { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.hw-pad { display: block; flex: none; width: 100%; border: 2px solid var(--accent); border-radius: 16px; background: var(--glass-solid); touch-action: none; cursor: crosshair; }
+.hw-pad text { font-size: 10px; font-weight: 500; fill: var(--text-3); pointer-events: none; }
+.hw-pad text.hw-ghost { font-weight: 400; fill: var(--text); opacity: 0.13; }
+.hw-guide { stroke: var(--accent); stroke-opacity: 0.3; stroke-dasharray: 6 5; }
+.hw-base { stroke: var(--accent); stroke-opacity: 0.6; stroke-width: 1.5; }
+.hw-ink, .hw-old { fill: none; stroke: var(--text); stroke-width: 3.4px; stroke-linecap: round; stroke-linejoin: round; }
+.hw-ink path, .hw-old path { vector-effect: non-scaling-stroke; }
+.hw-old { opacity: 0.3; }
+.hw-finger { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 13px; color: var(--text-2); }
+.hw-finger input { width: 20px; height: 20px; accent-color: var(--accent); }
+.hw-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.hw-line { font-size: 24px; font-weight: 600; }
+.hw-preview svg { display: block; width: 100%; height: 44px; fill: none; stroke: var(--text); stroke-linecap: round; stroke-linejoin: round; }
+@media (min-width: 900px) and (min-height: 520px) {
+  .hw-body { flex-direction: row; }
+  .hw-write { width: 56%; border-top: 0; border-left: 1px solid var(--separator); overflow-y: auto; }
+}
