@@ -61,8 +61,8 @@ main{background:var(--page)}
 .peel p{color:#c9d5e1;margin-top:18px;max-width:24em}
 .paper{position:relative;transform:rotate(-1.2deg);container-type:inline-size;touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;cursor:crosshair;border-radius:8px;overflow:hidden;background:var(--page);color:var(--ink);box-shadow:0 30px 60px -34px #000}
 .sheet{padding:34px 36px 30px;font:400 clamp(18px,1.9vw,23px)/2.1 var(--f);background-image:linear-gradient(transparent calc(100% - 1.5px),#26384d22 0);background-size:100% 2.1em;background-position:0 28px}
-.sheet .tl{font-weight:600;color:#a2493d}.paper img.own{width:100%;max-height:62vh;object-fit:cover;pointer-events:none}
-.paper.mine .sheet{display:none}
+.sheet .tl{font-weight:600;color:#a2493d}.p4{--th:clamp(44px,8.6cqw,70px)}
+.tape.p4::after{inset:-7px -4px}
 .tape{font:inherit;color:inherit;border:0;background:none;padding:0 14px;position:relative;cursor:pointer;line-height:1.5;border-radius:0}
 .tape::after{content:"";position:absolute;inset:-1px -4px;background:var(--pt);transform-origin:0 50%;transition:transform .45s cubic-bezier(.5,0,.2,1)}
 .lay{--th:clamp(26px,4.8cqw,40px);position:absolute;height:var(--th);transform-origin:0 50%;border:0;background:none;padding:0;margin-top:calc(var(--th)/-2);cursor:pointer}
@@ -72,7 +72,8 @@ main{background:var(--page)}
 .p1{--pt:radial-gradient(#fff 22%,transparent 25%) 0 0/14px 14px #9fb9cf}
 .p2{--pt:linear-gradient(90deg,#fff8 1px,transparent 1px) 0 0/12px 12px,linear-gradient(#fff8 1px,transparent 1px) 0 0/12px 12px #cfc79c}
 .p3{--pt:linear-gradient(#f0d58a 0 0) 0 22%/100% 2px no-repeat,linear-gradient(#f0d58a 0 0) 0 78%/100% 2px no-repeat #6f8ba6}
-.rolls{display:flex;gap:12px;margin-top:26px}
+.roll.add{display:grid;place-items:center;background:var(--pt,none);border:2px dashed #9fb1c4;color:#fff}.roll.add svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}.roll.add.full{border:0}.roll.add.full svg{display:none}
+.rolls{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
 .roll{width:62px;height:44px;border:0;border-radius:8px;background:var(--pt);cursor:pointer;outline-offset:3px;transition:transform .35s cubic-bezier(.22,1.6,.36,1)}.roll[aria-pressed=true]{outline:3px solid #fff;transform:translateY(-4px) rotate(-3deg)}
 .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.peel p.pv{font-size:15px;margin-top:14px}
 .hint{position:absolute;left:12%;bottom:12px;width:46%;height:30px;pointer-events:none;opacity:0}.live .hint{animation:hint 2.6s .8s ease-in-out 2}
@@ -189,8 +190,8 @@ html{scroll-padding-top:120px}.hero{margin-top:-108px;padding-top:108px}.o{--w:v
 <div class="wn" data-r="3" style="background:#ded9c5;--l:10%;--v:59%;--lm:3%"><span lang="th">จับมือถืออีกแล้ว</span><span lang="en">Picked up my phone again</span></div>
 <div class="wn" data-r="-4" style="background:#d8d0ea;--l:43%;--v:65%;--lm:46%"><span lang="th">เริ่มจากบทไหนดี</span><span lang="en">Which chapter do I start with?</span></div>
 </div></section>
-<section class="peel" id="write"><div class="wrap"><div><h2><span lang="th">ปิดคำตอบด้วยเทป แล้วลองตอบเอง</span><span lang="en">Tape over the answer, then try it yourself</span></h2><p><span lang="th">แตะเทปเพื่อลอกออก หรือเลือกลาย แล้วลากนิ้วบนกระดาษเพื่อติดเอง</span><span lang="en">Tap a tape to peel it. Or pick a pattern and drag across the paper to stick your own.</span></p><div class="rolls" role="group" aria-label="Tape"><button class="roll p0" type="button" aria-label="Tape 1" aria-pressed="true"></button><button class="roll p1" type="button" aria-label="Tape 2" aria-pressed="false"></button><button class="roll p2" type="button" aria-label="Tape 3" aria-pressed="false"></button><button class="roll p3" type="button" aria-label="Tape 4" aria-pressed="false"></button></div>
-<div class="acts"><button class="again" id="own" type="button"><span lang="th">ใช้หน้าโน้ตของคุณเอง</span><span lang="en">Use your own page</span></button><button class="again" id="back" type="button"><span lang="th">ติดกลับทั้งหมด</span><span lang="en">Put them all back</span></button><button class="again" id="clear" type="button" hidden><span lang="th">เริ่มใหม่</span><span lang="en">Start over</span></button></div><input id="file" type="file" accept="image/*" hidden><p class="say" role="status"></p><p class="pv"><span lang="th">รูปของคุณอยู่ในเครื่องเท่านั้น ไม่ถูกส่งไปไหน</span><span lang="en">Your picture stays on your device. It is not sent anywhere.</span></p></div>
+<section class="peel" id="write"><div class="wrap"><div><h2><span lang="th">ปิดคำตอบด้วยเทป แล้วลองตอบเอง</span><span lang="en">Tape over the answer, then try it yourself</span></h2><p><span lang="th">แตะเทปเพื่อลอกออก เลือกลายหรือใช้รูปของคุณเอง แล้วลากนิ้วบนกระดาษเพื่อติดเพิ่ม</span><span lang="en">Tap a tape to peel it. Pick a pattern or your own picture, then drag across the paper to stick more.</span></p><div class="rolls" role="group" aria-label="Tape"><button class="roll p0" type="button" aria-label="Tape 1" aria-pressed="true"></button><button class="roll p1" type="button" aria-label="Tape 2" aria-pressed="false"></button><button class="roll p2" type="button" aria-label="Tape 3" aria-pressed="false"></button><button class="roll p3" type="button" aria-label="Tape 4" aria-pressed="false"></button><button class="roll add" type="button" aria-label="Your picture" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+<div class="acts"><button class="again" id="own" type="button"><span lang="th">ใช้รูปของคุณเป็นลายเทป</span><span lang="en">Put your picture on the tape</span></button><button class="again" id="back" type="button"><span lang="th">ติดกลับทั้งหมด</span><span lang="en">Put them all back</span></button><button class="again" id="clear" type="button" hidden><span lang="th">เริ่มใหม่</span><span lang="en">Start over</span></button></div><input id="file" type="file" accept="image/*" hidden><p class="say" role="status"></p><p class="pv"><span lang="th">รูปของคุณอยู่ในเครื่องเท่านั้น ไม่ถูกส่งไปไหน</span><span lang="en">Your picture stays on your device. It is not sent anywhere.</span></p></div>
 <div class="paper"><div class="sheet"><span class="tl"><span lang="th">ชีววิทยา บทที่ 3</span><span lang="en">Biology, chapter 3</span></span><br><span lang="th">โรงงานพลังงานของเซลล์คือ</span><span lang="en">The power plant of the cell is the</span> <button class="tape p0" aria-expanded="false" aria-label="tape"><span lang="th">ไมโทคอนเดรีย</span><span lang="en">mitochondrion</span></button><br><span lang="th">พืชสร้างอาหารที่</span><span lang="en">Plants make food in the</span> <button class="tape p1" aria-expanded="false" aria-label="tape"><span lang="th">คลอโรพลาสต์</span><span lang="en">chloroplast</span></button><br><span lang="th">คนเรามีโครโมโซม</span><span lang="en">Humans have</span> <button class="tape p2" aria-expanded="false" aria-label="tape"><span lang="th">46 แท่ง</span><span lang="en">46 chromosomes</span></button><br><span lang="th">ข้อมูลพันธุกรรมเก็บอยู่ใน</span><span lang="en">Genes are kept in</span> <button class="tape p0" aria-expanded="false" aria-label="tape"><span lang="th">DNA</span><span lang="en">DNA</span></button><br><br></div><div class="hint p0"></div></div></div></section>
 <section class="clip" id="watch"><div class="wrap"><div class="desk"><div class="nt"><b><span lang="th">หัวใจ 4 ห้อง</span><span lang="en">The heart, 4 rooms</span></b><b><span lang="th">ขวารับเลือดจากตัว</span><span lang="en">Right side: from the body</span></b><b><span lang="th">ส่งไปปอด</span><span lang="en">then to the lungs</span></b><b><span lang="th">ซ้ายส่งไปทั่วตัว</span><span lang="en">Left side: to the body</span></b></div>
 <div class="vid"><svg class="sc" viewBox="0 0 320 180" aria-hidden="true"><path pathLength="1" d="M120 146C70 112 50 84 58 58c8-26 42-30 62-4 20-26 54-22 62 4 8 26-12 54-62 88Z"/><path class="b" pathLength="1" d="M120 54v90M62 88h116"/><path class="c3" pathLength="1" d="M84 74c-24-10-44-14-62-40m2 14-2-14 14 3"/><path class="d" pathLength="1" d="M156 112c22 14 32 22 46 40m-14-3 14 3-1-15"/><g class="who"><rect x="232" y="112" width="62" height="80" rx="24" fill="#d3e0ec"/><circle style="fill:#f0cdb0;stroke:none;animation:none" cx="263" cy="86" r="24"/><rect x="238" y="58" width="50" height="22" rx="11" fill="#26384d"/><circle style="fill:#26384d;stroke:none;animation:none" cx="255" cy="88" r="2.6"/><circle style="fill:#26384d;stroke:none;animation:none" cx="272" cy="88" r="2.6"/></g></svg>
@@ -245,34 +246,39 @@ const io=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return
 $$('.c,.paper').forEach(e=>io.observe(e));
 /* tape: tap to peel, drag to stick your own */
 const paper=$('.paper'),rolls=$$('.roll'),file=$('#file');let pat=0,cur=null,moved=false,url=null;
-rolls.forEach((b,i)=>b.onclick=()=>{pat=i;rolls.forEach((c,j)=>c.setAttribute('aria-pressed',j===i))});
+const choose=i=>{pat=i;rolls.forEach((c,j)=>c.setAttribute('aria-pressed',j===i))};let mine=null;
+rolls.forEach((b,i)=>b.onclick=()=>i<4||mine?choose(i):file.click());
 paper.addEventListener('click',e=>{if(moved){moved=false;return}const b=e.target.closest('.tape,.lay');if(b)b.setAttribute('aria-expanded',b.getAttribute('aria-expanded')!=='true')});
 const at=e=>{const b=paper.getBoundingClientRect(),s=paper.offsetWidth/b.width;return[(e.clientX-b.left)*s,(e.clientY-b.top)*s]};
-const size=()=>{const any=$('.lay',paper)||paper.classList.contains('mine');$('#clear').hidden=!any};
+const size=()=>{const any=$('.lay',paper)||mine;$('#clear').hidden=!any};
 paper.addEventListener('pointerdown',e=>{if(e.button)return;moved=false;$('.hint')?.remove();cur={a:at(e),x:e.clientX,y:e.clientY,id:e.pointerId,el:null}});
 paper.addEventListener('pointermove',e=>{if(!cur||e.pointerId!==cur.id)return;
-  if(!cur.el){if(Math.hypot(e.clientX-cur.x,e.clientY-cur.y)<9)return;paper.setPointerCapture(cur.id);moved=true;const b=cur.el=document.createElement('button');b.type='button';b.className='lay p'+pat;b.setAttribute('aria-expanded','false');b.setAttribute('aria-label','tape');paper.append(b)}
+  if(!cur.el){if(Math.hypot(e.clientX-cur.x,e.clientY-cur.y)<9)return;paper.setPointerCapture(cur.id);moved=true;const b=cur.el=document.createElement('button');b.type='button';b.className='lay p'+pat;if(pat===4)b.style.setProperty('--pt',mine);b.setAttribute('aria-expanded','false');b.setAttribute('aria-label','tape');paper.append(b)}
   const w=paper.offsetWidth,[x,y]=cur.a,[u,v]=at(e);let g=Math.atan2(v-y,u-x)*180/Math.PI;const c=Math.round(g/180)*180;if(Math.abs(g-c)<7)g=c;
   const T=cur.el.offsetHeight;let L=Math.max(Math.hypot(u-x,v-y),T*3.5),X=x,Y=y;if(Math.abs(g)>90){X=x+Math.cos(g*Math.PI/180)*L;Y=y+Math.sin(g*Math.PI/180)*L;g+=g>0?-180:180}
   Object.assign(cur.el.style,{left:X/w*100+'cqw',top:Y/w*100+'cqw',width:L/w*100+'cqw',rotate:g+'deg'})});
 const done=()=>{if(cur&&cur.el){setTimeout(()=>moved=false,60)}cur=null;size()};
 paper.addEventListener('pointerup',done);paper.addEventListener('pointercancel',done);
 $('#back').onclick=()=>$$('.tape,.lay',paper).forEach(b=>b.setAttribute('aria-expanded','false'));
-const wipe=()=>{$$('.lay',paper).forEach(e=>e.remove());$('.own',paper)?.remove();paper.classList.remove('mine');if(url)URL.revokeObjectURL(url);url=null;size()};
+/* your picture, over and over along the tape */
+const answers=$$('.tape',paper),was=answers.map(b=>b.className);
+const paint=u=>{mine=u&&`url("${u}") 0 50%/auto 100% repeat-x`;const a=rolls[4];a.classList.toggle('full',!!u);u?a.style.setProperty('--pt',`url("${u}") 50%/cover`):a.style.removeProperty('--pt');
+  answers.forEach((b,i)=>{b.className=u?'tape p4':was[i];u?b.style.setProperty('--pt',mine):b.style.removeProperty('--pt');b.setAttribute('aria-expanded','false')});choose(u?4:0);size()};
+const wipe=()=>{$$('.lay',paper).forEach(e=>e.remove());paint(null);if(url)URL.revokeObjectURL(url);url=null;size()};
 $('#clear').onclick=()=>{wipe();$('#back').click()};
 $('#own').onclick=()=>file.click();
-const say=k=>{const m={wait:['กำลังเปิดรูป…','Opening your picture…'],bad:['เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่น หรือใช้ภาพหน้าจอของโน้ต','This picture could not be opened. Try another one, or a screenshot of your note.']}[k];$('.say').innerHTML=m?`<span lang="th">${m[0]}</span><span lang="en">${m[1]}</span>`:''};
+const say=k=>{const m={ok:['ได้เทปลายรูปของคุณแล้ว ลากนิ้วบนกระดาษเพื่อติดเพิ่ม','Your tape is ready. Drag across the paper to stick more.'],wait:['กำลังเปิดรูป…','Opening your picture…'],bad:['เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่น หรือใช้ภาพหน้าจอของโน้ต','This picture could not be opened. Try another one, or a screenshot of your note.']}[k];$('.say').innerHTML=m?`<span lang="th">${m[0]}</span><span lang="en">${m[1]}</span>`:''};
 const load=b=>new Promise((ok,no)=>{const u=URL.createObjectURL(b),i=new Image();i.onload=()=>ok([i,u]);i.onerror=()=>{URL.revokeObjectURL(u);no()};i.src=u});
 const heic=async f=>{const h=new TextDecoder('latin1').decode(await f.slice(4,32).arrayBuffer());return/^ftyp/.test(h)&&/hei|hev|mif1|msf1/.test(h)};
-/* any photo becomes a page-sized picture first: big ones are slow, and Chrome cannot show HEIC */
+/* any photo becomes a small picture first: big ones are slow, and Chrome cannot show HEIC */
 async function prepare(f){
   f=new Blob([await f.arrayBuffer()],{type:f.type});let got;
   try{got=await load(f)}catch(e){if(!await heic(f))throw e;const{heicTo}=await import('/samut/heic/heic-to.js');got=await load(await heicTo({blob:f,type:'image/jpeg',quality:.9}))}
-  const[i,u]=got,k=Math.min(1,1600/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,i.naturalWidth*k);c.height=Math.max(1,i.naturalHeight*k);
+  const[i,u]=got,k=Math.min(1,360/Math.min(i.naturalWidth,i.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,i.naturalWidth*k);c.height=Math.max(1,i.naturalHeight*k);
   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);
   const b=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.88));if(!b)throw 0;return load(b)}
 file.onchange=async()=>{const f=file.files[0];if(!f)return;const o=$('#own');o.disabled=true;say('wait');
-  try{const[i,u]=await prepare(f);wipe();url=u;i.className='own';i.alt='';i.draggable=false;paper.prepend(i);paper.classList.add('mine');say();size();paper.scrollIntoView({block:'center',behavior:still?'auto':'smooth'})}catch(e){say('bad')}
+  try{const[,u]=await prepare(f);const old=url;url=u;paint(u);$$('.lay.p4',paper).forEach(b=>b.style.setProperty('--pt',mine));if(old)URL.revokeObjectURL(old);say('ok');paper.scrollIntoView({block:'center',behavior:still?'auto':'smooth'})}catch(e){say('bad')}
   o.disabled=false;file.value=''};
 /* the clip over the page */
 const desk=$('.desk'),vid=$('.vid');new IntersectionObserver(e=>desk.classList.toggle('live',e.at(-1).isIntersecting),{threshold:.2}).observe(desk);
