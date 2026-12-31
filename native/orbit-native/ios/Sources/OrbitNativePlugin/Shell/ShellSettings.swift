@@ -1645,7 +1645,7 @@ extension ShellSettings {
         for (title, hint, items) in groups {
             rows.append(.link(title, hint, { [weak self] in self?.itemSheet(title, items) }))
         }
-        rows.append(.button("Reset bar colours", "Everything back to Auto", "Reset", false, { OrbitShell.command("barStyle", ["style": "auto"]) }))
+        rows.append(.button("Reset bar colours", "Back to how Samut comes", "Reset", false, { OrbitShell.command("barStyle", ["style": "paper"]) }))
         return rows
     }
 

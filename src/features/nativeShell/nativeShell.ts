@@ -1459,7 +1459,7 @@ export function useNativeShellBridge() {
         case 'barStyle':
         case 'tabMode': {
           // a ready-made bar style (sets everything at once) or how notebook tabs are coloured
-          const { loadToolOptions } = await import('../../canvas/store')
+          const { loadToolOptions, PAPER_BARS } = await import('../../canvas/store')
           const o = loadToolOptions()
           if (c.cmd === 'tabMode') {
             const m = s('mode')
@@ -1468,8 +1468,8 @@ export function useNativeShellBridge() {
           } else {
             const style = s('style')
             const looks: Record<string, Partial<typeof o>> = {
-              auto: { toolbarColor: '', toolbarInk: '', headerColor: '', headerInk: '', tabMode: '', barItems: {}, barStyle: '' },
-              paper: { toolbarColor: '', toolbarInk: '', headerColor: 'theme:pDark', headerInk: '', tabMode: 'paper', barItems: {}, barStyle: 'paper' },
+              auto: { toolbarColor: '', toolbarInk: '', headerColor: '', headerInk: '', tabMode: '', barItems: {}, barStyle: 'auto' },
+              paper: { ...PAPER_BARS, barItems: {} },
               accent: { toolbarColor: 'theme', toolbarInk: '', headerColor: 'theme', headerInk: 'theme:accentText', tabMode: 'one', barItems: {}, barStyle: 'accent' },
               own: { barStyle: 'own' },
             }

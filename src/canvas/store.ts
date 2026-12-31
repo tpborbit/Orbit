@@ -70,6 +70,16 @@ export interface ToolOptions {
   text: { variant: TextVariant; color: string; fontSize: number; font: FontKey }
 }
 
+/** the notebook's bars as they come: tabs in the Paper colours in turn, the top bar in the theme's dark colour, the
+ *  toolbar in the theme's own, icons dark or light by themselves */
+export const PAPER_BARS = { toolbarColor: 'theme', toolbarInk: '', headerColor: 'theme:pDark', headerInk: '', tabMode: 'paper', barItems: {}, barStyle: 'paper' } satisfies Partial<ToolOptions>
+/** never chosen here (Clear is kept as 'auto'), in Samut's Paper theme */
+function barsOf(p: Partial<ToolOptions>): Partial<ToolOptions> {
+  const chosen = p.barStyle || p.toolbarColor || p.toolbarInk || p.headerColor || p.headerInk || p.tabMode || Object.keys(p.barItems ?? {}).length
+  const style = typeof document === 'undefined' ? undefined : document.documentElement?.dataset?.uiStyle
+  return chosen || (style && style !== 'paper') ? p : { ...p, ...PAPER_BARS }
+}
+
 export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
   ink: {
     fountain: { color: '#1d1d1f', size: 3, sizes: [2, 3, 5] },
@@ -433,7 +443,7 @@ export function loadToolOptions(): ToolOptions {
   try {
     const raw = localStorage.getItem('orbit-tool-options')
     if (raw) {
-      const p = JSON.parse(raw) as Partial<ToolOptions>
+      const p = barsOf(JSON.parse(raw) as Partial<ToolOptions>)
       const ink = { ...DEFAULT_TOOL_OPTIONS.ink }
       for (const k of Object.keys(ink) as Array<keyof typeof ink>) {
         const saved = p.ink?.[k] as Partial<InkOptions> | undefined
@@ -479,7 +489,7 @@ export function loadToolOptions(): ToolOptions {
   } catch {
     /* ignore */
   }
-  return DEFAULT_TOOL_OPTIONS
+  return { ...DEFAULT_TOOL_OPTIONS, ...barsOf({}) }
 }
 
 /** Create a new object record with defaults. */
