@@ -145,8 +145,8 @@ import { restoreVersion, snapshotDoc, versionList } from '../versions/versions'
 
 const SHELL_OFF_KEY = 'orbit-native-shell-off'
 export function nativeShellAvailable() {
-  // iPad, and Android (its own native sidebar and Notebooks, beside the web pages)
-  return (isIosApp || isAndroidApp) && nativeEditorAvailable()
+  // the iPad only: on Android every page, the tabs and Notebooks included, is drawn by the web app (src/app/paper)
+  return isIosApp && nativeEditorAvailable()
 }
 export function nativeShellEnabled() {
   try {
@@ -381,7 +381,7 @@ const FAILED: Record<string, string> = {
 }
 
 const makingDay = new Map<string, Promise<OrbitDocument>>()
-function getDayNotebook(date: string): Promise<OrbitDocument> {
+export function getDayNotebook(date: string): Promise<OrbitDocument> {
   // (tapped twice: one notebook, not two)
   const busy = makingDay.get(date)
   if (busy) return busy

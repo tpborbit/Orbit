@@ -231,7 +231,7 @@ export function FolderPickerDialog({
   return (
     <GlassDialog open={open} onClose={onClose} title={title} width={440}>
       <div className="flex flex-col gap-0.5">
-        {row(undefined, 'All documents (top level)', 0)}
+        {row(undefined, 'Notebooks', 0)}
         {tree.map(({ f, depth }) => row(f.id, f.name, depth + 1))}
       </div>
       <form
@@ -244,10 +244,12 @@ export function FolderPickerDialog({
           onPick(f.id)
         }}
       >
+        <div className="min-w-0 flex-1">
         <Field label="New folder">
-          <input className="field" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Folder name" />
+          <input className="field w-full" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Folder name" />
         </Field>
-        <select className="field" value={parentForNew ?? ''} onChange={(e) => setParentForNew(e.target.value || undefined)} aria-label="Inside">
+        </div>
+        <select className="field max-w-[34%] min-w-0 shrink" value={parentForNew ?? ''} onChange={(e) => setParentForNew(e.target.value || undefined)} aria-label="Inside">
           <option value="">Top level</option>
           {tree.map(({ f, depth }) => (
             <option key={f.id} value={f.id}>
