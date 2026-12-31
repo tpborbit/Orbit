@@ -194,7 +194,7 @@ final class ToolOptions {
     interface Pick { void on(String hex); }
     /** the palette in use, all of it; tap the lit one to change it, ＋ for more */
     private void colours(String kind, String now, Pick pick) {
-        ColorPanel cp = new ColorPanel(s, kind);
+        ColorPanel cp = new ColorPanel(s, kind).onBar();
         List<String> pal = cp.palette();
         boolean in = false;
         for (int i = 0; i < pal.size(); i++) {
@@ -204,13 +204,70 @@ final class ToolOptions {
             final int k = i;
             View[] d = new View[1];
             d[0] = ui.dot(c, 24, on, "Colour " + c, () -> { if (on) cp.open(d[0], now, k, pick::on); else pick.on(c); });
+            holdToMove(d[0], cp, k, pal.size());
             l.addView(d[0], bar.cell(35, 42));
         }
         // a colour that isn't in the palette
         if (!in && !now.isEmpty()) { View[] d = new View[1]; d[0] = ui.dot(now, 24, true, "Colour " + now, () -> cp.open(d[0], now, -1, pick::on)); l.addView(d[0], bar.cell(35, 42)); }
-        FrameLayout f = ui.icon("palette", "More colours and palettes", 20, ui.ink, null);
-        f.setOnClickListener(x -> cp.open(f, now, -1, pick::on));
-        l.addView(f, bar.cell(40, 42));
+        // the rainbow +
+        View plus = ui.drawn(c -> {
+            Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
+            float x = Ui.vw / 2f, y = Ui.vh / 2f;
+            int[] hues = {0xffff3b30, 0xffffcc00, 0xff34c759, 0xff0a84ff, 0xffbf5af2, 0xffff3b30};
+            q.setShader(new android.graphics.SweepGradient(x, y, hues, null));
+            c.drawCircle(x, y, ui.px(12), q);
+            q.setShader(null);
+            q.setColor(0xffffffff);
+            q.setStrokeWidth(ui.px(2));
+            q.setStrokeCap(Paint.Cap.ROUND);
+            float k = ui.px(5);
+            c.drawLine(x - k, y, x + k, y, q);
+            c.drawLine(x, y - k, x, y + k, q);
+        });
+        plus.setContentDescription("Add colour");
+        plus.setBackground(ui.ripple(null, 12));
+        plus.setOnClickListener(x -> cp.open(x, now, -1, pick::on));
+        l.addView(plus, bar.cell(40, 42));
+    }
+
+    /** hold a colour briefly and drag it along the bar to move it; a tap is a tap */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private void holdToMove(View dot, ColorPanel cp, int from, int count) {
+        float[] down = new float[2];
+        boolean[] lifted = {false};
+        Runnable lift = () -> {
+            lifted[0] = true;
+            dot.getParent().requestDisallowInterceptTouchEvent(true);
+            dot.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            dot.setScaleX(1.3f); dot.setScaleY(1.3f); dot.setElevation(ui.px(4));
+        };
+        dot.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            boolean tall = bar.vertical();
+            float moved = tall ? e.getRawY() - down[1] : e.getRawX() - down[0];
+            if (a == android.view.MotionEvent.ACTION_DOWN) { down[0] = e.getRawX(); down[1] = e.getRawY(); lifted[0] = false; v.setPressed(true); v.postDelayed(lift, 280); }
+            else if (a == android.view.MotionEvent.ACTION_MOVE) {
+                if (lifted[0]) { if (tall) v.setTranslationY(moved); else v.setTranslationX(moved); }
+                else if (Math.hypot(e.getRawX() - down[0], e.getRawY() - down[1]) > ui.px(10)) { v.removeCallbacks(lift); v.setPressed(false); }
+            } else {
+                v.removeCallbacks(lift);
+                boolean tap = a == android.view.MotionEvent.ACTION_UP && !lifted[0] && v.isPressed();
+                v.setPressed(false);
+                if (tap) v.performClick();
+                if (lifted[0]) {
+                    v.setScaleX(1); v.setScaleY(1); v.setTranslationX(0); v.setTranslationY(0); v.setElevation(0);
+                    int size = tall ? v.getHeight() : v.getWidth();
+                    int to = a == android.view.MotionEvent.ACTION_UP && size > 0 ? Math.max(0, Math.min(count - 1, from + Math.round(moved / size))) : from;
+                    if (to != from) {
+                        List<String> q = cp.palette();
+                        q.add(to, q.remove(from));
+                        cp.store(q);
+                        s.rebuild();
+                    }
+                }
+            }
+            return true;
+        });
     }
 
     private void size(int i, double value, double scale, boolean on, java.util.function.Consumer<View> tap) {

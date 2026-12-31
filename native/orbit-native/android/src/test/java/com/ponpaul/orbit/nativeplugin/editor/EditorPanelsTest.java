@@ -84,7 +84,7 @@ public class EditorPanelsTest {
         r.tap("Record audio"); assertNotNull(r.cmd("record-start")); r.s.applyExtras(new JSONObject("{recording:{status:'recording',startedAt:" + (System.currentTimeMillis() - 65000) + "}}")); r.shot("recording"); r.tap("Stop recording");
         r.tap("Full screen"); r.shot("full"); r.tap("Leave full screen");
         r.tap("More"); r.tap("Present"); r.shot("present"); r.tap("Next page"); r.s.back(); r.settle();
-        r.tap("More colours and palettes"); r.shot("colours"); r.s.ui.closeAll(); r.settle();
+        r.tap("Add colour"); r.shot("colours"); r.s.ui.closeAll(); r.settle();
         r.tap("Page"); r.shot("goto"); r.s.ui.closeAll(); r.settle();
         r.tap("More"); r.tap("Make a handout…"); r.shot("handout"); r.tap("2 slides, lines beside"); assertEquals(2, r.cmd("handout").optInt("per"));
         r.s.back(); assertEquals("back", r.closed);

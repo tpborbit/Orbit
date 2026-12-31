@@ -381,7 +381,7 @@ final class EditorSelfTest {
         "tap:Pen", "tap:Pen", "snap:pen", "close", "tap:Highlighter", "tap:Highlighter", "snap:highlighter", "close", "tap:Eraser", "tap:Eraser", "snap:eraser", "close",
         "tap:Shapes", "tap:Shapes", "snap:shapes", "close", "tap:Underline", "tap:Underline", "snap:underline", "close", "tap:Washi tape", "tap:Washi tape", "snap:tape", "close",
         "tap:Laser pointer", "snap:laser", "tap:Connector", "snap:connector", "tap:Ruler", "snap:ruler", "tap:Ruler", "tap:Text", "tap:Text", "snap:text", "close",
-        "tap:Select", "tap:Select all on this page", "snap:selected", "more", "snap:selected-more", "close", "clear", "tap:Pan", "snap:hand", "tap:Pen", "tap:More colours and palettes", "snap:colours", "close",
+        "tap:Select", "tap:Select all on this page", "snap:selected", "more", "snap:selected-more", "close", "clear", "tap:Pan", "snap:hand", "tap:Pen", "tap:Add colour", "snap:colours", "close",
         "tap:Image", "snap:pictures", "close", "tap:Insert", "snap:insert", "tap:Signature", "snap:signature", "close", "tap:Insert", "tap:Calculator", "snap:calculator", "tap:Pharmacy", "snap:pharmacy", "tap:Graph", "wait", "snap:graph", "tap:Close calculator",
         "tap:Pages", "wait", "snap:pages", "?All pages", "wait", "snap:pages-grid", "tap:Choose pages", "snap:pages-choose", "tap:Done", "tap:Add pages", "snap:add-pages", "close", "tap:This page", "snap:page-menu", "close", "?Close pages",
         "tap:More", "snap:more", "tap:Share or export…", "snap:export", "close", "tap:More", "tap:Layers…", "snap:layers", "close", "tap:More", "tap:Recordings…", "wait", "snap:recordings", "close", "tap:More", "tap:Study…", "snap:study", "close",

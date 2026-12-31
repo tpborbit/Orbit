@@ -34,6 +34,36 @@ public class EditorToolsTest {
         assertEquals("fountain", r.s.cfg.penType);
     }
 
+    @Test public void colours() throws Exception {
+        Rig r = new Rig("colours", false, paper());
+        r.tap("Add colour"); r.shot("colours");
+        r.tap("Colour #7a5230"); r.shot("added");
+        assertEquals("#7a5230", r.s.cfg.ink.get("fountain").color);
+        assertTrue(new ColorPanel(r.s, "ink").palette().contains("#7a5230"));
+        r.tap("Custom"); r.shot("custom");
+        r.tap("In presets"); r.shot("preset");
+        r.tap("Palettes"); r.shot("palettes");
+        r.tap("More for Pastel"); r.shot("example-menu");
+        r.tap("Add to my palettes"); r.shot("added-pastel");
+        r.tap("More for Pastel"); r.shot("card-menu");
+        r.tap("Duplicate");
+        assertEquals(3, r.s.cfg.options.getJSONObject("paletteSets").getJSONArray("ink").length());
+        r.tap("New palette"); r.shot("new-menu");
+        r.tap("From this page");
+        assertEquals(4, r.s.cfg.options.getJSONObject("paletteSets").getJSONArray("ink").length());
+        r.s.ui.closeAll(); r.settle();
+        // palette files
+        PaletteFile f = PaletteFile.of(ColorPanel.gpl("Mine", java.util.Arrays.asList("#ff0000", "#0a84ff")).getBytes("UTF-8"));
+        assertEquals("Mine", f.name);
+        assertEquals("[#ff0000, #0a84ff]", f.colours.toString());
+        assertNull(PaletteFile.of(new byte[] {1, 2, 3}));
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(200, 100, android.graphics.Bitmap.Config.ARGB_8888);
+        new android.graphics.Canvas(b).drawColor(0xff336699);
+        new PaletteMaker(r.s, new ColorPanel(r.s, "ink"), b).open(); r.settle(); r.shot("maker");
+        r.tap("Save");
+        assertEquals(5, r.s.cfg.options.getJSONObject("paletteSets").getJSONArray("ink").length());
+    }
+
     @Test public void underlines() throws Exception {
         Rig r = new Rig("under", false, paper());
         r.shot("bars");
