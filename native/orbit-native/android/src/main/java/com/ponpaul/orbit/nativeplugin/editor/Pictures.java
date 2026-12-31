@@ -54,14 +54,22 @@ final class Pictures {
 
     void menu(View at) {
         List<Ui.Item> l = new ArrayList<>();
-        l.add(new Ui.Item("image", "Photo or picture", () -> pick(this::add)));
-        l.add(new Ui.Item("camera", "Take a photo", this::camera));
+        l.add(new Ui.Item("camera", "Camera", this::camera));
+        l.add(new Ui.Item("image", "Photos", this::photos).sub("Your recent photos are first"));
+        l.add(new Ui.Item("folder", "Files", this::files));
+        boolean bare = s.prefs.getBoolean("remove-background", false);
+        l.add(new Ui.Item("wand-2", "Remove background before adding", () -> { s.prefs.edit().putBoolean("remove-background", !bare).apply(); menu(at); }).on(bare));
         if (!s.cfg.board) l.add(new Ui.Item("file-scan", "Scan pages", this::scan));
         l.add(new Ui.Item("sticker", "Stickers & GIFs", s::openStickers));
         l.add(new Ui.Item("clipboard-paste", "Paste", () -> s.clip.paste(null, 0, 0)).off(!s.clip.has()));
         ui.menu(at, null, l, 250);
     }
     void pick(Consumer<Uri> then) { launch(new ActivityResultContracts.GetContent(), "image/*", u -> { if (u != null) then.accept(u); }); }
+    /** the phone's own photo picker (recent photos first), and any file */
+    void photos() {
+        launch(new ActivityResultContracts.PickVisualMedia(), new androidx.activity.result.PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build(), u -> { if (u != null) add(u); });
+    }
+    void files() { launch(new ActivityResultContracts.OpenDocument(), new String[] {"image/*"}, u -> { if (u != null) add(u); }); }
     void camera() {
         File f = new File(s.getContext().getCacheDir(), "camera-" + System.currentTimeMillis() + ".jpg");
         Uri u = FileProvider.getUriForFile(s.getContext(), s.getContext().getPackageName() + ".fileprovider", f);
@@ -71,7 +79,17 @@ final class Pictures {
     void add(Uri u) { double[] at = new double[2]; EdConfig.Page p = s.pages.centrePage(at); if (p != null) addAt(u, p, at[0], at[1]); }
     void addAt(Uri u, EdConfig.Page p, double x, double y) {
         ui.toast("Adding picture…");
-        read(u, (d, type) -> store(d, type, p, x, y, 0));
+        read(u, (d, type) -> {
+            if (!s.prefs.getBoolean("remove-background", false) || "image/gif".equals(type)) { store(d, type, p, x, y, 0); return; }
+            ui.toast("Finding the subject…");
+            Bitmap b = BitmapFactory.decodeByteArray(d, 0, d.length);
+            try {
+                CutOut.of(b, cut -> {
+                    if (cut == null) { ui.toast("No clear subject · added as it is"); store(d, type, p, x, y, 0); }
+                    else store(cut, p, x, y, 0);
+                }, e -> { ui.toast("Couldn't remove the background · added as it is"); store(d, type, p, x, y, 0); });
+            } catch (Throwable e) { store(d, type, p, x, y, 0); }
+        });
     }
     void sticker(Uri u) { read(u, (d, type) -> s.cmd("store-file", "reqId", "", "data", b64(d), "name", "Sticker", "type", type, "sticker", true)); }
     private void store(byte[] d, String type, EdConfig.Page p, double x, double y, double width) {
@@ -238,6 +256,48 @@ final class Pictures {
         s.pages.one(n);
         s.pages.refreshSelection();
     }
+    /** Fix: the cut-out and the whole picture side by side under the brush */
+    void fix(EdObj o) {
+        String fid = o.data().optString("fileId"), whole = o.data().optString("originalFileId");
+        wantId = fid;
+        wanting = cut -> {
+            wantId = whole;
+            wanting = all -> FixCut.open(s, cut, all, fixed -> {
+                String id = EdObj.newId();
+                waiting.put(id, r -> swap(o.id, r.optString("fileId"), r.optDouble("width", 0), whole));
+                s.cmd("store-file", "reqId", id, "data", b64(png(fixed)), "name", "Cut-out.png", "type", "image/png");
+            });
+            s.cmd("image-file", "fileId", whole, "raw", true);
+        };
+        s.cmd("image-file", "fileId", fid, "raw", true);
+    }
+
+    /** Text: the words in the picture, to copy or to put on the page */
+    void text(EdObj o) {
+        wantId = o.data().optString("fileId");
+        wanting = b -> {
+            ui.toast("Reading the picture…");
+            PictureText.read(b, lines -> {
+                StringBuilder t = new StringBuilder();
+                for (PictureText.Line l : lines) t.append(t.length() > 0 ? "\n" : "").append(l.text);
+                if (t.length() == 0) { ui.toast("No words found (Thai isn't read on Android)"); return; }
+                LinearLayout c = ui.col();
+                c.setPadding(ui.px(20), 0, ui.px(20), ui.px(18));
+                android.widget.TextView words = ui.text(t.toString(), 16, ui.ink);
+                words.setTextIsSelectable(true);
+                c.addView(ui.scroll(words), new LinearLayout.LayoutParams(-1, 0, 1));
+                Ui.Pop[] pop = new Ui.Pop[1];
+                LinearLayout r = ui.row();
+                r.addView(ui.button("Copy", false, () -> { s.clip.text(t.toString()); pop[0].close(); }));
+                r.addView(new View(s.getContext()), ui.grow(1));
+                r.addView(ui.button("Put on the page", true, () -> { pop[0].close(); s.pages.clearSelection(); s.typing.insert(t.toString()); }));
+                c.addView(r, ui.m(Ui.full(), 0, 12, 0, 0));
+                pop[0] = ui.sheet("Text in picture", c, 520, 520);
+            }, () -> ui.toast("The reader is being fetched from Google Play services. Try again in a minute"));
+        };
+        s.cmd("image-file", "fileId", wantId);
+    }
+
     void crop(EdObj o) {
         wantId = o.data().optString("fileId");
         wanting = b -> new Crop(o, b);

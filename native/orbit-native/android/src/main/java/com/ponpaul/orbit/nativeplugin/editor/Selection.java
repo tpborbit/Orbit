@@ -121,7 +121,8 @@ final class Selection {
             add(l, "crop", "Crop", () -> s.pictures.crop(one));
             add(l, "rotate-cw", "Rotate 90°", this::quarter);
             if (one.data().optString("originalFileId").isEmpty()) add(l, "wand-2", "Cut out the background", () -> s.pictures.cutOut(one));
-            else add(l, "image", "Put the background back", () -> s.pictures.uncut(one));
+            else { add(l, "eraser", "Fix the cut-out", () -> s.pictures.fix(one)); add(l, "image", "Put the background back", () -> s.pictures.uncut(one)); }
+            add(l, "scan-text", "Text in picture", () -> s.pictures.text(one));
             add(l, "replace", "Replace picture", () -> s.pictures.replace(one));
         }
         if (types.contains("image") || shape || tape) add(l, "contrast", "Opacity", this::opacity);
@@ -213,6 +214,24 @@ final class Selection {
         sl.done = () -> change(o -> "image".equals(o.type) || "shape".equals(o.type) ? o.with(d -> d.put("opacity", Math.round(sl.value * 100) / 100.0)) : null);
         ui.pop(c, at, 280);
     }
+    /** any angle, about its middle */
+    private void rotation(View at, String id) {
+        EdObj o = s.model.objs.get(id);
+        if (o == null) return;
+        LinearLayout c = ui.slider("Rotation", ((o.rot % 360) + 540) % 360 - 180, -180, 180, v -> Math.round(v) + "°", v -> {});
+        Ui.Slide sl = (Ui.Slide) c.getTag();
+        sl.done = () -> change(x -> turned(x, Math.round(sl.value)));
+        ui.pop(c, at, 280);
+    }
+    private static EdObj turned(EdObj o, double to) {
+        EdObj n = o.dup();
+        double[] m = o.toPage(o.w / 2, o.h / 2);
+        n.rot = (to + 360) % 360;
+        double[] q = n.toPage(o.w / 2, o.h / 2);
+        n.x += m[0] - q[0]; n.y += m[1] - q[1];
+        n.stamp();
+        return n;
+    }
     /** a quarter turn about its middle */
     void quarter() {
         change(o -> {
@@ -247,6 +266,13 @@ final class Selection {
         if (ink) {
             l.add(new Ui.Item("scan-text", "Read text", () -> new HandRead(s).read(items, false)));
             l.add(new Ui.Item("text-cursor-input", "Convert to text", () -> new HandRead(s).read(items, true)));
+            l.add(new Ui.Item("sticker", "Save as sticker", () -> {
+                android.graphics.RectF box = s.pages.selectionBox();
+                if (box == null) return;
+                box.inset(-4, -4);
+                s.cmd("store-file", "reqId", "", "data", Pictures.b64(Pictures.png(s.pages.picture(s.pages.selPage, box, 3, true))), "name", "Sticker", "type", "image/png", "sticker", true);
+                ui.toast("Saved to My stickers");
+            }));
         }
         if (one != null && "image".equals(one.type)) {
             l.add(new Ui.Item("sticker", "Save as sticker", () -> s.cmd("save-sticker", "fileId", one.data().optString("fileId"))));
@@ -258,6 +284,7 @@ final class Selection {
         if (items.size() > 1 || grouped) l.add(new Ui.Item(grouped ? "ungroup" : "group", grouped ? "Ungroup" : "Group", () -> { String g = EdObj.newId(); change(o -> { EdObj n = o.dup(); n.set("groupId", grouped ? null : g); n.stamp(); return n; }); }));
         if (items.size() > 1) l.add(new Ui.Item("between-horizontal-start", "Line up…", () -> align(at)));
         l.add(new Ui.Item("rotate-cw", "Rotate 90°", this::quarter));
+        if (one != null && !"connector".equals(one.type)) l.add(new Ui.Item("rotate-cw", "Rotation…", () -> rotation(at, one.id)));
         l.add(new Ui.Item("bring-to-front", "Bring to front", () -> order(true)));
         l.add(new Ui.Item("send-to-back", "Send to back", () -> order(false)));
         l.add(new Ui.Item("lock", "Lock", () -> { change(o -> { EdObj n = o.dup(); n.set("locked", true); n.stamp(); return n; }); s.pages.clearSelection(); ui.toast("Locked. Hold it to unlock"); }));

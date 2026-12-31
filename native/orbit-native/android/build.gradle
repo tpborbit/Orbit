@@ -46,6 +46,8 @@ dependencies {
     // Look Up without internet: the Wikipedia packs are XZ-packed; the translator works on the device
     implementation 'org.tukaani:xz:1.9'
     implementation 'com.google.mlkit:translate:17.0.3'
+    // Text in a picture, and a flash card's "Cover all" (in Play services too; Latin lettering)
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
     // Cut out the background (in Play services too)
     implementation 'com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1'
 }
