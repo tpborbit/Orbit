@@ -3,7 +3,7 @@
  * "nothing here" words and sheets. In the other themes the same pieces are cards. All looks are in paper.css. */
 import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronRight, X, Check } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X, Check } from 'lucide-react'
 import { useBackClose } from './back'
 import './paper.css'
 
@@ -39,6 +39,16 @@ export function PaperHeader({ title, eyebrow, actions, back }: { title: ReactNod
       </div>
       <div className="pp-rule" />
     </header>
+  )
+}
+
+/** ‹ above a page's title: up one level */
+export function PaperBack({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="-ml-2 flex min-h-12 items-center gap-0.5 self-start pr-3 text-[14px] font-medium text-[var(--accent-text)]" onClick={onClick} data-testid="page-back">
+      <ChevronLeft size={20} />
+      {label}
+    </button>
   )
 }
 

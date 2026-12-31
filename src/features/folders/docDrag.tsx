@@ -41,7 +41,7 @@ function targetAt(x: number, y: number): { el: HTMLElement; id: string } | null 
  * pointerdown handler for a card. `label` is shown on the drag ghost; `onDrop` receives the folder id
  * ('' for top level). Drops onto the folder the documents are already in are ignored by the caller.
  */
-export function startDocDrag(e: React.PointerEvent, label: string, onDrop: (folderId: string) => void, onEdge?: (side: 'left' | 'right') => void) {
+export function startDocDrag(e: React.PointerEvent, label: string, onDrop: (folderId: string) => void, onEdge?: (side: 'left' | 'right') => void, onStill?: () => void) {
   if (e.button !== 0) return
   const id = e.pointerId
   const x0 = e.clientX
@@ -91,7 +91,9 @@ export function startDocDrag(e: React.PointerEvent, label: string, onDrop: (fold
     if (started) {
       const side = ev.type === 'pointerup' && onEdge ? edgeAt(ev.clientX) : null
       const t = ev.type === 'pointerup' && !side ? targetAt(ev.clientX, ev.clientY) : null
-      if (side) onEdge!(side)
+      // held and let go where it was: not a drag (the library opens the item's menu)
+      if (onStill && ev.type === 'pointerup' && Math.hypot(ev.clientX - x0, ev.clientY - y0) <= 10) onStill()
+      else if (side) onEdge!(side)
       else if (t) onDrop(t.id)
     }
     end()
