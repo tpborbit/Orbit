@@ -16,7 +16,7 @@ import { weekdayNames, WEEK } from './weekdays'
 
 const TIMES = ['08:00', '09:00', '12:00', '15:00', '18:00', '20:00']
 
-export async function openTaskMenu(anchor: HTMLElement | { x: number; y: number }, task: Task, nav: (to: string) => void) {
+export async function openTaskMenu(anchor: HTMLElement | { x: number; y: number }, task: Task, nav: (to: string) => void, first: MenuItem[] = []) {
   const projects = await db.projects.toArray()
   const set = (p: Partial<Task>) => void updateTask(task.id, p)
   const now = new Date()
@@ -33,6 +33,7 @@ export async function openTaskMenu(anchor: HTMLElement | { x: number; y: number 
   openMenu(
     anchor,
     [
+      ...first,
       !!task.documentId && { label: 'Open the page', icon: <BookText size={18} />, onClick: () => nav(`/doc/${task.documentId}${task.pageId ? `?pageId=${task.pageId}` : ''}`) },
       {
         label: 'Focus on this',
