@@ -95,7 +95,17 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     /// this video is the one loaded
     func shows(_ yt: String) -> Bool { current == yt }
 
+    /// tucked into the timer or folded to its bar: YouTube's rules don't let a video nobody can see
+    /// play on, so it waits, and goes on when it's back
+    private var away = false
+    private var goOn = false
+    private func waitWhenAway(_ now: Bool) {
+        guard now != away else { return }
+        if now { goOn = playing; if playing { command("pause") }; away = true } else { away = false; if goOn { command("play") } }
+    }
+
     func command(_ c: String) {
+        if away { goOn = c == "play"; if goOn { return } }
         web.evaluateJavaScript("window.postMessage({ source: 'orbit-yt', cmd: '\(c)' }, '*')", completionHandler: nil)
     }
 
@@ -162,6 +172,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         head.addArrangedSubview(button(playing ? "pause.fill" : "play.fill", playing ? "Pause video" : "Play video", active: playing) { [weak self] in
             guard let self = self else { return }
             self.command(self.playing ? "pause" : "play")
+            if self.away, self.info["collapsed"] as? Bool ?? false { self.send("video-collapse", [:]) } // to play, it has to be seen
         })
         let t = UILabel()
         t.text = info["title"] as? String ?? "Study With Me"
@@ -186,17 +197,18 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         }
         if info["hasPrev"] as? Bool == true { head.addArrangedSubview(button("backward.end.fill", "Previous video") { [weak self] in self?.send("video-prev", [:]) }) }
         if info["hasNext"] as? Bool == true { head.addArrangedSubview(button("forward.end.fill", "Next video") { [weak self] in self?.send("video-next", [:]) }) }
-        // minimize: it tucks into the focus timer button (the video keeps playing)
+        // minimize: it tucks into the focus timer button (the video waits there)
         head.addArrangedSubview(button("minus", "Minimize into the timer") { OrbitStudy.minimized = true })
         if !onStage { head.addArrangedSubview(button(collapsed ? "chevron.up" : "chevron.down", collapsed ? "Expand player" : "Collapse player") { [weak self] in self?.send("video-collapse", [:]) }) }
         head.addArrangedSubview(button("xmark", "Close player") { [weak self] in self?.send("video-close", [:]) })
     }
 
-    /// size and place (kept on screen); collapsed: just the bar, the video keeps playing out of sight
+    /// size and place (kept on screen); collapsed: just the bar, the video waits
     func place() {
         guard let sup = superview else { return }
         alpha = OrbitStudy.covered ? 0 : 1
         isUserInteractionEnabled = !OrbitStudy.covered
+        waitWhenAway(OrbitStudy.minimized || info["collapsed"] as? Bool ?? false)
         if OrbitStudy.minimized {
             // in a notebook: inside the timer button (nothing here); elsewhere: a small round button
             isHidden = EditorViewController.onScreen > 0
@@ -209,7 +221,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
             layer.cornerRadius = side / 2
             pill.isHidden = true
             head.frame = CGRect(x: 8, y: 8, width: side - 16, height: side - 16)
-            // the video stays loaded (its sound goes on), out of sight
+            // the video stays loaded and waits
             web.frame = CGRect(x: 0, y: side, width: 1, height: 1)
             web.alpha = 0.01
             return
@@ -242,7 +254,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         // one colour all over, like the header pills: no box inside
         pill.isHidden = true
         head.frame = CGRect(x: 6, y: (bar - 30) / 2, width: w - 12, height: 30)
-        // collapsed: keep the web view alive (sound) but out of sight
+        // collapsed: keep the web view alive, waiting
         web.frame = collapsed ? CGRect(x: 4, y: bar, width: w - 8, height: 1) : CGRect(x: 4, y: bar, width: w - 8, height: videoH)
         web.alpha = collapsed ? 0.01 : 1
     }
@@ -263,7 +275,9 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
 
     /// closed: stop the sound, keep the player for the next video
     func stopVideo() {
+        goOn = false
         OrbitStudy.minimized = false
+        away = false
         current = nil
         playing = false
         web.stopLoading()

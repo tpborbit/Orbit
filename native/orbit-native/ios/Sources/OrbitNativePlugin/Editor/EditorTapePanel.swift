@@ -87,7 +87,7 @@ final class TapePanelController: UIViewController {
             tile(WashiStyle.swatch(k, base: part.base, ink: part.ink), on: part.pattern == k, label: t) { [weak self] in self?.changePart { $0.pattern = k } }
         }
         pats.append(tile(UIImage(systemName: "photo"), on: part.pattern == "photo", label: "From a photo") { [weak self] in
-            guard let h = self?.host else { return }
+            guard let h = self?.host, SamutPlan.ask(.tape) else { return }
             h.pickTapePhoto(onDone: { [weak self] in self?.rebuild() })
         })
         flow(pats, perRow: 5)
@@ -124,7 +124,7 @@ final class TapePanelController: UIViewController {
         cfg.title = "Save to My tapes"
         cfg.cornerStyle = .large
         let save = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in
-            guard let self = self else { return }
+            guard let self = self, SamutPlan.ask(.tape) else { return }
             EditorViewController.myTapes = EditorViewController.myTapes + [self.style.dict]
             self.host?.showToast("Saved to My tapes")
             self.rebuild()

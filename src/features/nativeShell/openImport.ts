@@ -5,6 +5,7 @@ import type { DocPage, OrbitDocument } from '../../db/types'
 import { uniqueDocTitle } from '../../db/uniqueTitle'
 import { importAnyFile } from '../../pdf/ImportDialog'
 import { newId, nowIso } from '../../lib/util'
+import { keepPages } from '../plan/plan'
 import { importingNow, setImporting } from '../nativeEditor/importState'
 
 const LEFT = 'samut-importing' // notebooks still blank, waiting for their file (ids)
@@ -54,6 +55,7 @@ export async function importOpened(name: string, file: () => Promise<File>, c: R
     const f = await file()
     say('Reading the file…')
     const { doc: got } = await importAnyFile(f, folderId, { as: (str('as') || 'notebook') as 'notebook', projectId: str('projectId'), onProgress: say })
+    await keepPages(got, Number(c.maxPages) || 0)
     say('Putting in the pages…', 0.95)
     const first = await fill(id, title, blank.id, got)
     setImporting(id, null, true)

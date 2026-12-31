@@ -56,6 +56,12 @@ struct OWHost<Content: View>: View {
                 OWPage(t: t, tab: .today, name: "Samut") {
                     VStack(alignment: .leading) { Spacer(minLength: 0); OWQuiet(t: t, title: "Open Samut", text: "Open it once and this widget fills in."); Spacer(minLength: 0) }
                 }
+            } else if entry.m.s.small == true, !(open == "today" && family == .systemSmall) {
+                if lock { Image(systemName: "lock") } else {
+                    OWPage(t: t, tab: .today, name: "Samut") {
+                        VStack(alignment: .leading) { Spacer(minLength: 0); OWQuiet(t: t, title: "Comes with a plan", text: "The small Today widget is free."); Spacer(minLength: 0) }
+                    }
+                }
             } else {
                 content(t, family == .systemSmall ? .small : family == .systemMedium ? .medium : family == .systemExtraLarge ? .wide : .large, family)
             }

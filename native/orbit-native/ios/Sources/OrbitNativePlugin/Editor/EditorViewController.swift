@@ -2960,7 +2960,14 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             if recording {
                 recTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                     guard let self = self else { return }
-                    self.recLabel?.text = EditorViewController.time(Date().timeIntervalSince1970 * 1000 - self.recordingStarted)
+                    let so = Date().timeIntervalSince1970 * 1000 - self.recordingStarted
+                    self.recLabel?.text = EditorViewController.time(so)
+                    if !SamutPlan.full {
+                        let left = SamutPlan.minutes * 60 - Int(so / 1000)
+                        if left == 120 { self.showToast("2 minutes of recording left") }
+                        // (saved, then why it stopped)
+                        if left <= 0 { self.recTimer?.invalidate(); self.onCommand?(["cmd": "record-stop"]); SamutPlan.show(.recording) }
+                    }
                 }
             }
             rebuildTools()

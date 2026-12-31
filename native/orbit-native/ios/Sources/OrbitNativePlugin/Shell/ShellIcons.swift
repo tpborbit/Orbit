@@ -250,7 +250,7 @@ final class ShellAccessController: UITableViewController {
 
     override func tableView(_ tv: UITableView, numberOfRowsInSection s: Int) -> Int { loaded && rows.isEmpty ? 1 : rows.count }
     override func tableView(_ tv: UITableView, titleForFooterInSection s: Int) -> String? {
-        "Samut is invite-only. New accounts wait here (and you get an email) until you approve them."
+        "New accounts that need your approval wait here."
     }
 
     override func tableView(_ tv: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {

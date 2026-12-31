@@ -521,7 +521,7 @@ extension EditorViewController {
         }
         return UIMenu(title: "My tapes", children: [UIMenu(options: .displayInline, children: saved),
             UIAction(title: "Save this tape", image: UIImage(systemName: "plus")) { [weak self] _ in
-                guard let self = self else { return }
+                guard let self = self, SamutPlan.ask(.tape) else { return }
                 EditorViewController.myTapes = EditorViewController.myTapes + [self.washiStyle.dict]
                 self.showToast("Saved to My tapes")
             },

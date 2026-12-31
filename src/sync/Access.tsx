@@ -70,15 +70,14 @@ export function WaitingForApproval({ status }: { status: AccessStatus }) {
     <div className="flex flex-col gap-3 p-5" data-testid={denied ? 'access-denied' : 'access-pending'}>
       <div className="flex items-center gap-2 text-[17px] font-semibold">
         {denied ? <X size={18} className="text-[var(--danger)]" /> : <Clock size={18} className="text-[var(--accent)]" />}
-        {denied ? 'Access not approved' : 'Waiting for approval'}
+        {denied ? 'Access not approved' : 'Almost ready'}
       </div>
       <p className="text-[14px] text-[var(--text-2)]">
         {denied ? (
           <>The admin didn’t approve {email ?? 'this account'} for Samut. If you think this is a mistake, contact them directly.</>
         ) : (
           <>
-            Samut is invite-only. We’ve sent your request for <b>{email ?? 'this account'}</b> to the admin. You can start as soon as it’s approved — this page checks
-            automatically.
+            Your account <b>{email ?? 'this account'}</b> is almost ready. This page checks by itself and opens Samut as soon as it is.
           </>
         )}
       </p>
@@ -154,7 +153,7 @@ export function AccessRequestsSection() {
         People with access
         {pending > 0 && <span className="rounded-full bg-[var(--danger)] px-1.5 text-[12px] text-white">{pending}</span>}
       </div>
-      <p className="px-4 pb-2 text-[12px] text-[var(--text-2)]">Samut is invite-only. New accounts wait here (and you get an email) until you approve them.</p>
+      <p className="px-4 pb-2 text-[12px] text-[var(--text-2)]">New accounts that need your approval wait here.</p>
       <ul className="flex flex-col">
         {rows.map((r) => (
           <li key={r.token} className="flex flex-wrap items-center gap-2 border-t border-[var(--separator)] px-4 py-2.5" data-testid="access-row">

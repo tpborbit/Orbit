@@ -96,7 +96,7 @@ function useNativeGate(kind: GateKind | 'app', email: string | undefined, online
               break
             case 'signup': {
               const needsConfirm = await signUp(email, pw)
-              if (needsConfirm) setMsg({ ok: true, text: `Almost done — confirm your email from the message we sent to ${email}, then sign in. Samut is invite-only: you can start once the admin approves your account.` })
+              if (needsConfirm) setMsg({ ok: true, text: `Almost done — confirm your email from the message we sent to ${email}, then sign in.` })
               else toast('Account created — syncing now.', 'success')
               break
             }

@@ -151,6 +151,55 @@ extension EditorViewController {
                     top?.dismiss(animated: false) { SelfTest.busy -= 1 }
                 }
             }),
+            ("plan limits: nothing is locked, then as a Free user", {
+                guard let r = OrbitShell.root else { SelfTest.log("limits FAIL (no shell)"); return }
+                var bad: [String] = []
+                func want(_ ok: Bool, _ what: String) { if !ok { bad.append(what) } }
+                SamutPlan.tryFree = false
+                want(SamutPlan.live || SamutPlan.full, "locked before launch")
+                want(SamutPlan.allows("newBoard", [:]) && SamutPlan.ask(.tape), "asked before launch")
+                SamutPlan.forgetTries()
+                SamutPlan.tryFree = true
+                want(!SamutPlan.full, "still open as Free")
+                let real = OrbitShell.state.docs
+                func have(_ n: Int, planner: Bool = false) {
+                    OrbitShell.state.docs = (0..<n).map { ShellDoc(["id": "t\($0)", "title": "Test \($0)", "planner": planner]) }
+                    OrbitShell.state.boards = []
+                }
+                let boards = OrbitShell.state.boards
+                have(2)
+                want(SamutPlan.allows("newNotebook", ["title": "A"]), "third notebook")
+                want(SamutPlan.allows("importPaths", ["names": ["a.pdf"]]), "third by import")
+                have(9, planner: true)
+                want(SamutPlan.allows("newNotebook", ["title": "A"]), "planners counted")
+                have(3)
+                want(SamutPlan.allows("newNotebook", ["title": SamutWalk.practice]), "practice notebook")
+                want(SamutPlan.allows("importPaths", ["names": ["a.pdf"], "as": "into"]), "pages into a notebook")
+                want(SamutPlan.allows("importPaths", ["names": ["old.orbit"]]), "a copy coming back")
+                want(SamutPlan.allows("restoreTrash", [:]) && SamutPlan.allows("syncNow", [:]) && SamutPlan.allows("backupNow", [:]), "restore, sync, backup")
+                // three tries, then the plans
+                want(SamutPlan.ask(.handout) && SamutPlan.ask(.handout) && SamutPlan.ask(.handout) && SamutPlan.left(.handout) == 0, "three tries")
+                want(SamutPlan.ask(.oven), "the oven is a gift")
+                want(SamutPlan.mostPages == 100, "import length")
+                want(OrbitWidgets.snapshot(OrbitShell.state).small == true, "widgets")
+                want(!SamutPlan.allows("newNotebook", ["title": "A"]), "fourth notebook")
+                OrbitShell.state.docs = real
+                OrbitShell.state.boards = boards
+                SelfTest.busy += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                    var top: UIViewController? = r.host
+                    while let p = top?.presentedViewController, !p.isBeingDismissed { top = p }
+                    let shown = (top as? UINavigationController)?.viewControllers.first is ShellPlansController
+                    if !shown { bad.append("the plans didn't come up") }
+                    SelfTest.log(bad.isEmpty ? "plan limits PASS" : "plan limits FAIL (\(bad.joined(separator: ", ")))")
+                    SelfTest.picture("plans-free")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        SamutPlan.tryFree = false
+                        SamutPlan.forgetTries()
+                        if shown { top?.dismiss(animated: false) { SelfTest.busy -= 1 } } else { SelfTest.busy -= 1 }
+                    }
+                }
+            }),
             ("native shell: a tap on a widget opens its page", {
                 OrbitShell.root?.go("/")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {

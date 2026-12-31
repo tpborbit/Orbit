@@ -43,6 +43,7 @@ import { downloadAgain, flushNotes, useSync, syncNow } from '../../sync/engine'
 import { deleteMyAccount, signOut } from '../../sync/auth'
 import { notebooksInCloud, onHeldChange, setNotebooksInCloud } from '../../sync/held'
 import { setNoAccount } from '../../sync/noAccount'
+import { isTester, keepPages } from '../plan/plan'
 import { ACCOUNT_DELETE_READY } from '../../sync/backend'
 import { adminFlag } from '../../sync/adminFlag'
 import { checkFolders, chooseFolder, fillFolders, foldersOff, forgetFolderNotes, useFolders } from '../sync/folderSync'
@@ -133,6 +134,7 @@ async function bringIn(f: File, c: Record<string, unknown>): Promise<string> {
     return ''
   }
   const r = await importAnyFile(f, str('folderId') || undefined, { as: (str('as') || 'notebook') as 'notebook', projectId: str('projectId') })
+  if (!r.board && !/\.(orbit|samut)$/i.test(f.name)) await keepPages(r.doc, Number(c.maxPages) || 0)
   return r.board ? `/board/${r.board.id}` : `/doc/${r.doc.id}`
 }
 
@@ -546,7 +548,7 @@ export function useNativeShellBridge() {
           video: { id: useFocus.getState().videoId ?? '', queue: useFocus.getState().queue },
           account: (() => {
             const y = useSync.getState()
-            return { admin: isAdmin(y.user?.id), canDelete: ACCOUNT_DELETE_READY, email: y.user?.email ?? '', state: y.state, pending: y.pending, lastSync: y.lastSync ?? 0, error: y.error ?? '', used: y.space?.used ?? 0, cap: y.space?.cap ?? 0, noRoom: y.noRoom }
+            return { admin: isAdmin(y.user?.id), id: y.user?.id ?? '', tester: isTester(y.user),  canDelete: ACCOUNT_DELETE_READY, email: y.user?.email ?? '', state: y.state, pending: y.pending, lastSync: y.lastSync ?? 0, error: y.error ?? '', used: y.space?.used ?? 0, cap: y.space?.cap ?? 0, noCloud: y.space?.cap === 0, noRoom: y.noRoom }
           })(),
           // Settings › Where your notes are kept
           keep: { ...useFolders.getState(), cloud: notebooksInCloud() },
@@ -1654,6 +1656,9 @@ export function useNativeShellBridge() {
           void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'access', rows }) })
           break
         }
+        case 'planProof':
+          await (await import('../../sync/backend')).getBackend()?.planProof?.((c.proofs as string[]) ?? []).catch((e) => console.warn('plan', e))
+          break
         case 'signInNow':
           // back online: the sign-in screen comes up by itself; offline: say so
           if (!navigator.onLine) toast('Connect to the internet to sign in.', 'error')

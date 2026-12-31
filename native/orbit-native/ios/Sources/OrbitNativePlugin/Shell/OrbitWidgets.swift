@@ -68,6 +68,7 @@ enum OrbitWidgets {
         let today = OWDay.key(now)
         var s = OWSnapshot()
         s.day = today
+        s.small = SamutPlan.full ? nil : true
         s.look = look(st)
         let soon = OWDay.key(OWDay.add(7, now))
         let exams = (st.raw["cardsInfo"] as? [String: Any])?["exams"] as? [[String: Any]] ?? []

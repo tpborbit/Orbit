@@ -499,7 +499,7 @@ final class ShellNotebooks: UIView, UICollectionViewDataSource, UICollectionView
         if let r = mine { OrbitShell.touch(r) }
         askWhere(title: "Where should this go?", subtitle: name, button: "Import here", start: folder, importing: true, extra: { opts = $0 }) { id in
             if let r = mine { OrbitShell.touch(r) }
-            OrbitShell.command("importIncoming", ["key": key, "folderId": id].merging(opts) { a, _ in a })
+            OrbitShell.command("importIncoming", ["key": key, "name": name, "folderId": id].merging(opts) { a, _ in a })
             OrbitShell.root?.toast("Importing “\(name)”…")
         }
     }

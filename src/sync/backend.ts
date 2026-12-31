@@ -16,6 +16,8 @@ export interface RemoteRow {
 export interface SyncUser {
   id: string
   email: string | null
+  /** when the account was made (ISO) */
+  since?: string
 }
 
 export type AccessStatus = 'approved' | 'pending' | 'denied'
@@ -61,6 +63,7 @@ export interface SyncBackend {
   downloadFile(id: string): Promise<Blob>
   /** room for files in this account's cloud, in bytes (null: the server doesn't say) */
   space?(): Promise<CloudSpace | null>
+  planProof?(proofs: string[]): Promise<void>
   /** files deleted for good */
   removeFiles?(ids: string[]): Promise<void>
   /** everything of this account in the cloud, and the account itself */
@@ -121,7 +124,7 @@ class SupabaseBackend implements SyncBackend {
   async user() {
     const { data, error } = await this.sb.auth.getSession()
     const u = data.session?.user
-    if (u) return { id: u.id, email: u.email ?? null }
+    if (u) return { id: u.id, email: u.email ?? null, since: u.created_at }
     // an expired sign-in that couldn't be refreshed because there's no internet: still signed in
     // (the saved sign-in stays on the device and refreshes once the connection is back)
     if (error && (isAuthRetryableFetchError(error) || isOffline(error))) throw new OfflineError(error.message)
@@ -212,6 +215,11 @@ class SupabaseBackend implements SyncBackend {
     const { data, error } = await this.sb.rpc('my_cloud_space')
     const r = (Array.isArray(data) ? data[0] : data) as { used: number; cap: number } | null | undefined
     return error || !r ? null : { used: Number(r.used), cap: Number(r.cap) }
+  }
+  /** Apple's signed words for what was bought: the server checks them and gives this account its room */
+  async planProof(proofs: string[]) {
+    const { error } = await this.sb.functions.invoke('plan', { body: { proofs } })
+    if (error) throw new Error(error.message)
   }
   async removeFiles(ids: string[]) {
     const u = await this.user()

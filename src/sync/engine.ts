@@ -14,7 +14,7 @@ import { db } from '../db/db'
 import { joinDocs } from '../db/pagesMerge'
 import { purgeTx, remoteTx, wipeTx } from '../db/wipe'
 import { filesNeeded } from '../db/trash'
-import { heldBack, notebooksInCloud, onHeldChange, setNotebooksInCloud } from './held'
+import { heldBack, notebooksInCloud, onHeldChange, setCloudRoom, setNotebooksInCloud } from './held'
 import type { CanvasObject, OrbitDocument } from '../db/types'
 import { backgroundSyncPreferred, finishInBackground, isAndroidApp, isNativeApp, keepSyncingInBackground } from '../native'
 import { OfflineError, getBackend, isOffline, type AccessStatus, type CloudSpace, type RemoteRow, type SyncBackend, type SyncUser } from './backend'
@@ -450,6 +450,7 @@ async function lookAtSpace(now = false) {
   const space = await backend.space().catch(() => undefined)
   if (space === undefined) return
   spaceAt = Date.now()
+  if (space) setCloudRoom(space.cap)
   if (!space || space.used < space.cap) {
     for (const k of noRoom) stuck.delete(k)
     noRoom.clear()

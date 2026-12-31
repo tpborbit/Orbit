@@ -361,6 +361,9 @@ final class ShellCardsPreview: UITableViewController {
 
     private func start() {
         guard !running else { return }
+        let had = UserDefaults.standard.integer(forKey: "samut-anki-decks")
+        if isAnki, had > 0, !SamutPlan.ask(.anki) { return }
+        if isAnki { UserDefaults.standard.set(had + 1, forKey: "samut-anki-decks") }
         running = true
         go.isEnabled = false
         go.configuration?.showsActivityIndicator = true

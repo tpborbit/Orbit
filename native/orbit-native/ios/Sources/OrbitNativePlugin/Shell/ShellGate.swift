@@ -341,12 +341,12 @@ final class ShellGate: UIView, UITextFieldDelegate {
     private func buildWaiting() {
         let denied = kind == "denied"
         let mail = (state["email"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "this account"
-        let head = UIStackView(arrangedSubviews: [UIImageView(image: UIImage(systemName: denied ? "xmark.circle" : "clock")), label(denied ? "Access not approved" : "Waiting for approval", t.font(17, .semibold), t.text)])
+        let head = UIStackView(arrangedSubviews: [UIImageView(image: UIImage(systemName: denied ? "xmark.circle" : "clock")), label(denied ? "Access not approved" : "Almost ready", t.font(17, .semibold), t.text)])
         head.spacing = 8
         (head.arrangedSubviews[0] as? UIImageView)?.tintColor = denied ? .systemRed : primary
         cardStack.addArrangedSubview(head)
         cardStack.addArrangedSubview(label(denied ? "The admin didn’t approve \(mail) for Samut. If you think this is a mistake, contact them directly."
-                                           : "Samut is invite-only. We’ve sent your request for \(mail) to the admin. You can start as soon as it’s approved — this page checks automatically.", t.font(14), t.text2, lines: 0))
+                                           : "Your account \(mail) is almost ready. This page checks by itself and opens Samut as soon as it is.", t.font(14), t.text2, lines: 0))
         addMessage()
         let row = UIStackView()
         row.spacing = 10

@@ -240,7 +240,12 @@ struct ShellState {
         if let v = d["focusPrefs"] as? [String: Any] { focusPrefs = v }
         if let v = d["focusLink"] as? [String: Any] { focusLink = v }
         if let v = d["video"] as? [String: Any] { video = v }
-        if let v = d["account"] as? [String: Any] { account = v }
+        if let v = d["account"] as? [String: Any] {
+            let other = account.str("email") != v.str("email")
+            account = v
+            // (signed in: the server is told what was bought)
+            if other, !v.str("email").isEmpty { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Task { @MainActor in SamutStore.shared.tellServer() } } }
+        }
         if let v = d["calendars"] as? [String: Any] { calendars = v }
         if let v = d["toolbar"] as? [String: Any] { toolbar = v }
         if let v = d["projectsFull"] as? [[String: Any]] { projectsFull = v }
@@ -304,6 +309,8 @@ enum OrbitShell {
     static func command(_ cmd: String, _ extra: [String: Any] = [:]) {
         var d = extra
         d["cmd"] = cmd
+        guard SamutPlan.allows(cmd, d) else { return }
+        if cmd.hasPrefix("import"), let n = SamutPlan.mostPages { d["maxPages"] = n }
         ShellTaskReminder.person(cmd)
         send?(d)
     }
@@ -312,6 +319,7 @@ enum OrbitShell {
         let inst = instance(for: host) ?? { let i = ShellInstance(host: host); instances.append(i); return i }()
         inst.send = send
         inst.state = ShellState(json)
+        Task { @MainActor in SamutStore.shared.begin() }
         if inst.root == nil {
             let r = ShellRootView(host: host)
             r.frame = host.view.bounds

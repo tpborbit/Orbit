@@ -84,6 +84,7 @@ extension SamutWalk {
         return s
     }
 
+    static let practices: Set<String> = ["Practice notebook", "สมุดฝึก"]
     static var practice: String { say("Practice notebook", "สมุดฝึก") }
 
     /// the practice notebook (the one from before, or a new one)

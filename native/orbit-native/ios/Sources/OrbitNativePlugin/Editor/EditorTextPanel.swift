@@ -12,6 +12,7 @@ extension EditorViewController {
     /// My handwriting on (the one used last, else the default) or off
     func turnHandwriting(_ on: Bool) {
         if on {
+            guard SamutPlan.ask(.handwriting) else { return }
             let list = EditorViewController.handwritings
             let last = UserDefaults.standard.string(forKey: "orbit-hw-last") ?? ""
             let has = { (id: String) in list.contains { $0.str("id") == id } }

@@ -98,6 +98,8 @@ struct OWSnapshot: Codable, Equatable {
     var exams: [OWExam] = []
     var decks: [OWDeck] = []
     var hasCards = false
+    /// only the small Today widget is open (Free)
+    var small: Bool?
     var cardsDone = 0
     /// cards to study on each of 7 days, `day` first
     var week: [Int] = []

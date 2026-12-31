@@ -2,7 +2,7 @@ import UIKit
 
 /// Insights: focus over the last 14 days, by subject / task, and how tasks went.
 final class ShellInsights: ShellPage {
-    private var days = 14
+    private var days = SamutPlan.full ? 14 : 7
 
     override func build() -> [UIView] {
         let by = focusByDay()
@@ -18,12 +18,17 @@ final class ShellInsights: ShellPage {
         let activeDays = vals.filter { $0 > 0 }.count
         let since = ShellDates.key(cal.date(byAdding: .day, value: -(days - 1), to: today)!)
         let doneTasks = st.tasks.filter { $0.str("status") == "done" && $0.str("completedAt") >= since }.count
-        let seg = UISegmentedControl(items: ["14 days", "30 days", "90 days"])
-        seg.selectedSegmentIndex = days == 14 ? 0 : days == 30 ? 1 : 2
+        let seg = UISegmentedControl(items: ["7 days", "14 days", "30 days", "90 days"])
+        seg.selectedSegmentIndex = [7, 14, 30, 90].firstIndex(of: days) ?? 0
         seg.selectedSegmentTintColor = t.accent
         seg.setTitleTextAttributes([.foregroundColor: t.onAccent], for: .selected)
         seg.setTitleTextAttributes([.foregroundColor: t.text], for: .normal)
-        seg.addAction(UIAction { [weak self] _ in self?.days = [14, 30, 90][seg.selectedSegmentIndex]; self?.refresh() }, for: .valueChanged)
+        seg.addAction(UIAction { [weak self] _ in 
+            let d = [7, 14, 30, 90][seg.selectedSegmentIndex]
+            guard d == 7 || SamutPlan.ask(.insights) else { seg.selectedSegmentIndex = 0; self?.days = 7; self?.refresh(); return }
+            self?.days = d
+            self?.refresh()
+        }, for: .valueChanged)
         var out: [UIView] = [header("Insights", "Last \(days) days", buttons: [seg])]
         let run = streak()
         out.append(stats([

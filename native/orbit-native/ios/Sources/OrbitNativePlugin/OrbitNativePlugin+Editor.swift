@@ -247,7 +247,8 @@ extension OrbitNativePlugin {
                     self?.notifyListeners("editorRequest", data: ["json": s])
                 }
             }
-            vc.onCommand = { [weak self] cmd in
+            vc.onCommand = { [weak self, weak vc] cmd in
+                if let e = vc, !SamutPlan.allows(e, cmd) { return }
                 guard let s = String(data: (try? JSONSerialization.data(withJSONObject: cmd)) ?? Data(), encoding: .utf8) else { return }
                 self?.notifyListeners("editorCommand", data: ["json": s])
             }

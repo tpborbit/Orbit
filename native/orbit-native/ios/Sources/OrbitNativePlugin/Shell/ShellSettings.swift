@@ -484,12 +484,14 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             ]),
         ])
         let pAbout = Page(id: "about", title: "About & help", hint: "Walkthrough, tips and this version", symbol: "sparkles", tint: col(196, 160, 60), status: versionText, groups: [
-            Group(title: nil, rows: [
+            Group(title: nil, rows: (SamutPlan.visible ? [Row.link("Your plan", SamutPlan.name, { [weak self] in if let r = self?.root { SamutPlans.show(from: r) } })] : []) + [
         .link("What's new", "The latest changes, in a minute", { [weak self] in if let r = self?.root { OrbitNews.show(from: r) } }),
         .link("Walkthrough", "Samut shows you round: you tap the real buttons", { [weak self] in if let r = self?.root { SamutWalk.list(from: r) } }),
         .link("Full list", "Everything Samut can do, chapter by chapter, with search", { [weak self] in if let r = self?.root { SamutGuide.show(from: r) } }),
         .link("Quick tips", "The gestures you can't see, in a minute", { [weak self] in if let v = self { OrbitTour.show(in: v) } }),
-        .info("Name", "Samut: Notes & Study Planners"),
+        .link("Privacy", "What Samut keeps, and where", { UIApplication.shared.open(SamutPlans.privacy) }),
+        .link("Terms", "The rules, in plain words", { UIApplication.shared.open(SamutPlans.terms) }),
+        .info("Name", "SamutNotes & Study Planner"),
         .info("Version", version.isEmpty ? "Samut for \(OrbitDevice.name)" : "\(version) (\(build))"),
             ]),
         ])
@@ -771,7 +773,10 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         }
         // (from before there was one list: Dropbox had a line of its own)
         if slot?.id == "dropbox" { rows.append(.choice("Dropbox", "In " + (OrbitSyncFolder.folderName("dropbox") ?? "your folder"), "shippingbox", true, {})) }
-        rows.append(.choice(signedIn ? "Samut account" : "Only this \(OrbitDevice.name)", signedIn ? "Also for Android and the website" : "No syncing", signedIn ? "person.crop.circle" : "ipad", slot == nil, { [weak self] in self?.keepNone() }))
+        rows.append(.choice(signedIn ? "Samut account" : "Only this \(OrbitDevice.name)", signedIn ? (st.account.bool("noCloud") ? "Tasks, planner and cards. Notebooks come with a plan" : "Also for Android and the website") : "No syncing", signedIn ? "person.crop.circle" : "ipad", slot == nil, { [weak self] in
+            guard let self = self else { return }
+            if slot == nil { if self.st.account.bool("noCloud"), SamutPlan.live { SamutPlan.show(.cloud) } } else { self.keepNone() }
+        }))
         out.append(Group(title: "Sync with", rows: rows, footer: "Notes are always saved on this \(OrbitDevice.name) first, also without internet. Changes go up when you pause or leave Samut, and come in by themselves. Choose the same one on your other \(OrbitDevice.name)."))
         if let s = slot, s.id == "icloud", OrbitSyncFolder.home != nil, !OrbitSyncFolder.inHome {
             out.append(Group(title: nil, rows: [.button("Samut has its own place in iCloud now", "Nothing to pick on your next \(OrbitDevice.name). The old folder stays as it is", "Move", false, { [weak self] in self?.keepMove() })]))
@@ -1474,7 +1479,10 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             b.accessibilityTraits = sel ? [.button, .selected] : .button
             b.addAction(UIAction { [weak self] _ in
                 var list = self?.s("pets", [String]()) ?? []
-                if let i = list.firstIndex(of: k) { list.remove(at: i) } else { list.append(k) }
+                if let i = list.firstIndex(of: k) { list.remove(at: i) } else {
+                    guard k == "cat" || SamutPlan.ask(.pets) else { return }
+                    list.append(k)
+                }
                 self?.set(["pets": list])
             }, for: .touchUpInside)
             b.tag = i

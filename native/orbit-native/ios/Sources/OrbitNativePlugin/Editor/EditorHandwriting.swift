@@ -291,6 +291,7 @@ extension EditorViewController {
 
     func openHandwritingConvert(text: String = "") {
         guard let hid = handwritingId ?? EditorViewController.handwritings.first?.str("id") else { return }
+        guard SamutPlan.ask(.handwriting) else { return }
         let vc = HandwritingConvertController(host: self, handwritingId: hid, text: text)
         let nav = UINavigationController(rootViewController: vc)
         nav.modalPresentationStyle = .formSheet
