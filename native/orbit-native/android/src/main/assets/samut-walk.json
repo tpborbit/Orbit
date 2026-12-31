@@ -1,0 +1,1705 @@
+{
+ "ui": {
+  "next": [
+   "Next",
+   "ถัดไป"
+  ],
+  "done": [
+   "Done",
+   "เสร็จแล้ว"
+  ],
+  "start": [
+   "Start",
+   "เริ่มเลย"
+  ],
+  "skip": [
+   "Skip tour",
+   "ข้ามทัวร์"
+  ],
+  "notNow": [
+   "Not now",
+   "ไว้ก่อน"
+  ],
+  "yourTurn": [
+   "Your turn",
+   "ลองเลย"
+  ],
+  "nice": [
+   "Nice",
+   "เยี่ยม"
+  ],
+  "offer": [
+   "New here? See how {title} works",
+   "เพิ่งใช้ครั้งแรก? ดูวิธีใช้ {title}"
+  ],
+  "showMe": [
+   "Show me",
+   "ดูเลย"
+  ],
+  "noThanks": [
+   "No thanks",
+   "ไม่เป็นไร"
+  ],
+  "showMeHow": [
+   "Show me how",
+   "สอนวิธีใช้"
+  ],
+  "walkthrough": [
+   "Walkthrough",
+   "ทัวร์พาใช้แอป"
+  ],
+  "onePage": [
+   "One page at a time",
+   "ทีละหน้า"
+  ],
+  "intro": [
+   "Samut opens the real pages and you tap the real buttons.",
+   "Samut จะเปิดหน้าจริง แล้วให้คุณแตะปุ่มจริง"
+  ],
+  "practice": [
+   "Practice notebook",
+   "สมุดฝึก"
+  ],
+  "sample": [
+   "My notes",
+   "โน้ตของฉัน"
+  ],
+  "phone": [
+   "phone",
+   "โทรศัพท์"
+  ],
+  "tablet": [
+   "tablet",
+   "แท็บเล็ต"
+  ]
+ },
+ "tours": [
+  {
+   "id": "main",
+   "title": [
+    "Start here",
+    "เริ่มตรงนี้"
+   ],
+   "line": [
+    "The main things, about 2 minutes",
+    "เรื่องหลัก ๆ ประมาณ 2 นาที"
+   ]
+  },
+  {
+   "id": "notebooks",
+   "title": [
+    "Notebooks",
+    "Notebooks"
+   ],
+   "line": [
+    "Folders, imports and search",
+    "โฟลเดอร์ นำเข้าไฟล์ และค้นหา"
+   ]
+  },
+  {
+   "id": "editor",
+   "title": [
+    "Writing",
+    "การเขียน"
+   ],
+   "line": [
+    "Every tool, in a practice notebook",
+    "เครื่องมือทั้งหมด ในสมุดฝึก"
+   ],
+   "notebook": true
+  },
+  {
+   "id": "pens",
+   "title": [
+    "All pen settings",
+    "ตั้งค่าปากกาทั้งหมด"
+   ],
+   "line": [
+    "Types, colours, palettes, sizes and favourites",
+    "ชนิด สี จานสี ขนาด และปากกาโปรด"
+   ],
+   "notebook": true
+  },
+  {
+   "id": "tools",
+   "title": [
+    "Settings of every tool",
+    "ตั้งค่าเครื่องมืออื่น ๆ"
+   ],
+   "line": [
+    "Highlighter, eraser, shapes, underline, laser and toolbar",
+    "ไฮไลต์ ยางลบ รูปทรง ขีดเส้นใต้ เลเซอร์ และแถบเครื่องมือ"
+   ],
+   "notebook": true
+  },
+  {
+   "id": "tape",
+   "title": [
+    "Make your own tape",
+    "ทำเทปของตัวเอง"
+   ],
+   "line": [
+    "Patterns, colours, edges, and saving it",
+    "ลาย สี ขอบ และการบันทึกเก็บไว้"
+   ],
+   "notebook": true
+  },
+  {
+   "id": "handwrite",
+   "title": [
+    "Text to handwriting",
+    "พิมพ์เป็นลายมือ"
+   ],
+   "line": [
+    "Typed words, in your own hand",
+    "ข้อความที่พิมพ์ เป็นลายมือคุณ"
+   ],
+   "notebook": true
+  },
+  {
+   "id": "notefocus",
+   "title": [
+    "Focus in the notebook",
+    "โฟกัสในสมุด"
+   ],
+   "line": [
+    "More room, full screen and a timer",
+    "ที่กว้างขึ้น เต็มจอ และจับเวลา"
+   ],
+   "notebook": true
+  },
+  {
+   "id": "calculator",
+   "title": [
+    "Scientific calculator",
+    "เครื่องคิดเลข"
+   ],
+   "line": [
+    "Open it, use it, put answers on the page",
+    "เปิด ใช้ และใส่คำตอบลงหน้า"
+   ],
+   "notebook": true
+  },
+  {
+   "id": "today",
+   "title": [
+    "Today",
+    "Today"
+   ],
+   "line": [
+    "Your day on one page",
+    "วันของคุณในหน้าเดียว"
+   ]
+  },
+  {
+   "id": "tasks",
+   "title": [
+    "Tasks",
+    "Tasks"
+   ],
+   "line": [
+    "Tasks, exams and projects",
+    "งาน สอบ และโปรเจกต์"
+   ]
+  },
+  {
+   "id": "planner",
+   "title": [
+    "Planner",
+    "Planner"
+   ],
+   "line": [
+    "Day, week and month",
+    "วัน สัปดาห์ และเดือน"
+   ]
+  },
+  {
+   "id": "focus",
+   "title": [
+    "Focus",
+    "Focus"
+   ],
+   "line": [
+    "Four rooms and one timer",
+    "สี่ห้อง กับตัวจับเวลาเดียว"
+   ]
+  },
+  {
+   "id": "study",
+   "title": [
+    "Study With Me",
+    "Study With Me"
+   ],
+   "line": [
+    "Videos that keep you company",
+    "วิดีโอนั่งเรียนเป็นเพื่อน"
+   ]
+  },
+  {
+   "id": "cards",
+   "title": [
+    "Flashcards",
+    "Flashcards"
+   ],
+   "line": [
+    "Make decks, or bring them from Anki",
+    "ทำการ์ดเอง หรือนำเข้าจาก Anki"
+   ]
+  },
+  {
+   "id": "settings",
+   "title": [
+    "Settings",
+    "Settings"
+   ],
+   "line": [
+    "Looks, pets, handwriting and backups",
+    "หน้าตา สัตว์เลี้ยง ลายมือ และสำรองข้อมูล"
+   ]
+  }
+ ],
+ "steps": {
+  "hello": {
+   "title": [
+    "Welcome to Samut",
+    "ยินดีต้อนรับสู่ Samut"
+   ],
+   "body": [
+    "Let’s walk through it together. It takes about **2 minutes**. When something lights up, tap it.",
+    "มาเดินดูด้วยกัน ใช้เวลาประมาณ **2 นาที** ถ้าปุ่มไหนสว่างขึ้น ให้แตะปุ่มนั้น"
+   ]
+  },
+  "tab-notebooks": {
+   "title": [
+    "Your notebooks live here",
+    "สมุดของคุณอยู่ที่นี่"
+   ],
+   "body": [
+    "Tap **Notebooks**.",
+    "แตะ **Notebooks**"
+   ]
+  },
+  "new-notebook": {
+   "title": [
+    "Make your first one",
+    "สร้างเล่มแรก"
+   ],
+   "body": [
+    "Tap **New notebook**.",
+    "แตะ **New notebook**"
+   ]
+  },
+  "create": {
+   "title": [
+    "Name it, choose the paper",
+    "ตั้งชื่อ แล้วเลือกกระดาษ"
+   ],
+   "body": [
+    "Then tap **Create** at the top right.",
+    "แล้วแตะ **Create** มุมขวาบน"
+   ]
+  },
+  "write": {
+   "title": [
+    "Write something",
+    "ลองเขียนดู"
+   ],
+   "body": [
+    "Write or draw here with your S Pen. No S Pen with you? Tap **Next**.",
+    "เขียนหรือวาดตรงนี้ด้วย S Pen ถ้าไม่มี S Pen แตะ **ถัดไป**"
+   ],
+   "phone": [
+    "Write or draw here with your finger.",
+    "เขียนหรือวาดตรงนี้ด้วยนิ้ว"
+   ]
+  },
+  "undo": {
+   "title": [
+    "Take it back",
+    "ย้อนกลับ"
+   ],
+   "body": [
+    "Tap the page with **two fingers** to undo. Three fingers bring it back.",
+    "แตะหน้ากระดาษด้วย **สองนิ้ว** เพื่อย้อนกลับ ใช้สามนิ้วเพื่อทำซ้ำ"
+   ]
+  },
+  "back": {
+   "title": [
+    "Saved by itself",
+    "บันทึกให้เอง"
+   ],
+   "body": [
+    "There is no save button. Tap **‹** to go back.",
+    "ไม่ต้องกดบันทึก แตะ **‹** เพื่อกลับ"
+   ]
+  },
+  "tab-today": {
+   "title": [
+    "Your day on one page",
+    "วันของคุณในหน้าเดียว"
+   ],
+   "body": [
+    "Tap **Today**.",
+    "แตะ **Today**"
+   ]
+  },
+  "add-task": {
+   "title": [
+    "Add a task the way you say it",
+    "เพิ่มงานแบบที่พูด"
+   ],
+   "body": [
+    "Type **Read chapter 3 5pm**, then Enter. Samut understands the time.",
+    "พิมพ์ **Read chapter 3 5pm** แล้วกด Enter Samut เข้าใจเวลาเอง"
+   ]
+  },
+  "tab-focus": {
+   "title": [
+    "Time to study",
+    "ได้เวลาอ่าน"
+   ],
+   "body": [
+    "Tap **Focus**.",
+    "แตะ **Focus**"
+   ]
+  },
+  "rooms": {
+   "title": [
+    "Pick a room",
+    "เลือกห้อง"
+   ],
+   "body": [
+    "A plain timer, an oven that bakes a cookie, a café, or a study video. The timer is the same in all four.",
+    "ตัวจับเวลาธรรมดา เตาอบคุกกี้ คาเฟ่ หรือวิดีโอเรียน ทุกห้องใช้ตัวจับเวลาเดียวกัน"
+   ]
+  },
+  "start-focus": {
+   "title": [
+    "Start when you’re ready",
+    "พร้อมเมื่อไหร่ก็เริ่ม"
+   ],
+   "body": [
+    "Samut counts the time and keeps it in **Insights**.",
+    "Samut จะจับเวลาและเก็บสถิติไว้ใน **Insights**"
+   ]
+  },
+  "bye": {
+   "title": [
+    "That’s the main part",
+    "จบเรื่องหลักแล้ว"
+   ],
+   "body": [
+    "Each page has its own small tour. It offers itself the first time you’re there. To see one again: **Settings › About & help › Walkthrough**.",
+    "แต่ละหน้ามีทัวร์เล็ก ๆ ของตัวเอง จะขึ้นมาตอนเข้าครั้งแรก ดูอีกครั้งได้ที่ **Settings › About & help › Walkthrough**"
+   ]
+  },
+  "nb-more": {
+   "title": [
+    "The rest is in ⋯",
+    "ที่เหลืออยู่ใน ⋯"
+   ],
+   "body": [
+    "Tap **⋯** for **Select**, **New folder** and **Import**: PDF, Word, PowerPoint, pictures, GoodNotes and Notability files.",
+    "แตะ **⋯** เพื่อเลือกหลายเล่ม (**Select**) สร้างโฟลเดอร์ (**New folder**) และนำไฟล์เข้า (**Import**) ทั้ง PDF, Word, PowerPoint, รูป, GoodNotes และ Notability"
+   ]
+  },
+  "nb-folder": {
+   "title": [
+    "Folders",
+    "โฟลเดอร์"
+   ],
+   "body": [
+    "Make one for each subject. Drag notebooks into it.",
+    "สร้างโฟลเดอร์ให้แต่ละวิชา แล้วลากสมุดเข้าไป"
+   ]
+  },
+  "nb-import": {
+   "title": [
+    "Bring files in",
+    "นำไฟล์เข้า"
+   ],
+   "body": [
+    "PDF, Word, PowerPoint, pictures, GoodNotes and Notability files. You can also drop files on this page.",
+    "PDF, Word, PowerPoint, รูป และไฟล์ GoodNotes หรือ Notability จะลากไฟล์มาวางบนหน้านี้ก็ได้"
+   ]
+  },
+  "nb-new": {
+   "title": [
+    "New notebook",
+    "สมุดเล่มใหม่"
+   ],
+   "body": [
+    "Lined, dotted, grid, Cornell or blank, in the size you like.",
+    "เส้นบรรทัด จุด ตาราง Cornell หรือหน้าเปล่า เลือกขนาดได้"
+   ]
+  },
+  "nb-search": {
+   "title": [
+    "Find one fast",
+    "หาให้เจอเร็ว"
+   ],
+   "body": [
+    "Type part of a name. Notebooks and folders come up as you type.",
+    "พิมพ์บางส่วนของชื่อ สมุดและโฟลเดอร์จะขึ้นมาทันที"
+   ]
+  },
+  "nb-select": {
+   "title": [
+    "Several at once",
+    "ทำหลายเล่มพร้อมกัน"
+   ],
+   "body": [
+    "Tap **Select** to move, star or delete many together.",
+    "แตะ **Select** เพื่อย้าย ติดดาว หรือลบหลายเล่มพร้อมกัน"
+   ]
+  },
+  "nb-hold": {
+   "title": [
+    "Hold a notebook",
+    "แตะสมุดค้างไว้"
+   ],
+   "body": [
+    "Rename, move, share, lock, or go back to an older version.",
+    "เปลี่ยนชื่อ ย้าย แชร์ ล็อก หรือย้อนกลับไปเวอร์ชันเก่า"
+   ]
+  },
+  "td-day": {
+   "title": [
+    "Your day",
+    "วันของคุณ"
+   ],
+   "body": [
+    "Focus you’ve done is solid. Plans and events are dotted.",
+    "ช่วงที่โฟกัสแล้วเป็นแถบทึบ แผนและกิจกรรมเป็นเส้นประ"
+   ]
+  },
+  "td-plan": {
+   "title": [
+    "Today’s plan",
+    "แผนวันนี้"
+   ],
+   "body": [
+    "Tap a circle when it’s done. Tap the words to change the task.",
+    "แตะวงกลมเมื่อทำเสร็จ แตะที่ชื่องานเพื่อแก้ไข"
+   ]
+  },
+  "td-log": {
+   "title": [
+    "Study log",
+    "บันทึกการเรียน"
+   ],
+   "body": [
+    "One line about what you learned. Samut adds up the rest.",
+    "เขียนสั้น ๆ ว่าวันนี้ได้อะไร ที่เหลือ Samut รวมให้"
+   ]
+  },
+  "td-week": {
+   "title": [
+    "This week",
+    "สัปดาห์นี้"
+   ],
+   "body": [
+    "Your focus for each day. Tap **Insights** for more.",
+    "เวลาโฟกัสของแต่ละวัน แตะ **Insights** เพื่อดูเพิ่ม"
+   ]
+  },
+  "td-cards": {
+   "title": [
+    "Flash cards",
+    "แฟลชการ์ด"
+   ],
+   "body": [
+    "What’s due today is waiting here.",
+    "การ์ดที่ถึงเวลาทบทวนรออยู่ตรงนี้"
+   ]
+  },
+  "td-custom": {
+   "title": [
+    "Make it yours",
+    "จัดหน้าเอง"
+   ],
+   "body": [
+    "Hide what you don’t need, and move the rest up or down.",
+    "ซ่อนส่วนที่ไม่ใช้ แล้วเลื่อนส่วนที่เหลือขึ้นลงได้"
+   ]
+  },
+  "tk-add": {
+   "title": [
+    "Say it, Samut dates it",
+    "พิมพ์แบบที่พูด"
+   ],
+   "body": [
+    "Try **Lab report fri 3pm**, then Enter.",
+    "ลองพิมพ์ **Lab report fri 3pm** แล้วกด Enter"
+   ]
+  },
+  "tk-lists": {
+   "title": [
+    "Where it went",
+    "งานไปอยู่ไหน"
+   ],
+   "body": [
+    "Friday’s task is under **Upcoming**.",
+    "งานวันศุกร์อยู่ใน **Upcoming**"
+   ]
+  },
+  "tk-exam": {
+   "title": [
+    "Add an exam",
+    "เพิ่มวันสอบ"
+   ],
+   "body": [
+    "Tell Samut the date and topics. It makes a study plan, and changes it when you fall behind.",
+    "ใส่วันสอบและหัวข้อ Samut จะวางแผนอ่านให้ และปรับแผนให้เองถ้าอ่านไม่ทัน"
+   ]
+  },
+  "tk-project": {
+   "title": [
+    "Projects",
+    "Projects"
+   ],
+   "body": [
+    "Group tasks, notes and notebooks for one piece of work.",
+    "รวมงาน โน้ต และสมุดของเรื่องเดียวกันไว้ด้วยกัน"
+   ]
+  },
+  "pl-range": {
+   "title": [
+    "Day, week or month",
+    "วัน สัปดาห์ หรือเดือน"
+   ],
+   "body": [
+    "Tap another one.",
+    "ลองแตะอันอื่นดู"
+   ]
+  },
+  "pl-event": {
+   "title": [
+    "Add an event",
+    "เพิ่มกิจกรรม"
+   ],
+   "body": [
+    "Classes can repeat every week. Your {device}’s calendars show here too.",
+    "คาบเรียนตั้งให้ซ้ำทุกสัปดาห์ได้ ปฏิทินใน{device}ก็แสดงที่นี่ด้วย"
+   ]
+  },
+  "pl-move": {
+   "title": [
+    "Go back and forth",
+    "เลื่อนวันไปมา"
+   ],
+   "body": [
+    "The arrows move one day, week or month. **Today** brings you back.",
+    "ลูกศรเลื่อนทีละวัน สัปดาห์ หรือเดือน แตะ **Today** เพื่อกลับมาวันนี้"
+   ]
+  },
+  "fo-rooms": {
+   "title": [
+    "Four rooms",
+    "สี่ห้อง"
+   ],
+   "body": [
+    "Timer, Cookie, Café and Video. Swipe the page to go from one to the next.",
+    "Timer, Cookie, Café และ Video ปัดหน้าจอเพื่อเปลี่ยนห้อง"
+   ]
+  },
+  "fo-length": {
+   "title": [
+    "How long?",
+    "นานแค่ไหน"
+   ],
+   "body": [
+    "Tap here to change the length, or count without an end.",
+    "แตะตรงนี้เพื่อเปลี่ยนเวลา หรือจับเวลาแบบไม่มีกำหนด"
+   ]
+  },
+  "fo-work": {
+   "title": [
+    "What are you working on?",
+    "กำลังทำอะไรอยู่"
+   ],
+   "body": [
+    "Pick a task. Its time is added up for you.",
+    "เลือกงาน แล้ว Samut จะรวมเวลาของงานนั้นให้"
+   ]
+  },
+  "fo-order": {
+   "title": [
+    "Order something",
+    "สั่งอะไรสักอย่าง"
+   ],
+   "body": [
+    "A ring colour, a cookie or a drink, depending on the room.",
+    "เลือกสีวงแหวน คุกกี้ หรือเครื่องดื่ม ตามห้องที่อยู่"
+   ]
+  },
+  "fo-gear": {
+   "title": [
+    "Breaks and sounds",
+    "พักและเสียง"
+   ],
+   "body": [
+    "Set break lengths, and let the next round start by itself.",
+    "ตั้งเวลาพัก และให้รอบต่อไปเริ่มเองได้"
+   ]
+  },
+  "fo-start": {
+   "title": [
+    "Start",
+    "เริ่มเลย"
+   ],
+   "body": [
+    "Keep writing in a notebook if you like: the time stays with you.",
+    "จะเปิดสมุดเขียนไปด้วยก็ได้ เวลาจะตามไปด้วย"
+   ]
+  },
+  "st-add": {
+   "title": [
+    "Add a video",
+    "เพิ่มวิดีโอ"
+   ],
+   "body": [
+    "Paste a YouTube link of a study video you like.",
+    "วางลิงก์ YouTube ของวิดีโอเรียนที่ชอบ"
+   ]
+  },
+  "st-list": {
+   "title": [
+    "Playlists",
+    "เพลย์ลิสต์"
+   ],
+   "body": [
+    "Put a few together and they play one after another.",
+    "รวมหลายวิดีโอไว้ แล้วเล่นต่อกันไป"
+   ]
+  },
+  "st-play": {
+   "title": [
+    "Tap to play",
+    "แตะเพื่อเล่น"
+   ],
+   "body": [
+    "The video floats in a corner while you take notes.",
+    "วิดีโอจะลอยอยู่มุมจอ ระหว่างที่คุณจดโน้ต"
+   ]
+  },
+  "st-find": {
+   "title": [
+    "Search",
+    "ค้นหา"
+   ],
+   "body": [
+    "By name, creator or group.",
+    "หาจากชื่อ ผู้ทำ หรือกลุ่ม"
+   ]
+  },
+  "cd-first": {
+   "title": [
+    "Your first deck",
+    "สำรับแรก"
+   ],
+   "body": [
+    "Type a word, two colons and its meaning. Or tap **Import Anki…** and choose your .apkg file.",
+    "พิมพ์คำ ตามด้วยโคลอนสองตัว แล้วความหมาย หรือแตะ **Import Anki…** แล้วเลือกไฟล์ .apkg"
+   ]
+  },
+  "cd-now": {
+   "title": [
+    "Study what’s due",
+    "ทบทวนที่ถึงเวลา"
+   ],
+   "body": [
+    "Tap a card to flip it, then say how well you knew it. The buttons on top open **Study options** (random order, how many cards) and **full screen**.",
+    "แตะการ์ดเพื่อพลิก แล้วบอกว่าจำได้แค่ไหน ปุ่มด้านบนใช้เปิด **Study options** (สุ่มลำดับ จำนวนการ์ด) และ **เต็มจอ**"
+   ]
+  },
+  "cd-decks": {
+   "title": [
+    "Your decks",
+    "สำรับของคุณ"
+   ],
+   "body": [
+    "Tap a deck to study it. Hold it for a quiz, edits and sharing.",
+    "แตะสำรับเพื่อเรียน แตะค้างไว้เพื่อทำควิซ แก้ไข หรือแชร์"
+   ]
+  },
+  "cd-remind": {
+   "title": [
+    "A nudge each day",
+    "เตือนทุกวัน"
+   ],
+   "body": [
+    "Choose a time and Samut reminds you.",
+    "เลือกเวลา แล้ว Samut จะเตือน"
+   ]
+  },
+  "cd-import": {
+   "title": [
+    "From Anki, Quizlet or a PDF",
+    "จาก Anki, Quizlet หรือ PDF"
+   ],
+   "body": [
+    "Tap **Import** on this card any time. Pictures and hidden labels come too.",
+    "แตะ **Import** ตรงนี้ได้ทุกเมื่อ รูปและส่วนที่ปิดไว้ก็มาด้วย"
+   ]
+  },
+  "se-look": {
+   "title": [
+    "Change the look",
+    "เปลี่ยนหน้าตา"
+   ],
+   "body": [
+    "Themes, colours, fonts and dark mode.",
+    "ธีม สี ฟอนต์ และโหมดมืด"
+   ]
+  },
+  "se-pets": {
+   "title": [
+    "Pets",
+    "สัตว์เลี้ยง"
+   ],
+   "body": [
+    "Choose who walks around your pages.",
+    "เลือกว่าให้ใครมาเดินเล่นบนหน้าของคุณ"
+   ]
+  },
+  "se-hand": {
+   "title": [
+    "My handwriting",
+    "ลายมือของฉัน"
+   ],
+   "body": [
+    "Write each letter once. After that you can type in your own hand, in Thai and English.",
+    "เขียนตัวอักษรตัวละครั้ง แล้วพิมพ์ออกมาเป็นลายมือคุณเองได้ ทั้งไทยและอังกฤษ"
+   ]
+  },
+  "se-keep": {
+   "title": [
+    "Keep your notes safe",
+    "เก็บโน้ตให้ปลอดภัย"
+   ],
+   "body": [
+    "Your notes stay on this {device}. Look in **Sync & backup** to have them on another one too.",
+    "โน้ตอยู่ใน{device}เครื่องนี้เสมอ ไปที่ **Sync & backup** ถ้าอยากใช้กับอีกเครื่อง"
+   ]
+  },
+  "se-help": {
+   "title": [
+    "See a tour again",
+    "ดูทัวร์อีกครั้ง"
+   ],
+   "body": [
+    "**About & help** has the walkthrough and what Samut can do.",
+    "ใน **About & help** มีทัวร์นี้ และสิ่งที่ Samut ทำได้"
+   ]
+  },
+  "ed-pen": {
+   "title": [
+    "Your pens",
+    "ปากกาของคุณ"
+   ],
+   "body": [
+    "Tap the lit **pen again** to see the pen types.",
+    "แตะ **ปากกาอีกครั้ง** เพื่อดูชนิดของปากกา"
+   ]
+  },
+  "ed-types": {
+   "title": [
+    "Pick how it writes",
+    "เลือกหัวปากกา"
+   ],
+   "body": [
+    "Stabilization makes your lines smoother. You can keep up to five favourite pens.",
+    "Stabilization ทำให้เส้นเรียบขึ้น เก็บปากกาโปรดได้ห้าแบบ"
+   ]
+  },
+  "ed-colour": {
+   "title": [
+    "Colours and sizes",
+    "สีและขนาดเส้น"
+   ],
+   "body": [
+    "Tap a colour or a size. The rainbow **+** adds your own colour or palette.",
+    "แตะเลือกสีหรือขนาด ปุ่มสีรุ้ง **+** ใช้เพิ่มสีหรือพาเลตของคุณเอง"
+   ]
+  },
+  "ed-high": {
+   "title": [
+    "Highlighter",
+    "ปากกาเน้นข้อความ"
+   ],
+   "body": [
+    "Tap it. It goes behind your words, and can draw straight lines.",
+    "แตะเลย สีจะอยู่หลังตัวหนังสือ และลากเป็นเส้นตรงได้"
+   ]
+  },
+  "ed-erase": {
+   "title": [
+    "Eraser",
+    "ยางลบ"
+   ],
+   "body": [
+    "Tap it. Even quicker: **scribble over** a word with your pen to erase it.",
+    "แตะเลย เร็วกว่านั้นคือใช้ปากกา **ขีดทับ** คำที่อยากลบ"
+   ]
+  },
+  "ed-select": {
+   "title": [
+    "Select",
+    "เลือก"
+   ],
+   "body": [
+    "Tap it, then circle anything to move it, change its colour, or make a flash card.",
+    "แตะเลย แล้ววงรอบสิ่งที่ต้องการ เพื่อย้าย เปลี่ยนสี หรือทำแฟลชการ์ด"
+   ]
+  },
+  "ed-text": {
+   "title": [
+    "Text",
+    "ข้อความ"
+   ],
+   "body": [
+    "Tap it to type anywhere. Tap it twice for fonts. What you type can be written in **your own handwriting**.",
+    "แตะเพื่อพิมพ์ตรงไหนก็ได้ แตะอีกครั้งเพื่อเลือกฟอนต์ ข้อความที่พิมพ์เปลี่ยนเป็น **ลายมือของคุณเอง** ได้"
+   ]
+  },
+  "ed-shape": {
+   "title": [
+    "Shapes",
+    "รูปทรง"
+   ],
+   "body": [
+    "Tap it. Or draw a circle with your pen and **hold still**: it turns perfect.",
+    "แตะเลย หรือใช้ปากกาวาดวงกลมแล้ว **ค้างไว้** เส้นจะกลายเป็นวงกลมสวย ๆ"
+   ]
+  },
+  "ed-tape": {
+   "title": [
+    "Tape hides answers",
+    "เทปปิดคำตอบ"
+   ],
+   "body": [
+    "Cover a word with tape, then tap the tape to check yourself.",
+    "แปะเทปทับคำ แล้วแตะที่เทปเพื่อเช็กคำตอบ"
+   ]
+  },
+  "ed-insert": {
+   "title": [
+    "More to put in",
+    "ใส่อย่างอื่นได้อีก"
+   ],
+   "body": [
+    "Scan a paper, sign your name, or add a task or calendar card.",
+    "สแกนเอกสาร เซ็นชื่อ หรือใส่การ์ดงานและปฏิทิน"
+   ]
+  },
+  "ed-pages": {
+   "title": [
+    "All your pages",
+    "ดูทุกหน้า"
+   ],
+   "body": [
+    "Tap this button.",
+    "แตะปุ่มนี้"
+   ]
+  },
+  "ed-list": {
+   "title": [
+    "Pages and open notebooks",
+    "หน้าและสมุดที่เปิดอยู่"
+   ],
+   "body": [
+    "Hold a page and drag it to move it. **Contents** shows the headings of a PDF.",
+    "แตะหน้าค้างไว้แล้วลากเพื่อย้าย ส่วน **Contents** แสดงหัวข้อของ PDF"
+   ]
+  },
+  "ed-search": {
+   "title": [
+    "Search inside",
+    "ค้นหาในสมุด"
+   ],
+   "body": [
+    "It finds typed words, PDF text and **your handwriting**.",
+    "หาได้ทั้งคำที่พิมพ์ ข้อความใน PDF และ **ลายมือของคุณ**"
+   ]
+  },
+  "ed-more": {
+   "title": [
+    "Everything else",
+    "ที่เหลืออยู่ตรงนี้"
+   ],
+   "body": [
+    "Export, add pages, present and version history.",
+    "ส่งออก เพิ่มหน้า นำเสนอ และประวัติเวอร์ชัน"
+   ]
+  },
+  "ed-move": {
+   "title": [
+    "Your toolbar, your way",
+    "จัดแถบเครื่องมือเอง"
+   ],
+   "body": [
+    "Drag this grip to any side of the screen. The button at the other end chooses your tools.",
+    "ลากตรงนี้ไปไว้ด้านไหนของจอก็ได้ ปุ่มอีกฝั่งใช้เลือกเครื่องมือ"
+   ]
+  },
+  "ed-calc": {
+   "title": [
+    "Calculator and more",
+    "เครื่องคิดเลขและอื่น ๆ"
+   ],
+   "body": [
+    "**⋯** has the **Calculator**, a focus timer, and **Show me how** for every tool.",
+    "ใน **⋯** มี **Calculator** ตัวจับเวลาโฟกัส และ **สอนวิธีใช้** ของทุกเครื่องมือ"
+   ]
+  },
+  "ed-bye": {
+   "title": [
+    "Now it’s your page",
+    "ตาคุณแล้ว"
+   ],
+   "body": [
+    "Keep playing in this practice notebook. You can delete it any time.",
+    "ลองเล่นในสมุดฝึกนี้ต่อได้เลย จะลบทิ้งเมื่อไหร่ก็ได้"
+   ]
+  },
+  "hw-hello": {
+   "title": [
+    "Text to handwriting",
+    "พิมพ์แล้วเป็นลายมือ"
+   ],
+   "body": [
+    "Type words and Samut writes them in **your own handwriting**. We’ll try it in a practice notebook.",
+    "พิมพ์ข้อความ แล้ว Samut จะเขียนเป็น **ลายมือของคุณเอง** เราจะลองในสมุดฝึก"
+   ]
+  },
+  "hw-text": {
+   "title": [
+    "The Text tool",
+    "เครื่องมือข้อความ"
+   ],
+   "body": [
+    "Tap **Text**.",
+    "แตะเครื่องมือ **Text**"
+   ]
+  },
+  "hw-type": {
+   "title": [
+    "Type some words",
+    "ลองพิมพ์ข้อความ"
+   ],
+   "body": [
+    "Tap inside the light and type a few words. Then tap an empty spot to finish.",
+    "แตะในช่องสว่างแล้วพิมพ์สักสองสามคำ จากนั้นแตะที่ว่างเพื่อจบ"
+   ]
+  },
+  "hw-select": {
+   "title": [
+    "Pick your words",
+    "เลือกข้อความ"
+   ],
+   "body": [
+    "Tap your words **once**.",
+    "แตะข้อความของคุณ **หนึ่งครั้ง**"
+   ]
+  },
+  "hw-turn": {
+   "title": [
+    "Turn it into your writing",
+    "เปลี่ยนเป็นลายมือ"
+   ],
+   "body": [
+    "Tap **⋯** on the bar, then **Turn into my handwriting**.",
+    "แตะ **⋯** บนแถบ แล้วเลือก **Turn into my handwriting**"
+   ]
+  },
+  "hw-later": {
+   "title": [
+    "When your letters are written",
+    "เมื่อเขียนตัวอักษรแล้ว"
+   ],
+   "body": [
+    "Write your letters in **Settings › My handwriting**. Then select typed words, tap **⋯**, then **Turn into my handwriting**.",
+    "เขียนตัวอักษรใน **Settings › My handwriting** ก่อน แล้วเลือกข้อความที่พิมพ์ แตะ **⋯** แล้วเลือก **Turn into my handwriting**"
+   ]
+  },
+  "hw-bye": {
+   "title": [
+    "That’s it",
+    "เรียบร้อย"
+   ],
+   "body": [
+    "Your letters live in **Settings › My handwriting**. See this again in **Settings › About & help › Walkthrough**.",
+    "ตัวอักษรของคุณอยู่ที่ **Settings › My handwriting** ดูทัวร์นี้อีกได้ที่ **Settings › About & help › Walkthrough**"
+   ]
+  },
+  "fc-hello": {
+   "title": [
+    "Focus in your notebook",
+    "โฟกัสในสมุด"
+   ],
+   "body": [
+    "More room to write, full screen, and a timer that stays with you.",
+    "พื้นที่เขียนกว้างขึ้น เต็มจอ และตัวจับเวลาที่อยู่กับคุณ"
+   ]
+  },
+  "fc-tools": {
+   "title": [
+    "Clear the screen",
+    "เคลียร์หน้าจอ"
+   ],
+   "body": [
+    "Tap **Toolbar settings**.",
+    "แตะ **Toolbar settings**"
+   ]
+  },
+  "fc-min": {
+   "title": [
+    "Hide the toolbar",
+    "ซ่อนแถบเครื่องมือ"
+   ],
+   "body": [
+    "Tap **Minimise toolbar**.",
+    "แตะ **Minimise toolbar**"
+   ]
+  },
+  "fc-round": {
+   "title": [
+    "Just your page",
+    "เหลือแค่หน้ากระดาษ"
+   ],
+   "body": [
+    "Your tool waits in this round button. Tap it to bring the toolbar back.",
+    "เครื่องมือของคุณรออยู่ในปุ่มกลมนี้ แตะเพื่อเรียกแถบกลับมา"
+   ]
+  },
+  "fc-present": {
+   "title": [
+    "Full screen",
+    "เต็มจอ"
+   ],
+   "body": [
+    "Tap **⋯**, then **Present**.",
+    "แตะ **⋯** แล้วเลือก **Present**"
+   ]
+  },
+  "fc-present-end": {
+   "title": [
+    "How to leave",
+    "วิธีออก"
+   ],
+   "body": [
+    "Only the page is on screen, and a swipe turns it. To come back, tap **✕**.",
+    "บนจอมีแค่หน้ากระดาษ ปัดแล้วเปลี่ยนหน้าได้ จะกลับให้แตะ **✕**"
+   ]
+  },
+  "fc-timer": {
+   "title": [
+    "A focus timer",
+    "ตัวจับเวลา"
+   ],
+   "body": [
+    "Tap **⋯**, then **Focus**.",
+    "แตะ **⋯** แล้วเลือก **Focus**"
+   ]
+  },
+  "fc-start": {
+   "title": [
+    "Start a session",
+    "เริ่มจับเวลา"
+   ],
+   "body": [
+    "Tap **Start** if you want to focus now. Not now? Tap **Next**.",
+    "แตะ **Start** ถ้าอยากเริ่มตอนนี้ ยังไม่เริ่มก็แตะ **ถัดไป**"
+   ]
+  },
+  "fc-close": {
+   "title": [
+    "Back to your notes",
+    "กลับไปที่โน้ต"
+   ],
+   "body": [
+    "Tap outside the panel. A running timer carries on.",
+    "แตะนอกแผง เวลาที่จับอยู่จะเดินต่อ"
+   ]
+  },
+  "fc-pill": {
+   "title": [
+    "Time, at the top",
+    "เวลาอยู่ด้านบน"
+   ],
+   "body": [
+    "Your time stays here while you write. Tap it any time to pause or stop.",
+    "เวลาจะอยู่ตรงนี้ระหว่างที่คุณเขียน แตะเมื่อไหร่ก็ได้เพื่อพักหรือหยุด"
+   ]
+  },
+  "fc-card": {
+   "title": [
+    "A timer on the page",
+    "ตัวจับเวลาบนหน้ากระดาษ"
+   ],
+   "body": [
+    "**Insert** has **Focus timer**: a small timer card on your page.",
+    "ใน **Insert** มี **Focus timer** เป็นการ์ดตัวจับเวลาเล็ก ๆ บนหน้าของคุณ"
+   ]
+  },
+  "fc-bye": {
+   "title": [
+    "Ready to focus",
+    "พร้อมโฟกัสแล้ว"
+   ],
+   "body": [
+    "More room: **Toolbar settings › Minimise toolbar**. Full screen: **⋯ › Present**. Timer: **⋯ › Focus**.",
+    "อยากได้ที่กว้าง: **Toolbar settings › Minimise toolbar** เต็มจอ: **⋯ › Present** จับเวลา: **⋯ › Focus**"
+   ]
+  },
+  "cc-hello": {
+   "title": [
+    "Scientific calculator",
+    "เครื่องคิดเลขวิทยาศาสตร์"
+   ],
+   "body": [
+    "It floats over your notebook, so you can work and write together.",
+    "เครื่องคิดเลขลอยอยู่บนสมุด คิดไปจดไปได้"
+   ]
+  },
+  "cc-open": {
+   "title": [
+    "Open it",
+    "เปิดเครื่องคิดเลข"
+   ],
+   "body": [
+    "Tap **⋯**, then **Calculator**.",
+    "แตะ **⋯** แล้วเลือก **Calculator**"
+   ]
+  },
+  "cc-sum": {
+   "title": [
+    "Try a sum",
+    "ลองคิดเลข"
+   ],
+   "body": [
+    "Try **sin 30 =**. Can’t see **sin**? Swipe the keys sideways.",
+    "ลองกด **sin 30 =** ถ้าไม่เห็นปุ่ม **sin** ให้ปัดแถวปุ่มไปด้านข้าง"
+   ]
+  },
+  "cc-shift": {
+   "title": [
+    "Two more jobs per key",
+    "ปุ่มหนึ่งทำได้หลายอย่าง"
+   ],
+   "body": [
+    "Tap **SHIFT**. The orange labels are what the keys do now; **ALPHA** gives the red ones.",
+    "แตะ **SHIFT** ป้ายสีส้มคือหน้าที่ของปุ่มตอนนี้ ส่วน **ALPHA** ใช้ป้ายสีแดง"
+   ]
+  },
+  "cc-menu": {
+   "title": [
+    "Other modes",
+    "โหมดอื่น ๆ"
+   ],
+   "body": [
+    "Tap **MENU**.",
+    "แตะ **MENU**"
+   ]
+  },
+  "cc-modes": {
+   "title": [
+    "12 modes and Pharmacy",
+    "โหมดต่าง ๆ และ Pharmacy"
+   ],
+   "body": [
+    "Tables, statistics, equations, and **Pharmacy** for dose and drip sums. Pick **Calculate** to stay here. **SHIFT** then **MENU** is SETUP: degrees or radians.",
+    "มีตาราง สถิติ สมการ และ **Pharmacy** สำหรับคำนวณขนาดยาและหยดน้ำเกลือ เลือก **Calculate** เพื่ออยู่โหมดเดิม ส่วน **SHIFT** แล้ว **MENU** คือ SETUP: องศาหรือเรเดียน"
+   ]
+  },
+  "cc-move": {
+   "title": [
+    "Move it",
+    "ย้ายได้"
+   ],
+   "body": [
+    "Drag the calculator by its **top**.",
+    "ลากเครื่องคิดเลขที่ **แถบบน**"
+   ]
+  },
+  "cc-size": {
+   "title": [
+    "Make it bigger or smaller",
+    "ปรับขนาด"
+   ],
+   "body": [
+    "Drag the **corner** at the bottom right.",
+    "ลาก **มุมขวาล่าง**"
+   ]
+  },
+  "cc-page": {
+   "title": [
+    "Put the answer on the page",
+    "ใส่คำตอบลงในหน้า"
+   ],
+   "body": [
+    "Tap this button, then **Put answer on page**.",
+    "แตะปุ่มนี้ แล้วเลือก **Put answer on page**"
+   ]
+  },
+  "cc-min": {
+   "title": [
+    "Fold it away",
+    "พับเก็บ"
+   ],
+   "body": [
+    "Tap **−** to make it small.",
+    "แตะ **−** เพื่อย่อ"
+   ]
+  },
+  "cc-pill": {
+   "title": [
+    "Still here",
+    "ยังอยู่ตรงนี้"
+   ],
+   "body": [
+    "Your answer shows on it. Tap to open it again.",
+    "คำตอบยังโชว์อยู่ แตะเพื่อเปิดอีกครั้ง"
+   ]
+  },
+  "cc-close": {
+   "title": [
+    "Close it",
+    "ปิด"
+   ],
+   "body": [
+    "Tap **✕**.",
+    "แตะ **✕**"
+   ]
+  },
+  "cc-bye": {
+   "title": [
+    "That’s the calculator",
+    "จบเรื่องเครื่องคิดเลข"
+   ],
+   "body": [
+    "**⋯ › Calculator** brings it back any time.",
+    "เปิดอีกได้ทุกเมื่อที่ **⋯ › Calculator**"
+   ]
+  },
+  "pn-hello": {
+   "title": [
+    "Your pen, your way",
+    "ปากกาในแบบของคุณ"
+   ],
+   "body": [
+    "Every pen setting, one by one. We’ll use a **practice notebook**, so your notes stay as they are.",
+    "ดูการตั้งค่าปากกาทีละอย่าง เราจะใช้ **สมุดฝึก** โน้ตของคุณไม่เปลี่ยน"
+   ]
+  },
+  "pn-open": {
+   "title": [
+    "The pen’s panel",
+    "แผงตั้งค่าปากกา"
+   ],
+   "body": [
+    "Tap the lit **pen again**.",
+    "แตะ **ปากกาอีกครั้ง**"
+   ]
+  },
+  "pn-types": {
+   "title": [
+    "Pen types",
+    "ชนิดปากกา"
+   ],
+   "body": [
+    "**Fountain** gets thicker when you press. **Ballpoint** stays even. **Brush** is for big, soft lines.",
+    "**Fountain** กดแรงเส้นหนาขึ้น **Ballpoint** เส้นเท่ากัน **Brush** เส้นใหญ่นุ่ม"
+   ]
+  },
+  "pn-scratch": {
+   "title": [
+    "Scratch to erase",
+    "ขีดทับเพื่อลบ"
+   ],
+   "body": [
+    "On: scribble over a word and it’s gone. Turn it off if it erases by mistake.",
+    "เปิดไว้: ขีดทับคำแล้วคำหายไป ถ้าลบโดยไม่ตั้งใจให้ปิด"
+   ]
+  },
+  "pn-stab": {
+   "title": [
+    "Steadier lines",
+    "เส้นนิ่งขึ้น"
+   ],
+   "body": [
+    "Drag **Stabilization**. **0%** follows your pen exactly; higher is smoother.",
+    "ลาก **Stabilization** **0%** ตามมือเป๊ะ ยิ่งมากเส้นยิ่งเรียบ"
+   ]
+  },
+  "pn-fav": {
+   "title": [
+    "Favourite pens",
+    "ปากกาโปรด"
+   ],
+   "body": [
+    "**＋** keeps this pen: type, colour and size, up to five. Tap one to use it; hold one to remove it.",
+    "**＋** เก็บปากกานี้ไว้ทั้งชนิด สี และขนาด ได้ห้าด้าม แตะเพื่อใช้ แตะค้างเพื่อลบ"
+   ]
+  },
+  "pn-colour": {
+   "title": [
+    "Change the colour",
+    "เปลี่ยนสี"
+   ],
+   "body": [
+    "Tap another colour. To move one, **hold it, then drag**.",
+    "แตะสีอื่น ถ้าอยากย้ายที่ ให้ **แตะค้างแล้วลาก**"
+   ]
+  },
+  "pn-edit": {
+   "title": [
+    "Edit a colour",
+    "แก้สี"
+   ],
+   "body": [
+    "Tap the colour **in use once more**.",
+    "แตะสี **ที่ใช้อยู่อีกครั้ง**"
+   ]
+  },
+  "pn-tabs": {
+   "title": [
+    "Three ways to colour",
+    "เลือกสีได้สามแบบ"
+   ],
+   "body": [
+    "**Colours** has ready ones. **Custom** mixes your own or takes a code. **Palettes** keeps whole sets.",
+    "**Colours** มีสีสำเร็จ **Custom** ผสมเองหรือใส่รหัสสี **Palettes** เก็บเป็นชุด"
+   ]
+  },
+  "pn-palettes": {
+   "title": [
+    "Your own palette",
+    "จานสีของคุณเอง"
+   ],
+   "body": [
+    "This makes a new palette: from a few colours, or from a **photo**. One palette for each subject works well.",
+    "สร้างจานสีใหม่จากสีที่เลือก หรือจาก **รูปถ่าย** ใช้หนึ่งจานต่อหนึ่งวิชาก็ดี"
+   ]
+  },
+  "pn-plus": {
+   "title": [
+    "Add a colour",
+    "เพิ่มสี"
+   ],
+   "body": [
+    "The rainbow **＋** adds a new colour to your toolbar.",
+    "ปุ่มสีรุ้ง **＋** เพิ่มสีใหม่บนแถบเครื่องมือ"
+   ]
+  },
+  "pn-size": {
+   "title": [
+    "Three sizes",
+    "สามขนาด"
+   ],
+   "body": [
+    "Tap a dot to change size. Now tap the **lit dot again**.",
+    "แตะจุดเพื่อเปลี่ยนขนาด ตอนนี้แตะ **จุดที่เลือกอยู่อีกครั้ง**"
+   ]
+  },
+  "pn-thick": {
+   "title": [
+    "As thin as you like",
+    "บางหนาตามใจ"
+   ],
+   "body": [
+    "Drag to set this dot’s size. Each pen remembers its own three.",
+    "ลากเพื่อตั้งขนาดของจุดนี้ ปากกาแต่ละแบบจำสามขนาดของตัวเอง"
+   ]
+  },
+  "pn-bye": {
+   "title": [
+    "That’s your pen",
+    "ครบเรื่องปากกาแล้ว"
+   ],
+   "body": [
+    "Remember: **tap a thing again** to change it. Pen pressure and the S Pen button are in **Settings › S Pen & touch**.",
+    "จำง่าย ๆ: **แตะซ้ำ** เพื่อปรับแต่ง ส่วนแรงกดและปุ่ม S Pen อยู่ที่ **Settings › S Pen & touch**"
+   ],
+   "phone": [
+    "Remember: **tap a thing again** to change it. It works for the pen, a colour and a size.",
+    "จำง่าย ๆ: **แตะซ้ำ** เพื่อปรับแต่ง ใช้ได้กับปากกา สี และขนาด"
+   ]
+  },
+  "ts-hello": {
+   "title": [
+    "Settings of every tool",
+    "ตั้งค่าทุกเครื่องมือ"
+   ],
+   "body": [
+    "One rule for all of them: **tap a tool again** to change how it works.",
+    "กฎเดียวใช้ได้ทุกอัน: **แตะเครื่องมือซ้ำ** เพื่อปรับแต่ง"
+   ]
+  },
+  "ts-high": {
+   "title": [
+    "Straight highlighter",
+    "ไฮไลต์เส้นตรง"
+   ],
+   "body": [
+    "Tap this for perfectly straight lines. Tap it again for free ones.",
+    "แตะปุ่มนี้เพื่อให้เส้นตรงเป๊ะ แตะอีกครั้งเพื่อลากอิสระ"
+   ]
+  },
+  "ts-erase": {
+   "title": [
+    "Eraser",
+    "ยางลบ"
+   ],
+   "body": [
+    "Tap it **again** for its settings.",
+    "แตะ **อีกครั้ง** เพื่อเปิดการตั้งค่า"
+   ]
+  },
+  "ts-erase-how": {
+   "title": [
+    "What it erases",
+    "ลบอะไรบ้าง"
+   ],
+   "body": [
+    "**Whole stroke** or just a part. **Erase only** can leave your pen notes and take the highlighter. **Back to pen** switches by itself.",
+    "ลบทั้งเส้นหรือบางส่วน **Erase only** เลือกลบเฉพาะไฮไลต์ก็ได้ **Back to pen** กลับไปปากกาให้เอง"
+   ]
+  },
+  "ts-shape": {
+   "title": [
+    "Shapes",
+    "รูปทรง"
+   ],
+   "body": [
+    "Tap it **again** for its settings.",
+    "แตะ **อีกครั้ง** เพื่อเปิดการตั้งค่า"
+   ]
+  },
+  "ts-shape-how": {
+   "title": [
+    "Line, fill and corners",
+    "เส้น สีพื้น และมุม"
+   ],
+   "body": [
+    "Pick a shape, then its line, fill, round corners or arrow heads. Scroll for more.",
+    "เลือกรูป แล้วปรับเส้น สีพื้น มุมโค้ง หรือหัวลูกศร เลื่อนลงมีอีก"
+   ]
+  },
+  "ts-under": {
+   "title": [
+    "Underline",
+    "ขีดเส้นใต้"
+   ],
+   "body": [
+    "Tap the **style**.",
+    "แตะ **รูปแบบเส้น**"
+   ]
+  },
+  "ts-under-how": {
+   "title": [
+    "12 underlines",
+    "เส้นใต้ 12 แบบ"
+   ],
+   "body": [
+    "Wavy, dotted, arrow and more. **Height** and **Spacing** change the waves; each style remembers its own.",
+    "มีหยัก จุด ลูกศร และอื่น ๆ **Height** กับ **Spacing** ปรับคลื่น แต่ละแบบจำค่าของตัวเอง"
+   ]
+  },
+  "ts-laser": {
+   "title": [
+    "Laser pointer",
+    "เลเซอร์"
+   ],
+   "body": [
+    "Tap it **again** for its settings.",
+    "แตะ **อีกครั้ง** เพื่อเปิดการตั้งค่า"
+   ]
+  },
+  "ts-laser-how": {
+   "title": [
+    "Dot, arrow or spotlight",
+    "จุด ลูกศร หรือสปอตไลต์"
+   ],
+   "body": [
+    "Good for teaching a friend. Set the colour, the size and how long the line stays.",
+    "ใช้ติวเพื่อนได้ดี ตั้งสี ขนาด และเวลาที่เส้นค้างอยู่"
+   ]
+  },
+  "ts-text": {
+   "title": [
+    "Text",
+    "ข้อความ"
+   ],
+   "body": [
+    "Tap it **again** for its settings.",
+    "แตะ **อีกครั้ง** เพื่อเปิดการตั้งค่า"
+   ]
+  },
+  "ts-text-how": {
+   "title": [
+    "Fonts, lists and your hand",
+    "ฟอนต์ รายการ และลายมือ"
+   ],
+   "body": [
+    "Headings, checklists, fonts and colours. While typing, the **signature** button writes it in your own handwriting.",
+    "หัวข้อ เช็กลิสต์ ฟอนต์ และสี ระหว่างพิมพ์ ปุ่ม **ลายเซ็น** เขียนเป็นลายมือคุณ"
+   ]
+  },
+  "ts-bar": {
+   "title": [
+    "Your toolbar",
+    "แถบเครื่องมือของคุณ"
+   ],
+   "body": [
+    "Tap **Toolbar settings**.",
+    "แตะ **Toolbar settings**"
+   ]
+  },
+  "ts-bar-how": {
+   "title": [
+    "Only the tools you use",
+    "เหลือเฉพาะที่ใช้"
+   ],
+   "body": [
+    "Hide a tool, or drag it to a new place. The bar can also be shorter.",
+    "ซ่อนเครื่องมือ หรือลากไปวางที่ใหม่ แถบจะสั้นลงก็ได้"
+   ]
+  },
+  "ts-bye": {
+   "title": [
+    "You know them all",
+    "รู้จักครบทุกอันแล้ว"
+   ],
+   "body": [
+    "Forgot one? **⋯ › Show me how** is in every notebook.",
+    "ลืมตรงไหน ดูใหม่ได้ที่ **⋯ › สอนวิธีใช้** ในทุกสมุด"
+   ]
+  },
+  "tp-hello": {
+   "title": [
+    "Make your own tape",
+    "ทำเทปของตัวเอง"
+   ],
+   "body": [
+    "Tape makes notes pretty, and **hides answers** so you can test yourself. Let’s design one.",
+    "เทปทำให้โน้ตสวย และ **ปิดคำตอบ** ไว้ทดสอบตัวเอง มาออกแบบกัน"
+   ]
+  },
+  "tp-tool": {
+   "title": [
+    "The Tape tool",
+    "เครื่องมือเทป"
+   ],
+   "body": [
+    "Tap **Tape**.",
+    "แตะเครื่องมือ **Tape**"
+   ]
+  },
+  "tp-open": {
+   "title": [
+    "Open the designer",
+    "เปิดหน้าออกแบบ"
+   ],
+   "body": [
+    "Tap **Customise**.",
+    "แตะ **Customise**"
+   ]
+  },
+  "tp-pattern": {
+   "title": [
+    "Pattern",
+    "ลาย"
+   ],
+   "body": [
+    "Tap one you like. The **last one** uses your own photo.",
+    "แตะลายที่ชอบ **ปุ่มสุดท้าย** ใช้รูปของคุณเอง"
+   ]
+  },
+  "tp-colour": {
+   "title": [
+    "Two colours",
+    "สองสี"
+   ],
+   "body": [
+    "**Base** is the tape. **Pattern** is what’s drawn on it. Try them, then tap **Next**.",
+    "**Base** คือสีเทป **Pattern** คือสีลาย ลองเลือกแล้วแตะ **ถัดไป**"
+   ]
+  },
+  "tp-edge": {
+   "title": [
+    "Edges and ends",
+    "ขอบและปลายเทป"
+   ],
+   "body": [
+    "Lace, waves or zigzag. **Ends** can look torn.",
+    "ลูกไม้ คลื่น หรือซิกแซก ส่วน **Ends** ทำให้ดูเหมือนฉีกได้"
+   ]
+  },
+  "tp-width": {
+   "title": [
+    "Width and see-through",
+    "ความกว้างและความใส"
+   ],
+   "body": [
+    "Make it as tall as your writing. For hiding answers, keep **Opacity** high.",
+    "ให้สูงเท่าตัวหนังสือ ถ้าใช้ปิดคำตอบ ให้ **Opacity** สูงไว้"
+   ]
+  },
+  "tp-parts": {
+   "title": [
+    "Two tapes in one",
+    "สองลายในเทปเดียว"
+   ],
+   "body": [
+    "**Two parts** gives the top and the bottom their own pattern and colours.",
+    "**Two parts** ให้ส่วนบนกับส่วนล่างมีลายและสีของตัวเอง"
+   ]
+  },
+  "tp-save": {
+   "title": [
+    "Keep it",
+    "เก็บไว้"
+   ],
+   "body": [
+    "Tap **Save to My tapes**. Not this one? Tap **Next**.",
+    "แตะ **Save to My tapes** ถ้ายังไม่ชอบ แตะ **ถัดไป**"
+   ]
+  },
+  "tp-mine": {
+   "title": [
+    "My tapes",
+    "เทปของฉัน"
+   ],
+   "body": [
+    "Your saved tapes wait here. Tap to change tape quickly.",
+    "เทปที่บันทึกไว้อยู่ตรงนี้ แตะเพื่อเปลี่ยนเทปได้เร็ว ๆ"
+   ]
+  },
+  "tp-lay": {
+   "title": [
+    "Stick it on",
+    "ลองแปะ"
+   ],
+   "body": [
+    "Drag your S Pen across the page. No S Pen? Tap **Next**.",
+    "ลาก S Pen บนหน้ากระดาษ ถ้าไม่มี S Pen แตะ **ถัดไป**"
+   ],
+   "phone": [
+    "Drag your finger across the page.",
+    "ลากนิ้วบนหน้ากระดาษ"
+   ]
+  },
+  "tp-bye": {
+   "title": [
+    "Now test yourself",
+    "ลองทดสอบตัวเอง"
+   ],
+   "body": [
+    "Tap a tape to **peek** under it, and again to cover. **Cover all** and **Reveal all** are on the bar.",
+    "แตะเทปเพื่อ **แอบดู** แตะอีกครั้งเพื่อปิด ปุ่ม **Cover all** และ **Reveal all** อยู่บนแถบ"
+   ]
+  }
+ }
+}

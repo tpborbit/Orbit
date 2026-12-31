@@ -45,6 +45,7 @@ final class PagesPanel {
     /** beside the pages (they move over) rather than on top of them */
     boolean docked() { return !wide && !ui.phone() && s.getWidth() / ui.dp >= 900; }
     int width() { return ui.px(178); }
+    View view() { return box; }
 
     void open() {
         box = ui.col();

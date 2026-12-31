@@ -17,6 +17,7 @@ final class FocusPanel {
     private LinearLayout c;
     private Ui.Pop pop;
     FocusPanel(EditorScreen s) { this.s = s; ui = s.ui; }
+    static boolean on(EditorScreen s) { return now != null && now.s == s; }
     static void refresh(EditorScreen s) { if (now != null && now.s == s) now.fill(); }
 
     void open(View at) {
@@ -28,6 +29,7 @@ final class FocusPanel {
         pop.onClose = () -> { now = null; c = null; };
         s.cmd("focus-state");
         tick();
+        Walk.arrived(s, "notefocus");
     }
     private void tick() { if (c == null) return; if (ring != null && s.focus != null && "running".equals(s.focus.optString("status"))) { ring.invalidate(); big.setText(Recordings.clock(s.focusMs())); } s.postDelayed(this::tick, 1000); }
     private View ring;

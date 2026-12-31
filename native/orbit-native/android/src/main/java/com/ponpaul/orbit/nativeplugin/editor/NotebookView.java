@@ -985,7 +985,7 @@ final class NotebookView extends View {
     void setWashiStyle(Washi w) { try { cfg.shape.put("washi", w.json()); } catch (Exception ignored) {} }
 
     /** a laid washi tape: along the drag at any angle, as wide as chosen (the iPad's addWashi) */
-    private void addWashi(EdConfig.Page page, double ax, double ay, double bx, double by) {
+    void addWashi(EdConfig.Page page, double ax, double ay, double bx, double by) {
         Washi st = washiStyle();
         double dx = bx - ax, dy = by - ay;
         if (Math.hypot(dx, dy) < 12) { dx = 160; dy = 0; }

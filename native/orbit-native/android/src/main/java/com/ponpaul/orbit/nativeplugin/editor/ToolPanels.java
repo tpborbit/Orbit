@@ -81,6 +81,7 @@ final class ToolPanels {
         c.addView(ui.toggle("Hold to make a shape", "Keep the pen still at the end of a line, box or circle", s.pages.pref("hold-shape", true), v -> s.pages.setPref("hold-shape", v)));
         c.addView(ui.toggle("Scratch to erase", "Scribble over ink to erase it", Scratch.on(s.getContext()), v -> Scratch.set(s.getContext(), v)));
         pop[0] = show(c, anchor, 344);
+        Walk.arrived(s, "pens");
     }
 
     // MARK: favourite pens (type, colour and size; up to five, kept on this device as the iPad keeps them)
