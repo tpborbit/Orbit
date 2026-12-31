@@ -1,0 +1,20 @@
+name: Team name check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv /tmp/py && /tmp/py/bin/pip -q install "pyjwt[crypto]"
+      - run: /tmp/py/bin/python .github/scripts/team_name.py
+        env:
+          KEY_ID: ${{ secrets.NEW_ASC_KEY_ID }}
+          ISSUER: ${{ secrets.NEW_ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.NEW_ASC_KEY_P8 }}
