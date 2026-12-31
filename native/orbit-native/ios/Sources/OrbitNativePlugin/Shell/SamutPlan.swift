@@ -148,6 +148,11 @@ enum SamutPlan {
     /// (OrbitShell.command) false: the plans are up instead
     static func allows(_ cmd: String, _ d: [String: Any]) -> Bool {
         guard !full else { return true }
+        // pages for a notebook that is only read: not taken
+        if cmd.hasPrefix("import"), d["as"] as? String == "into", let id = d["docId"] as? String, !mayWrite(id) {
+            DispatchQueue.main.async { OrbitShell.root?.toast("That notebook is reading only. Choose it, or import as a new notebook.") }
+            return false
+        }
         switch cmd {
         case "newNotebook":
             if SamutWalk.practices.contains(d["title"] as? String ?? "") { return true }
@@ -164,6 +169,14 @@ enum SamutPlan {
         case "focusDo": return !["start", "order"].contains(d["action"] as? String ?? "") || roomIsOpen()
         default: return true
         }
+    }
+
+    /// a command of the open notebook that would change it
+    private static func changes(_ cmd: String, _ d: [String: Any]) -> Bool {
+        if cmd == "incoming" { return d["action"] as? String == "here" }
+        return ["page-add", "page-duplicate", "page-delete", "page-move", "page-rotate", "page-template", "page-flag", "pages-paste", "pages-delete",
+                "pages-flag", "pages-restore", "pages-redelete", "scan-pages", "rename", "layers", "store-image", "store-file", "place-sticker",
+                "record-start", "recording-delete", "transcribe-again", "handwrite"].contains(cmd)
     }
 
     private static func counts(_ name: String) -> Bool {
@@ -188,6 +201,11 @@ enum SamutPlan {
     /// (the notebook's commands) false: the plans are up instead. Undoing a deleted page never asks.
     static func allows(_ e: EditorViewController, _ d: [String: Any]) -> Bool {
         guard !full, let cmd = d["cmd"] as? String else { return true }
+        // a notebook that is only read: nothing that changes it (copy, export, search, play and study go on)
+        if e.readingOnly, changes(cmd, d) {
+            e.showToast("Reading only. Choose notebooks to write in this one.")
+            return false
+        }
         switch cmd {
         case "page-add", "page-duplicate", "pages-paste", "scan-pages":
             // (the planner and day pages have no limit)

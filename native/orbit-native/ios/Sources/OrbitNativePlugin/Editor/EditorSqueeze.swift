@@ -10,7 +10,7 @@ extension EditorViewController {
     func showSqueezePicker(at hover: CGPoint?) {
         // squeezed again: it goes away
         if presentedViewController is SqueezePicker { dismiss(animated: true); return }
-        guard presentedViewController == nil, live == nil else { return }
+        guard presentedViewController == nil, live == nil, !readingOnly else { return }
         let vc = SqueezePicker()
         let close: () -> Void = { [weak vc] in vc?.dismiss(animated: true) }
         let tools = UIStackView()

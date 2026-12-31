@@ -18,13 +18,20 @@ final class SamutStore {
 
     private(set) var products: [Item: Product] = [:]
     private var listening: Task<Void, Never>?
-    private static let kept = "samut-owned", ended = "samut-paid-until"
+    private static let kept = "samut-owned", ended = "samut-paid-until", cloudEnded = "samut-cloud-until"
     static let changed = Notification.Name("samut-store-changed")
 
     /// what is owned now (the last answer until a new one comes)
     nonisolated static var owned: Set<Item> { Set((UserDefaults.standard.stringArray(forKey: kept) ?? []).compactMap(Item.init)) }
     /// the last moment a plan was seen working
     nonisolated static var lastPaid: Date? { UserDefaults.standard.object(forKey: ended) as? Date }
+    /// the last moment Samut cloud was seen paid for (Monthly, Yearly or the add-on)
+    nonisolated static var lastCloud: Date? { UserDefaults.standard.object(forKey: cloudEnded) as? Date }
+
+    private func later(_ key: String, _ date: Date) {
+        let d = UserDefaults.standard
+        if (d.object(forKey: key) as? Date).map({ date > $0 }) ?? true { d.set(date, forKey: key) }
+    }
 
     func begin() {
         guard listening == nil else { return }
@@ -48,8 +55,18 @@ final class SamutStore {
         let d = UserDefaults.standard
         let before = SamutStore.owned
         if !now.isDisjoint(with: [.yearly, .monthly, .lifetime]) { d.set(Date(), forKey: SamutStore.ended) }
+        if !now.isDisjoint(with: [.yearly, .monthly, .cloud]) { d.set(Date(), forKey: SamutStore.cloudEnded) }
+        // ran out while Samut was closed: Apple's history says when (the 30 and 90 days count from then, not from the
+        // last time Samut was open). Noted before what is owned changes
+        for i in [Item.yearly, .monthly, .cloud] where !now.contains(i) {
+            guard let r = await Transaction.latest(for: i.rawValue), case .verified(let t) = r,
+                  t.revocationDate == nil, !t.isUpgraded, let until = t.expirationDate else { continue }
+            if i != .cloud { later(SamutStore.ended, min(until, Date())) }
+            later(SamutStore.cloudEnded, min(until, Date()))
+        }
         d.set(now.map { $0.rawValue }.sorted(), forKey: SamutStore.kept)
         if before != now { NotificationCenter.default.post(name: SamutStore.changed, object: nil) }
+        SamutPlan.lookAtEnd()
         tellServer()
     }
 

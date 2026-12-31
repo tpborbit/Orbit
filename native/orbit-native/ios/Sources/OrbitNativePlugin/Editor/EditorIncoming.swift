@@ -67,8 +67,8 @@ final class IncomingSheet: UIViewController {
         new.accessibilityIdentifier = "incoming-new"
         new.addAction(UIAction { [weak self] _ in self?.answer("new") }, for: .touchUpInside)
         let planner = info["planner"] as? Bool ?? false
-        if planner {
-            // a planner keeps its own pages: only a new document
+        if planner || host?.readingOnly == true {
+            // a planner keeps its own pages (and a notebook that is only read takes none): only a new document
             here.isEnabled = false
             whereControl.isEnabled = false
         }

@@ -568,7 +568,10 @@ extension EditorViewController {
     }
 
     /// where the page area starts below the header / toolbar (selection bar, panels use it)
-    var chromeTop: CGFloat { toolbarSide == "top" && !toolbarMinimized ? toolBar.frame.maxY : topBar.frame.maxY }
+    var chromeTop: CGFloat {
+        if readingOnly { return topBar.frame.maxY + 40 } // the "Reading only" bar
+        return toolbarSide == "top" && !toolbarMinimized ? toolBar.frame.maxY : topBar.frame.maxY
+    }
 
     /// the toolbar is one fixed length on every side (tools scroll inside it): long enough for the number of
     /// tools you chose to see at once (Toolbar settings → Toolbar size), the colours & sizes, and undo / redo / settings
@@ -656,7 +659,7 @@ extension EditorViewController {
             setToolBarFrame(CGRect(x: safe.left + (w - safe.left - safe.right - tw) / 2, y: safe.top + 50, width: tw, height: toolbarHeight))
         }
         layoutMini()
-
+        hideToolsForReading()
     }
 
     // MARK: zoom & page buttons
@@ -785,6 +788,7 @@ extension EditorViewController {
         chrome.mini?.isHidden = !toolbarMinimized && (chrome.mini?.alpha ?? 0) == 0
         if toolbarMinimized { toolBar.isHidden = true; toolBar.alpha = 0; chrome.mini?.alpha = 1; chrome.mini?.isHidden = false }
         view.bringSubviewToFront(chrome.mini!)
+        hideToolsForReading()
     }
 
     /// the round button follows the finger; let go and it stays there (kept with the tool settings)
@@ -1416,6 +1420,7 @@ final class PaletteScroll: ChromeScroll, UIScrollViewDelegate {
 extension EditorViewController {
     /// "Rename notebook": a small box with the current name selected, like Files and GoodNotes
     @objc func renameNotebook() {
+        if readingOnly { showToast("Reading only"); return }
         let a = UIAlertController(title: "Rename notebook", message: nil, preferredStyle: .alert)
         a.addTextField { [weak self] f in
             f.text = self?.config.title

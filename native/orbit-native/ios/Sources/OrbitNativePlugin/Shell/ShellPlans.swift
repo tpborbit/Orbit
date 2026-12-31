@@ -92,6 +92,20 @@ final class ShellPlansController: UIViewController {
         page.addArrangedSubview(head)
         page.setCustomSpacing(6, after: head)
         page.addArrangedSubview(label(owns ? "You have \(SamutPlan.name)." : about.why, t.font(15), t.text2, centre: true))
+        // Samut cloud ran out: how long the notebooks there are kept
+        if let until = SamutCloudEnd.keptUntil, until > Date() {
+            let l = label("Your notebooks in Samut cloud are kept until \(ShellDates.fmt(until, "d MMMM yyyy")).", t.font(13), t.text2, centre: true)
+            l.accessibilityIdentifier = "plans-cloud-kept"
+            page.addArrangedSubview(l)
+        }
+        if SamutPlan.writingLimited && SamutPlan.notebookList.count > SamutPlan.notebooks {
+            let b = plain("Choose notebooks") { [weak self] in
+                let root = OrbitShell.root
+                self?.dismiss(animated: true) { if let r = root { SamutChooseController.show(from: r) } }
+            }
+            b.accessibilityIdentifier = "plans-choose"
+            page.addArrangedSubview(b)
+        }
 
         if owns { yours() } else { offer() }
 
@@ -278,7 +292,7 @@ final class ShellPlansController: UIViewController {
         sw.onTintColor = accent
         sw.accessibilityIdentifier = "plans-try-free"
         sw.accessibilityLabel = "Try as a Free user"
-        sw.addAction(UIAction { [weak sw] _ in SamutPlan.forgetTries(); SamutPlan.tryFree = sw?.isOn ?? false }, for: .valueChanged)
+        sw.addAction(UIAction { [weak sw] _ in SamutPlan.forgetTries(); SamutPlan.forgetChoice(); SamutPlan.tryFree = sw?.isOn ?? false }, for: .valueChanged)
         let words = UIStackView(arrangedSubviews: [label("Try as a Free user", t.font(15, .semibold), t.text), label("Only on this \(OrbitDevice.name). Your notes stay as they are.", t.font(12), t.text2)])
         words.axis = .vertical
         words.spacing = 2

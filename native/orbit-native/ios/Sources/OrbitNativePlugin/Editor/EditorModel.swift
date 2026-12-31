@@ -298,6 +298,7 @@ final class EditorModel {
     }
     /// undo that one step (a message's Undo), even if something was written since
     func undoCustom(_ key: String) {
+        if readOnly { return }
         if let hold = holdHistory, hold({ [weak self] in self?.undoCustom(key) }) { return }
         guard let i = undoStack.lastIndex(where: { $0.first?.0 == key }), let c = customSteps[key] else { return }
         let e = undoStack.remove(at: i)
@@ -315,6 +316,10 @@ final class EditorModel {
     /// saves for the web app: objects to store, ids to delete
     var onSave: (([[String: Any]], [String]) -> Void)?
     var onHistory: (() -> Void)?
+    /// a plan ended and this notebook wasn't chosen: nothing on its pages can be changed (EditorReading.swift).
+    /// Saving what was written before, and changes from other devices, go on
+    var readOnly = false
+    var onRefused: (() -> Void)?
 
     /// the same notebook open in another window (Split View): what's written in one shows in the other at once
     static let shared = Notification.Name("OrbitInkShared")
@@ -475,6 +480,7 @@ final class EditorModel {
 
     /// one undoable step (nil = delete)
     func commit(_ list: [(String, EdObject?)]) {
+        if readOnly { if !list.isEmpty { onRefused?() }; return }
         let changes = notOpenWords(list)
         if changes.isEmpty { return }
         var owners = Set<String>()
@@ -551,6 +557,7 @@ final class EditorModel {
 
     /// a change during a gesture: shown now, undone together with the rest of the gesture
     func live(_ list: [(String, EdObject?)]) {
+        if readOnly { return }
         let changes = notOpenWords(list)
         if changes.isEmpty { return }
         if gesture == nil { gesture = [:] }
@@ -579,6 +586,7 @@ final class EditorModel {
     }
 
     func undo() {
+        if readOnly { return }
         if let hold = holdHistory, hold({ [weak self] in self?.undo() }) { return }
         guard let e = undoStack.popLast() else { return }
         if let k = e.first?.0, let c = customSteps[k] { c.undo(); redoStack.append(e); onHistory?(); return }
@@ -589,6 +597,7 @@ final class EditorModel {
     }
 
     func redo() {
+        if readOnly { return }
         if let hold = holdHistory, hold({ [weak self] in self?.redo() }) { return }
         guard let e = redoStack.popLast() else { return }
         if let k = e.first?.0, let c = customSteps[k] { c.redo(); undoStack.append(e); onHistory?(); return }

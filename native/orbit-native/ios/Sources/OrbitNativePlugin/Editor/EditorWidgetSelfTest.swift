@@ -200,6 +200,55 @@ extension EditorViewController {
                     }
                 }
             }),
+            ("plan ended: choose three", {
+                guard let r = OrbitShell.root else { SelfTest.log("plan end FAIL (no shell)"); return }
+                var bad: [String] = []
+                func want(_ ok: Bool, _ what: String) { if !ok { bad.append(what) } }
+                let docs = OrbitShell.state.docs, boards = OrbitShell.state.boards
+                let keys = ["samut-kept-notebooks", "samut-kept-chosen"]
+                let before = keys.map { UserDefaults.standard.object(forKey: $0) }
+                SamutPlan.forgetChoice()
+                SamutPlan.tryFree = false
+                // five notebooks (t4 written in last), a planner and the practice notebook
+                var fake = (0..<5).map { ShellDoc(["id": "t\($0)", "title": "Test \($0)", "updatedAt": "2026-01-0\($0 + 1)T10:00:00.000Z"]) }
+                fake.append(ShellDoc(["id": "p", "title": "Planner", "planner": true]))
+                fake.append(ShellDoc(["id": "w", "title": SamutWalk.practice]))
+                OrbitShell.state.docs = fake
+                OrbitShell.state.boards = []
+                want(SamutPlan.live || SamutPlan.mayWrite("t0"), "locked before launch")
+                SamutPlan.tryFree = true
+                want(SamutPlan.writingLimited, "not limited as Free")
+                want(["t4", "t3", "t2"].allSatisfy { SamutPlan.mayWrite($0) }, "the latest three")
+                want(!SamutPlan.mayWrite("t1") && !SamutPlan.mayWrite("t0"), "an older one open")
+                want(SamutPlan.mayWrite("p") && SamutPlan.mayWrite("w") && SamutPlan.mayWrite("unknown"), "planner, practice, unknown")
+                want(SamutPlan.allows("importPaths", ["names": ["a.pdf"], "as": "into", "docId": "t4"]), "pages into a chosen one")
+                want(!SamutPlan.allows("importPaths", ["names": ["a.pdf"], "as": "into", "docId": "t0"]), "pages into a read one")
+                want(SamutPlan.choose(["t0", "t1"]), "choosing")
+                want(SamutPlan.mayWrite("t0") && SamutPlan.mayWrite("t1") && !SamutPlan.mayWrite("t4"), "the chosen two")
+                want(SamutPlan.choose(["t0", "t1", "t2"]) && SamutPlan.mayWrite("t2"), "filling the free place")
+                want(!SamutPlan.choose(["t0", "t1", "t3"]) && !SamutPlan.mayWrite("t3"), "swapped too soon")
+                // the model takes nothing while it is only read
+                let m = EditorModel(docId: "plan-end", objects: [])
+                m.readOnly = true
+                if let o = EdObject(["id": "x", "ownerId": "plan-end:1", "type": "text", "x": 1.0, "y": 1.0, "width": 10.0, "height": 10.0, "data": [String: Any]()]) { m.commit([(o.id, o)]) }
+                want(m.objects.isEmpty && !m.canUndo, "written in a read notebook")
+                SelfTest.busy += 1
+                SamutChooseController.show(from: r)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    var top: UIViewController? = r.host
+                    while let p = top?.presentedViewController, !p.isBeingDismissed { top = p }
+                    let shown = (top as? UINavigationController)?.viewControllers.first is SamutChooseController
+                    if !shown { bad.append("the sheet didn't come up") }
+                    SelfTest.picture("plan-choose")
+                    SamutPlan.tryFree = false
+                    want(SamutPlan.live || SamutPlan.mayWrite("t4"), "still locked afterwards")
+                    OrbitShell.state.docs = docs
+                    OrbitShell.state.boards = boards
+                    for (k, v) in zip(keys, before) { UserDefaults.standard.set(v, forKey: k) }
+                    SelfTest.log(bad.isEmpty ? "plan end PASS" : "plan end FAIL (\(bad.joined(separator: ", ")))")
+                    if shown { top?.dismiss(animated: false) { SelfTest.busy -= 1 } } else { SelfTest.busy -= 1 }
+                }
+            }),
             ("native shell: a tap on a widget opens its page", {
                 OrbitShell.root?.go("/")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {

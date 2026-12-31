@@ -49,14 +49,14 @@ extension EditorViewController {
     @objc func keyCopy() { if !selection.isEmpty { copySelection() } }
     @objc func keyCut() { if !selection.isEmpty { copySelection(); deleteSelection() } }
     @objc func keyPaste() {
-        guard pageViews.indices.contains(currentPage) else { return }
+        guard !readingOnly, pageViews.indices.contains(currentPage) else { return }
         let page = pageViews[currentPage]
         let visible = scroll.convert(scroll.bounds, to: page).intersection(page.bounds)
         let c = visible.isNull ? CGPoint(x: page.bounds.midX, y: page.bounds.midY) : CGPoint(x: visible.midX, y: visible.midY)
         if EditorViewController.hasOrbitClipboard { pasteClipboard(at: c, on: page) }
         else { pasteSystem(at: c, on: page) }
     }
-    @objc func keySelectAll() { setTool(.lasso); selectAllOnPage() }
+    @objc func keySelectAll() { if readingOnly { return }; setTool(.lasso); selectAllOnPage() }
     @objc func keyGroup() { if selection.count > 1 { groupSelection(true) } }
     @objc func keyUngroup() { if !selection.isEmpty { groupSelection(false) } }
     @objc func keyFront() { if !selection.isEmpty { reorder(front: true) } }

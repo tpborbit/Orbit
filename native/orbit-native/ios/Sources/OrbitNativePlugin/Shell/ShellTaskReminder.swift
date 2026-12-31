@@ -101,8 +101,9 @@ final class ShellNotificationTap: NSObject, NotificationHandlerProtocol {
     private static var waiting = false
 
     func willPresent(notification: UNNotification) -> UNNotificationPresentationOptions {
-        // task reminders also show while Orbit is open; the others stay as they were
-        return notification.request.identifier.hasPrefix(ShellTaskReminder.prefix) ? [.banner, .list, .sound] : []
+        // task reminders (and the word about Samut cloud) also show while Orbit is open; the others stay as they were
+        let id = notification.request.identifier
+        return id.hasPrefix(ShellTaskReminder.prefix) || id.hasPrefix(SamutCloudEnd.prefix) ? [.banner, .list, .sound] : []
     }
 
     func didReceive(response: UNNotificationResponse) {

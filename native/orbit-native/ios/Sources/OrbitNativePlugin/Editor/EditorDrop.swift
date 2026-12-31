@@ -10,7 +10,8 @@ extension EditorViewController: UIDropInteractionDelegate {
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-        session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier, UTType.url.identifier]) || session.canLoadObjects(ofClass: UIImage.self)
+        if readingOnly { return false }
+        return session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier, UTType.url.identifier]) || session.canLoadObjects(ofClass: UIImage.self)
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {

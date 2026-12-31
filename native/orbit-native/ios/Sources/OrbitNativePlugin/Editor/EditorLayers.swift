@@ -157,6 +157,7 @@ final class LayersPanel: UITableViewController {
 
 extension EditorViewController {
     func openLayers() {
+        if readingOnly { return }
         let p = LayersPanel(style: .insetGrouped)
         p.host = self
         let nav = UINavigationController(rootViewController: p)

@@ -334,6 +334,7 @@ enum OrbitShell {
         OrbitWidgets.started()
         ShellTaskReminder.schedule(inst.state.tasks)
         ShellNotificationTap.openTasks()
+        SamutPlan.lookAtEnd()
         OrbitNet.start()
         PackLoader.shared.resume()
     }
@@ -352,6 +353,7 @@ enum OrbitShell {
         // the study reminder follows what's due (only when it's on)
         if ShellStudyReminder.minute != nil { ShellStudyReminder.schedule(inst.state) }
         ShellTaskReminder.schedule(inst.state.tasks)
+        SamutPlan.lookAtEnd()
         return true
     }
 

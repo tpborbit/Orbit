@@ -512,7 +512,7 @@ final class PagePanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         }
     }
 
-    func collectionView(_ collectionView: UICollectionView, canMoveItemAt indexPath: IndexPath) -> Bool { !selecting }
+    func collectionView(_ collectionView: UICollectionView, canMoveItemAt indexPath: IndexPath) -> Bool { !selecting && host?.readingOnly != true }
 
     func collectionView(_ collectionView: UICollectionView, moveItemAt from: IndexPath, to: IndexPath) {
         guard let host = host else { return }

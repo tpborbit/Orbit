@@ -48,6 +48,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var selectionBar: UIView?
 
     var tool: Tool
+    /// a plan ended and this notebook isn't one of the chosen ones (EditorReading.swift)
+    var readingOnly = false
+    var readingBar: UIView?
+    var toolBeforeReading: Tool?
     var pencilInput: PencilInput?
     var previousTool: Tool
     var currentPage = 0
@@ -277,6 +281,10 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         updateUndo()
         showImporting(config.importing)
+        model.onRefused = { [weak self] in self?.showToast("Reading only. Choose notebooks to write in this one.") }
+        // bought again, or another choice: at once
+        NotificationCenter.default.addObserver(forName: SamutStore.changed, object: nil, queue: .main) { [weak self] _ in self?.lookAtReading() }
+        lookAtReading()
     }
 
     /// iPhone: a panel that is a popover on the iPad comes up from the bottom, half the screen, with a handle to pull
@@ -340,7 +348,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             scroll.contentInset.bottom = bottomInset
             if atTop, !scroll.isDragging { scroll.contentOffset.y = -top }
         }
-        let sx: CGFloat = toolbarSide == "left" ? toolBar.frame.maxX + 10 : 12
+        let sx: CGFloat = toolbarSide == "left" && !readingOnly ? toolBar.frame.maxX + 10 : 12
         let sBottom = toolbarSide == "bottom" ? toolBar.frame.minY - 10 : view.bounds.height - 12 - view.safeAreaInsets.bottom
         sidebar?.frame = CGRect(x: sx, y: chromeTop + 10, width: min(sidebar?.wantedWidth ?? 150, view.bounds.width * 0.6), height: sBottom - chromeTop - 10)
         layoutSelectionBar()
@@ -426,6 +434,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func setTool(_ t: Tool) {
+        // (reading only: it stays as Pan)
+        if readingOnly { return }
         let changed = t != tool
         if changed { previousTool = tool }
         tool = t
@@ -639,6 +649,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         chrome.tabs?.rebuild()
         // the pages around where you were draw again
         loadVisible()
+        lookAtReading()
         onCommand?(["cmd": "focus-state"])
     }
 
@@ -771,6 +782,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         becomeFirstResponder()
         applyChromeLook()
+        lookAtReading()
         // the previous notebook's picture (a switch) goes once this one is up
         EditorViewController.dropCover(view.window?.viewWithTag(EditorViewController.switchCoverTag))
         if !didAppearOnce {
@@ -919,6 +931,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
 
     func pencilBegan(_ t: UITouch, _ e: UIEvent) {
         if textView != nil { endTextEditing(); return }
+        if readingOnly { return }
         // a selection (from a finger tap or the lasso) can be moved / resized / rotated with the Pencil in any tool
         // a selected text box: a pen writes inside it (into the box); its handles still size and turn it
         writeSelectedBox = nil
@@ -2059,6 +2072,7 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     }
 
     func beginTextEditing(_ id: String) {
+        if readingOnly { return }
         endTextEditing()
         guard let o = model.objects[id], let page = pageViews.first(where: { $0.page.ownerId == o.ownerId }) else { return }
         editingText = id
@@ -2588,7 +2602,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         var n = o
         n.setData("revealed", !(o.data["revealed"] as? Bool ?? false))
         n.touch()
-        model.commit([(o.id, n)])
+        // (reading only: peeked at, not saved)
+        if readingOnly { model.swapQuietly(put: [n], del: []) } else { model.commit([(o.id, n)]) }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         return true
     }
@@ -3113,6 +3128,28 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
             let ok = self?.chrome.isSaved ?? true
             done([UIAction(title: ok ? "All changes saved" : "Saving…", image: UIImage(systemName: ok ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath"), attributes: .disabled) { _ in }])
         }
+        // reading only: what changes nothing
+        if readingOnly {
+            var acts: [UIMenuElement] = []
+            if !config.board {
+                acts.append(UIAction(title: "Export / Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport() })
+                acts.append(UIAction(title: "Copy page", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+                    guard let self = self, self.config.pages.indices.contains(i) else { return }
+                    self.onCommand?(["cmd": "pages-copy", "pageIds": [self.config.pages[i].id]])
+                })
+                acts.append(UIAction(title: "Present", image: UIImage(systemName: "play.rectangle")) { [weak self] _ in
+                    guard let self = self else { return }
+                    self.startPresenting(self.config.pages.map { $0.id }, annotations: true, background: true, start: i)
+                })
+                acts.append(quizMenu())
+                acts.append(UIAction(title: "Invert colours", image: UIImage(systemName: "circle.lefthalf.filled"), state: config.invert ? .on : .off) { [weak self] _ in self?.toggleInvert() })
+            }
+            acts.append(UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus"), attributes: UIApplication.shared.supportsMultipleScenes ? [] : .disabled) { [weak self] _ in self?.onCommand?(["cmd": "new-window"]) })
+            acts.append(UIAction(title: "Focus", image: UIImage(systemName: "timer")) { [weak self] _ in self?.openFocusPanel() })
+            acts.append(UIAction(title: "Calculator", image: UIImage(systemName: "plus.forwardslash.minus")) { [weak self] _ in self?.toggleCalculator() })
+            pageMenuButton.menu = UIMenu(title: config.board ? config.title : "Page \(i + 1)", children: compactItems + acts)
+            return
+        }
         // a whiteboard: no page commands
         if config.board {
             pageMenuButton.menu = UIMenu(title: config.title, children: [UIMenu(options: .displayInline, children: [status])] + compactItems + [
@@ -3184,6 +3221,12 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         guard let i = config.pages.firstIndex(where: { $0.id == pageId }) else { return UIMenu(children: []) }
         let p = config.pages[i]
+        if readingOnly {
+            return UIMenu(title: "Page \(i + 1)", children: [
+                UIAction(title: "Copy page", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.onCommand?(["cmd": "pages-copy", "pageIds": [pageId]]) },
+                UIAction(title: "Export page…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.openExport(selected: [pageId]) },
+            ])
+        }
         let templates: [(String, String, String)] = [("blank", "Blank", "doc"), ("lined", "Lined", "line.3.horizontal"), ("dotted", "Dotted", "circle.grid.3x3"), ("grid", "Grid", "squareshape.split.3x3"), ("cornell", "Cornell", "rectangle.split.2x1")]
         let background = UIMenu(title: "Change template", image: UIImage(systemName: "doc.richtext"), children: templates.map { t in
             UIAction(title: t.1, image: UIImage(systemName: t.2), state: p.template == t.0 ? .on : .off) { _ in cmd("page-template", ["template": t.0]) }
@@ -3392,11 +3435,16 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
         }
         if quizTap(page, p) { return }
         if toggleTape(page, p) { return }
-        if formTap(page, p) { return }
+        if !readingOnly, formTap(page, p) { return }
         if tool == .text { handleTextTap(page, p); return }
         if tool == .connector { handleConnectorTap(page, p); return }
-        if cardTap(page, p) { return }
-        if fingerSelect(page, p) { return }
+        if readingOnly {
+            // (a comment can still be read)
+            if let c = model.on(page.page.ownerId).reversed().first(where: { $0.type == "comment" && $0.pageBounds.contains(p) }) { openComment(c); return }
+        } else {
+            if cardTap(page, p) { return }
+            if fingerSelect(page, p) { return }
+        }
         // links on items (topmost first), then the PDF's own links
         var target: (url: String?, pageId: String?)? = nil
         for o in model.on(page.page.ownerId).reversed() {
