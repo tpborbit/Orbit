@@ -56,7 +56,7 @@ export function AnalyticsPage() {
         <PaperStat label="Focused" value={minutes(total)} onClick={() => nav('/focus')} />
         <PaperStat label="Daily average" value={minutes(total / Math.max(1, active))} note="a study day" onClick={() => nav('/planner')} />
         <PaperStat label="Streak" value={`${run} day${run === 1 ? '' : 's'}`} onClick={() => nav('/planner')} />
-        <PaperStat label="Tasks done" value={done} onClick={() => nav('/tasks?filter=done')} />
+        <PaperStat label="Tasks done" value={done} onClick={() => nav('/tasks?view=completed')} />
       </PaperStats>
       {!total ? (
         // no empty charts: what they will show, and how to start
