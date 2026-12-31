@@ -230,7 +230,7 @@ extension EditorViewController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                     g.apply(["kind": "signin", "providers": ["apple", "google"], "canSkip": true, "online": true])
                     SelfTest.log(g.superview != nil ? "sign-in ways PASS" : "sign-in ways FAIL")
-                    SelfTest.log("snap signin-ways")
+                    SelfTest.picture("signin-ways")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 4) { g.apply(["kind": "none"]) }
                 }
             }),
@@ -241,7 +241,7 @@ extension EditorViewController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                     g.apply(["kind": "signin", "providers": [String](), "canSkip": true, "online": true])
                     SelfTest.log(g.superview != nil ? "sign-in password PASS" : "sign-in password FAIL")
-                    SelfTest.log("snap signin-password")
+                    SelfTest.picture("signin-password")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 4) { g.apply(["kind": "none"]) }
                 }
             }),

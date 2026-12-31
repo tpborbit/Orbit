@@ -845,7 +845,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     }
 
     private func deleteAccount(_ email: String) {
-        let a = UIAlertController(title: "Delete your Samut account?", message: "Everything in Samut’s cloud for \(email) is deleted for good: notebooks, files, tasks and the account itself. What is on this \(OrbitDevice.name) stays here. Other devices stop syncing. Type DELETE to confirm.", preferredStyle: .alert)
+        let a = UIAlertController(title: "Delete your Samut account?", message: "Everything in Samut’s cloud for \(email) is deleted for good: notebooks, files, tasks and the account itself. What is on this \(OrbitDevice.name) stays here. Other devices stop syncing.\n\nA subscription is stopped with Apple, not here: Settings › your name › Subscriptions. If you signed in with Apple, also remove Samut in Settings › your name › Sign in with Apple.\n\nType DELETE to confirm.", preferredStyle: .alert)
         a.addTextField { f in f.placeholder = "DELETE"; f.autocapitalizationType = .allCharacters }
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.addAction(UIAlertAction(title: "Delete account", style: .destructive) { [weak a] _ in

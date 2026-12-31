@@ -73,7 +73,7 @@ final class ShellGate: UIView, UITextFieldDelegate {
         g.rebuild()
         // never stuck here: if the web app doesn't answer, there is a way to try again (what is under it is only the old
         // web layout: never shown while the native pages aren't there)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak g, weak host] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak g, weak host] in
             guard let g = g, g.kind == "boot" else { return }
             let there = OrbitShell.instance(for: host)?.root != nil
             g.apply(there ? ["kind": "none"] : ["kind": "error", "error": "It is taking longer than usual. Your notes are safe on this \(OrbitDevice.name)."])
@@ -373,7 +373,7 @@ final class ShellGate: UIView, UITextFieldDelegate {
     }
 
     private func buildError() {
-        cardStack.addArrangedSubview(label("Samut couldn’t start", t.font(17, .semibold), t.text))
+        cardStack.addArrangedSubview(label("Samut is slow to open", t.font(17, .semibold), t.text))
         cardStack.addArrangedSubview(label(state["error"] as? String ?? "Something went wrong.", t.font(13), t.text2, lines: 0))
         let again = button("Try again", symbol: "arrow.clockwise", style: .primary) { [weak self] in self?.act("reload") }
         primaryButton = again
@@ -548,7 +548,7 @@ private final class GateSheet: UIView {
     override func draw(_ r: CGRect) {
         line.setFill()
         var y: CGFloat = 44
-        while y < bounds.height - 14 { UIRectFill(CGRect(x: 0, y: y, width: bounds.width, height: 1)); y += 30 }
+        while y < bounds.height - 14 { UIRectFillUsingBlendMode(CGRect(x: 0, y: y, width: bounds.width, height: 1), .normal); y += 30 }
     }
 
     private final class TapeStrip: UIView {
