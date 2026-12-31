@@ -33,9 +33,11 @@ Deno.serve(async (req) => {
         checked_at: new Date().toISOString(),
       }
       // one purchase, one account: a purchase already used by another account stays there
-      const { data: other } = await admin.from('plans').select('user_id').eq('original_id', t.originalTransactionId).maybeSingle()
+      const { data: other } = await admin.from('plans').select('user_id, expires_at').eq('original_id', t.originalTransactionId).maybeSingle()
       if (other && other.user_id !== who.user.id) continue
-      const { error } = await admin.from('plans').upsert(row, { onConflict: 'user_id,product' })
+      // an older proof never takes the place of a newer one
+      if (other?.expires_at && row.expires_at && !row.revoked && new Date(other.expires_at) > new Date(row.expires_at)) continue
+      const { error } = await admin.from('plans').upsert(row, { onConflict: 'original_id' })
       if (error) throw error
       kept.push(t.productId)
     } catch (e) {

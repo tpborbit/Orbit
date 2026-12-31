@@ -7,14 +7,15 @@
 create table if not exists public.plans (
   user_id        uuid        not null references auth.users (id) on delete cascade,
   product        text        not null,
-  -- Apple's number for this purchase: one purchase counts for one account at a time
-  original_id    text        not null unique,
+  -- Apple's number for this purchase: one purchase counts for one account. Going from Monthly to Yearly keeps it,
+  -- so the row then changes its product
+  original_id    text        not null primary key,
   expires_at     timestamptz,
   revoked        boolean     not null default false,
   sandbox        boolean     not null default false,
-  checked_at     timestamptz not null default now(),
-  primary key (user_id, product)
+  checked_at     timestamptz not null default now()
 );
+create index if not exists plans_user on public.plans (user_id);
 alter table public.plans enable row level security;
 drop policy if exists "Users see their own plan" on public.plans;
 create policy "Users see their own plan" on public.plans for select to authenticated using ((select auth.uid()) = user_id);
