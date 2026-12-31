@@ -28,6 +28,8 @@ const friendly = (m: string) =>
     ? 'Wrong email or password.'
     : /not confirmed/i.test(m)
       ? 'Please confirm your email first — check your inbox for the link.'
+      : /code verifier|flow state/i.test(m)
+        ? 'That sign-in link is no longer good. Please sign in again here.'
       : /rate limit/i.test(m)
         ? 'Too many emails were sent just now. Please wait a few minutes and try again.'
         : /already registered/i.test(m)
@@ -99,8 +101,19 @@ export async function finishAuthRedirect(url: string) {
   if (err) throw new Error(friendly(err))
   const code = q.get('code')
   if (!code) return
+  // the iPad gives the last link again when Samut's pages start anew: each one counts once
+  const USED = 'samut-auth-code'
+  try {
+    if (localStorage.getItem(USED) === code) return
+    localStorage.setItem(USED, code)
+  } catch {
+    /* ignore */
+  }
   const { error } = await sb().auth.exchangeCodeForSession(code)
-  if (error) throw new Error(friendly(error.message))
+  if (!error) return
+  // (an old link, and you're signed in already: nothing to say)
+  if ((await sb().auth.getSession()).data.session) return
+  throw new Error(friendly(error.message))
 }
 
 export async function sendPasswordReset(email: string) {

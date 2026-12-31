@@ -1,4 +1,5 @@
 import { isIosApp } from '../native'
+import { bringFile, isHere } from '../sync/bring'
 import { backTarget } from '../lib/backTarget'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -100,9 +101,9 @@ function PageBackground({ doc, page, at, visible, highlights, current }: { doc: 
 
 export function DocumentPage() {
   const { id = '' } = useParams()
-  const doc = useLiveQuery(() => db.documents.get(id), [id])
+  const doc = useLiveQuery(async () => (await db.documents.get(id)) ?? null, [id])
   const nav = useNavigate()
-  if (doc === undefined) return <div className="flex h-full items-center justify-center text-[var(--text-2)]">Loading…</div>
+  if (doc === undefined) return <OpeningCard title="Opening your notebook…" />
   if (!doc)
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
@@ -115,16 +116,39 @@ export function DocumentPage() {
   return <DocumentOpener key={doc.id} doc={doc} />
 }
 
+/** a notebook that takes a moment (its PDF is still coming to this device): what is going on, and a way back */
+function OpeningCard({ title, note, after = 700 }: { title: string; note?: string; after?: number }) {
+  const nav = useNavigate()
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setShow(true), after)
+    return () => clearTimeout(t)
+  }, [after])
+  if (!show) return null
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center" data-testid="opening-card">
+      <div className="h-7 w-7 animate-spin rounded-full border-[3px] border-[var(--text-2)] border-t-transparent opacity-60" aria-hidden />
+      <div className="text-[17px] font-semibold">{title}</div>
+      {note && <div className="max-w-[380px] text-[14px] text-[var(--text-2)]">{note}</div>}
+      <GlassButton onClick={() => nav('/documents', { replace: true })}>Back to Notebooks</GlassButton>
+    </div>
+  )
+}
+
 /** iPad app with the native editor switched on: the document opens there; "Classic editor" comes back here */
 function DocumentOpener({ doc }: { doc: OrbitDocument }) {
   const nav = useNavigate()
   const [params] = useSearchParams()
   const [classic, setClassic] = useState(() => !isIosApp && (params.get('classic') === '1' || !nativeEditorEnabled() || !nativeEditorCanOpen(doc)))
   const started = useRef(false)
+  const left = useRef(false)
+  const [coming, setComing] = useState(false)
   const [pick, setPick] = useState<{ req: NativeRequest; done: (o: CanvasObject[]) => void } | null>(null)
   useEffect(() => {
-    if (classic || started.current) return
+    left.current = false
+    if (classic || started.current) return () => void (left.current = true)
     started.current = true
+    const start = () => {
     useOpenDocs.getState().open(doc.id)
     openNativeEditor(doc, params.get('pageId') ?? undefined, (req) => new Promise<CanvasObject[]>((done) => setPick({ req, done })))
       .then((r) => {
@@ -154,6 +178,28 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
         if (isIosApp) nav('/documents')
         else setClassic(true)
       })
+    }
+    void (async () => {
+      // its PDFs that aren't on this device yet come now, before every other notebook's
+      const need = [...new Set(doc.pages.map((p) => (p.source.kind === 'pdf' ? (p.source.fileId ?? doc.fileId) : undefined)).filter((x): x is string => !!x))]
+      const gone: string[] = []
+      for (const f of need) if (!(await isHere(f))) gone.push(f)
+      if (gone.length) {
+        setComing(true)
+        const all = await Promise.all(gone.map((f) => bringFile(f)))
+        if (left.current) return
+        setComing(false)
+        if (all.includes(false)) {
+          toast(navigator.onLine ? `“${doc.title}” isn’t on this device yet. Try again in a moment.` : `“${doc.title}” isn’t on this device yet. Connect to the internet to get it.`, 'error')
+          nav('/documents', { replace: true })
+          return
+        }
+      }
+      if (!left.current) start()
+    })()
+    return () => {
+      left.current = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [classic, doc.id])
   if (!classic)
@@ -168,6 +214,8 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
               setPick(null)
             }}
           />
+        ) : coming ? (
+          <OpeningCard after={300} title={`Getting “${doc.title}”`} note="It comes before your other notebooks, and opens by itself." />
         ) : null /* the native editor opens over this (the last page stays on screen while it does) */}
       </div>
     )

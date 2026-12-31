@@ -6,6 +6,7 @@ import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
 import { joinDocs } from '../../db/pagesMerge'
 import { create } from 'zustand'
 import { setNotebooksInCloud } from '../../sync/held'
+import { bringFrom, fileCame, useBringing } from '../../sync/bring'
 import { purgeTx, remoteTx, wipeTx } from '../../db/wipe'
 import { filesNeeded } from '../../db/trash'
 import type { CanvasObject, OrbitDocument } from '../../db/types'
@@ -697,6 +698,40 @@ async function everything(table: Table): Promise<Record<string, string>> {
   return Object.fromEntries(((await table.toCollection().primaryKeys()) as unknown[]).map((k) => [String(k), nowIso()]))
 }
 
+type Listed = { name: string; type: string; size: number; createdAt: string }
+/** one file out of the folder (once, however many ask for it) */
+const coming = new Map<string, Promise<boolean>>()
+function fromFolder(slot: string, id: string, m: Listed): Promise<boolean> {
+  let p = coming.get(id)
+  if (!p) {
+    p = (async () => {
+      if (await db.files.get(id)) return true
+      const r = await OrbitNative.syncCopy({ slot, path: `files/${id}`, fileId: id, pdf: m.type === 'application/pdf', toFolder: false }).catch(() => ({ ok: false, path: undefined }))
+      if (!r.ok || !r.path) return false
+      const blob = await fetch(Capacitor.convertFileSrc(r.path)).then((x) => (x.ok ? x.blob() : null)).catch(() => null)
+      if (!blob) return false
+      await db.files.put({ id, name: m.name, type: m.type, size: m.size, createdAt: m.createdAt, blob: new Blob([blob], { type: m.type }) })
+      fileCame(id)
+      return true
+    })().finally(() => coming.delete(id))
+    coming.set(id, p)
+  }
+  return p
+}
+// a notebook opened before its PDF is here: that one comes now, beside the others
+bringFrom(async (id) => {
+  if (!slotsOn.length) return false
+  let maybe = false
+  for (const slot of slotsOn) {
+    const index = await readJson<Record<string, Listed>>(slot, 'files.json')
+    if (index === 'wait' || filling) maybe = true
+    if (index === 'wait' || !index?.[id]) continue
+    if (await fromFolder(slot, id, index[id])) return true
+    maybe = true // (iCloud is still getting it)
+  }
+  return maybe ? null : false
+})
+
 /** true: the folder's lists of files (and of deleted ones) are as this device knows them */
 async function syncFiles(slot: string, write: boolean): Promise<boolean> {
   trail(`sync folders: files ${write ? 'write' : 'read'}`)
@@ -711,12 +746,9 @@ async function syncFiles(slot: string, write: boolean): Promise<boolean> {
   // from there as a file (never as text, which ran the app out of memory on big PDFs)
   for (const id of Object.keys(index)) {
     if (!there.has(id) || gone[id] || (await db.files.get(id))) continue
-    const m = index[id]
-    const r = await OrbitNative.syncCopy({ slot, path: `files/${id}`, fileId: id, pdf: m.type === 'application/pdf', toFolder: false }).catch(() => ({ ok: false, path: undefined }))
-    if (!r.ok || !r.path) continue
-    const blob = await fetch(Capacitor.convertFileSrc(r.path)).then((x) => (x.ok ? x.blob() : null)).catch(() => null)
-    if (!blob) continue
-    await db.files.put({ id, name: m.name, type: m.type, size: m.size, createdAt: m.createdAt, blob: new Blob([blob], { type: m.type }) })
+    // (the one you're waiting for first)
+    while (useBringing.getState().waiting) await new Promise((r) => setTimeout(r, 300))
+    await fromFolder(slot, id, index[id])
   }
   if (!write) return false
   // this device's files the folder doesn't have (each written once)

@@ -14,6 +14,7 @@ import { db } from '../db/db'
 import { joinDocs } from '../db/pagesMerge'
 import { purgeTx, remoteTx, wipeTx } from '../db/wipe'
 import { filesNeeded } from '../db/trash'
+import { bringFrom, fileCame, useBringing } from './bring'
 import { heldBack, notebooksInCloud, onHeldChange, setCloudRoom, setNotebooksInCloud } from './held'
 import type { CanvasObject, OrbitDocument } from '../db/types'
 import { backgroundSyncPreferred, finishInBackground, isAndroidApp, isNativeApp, keepSyncingInBackground } from '../native'
@@ -474,28 +475,70 @@ async function loadMissing() {
 }
 const saveMissing = () => setMeta(MISSING_KEY, Object.fromEntries(missing))
 
-/** download the files that failed before (network drop, app closed mid-download…) */
+/** one file from the cloud into this device (once, however many ask for it) */
+const getting = new Map<string, Promise<boolean>>()
+function getFile(key: string, data: object): Promise<boolean> {
+  let p = getting.get(key)
+  if (!p) {
+    p = (async () => {
+      if ((await db.files.get(key))?.blob) return true
+      const blob = await backend!.downloadFile(key)
+      // a newer local change to this file is waiting to upload, or it was deleted meanwhile: that counts
+      if (missing.has(key) && !(await db.syncOutbox.get(`files:${key}`))) {
+        await db.transaction('rw', db.files, async (tx) => {
+          remoteTx.add(tx as unknown as Transaction)
+          await db.files.put({ ...data, blob } as never)
+        })
+        fileCame(key)
+      }
+      return true
+    })().finally(() => getting.delete(key))
+    getting.set(key, p)
+  }
+  return p
+}
+// a notebook opened before its PDF is here: that one comes now, beside the others
+bringFrom(async (key) => {
+  if (!backend || !useSync.getState().user || !navigator.onLine) return false
+  await loadMissing()
+  const data = missing.get(key)
+  // (its record may still be on its way)
+  if (!data) return running || lookFirst ? null : false
+  try {
+    await getFile(key, data)
+    missing.delete(key)
+    await saveMissing()
+    return true
+  } catch {
+    return null
+  }
+})
+
+/** download the files that aren't here yet, one at a time: together they filled the iPad's memory, and Samut's pages
+ *  started again in the middle of it. What you write meanwhile still goes up in between. */
 async function fetchMissingFiles() {
   await loadMissing()
   if (!missing.size) return
+  const start = Date.now()
+  let since = 0
   for (const [key, data] of [...missing]) {
-    const here = await db.files.get(key)
-    if (here?.blob) {
-      missing.delete(key)
-      continue
+    if (!missing.has(key)) continue
+    // the one you're waiting for first
+    while (useBringing.getState().waiting && navigator.onLine) await new Promise((r) => setTimeout(r, 300))
+    if (Date.now() - start > 20_000 && (await waitingCount())) {
+      again = true
+      break
     }
     try {
-      const blob = await backend!.downloadFile(key)
-      // a newer local change to this file is waiting to upload: keep it
-      if (!(await db.syncOutbox.get(`files:${key}`))) {
-        await db.transaction('rw', db.files, async (tx) => {
-          remoteTx.add(tx as unknown as Transaction)
-          await db.files.put({ ...(data as object), blob } as never)
-        })
-      }
+      await getFile(key, data)
       missing.delete(key)
     } catch {
       if (!navigator.onLine) break // try again when back online
+    }
+    if (Date.now() - since > 3000) {
+      since = Date.now()
+      await saveMissing()
+      useSync.setState({ notice: fileNotes() })
     }
   }
   await saveMissing()
@@ -621,19 +664,12 @@ async function pull(first = false): Promise<Set<string>> {
     const rows = await backend!.pull(cursor, 300)
     if (!rows.length) return seen
     rows.forEach((r) => seen.add(`${r.tbl}:${r.key}`))
-    // fetch file bytes before opening the write transaction
-    const blobs = new Map<string, Blob>()
+    // the files themselves come afterwards, one at a time: every notebook is in the list at once, and what you open first comes first
     await loadMissing()
     for (const r of rows) {
-      if (r.tbl === 'files' && r.deleted) missing.delete(r.key)
-      if (r.tbl === 'files' && !r.deleted && !(await db.files.get(r.key))) {
-        try {
-          blobs.set(r.key, await backend!.downloadFile(r.key))
-          missing.delete(r.key)
-        } catch {
-          missing.set(r.key, r.data as object) // skip it for now (retried every sync); never let one file block the rest
-        }
-      }
+      if (r.tbl !== 'files') continue
+      if (r.deleted) missing.delete(r.key)
+      else if (!(await db.files.get(r.key))) missing.set(r.key, r.data as object)
     }
     await saveMissing()
     // deleted for good elsewhere, but something here still uses it (a copy of the notebook): it stays, and goes back up
@@ -689,12 +725,8 @@ async function pull(first = false): Promise<Set<string>> {
         }
         if (r.deleted) await table.delete(r.key)
         else if (r.tbl === 'files') {
-          const blob = blobs.get(r.key)
-          if (blob) await table.put({ ...(r.data as object), blob })
-          else {
-            const cur = await table.get(r.key)
-            if (cur) await table.put({ ...(r.data as object), blob: (cur as { blob: Blob }).blob })
-          }
+          const cur = await table.get(r.key)
+          if (cur) await table.put({ ...(r.data as object), blob: (cur as { blob: Blob }).blob })
         } else if (r.tbl === 'documents') {
           // pages added here that the other device didn't know about are kept, and it's told
           const doc = r.data as OrbitDocument

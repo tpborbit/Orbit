@@ -43,6 +43,7 @@ import { downloadAgain, flushNotes, useSync, syncNow } from '../../sync/engine'
 import { deleteMyAccount, signOut } from '../../sync/auth'
 import { notebooksInCloud, onHeldChange, setNotebooksInCloud } from '../../sync/held'
 import { setNoAccount } from '../../sync/noAccount'
+import { isHere } from '../../sync/bring'
 import { isTester, keepPages } from '../plan/plan'
 import { ACCOUNT_DELETE_READY } from '../../sync/backend'
 import { adminFlag } from '../../sync/adminFlag'
@@ -295,6 +296,41 @@ function settingsSummary(s: Settings) {
 const petThumbs: Record<string, string> = {}
 let shellSearchRun = 0
 let coverQueue: Promise<void> = Promise.resolve()
+/** covers whose PDF or picture isn't on this device yet (notebook → its cover's key): drawn when it has come */
+const coversWaiting = new Map<string, string>()
+/** one at a time, after the app has settled (many canvases at once strain the web view's graphics) */
+function drawCover(id: string, key: string) {
+  coverQueue = coverQueue.then(async () => {
+    await new Promise((r) => setTimeout(r, 120))
+    const d = await db.documents.get(id)
+    const p = d?.pages[0]
+    if (!d || !p) return
+    try {
+      // (its items first: a cover of ink and pictures needs no tasks, notes or other notebooks read)
+      const items = (await db.canvasObjects.where('ownerId').equals(`${d.id}:${p.id}`).toArray()) as CanvasObject[]
+      const pdf = p.source.kind === 'pdf' ? (p.source.fileId ?? d.fileId) : undefined
+      if (pdf && !(await isHere(pdf))) return void coversWaiting.set(id, key)
+      coversWaiting.delete(id)
+      const { renderPageImage } = await import('../../pdf/export')
+      const { canvasData } = await import('../nativeEditor/snapshots')
+      const cv = await renderPageImage(d, p, await canvasData(d, items), Math.min(0.6, 300 / Math.max(1, p.width)), { annotations: true, background: true }, items)
+      const data = cv.toDataURL('image/jpeg', 0.75).split(',')[1] ?? ''
+      cv.width = cv.height = 0
+      void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'cover', id: d.id, key, data }) })
+    } catch {
+      /* the plain cover stays */
+    }
+  })
+}
+let coversSoon: ReturnType<typeof setTimeout> | undefined
+if (typeof window !== 'undefined')
+  window.addEventListener?.('orbit:file-here', () => {
+    if (!coversWaiting.size) return
+    clearTimeout(coversSoon)
+    coversSoon = setTimeout(() => {
+      for (const [id, key] of [...coversWaiting]) drawCover(id, key)
+    }, 1500)
+  })
 
 /** the toolbar's colours (the active palette of pens and of highlighters), edited in Settings */
 async function toolColors() {
@@ -1518,25 +1554,7 @@ export function useNativeShellBridge() {
         // ---- search inside every notebook (PDF text, typed text; handwriting is searched on the iPad)
         // a notebook's first page as it looks now (with your writing), for its cover in Notebooks
         case 'cover':
-          // one at a time, after the app has settled (many canvases at once strain the web view's graphics)
-          coverQueue = coverQueue.then(async () => {
-            await new Promise((r) => setTimeout(r, 120))
-            const d = await db.documents.get(s('id'))
-            const p = d?.pages[0]
-            if (!d || !p) return
-            try {
-              const { renderPageImage } = await import('../../pdf/export')
-              const { canvasData } = await import('../nativeEditor/snapshots')
-              // (its items first: a cover of ink and pictures needs no tasks, notes or other notebooks read)
-              const items = (await db.canvasObjects.where('ownerId').equals(`${d.id}:${p.id}`).toArray()) as CanvasObject[]
-              const cv = await renderPageImage(d, p, await canvasData(d, items), Math.min(0.6, 300 / Math.max(1, p.width)), { annotations: true, background: true }, items)
-              const data = cv.toDataURL('image/jpeg', 0.75).split(',')[1] ?? ''
-              cv.width = cv.height = 0
-              void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'cover', id: d.id, key: s('key'), data }) })
-            } catch {
-              /* the plain cover stays */
-            }
-          })
+          drawCover(s('id'), s('key'))
           break
         case 'searchAll': {
           const q = s('q')

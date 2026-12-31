@@ -16,6 +16,8 @@ vi.mock('../native', () => ({ backgroundSyncPreferred: () => false, finishInBack
 let onPull: () => Promise<RemoteRow[]> = async () => []
 const pushed: RemoteRow[] = []
 const removed: string[] = []
+const got: string[] = []
+let wait: (id: string) => Promise<void> = async () => {}
 let room: { used: number; cap: number } | null = null
 const once = (rows: RemoteRow[]) => {
   let sent = false
@@ -32,7 +34,7 @@ vi.mock('./backend', () => ({
     uploadFile: async (id: string) => {
       if (id === 'bad') throw new Error('The object could not be read')
     },
-    downloadFile: async () => new Blob(),
+    downloadFile: async (id: string) => (got.push(id), await wait(id), new Blob(['x'])),
     removeFiles: async (ids: string[]) => void removed.push(...ids),
   }),
 }))
@@ -255,3 +257,31 @@ it('a full cloud: the file waits on this device, small things still go, and it g
   expect(useSync.getState().noRoom).toBe(0)
   stopSync()
 })
+
+it('a new iPad: notebooks are listed before their files, and the one opened comes first', async () => {
+  const { bringFile } = await import('./bring')
+  const T = '2026-12-25T00:00:00.000Z'
+  got.length = 0
+  let open: () => void = () => {}
+  const held = new Promise<void>((r) => (open = r))
+  wait = async (id) => void (id === 'f1' && (await held))
+  once([
+    ...['f1', 'f2', 'f3'].map((k, i) => ({ tbl: 'files', key: k, data: { id: k, name: k, type: 'application/pdf', size: 1, createdAt: T }, deleted: false, rev: 900 + i })),
+    { tbl: 'documents', key: 'dl', data: { id: 'dl', title: 'L1', kind: 'pdf', fileId: 'f3', pages: [], createdAt: T, updatedAt: T }, deleted: false, rev: 910 },
+  ] as RemoteRow[])
+  await startSyncQuiet()
+  // f1 is still on its way: the notebook is there, and the one opened now doesn't wait for it
+  await vi.waitFor(async () => expect(got).toContain('f1'))
+  expect(await db.documents.get('dl')).toBeTruthy()
+  expect(await bringFile('f3', 5000, 20)).toBe(true)
+  expect(await db.files.get('f3')).toBeTruthy()
+  expect(got).toEqual(['f1', 'f3'])
+  open()
+  await vi.waitFor(async () => expect(await db.files.get('f2')).toBeTruthy(), 5000)
+  expect(got).toEqual(['f1', 'f3', 'f2'])
+  wait = async () => {}
+  stopSync()
+})
+async function startSyncQuiet() {
+  void startSync()
+}

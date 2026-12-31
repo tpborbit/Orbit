@@ -34,6 +34,7 @@ import { activeLayers, onAmbienceChange } from '../cafe/ambience'
 import { knownPet, petFrames } from './petArt'
 import { toolIconPngs } from './iconPng'
 import { useNativeEditorOpen } from './openState'
+import { bringFile, isHere } from '../../sync/bring'
 import { importingNow } from './importState'
 import { storeImage } from '../../lib/files'
 import { makeObject } from '../../canvas/store'
@@ -126,7 +127,7 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
   const settings = await getSettings()
   // the device needs its own copy of each PDF (once per file)
   const files = [...new Set(pages.map((p) => p.fileId).filter(Boolean) as string[])]
-  if (!mock()) await Promise.all(files.map((f) => ensureCopied(f)))
+  if (!mock()) await Promise.all(files.map((f) => ensureCopied(f, true)))
   const board = boards.has(doc.id)
   const objects = (await (board ? db.canvasObjects.where('ownerId').equals(doc.id) : db.canvasObjects.where('ownerId').startsWith(`${doc.id}:`)).toArray()) as CanvasObject[]
   const o = loadToolOptions()
@@ -460,7 +461,7 @@ export async function openNativeEditor(
       void (async () => {
         const cur = await db.documents.get(doc.id)
         if (!cur) return
-        for (const f of new Set(configPages(cur).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f).catch(() => {})
+        for (const f of new Set(configPages(cur).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f, true).catch(() => {})
         // with what's on them (a picture's page, an Orbit file's writing): they came up empty until much later
         const had = new Set(doc.pages.map((p) => p.id))
         const owners = cur.pages.filter((p) => !had.has(p.id)).map((p) => `${doc.id}:${p.id}`)
@@ -1042,6 +1043,14 @@ export async function openNativeEditor(
             }
             // copied in pieces, one picture at a time, straight into the editor's picture files
             trail(`copying picture ${id.slice(0, 8)}`)
+            // (not on this device yet: it comes now, and nothing else waits for it)
+            if (!(await isHere(id))) {
+              void bringFile(id)
+                .then((ok) => (ok ? copyPictureToNative(id) : ''))
+                .then((type) => type && send({ imageFile: { fileId: id, type, onDisk: true } }))
+                .catch(() => {})
+              break
+            }
             const type = await copyPictureToNative(id).catch(() => '')
             if (type) send({ imageFile: { fileId: id, type, onDisk: true } })
             break
@@ -1236,7 +1245,7 @@ export async function openNativeEditor(
             await db.documents.update(doc.id, { pages: prep.pages, updatedAt: nowIso() })
             if (prep.objects.length) await db.canvasObjects.bulkPut(prep.objects)
             const next = { ...cur, pages: prep.pages }
-            for (const f of new Set(configPages(next).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f).catch(() => {})
+            for (const f of new Set(configPages(next).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f, true).catch(() => {})
             send({ pages: configPages(next), focus: prep.inserted[0]?.id, objects: prep.objects.filter((o) => NATIVE_TYPES.has(o.type)), pasted: prep.inserted.length })
             if (prep.objects.length) void renderSnapshots(next, prep.objects, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
             break
@@ -1267,7 +1276,7 @@ export async function openNativeEditor(
               const fresh = next.pages.filter((p) => !before.has(p.id))
               const objs: CanvasObject[] = []
               for (const p of fresh) pushAll(objs, (await db.canvasObjects.where('ownerId').equals(`${doc.id}:${p.id}`).toArray()) as CanvasObject[])
-              for (const f of new Set(configPages(next).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f).catch(() => {})
+              for (const f of new Set(configPages(next).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f, true).catch(() => {})
               send({ pages: configPages(next), focus: first ?? undefined, objects: objs.filter((o) => NATIVE_TYPES.has(o.type)), toast: failed ? (failed instanceof Error ? failed.message : 'Couldn’t add that file.') : files.length > 1 ? `${files.length} files added` : 'Added to this notebook' })
               const rich = objs.filter((o) => !NATIVE_TYPES.has(o.type))
               if (rich.length) void renderSnapshots(next, rich, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
@@ -1318,7 +1327,7 @@ export async function openNativeEditor(
             pages.splice(i < 0 ? pages.length : i + 1, 0, ...made)
             await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
             const next = { ...cur, pages }
-            if (!mock()) await ensureCopied(fid).catch(() => {})
+            if (!mock()) await ensureCopied(fid, true).catch(() => {})
             send({ pages: configPages(next), focus: made[0]?.id ?? a.pageId, objects: [] })
             break
           }
@@ -1421,7 +1430,7 @@ export async function openNativeEditor(
             }
             await db.documents.update(doc.id, { pages, updatedAt: nowIso() })
             const next = { ...cur, pages }
-            for (const f of new Set(configPages(next).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f).catch(() => {})
+            for (const f of new Set(configPages(next).map((p) => p.fileId).filter(Boolean) as string[])) if (!mock()) await ensureCopied(f, true).catch(() => {})
             send({ pages: configPages(next), focus, objects: added })
             if (added.length) void renderSnapshots(next, added, (snaps) => send({ snaps }), { cancelled: () => closed }).catch(() => {})
             break

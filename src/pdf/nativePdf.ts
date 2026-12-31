@@ -8,6 +8,7 @@
 import { Capacitor } from '@capacitor/core'
 import { db } from '../db/db'
 import { OrbitNative, isNativeApp } from '../native'
+import { bringFile } from '../sync/bring'
 
 /** test hook (development builds): pretend to be the native engine */
 interface PdfMock {
@@ -29,7 +30,9 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 /** make sure the app has its own copy of this PDF (once per file and device) */
-export function ensureCopied(fileId: string): Promise<void> {
+/** `first`: a notebook is waiting for it: when it isn't on this device yet, it comes before the others */
+export function ensureCopied(fileId: string, first = false): Promise<void> {
+  if (first) return bringFile(fileId).then(() => ensureCopied(fileId))
   let p = ready.get(fileId)
   if (!p) {
     p = (async () => {
