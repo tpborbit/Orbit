@@ -111,6 +111,14 @@ export async function finishAuthRedirect(url: string) {
   }
   const { error } = await sb().auth.exchangeCodeForSession(code)
   if (!error) return
+  // (the connection, not the link: the same link may be tried again)
+  if (/fetch|network|load failed|timed? ?out|connection/i.test(error.message)) {
+    try {
+      localStorage.removeItem(USED)
+    } catch {
+      /* ignore */
+    }
+  }
   // (an old link, and you're signed in already: nothing to say)
   if ((await sb().auth.getSession()).data.session) return
   throw new Error(friendly(error.message))

@@ -25,10 +25,11 @@ import { Page, PageHeader, Section } from '../components/Page'
 import { GlassButton, GlassDialog, GlassPanel, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
 import { useSettings } from '../stores/settings'
 import { PAPER_COLORS, PAPER_PATTERNS } from '../canvas/paper'
-import { deleteAllData, exportBackup, importBackup } from '../lib/backup'
+import { backupFileName, deleteAllData, exportBackup, importBackup } from '../lib/backup'
+import { stillComing } from '../sync/bring'
 import { flushNotes } from '../sync/engine'
 import { pickFile } from '../lib/files'
-import { cx, downloadBlob, formatBytes, toDateKey } from '../lib/util'
+import { cx, downloadBlob, formatBytes } from '../lib/util'
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -328,9 +329,11 @@ export function SettingsPage() {
               onClick={async () => {
                 try {
                   setBusy('Preparing backup…')
+                  const without = (await stillComing()).size
                   const blob = await exportBackup((m) => setBusy(m))
-                  downloadBlob(blob, `orbit-backup-${toDateKey()}.zip`)
-                  toast('Backup downloaded', 'success')
+                  downloadBlob(blob, backupFileName(without))
+                  if (without) toast(`This backup is without ${without} file${without === 1 ? '' : 's'} still downloading. Back up again once they are here.`, 'error')
+                  else toast('Backup downloaded', 'success')
                 } catch (e) {
                   toast(`Backup failed: ${(e as Error).message}`, 'error')
                 } finally {

@@ -146,8 +146,9 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
   const [pick, setPick] = useState<{ req: NativeRequest; done: (o: CanvasObject[]) => void } | null>(null)
   useEffect(() => {
     left.current = false
-    if (classic || started.current) return () => void (left.current = true)
-    started.current = true
+    if (started.current) return () => void (left.current = true)
+    // (the classic editor waits for its files too: its pages showed only an error until it was opened again)
+    if (!classic) started.current = true
     const start = () => {
     useOpenDocs.getState().open(doc.id)
     openNativeEditor(doc, params.get('pageId') ?? undefined, (req) => new Promise<CanvasObject[]>((done) => setPick({ req, done })))
@@ -186,16 +187,22 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
       for (const f of need) if (!(await isHere(f))) gone.push(f)
       if (gone.length) {
         setComing(true)
-        const all = await Promise.all(gone.map((f) => bringFile(f)))
+        // one at a time, as everywhere else: a notebook can be made of many PDFs, too much for the memory together
+        let all = true
+        for (const f of gone) {
+          all = await bringFile(f)
+          if (!all || left.current) break
+        }
         if (left.current) return
         setComing(false)
-        if (all.includes(false)) {
+        // (the classic editor opens all the same: what is written on the pages can be seen without them)
+        if (!all && !classic) {
           toast(navigator.onLine ? `“${doc.title}” isn’t on this device yet. Try again in a moment.` : `“${doc.title}” isn’t on this device yet. Connect to the internet to get it.`, 'error')
           nav('/documents', { replace: true })
           return
         }
       }
-      if (!left.current) start()
+      if (!left.current && !classic) start()
     })()
     return () => {
       left.current = true
@@ -219,6 +226,7 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
         ) : null /* the native editor opens over this (the last page stays on screen while it does) */}
       </div>
     )
+  if (coming) return <OpeningCard after={300} title={`Getting “${doc.title}”`} note="It comes before your other notebooks, and opens by itself." />
   return <DocumentEditor doc={doc} />
 }
 

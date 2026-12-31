@@ -43,7 +43,7 @@ import { downloadAgain, flushNotes, useSync, syncNow } from '../../sync/engine'
 import { deleteMyAccount, signOut } from '../../sync/auth'
 import { notebooksInCloud, onHeldChange, setNotebooksInCloud } from '../../sync/held'
 import { setNoAccount } from '../../sync/noAccount'
-import { isHere } from '../../sync/bring'
+import { isHere, stillComing } from '../../sync/bring'
 import { isTester, keepPages } from '../plan/plan'
 import { ACCOUNT_DELETE_READY } from '../../sync/backend'
 import { adminFlag } from '../../sync/adminFlag'
@@ -60,7 +60,7 @@ import { widgetsDone } from '../../stores/widgetsFirst'
 import { runWidgetActions, type WidgetAction } from './widgets'
 import { ensureCopied } from '../../pdf/nativePdf'
 import { nativeEditorAvailable, nativeEditorEnabled, setNativeEditorEnabled } from '../nativeEditor/flags'
-import { deleteAllData, exportBackup, importBackup } from '../../lib/backup'
+import { backupFileName, deleteAllData, exportBackup, importBackup } from '../../lib/backup'
 import { fromDateKey, newId, nowIso, toDateKey } from '../../lib/util'
 
 /** the shell is on (the web app hides its own sidebar and leaves room for the native one) */
@@ -859,8 +859,10 @@ export function useNativeShellBridge() {
           break
         }
         case 'backup': {
+          const without = (await stillComing()).size
           const blob = await exportBackup()
-          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'file', name: `orbit-backup-${toDateKey()}.zip`, data: await b64(blob) }) })
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'file', name: backupFileName(without), data: await b64(blob) }) })
+          if (without) void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `This backup is without ${without} file${without === 1 ? '' : 's'} still downloading. Back up again once they are here.` }) })
           break
         }
         case 'restore': {

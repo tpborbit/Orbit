@@ -6,6 +6,7 @@
  */
 import { inkOf } from '../db/boardDoc'
 import { db } from '../db/db'
+import { bringFile, stillComing } from '../sync/bring'
 import type { CanvasObject, DocPage, OrbitDocument, Recording } from '../db/types'
 import { newId, nowIso } from '../lib/util'
 import type { exportDocumentPdf } from '../pdf/export'
@@ -40,8 +41,8 @@ function objectFileIds(o: CanvasObject): string[] {
   return d && typeof d.fileId === 'string' && d.fileId ? [d.fileId] : []
 }
 
-/** what Orbit files are packed from (the notebook, its items, recordings and files) */
-async function bundleOf(doc: OrbitDocument): Promise<Bundle> {
+/** the files a notebook uses: its PDFs, its pictures and its recordings */
+async function filesOf(doc: OrbitDocument) {
   const on = new Set(doc.pages.map((p) => `${doc.id}:${p.id}`))
   const objects = (await inkOf(doc)).filter((o) => on.has(o.ownerId))
   const recordings = await db.recordings.where('ownerKey').equals(doc.id).toArray()
@@ -50,6 +51,21 @@ async function bundleOf(doc: OrbitDocument): Promise<Bundle> {
   for (const p of doc.pages) if (p.source.kind === 'pdf' && p.source.fileId) ids.add(p.source.fileId)
   for (const o of objects) objectFileIds(o).forEach((x) => ids.add(x))
   for (const r of recordings) ids.add(r.fileId)
+  return { objects, recordings, ids }
+}
+
+/** a file still on its way here comes first: without it the copy would quietly be missing it (and take the place of
+ *  a whole one in the backup folders) */
+async function needAll(doc: OrbitDocument) {
+  const coming = await stillComing()
+  if (!coming.size) return
+  for (const id of (await filesOf(doc)).ids)
+    if (coming.has(id) && !(await bringFile(id))) throw new Error(`Some of “${doc.title}” is still downloading. Try again in a moment.`)
+}
+
+/** what Orbit files are packed from (the notebook, its items, recordings and files) */
+async function bundleOf(doc: OrbitDocument): Promise<Bundle> {
+  const { objects, recordings, ids } = await filesOf(doc)
   const files: Bundle['files'] = []
   for (const id of ids) {
     const f = await db.files.get(id)
@@ -65,6 +81,7 @@ async function bundleOf(doc: OrbitDocument): Promise<Bundle> {
  */
 export async function exportOrbitFile(doc: OrbitDocument, onProgress?: (f: number) => void): Promise<File> {
   onProgress?.(0.1)
+  await needAll(doc)
   const bundle = await bundleOf(doc)
   onProgress?.(0.6)
   const { deflateSync } = await import('fflate')
@@ -118,6 +135,7 @@ export async function exportOrbitPdf(
   onProgress?: (f: number) => void,
 ): Promise<File> {
   // PDF export (canvas library + pdf-lib) loads only when a file is written, not while Orbit starts
+  await needAll(doc)
   const { exportDocumentPdf: exportPdf } = await import('../pdf/export')
   const visible = await exportPdf(doc, data, { mode: 'vector', annotations: true, background: true, onProgress: (a, t) => onProgress?.((a / t) * 0.7) })
   onProgress?.(0.75)

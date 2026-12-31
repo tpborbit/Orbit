@@ -14,7 +14,7 @@ import { db } from '../db/db'
 import { joinDocs } from '../db/pagesMerge'
 import { purgeTx, remoteTx, wipeTx } from '../db/wipe'
 import { filesNeeded } from '../db/trash'
-import { bringFrom, fileCame, useBringing } from './bring'
+import { bringFrom, fileCame } from './bring'
 import { heldBack, notebooksInCloud, onHeldChange, setCloudRoom, setNotebooksInCloud } from './held'
 import type { CanvasObject, OrbitDocument } from '../db/types'
 import { backgroundSyncPreferred, finishInBackground, isAndroidApp, isNativeApp, keepSyncingInBackground } from '../native'
@@ -229,6 +229,8 @@ export async function startSync(choice?: 'upload' | 'fresh') {
     if (linked) setNotebooksInCloud(true)
     if (linked && !choice && (await hasLocalData())) return void useSync.setState({ state: 'choose' })
     if (choice === 'fresh') await clearLocal()
+    if ((await meta<string>('missingFor', linked ?? user.id)) !== user.id) await forgetMissing()
+    await setMeta('missingFor', user.id)
     // download the account first (so a new device never overwrites it with its defaults),
     // then upload only what this device has that the account doesn't
     await setMeta('cursor', 0)
@@ -356,6 +358,8 @@ async function clearLocal() {
       /* the copy above is kept either way */
     }
   }
+  // (one still downloading must not arrive after this)
+  await forgetMissing()
   await db.transaction('rw', [...SYNCED_TABLES.map(tableOf), db.syncOutbox, db.thumbs], async (tx) => {
     remoteTx.add(tx as unknown as Transaction)
     wipeTx.add(tx as unknown as Transaction)
@@ -467,13 +471,20 @@ function waitForRoom(k: string) {
  * retried on every sync until each one is here — so every device ends up with an offline copy */
 const missing = new Map<string, object>()
 const MISSING_KEY = 'missingFiles'
-let missingLoaded = false
-async function loadMissing() {
-  if (missingLoaded) return
-  missingLoaded = true
-  for (const [k, v] of Object.entries(await meta<Record<string, object>>(MISSING_KEY, {}))) missing.set(k, v)
+let missingLoaded: Promise<void> | undefined
+// (everyone waits for the list to be read, not only the first to ask)
+function loadMissing() {
+  return (missingLoaded ??= meta<Record<string, object>>(MISSING_KEY, {}).then((m) => {
+    for (const [k, v] of Object.entries(m)) missing.set(k, v)
+  }))
 }
 const saveMissing = () => setMeta(MISSING_KEY, Object.fromEntries(missing))
+/** another account takes over: what was still coming was the last one's, and must not land in this one */
+async function forgetMissing() {
+  await loadMissing()
+  missing.clear()
+  await saveMissing()
+}
 
 /** one file from the cloud into this device (once, however many ask for it) */
 const getting = new Map<string, Promise<boolean>>()
@@ -519,12 +530,16 @@ bringFrom(async (key) => {
 async function fetchMissingFiles() {
   await loadMissing()
   if (!missing.size) return
+  const account = useSync.getState().user?.id
   const start = Date.now()
   let since = 0
   for (const [key, data] of [...missing]) {
+    // (signed out or another account meanwhile)
+    if (useSync.getState().user?.id !== account) break
+    // the one you're waiting for first. (Only while it is really downloading: waiting for one whose record hasn't
+    // come yet held up this list, and with it the download of that record)
+    while (getting.size) await Promise.allSettled([...getting.values()])
     if (!missing.has(key)) continue
-    // the one you're waiting for first
-    while (useBringing.getState().waiting && navigator.onLine) await new Promise((r) => setTimeout(r, 300))
     if (Date.now() - start > 20_000 && (await waitingCount())) {
       again = true
       break
@@ -534,6 +549,8 @@ async function fetchMissingFiles() {
       missing.delete(key)
     } catch {
       if (!navigator.onLine) break // try again when back online
+      // to the back of the line: the ones that keep failing came first every time, and the rest never got a turn
+      if (missing.delete(key)) missing.set(key, data)
     }
     if (Date.now() - since > 3000) {
       since = Date.now()

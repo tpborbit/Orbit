@@ -350,6 +350,8 @@ function prewarmNext(currentId: string, stillOpen: () => boolean) {
       if (!next || !stillOpen()) return
       const d = await db.documents.get(next)
       if (!d || !stillOpen()) return
+      // (only one that is all here: getting ready ahead of time is no reason to download another notebook's files)
+      for (const p of configPages(d)) if (p.fileId && !(await isHere(p.fileId))) return
       const stamp = Date.now()
       const config = await buildConfig(d)
       if (!stillOpen()) return

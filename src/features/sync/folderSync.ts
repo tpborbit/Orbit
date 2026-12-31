@@ -6,7 +6,7 @@ import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
 import { joinDocs } from '../../db/pagesMerge'
 import { create } from 'zustand'
 import { setNotebooksInCloud } from '../../sync/held'
-import { bringFrom, fileCame, useBringing } from '../../sync/bring'
+import { bringFrom, fileCame } from '../../sync/bring'
 import { purgeTx, remoteTx, wipeTx } from '../../db/wipe'
 import { filesNeeded } from '../../db/trash'
 import type { CanvasObject, OrbitDocument } from '../../db/types'
@@ -746,8 +746,9 @@ async function syncFiles(slot: string, write: boolean): Promise<boolean> {
   // from there as a file (never as text, which ran the app out of memory on big PDFs)
   for (const id of Object.keys(index)) {
     if (!there.has(id) || gone[id] || (await db.files.get(id))) continue
-    // (the one you're waiting for first)
-    while (useBringing.getState().waiting) await new Promise((r) => setTimeout(r, 300))
+    // (the one you're waiting for first; only while it is really being copied, as one the folder doesn't list yet
+    // would hold this up, and this is part of what that one waits for)
+    while (coming.size) await Promise.allSettled([...coming.values()])
     await fromFolder(slot, id, index[id])
   }
   if (!write) return false

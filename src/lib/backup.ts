@@ -2,6 +2,7 @@ import { wipeTx } from '../db/wipe'
 import { strToU8, strFromU8, unzip, zip } from 'fflate'
 import { db } from '../db/db'
 import { SCHEMA_VERSION, type DocVersion } from '../db/types'
+import { toDateKey } from './util'
 
 const TABLES = [
   'workspaces',
@@ -49,6 +50,9 @@ export async function exportBackup(onProgress?: (msg: string) => void): Promise<
   const out = await new Promise<Uint8Array>((res, rej) => zip(entries, { level: 0 }, (err, d) => (err ? rej(err) : res(d))))
   return new Blob([out as BlobPart], { type: 'application/zip' })
 }
+
+/** a backup made while files are still downloading says so in its name: it is found again long after any message */
+export const backupFileName = (without: number) => `orbit-backup-${toDateKey()}${without ? `-without-${without}-file${without === 1 ? '' : 's'}` : ''}.zip`
 
 /** Replace all local data with a backup. */
 export async function importBackup(file: File) {

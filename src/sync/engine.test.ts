@@ -19,6 +19,7 @@ const removed: string[] = []
 const got: string[] = []
 let wait: (id: string) => Promise<void> = async () => {}
 let room: { used: number; cap: number } | null = null
+let uid = 'u'
 const once = (rows: RemoteRow[]) => {
   let sent = false
   onPull = async () => (sent ? [] : ((sent = true), rows))
@@ -27,7 +28,7 @@ vi.mock('./backend', () => ({
   OfflineError: class extends Error {},
   isOffline: () => false,
   getBackend: () => ({
-    user: async () => ({ id: 'u', email: null }),
+    user: async () => ({ id: uid, email: null }),
     push: async (rows: RemoteRow[]) => void pushed.push(...rows),
     pull: () => onPull(),
     space: async () => room,
@@ -285,3 +286,72 @@ it('a new iPad: notebooks are listed before their files, and the one opened come
 async function startSyncQuiet() {
   void startSync()
 }
+
+const T0 = '2026-12-25T00:00:00.000Z'
+const fileRow = (k: string, rev: number) => ({ tbl: 'files', key: k, data: { id: k, name: k, type: 'application/pdf', size: 1, createdAt: T0 }, deleted: false, rev }) as RemoteRow
+const held = () => {
+  let open: () => void = () => {}
+  const p = new Promise<void>((r) => (open = r))
+  return { p, open: () => open() }
+}
+
+it('waiting for a file the cloud doesn’t list yet doesn’t stop the other downloads', async () => {
+  const { bringFile } = await import('./bring')
+  got.length = 0
+  const h = held()
+  wait = async (id) => void (id === 'g1' && (await h.p))
+  once([fileRow('g1', 1000), fileRow('g2', 1001)])
+  await startSyncQuiet()
+  await vi.waitFor(() => expect(got).toContain('g1'))
+  const waiting = bringFile('not-uploaded-yet', 3000, 20)
+  h.open()
+  await vi.waitFor(async () => expect(await db.files.get('g2')).toBeTruthy(), 1500)
+  expect(await waiting).toBe(false)
+  wait = async () => {}
+  stopSync()
+})
+
+it('a file that keeps failing doesn’t keep the ones after it from coming', async () => {
+  got.length = 0
+  let later = 0
+  const now = Date.now.bind(Date)
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + later)
+  wait = async (id) => {
+    if (id !== 'slowbad') return
+    later += 30_000
+    await new Promise((r) => setTimeout(r, 5))
+    throw new Error('download failed')
+  }
+  // (something that can't go up yet: there is always something waiting to upload)
+  await db.files.put({ id: 'bad', name: 'bad', type: 'application/pdf', size: 1, blob: new Blob(['x']), createdAt: T0 } as never)
+  once([fileRow('slowbad', 1100), fileRow('after', 1101)])
+  await startSyncQuiet()
+  await vi.waitFor(async () => expect(await db.files.get('after')).toBeTruthy(), 2000)
+  stopSync()
+  wait = async () => {}
+  clock.mockRestore()
+  await new Promise((r) => setTimeout(r, 100))
+})
+
+it('another account: the files the last one was still getting don’t land in it', async () => {
+  got.length = 0
+  const h = held()
+  wait = async (id) => void (id === 'a1' && (await h.p))
+  once([fileRow('a1', 1200), fileRow('a2', 1201)])
+  await startSyncQuiet()
+  await vi.waitFor(() => expect(got).toContain('a1'))
+  stopSync()
+  uid = 'b'
+  onPull = async () => []
+  void startSync('upload')
+  await new Promise((r) => setTimeout(r, 100))
+  h.open()
+  await new Promise((r) => setTimeout(r, 200))
+  expect(await db.files.get('a1')).toBeUndefined()
+  expect(await db.files.get('a2')).toBeUndefined()
+  expect(Object.keys(((await db.syncMeta.get('missingFiles'))?.value ?? {}) as object)).not.toContain('a2')
+  expect(pushed.filter((r) => r.key === 'a1')).toEqual([])
+  wait = async () => {}
+  stopSync()
+  uid = 'u'
+})
