@@ -22,6 +22,18 @@ public class EditorToolsTest {
         return c;
     }
 
+    @Test public void pens() throws Exception {
+        Rig r = new Rig("pens", false, paper());
+        r.tap("Pen"); r.tap("Pen"); r.shot("panel");
+        r.tap("Save this pen as a favourite"); r.shot("saved");
+        assertEquals(1, new ToolPanels(r.s).favs().length());
+        r.s.ui.closeAll(); r.settle();
+        r.tap("Pen"); r.tap("Ballpoint pen");
+        assertEquals("ballpoint", r.s.cfg.penType);
+        r.tap("Pen"); r.tap("Pen"); r.tap("Favourite pen 1");
+        assertEquals("fountain", r.s.cfg.penType);
+    }
+
     @Test public void underlines() throws Exception {
         Rig r = new Rig("under", false, paper());
         r.shot("bars");

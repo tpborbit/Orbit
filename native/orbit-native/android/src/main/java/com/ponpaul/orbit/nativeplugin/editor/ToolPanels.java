@@ -41,14 +41,17 @@ final class ToolPanels {
         Ui.Pop[] pop = new Ui.Pop[1];
         String[] t = {tool};
         if (pen) {
-            c.addView(ui.head("Pen"));
+            favourites(c, tool, pop);
+            c.addView(ui.head("Pen type"));
             LinearLayout r = ui.row();
-            String[] names = {"Fountain", "Pen", "Ballpoint", "Brush"};
-            for (int i = 0; i < 4; i++) {
-                String k = EdConfig.PENS[i];
+            // the iPad's three; "Pen" is offered only to someone who is already writing with it
+            String[][] types = {{"fountain", "Fountain pen"}, {"pen", "Pen"}, {"ballpoint", "Ballpoint pen"}, {"brush", "Brush pen"}};
+            for (String[] type : types) {
+                String k = type[0];
+                if (k.equals("pen") && !tool.equals("pen")) continue;
                 LinearLayout b = ui.col();
                 b.setGravity(Gravity.CENTER);
-                View sample = ui.drawn(cv -> {
+                View look = ui.drawn(cv -> {
                     double[] p = new double[60 * 3];
                     for (int j = 0; j < 60; j++) { double f = j / 59.0; p[j * 3] = 6 + f * (Ui.vw / ui.dp - 12); p[j * 3 + 1] = 13 + Math.sin(f * 7) * 6; p[j * 3 + 2] = 0.25 + 0.6 * Math.sin(f * Math.PI); }
                     Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -56,13 +59,13 @@ final class ToolPanels {
                     cv.scale(ui.dp, ui.dp);
                     cv.drawPath(EdObj.toPath(com.ponpaul.orbit.nativeplugin.ink.Ink.outline(p, k, k.equals("brush") ? 6 : 2.6, true, true)), q);
                 });
-                b.addView(sample, ui.size(66, 26));
-                TextView nm = ui.text(names[i], 12, ui.ink);
+                b.addView(look, ui.size(66, 26));
+                TextView nm = ui.text(type[1], 12, ui.ink);
                 nm.setGravity(Gravity.CENTER);
                 b.addView(nm);
                 b.setPadding(0, ui.px(6), 0, ui.px(6));
                 b.setBackground(ui.ripple(k.equals(tool) ? ui.round(ui.wash(ui.dark ? 0.42 : 0.2), 12, false) : null, 12));
-                b.setContentDescription(names[i]);
+                b.setContentDescription(type[1]);
                 b.setOnClickListener(v -> { cfg.penType = k; s.setTool(k); pop[0].close(); });
                 r.addView(b, ui.grow(-2));
             }
@@ -76,8 +79,87 @@ final class ToolPanels {
         if (tool.equals("highlighter")) c.addView(ui.toggle("Straight lines", "Nearly straight highlights become straight", cfg.highlighterStraight, v -> { cfg.highlighterStraight = v; put(cfg.options, "highlighterStraight", v); }));
         c.addView(ui.slider("Stabilization", cfg.options.optDouble("stabilization", 0), 0, 1, Ui::percent, v -> put(cfg.options, "stabilization", Math.round(v * 100) / 100.0)));
         c.addView(ui.toggle("Hold to make a shape", "Keep the pen still at the end of a line, box or circle", s.pages.pref("hold-shape", true), v -> s.pages.pref("hold-shape", v)));
-        c.addView(ui.toggle("Scratch to erase", "Scribble back and forth over ink to erase it", Scratch.on(s.getContext()), v -> Scratch.set(s.getContext(), v)));
+        c.addView(ui.toggle("Scratch to erase", "Scribble over ink to erase it", Scratch.on(s.getContext()), v -> Scratch.set(s.getContext(), v)));
         pop[0] = show(c, anchor, 344);
+    }
+
+    // MARK: favourite pens (type, colour and size; up to five, kept on this device as the iPad keeps them)
+
+    static final int FAVOURITES = 5;
+    JSONArray favs() {
+        try { return new JSONArray(s.getContext().getSharedPreferences("orbit", 0).getString("orbit-pen-favs", "[]")); }
+        catch (org.json.JSONException e) { return new JSONArray(); }
+    }
+    private void keepFavs(JSONArray a) { s.getContext().getSharedPreferences("orbit", 0).edit().putString("orbit-pen-favs", a.toString()).apply(); }
+    private void favourites(LinearLayout c, String tool, Ui.Pop[] pop) {
+        c.addView(ui.head("Favourites"));
+        LinearLayout box = ui.col();
+        c.addView(box);
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            box.removeAllViews();
+            JSONArray favs = favs();
+            Ui.Flow f = ui.flow(8);
+            for (int i = 0; i < favs.length(); i++) {
+                JSONObject v = favs.optJSONObject(i);
+                if (v == null) continue;
+                final int at = i;
+                String type = v.optString("type", "fountain"), colour = v.optString("color", "#1d1d1f");
+                double size = v.optDouble("size", 2);
+                View d = ui.drawn(cv -> {
+                    Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    q.setColor(NotebookView.parseColor(colour, 1));
+                    q.setStrokeCap(Paint.Cap.ROUND);
+                    q.setStyle(Paint.Style.STROKE);
+                    q.setStrokeWidth((float) (Math.max(1.2, Math.min(9, size)) * ui.dp));
+                    android.graphics.Path w = new android.graphics.Path();
+                    w.moveTo(ui.px(9), Ui.vh * 0.62f);
+                    w.cubicTo(Ui.vw * 0.35f, Ui.vh * 0.2f, Ui.vw * 0.65f, Ui.vh * 0.8f, Ui.vw - ui.px(9), Ui.vh * 0.38f);
+                    cv.drawPath(w, q);
+                });
+                d.setBackground(ui.ripple(ui.round(ui.fill, 12, false), 12));
+                d.setContentDescription("Favourite pen " + (i + 1));
+                d.setOnClickListener(x -> {
+                    EdConfig.InkOpt o = cfg.ink.get(type);
+                    if (o == null) return;
+                    o.color = colour;
+                    o.size = size;
+                    cfg.penType = type;
+                    s.setTool(type);
+                    s.rebuild();
+                    pop[0].close();
+                });
+                d.setOnLongClickListener(x -> {
+                    ui.menu(x, null, java.util.Collections.singletonList(new Ui.Item("trash-2", "Remove favourite", () -> {
+                        JSONArray now = favs();
+                        now.remove(at);
+                        keepFavs(now);
+                        fill[0].run();
+                    }).danger()));
+                    return true;
+                });
+                f.put(d, ui.px(52), ui.px(48));
+            }
+            if (favs.length() < FAVOURITES) {
+                TextView add = ui.button(favs.length() == 0 ? "Save this pen" : "+", false, () -> {
+                    EdConfig.InkOpt o = cfg.ink.get(tool);
+                    JSONArray now = favs();
+                    JSONObject v = new JSONObject();
+                    put(v, "type", tool);
+                    put(v, "color", o.color);
+                    put(v, "size", o.size);
+                    now.put(v);
+                    keepFavs(now);
+                    ui.toast("Saved as a favourite");
+                    fill[0].run();
+                });
+                add.setContentDescription("Save this pen as a favourite");
+                f.put(add, -2, ui.px(48));
+            }
+            box.addView(f);
+            box.addView(ui.hint(favs.length() == 0 ? "Keeps the pen type, colour and size — one tap to get it back" : "Tap one to use it · hold to remove"));
+        };
+        fill[0].run();
     }
 
     void sizeSlot(View anchor, String tool, int slot) {
