@@ -204,7 +204,7 @@ function AddCardsDialog({ deck, onClose }: { deck: string; onClose: () => void }
   )
 }
 
-function StudyDialog({ deck, cards, onClose }: { deck: string; cards: Flashcard[]; onClose: () => void }) {
+export function StudyDialog({ deck, cards, onClose }: { deck: string; cards: Flashcard[]; onClose: () => void }) {
   // the due cards when the session started: reviews first, new ones after
   const start = useMemo(() => studyOrder(cards, deck),
     // eslint-disable-next-line react-hooks/exhaustive-deps

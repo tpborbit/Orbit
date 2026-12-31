@@ -25,7 +25,6 @@ import { emptyTrash, purgeTrash, restoreTrash, trashDocument } from '../../db/tr
 import { ORBIT, savePlannerEvent, shownCalendars, ownEvents, withDays, saveToDevice, refreshCalendars } from '../calendar/events'
 import { deleteDeviceEvent } from '../calendar/device'
 import { listEvents } from '../calendar/device'
-import { fetchOEmbed, parseYouTubeId, watchUrl } from '../../lib/youtube'
 import { ACCENTS, CUTE_ACCENTS, PAPER_PALETTES } from '../../lib/accent'
 import { FONT_CHOICES } from '../../lib/fonts'
 import { BREEDS } from '../pets/PetArt'
@@ -38,6 +37,7 @@ import { remaining } from '../../lib/timer'
 import { activeLayers, onAmbienceChange } from '../cafe/ambience'
 import { patchFocusPrefs } from '../../lib/focusRooms'
 import { nativeFocusAction, type NativeFocusCommand } from './nativeFocus'
+import { addStudyVideo } from '../study/library'
 import { createFolder, deleteFolder } from '../folders/folders'
 import { downloadAgain, flushNotes, useSync, syncNow } from '../../sync/engine'
 import { deleteMyAccount, signOut } from '../../sync/auth'
@@ -1274,29 +1274,8 @@ export function useNativeShellBridge() {
           await db.videos.delete(s('id'))
           break
         case 'addVideo': {
-          const vid = parseYouTubeId(s('url'))
-          if (!vid) {
-            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: 'That isn’t a YouTube link.' }) })
-            break
-          }
-          // added while a playlist is open: it goes into that playlist too
-          const intoPlaylist = async (videoRowId: string) => {
-            const pl = s('playlistId') ? await db.playlists.get(s('playlistId')) : undefined
-            if (pl && !pl.videoIds.includes(videoRowId)) await db.playlists.update(pl.id, { videoIds: [...pl.videoIds, videoRowId], updatedAt: nowIso() })
-            return pl
-          }
-          const existing = await db.videos.where('videoId').equals(vid).first()
-          if (existing) {
-            const pl = await intoPlaylist(existing.id)
-            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: pl ? `Added to “${pl.name}” (it was already in your library)` : 'That video is already in your library.' }) })
-            break
-          }
-          const meta = await fetchOEmbed(vid).catch(() => null)
-          const now = nowIso()
-          const rowId = newId()
-          await db.videos.add({ id: rowId, videoId: vid, url: watchUrl(vid), title: meta?.title || 'Untitled video', channel: meta?.channel ?? '', description: '', categoryId: s('categoryId') || undefined, favorite: false, sample: false, createdAt: now, updatedAt: now })
-          const pl = await intoPlaylist(rowId)
-          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: pl ? `Video added to “${pl.name}”` : 'Video added' }) })
+          const { message } = await addStudyVideo(s('url'), { playlistId: s('playlistId'), categoryId: s('categoryId') })
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: message }) })
           break
         }
         case 'videoCategory':

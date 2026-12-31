@@ -11,6 +11,8 @@ import { isIosApp } from '../native'
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AppShell } from './AppShell'
+import { MenuHost, listenForBack } from './paper'
+import { FocusKeeper } from '../features/focusRooms/FocusKeeper'
 import { ConfirmHost, GlassButton, GlassToastHost, toast } from '../components/glass'
 import { handleOpenedFiles, initNative, isNativeApp } from '../native'
 import { LookUpHost } from '../features/lookup/LookUp'
@@ -38,6 +40,9 @@ const AnalyticsPage = lazy(() => import('../pages/AnalyticsPage').then((m) => ({
 const TrashPage = lazy(() => import('../pages/TrashPage').then((m) => ({ default: m.TrashPage })))
 const VersionsPage = lazy(() => import('../pages/VersionsPage').then((m) => ({ default: m.VersionsPage })))
 const SettingsPage = lazy(() => import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+
+// Android: the back button closes what's open first
+listenForBack()
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null }
@@ -171,6 +176,8 @@ export function App() {
         </AuthGate>
       </Boot>
       <ConfirmHost />
+      <MenuHost />
+      <FocusKeeper />
       <LookUpHost />
       <GlassToastHost />
       {isIosApp ? <NativePets /> : <Pets />}

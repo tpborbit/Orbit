@@ -9,7 +9,7 @@ import './paper.css'
 
 export { openMenu, closeMenu, MenuHost, type MenuItem } from './Menu'
 export { useHold, type HoldPoint } from './useHold'
-export { useBackClose, pushBack } from './back'
+export { useBackClose, pushBack, listenForBack } from './back'
 
 const cls = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(' ')
 
