@@ -48,6 +48,11 @@ public class EditorToolsTest {
         r.tap("More for Pastel"); r.shot("card-menu");
         r.tap("Duplicate");
         assertEquals(3, r.s.cfg.options.getJSONObject("paletteSets").getJSONArray("ink").length());
+        // hold a colour of a palette: move it to another, then delete one
+        int mine = new ColorPanel(r.s, "ink").palette().size();
+        r.find(r.s, "Colour #ffadad").performLongClick(); r.settle(); r.shot("colour-menu");
+        r.tap("Delete");
+        assertEquals(mine - 1, new ColorPanel(r.s, "ink").palette().size());
         r.tap("New palette"); r.shot("new-menu");
         r.tap("From this page");
         assertEquals(4, r.s.cfg.options.getJSONObject("paletteSets").getJSONArray("ink").length());
@@ -144,6 +149,44 @@ public class EditorToolsTest {
         r.settle();
     }
     private static void click(Rig r) { r.s.pages.penButton(true, 300, 500); r.s.pages.penButton(false, 300, 500); }
+
+    @Test public void barSizeColoursAndHeld() throws Exception {
+        Rig r = new Rig("bar", false, paper());
+        r.tap("Toolbar settings");
+        r.tap("Fewer tools at once"); r.shot("fewer");
+        assertTrue(r.s.cfg.options.getInt("toolbarVisibleTools") >= 3);
+        r.tap("Left"); r.s.ui.closeAll(); r.settle(); r.shot("left");
+        assertEquals("left", r.s.cfg.toolbarSide);
+        r.tap("Toolbar settings"); r.tap("Top"); r.tap("Minimise toolbar"); r.s.ui.closeAll(); r.settle(); r.shot("mini");
+        r.tap("Show the toolbar");
+        // hold a colour and drag it two along
+        java.util.List<String> before = new ColorPanel(r.s, "ink").palette();
+        android.view.View dot = r.find(r.s, "Colour " + before.get(0));
+        long t = android.os.SystemClock.uptimeMillis();
+        send(dot, t, android.view.MotionEvent.ACTION_DOWN, 10);
+        r.settle(); Thread.sleep(350); r.settle();
+        send(dot, t, android.view.MotionEvent.ACTION_MOVE, 10 + dot.getWidth() * 2);
+        send(dot, t, android.view.MotionEvent.ACTION_UP, 10 + dot.getWidth() * 2);
+        r.settle();
+        assertEquals(before.get(0), new ColorPanel(r.s, "ink").palette().get(2));
+        // the chosen colour tapped again is edited, and follows at once
+        r.tap("Colour " + before.get(1));
+        r.tap("Colour " + before.get(1));
+        r.tap("Colours"); r.tap("Colour #7a5230");
+        assertTrue(new ColorPanel(r.s, "ink").palette().contains("#7a5230"));
+        assertFalse(new ColorPanel(r.s, "ink").palette().contains(before.get(1)));
+        r.s.ui.closeAll(); r.settle();
+        // a held item offers a comment
+        float[] q = r.s.pages.toScreen(r.s.page(), 100, 330);
+        r.s.selection.heldAt(r.s.page(), 100, 330, r.s.model.objs.get("s1"), q[0], q[1]); r.settle(); r.shot("held");
+        r.tap("Comment"); r.shot("comment");
+    }
+    private static void send(android.view.View v, long down, int action, float x) {
+        android.view.MotionEvent e = android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, x, 10, 0);
+        e.offsetLocation(0, 0);
+        v.dispatchTouchEvent(e);
+        e.recycle();
+    }
 
     @Test public void underlines() throws Exception {
         Rig r = new Rig("under", false, paper());

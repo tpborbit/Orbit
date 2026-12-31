@@ -91,7 +91,7 @@ public class EditorDrawTest {
         r.shot("shape");
         r.s.selection.colour("#ff3b30"); assertEquals("#ff3b30", r.s.model.objs.get("s1").data().optString("stroke"));
         r.tap("Fill"); r.shot("shape-fill"); r.tap("No fill"); assertEquals("", r.s.model.objs.get("s1").data().optString("fill")); r.s.ui.closeAll(); r.settle();
-        r.tap("Line"); r.tap("Dotted"); assertTrue(r.s.model.objs.get("s1").data().optBoolean("dotted")); r.s.ui.closeAll(); r.settle();
+        r.tap("Dashed line"); assertTrue(r.s.model.objs.get("s1").data().optBoolean("dash"));
         r.tap("Opacity"); r.s.ui.closeAll(); r.settle();
         int n = r.count("shape");
         r.tap("Duplicate"); assertEquals(n + 1, r.count("shape"));
