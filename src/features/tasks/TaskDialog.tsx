@@ -11,6 +11,7 @@ import { actualMinutes } from '../../lib/metrics'
 import { formatMinutes, newId, nowIso } from '../../lib/util'
 import { useFocus } from '../../stores/focus'
 import { format } from 'date-fns'
+import { TaskSheets } from './taskMenu'
 
 interface TaskDialogState {
   taskId: string | null
@@ -32,6 +33,15 @@ export const useTaskDialog = create<TaskDialogState>((set) => ({
 const toLocalInput = (ms?: number) => (ms ? format(ms, "yyyy-MM-dd'T'HH:mm") : '')
 
 export function TaskDialogHost() {
+  return (
+    <>
+      <Dialog />
+      <TaskSheets />
+    </>
+  )
+}
+
+function Dialog() {
   const { taskId, draft, onCreated, close } = useTaskDialog()
   const existing = useLiveQuery(() => (taskId ? db.tasks.get(taskId) : undefined), [taskId])
   const projects = useLiveQuery(() => db.projects.toArray(), []) ?? []

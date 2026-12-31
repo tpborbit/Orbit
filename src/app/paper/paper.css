@@ -1,13 +1,8 @@
 /* The shared look of the pages (src/app/paper) and of the Paper themes' frame. Colours come from the theme's
  * variables (index.css); in Paper, sections are flat with a ruled line, elsewhere they are cards. */
 
-/* ---- Paper colours as on the iPad (ShellPaper.swift / ShellTheme): the page, the desk behind the tabs, the ink ---- */
-html.ui-paper,
-html.ui-paper[data-paper] {
-  --bg: #faf8f4;
-  --desk: #e9e5dd;
-  --page-ink: var(--paper-ink);
-}
+/* ---- Paper colours as on the iPad (ShellPaper.swift / ShellTheme): the page, the desk behind the tabs, the ink ----
+ * (the class twice: these come after the palettes of index.css, whatever order the files load in) */
 html.ui-paper {
   --paper-ink: #2a2520;
   --paper-dark: #4a3b30;
@@ -15,12 +10,18 @@ html.ui-paper {
   --paper-light: #e7c9cb;
   --paper-sand: #c9b08a;
 }
+html.ui-paper.ui-paper,
+html.ui-paper.ui-paper[data-paper] {
+  --bg: #faf8f4;
+  --desk: #e9e5dd;
+  --page-ink: var(--paper-ink);
+}
 html.ui-paper[data-paper='sage'] { --paper-ink: #27301f; }
 html.ui-paper[data-paper='blush'] { --paper-ink: #3a2424; }
 html.ui-paper[data-paper='pink'] { --paper-ink: #4a2232; }
 html.ui-paper[data-paper='ocean'] { --paper-ink: #1c2834; }
-html.ui-paper.dark,
-html.ui-paper.dark[data-paper] {
+html.ui-paper.ui-paper.dark,
+html.ui-paper.ui-paper.dark[data-paper] {
   --bg: #212121;
   --desk: #171717;
 }
@@ -29,8 +30,10 @@ html.ui-paper.dark[data-paper='sage'] { --paper-ink: #b9c9b0; }
 html.ui-paper.dark[data-paper='blush'] { --paper-ink: #e2b9b9; }
 html.ui-paper.dark[data-paper='pink'] { --paper-ink: #f3b3c9; }
 html.ui-paper.dark[data-paper='ocean'] { --paper-ink: #a9bfd6; }
-html.ui-paper .app-backdrop,
-html.ui-paper[data-paper] .app-backdrop { background: var(--bg); }
+html.ui-paper.ui-paper .app-backdrop,
+html.ui-paper.ui-paper[data-paper] .app-backdrop { background: var(--bg); }
+html.ui-paper .pp-title { font-style: italic; font-weight: 500; font-size: 46px; color: var(--page-ink); line-height: 1.12; letter-spacing: 0; }
+html.ui-paper .pp-caps { font-family: var(--font-sans); font-size: 11px; font-weight: 600; letter-spacing: 0.14em; }
 
 :root {
   --page-ink: var(--text);
@@ -54,7 +57,6 @@ html.cute { --btn-radius: 999px; }
   .pp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
   .pp-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-3); min-height: 16px; }
   .pp-title { margin: 0; font-size: 32px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
-  html.ui-paper .pp-title { font-style: italic; font-weight: 500; font-size: 46px; color: var(--page-ink); line-height: 1.12; }
   .pp-rule { display: none; height: 1px; background: var(--page-ink); }
   html.ui-paper .pp-rule { display: block; }
 
@@ -63,7 +65,7 @@ html.cute { --btn-radius: 999px; }
   html.ui-paper .pp-section { padding: 4px 0 8px; border: 0; border-radius: 0; background: transparent; }
   .pp-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; }
   .pp-caps { margin: 0; font-size: 17px; font-weight: 600; }
-  html.ui-paper .pp-caps { font-family: var(--font-sans); font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--page-ink); }
+  html.ui-paper .pp-caps { text-transform: uppercase; color: var(--page-ink); }
   html.ui-paper .pp-section-head { border-bottom: 1px solid var(--page-ink); padding-bottom: 4px; }
   .pp-section-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .pp-link { flex: none; position: relative; font-size: 12px; font-weight: 600; color: var(--accent-text); white-space: nowrap; }
@@ -163,6 +165,45 @@ html.cute { --btn-radius: 999px; }
   .pp-menu-item:disabled { opacity: 0.4; }
   .pp-menu-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .pp-menu-sep { border-top: 1px solid var(--separator); border-radius: 0 0 10px 10px; }
+}
+
+/* ---- the frame: Paper's folder tabs on a tablet (ShellPaper.swift), the bar along the bottom of a phone
+ * (ShellPhoneBar.swift) ---- */
+@layer components {
+  .pf-desk { background: var(--bg); }
+  html.ui-paper .pf-desk.pf-tabs-on { background: var(--desk); }
+  .pf-sheet-page { background: var(--bg); }
+  html.ui-paper .pf-tabs-on .pf-sheet-page { border-top-right-radius: 14px; }
+  .pf-top { display: flex; align-items: flex-end; gap: 16px; flex: none; height: 58px; padding: 0 12px 0 20px; }
+  .pf-left { display: flex; align-items: center; gap: 6px; align-self: flex-start; padding-top: 12px; flex: none; }
+  .pf-add { position: relative; height: 34px; padding: 0 12px; border-radius: 7px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 600; letter-spacing: 0.12em; white-space: nowrap; }
+  .pf-square { position: relative; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 8px; background: #e3dfd7; color: rgba(59, 46, 38, 0.8); }
+  .pf-add::after, .pf-square::after { content: ''; position: absolute; inset: -7px -3px; }
+  .dark .pf-square { background: #333; color: rgba(235, 235, 235, 0.8); }
+  .pf-square.pf-on { background: var(--accent); color: var(--on-accent); }
+  .pf-pill { align-self: center; flex: none; }
+  .pf-tabs { display: flex; align-items: flex-end; gap: 4px; margin-left: auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-padding: 0 22px; height: 48px; }
+  .pf-tabs::-webkit-scrollbar { display: none; }
+  .pf-tab { position: relative; flex: none; height: 31px; padding: 0 18px; border-radius: 9px 9px 0 0; font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; transition: height 0.18s var(--spring); }
+  .pf-tab::before { content: ''; position: absolute; left: 0; right: 0; top: -12px; bottom: 0; }
+  .pf-tab[aria-current='page'] { height: 40px; }
+  .pf-tab-notebooks { background: #f0ece4; color: #3b2e26; }
+  .dark .pf-tab-notebooks { background: #3d3d3d; color: #ebebeb; }
+  .pf-tab-notebooks[aria-current='page'] { background: var(--bg); }
+  .pf-tab-today { background: var(--paper-mid); color: var(--paper-dark); }
+  .pf-tab-planner { background: var(--paper-dark); color: #f5f0e6; }
+  .pf-tab-tasks { background: var(--paper-sand); color: #3b2e26; }
+  .pf-tab-focus { background: #d8cfc4; color: #3b2e26; }
+  .pf-tab-study { background: var(--paper-light); color: var(--paper-dark); }
+
+  .pf-bottom { flex: none; border-top: 0.5px solid var(--separator); background: var(--glass-solid); padding-bottom: env(safe-area-inset-bottom); }
+  html.ui-paper .pf-bottom { background: #f2efe8; }
+  html.ui-paper.dark .pf-bottom { background: #1f1f1f; }
+  .pf-bottom-row { display: flex; max-width: 620px; margin: 0 auto; height: 56px; }
+  .pf-item { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; font-weight: 500; color: var(--text-2); }
+  .pf-item[aria-current='page'] { color: var(--accent-text); font-weight: 600; }
+  html.ui-paper .pf-item[aria-current='page'] { color: var(--accent); }
+  html.ui-paper.dark .pf-item[aria-current='page'] { color: var(--accent-text); }
 }
 
 @keyframes pp-fade { from { opacity: 0; } }

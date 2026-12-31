@@ -590,44 +590,22 @@ public class OrbitNativePlugin extends Plugin {
     @PluginMethod
     public void editorResume(PluginCall call) { call.resolve(); }
 
-    // MARK: the library (sidebar + Notebooks), like the iPad's native shell
-
-    private OrbitShell shell;
+    // MARK: the pages are the web app's; the phone's own bars follow their colours
 
     @PluginMethod
-    public void shellStart(PluginCall call) {
-        String json = call.getString("json", "{}");
-        getActivity().runOnUiThread(() -> {
-            try {
-                if (shell == null) shell = OrbitShell.start(getActivity(), c -> {
-                    JSObject d = new JSObject();
-                    d.put("json", c.toString());
-                    notifyListeners("shellCommand", d);
-                });
-                // the editor stays on top of the library
-                if (editor != null && editor.isOpen()) editor.bringToFront();
-                shell.apply(new JSONObject(json));
-            } catch (Throwable ignored) {}
-            JSObject r = new JSObject();
-            r.put("owner", true);
-            call.resolve(r);
-        });
-    }
+    public void shellStart(PluginCall call) { bars(call); }
 
     @PluginMethod
-    public void shellState(PluginCall call) {
-        String json = call.getString("json", "{}");
-        getActivity().runOnUiThread(() -> {
-            try { if (shell != null) shell.apply(new JSONObject(json)); } catch (Throwable ignored) {}
-            call.resolve();
-        });
-    }
+    public void shellState(PluginCall call) { bars(call); }
 
     @PluginMethod
-    public void shellReply(PluginCall call) {
+    public void shellReply(PluginCall call) { call.resolve(); }
+
+    private void bars(PluginCall call) {
         String json = call.getString("json", "{}");
         getActivity().runOnUiThread(() -> {
-            try { if (shell != null) shell.reply(new JSONObject(json)); } catch (Throwable ignored) {}
+            // (a notebook open over the pages keeps its own colours)
+            try { if (editor == null || !editor.isOpen()) OrbitShell.look(getActivity(), new JSONObject(json)); } catch (Throwable ignored) {}
             call.resolve();
         });
     }
