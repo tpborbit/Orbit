@@ -59,6 +59,18 @@ export async function prepareSelfTest() {
   setTimeout(() => {
     console.log('ORBITTEST js open doc')
     location.hash = `#/doc/${id}`
+    // (a slow Mac is still starting the pages then, and goes back to Today: once more until it is open)
+    void (async () => {
+      const { useNativeEditorOpen } = await import('./openState')
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 10_000))
+        if (useNativeEditorOpen.getState().open) return
+        console.log('ORBITTEST js open doc again')
+        location.hash = '#/'
+        await new Promise((r) => setTimeout(r, 300))
+        location.hash = `#/doc/${id}`
+      }
+    })()
   }, 11000)
   window.addEventListener('error', (e) => console.error('ORBITTEST js error', e.message))
   window.addEventListener('unhandledrejection', (e) => console.error('ORBITTEST js rejection', String(e.reason)))

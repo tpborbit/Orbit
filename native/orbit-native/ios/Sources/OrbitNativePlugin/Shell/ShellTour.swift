@@ -1,7 +1,7 @@
 import UIKit
 
-/// First-run tour: a few short tips for the gestures that can't be seen. Shown once (when Orbit is ready, not
-/// over the start screen) and again from Settings › About › Tour. A later update that adds a tip shows only that.
+/// First-run tour: a few short tips for the gestures that can't be seen. Someone new gets the walkthrough
+/// (SamutWalk) by itself; these are only in Settings › About & help.
 enum OrbitTour {
     static let tips: [(icon: String, title: String, body: String)] = [
         ("hand.tap", "Two-finger tap to undo", "Tap the page with two fingers to undo. Three fingers to redo."),
@@ -29,7 +29,8 @@ enum OrbitTour {
                 if v.subviews.contains(where: { $0 is ShellGate }) || OrbitShell.root?.window == nil, left > 0 { tryShow(left - 1); return }
                 // someone new gets the walkthrough instead of the tips
                 if seen == 0, SamutWalk.startIfNew() { UserDefaults.standard.set(version, forKey: key); return }
-                show(in: v, from: seen)
+                // (who has notebooks already isn't stopped by a card: the tips are in Settings › About & help)
+                UserDefaults.standard.set(version, forKey: key)
             }
         }
         tryShow(150)
