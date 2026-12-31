@@ -182,6 +182,7 @@ jobs:
       # Apple allows only a few signing certificates per account, and every build on a fresh GitHub Mac
       # makes one. Remove those left by earlier Orbit builds (only those — see the script).
       - name: Clear signing certificates left by earlier Orbit builds
+        if: ${{ inputs.account != 'new' }}
         env:
           KEY_ID: ${{ inputs.account == 'new' && secrets.NEW_ASC_KEY_ID || secrets.ASC_KEY_ID }}
           ISSUER: ${{ inputs.account == 'new' && secrets.NEW_ASC_ISSUER_ID || secrets.ASC_ISSUER_ID }}
@@ -189,6 +190,13 @@ jobs:
         run: |
           test -x "$RUNNER_TEMP/py/bin/python" || { python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography; }
           "$RUNNER_TEMP/py/bin/python" .github/scripts/orbit_certs.py old
+
+      - name: Sign for the App Store (new account)
+        if: ${{ inputs.account == 'new' }}
+        env:
+          KEY_ID: ${{ secrets.NEW_ASC_KEY_ID }}
+          ISSUER: ${{ secrets.NEW_ASC_ISSUER_ID }}
+        run: '"$RUNNER_TEMP/py/bin/python" .github/scripts/store_signing.py'
 
       - name: Archive (signed automatically with the API key)
         env:
@@ -207,7 +215,7 @@ jobs:
             -authenticationKeyID "$KEY_ID" \
             -authenticationKeyIssuerID "$ISSUER" \
             DEVELOPMENT_TEAM="$TEAM" \
-            CODE_SIGN_STYLE=Automatic \
+            ${{ inputs.account != 'new' && 'CODE_SIGN_STYLE=Automatic' || '' }} \
             CURRENT_PROJECT_VERSION="$(( ${{ github.run_number }} + ${{ vars.BUILD_OFFSET || 0 }} ))" \
             | tail -n 200
           exit ${PIPESTATUS[0]}
@@ -239,7 +247,7 @@ jobs:
           KEY_ID: ${{ inputs.account == 'new' && secrets.NEW_ASC_KEY_ID || secrets.ASC_KEY_ID }}
           ISSUER: ${{ inputs.account == 'new' && secrets.NEW_ASC_ISSUER_ID || secrets.ASC_ISSUER_ID }}
         run: |
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          test -f "$RUNNER_TEMP/ExportOptions.plist" || cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -264,7 +272,7 @@ jobs:
           echo "Uploaded build $(( ${{ github.run_number }} + ${{ vars.BUILD_OFFSET || 0 }} )). It shows in TestFlight after Apple finishes processing (usually 5–30 minutes)."
 
       - name: Remove the certificate this build made
-        if: always()
+        if: ${{ always() && inputs.account != 'new' }}
         env:
           KEY_ID: ${{ inputs.account == 'new' && secrets.NEW_ASC_KEY_ID || secrets.ASC_KEY_ID }}
           ISSUER: ${{ inputs.account == 'new' && secrets.NEW_ASC_ISSUER_ID || secrets.ASC_ISSUER_ID }}
@@ -274,4 +282,4 @@ jobs:
 
       - name: Remove the key
         if: always()
-        run: rm -rf "$RUNNER_TEMP/keys"
+        run: rm -rf "$RUNNER_TEMP/keys" "$RUNNER_TEMP/signing"
