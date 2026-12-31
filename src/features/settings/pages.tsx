@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { NavCustomizer } from '../../app/NavCustomizer'
 import { useHiddenNav } from '../../app/hiddenNav'
 import { NAV } from '../../app/nav'
-import { PaperButton, PaperSheet, PaperToggle } from '../../app/paper'
+import { PaperButton, PaperGroup, PaperRow, PaperSheet, PaperToggle } from '../../app/paper'
 import { PAPER_COLORS, PAPER_PATTERNS } from '../../canvas/paper'
 import { TOOLBAR_ITEM_LABEL } from '../../canvas/ToolbarCustomizer'
 import { useToolbarSide, type ToolbarSide } from '../../canvas/toolbarPosition'
@@ -24,6 +24,10 @@ import { OrbitNative, backgroundSyncPreferred, isAndroidApp, isNativeApp, keepSy
 import { AccessRequestsSection } from '../../sync/Access'
 import { AccountChoice } from '../../sync/AccountSection'
 import { adminFlag } from '../../sync/adminFlag'
+import { exportHandwritingFont } from '../handwriting/exportFont'
+import { planName, planVisible } from '../plan/offer'
+import { PlanSheet } from '../plan/PlanSheet'
+import { isTester } from '../plan/plan'
 import { deleteMyAccount, signOut } from '../../sync/auth'
 import { ACCOUNT_DELETE_READY, cloudConfigured, getBackend } from '../../sync/backend'
 import { stillComing } from '../../sync/bring'
@@ -89,6 +93,18 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
   const [typed, setTyped] = useState('')
   const [report, setReport] = useState<string | null>(null)
   const [grid, setGrid] = useState<{ id: string | null } | null>(null)
+  const [fontPick, setFontPick] = useState(false)
+  const [plans, setPlans] = useState(false)
+  const [tryFree, setTryFree] = useState(() => localStorage.getItem('samut-try-free') === '1')
+  const exportFont = async (id: string) => {
+    setFontPick(false)
+    toast('Making your font…')
+    try {
+      if (!(await exportHandwritingFont(id))) toast('Write some letters first', 'error')
+    } catch {
+      toast('The font couldn’t be made', 'error')
+    }
+  }
   const [desk, setDesk] = useState<null | 'deskLight' | 'deskDark'>(null)
   const bars = useBarRows(s, changed)
 
@@ -293,7 +309,8 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     }),
     linkRow('New handwriting', 'Write each letter once in a grid; typed text can then be written in your hand', () => setGrid({ id: null })),
     ...(hands.length ? [menuRow('Default in the Text tool', 'Used when the Text tool is set to My handwriting', [['', 'None'], ...hands.map((h) => [h.id, h.name] as [string, string])], def, (v) => (setDefaultHandwriting(v), changed()))] : []),
-    infoRow('Export as a font file (.ttf)', 'Coming later'),
+    // a plan's on iPad; nothing is limited while the plans aren't open (features/plan/offer.ts)
+    ...(hands.length ? [buttonRow('Export as a font file (.ttf)', 'Pro · Install it, or use it in Word and Canva', 'Export…', () => (hands.length === 1 ? void exportFont(hands[0].id) : setFontPick(true)))] : []),
   ]
 
   // ---- sync & backup
@@ -503,7 +520,9 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     { title: 'Danger zone', rows: [buttonRow('Delete all data', `Removes everything from this ${device}. This can’t be undone.`, 'Delete…', () => (setTyped(''), setAsk('all')), true)] },
   ]
 
+  const tester = isTester(sync.user)
   const about: Row[] = [
+    ...(planVisible(admin, tryFree) ? [linkRow('Your plan', planName(tester, tryFree), () => setPlans(true))] : []),
     linkRow("What's new", 'The latest changes, in a minute', () => openHelp('new')),
     linkRow('Quick tips', "The gestures you can't see, in a minute", () => openHelp('tips')),
     linkRow('Help and contact', 'Answers, and our email', () => open(`${SITE}/samut/#help`)),
@@ -555,6 +574,22 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
       {bars.sheet}
       {desk && <ColorSheet title={desk === 'deskDark' ? 'Around the pages · dark theme' : 'Around the pages · light theme'} start={prefs[desk] || (desk === 'deskDark' ? '#121217' : '#f6f6f6')} onDone={(hex) => setPref({ [desk]: hex })} onClose={() => setDesk(null)} />}
       {grid && <HandwritingGrid id={grid.id} onClose={() => setGrid(null)} />}
+      <PaperSheet open={fontPick} onClose={() => setFontPick(false)} title="Which handwriting?" width={420}>
+        <PaperGroup>
+          {hands.map((h) => (
+            <PaperRow key={h.id} label={h.name} onClick={() => void exportFont(h.id)} />
+          ))}
+        </PaperGroup>
+      </PaperSheet>
+      {plans && (
+        <PlanSheet
+          open
+          onClose={() => setPlans(false)}
+          tester={isTester(sync.user)}
+          tryFree={tryFree}
+          onTryFree={admin || isTester(sync.user) || tryFree ? (v) => (localStorage.setItem('samut-try-free', v ? '1' : ''), setTryFree(v)) : undefined}
+        />
+      )}
       <PaperSheet
         open={!!ask}
         onClose={() => setAsk(null)}
