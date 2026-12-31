@@ -1426,7 +1426,8 @@ final class NotebookView extends View {
     /** the lasso tool's Box mode (else a freehand loop) */
     boolean boxSelect() { return pref("select-box", false); }
     boolean pref(String k, boolean def) { return getContext().getSharedPreferences("orbit", 0).getBoolean(k, def); }
-    void pref(String k, Boolean v) { getContext().getSharedPreferences("orbit", 0).edit().putBoolean(k, v).apply(); }
+    // (its own name: as an overload of pref, a plain true or false chose the getter above and nothing was kept)
+    void setPref(String k, boolean v) { getContext().getSharedPreferences("orbit", 0).edit().putBoolean(k, v).apply(); }
 
     /** on the selection's frame, dots or inside: start moving it */
     private boolean grab(float x, float y) {

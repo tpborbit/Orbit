@@ -78,7 +78,7 @@ final class ToolPanels {
         c.addView(sample, ui.size(-1, tool.equals("highlighter") ? 44 : 26));
         if (tool.equals("highlighter")) c.addView(ui.toggle("Straight lines", "Nearly straight highlights become straight", cfg.highlighterStraight, v -> { cfg.highlighterStraight = v; put(cfg.options, "highlighterStraight", v); }));
         c.addView(ui.slider("Stabilization", cfg.options.optDouble("stabilization", 0), 0, 1, Ui::percent, v -> put(cfg.options, "stabilization", Math.round(v * 100) / 100.0)));
-        c.addView(ui.toggle("Hold to make a shape", "Keep the pen still at the end of a line, box or circle", s.pages.pref("hold-shape", true), v -> s.pages.pref("hold-shape", v)));
+        c.addView(ui.toggle("Hold to make a shape", "Keep the pen still at the end of a line, box or circle", s.pages.pref("hold-shape", true), v -> s.pages.setPref("hold-shape", v)));
         c.addView(ui.toggle("Scratch to erase", "Scribble over ink to erase it", Scratch.on(s.getContext()), v -> Scratch.set(s.getContext(), v)));
         pop[0] = show(c, anchor, 344);
     }
@@ -190,7 +190,7 @@ final class ToolPanels {
         fill[0].run();
         c.addView(chips);
         c.addView(ui.head("After erasing"));
-        c.addView(ui.segments(new String[] {"Stay on eraser", "Back to pen"}, s.pages.pref("eraser-back", false) ? 1 : 0, k -> s.pages.pref("eraser-back", k == 1)));
+        c.addView(ui.segments(new String[] {"Stay on eraser", "Back to pen"}, s.pages.pref("eraser-back", false) ? 1 : 0, k -> s.pages.setPref("eraser-back", k == 1)));
         c.addView(ui.head("This page"));
         c.addView(ui.button("Clear this page…", false, () -> { pop[0].close(); askClear(); }));
         pop[0] = show(c, anchor, 340);
@@ -230,7 +230,7 @@ final class ToolPanels {
 
     // MARK: select
 
-    void setBox(boolean on) { s.pages.pref("select-box", on); s.rebuild(); }
+    void setBox(boolean on) { s.pages.setPref("select-box", on); s.rebuild(); }
     void select(View anchor) {
         List<Ui.Item> l = new ArrayList<>();
         boolean box = s.pages.boxSelect();
@@ -240,7 +240,7 @@ final class ToolPanels {
         l.add(new Ui.Item("text-select", "Select all on this page", s::selectAll));
         if (s.clip.has()) l.add(new Ui.Item("clipboard-paste", "Paste", () -> s.clip.paste(null, 0, 0)));
         boolean g = s.pages.pref("guides", true);
-        l.add(new Ui.Item("between-horizontal-start", "Line up while moving", () -> s.pages.pref("guides", !g)).on(g));
+        l.add(new Ui.Item("between-horizontal-start", "Line up while moving", () -> s.pages.setPref("guides", !g)).on(g));
         ui.menu(anchor, null, l);
     }
 

@@ -259,6 +259,13 @@ public class EditorToolsTest {
         r.draw(true, 80, 70, 120, 90);
         assertTrue("the eraser set to Text takes a text box", r.count("text") < texts);
         assertEquals(shapes, r.count("shape"));
+        // "Back to pen" after erasing
+        r.tap("More for this tool"); r.shot("back-to-pen"); r.tap("Back to pen"); r.s.ui.closeAll(); r.settle();
+        assertTrue("the choice is kept: " + r.labels(), r.s.pages.pref("eraser-back", false));
+        r.s.cfg.eraserOnly = "all";
+        r.draw(true, 60, 380, 400, 420);
+        assertEquals("fountain", r.s.pages.tool);
+        r.tap("Eraser");
         r.tap("More for this tool"); r.tap("Clear this page…"); r.shot("clear");
         r.tap("Clear everything (" + r.s.model.on("d1:p1").size() + ")");
         assertEquals(0, r.s.model.on("d1:p1").size());
