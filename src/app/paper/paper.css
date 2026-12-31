@@ -211,3 +211,23 @@ html.cute { --btn-radius: 999px; }
 .reduce-motion .pp-scrim,
 .reduce-motion .pp-sheet,
 .reduce-motion .pp-menu-sheet { animation: none; }
+
+/* the note to yourself on Notebooks */
+.pp-note {
+  border-radius: 4px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  font-family: 'Instrument Serif', 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: 20px;
+  outline: none;
+}
+
+/* a narrow tablet upright: all six tabs still fit */
+@media (max-width: 900px) {
+  .pf-top { gap: 8px; padding: 0 6px 0 10px; }
+  .pf-left { gap: 4px; }
+  .pf-add { padding: 0 9px; letter-spacing: 0.06em; }
+  .pf-tabs { gap: 2px; }
+  .pf-tab { padding: 0 9px; letter-spacing: 0.06em; }
+}

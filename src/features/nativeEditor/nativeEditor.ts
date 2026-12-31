@@ -378,7 +378,7 @@ export async function openNativeEditor(
   if (doc.locked && isIosApp) {
     const r = await OrbitNative.notebookUnlock({ id: doc.id, title: doc.title }).catch(() => ({ ok: false }))
     if (!r.ok) return { reason: 'back' }
-  }
+  } else if (doc.locked && !(await (await import('../notebooks/lock')).unlockNotebook(doc.id, doc.title))) return { reason: 'back' }
   opening = true
   openCount++
   try {

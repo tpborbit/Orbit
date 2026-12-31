@@ -1,153 +1,106 @@
+/* Notebooks, as on the iPhone and iPad (Shell/ShellNotebooks.swift): the folder path and favourites, continue
+ * where you left off, folders, notebooks, select several, search (inside the notebooks too), and in the Paper
+ * theme on a wide screen the folder list with a note to yourself. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Breadcrumb, FolderPickerDialog, LocationPicker, createFolder, currentLibraryFolder, descendants, folderPath } from '../features/folders/folders'
-import { IconPickerDialog, IconView } from '../features/icons/customIcons'
-import { DocDragGhost, consumeDragClick, startDocDrag, useDocDrag } from '../features/folders/docDrag'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { formatDistanceToNow } from 'date-fns'
-import { CheckSquare, Ellipsis, Flag, FileUp, FolderInput, FolderPlus, ListTodo, NotebookPen, Plus, Star, Trash2 } from 'lucide-react'
+import { BookOpen, BookText, ChevronRight, CircleCheck, Copy, Download, Ellipsis, FileText, Flag, Folder, FolderInput, FolderPlus, History, ImagePlus, Info, Link, ListTodo, Lock, LockOpen, Palette, Pencil, Plus, Share, Star, StarOff, Trash2, ListChecks } from 'lucide-react'
 import { db } from '../db/db'
-import { isIosApp } from '../native'
-import { useNativeDocDrag } from '../features/folders/nativeDocDrag'
 import { duplicateDocument } from '../db/repo'
-import { trashDocument, trashFolder } from '../db/trash'
-import type { DocFolder, OrbitDocument, PageTemplate, PaperColor } from '../db/types'
-import { Page, PageHeader } from '../components/Page'
-import { EmptyState, Field, GlassButton, GlassDialog, GlassPanel, GlassPopover, GlassSegmentedControl, confirmDialog, toast } from '../components/glass'
+import { trashDocument } from '../db/trash'
+import type { DocFolder, OrbitDocument } from '../db/types'
+import { askText, openMenu, PaperButton, PaperChip, PaperBack, PaperChips, PaperEmpty, PaperHeader, PaperPage, PaperSection, useBackClose, type MenuItem } from '../app/paper'
+import { useMedia } from '../lib/useMedia'
+import { useSettings } from '../stores/settings'
+import { confirmDialog, toast } from '../components/glass'
 import { ImportPdfDialog } from '../pdf/ImportDialog'
 import { PageThumb } from '../pdf/PageThumb'
 import { DocInfoDialog } from './DocumentPage'
 import { NotesView } from '../features/notes/NotesView'
 import { takeSharedFiles } from '../features/share/SharedPage'
-import { PROJECT_COLORS, cx, formatBytes, newId, nowIso } from '../lib/util'
+import { FolderPickerDialog, createFolder, deleteFolder, descendants, folderPath } from '../features/folders/folders'
+import { DocDragGhost, useDocDrag } from '../features/folders/docDrag'
+import { useNativeDocDrag } from '../features/folders/nativeDocDrag'
+import { exportFolder } from '../features/folders/exportFolder'
+import { IconPickerDialog } from '../features/icons/customIcons'
 import { LinkToTaskDialog } from '../features/tasks/LinkToTask'
+import { NewNotebook } from '../features/notebooks/NewNotebook'
+import { DocTile, FOLDER_COLOURS, FolderTile, Recent } from '../features/notebooks/tiles'
+import { choosePassword, hasLockPassword, unlockNotebook } from '../features/notebooks/lock'
+import { getDayNotebook } from '../features/nativeShell/nativeShell'
+import type { AllHit } from '../pdf/searchAll'
 import { openWithZoom } from '../lib/motion'
+import { isIosApp, isNativeApp, OrbitNative } from '../native'
+import { cx, nowIso, toDateKey } from '../lib/util'
+import { pickFile } from '../lib/files'
 
-const SIZES = {
-  a4: { label: 'A4', w: 595.28, h: 841.89 },
-  letter: { label: 'US Letter', w: 612, h: 792 },
-  a5: { label: 'A5', w: 419.53, h: 595.28 },
-  tablet: { label: 'Tablet (4:3)', w: 600, h: 800 },
-}
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+const IMPORTS = '.orbit,.zip,application/pdf,.pdf,.note,.goodnotes,image/*,.doc,.docx,.ppt,.pptx,.txt,text/plain'
 
 export function DocumentsPage() {
+  const nav = useNavigate()
   const [params, setParams] = useSearchParams()
-  const tab = params.get('tab') === 'notes' ? 'notes' : 'docs'
-  const [importOpen, setImportOpen] = useState(false)
-  const [dropped, setDropped] = useState<File | null>(null)
-  const [droppedMany, setDroppedMany] = useState<File[] | null>(null)
+  const [importing, setImporting] = useState<{ files?: File[] } | null>(null)
   const [newNb, setNewNb] = useState(false)
-  // the iPad's native library: "Import" opens this dialog
-  useEffect(() => {
-    if (!params.get('import')) return
-    setParams({}, { replace: true })
-    setImportOpen(true)
-  }, [params, setParams])
-  // a PDF shared to Orbit from another app (Android): straight into the import dialog
-  useEffect(() => {
-    if (!params.get('shared')) return
-    const fs = takeSharedFiles()
-    setParams({}, { replace: true })
-    if (fs.length === 1) setDropped(fs[0])
-    else if (fs.length > 1) setDroppedMany(fs)
-    if (fs.length) setImportOpen(true)
-  }, [params, setParams])
-
-  return (
-    <Page wide>
-      <div
-        onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
-        onDrop={(e) => {
-          const files = [...e.dataTransfer.files].filter((x) => /\.(pdf|note|goodnotes|png|jpe?g|heic|heif|gif|webp|docx?|pptx?|txt)$/i.test(x.name) || x.type === 'application/pdf' || x.type.startsWith('image/'))
-          if (!files.length) return
-          e.preventDefault()
-          if (files.length === 1) setDropped(files[0])
-          else setDroppedMany(files)
-          setImportOpen(true)
-        }}
-      >
-        <PageHeader
-          title="Notebooks & Docs"
-          subtitle="PDF planners, handwritten notebooks and typed notes."
-          actions={
-            tab === 'docs' ? (
-              <>
-                <GlassButton variant="glass" icon={<NotebookPen size={18} />} onClick={() => setNewNb(true)}>
-                  New notebook
-                </GlassButton>
-                <GlassButton variant="primary" icon={<FileUp size={18} />} onClick={() => (setDropped(null), setDroppedMany(null), setImportOpen(true))} data-testid="import-pdf">
-                  Import files
-                </GlassButton>
-              </>
-            ) : undefined
-          }
-        />
-        <GlassSegmentedControl
-          className="mb-5"
-          value={tab}
-          onChange={(t) => setParams(t === 'notes' ? { tab: 'notes' } : {}, { replace: true })}
-          options={[
-            { value: 'docs', label: 'Notebooks & PDFs' },
-            { value: 'notes', label: 'Notes' },
-          ]}
-        />
-        {tab === 'docs' ? <DocLibrary onImport={() => setImportOpen(true)} /> : <NotesView />}
-      </div>
-      <ImportPdfDialog open={importOpen} onClose={() => (setImportOpen(false), setDropped(null), setDroppedMany(null))} initialFile={dropped} initialFiles={droppedMany} />
-      <NewNotebookDialog open={newNb} onClose={() => setNewNb(false)} />
-    </Page>
-  )
-}
-
-function DocLibrary({ onImport }: { onImport: () => void }) {
-  const docs = useLiveQuery(() => db.documents.toArray(), []) ?? []
-  const folders = useLiveQuery(() => db.folders.toArray(), []) ?? []
-  const [params, setParams] = useSearchParams()
-  const current = params.get('folder') ?? undefined
-  const [filter, setFilter] = useState<string>('all')
+  const current = params.get('folder') ?? ''
+  const docs = useLiveQuery(() => db.documents.toArray(), [])
+  const folderList = useLiveQuery(() => db.folders.toArray(), [])
+  const all = useMemo(() => docs ?? [], [docs])
+  const folders = useMemo(() => folderList ?? [], [folderList])
+  const notes = useLiveQuery(() => db.notes.count(), []) ?? 0
+  const [view, setView] = useState<'library' | 'favourites' | 'flagged'>('library')
   const [q, setQ] = useState('')
-  const [newFolder, setNewFolder] = useState(false)
-  const [folderName, setFolderName] = useState('')
+  const search = useRef<HTMLInputElement>(null)
   // multi-select
   const [selecting, setSelecting] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
-  const [moveMany, setMoveMany] = useState(false)
-  const [linkMany, setLinkMany] = useState(false)
-  const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
+  const [pickedFolders, setPickedFolders] = useState<string[]>([])
+  // dialogs about one item
+  const [moving, setMoving] = useState<{ docs: string[]; folders: string[] } | null>(null)
+  const [info, setInfo] = useState<OrbitDocument | null>(null)
+  const [cover, setCover] = useState<OrbitDocument | null>(null)
+  const [icon, setIcon] = useState<DocFolder | null>(null)
+  const [linking, setLinking] = useState<string[] | null>(null)
+  const phone = useMedia('(max-width: 519px)')
+  const wide = useMedia('(min-width: 760px)')
+  const paper = useSettings().uiStyle === 'paper'
+
   const endSelect = () => {
     setSelecting(false)
     setPicked([])
+    setPickedFolders([])
   }
-  const moveDocs = async (ids: string[], target: string) => {
-    const moving = docs.filter((d) => ids.includes(d.id) && (d.folderId ?? '') !== target)
-    if (!moving.length) return
-    await db.documents.where('id').anyOf(moving.map((d) => d.id)).modify({ folderId: target || undefined, updatedAt: nowIso() })
-    const name = target ? folderPath(folders, target).map((f) => f.name).join(' / ') : 'All documents'
-    toast(`${moving.length === 1 ? `“${moving[0].title}”` : `${moving.length} documents`} moved to ${name}`, 'success')
-    if (selecting) endSelect()
-  }
-  // iPad: the iPad's own drag and drop for one notebook (either side of the screen → a new window there)
-  const dropOne = useCallback((id: string, folder: string) => void moveDocs([id], folder), [])
-  useNativeDocDrag(!selecting, dropOne)
-  const openFolder = (id?: string) => {
+  useBackClose(selecting, endSelect)
+
+  // "Import" from a link elsewhere (?import=1), files shared into Samut (?shared=1), search from the top bar
+  useEffect(() => {
+    if (!params.get('import') && !params.get('shared') && !params.get('search')) return
     const p = new URLSearchParams(params)
-    if (id) p.set('folder', id)
-    else p.delete('folder')
-    setParams(p, { replace: false })
-    setFilter('all')
+    if (p.get('import')) setImporting({})
+    if (p.get('shared')) {
+      const files = takeSharedFiles()
+      if (files.length) setImporting({ files })
+    }
+    if (p.get('search')) setTimeout(() => search.current?.focus(), 60)
+    for (const k of ['import', 'shared', 'search']) p.delete(k)
+    setParams(p, { replace: true })
+  }, [params, setParams])
+
+  const openFolder = (id: string) => {
+    setView('library')
+    setQ('')
+    setParams(id ? { folder: id } : {})
   }
-  // Browsing a folder = "All" with no search; filters and search look everywhere.
-  const browsing = filter === 'all' && !q.trim()
-  const shownFolders = browsing ? folders.filter((f) => f.parentId === current).sort((a, b) => a.name.localeCompare(b.name)) : []
-  const shown = useMemo(() => {
-    const s = q.trim().toLowerCase()
-    return docs
-      .filter((d) => (browsing ? (d.folderId ?? undefined) === current : true))
-      .filter((d) => (filter === 'all' ? true : filter === 'fav' ? d.favorite : filter === 'planners' ? d.isPlanner : filter === 'pdf' ? d.kind === 'pdf' : d.kind === 'notebook'))
-      .filter((d) => !s || d.title.toLowerCase().includes(s))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-  }, [docs, filter, q, browsing, current])
-  // a big library is drawn a screenful first and the rest a moment later (600 cards at once held up the first paint)
+  const here = folders.find((f) => f.id === current)
+  const path = folderPath(folders, current || undefined)
+  const known = new Set(folders.map((f) => f.id))
+  const s = q.trim().toLowerCase()
+  const atHome = view === 'library' && !current && !s
+  const byName = (a: DocFolder, b: DocFolder) => a.name.localeCompare(b.name)
+  const shownFolders = (s ? folders.filter((f) => f.name.toLowerCase().includes(s)) : view === 'library' ? folders.filter((f) => (current ? f.parentId === current : !f.parentId || !known.has(f.parentId))) : []).sort(byName)
+  const shown = (s ? all.filter((d) => d.title.toLowerCase().includes(s)) : view === 'favourites' ? all.filter((d) => d.favorite) : all.filter((d) => (current ? d.folderId === current : !d.folderId || !known.has(d.folderId)))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const recent = [...all].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 15)
+  // a big library is drawn a screenful first and the rest a moment later
   const [drawn, setDrawn] = useState(48)
   useEffect(() => {
     if (drawn >= shown.length) return
@@ -155,538 +108,528 @@ function DocLibrary({ onImport }: { onImport: () => void }) {
     return () => clearTimeout(t)
   }, [drawn, shown.length])
 
-  const chip = (v: string, label: string) => (
-    <button
-      key={v}
-      onClick={() => setFilter(v)}
-      aria-pressed={filter === v}
-      className={cx('glass-control flex h-9 shrink-0 items-center rounded-full border px-3.5 text-[13px] font-medium', filter === v ? 'border-transparent bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent)]' : 'hairline bg-[var(--glass-fill)]')}
-    >
-      {label}
-    </button>
-  )
+  // words inside the notebooks: PDF text, typed text, handwriting and pictures
+  const [inside, setInside] = useState<{ hits: AllHit[]; busy: boolean }>({ hits: [], busy: false })
+  useEffect(() => {
+    setInside({ hits: [], busy: s.length > 1 })
+    if (s.length < 2) return
+    let stop = false
+    const t = setTimeout(() => {
+      void import('../pdf/searchAll')
+        .then((m) => m.searchEverything(q.trim(), (hits) => !stop && setInside({ hits: [...hits], busy: true }), () => stop))
+        .then((hits) => !stop && setInside((now) => ({ hits: hits ?? now.hits, busy: false })))
+        .catch(() => !stop && setInside((now) => ({ ...now, busy: false })))
+    }, 350)
+    return () => {
+      stop = true
+      clearTimeout(t)
+    }
+  }, [s, q])
+  const locked = new Set(all.filter((d) => d.locked).map((d) => d.id))
+  const hits = inside.hits.filter((h) => !locked.has(h.docId)).slice(0, 80)
 
-  return (
+  // ---- moving
+  const nameOf = (id: string) => folders.find((f) => f.id === id)?.name ?? 'Notebooks'
+  const move = useCallback(
+    async (docIds: string[], folderIds: string[], target: string) => {
+      const all = await db.folders.toArray()
+      const to = target || undefined
+      const docsToMove = (await db.documents.bulkGet(docIds)).filter((d) => d && (d.folderId ?? '') !== target)
+      // a folder can't go inside itself (or a folder inside it)
+      const foldersToMove = all.filter((f) => folderIds.includes(f.id) && (f.parentId ?? '') !== target && !(to && descendants(all, f.id).has(to)))
+      if (!docsToMove.length && !foldersToMove.length) return
+      await db.documents.where('id').anyOf(docsToMove.map((d) => d!.id)).modify({ folderId: to, updatedAt: nowIso() })
+      for (const f of foldersToMove) await db.folders.update(f.id, { parentId: to, updatedAt: nowIso() })
+      toast(`Moved to ${all.find((f) => f.id === target)?.name ?? 'Notebooks'}`, 'success')
+    },
+    [],
+  )
+  const dropOne = useCallback((id: string, folder: string) => void move([id], [], folder), [move])
+  useNativeDocDrag(isIosApp && !selecting, dropOne)
+
+  // ---- opening and the menus
+  const open = (d: OrbitDocument, from?: HTMLElement | null) => openWithZoom((from?.firstElementChild as HTMLElement | null) ?? from ?? null, () => nav(`/doc/${d.id}`))
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
+  const toggleFolder = (id: string) => setPickedFolders((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
+
+  const lock = async (d: OrbitDocument) => {
+    if (d.locked) {
+      if (!(await unlockNotebook(d.id, d.title))) return
+      await db.documents.update(d.id, { locked: false })
+      return
+    }
+    if (!hasLockPassword() && !(await choosePassword())) return
+    await db.documents.update(d.id, { locked: true })
+    toast(`“${d.title}” locked`)
+  }
+  const bin = async (d: OrbitDocument) => {
+    await trashDocument(d)
+    toast(`“${d.title}” moved to the Recycle Bin`)
+  }
+  const docMenu = (d: OrbitDocument, el: HTMLElement) =>
+    openMenu(
+      el,
+      [
+        { label: 'Open', icon: <BookOpen size={18} />, onClick: () => open(d) },
+        isIosApp && { label: 'Open in new window', onClick: () => void import('../native').then((m) => m.openInNewWindow(d.id)).catch((e) => toast(String(e), 'error')) },
+        {
+          label: 'Select',
+          icon: <CircleCheck size={18} />,
+          separator: true,
+          onClick: () => {
+            setSelecting(true)
+            setPicked([d.id])
+          },
+        },
+        { label: 'Rename…', icon: <Pencil size={18} />, onClick: () => askText({ title: 'Rename notebook', value: d.title, button: 'Rename', done: (title) => void db.documents.update(d.id, { title, updatedAt: nowIso() }) }) },
+        { label: d.favorite ? 'Remove from favourites' : 'Add to favourites', icon: d.favorite ? <StarOff size={18} /> : <Star size={18} />, onClick: () => void db.documents.update(d.id, { favorite: !d.favorite, updatedAt: nowIso() }) },
+        { label: 'Move to…', icon: <Folder size={18} />, onClick: () => setMoving({ docs: [d.id], folders: [] }) },
+        { label: 'Duplicate', icon: <Copy size={18} />, onClick: () => void duplicateDocument(d).catch((e) => toast(`The notebook couldn’t be copied: ${e instanceof Error ? e.message : e}`, 'error')) },
+        { label: d.locked ? 'Remove lock…' : 'Lock…', icon: d.locked ? <LockOpen size={18} /> : <Lock size={18} />, onClick: () => void lock(d) },
+        {
+          label: 'Version history…',
+          icon: <History size={18} />,
+          onClick: () =>
+            void (async () => {
+              // a copy shows what's in it: a locked notebook is opened first
+              if (d.locked && !(await unlockNotebook(d.id, d.title))) return
+              await (await import('../features/versions/versions')).snapshotDoc(d.id).catch(() => false)
+              nav(`/versions?doc=${d.id}`)
+            })(),
+        },
+        {
+          label: 'More',
+          icon: <Ellipsis size={18} />,
+          items: [
+            { label: d.cover ? 'Change cover…' : 'Set cover…', icon: <ImagePlus size={18} />, onClick: () => setCover(d) },
+            { label: 'Details & links…', icon: <Info size={18} />, onClick: () => setInfo(d) },
+            { label: 'Link to task…', icon: <ListTodo size={18} />, onClick: () => setLinking([d.id]) },
+          ],
+        },
+        { label: 'Move to Recycle Bin', icon: <Trash2 size={18} />, danger: true, separator: true, onClick: () => void bin(d) },
+      ],
+      d.title,
+    )
+
+  const newFolder = (parent = current) =>
+    askText({
+      title: 'New folder',
+      message: parent ? `Inside “${nameOf(parent)}”` : undefined,
+      placeholder: 'Folder name',
+      button: 'Create',
+      done: (name) => void createFolder(name, parent || undefined, FOLDER_COLOURS[0][0]),
+    })
+
+  const colours = (ids: string[], current?: string): MenuItem[] =>
+    FOLDER_COLOURS.map(([c, label]) => ({
+      label,
+      icon: <span className="inline-block h-4 w-4 rounded-full" style={{ background: c }} />,
+      checked: current === c,
+      onClick: () => {
+        for (const id of ids) void db.folders.update(id, { color: c, updatedAt: nowIso() })
+        if (selecting) endSelect()
+      },
+    }))
+
+  const folderMenu = (f: DocFolder, el: HTMLElement) =>
+    openMenu(
+      el,
+      [
+        { label: 'Rename…', icon: <Pencil size={18} />, onClick: () => askText({ title: 'Rename folder', value: f.name, button: 'Rename', done: (name) => void db.folders.update(f.id, { name, updatedAt: nowIso() }) }) },
+        { label: 'Open', icon: <Folder size={18} />, onClick: () => openFolder(f.id) },
+        {
+          label: 'New folder inside',
+          icon: <FolderPlus size={18} />,
+          onClick: () => {
+            openFolder(f.id)
+            newFolder(f.id)
+          },
+        },
+        { label: 'Move to…', icon: <FolderInput size={18} />, onClick: () => setMoving({ docs: [], folders: [f.id] }) },
+        { label: 'Export all notebooks', icon: <Share size={18} />, onClick: () => void exportFolder(f) },
+        {
+          label: 'Select',
+          icon: <CircleCheck size={18} />,
+          onClick: () => {
+            setSelecting(true)
+            setPickedFolders([f.id])
+          },
+        },
+        { label: 'Colour', icon: <Palette size={18} />, items: colours([f.id], f.color?.toLowerCase()) },
+        { label: 'Icon…', icon: <ImagePlus size={18} />, onClick: () => setIcon(f) },
+        {
+          label: 'Delete folder',
+          icon: <Trash2 size={18} />,
+          danger: true,
+          separator: true,
+          onClick: async () => {
+            if (!(await confirmDialog({ title: `Delete “${f.name}”?`, body: 'Its notebooks stay in your library.', confirmLabel: 'Delete', danger: true }))) return
+            await deleteFolder(f)
+            if (path.some((x) => x.id === f.id)) openFolder(f.parentId ?? '')
+          },
+        },
+      ],
+      f.name,
+    )
+
+  // ---- import
+  const fromFiles = async () => {
+    const files = await pickFile(IMPORTS, true)
+    if (files.length) setImporting({ files })
+  }
+  const fromLink = () =>
+    askText({
+      title: 'Import from a link',
+      message: 'A PDF or document address',
+      placeholder: 'https://…',
+      button: 'Import',
+      done: (url) => {
+        if (!/^https?:\/\//i.test(url)) return toast('That isn’t a web link.', 'error')
+        void OrbitNative.openWebImport({ url })
+          .then(({ data, name, mime }) => {
+            if (!data) return
+            const bytes = Uint8Array.from(atob(data), (x) => x.charCodeAt(0))
+            setImporting({ files: [new File([bytes], name || 'Download.pdf', { type: mime || 'application/pdf' })] })
+          })
+          .catch((e) => toast(e instanceof Error ? e.message : String(e), 'error'))
+      },
+    })
+  const importFiles = (el: HTMLElement | null) => {
+    // the website has one way in: the dialog's own file picker
+    if (!isNativeApp) return setImporting({})
+    openMenu(
+      el,
+      [
+        { label: 'From Files…', icon: <FileText size={18} />, onClick: () => void fromFiles() },
+        { label: 'From a link…', icon: <Link size={18} />, onClick: fromLink },
+      ],
+      'Import',
+    )
+  }
+
+  // ---- select several
+  const n = picked.length + pickedFolders.length
+  const summary = [pickedFolders.length && count(pickedFolders.length, 'folder'), picked.length && count(picked.length, 'notebook')].filter(Boolean).join(' and ')
+  const selectAll = () => {
+    setPicked(shown.map((d) => d.id))
+    setPickedFolders(shownFolders.map((f) => f.id))
+  }
+  const favouritePicked = async () => {
+    const on = !picked.every((id) => all.find((d) => d.id === id)?.favorite)
+    await db.documents.where('id').anyOf(picked).modify({ favorite: on, updatedAt: nowIso() })
+    endSelect()
+  }
+  const deletePicked = async () => {
+    const title = !pickedFolders.length ? `Move ${count(picked.length, 'notebook')} to the Recycle Bin?` : `Delete ${summary}?`
+    const body = !pickedFolders.length
+      ? 'You can put them back from the Recycle Bin.'
+      : !picked.length
+        ? 'The notebooks inside the folders stay in your library.'
+        : 'The notebooks inside the folders stay in your library. The picked notebooks go to the Recycle Bin.'
+    if (!(await confirmDialog({ title, body, confirmLabel: pickedFolders.length ? 'Delete' : 'Move to Recycle Bin', danger: true }))) return
+    for (const f of folders.filter((f) => pickedFolders.includes(f.id))) await deleteFolder(f)
+    for (const d of all.filter((d) => picked.includes(d.id))) await trashDocument(d)
+    endSelect()
+  }
+
+  const title = selecting ? (n ? `${n} selected` : 'Select') : view === 'favourites' ? 'Favourites' : view === 'flagged' ? 'Flagged pages' : (here?.name ?? 'Notebooks')
+  const done = (
+    <PaperButton variant="primary" onClick={endSelect} data-testid="shell-select-done">
+      Done
+    </PaperButton>
+  )
+  const actions = phone ? (
     <>
-      <div className="no-scrollbar mb-3 flex items-center gap-2 overflow-x-auto pb-1">
-        {chip('all', 'All')}
-        {chip('fav', 'Favourites')}
-        {chip('planners', 'Planners')}
-        {chip('pdf', 'PDFs')}
-        {chip('notebooks', 'Notebooks')}
-        {chip('flagged', '⚑ Flagged pages')}
-        <input className="field ml-auto h-9 min-h-9 w-44 shrink-0 py-1 text-[14px]" placeholder="Search all" value={q} onChange={(e) => setQ(e.target.value)} />
-      </div>
-      {browsing && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <Breadcrumb folders={folders} current={current} onOpen={openFolder} />
-          <div className="flex gap-2">
-            <GlassButton size="sm" variant="glass" icon={<FolderPlus size={16} />} onClick={() => setNewFolder(true)} data-testid="new-folder">
-              New folder
-            </GlassButton>
-            <GlassButton size="sm" variant={selecting ? 'primary' : 'glass'} icon={<CheckSquare size={16} />} onClick={() => (selecting ? endSelect() : setSelecting(true))} data-testid="select-docs">
-              {selecting ? 'Done' : 'Select'}
-            </GlassButton>
-          </div>
-        </div>
-      )}
-      {filter === 'flagged' ? (
-        <FlaggedPages docs={docs} q={q} />
-      ) : !shown.length && !shownFolders.length ? (
-        <GlassPanel>
-          <EmptyState
-            icon={<FileUp size={26} />}
-            title={current && browsing ? 'This folder is empty' : docs.length ? 'Nothing matches' : 'Import your first planner'}
-            body={current && browsing ? 'Move documents here from their ••• menu, or import a PDF.' : 'Bring in any PDF planner from the Files app and write on it with Apple Pencil. Your original file is kept unchanged.'}
-            action={
-              <GlassButton variant="primary" icon={<FileUp size={18} />} onClick={onImport}>
-                Import files
-              </GlassButton>
-            }
-          />
-        </GlassPanel>
-      ) : (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(170px,1fr))] sm:gap-5" data-testid="doc-grid">
-          {shownFolders.map((f) => (
-            <FolderCard
-              key={f.id}
-              folder={f}
-              folders={folders}
-              count={docs.filter((d) => d.folderId === f.id).length + folders.filter((x) => x.parentId === f.id).length}
-              previews={docs.filter((d) => d.folderId === f.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)}
-              onOpen={() => openFolder(f.id)}
-            />
-          ))}
-          {shown.slice(0, drawn).map((d) => (
-            <DocCard
-              key={d.id}
-              doc={d}
-              selecting={selecting}
-              picked={picked.includes(d.id)}
-              onToggle={() => togglePick(d.id)}
-              onHold={(e) => {
-                // in Select mode, dragging a picked card moves every picked document
-                const ids = selecting && picked.includes(d.id) ? picked : [d.id]
-                const label = ids.length > 1 ? `${ids.length} documents` : d.title
-                // (iPad app: one notebook is dragged with the iPad's own drag and drop instead — see useNativeDocDrag —
-                // which also opens it in a new window on whichever side of the screen it's dropped)
-                startDocDrag(e, label, (target) => void moveDocs(ids, target))
-              }}
-            />
-          ))}
-        </div>
-      )}
-      <DocDragGhost />
-      {selecting && (
-        <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center px-3">
-          <div className="glass glass-strong glass-lg anim-pop flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[20px] p-1.5" data-testid="doc-select-bar">
-            <span className="px-2 text-[13px] font-semibold tabular-nums">{picked.length} selected</span>
-            <GlassButton size="sm" variant="glass" onClick={() => setPicked(picked.length === shown.length ? [] : shown.map((d) => d.id))}>
-              {picked.length === shown.length && shown.length ? 'Select none' : 'Select all'}
-            </GlassButton>
-            <GlassButton size="sm" variant="glass" icon={<FolderInput size={16} />} disabled={!picked.length} onClick={() => setMoveMany(true)}>
-              Move
-            </GlassButton>
-            <GlassButton
-              size="sm"
-              variant="glass"
-              icon={<Star size={16} />}
-              disabled={!picked.length}
-              onClick={async () => {
-                const allFav = picked.every((id) => docs.find((d) => d.id === id)?.favorite)
-                await db.documents.where('id').anyOf(picked).modify({ favorite: !allFav })
-                toast(allFav ? 'Removed from favourites' : 'Added to favourites', 'success')
-              }}
-            >
-              Favourite
-            </GlassButton>
-            <GlassButton size="sm" variant="glass" icon={<ListTodo size={16} />} disabled={!picked.length} onClick={() => setLinkMany(true)}>
-              Link to task
-            </GlassButton>
-            <GlassButton
-              size="sm"
-              variant="glass"
-              className="text-[var(--danger)]"
-              icon={<Trash2 size={16} />}
-              disabled={!picked.length}
-              onClick={async () => {
-                const list = docs.filter((d) => picked.includes(d.id))
-                if (!(await confirmDialog({ title: `Delete ${list.length} document${list.length === 1 ? '' : 's'}?`, body: 'They move to the Recycle Bin, where you can restore them for 30 days.', confirmLabel: 'Delete', danger: true }))) return
-                for (const d of list) await trashDocument(d)
-                toast(`${list.length} moved to the Recycle Bin`)
-                endSelect()
-              }}
-            >
-              Delete
-            </GlassButton>
-          </div>
-        </div>
-      )}
-      <FolderPickerDialog
-        open={moveMany}
-        title={`Move ${picked.length} document${picked.length === 1 ? '' : 's'} to…`}
-        current={undefined}
-        onClose={() => setMoveMany(false)}
-        onPick={async (id) => {
-          setMoveMany(false)
-          await db.documents.where('id').anyOf(picked).modify({ folderId: id, updatedAt: nowIso() })
-          toast(id ? 'Moved to folder' : 'Moved to top level', 'success')
-          endSelect()
+      <PaperButton
+        square
+        aria-label="More"
+        data-testid="shell-more"
+        icon={<Ellipsis size={18} />}
+        onClick={(e) => {
+          const el = e.currentTarget
+          openMenu(
+            el,
+            selecting
+              ? [
+                  { label: 'Select all', icon: <ListChecks size={18} />, onClick: selectAll },
+                  { label: 'Move', icon: <Folder size={18} />, disabled: !n, onClick: () => setMoving({ docs: picked, folders: pickedFolders }) },
+                  { label: 'Favourite', icon: <Star size={18} />, disabled: !picked.length, onClick: () => void favouritePicked() },
+                  !!pickedFolders.length && { label: 'Colour', icon: <Palette size={18} />, items: colours(pickedFolders) },
+                  { label: 'Move to Recycle Bin', icon: <Trash2 size={18} />, danger: true, disabled: !n, onClick: () => void deletePicked() },
+                ]
+              : [
+                  { label: 'Select', icon: <CircleCheck size={18} />, onClick: () => setSelecting(true), testid: 'select-docs' },
+                  { label: 'New folder', icon: <FolderPlus size={18} />, onClick: () => newFolder(), testid: 'new-folder' },
+                  { label: 'Import', icon: <Download size={18} />, onClick: () => importFiles(el), testid: 'import-pdf' },
+                ],
+          )
         }}
       />
-      <LinkToTaskDialog open={linkMany} links={picked.map((documentId) => ({ documentId }))} onClose={() => setLinkMany(false)} onDone={endSelect} />
-      <GlassDialog
-        open={newFolder}
-        onClose={() => setNewFolder(false)}
-        title="New folder"
-        width={400}
-        footer={
-          <>
-            <GlassButton onClick={() => setNewFolder(false)}>Cancel</GlassButton>
-            <GlassButton
-              variant="primary"
-              data-testid="create-folder"
-              onClick={async () => {
-                const n = folderName.trim()
-                if (!n) return
-                setFolderName('')
-                setNewFolder(false)
-                await createFolder(n, current, PROJECT_COLORS[folders.length % PROJECT_COLORS.length])
-              }}
-            >
-              Create
-            </GlassButton>
-          </>
-        }
-      >
-        <Field label="Name">
-          <input className="field" value={folderName} onChange={(e) => setFolderName(e.target.value)} placeholder="e.g. Semester 1" data-autofocus aria-label="Folder name" />
-        </Field>
-      </GlassDialog>
+      {selecting ? done : <PaperButton variant="primary" square aria-label="New notebook" data-testid="shell-new-notebook" icon={<Plus size={20} />} onClick={() => setNewNb(true)} />}
+    </>
+  ) : selecting ? (
+    <>
+      <PaperButton icon={<ListChecks size={16} />} aria-label="Select all" onClick={selectAll}>
+        All
+      </PaperButton>
+      <PaperButton icon={<Folder size={16} />} disabled={!n} onClick={() => setMoving({ docs: picked, folders: pickedFolders })} data-testid="shell-select-move">
+        Move
+      </PaperButton>
+      {!!pickedFolders.length && (
+        <PaperButton icon={<Palette size={16} />} aria-label="Folder colour" onClick={(e) => openMenu(e.currentTarget, colours(pickedFolders), 'Colour')}>
+          Colour
+        </PaperButton>
+      )}
+      <PaperButton square icon={<Star size={16} />} aria-label="Favourite" disabled={!picked.length} onClick={() => void favouritePicked()} />
+      <PaperButton square variant="danger" icon={<Trash2 size={16} />} aria-label="Move to Recycle Bin" disabled={!n} onClick={() => void deletePicked()} />
+      {done}
+    </>
+  ) : (
+    <>
+      <PaperButton icon={<CircleCheck size={16} />} onClick={() => setSelecting(true)} data-testid="select-docs">
+        Select
+      </PaperButton>
+      <PaperButton icon={<FolderPlus size={16} />} onClick={() => newFolder()} data-testid="new-folder">
+        New folder
+      </PaperButton>
+      <PaperButton icon={<Download size={16} />} onClick={(e) => importFiles(e.currentTarget)} data-testid="import-pdf">
+        Import
+      </PaperButton>
+      <PaperButton variant="primary" icon={<Plus size={16} />} onClick={() => setNewNb(true)} data-testid="shell-new-notebook">
+        New notebook
+      </PaperButton>
     </>
   )
-}
 
-function mixHex(a: string, b: string, t: number): string {
-  const p = (h: string) => {
-    const x = h.replace('#', '')
-    const f = x.length === 3 ? x.split('').map((ch) => ch + ch).join('') : x.slice(0, 6)
-    return [0, 2, 4].map((i) => parseInt(f.slice(i, i + 2), 16) || 0)
-  }
-  const A = p(a)
-  const B = p(b)
-  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('')
-}
-
-/** a pocket folder: the back with its tab, the newest files peeking out, the front pocket over them */
-function FolderPocket({ folder, count, previews }: { folder: DocFolder; count: number; previews: OrbitDocument[] }) {
-  // softened: the stored colour mixed with white, so folders read calm instead of vibrant
-  const c = mixHex(folder.color, '#ffffff', 0.42)
-  const ink = mixHex(folder.color, '#000000', 0.35)
-  const tilt = previews.length === 1 ? [0] : previews.length === 2 ? [-5, 5] : [-7, 0, 7]
-  const left = previews.length === 1 ? [33] : previews.length === 2 ? [20, 46] : [12, 33, 54]
-  return (
-    <div className="relative aspect-[4/3] w-full" data-testid="folder-pocket">
-      {/* back panel with the tab */}
-      <svg viewBox="0 0 160 120" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
-        <path d="M4 14 Q4 6 12 6 L54 6 Q60 6 64 12 L68 18 L148 18 Q156 18 156 26 L156 110 Q156 118 148 118 L12 118 Q4 118 4 110 Z" fill={c} />
-        <path d="M4 14 Q4 6 12 6 L54 6 Q60 6 64 12 L68 18 L148 18 Q156 18 156 26 L156 110 Q156 118 148 118 L12 118 Q4 118 4 110 Z" fill="black" opacity="0.1" />
-      </svg>
-      {/* the newest files inside, peeking out of the pocket */}
-      {previews.map((d, i) => {
-        const page = d.pages[0]
-        return (
-          <div key={d.id} className="absolute top-[14%] w-[34%] overflow-hidden rounded-[4px] bg-white shadow-[0_2px_6px_rgba(0,0,0,0.18)]" style={{ left: `${left[i]}%`, transform: `rotate(${tilt[i]}deg)`, height: '58%' }}>
-            {page ? <PageThumb doc={d} page={page} className="w-full" /> : null}
-          </div>
-        )
-      })}
-      {/* front pocket */}
-      <div className="absolute inset-x-[2.5%] top-[36%] bottom-[1.5%] rounded-[12px] shadow-[0_-2px_8px_rgba(0,0,0,0.12)]" style={{ background: c }}>
-        <div className="absolute inset-x-0 top-0 h-px rounded-t-[12px] bg-white/35" />
-        {folder.icon && (
-          <div className="absolute inset-0 flex items-center justify-center" data-testid="folder-icon">
-            <IconView choice={folder.icon} size="46%" fit="cover" className="drop-shadow-[0_3px_6px_rgba(0,0,0,0.18)]" />
-          </div>
-        )}
-        <span className="absolute right-2.5 bottom-1.5 text-[12px] font-semibold" style={{ color: ink }}>{count}</span>
-      </div>
-    </div>
-  )
-}
-
-function FolderCard({ folder, folders, count, previews, onOpen }: { folder: DocFolder; folders: DocFolder[]; count: number; previews: OrbitDocument[]; onOpen: () => void }) {
-  const ref = useRef<HTMLButtonElement>(null)
-  const [menu, setMenu] = useState(false)
-  const [renaming, setRenaming] = useState(false)
-  const [moving, setMoving] = useState(false)
-  const [iconPick, setIconPick] = useState(false)
-  const over = useDocDrag((x) => x.active && x.over === folder.id)
-  return (
-    <div className={cx('relative rounded-[16px] transition-transform', over && 'scale-[1.04] ring-2 ring-[var(--accent)] ring-offset-4 ring-offset-transparent')} data-testid="folder-card" data-drop-folder={folder.id}>
-      <button onClick={onOpen} className="group block w-full text-left" aria-label={`Open folder ${folder.name}`}>
-        <div className="flex aspect-[4/3] items-center justify-center rounded-[14px] p-1.5 transition-transform group-hover:-translate-y-1">
-          <FolderPocket folder={folder} count={count} previews={previews} />
-        </div>
-      </button>
-      <div className="mt-1.5 flex items-start gap-1 px-1">
-        <div className="min-w-0 flex-1">
-          {renaming ? (
-            <input
-              autoFocus
-              className="field h-8 min-h-8 w-full py-0 text-[14px]"
-              defaultValue={folder.name}
-              onBlur={(e) => {
-                setRenaming(false)
-                void db.folders.update(folder.id, { name: e.target.value.trim() || folder.name, updatedAt: nowIso() })
-              }}
-              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-            />
-          ) : (
-            <div className="truncate text-[14px] font-semibold">{folder.name}</div>
-          )}
-          <div className="text-[12px] text-[var(--text-2)]">
-            {count} item{count === 1 ? '' : 's'}
-          </div>
-        </div>
-        <GlassButton ref={ref} iconOnly size="sm" aria-label="Folder options" icon={<Ellipsis size={18} />} onClick={() => setMenu((m) => !m)} />
-      </div>
-      <GlassPopover anchor={ref.current} open={menu} onClose={() => setMenu(false)} className="w-56">
-        <button className="glass-control flex h-10 w-full items-center rounded-[10px] px-3 text-[14px]" onClick={() => (setMenu(false), setRenaming(true))}>
-          Rename
-        </button>
-        <button className="glass-control flex h-10 w-full items-center rounded-[10px] px-3 text-[14px]" onClick={() => (setMenu(false), setMoving(true))}>
-          Move to…
-        </button>
-        <button className="glass-control flex h-10 w-full items-center rounded-[10px] px-3 text-[14px]" onClick={() => (setMenu(false), setIconPick(true))}>
-          Change icon…
-        </button>
-        <div className="flex gap-1.5 px-3 py-2">
-          {PROJECT_COLORS.map((c) => (
-            <button key={c} aria-label={`Folder colour ${c}`} onClick={() => void db.folders.update(folder.id, { color: c })} className={cx('h-6 w-6 rounded-full', folder.color === c && 'ring-2 ring-[var(--accent)] ring-offset-2')} style={{ background: mixHex(c, '#ffffff', 0.42) }} />
-          ))}
-        </div>
-        <div className="my-1 h-px bg-[var(--separator)]" />
-        <button
-          className="glass-control flex h-10 w-full items-center rounded-[10px] px-3 text-[14px] text-[var(--danger)]"
-          onClick={async () => {
-            setMenu(false)
-            if (await confirmDialog({ title: `Delete folder “${folder.name}”?`, body: 'The folder and everything in it move to the Recycle Bin, where you can restore them for 30 days.', confirmLabel: 'Delete folder', danger: true })) {
-              await trashFolder(folder)
-              toast('Folder moved to the Recycle Bin')
-            }
-          }}
-        >
-          Delete folder
-        </button>
-      </GlassPopover>
-      <IconPickerDialog
-        open={iconPick}
-        title={`Icon for “${folder.name}”`}
-        current={folder.icon}
-        resetLabel="No icon"
-        onPick={(icon) => void db.folders.update(folder.id, { icon, updatedAt: nowIso() })}
-        onClose={() => setIconPick(false)}
-      />
-      <FolderPickerDialog
-        open={moving}
-        title={`Move “${folder.name}” to…`}
-        current={folder.parentId}
-        exclude={descendants(folders, folder.id)}
-        onClose={() => setMoving(false)}
-        onPick={async (id) => {
-          setMoving(false)
-          await db.folders.update(folder.id, { parentId: id, updatedAt: nowIso() })
-        }}
-      />
-    </div>
-  )
-}
-
-/** Custom cover: a picture fills the cover; a built-in icon sits on a soft card. */
-function DocCover({ doc }: { doc: OrbitDocument }) {
-  const c = doc.cover!
-  if (c.kind === 'image')
+  if (params.get('tab') === 'notes')
     return (
-      <div className="h-full w-full overflow-hidden rounded-[10px] border border-black/10 shadow-[0_8px_24px_rgba(0,0,0,0.14)]" data-testid="doc-cover">
-        <IconView choice={c} size="100%" fit="cover" className="!rounded-none" />
-      </div>
+      <PaperPage>
+        <PaperHeader title="Notes" eyebrow="Typed notes" back={<PaperBack label="Notebooks" onClick={() => setParams({})} />} />
+        <NotesView />
+      </PaperPage>
     )
-  return (
-    <div className="flex h-full w-full items-center justify-center rounded-[10px] border border-black/10 bg-[var(--glass-solid)] shadow-[0_8px_24px_rgba(0,0,0,0.14)]" style={{ background: 'linear-gradient(160deg, var(--glass-solid), var(--accent-soft))' }} data-testid="doc-cover">
-      <IconView choice={c} size="48%" />
-    </div>
-  )
-}
 
-function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocument; selecting?: boolean; picked?: boolean; onToggle?: () => void; onHold?: (e: React.PointerEvent) => void }) {
-  const nav = useNavigate()
-  const ref = useRef<HTMLButtonElement>(null)
-  const coverRef = useRef<HTMLDivElement>(null)
-  const [menu, setMenu] = useState(false)
-  const [info, setInfo] = useState(false)
-  const [renaming, setRenaming] = useState(false)
-  const [moving, setMoving] = useState(false)
-  const [coverPick, setCoverPick] = useState(false)
-  const first = doc.pages[0]
+  const grid = 'grid grid-cols-2 gap-x-4 gap-y-5 min-[500px]:grid-cols-[repeat(auto-fill,minmax(134px,1fr))]'
+  const empty = !shown.length && !shownFolders.length && !s && !selecting && view !== 'flagged' && docs !== undefined
+  const newButton = (
+    <PaperButton variant="primary" icon={<Plus size={16} />} onClick={() => setNewNb(true)}>
+      New notebook
+    </PaperButton>
+  )
   return (
-    <div className="relative" data-doc-card data-doc-title={doc.title}>
-      <button
-        onPointerDown={onHold}
-        onContextMenu={(e) => e.preventDefault()}
-        onClick={() => {
-          if (consumeDragClick()) return
-          if (selecting) onToggle?.()
-          else openWithZoom((coverRef.current?.firstElementChild as HTMLElement | null) ?? coverRef.current, () => nav(`/doc/${doc.id}`))
+    <PaperPage max={1200}>
+      <div
+        onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
+        onDrop={(e) => {
+          const files = [...e.dataTransfer.files]
+          if (!files.length) return
+          e.preventDefault()
+          setImporting({ files })
         }}
-        title="Hold and drag onto a folder to move it"
-        className={cx('group relative block w-full rounded-[16px] text-left select-none [-webkit-touch-callout:none]', selecting && picked && 'ring-2 ring-[var(--accent)]')}
-        data-testid="doc-card"
-        aria-label={selecting ? `Select ${doc.title}` : `Open ${doc.title}`}
-        aria-pressed={selecting ? !!picked : undefined}
       >
-        {selecting && (
-          <span className={cx('absolute top-3 right-3 z-10 flex h-7 w-7 items-center justify-center rounded-full border-2 text-[14px] font-bold shadow', picked ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]' : 'border-white bg-black/20')} aria-hidden>
-            {picked ? '✓' : ''}
-          </span>
-        )}
-        <div ref={coverRef} data-doc-cover-of={doc.id} className="flex aspect-[4/3] items-center justify-center rounded-[14px] p-1.5 transition-transform group-hover:-translate-y-1">
-          {doc.cover ? (
-            <DocCover doc={doc} />
-          ) : first ? (
-            <PageThumb
-              doc={doc}
-              page={first}
-              className={cx('max-h-full max-w-full overflow-hidden rounded-[6px] border border-black/10 shadow-[0_6px_18px_rgba(0,0,0,0.14)]', first.width / Math.max(1, first.height) >= 4 / 3 ? 'w-full' : 'h-full')}
-            />
-          ) : (
-            <div className="h-full w-full rounded-md bg-white" />
+        <PaperHeader title={title} back={current && view === 'library' && !selecting ? <PaperBack label={here?.parentId ? nameOf(here.parentId) : 'Notebooks'} onClick={() => openFolder(here?.parentId ?? '')} /> : undefined} actions={actions} />
+        <input
+          ref={search}
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search notebooks and folders"
+          aria-label="Search notebooks and folders"
+          enterKeyHint="search"
+          className="pp-field mb-3 w-full"
+          data-testid="library-search"
+        />
+        <PaperChips>
+          <PaperChip on={view === 'library' && !current} onClick={() => openFolder('')}>
+            <span data-drop-folder="" className="flex items-center gap-1.5">
+              <BookText size={14} /> Notebooks
+            </span>
+          </PaperChip>
+          {path.map((f) => (
+            <span key={f.id} className="flex items-center gap-1.5">
+              <ChevronRight size={13} className="text-[var(--text-3)]" />
+              <PaperChip on={f.id === current && view === 'library'} onClick={() => openFolder(f.id)}>
+                <span data-drop-folder={f.id} className="flex items-center gap-1.5" aria-label={`Folder ${f.name}`}>
+                  <Folder size={14} fill={f.color} color={f.color} /> {f.name}
+                </span>
+              </PaperChip>
+            </span>
+          ))}
+          <span className="w-2" />
+          <PaperChip on={view === 'favourites'} onClick={() => setView(view === 'favourites' ? 'library' : 'favourites')}>
+            <span className="flex items-center gap-1.5">
+              <Star size={13} fill="#ffcc00" color="#ffb800" /> Favourites
+            </span>
+          </PaperChip>
+          {all.some((d) => d.pages.some((p) => p.flagged)) && (
+            <PaperChip on={view === 'flagged'} onClick={() => setView(view === 'flagged' ? 'library' : 'flagged')}>
+              <span className="flex items-center gap-1.5">
+                <Flag size={13} /> Flagged pages
+              </span>
+            </PaperChip>
           )}
-        </div>
-      </button>
-      <div className="mt-1.5 flex items-start gap-1 px-1">
-        <div className="min-w-0 flex-1">
-          {renaming ? (
-            <input
-              autoFocus
-              className="field h-8 min-h-8 w-full py-0 text-[14px]"
-              defaultValue={doc.title}
-              onBlur={(e) => {
-                setRenaming(false)
-                void db.documents.update(doc.id, { title: e.target.value.trim() || doc.title, updatedAt: nowIso() })
-              }}
-              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-            />
-          ) : (
-            <div className="flex items-center gap-1 truncate text-[14px] font-semibold">
-              {doc.favorite && <Star size={12} fill="#ffcc00" color="#ffb800" className="shrink-0" />}
-              <span className="truncate">{doc.title}</span>
-            </div>
-          )}
-          <div className="truncate text-[12px] text-[var(--text-2)]">
-            {doc.kind === 'pdf' ? 'PDF' : 'Notebook'} · {doc.pages.length}p{doc.fileSize ? ` · ${formatBytes(doc.fileSize)}` : ''} · {formatDistanceToNow(new Date(doc.updatedAt))}
+          {notes > 0 && <PaperChip onClick={() => setParams({ tab: 'notes' })}>Typed notes</PaperChip>}
+        </PaperChips>
+
+        <div className={cx(paper && wide && 'grid grid-cols-[200px_minmax(0,1fr)] gap-7')}>
+          {paper && wide && <FolderColumn folders={folders} docs={all} inPath={new Set(path.map((f) => f.id))} onOpen={openFolder} />}
+          <div className="min-w-0" data-testid="doc-grid">
+            {view === 'flagged' ? (
+              <FlaggedPages docs={all} q={q} />
+            ) : (
+              <>
+                {atHome && !selecting && !!all.length && (
+                  <PaperSection title="Continue where you left off">
+                    <Recent docs={recent} onToday={() => void getDayNotebook(toDateKey()).then((d) => nav(`/doc/${d.id}`))} onOpen={(d) => open(d)} onMenu={docMenu} />
+                  </PaperSection>
+                )}
+                {(!!shownFolders.length || (atHome && !selecting && !!all.length)) && (
+                  <PaperSection title="Folders">
+                    <div className={grid}>
+                      {shownFolders.map((f) => {
+                        const sub = folders.filter((x) => x.parentId === f.id).length
+                        const inside = all.filter((d) => d.folderId === f.id).length
+                        return (
+                          <FolderTile
+                            key={f.id}
+                            folder={f}
+                            counts={[sub ? count(sub, 'folder') : '', count(inside, 'notebook')].filter(Boolean).join(' · ')}
+                            selecting={selecting}
+                            picked={pickedFolders.includes(f.id)}
+                            onOpen={() => (selecting ? toggleFolder(f.id) : openFolder(f.id))}
+                            onMenu={(el) => folderMenu(f, el)}
+                            onDrop={(to) => to !== f.id && void move([], [f.id], to)}
+                          />
+                        )
+                      })}
+                      {atHome && !selecting && (
+                        <button type="button" onClick={() => newFolder()} className="flex aspect-[1.28] flex-col items-center justify-center gap-1 self-start rounded-[12px] border-[1.5px] border-dashed border-[var(--separator)] text-[13px] text-[var(--text-2)]">
+                          <Plus size={22} /> New folder
+                        </button>
+                      )}
+                    </div>
+                  </PaperSection>
+                )}
+                {!!shown.length && (
+                  <PaperSection title={s ? 'Notebooks found' : view === 'favourites' ? 'Favourites' : current ? 'In this folder' : 'Notebooks'}>
+                    <div className={grid}>
+                      {shown.slice(0, drawn).map((d) => (
+                        <DocTile
+                          key={d.id}
+                          doc={d}
+                          folder={view === 'favourites' || s ? folders.find((f) => f.id === d.folderId) : undefined}
+                          selecting={selecting}
+                          picked={picked.includes(d.id)}
+                          onOpen={(el) => (selecting ? toggle(d.id) : open(d, el))}
+                          onMenu={(el) => docMenu(d, el)}
+                          onDrop={(to) => void move([d.id], [], to)}
+                        />
+                      ))}
+                    </div>
+                  </PaperSection>
+                )}
+                {s.length > 1 && (
+                  <PaperSection title="Inside your notebooks: text, handwriting and pictures">
+                    {hits.map((h, i) => {
+                      const d = all.find((x) => x.id === h.docId)
+                      return (
+                        <button key={`${h.docId}-${h.pageId}-${i}`} type="button" className="flex min-h-12 w-full items-center gap-3 py-1 text-left" onClick={() => nav(`/doc/${h.docId}${h.pageId ? `?pageId=${h.pageId}` : ''}`)} data-testid="search-hit">
+                          <span className="flex h-14 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[4px] bg-[var(--hover)]">
+                            {d && h.pageId && d.pages.find((p) => p.id === h.pageId) ? <PageThumb doc={d} page={d.pages.find((p) => p.id === h.pageId)!} className="w-full" /> : <FileText size={18} />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[14px] font-semibold">
+                              {h.title}
+                              {h.page ? ` · Page ${h.page}` : ''}
+                            </span>
+                            <span className="line-clamp-2 text-[12px] text-[var(--text-2)]">{h.snippet}</span>
+                          </span>
+                        </button>
+                      )
+                    })}
+                    {!hits.length && <p className="pp-hint">{inside.busy ? 'Searching inside your notebooks…' : 'Nothing inside your notebooks matches'}</p>}
+                  </PaperSection>
+                )}
+                {empty &&
+                  (view === 'favourites' ? (
+                    <PaperEmpty icon={<Star size={26} />} title="No favourites yet" body="Tap the arrow by a notebook’s name, then Add to favourites." />
+                  ) : current ? (
+                    <PaperEmpty icon={<Folder size={26} />} title="This folder is empty" body="Start a notebook in it, or hold and drag one here from your library." action={newButton} />
+                  ) : (
+                    !all.length && <PaperEmpty icon={<BookText size={26} />} title="Your notebooks live here" body="Start a new one, or bring in a PDF, Word or PowerPoint file with Import." action={newButton} />
+                  ))}
+              </>
+            )}
           </div>
         </div>
-        <GlassButton ref={ref} iconOnly size="sm" aria-label="Document options" icon={<Ellipsis size={18} />} onClick={() => setMenu((m) => !m)} />
       </div>
-      <GlassPopover anchor={ref.current} open={menu} onClose={() => setMenu(false)} className="w-56">
-        {[
-          ['Open', () => nav(`/doc/${doc.id}`)],
-          ...(isIosApp ? [['Open in New Window', () => void import('../native').then((m) => m.openInNewWindow(doc.id)).catch((e) => toast(e instanceof Error ? e.message : String(e), 'error'))]] : []),
-          ['Rename', () => setRenaming(true)],
-          [doc.favorite ? 'Remove from favourites' : 'Add to favourites', () => void db.documents.update(doc.id, { favorite: !doc.favorite })],
-          ['Move to folder…', () => setMoving(true)],
-          [doc.cover ? 'Change cover…' : 'Set cover…', () => setCoverPick(true)],
-          ['Details & links…', () => setInfo(true)],
-          [
-            'Duplicate',
-            async () => {
-              await duplicateDocument(doc)
-              toast('Duplicated', 'success')
-            },
-          ],
-        ].map(([label, fn]) => (
-          <button key={label as string} className="glass-control flex h-10 w-full items-center rounded-[10px] px-3 text-[14px]" onClick={() => (setMenu(false), (fn as () => void)())}>
-            {label as string}
-          </button>
-        ))}
-        <div className="my-1 h-px bg-[var(--separator)]" />
-        <button
-          className="glass-control flex h-10 w-full items-center rounded-[10px] px-3 text-[14px] text-[var(--danger)]"
-          onClick={async () => {
-            setMenu(false)
-            if (await confirmDialog({ title: `Delete “${doc.title}”?`, body: 'You can restore it from the Recycle Bin for 30 days.', confirmLabel: 'Delete', danger: true })) {
-              await trashDocument(doc)
-              toast('Moved to the Recycle Bin')
-            }
-          }}
-        >
-          Delete
-        </button>
-      </GlassPopover>
-      <DocInfoDialog open={info} onClose={() => setInfo(false)} doc={doc} />
-      <IconPickerDialog
-        open={coverPick}
-        title={`Cover for “${doc.title}”`}
-        shapes={false}
-        current={doc.cover}
-        resetLabel="Show first page"
-        onPick={(cover) => void db.documents.update(doc.id, { cover, updatedAt: nowIso() })}
-        onClose={() => setCoverPick(false)}
-      />
+      <DocDragGhost />
+      <ImportPdfDialog open={!!importing} onClose={() => setImporting(null)} initialFiles={importing?.files ?? null} />
+      <NewNotebook open={newNb} folder={current} onClose={() => setNewNb(false)} />
       <FolderPickerDialog
-        open={moving}
-        title={`Move “${doc.title}” to…`}
-        current={doc.folderId}
-        onClose={() => setMoving(false)}
-        onPick={async (id) => {
-          setMoving(false)
-          await db.documents.update(doc.id, { folderId: id, updatedAt: nowIso() })
-          toast(id ? 'Moved to folder' : 'Moved to top level', 'success')
+        open={!!moving}
+        title="Move to"
+        current={undefined}
+        exclude={new Set((moving?.folders ?? []).flatMap((id) => [...descendants(folders, id)]))}
+        onClose={() => setMoving(null)}
+        onPick={(id) => {
+          if (moving) void move(moving.docs, moving.folders, id ?? '')
+          setMoving(null)
+          if (selecting) endSelect()
         }}
       />
-    </div>
+      {info && <DocInfoDialog open onClose={() => setInfo(null)} doc={info} />}
+      <IconPickerDialog
+        open={!!cover}
+        title={`Cover for “${cover?.title ?? ''}”`}
+        shapes={false}
+        current={cover?.cover}
+        resetLabel="Show first page"
+        onPick={(c) => cover && void db.documents.update(cover.id, { cover: c, updatedAt: nowIso() })}
+        onClose={() => setCover(null)}
+      />
+      <IconPickerDialog
+        open={!!icon}
+        title={`Icon for “${icon?.name ?? ''}”`}
+        current={icon?.icon}
+        resetLabel="No icon"
+        onPick={(c) => icon && void db.folders.update(icon.id, { icon: c, updatedAt: nowIso() })}
+        onClose={() => setIcon(null)}
+      />
+      <LinkToTaskDialog open={!!linking} links={(linking ?? []).map((documentId) => ({ documentId }))} onClose={() => setLinking(null)} onDone={() => setLinking(null)} />
+    </PaperPage>
   )
 }
 
-function NewNotebookDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const nav = useNavigate()
-  const [title, setTitle] = useState('')
-  const [template, setTemplate] = useState<PageTemplate>('lined')
-  const [size, setSize] = useState<keyof typeof SIZES>('a4')
-  const [paper, setPaper] = useState<PaperColor>('white')
-  const [count, setCount] = useState(10)
-  // starts in the folder you're browsing; can be changed before creating
-  const [folderId, setFolderId] = useState(currentLibraryFolder)
-  useEffect(() => {
-    if (!open) return
-    setFolderId(currentLibraryFolder())
-    setTitle('')
-  }, [open])
-  const create = async () => {
-    const s = SIZES[size]
-    const now = nowIso()
-    const doc: OrbitDocument = {
-      id: newId(),
-      title: title.trim() || 'Untitled notebook',
-      kind: 'notebook',
-      pages: Array.from({ length: Math.max(1, Math.min(200, count)) }, () => ({ id: newId(), source: { kind: 'template', template }, width: s.w, height: s.h, rotation: 0 })),
-      favorite: false,
-      paper,
-      isPlanner: false,
-      folderId: folderId || undefined,
-      createdAt: now,
-      updatedAt: now,
-    }
-    await db.documents.add(doc)
-    onClose()
-    nav(`/doc/${doc.id}`)
-  }
+/** Paper, wide screens: the folders in a column, and a note to yourself (kept on this device) */
+function FolderColumn({ folders, docs, inPath, onOpen }: { folders: DocFolder[]; docs: OrbitDocument[]; inPath: Set<string>; onOpen: (id: string) => void }) {
+  const [note, setNote] = useState(() => localStorage.getItem('orbit-paper-note') ?? 'one page at a time')
+  const over = useDocDrag((x) => (x.active ? x.over : null))
+  const ids = new Set(folders.map((f) => f.id))
+  const tops = folders.filter((f) => !f.parentId || !ids.has(f.parentId)).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
   return (
-    <GlassDialog
-      open={open}
-      onClose={onClose}
-      title="New notebook"
-      width={480}
-      footer={
-        <>
-          <GlassButton onClick={onClose}>Cancel</GlassButton>
-          <GlassButton variant="primary" icon={<Plus size={17} />} onClick={create}>
-            Create
-          </GlassButton>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-4">
-        <Field label="Title">
-          <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Physics notes" data-autofocus />
-        </Field>
-        <Field label="Page style">
-          <GlassSegmentedControl value={template} onChange={setTemplate} options={(['blank', 'lined', 'dotted', 'grid', 'cornell'] as const).map((t) => ({ value: t, label: t[0].toUpperCase() + t.slice(1) }))} />
-        </Field>
-        <Field label="Paper">
-          <GlassSegmentedControl value={paper} onChange={setPaper} options={[{ value: 'white', label: 'White' }, { value: 'cream', label: 'Cream' }, { value: 'dark', label: 'Dark' }]} />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Page size">
-            <select className="field" value={size} onChange={(e) => setSize(e.target.value as keyof typeof SIZES)}>
-              {Object.entries(SIZES).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Pages">
-            <input type="number" min={1} max={200} className="field" value={count} onChange={(e) => setCount(Number(e.target.value) || 1)} />
-          </Field>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-medium text-[var(--text-2)]">Location</span>
-          <LocationPicker value={folderId} onChange={setFolderId} />
-        </div>
-      </div>
-    </GlassDialog>
+    <aside className="min-w-0 pt-3" data-testid="paper-folders">
+      <div className="pp-caps mb-2">Folders</div>
+      {tops.map((f) => (
+        <button key={f.id} type="button" data-drop-folder={f.id} onClick={() => onOpen(f.id)} aria-label={`Folder ${f.name}`} className={cx('flex min-h-11 w-full items-center gap-2.5 border-b border-dotted border-[var(--separator)] text-left text-[14px]', inPath.has(f.id) && 'font-semibold', over === f.id && 'bg-[var(--accent-soft)]')}>
+          <span className="h-3.5 w-3.5 shrink-0 rounded-[3px]" style={{ background: f.color }} />
+          <span className="min-w-0 flex-1 truncate">{f.name}</span>
+          <span className="text-[12px] text-[var(--text-3)]">{docs.filter((d) => d.folderId === f.id).length + folders.filter((x) => x.parentId === f.id).length}</span>
+        </button>
+      ))}
+      {!tops.length && <div className="text-[13px] text-[var(--text-3)]">No folders yet</div>}
+      <div className="pp-caps mt-6 mb-2">A note to myself</div>
+      <textarea
+        value={note}
+        onChange={(e) => {
+          setNote(e.target.value)
+          localStorage.setItem('orbit-paper-note', e.target.value)
+        }}
+        aria-label="A note to myself"
+        rows={6}
+        className="pp-note w-full resize-none"
+      />
+    </aside>
   )
 }
 
@@ -700,9 +643,7 @@ function FlaggedPages({ docs, q }: { docs: OrbitDocument[]; q: string }) {
     .flatMap((d) => d.pages.map((p, i) => ({ d, p, i })).filter((x) => x.p.flagged))
   if (!items.length)
     return (
-      <GlassPanel>
-        <EmptyState icon={<Flag size={26} />} title="No flagged pages" body="Flag a page from its ••• menu in the page sidebar (or select several pages and tap the flag)." />
-      </GlassPanel>
+      <PaperEmpty icon={<Flag size={26} />} title="No flagged pages" body="Flag a page from its ••• menu in the page sidebar (or select several pages and tap the flag)." />
     )
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-5" data-testid="flagged-pages">
@@ -721,9 +662,9 @@ function FlaggedPages({ docs, q }: { docs: OrbitDocument[]; q: string }) {
               <div className="truncate text-[14px] font-semibold">{d.title}</div>
               <div className="text-[12px] text-[var(--text-2)]">Page {i + 1}</div>
             </div>
-            <GlassButton
-              iconOnly
-              size="sm"
+            <PaperButton
+              square
+              variant="quiet"
               aria-label="Unflag page"
               icon={<Flag size={16} />}
               onClick={() => void db.documents.update(d.id, { pages: d.pages.map((x) => (x.id === p.id ? { ...x, flagged: undefined } : x)), updatedAt: nowIso() })}
