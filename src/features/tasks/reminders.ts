@@ -21,9 +21,9 @@ const TASK_LIMIT = 40
 const DAY = 86_400_000
 
 /** Settings › Reminders (on unless switched off; nothing comes until notifications are allowed) */
-export const taskRemindersOn = () => localStorage.getItem(KEY) !== 'off'
-export function setTaskReminders(on: boolean) {
-  localStorage.setItem(KEY, on ? 'on' : 'off')
+export const taskRemindersOn = () => localStorage.getItem(KEY) !== '0'
+export function setTaskRemindersOn(on: boolean) {
+  localStorage.setItem(KEY, on ? '1' : '0')
   window.dispatchEvent(new CustomEvent(CHANGED, { detail: { ask: on } }))
 }
 
