@@ -24,7 +24,10 @@ final class SearchPanel {
     private EditText field;
     private TextView count;
     private boolean all, ink;
-    static final class Hit { String page, text, kind, doc; int number; RectF r; }
+    static final class Hit { String page, text, kind, doc, what; int number; RectF r; }
+    /** only some kinds of result: all, handwriting, typed, PDF, pictures (kept for next time, like the iPad) */
+    private static int only;
+    private static final String[] KINDS = {"All", "Handwriting", "Typed", "PDF", "Pictures"};
     private final List<Hit> hits = new ArrayList<>();
     private int at = -1;
     /** what the handwriting on a page says (read once, again after it changes) */
@@ -67,6 +70,10 @@ final class SearchPanel {
         w.setPadding(ui.px(10), 0, ui.px(10), ui.px(6));
         w.addView(ui.segments(new String[] {"This notebook", "All notebooks"}, 0, i -> { all = i == 1; go(); }), ui.grow(-2));
         box.addView(w);
+        LinearLayout kw = ui.row();
+        kw.setPadding(ui.px(10), 0, ui.px(10), ui.px(6));
+        kw.addView(ui.segments(KINDS, only, i -> { only = i; fill(false); mark(); }), ui.grow(-2));
+        box.addView(kw);
         list = ui.col();
         list.setPadding(ui.px(6), 0, ui.px(6), ui.px(8));
         box.addView(ui.scroll(list), new LinearLayout.LayoutParams(-1, 0, 1));
@@ -83,8 +90,8 @@ final class SearchPanel {
     private final Runnable later = this::go;
     private void place(boolean results) {
         if (box == null) return;
-        int h = Math.min(ui.px(results ? 420 : 104), s.getHeight() - s.topBarBottom() - s.keyboardOrNav() - ui.px(24));
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(ui.phone() ? -1 : ui.px(430), Math.max(ui.px(104), h), Gravity.TOP | Gravity.RIGHT);
+        int h = Math.min(ui.px(results ? 460 : 148), s.getHeight() - s.topBarBottom() - s.keyboardOrNav() - ui.px(24));
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(ui.phone() ? -1 : ui.px(430), Math.max(ui.px(148), h), Gravity.TOP | Gravity.RIGHT);
         p.setMargins(ui.px(8), s.topBarBottom() + ui.px(8), ui.px(ui.phone() ? 8 : 12), 0);
         box.setLayoutParams(p);
     }
@@ -155,42 +162,57 @@ final class SearchPanel {
             Hit x = new Hit();
             x.doc = h.optString("docId"); x.page = h.optString("pageId"); x.number = h.optInt("page");
             x.kind = h.optString("title");
+            x.what = h.optString("kind");
             x.text = h.optString("snippet");
             hits.add(x);
         }
         fill(!o.optBoolean("done", true));
     }
+    private static boolean shown(Hit h) {
+        String k = h.what != null ? h.what : h.kind;
+        switch (only) {
+            case 1: return k.equals("Handwriting") || k.equals("ink");
+            case 2: return k.equals("Typed") || k.equals("Comment") || k.equals("text") || k.equals("title");
+            case 3: return k.equals("PDF") || k.equals("pdf") || k.equals("scan");
+            case 4: return k.equals("pic");
+            default: return true;
+        }
+    }
+    private List<Hit> visible() { List<Hit> l = new ArrayList<>(); for (Hit h : hits) if (shown(h)) l.add(h); return l; }
     private void mark() {
         s.pages.marks.clear();
-        for (Hit h : hits) if (h.r != null) s.pages.marks.computeIfAbsent(h.page, k -> new ArrayList<>()).add(h.r);
+        for (Hit h : visible()) if (h.r != null) s.pages.marks.computeIfAbsent(h.page, k -> new ArrayList<>()).add(h.r);
         s.pages.all();
     }
-    private void step(int d) { if (hits.isEmpty()) return; to((at + d + hits.size()) % hits.size()); }
+    private void step(int d) { int n = visible().size(); if (n == 0) return; to((at + d + n) % n); }
     private void to(int i) {
         at = i;
-        Hit h = hits.get(i);
+        List<Hit> l = visible();
+        Hit h = l.get(i);
         if (h.doc != null && !h.doc.equals(s.cfg.docId)) { s.close("open:" + h.doc + (h.page.isEmpty() ? "" : "#" + h.page)); return; }
         s.pages.markNow = h.r;
         s.pages.markPage = h.page;
         if (h.r != null) s.pages.show(h.page, h.r); else for (int k = 0; k < s.cfg.pages.size(); k++) if (s.cfg.pages.get(k).id.equals(h.page)) s.pages.goTo(k, true);
         s.pages.all();
-        count.setText((at + 1) + " / " + hits.size());
+        count.setText((at + 1) + " / " + l.size());
         ui.keyboard(field, false);
     }
 
     private void fill(boolean busy) {
         list.removeAllViews();
-        count.setText(q().isEmpty() ? "" : hits.isEmpty() ? (busy ? "…" : "0") : "" + hits.size());
+        List<Hit> l = visible();
+        at = -1;
+        count.setText(q().isEmpty() ? "" : l.isEmpty() ? (busy ? "…" : "0") : "" + l.size());
         place(!q().isEmpty());
         if (q().isEmpty()) return;
-        if (hits.isEmpty() && !busy) { TextView t = ui.hint("No match for “" + q() + "”"); t.setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); list.addView(t); }
+        if (l.isEmpty() && !busy) { TextView t = ui.hint("No match for “" + q() + "”"); t.setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); list.addView(t); }
         if (!all && !ink) {
             boolean unread = false;
             for (EdConfig.Page p : s.cfg.pages) { String k = key(p); if (!k.isEmpty() && !read.containsKey(k)) unread = true; }
             if (unread) list.addView(ui.menuRow(new Ui.Item("scan-text", "Search my handwriting too", this::readInk).sub("Reads this notebook's writing on the device"), null));
         }
-        for (int i = 0; i < Math.min(120, hits.size()); i++) {
-            Hit h = hits.get(i);
+        for (int i = 0; i < Math.min(120, l.size()); i++) {
+            Hit h = l.get(i);
             final int k = i;
             list.addView(ui.menuRow(new Ui.Item(null, h.text, () -> to(k)).sub(h.kind + (h.number > 0 ? " · page " + h.number : "")), null));
         }

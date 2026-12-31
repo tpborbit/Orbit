@@ -6,14 +6,23 @@ import android.content.Intent;
 import android.net.Uri;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.view.Gravity;
 import android.view.View;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import androidx.core.content.FileProvider;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -25,64 +34,242 @@ final class ExportSheet {
     private static Ui.Pop busy;
     private static Ui.Slide bar;
 
-    static void open(EditorScreen s) { open(s, null); }
+    static void open(EditorScreen s) { open(s, (JSONArray) null); }
+    static final String[] TAPE_MODES = {"as", "covered", "removed"};
+    private static final String[] TAPE_NOTES = {
+        "Tapes you opened stay open. Words under a tape can still be copied from an editable PDF; choose All covered to hide them.",
+        "A practice sheet: every tape is covered. Pages with tape become pictures, so nothing under it can be read or copied.",
+        "An answer sheet: no tapes. Your notebook keeps them."};
+
+    /** the pages with a tape on them (their owners) */
+    static Set<String> pagesWithTape(EditorScreen s) {
+        Set<String> l = new HashSet<>();
+        for (EdObj o : s.model.objs.values()) {
+            String k = o.data().optString("kind");
+            if ("shape".equals(o.type) && (k.equals("tape") || k.equals("washi")) && !s.model.hidden.contains(o.layer())) l.add(o.owner);
+        }
+        return l;
+    }
+
+    /** only: pages already picked (the page menu, the page list); they open under Choose */
     static void open(EditorScreen s, JSONArray only) {
         Ui ui = s.ui;
         LinearLayout c = ui.col();
         c.setPadding(ui.px(20), 0, ui.px(20), ui.px(20));
-        String[] format = {"pdf"}, pages = {only != null ? "only" : "all"};
-        boolean[] ink = {true}, back = {true}, flat = {false}, inv = {s.cfg.invert};
-        LinearLayout more = ui.col();
-        c.addView(ui.head("As"));
+        int n = s.cfg.pages.size();
         String[] fs = {"pdf", "png", "orbit"};
-        Runnable show = () -> more.setVisibility(format[0].equals("orbit") ? View.GONE : View.VISIBLE);
-        c.addView(ui.segments(new String[] {"PDF", "Pictures", "Samut file"}, 0, i -> { format[0] = fs[i]; show.run(); }));
-        c.addView(ui.hint("A Samut file opens in Samut with everything still editable. Good for LINE."));
-        android.widget.EditText range = ui.field("Like 1-3, 5", "");
-        range.setContentDescription("Pages to export");
-        if (!s.cfg.board) {
-            more.addView(ui.head("Pages"));
-            String[] ps = only != null ? new String[] {"only", "all", "some"} : new String[] {"all", "this", "some"};
-            range.setVisibility(View.GONE);
-            more.addView(ui.segments(only != null ? new String[] {only.length() == 1 ? "This page" : "Chosen (" + only.length() + ")", "All", "Some…"} : new String[] {"All", "This page", "Some…"}, 0, i -> { pages[0] = ps[i]; range.setVisibility(ps[i].equals("some") ? View.VISIBLE : View.GONE); }));
-            more.addView(range, ui.m(Ui.full(), 0, 8, 0, 0));
+        String[] format = {s.prefs.getString("export-format", "pdf")};
+        // all, this page, flagged, choose (tiles); tapes always start "as they are": a remembered "All removed" could hand out the answers
+        int[] range = {only != null ? 3 : Math.max(0, Math.min(2, s.prefs.getInt("export-range", 0)))}, tapes = {0};
+        boolean[] ink = {s.prefs.getBoolean("export-ink", true)}, back = {s.prefs.getBoolean("export-back", true)}, flat = {s.prefs.getBoolean("export-flat", false)}, inv = {s.cfg.invert};
+        TreeSet<Integer> chosen = new TreeSet<>();
+        if (only != null) for (int i = 0; i < n; i++) for (int k = 0; k < only.length(); k++) if (s.cfg.pages.get(i).id.equals(only.optString(k))) chosen.add(i);
+        Set<String> taped = pagesWithTape(s);
+
+        LinearLayout pagesBox = ui.col(), include = ui.col(), tapeBox = ui.col(), pdfBox = ui.col();
+        LinearLayout chooser = ui.col();
+        TextView count = ui.text("", 13, ui.accent), error = ui.text("", 12.5, ui.red);
+        count.setTypeface(Ui.MEDIUM);
+        EditText typed = ui.field("Or type pages: 1-3, 5, 8-", "");
+        typed.setContentDescription("Pages to export");
+        Ui.Flow tiles = ui.flow(8);
+        List<View> marks = new ArrayList<>();
+        boolean[] syncing = {false};
+
+        Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            chooser.setVisibility(range[0] == 3 ? View.VISIBLE : View.GONE);
+            count.setText(chosen.size() + (chosen.size() == 1 ? " page" : " pages") + " picked");
+            for (int i = 0; i < marks.size(); i++) marks.get(i).setVisibility(chosen.contains(i) ? View.VISIBLE : View.INVISIBLE);
+            boolean whole = format[0].equals("orbit");
+            pagesBox.setVisibility(whole || s.cfg.board ? View.GONE : View.VISIBLE);
+            include.setVisibility(whole ? View.GONE : View.VISIBLE);
+            pdfBox.setVisibility(format[0].equals("pdf") ? View.VISIBLE : View.GONE);
+            boolean matter = false;
+            if (!whole && !taped.isEmpty()) for (int i : picked(s, range[0], chosen)) matter |= taped.contains(s.cfg.pages.get(i).owner);
+            tapeBox.setVisibility(matter ? View.VISIBLE : View.GONE);
+            boolean bad = range[0] == 3 && typed.getText().toString().trim().length() > 0 && parseRange(typed.getText().toString(), n) == null;
+            error.setText(bad ? "Pages like 1-3, 5, 8-" : !ink[0] && !back[0] ? "Include at least one of the two." : "");
+            error.setVisibility(error.getText().length() > 0 ? View.VISIBLE : View.GONE);
+        };
+        Runnable write = () -> { syncing[0] = true; typed.setText(rangeText(chosen)); syncing[0] = false; };
+        typed.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence a, int b, int k, int d) {}
+            @Override public void onTextChanged(CharSequence a, int b, int k, int d) {}
+            @Override public void afterTextChanged(android.text.Editable e) {
+                if (syncing[0]) return;
+                // typing a range lights up its tiles
+                List<Integer> l = parseRange(e.toString(), n);
+                if (l != null) { chosen.clear(); chosen.addAll(l); } else if (e.toString().trim().isEmpty()) chosen.clear();
+                refresh[0].run();
+            }
+        });
+
+        // Pages
+        pagesBox.addView(ui.head("Pages"));
+        int flagged = 0;
+        for (EdConfig.Page p : s.cfg.pages) if (p.flagged) flagged++;
+        pagesBox.addView(ui.segments(new String[] {"All", "This page", "Flagged (" + flagged + ")", "Choose"}, range[0], i -> {
+            range[0] = i;
+            if (i < 3) s.prefs.edit().putInt("export-range", i).apply();
+            // Choose starts from this page when nothing is picked yet
+            if (i == 3 && chosen.isEmpty()) chosen.add(s.pages.currentPage());
+            if (i == 3) { fillTiles(s, tiles, marks, chosen, () -> { write.run(); refresh[0].run(); }); write.run(); }
+            refresh[0].run();
+        }));
+        LinearLayout quick = ui.row();
+        quick.addView(count, ui.grow(-2));
+        String[] names = {"Select all", "None", "Flagged"};
+        for (int k = 0; k < 3; k++) {
+            int which = k;
+            TextView b = ui.text(names[k], 14, ui.accent);
+            b.setTypeface(Ui.MEDIUM);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(ui.px(8), 0, ui.px(8), 0);
+            b.setContentDescription(names[k]);
+            b.setOnClickListener(v -> {
+                chosen.clear();
+                if (which != 1) for (int i = 0; i < n; i++) if (which == 0 || s.cfg.pages.get(i).flagged) chosen.add(i);
+                write.run();
+                refresh[0].run();
+            });
+            quick.addView(b, ui.size(-2, 48));
         }
-        more.addView(ui.toggle("Your writing", null, true, v -> ink[0] = v));
-        more.addView(ui.toggle("Page background", "The PDF or paper under your writing", true, v -> back[0] = v));
-        more.addView(ui.toggle("Flatten", "Everything becomes part of the page (can't be moved in other apps)", false, v -> flat[0] = v));
-        more.addView(ui.toggle("Inverted colours", null, inv[0], v -> inv[0] = v));
-        c.addView(more);
+        chooser.addView(quick);
+        ScrollView sc = ui.scroll(tiles);
+        sc.setOnTouchListener((v, e) -> { v.getParent().requestDisallowInterceptTouchEvent(true); return false; });
+        chooser.addView(sc, ui.size(-1, 230));
+        chooser.addView(typed, ui.m(Ui.full(), 0, 8, 0, 0));
+        pagesBox.addView(chooser);
+        c.addView(pagesBox);
+
+        // Include
+        include.addView(ui.head("Include"));
+        include.addView(ui.toggle("Writing, shapes, text and cards", null, ink[0], v -> { ink[0] = v; s.prefs.edit().putBoolean("export-ink", v).apply(); refresh[0].run(); }));
+        include.addView(ui.toggle("Page background (PDF / paper)", null, back[0], v -> { back[0] = v; s.prefs.edit().putBoolean("export-back", v).apply(); refresh[0].run(); }));
+        if (s.cfg.invert) include.addView(ui.toggle("Inverted colours (as on screen)", null, true, v -> inv[0] = v));
+        include.addView(error);
+        c.addView(include);
+
+        // Tapes: only when a chosen page has one
+        tapeBox.addView(ui.head("Tapes"));
+        TextView note = ui.hint(TAPE_NOTES[0]);
+        tapeBox.addView(ui.segments(new String[] {"As they are", "All covered", "All removed"}, 0, i -> { tapes[0] = i; note.setText(TAPE_NOTES[i]); }));
+        tapeBox.addView(note);
+        c.addView(tapeBox);
+
+        // Format
+        c.addView(ui.head("Format"));
+        c.addView(ui.segments(new String[] {"PDF", "Images (PNG)", "Samut file"}, format[0].equals("png") ? 1 : format[0].equals("orbit") ? 2 : 0, i -> {
+            format[0] = fs[i];
+            s.prefs.edit().putString("export-format", fs[i]).apply();
+            refresh[0].run();
+        }));
+        c.addView(ui.hint("Images: one picture per page. Samut file: the whole notebook (writing, recordings), opens fully editable in Samut, best for sending in LINE."));
+        pdfBox.addView(ui.head("PDF"));
+        pdfBox.addView(ui.segments(new String[] {"Editable (vector)", "Flattened"}, flat[0] ? 1 : 0, i -> { flat[0] = i == 1; s.prefs.edit().putBoolean("export-flat", flat[0]).apply(); }));
+        pdfBox.addView(ui.hint("Editable keeps the PDF’s text selectable and your ink sharp. Flattened turns each page into one picture."));
+        c.addView(pdfBox);
+
         Ui.Pop[] pop = new Ui.Pop[1];
         java.util.function.Consumer<String> go = w -> {
+            boolean whole = format[0].equals("orbit");
             JSONArray ids = new JSONArray();
-            if (format[0].equals("orbit") || pages[0].equals("all")) for (EdConfig.Page p : s.cfg.pages) ids.put(p.id);
-            else if (pages[0].equals("this")) ids.put(s.pageId());
-            else if (pages[0].equals("only")) ids = only;
-            else ids = parse(s, range.getText().toString());
-            if (ids.length() == 0) { ui.toast("Type the pages, like 1-3, 5"); return; }
-            if (!ink[0] && !back[0]) { ui.toast("Keep the writing or the background"); return; }
+            for (int i : whole ? picked(s, 0, chosen) : picked(s, s.cfg.board ? 0 : range[0], chosen)) ids.put(s.cfg.pages.get(i).id);
+            if (ids.length() == 0) { ui.toast(range[0] == 2 ? "No pages are flagged" : "Choose some pages"); return; }
+            if (!ink[0] && !back[0]) { ui.toast("Include at least one of the two."); return; }
             to = w;
             pop[0].close();
-            wait(s, format[0].equals("orbit") ? "Making the Samut file…" : format[0].equals("png") ? "Making the pictures…" : "Making the PDF…");
-            s.cmd("export", "pageIds", ids, "format", format[0], "mode", flat[0] ? "flatten" : "vector", "annotations", ink[0], "background", back[0], "invert", inv[0]);
+            wait(s, whole ? "Making the Samut file…" : format[0].equals("png") ? "Making the pictures…" : "Making the PDF…");
+            s.cmd("export", "pageIds", ids, "format", format[0], "mode", flat[0] ? "flatten" : "vector", "annotations", ink[0], "background", back[0], "invert", inv[0],
+                "tapes", tapeBox.getVisibility() == View.VISIBLE ? TAPE_MODES[tapes[0]] : "as");
         };
-        c.addView(ui.button("Share…", true, () -> go.accept("share")), ui.m(Ui.full(), 0, 16, 0, 0));
+        c.addView(ui.button("Share / Save", true, () -> go.accept("share")), ui.m(Ui.full(), 0, 16, 0, 0));
         LinearLayout r = ui.row();
-        r.addView(ui.button("Save to device", false, () -> go.accept("save")), ui.grow(-2));
-        r.addView(ui.button("Print", false, () -> { if (format[0].equals("orbit")) ui.toast("Choose PDF to print"); else { format[0] = "pdf"; go.accept("print"); } }), ui.m(ui.grow(-2), 10, 0, 0, 0));
+        r.addView(ui.button("Present", false, () -> { pop[0].close(); Present.open(s); }), ui.grow(-2));
+        r.addView(ui.button("Save to device", false, () -> go.accept("save")), ui.m(ui.grow(-2), 10, 0, 0, 0));
+        r.addView(ui.button("Print", false, () -> { if (format[0].equals("orbit")) format[0] = "pdf"; go.accept("print"); }), ui.m(ui.grow(-2), 10, 0, 0, 0));
         c.addView(r, ui.m(Ui.full(), 0, 10, 0, 0));
-        pop[0] = ui.sheet("Share or export", ui.scroll(c), 460, 0);
+        if (range[0] == 3) { fillTiles(s, tiles, marks, chosen, () -> { write.run(); refresh[0].run(); }); write.run(); }
+        refresh[0].run();
+        pop[0] = ui.sheet("Export", ui.scroll(c), 540, 0);
     }
-    static JSONArray parse(EditorScreen s, String t) {
-        JSONArray a = new JSONArray();
-        java.util.TreeSet<Integer> l = new java.util.TreeSet<>();
-        for (String x : t.split("[,\\s]+")) try {
-            String[] q = x.split("[-–]");
-            int i = Integer.parseInt(q[0].trim()), j = q.length > 1 ? Integer.parseInt(q[1].trim()) : i;
-            for (int k = Math.max(1, Math.min(i, j)); k <= Math.min(s.cfg.pages.size(), Math.max(i, j)); k++) l.add(k);
-        } catch (Exception ignored) {}
-        for (int i : l) a.put(s.cfg.pages.get(i - 1).id);
-        return a;
+
+    /** the pages a choice means (0-based) */
+    static List<Integer> picked(EditorScreen s, int range, TreeSet<Integer> chosen) {
+        List<Integer> l = new ArrayList<>();
+        if (range == 1) l.add(s.pages.currentPage());
+        else if (range == 3) l.addAll(chosen);
+        else for (int i = 0; i < s.cfg.pages.size(); i++) if (range == 0 || s.cfg.pages.get(i).flagged) l.add(i);
+        return l;
+    }
+
+    /** the tiles: tap to pick */
+    private static void fillTiles(EditorScreen s, Ui.Flow tiles, List<View> marks, TreeSet<Integer> chosen, Runnable changed) {
+        if (tiles.getChildCount() > 0) return;
+        Ui ui = s.ui;
+        for (int i = 0; i < s.cfg.pages.size(); i++) {
+            int k = i;
+            EdConfig.Page p = s.cfg.pages.get(i);
+            int w = ui.px(72), h = (int) (w * Math.min(1.6, p.h / Math.max(1, p.w)));
+            LinearLayout t = ui.col();
+            t.setGravity(Gravity.CENTER_HORIZONTAL);
+            FrameLayout f = new FrameLayout(s.getContext());
+            ImageView pic = new ImageView(s.getContext());
+            pic.setScaleType(ImageView.ScaleType.FIT_XY);
+            pic.setBackground(ui.round(s.pages.paperColor(), 4, true));
+            f.addView(pic, new FrameLayout.LayoutParams(-1, -1));
+            View mark = new View(s.getContext());
+            android.graphics.drawable.GradientDrawable g = ui.round(ui.wash(0.22), 4, false);
+            g.setStroke(ui.px(2.6), ui.accent);
+            mark.setBackground(g);
+            f.addView(mark, new FrameLayout.LayoutParams(-1, -1));
+            marks.add(mark);
+            t.addView(f, new LinearLayout.LayoutParams(w, h));
+            TextView n = ui.text(String.valueOf(k + 1), 12, ui.soft);
+            n.setGravity(Gravity.CENTER);
+            t.addView(n);
+            t.setContentDescription("Page " + (k + 1) + " tile");
+            t.setOnClickListener(v -> { if (!chosen.remove(k)) chosen.add(k); changed.run(); });
+            tiles.addView(t);
+            // one picture a turn, so a long notebook opens at once
+            if (i < 120) pic.postDelayed(() -> { try { pic.setImageBitmap(s.pages.thumb(p, w)); } catch (OutOfMemoryError ignored) {} }, 30L * i);
+        }
+    }
+
+    /** "1, 3-5, 9" for the picked pages */
+    static String rangeText(TreeSet<Integer> l) {
+        List<String> parts = new ArrayList<>();
+        int from = -1, last = -1;
+        for (int i : l) {
+            if (from >= 0 && i == last + 1) { last = i; continue; }
+            if (from >= 0) parts.add(from == last ? "" + (from + 1) : (from + 1) + "-" + (last + 1));
+            from = last = i;
+        }
+        if (from >= 0) parts.add(from == last ? "" + (from + 1) : (from + 1) + "-" + (last + 1));
+        return String.join(", ", parts);
+    }
+    /** "1-3, 5, 8-" as 0-based pages, or null when it doesn't read */
+    static List<Integer> parseRange(String text, int count) {
+        List<Integer> out = new ArrayList<>();
+        boolean any = false;
+        for (String raw : text.split("[,;]")) {
+            String part = raw.trim();
+            if (part.isEmpty()) continue;
+            any = true;
+            try {
+                String[] q = part.split("[-–—]", -1);
+                int a, b;
+                if (q.length == 1) a = b = Integer.parseInt(part);
+                else if (q.length == 2 && !(q[0].trim().isEmpty() && q[1].trim().isEmpty())) {
+                    a = q[0].trim().isEmpty() ? 1 : Integer.parseInt(q[0].trim());
+                    b = q[1].trim().isEmpty() ? count : Integer.parseInt(q[1].trim());
+                } else return null;
+                if (a < 1 || b < 1 || a > count || b > count) return null;
+                for (int i = Math.min(a, b); i <= Math.max(a, b); i++) if (!out.contains(i - 1)) out.add(i - 1);
+            } catch (NumberFormatException e) { return null; }
+        }
+        return any ? out : null;
     }
     private static void wait(EditorScreen s, String t) {
         LinearLayout c = s.ui.col();

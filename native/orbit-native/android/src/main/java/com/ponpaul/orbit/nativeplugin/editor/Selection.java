@@ -175,7 +175,8 @@ final class Selection {
             add(l, "rotate-cw", "Rotate 90°", this::quarter);
             add(l, "replace", "Replace picture", () -> s.pictures.replace(one));
             if (one.data().optString("originalFileId").isEmpty()) add(l, "wand-2", "Cut out the background", () -> s.pictures.cutOut(one));
-            else add(l, "image", "Put the background back", () -> s.pictures.uncut(one));
+            else { add(l, "eraser", "Fix the cut-out", () -> s.pictures.fix(one)); add(l, "image", "Put the background back", () -> s.pictures.uncut(one)); }
+            add(l, "scan-text", "Text in picture", () -> s.pictures.text(one));
         }
         if (types.contains("image") || types.contains("shape")) add(l, "contrast", "Opacity", this::opacity);
         if (words) add(l, "scan-text", "Read text", () -> new HandRead(s).read(s.pages.selected(), false));
@@ -257,6 +258,24 @@ final class Selection {
         for (int z : new int[] {100, 75, 50, 25}) l.add(new Ui.Item(null, z + "%", () -> change(o -> "image".equals(o.type) || "shape".equals(o.type) ? o.with(d -> d.put("opacity", z / 100.0)) : null)));
         ui.menu(at, "Opacity", l, 180);
     }
+    /** any angle, about its middle */
+    private void rotation(View at, String id) {
+        EdObj o = s.model.objs.get(id);
+        if (o == null) return;
+        LinearLayout c = ui.slider("Rotation", ((o.rot % 360) + 540) % 360 - 180, -180, 180, v -> Math.round(v) + "°", v -> {});
+        Ui.Slide sl = (Ui.Slide) c.getTag();
+        sl.done = () -> change(x -> turned(x, Math.round(sl.value)));
+        ui.pop(c, at, 280);
+    }
+    private static EdObj turned(EdObj o, double to) {
+        EdObj n = o.dup();
+        double[] m = o.toPage(o.w / 2, o.h / 2);
+        n.rot = (to + 360) % 360;
+        double[] q = n.toPage(o.w / 2, o.h / 2);
+        n.x += m[0] - q[0]; n.y += m[1] - q[1];
+        n.stamp();
+        return n;
+    }
     /** a quarter turn about its middle */
     void quarter() {
         change(o -> {
@@ -287,6 +306,14 @@ final class Selection {
         if (ink) {
             l.add(new Ui.Item("scan-text", "Read text", () -> new HandRead(s).read(items, false)));
             l.add(new Ui.Item("text-cursor-input", "Convert to text", () -> new HandRead(s).read(items, true)));
+            l.add(new Ui.Item("square-pen", "Edit words", () -> editWords(items)));
+            l.add(new Ui.Item("sticker", "Save as sticker", () -> {
+                android.graphics.RectF box = s.pages.selectionBox();
+                if (box == null) return;
+                box.inset(-4, -4);
+                s.cmd("store-file", "reqId", "", "data", Pictures.b64(Pictures.png(s.pages.picture(s.pages.selPage, box, 3, true))), "name", "Sticker", "type", "image/png", "sticker", true);
+                ui.toast("Saved to My stickers");
+            }));
         }
         if (text) l.add(new Ui.Item("signature", "Turn into my handwriting", () -> toHandwriting(items)));
         if (s.cfg.layers.length() > 0) l.add(new Ui.Item("layers", "Move to layer", () -> layers(at)));
@@ -295,13 +322,14 @@ final class Selection {
         l.add(new Ui.Item("files", "Duplicate", s.pages::duplicateSelection));
         l.add(new Ui.Item("link-2", one != null && one.link() != null ? "Edit link…" : "Add link…", () -> link(items.get(0))));
         if (items.size() > 1 || grouped) l.add(new Ui.Item(grouped ? "ungroup" : "group", grouped ? "Ungroup" : "Group", () -> { String g = EdObj.newId(); change(o -> { EdObj n = o.dup(); n.set("groupId", grouped ? null : g); n.stamp(); return n; }); }));
+        if (items.size() > 1) l.add(new Ui.Item("between-horizontal-start", "Line up…", () -> align(at)));
+        l.add(new Ui.Item("rotate-cw", "Rotate 90°", this::quarter));
+        if (one != null && !"connector".equals(one.type)) l.add(new Ui.Item("rotate-cw", "Rotation…", () -> rotation(at, one.id)));
         l.add(new Ui.Item("bring-to-front", "Bring to front", () -> order(true)));
         l.add(new Ui.Item("send-to-back", "Send to back", () -> order(false)));
         l.add(new Ui.Item("lock", "Lock", () -> { change(o -> { EdObj n = o.dup(); n.set("locked", true); n.stamp(); return n; }); s.pages.clearSelection(); ui.toast("Locked. Hold it to unlock"); }));
         if (!s.cfg.board) l.add(new Ui.Item("graduation-cap", "Flash card…", () -> new FlashCard(s).open()));
         l.add(new Ui.Item("camera", "Screenshot", () -> shot(at)));
-        if (items.size() > 1) l.add(new Ui.Item("between-horizontal-start", "Line up…", () -> align(at)));
-        l.add(new Ui.Item("rotate-cw", "Rotate 90°", this::quarter));
         if (one != null && "image".equals(one.type)) {
             l.add(new Ui.Item("scan-text", "Text in picture (OCR)", () -> { RectF r = one.pageBounds(); EdConfig.Page p = s.pages.selPage; Bitmap b = s.pages.picture(p, r, 3, false); ui.toast("Reading the text…"); ReadArea.read(s, b, t -> ReadArea.show(s, t, p, r)); }));
             l.add(new Ui.Item("scaling", "Original size", () -> change(o -> { EdObj n = o.dup(); JSONObject c = o.data().optJSONObject("crop"); double nw = c != null ? c.optDouble("width") : o.data().optDouble("naturalWidth", o.w), nh = c != null ? c.optDouble("height") : o.data().optDouble("naturalHeight", o.h), k = Math.min(1, s.pages.selPage.w * 0.95 / nw); n.w = nw * k; n.h = nh * k; n.stamp(); return n; })));
@@ -425,6 +453,17 @@ final class Selection {
     }
     /** the page inside the selection's frame */
     Bitmap shot(float k) { RectF r = s.pages.selectionBox(); if (r == null) return null; r.inset(-6, -6); return s.pages.picture(s.pages.selPage, r, k, false); }
+
+    /** read what the writing says, correct it, write it again in My handwriting */
+    private void editWords(List<EdObj> items) {
+        List<List<EdObj>> lines = HandRead.lines(items);
+        if (lines.isEmpty()) return;
+        List<EdObj> ink = new ArrayList<>();
+        for (List<EdObj> l : lines) ink.addAll(l);
+        EdConfig.Page p = s.pages.selPage;
+        ui.toast("Reading…");
+        HandRead.reader(s.prefs.getString("read-lang", "en-US"), r -> HandRead.words(r, lines, 0, new StringBuilder(), t -> ConvertText.sheet(s, t, ink, p)), ui::toast);
+    }
 
     private void toHandwriting(List<EdObj> items) { EdConfig.Page p = s.pages.selPage; s.pages.clearSelection(); toHandwriting(items, p); }
     /** text boxes being written by hand: request → the box */

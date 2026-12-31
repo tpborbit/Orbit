@@ -18,33 +18,88 @@ final class MoreMenu {
     private final Ui ui;
     MoreMenu(EditorScreen s) { this.s = s; ui = s.ui; }
 
+    /** the iPad's order and words (updatePageMenu), then what only Android has */
     void open(View at) {
         List<Ui.Item> l = new ArrayList<>();
         boolean board = s.cfg.board;
-        l.add(new Ui.Item("share", "Share or export…", () -> ExportSheet.open(s)));
-        l.add(new Ui.Item("search", "Search", s::openSearch));
-        l.add(new Ui.Item("maximize", s.full ? "Leave full screen" : "Full screen", () -> s.setFull(!s.full)));
-        l.add(new Ui.Item("presentation", "Present", () -> Present.open(s)));
-        l.add(new Ui.Item("zoom-in", "View…", () -> view(at)));
+        boolean saved = !s.model.unsaved();
+        l.add(new Ui.Item(saved ? "check" : "history", saved ? "All changes saved" : "Saving…", null).off(true));
+        int i = s.pages.currentPage(), n = s.cfg.pages.size();
+        // a phone has no room for these in the top bar
+        if (ui.phone() && !board) {
+            l.add(Ui.LINE);
+            l.add(new Ui.Item("chevron-left", "Previous page", () -> s.pages.goTo(i - 1, true)).off(i <= 0));
+            l.add(new Ui.Item("chevron-right", "Next page", () -> s.pages.goTo(i + 1, true)).off(i >= n - 1));
+            l.add(new Ui.Item("hash", "Go to page…", s::goToPage));
+        }
+        if (ui.phone() || board) {
+            l.add(Ui.LINE);
+            l.add(new Ui.Item("search", "Search", s::openSearch));
+            l.add(new Ui.Item("zoom-in", "Zoom in", () -> s.pages.zoomBy(1.25f)));
+            l.add(new Ui.Item("zoom-out", "Zoom out", () -> s.pages.zoomBy(0.8f)));
+            l.add(new Ui.Item("scan", "Fit page", s.pages::fitPage));
+        }
         l.add(Ui.LINE);
         if (!board) {
-            l.add(new Ui.Item("file-text", "This page…", () -> ui.menu(at, "Page " + (s.pages.currentPage() + 1), PagesPanel.items(s, s.pages.currentPage()), 280)));
-            l.add(new Ui.Item("plus", "Add pages…", () -> new AddPages(s).open()));
-            l.add(new Ui.Item("notebook-text", "Make a handout…", () -> handout(at)));
+            l.add(new Ui.Item("share", "Export / Share…", () -> ExportSheet.open(s)));
+            l.add(new Ui.Item("layers", "Layers…", () -> layers(at)));
+            l.add(new Ui.Item("square", "Around the pages", () -> around(at)));
         }
-        l.add(new Ui.Item("layers", "Layers…", () -> layers(at)));
-        l.add(new Ui.Item("mic", "Recordings…", s.recordings::open));
-        l.add(new Ui.Item("graduation-cap", "Study…", () -> study(at)));
-        l.add(new Ui.Item("timer", "Focus timer…", () -> new FocusPanel(s).open(at)));
+        l.add(new Ui.Item("timer", "Focus", () -> new FocusPanel(s).open(at)));
         l.add(new Ui.Item("calculator", "Calculator", () -> new Calculator(s).open()));
+        if (!board) {
+            l.add(new Ui.Item("presentation", "Present", () -> Present.open(s)));
+            l.add(Ui.LINE);
+            l.add(new Ui.Item("eye-off", "Hide a colour", () -> hide(at)));
+            if (!s.pages.quiz.isEmpty()) l.add(new Ui.Item("eye", "Show all colours", () -> { s.pages.quiz.clear(); s.pages.quizOpen.clear(); s.pages.all(); }));
+            l.add(new Ui.Item("contrast", "Invert colours", this::invert).on(s.cfg.invert));
+            l.add(new Ui.Item("file-plus", "Add pages…", () -> new AddPages(s).open()));
+            l.add(new Ui.Item("history", "Version history…", () -> s.close("versions")));
+            l.add(new Ui.Item("notebook-text", "Make a handout", () -> handout(at)));
+            EdConfig.Page p = s.cfg.pages.get(i);
+            l.add(new Ui.Item("copy", "Copy page", () -> s.cmd("pages-copy", "pageIds", new JSONArray().put(p.id))));
+            int clip = s.cfg.pageClip;
+            l.add(new Ui.Item("clipboard-paste", clip > 1 ? "Paste " + clip + " pages after this one" : "Paste page after this one", () -> s.cmd("pages-paste")).off(clip == 0));
+            l.add(new Ui.Item("files", "Duplicate page", () -> s.cmd("page-duplicate")));
+            l.add(new Ui.Item("rotate-cw", "Rotate page", () -> s.cmd("page-rotate")));
+            l.add(new Ui.Item("flag", p.flagged ? "Unflag page" : "Flag page", () -> s.cmd("page-flag")));
+            l.add(new Ui.Item("history", "Review this page later", () -> s.cmd("review-page")));
+            l.add(new Ui.Item("highlighter", "Flashcards from highlights", () -> s.cmd("cards-from-highlights")));
+            l.add(new Ui.Item("arrow-up", "Move page up", () -> s.cmd("page-move", "to", i - 1)).off(i <= 0));
+            l.add(new Ui.Item("arrow-down", "Move page down", () -> s.cmd("page-move", "to", i + 1)).off(i >= n - 1));
+            l.add(new Ui.Item("trash-2", "Delete page", () -> {
+                int on = s.model.on(p.owner).size();
+                ui.confirm("Remove page " + (i + 1) + "?", (on > 0 ? "Its " + on + " item" + (on == 1 ? "" : "s") + " will be deleted. " : "") + "The original PDF file is not changed.", "Remove page", true, () -> s.cmd("page-delete", "pageId", p.id));
+            }).danger().off(n < 2));
+        }
         l.add(Ui.LINE);
-        l.add(new Ui.Item("contrast", "Invert colours", this::invert).on(s.cfg.invert));
+        l.add(new Ui.Item("maximize", s.full ? "Leave full screen" : "Full screen", () -> s.setFull(!s.full)));
+        l.add(new Ui.Item("mic", "Recordings…", s.recordings::open));
+        l.add(new Ui.Item("bandage", "Cover all tapes", () -> s.tapes(false)));
+        l.add(new Ui.Item("eye", "Peek at all tapes", () -> s.tapes(true)));
         l.add(new Ui.Item("pencil", "Rename…", s::rename));
         l.add(new Ui.Item("sliders-horizontal", "Toolbar settings…", () -> new BarSettings(s, s.bar).open(at)));
-        if (!board) l.add(new Ui.Item("history", "Earlier versions…", () -> s.close("versions")));
         if (!board) l.add(new Ui.Item("app-window", "Open in the classic editor", () -> s.close("classic")));
         l.add(new Ui.Item("keyboard", "Shortcuts and gestures", this::help));
-        ui.menu(at, null, l, 296);
+        ui.menu(at, board ? s.cfg.title : "Page " + (i + 1), l, 296);
+    }
+
+    static final String[][] DESK_LIGHT = {{"#f6f6f6", "Light grey"}, {"#ffffff", "White"}, {"#f3efe6", "Warm paper"}, {"#dbdbdb", "Grey"}, {"#121217", "Dark"}};
+    static final String[][] DESK_DARK = {{"#121217", "Dark"}, {"#000000", "Black"}, {"#2a2a2e", "Charcoal"}, {"#3a3a40", "Slate"}, {"#f6f6f6", "Light grey"}};
+
+    /** the colour around the pages: one for the light theme, one for the dark */
+    void around(View at) {
+        List<Ui.Item> l = new ArrayList<>();
+        l.add(new Ui.Item("sun", "Light theme", () -> desk(at, false)));
+        l.add(new Ui.Item("moon", "Dark theme", () -> desk(at, true)));
+        ui.menu(at, "Around the pages", l, 250);
+    }
+    private void desk(View at, boolean dark) {
+        String now = s.prefs.getString(dark ? "desk-dark" : "desk-light", dark ? "#121217" : "#f6f6f6");
+        List<Ui.Item> l = new ArrayList<>();
+        for (String[] c : dark ? DESK_DARK : DESK_LIGHT) l.add(new Ui.Item("square", c[1], () -> s.setDesk(c[0], dark)).color(NotebookView.parseColor(c[0], 1)).on(c[0].equalsIgnoreCase(now)));
+        l.add(new Ui.Item("palette", "Custom colour…", () -> new ColorPanel(s, "ink").open(at, now, -1, hex -> s.setDesk(hex, dark))));
+        ui.menu(at, dark ? "Around the pages · dark theme" : "Around the pages · light theme", l, 270);
     }
 
     /** the slides made smaller, with ruled lines for notes: a new notebook */
@@ -71,18 +126,6 @@ final class MoreMenu {
         for (EdObj o : s.model.objs.values()) o.drawn = null;
         s.pages.all();
         if (s.pagesPanel != null) s.pagesPanel.reload();
-    }
-
-    void study(View at) {
-        List<Ui.Item> l = new ArrayList<>();
-        l.add(new Ui.Item("eye-off", s.pages.quiz.isEmpty() ? "Hide a colour…" : "Show all colours", () -> { if (s.pages.quiz.isEmpty()) hide(at); else { s.pages.quiz.clear(); s.pages.quizOpen.clear(); s.pages.all(); } }));
-        l.add(new Ui.Item("bandage", "Cover all tapes", () -> s.tapes(false)));
-        l.add(new Ui.Item("eye", "Peek at all tapes", () -> s.tapes(true)));
-        if (!s.cfg.board) {
-            l.add(new Ui.Item("highlighter", "Flash cards from highlights", () -> s.cmd("cards-from-highlights")));
-            l.add(new Ui.Item("history", "Review this page later", () -> s.cmd("review-page")));
-        }
-        ui.menu(at, "Study", l, 280);
     }
 
     /** covers everything in the colours you choose, word by word; tap a cover to look */

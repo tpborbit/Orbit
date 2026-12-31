@@ -130,6 +130,13 @@ public class OrbitNativePlugin extends Plugin {
     }
 
     @Override
+    protected void handleOnStop() {
+        super.handleOnStop();
+        // locked notebooks ask again next time
+        NotebookLock.unlocked.clear();
+    }
+
+    @Override
     protected void handleOnResume() {
         super.handleOnResume();
         stopService();
@@ -535,6 +542,31 @@ public class OrbitNativePlugin extends Plugin {
 
     // MARK: the native notebook editor (same messages as the iPad's: openEditor / editorSnapshots in,
     // editorSave / editorCommand / editorClosed out)
+
+    // MARK: locked notebooks
+
+    @PluginMethod
+    public void notebookUnlock(PluginCall call) {
+        String id = call.getString("id", ""), title = call.getString("title", "Notebook");
+        if (NotebookLock.unlocked.contains(id)) { unlockAnswer(call, true); return; }
+        if (!NotebookLock.possible(getContext())) {
+            JSObject r = new JSObject(); r.put("ok", false); r.put("reason", "Set a screen lock in the phone’s settings first"); call.resolve(r); return;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getActivity().runOnUiThread(() -> NotebookLock.ask(getActivity(), title, ok -> unlockAnswer(call, ok)));
+        } else {
+            android.content.Intent i = NotebookLock.page(getContext(), title);
+            if (i == null) unlockAnswer(call, false); else startActivityForResult(call, i, "unlockResult");
+        }
+    }
+    @com.getcapacitor.annotation.ActivityCallback
+    private void unlockResult(PluginCall call, androidx.activity.result.ActivityResult result) {
+        if (call != null) unlockAnswer(call, result.getResultCode() == android.app.Activity.RESULT_OK);
+    }
+    private void unlockAnswer(PluginCall call, boolean ok) {
+        if (ok) NotebookLock.unlocked.add(call.getString("id", ""));
+        JSObject r = new JSObject(); r.put("ok", ok); call.resolve(r);
+    }
 
     private EditorScreen editor;
     private OnBackPressedCallback editorBack;

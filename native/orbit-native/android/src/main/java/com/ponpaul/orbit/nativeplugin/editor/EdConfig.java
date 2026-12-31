@@ -31,6 +31,8 @@ final class EdConfig {
     final List<String> inkPalette = new ArrayList<>(), highlighterPalette = new ArrayList<>();
     /** the toolbar's tools in order (Settings › Toolbar), layers, open notebooks */
     JSONArray toolbar = new JSONArray(), layers = new JSONArray(), openDocs = new JSONArray();
+    /** every folder and notebook, for the pages panel's Open tab */
+    JSONObject library;
     String toolbarSide = "top";
     boolean inputModeChanged;
     int pageClip;
@@ -65,6 +67,7 @@ final class EdConfig {
         if (d.optJSONArray("toolbar") != null) c.toolbar = d.optJSONArray("toolbar");
         if (d.optJSONArray("layers") != null) c.layers = d.optJSONArray("layers");
         if (d.optJSONArray("openDocs") != null) c.openDocs = d.optJSONArray("openDocs");
+        c.library = d.optJSONObject("library");
         c.toolbarSide = d.optString("toolbarSide", "top");
         c.pageClip = d.optInt("pageClip", 0);
         JSONObject theme = d.optJSONObject("theme");

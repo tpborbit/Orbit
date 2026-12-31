@@ -45,9 +45,17 @@ dependencies {
     implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
     // Scan pages: Google's document scanner (in Play services; nothing added to the app's size)
     implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1'
+    // Look Up without internet: the Wikipedia packs are XZ-packed; the translator works on the device
+    implementation 'org.tukaani:xz:1.9'
+    implementation 'com.google.mlkit:translate:17.0.3'
+    // Text in a picture, and a flash card's "Cover all" (in Play services too; Latin lettering)
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
     // Cut out the background (in Play services too)
     implementation 'com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1'
 }
+
+// Medicine & pharmacy from Wikipedia comes with the app: the same file the iPad carries
+android.sourceSets.main.assets.srcDirs += ['../ios/Sources/OrbitNativePlugin/Wiki']
 
 // screenshots and checks of the native editor on the build machine (src/test, no emulator needed)
 android.testOptions.unitTests.includeAndroidResources = true

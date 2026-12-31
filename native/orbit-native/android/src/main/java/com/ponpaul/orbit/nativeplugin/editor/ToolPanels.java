@@ -27,7 +27,7 @@ final class ToolPanels {
     static final String[][] KINDS = {{"text", "Text"}, {"heading", "Heading"}, {"checklist", "Checklist"}, {"sticky", "Sticky note"}, {"callout", "Callout"}};
     static final double[] SIZES = {10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80};
     static String kindName(String k) { for (String[] a : KINDS) if (a[0].equals(k)) return a[1]; return "Text"; }
-    static String fontName(String k) { for (String[] a : TextDraw.FONTS) if (a[0].equals(k)) return a[1]; return "System"; }
+    static String fontName(String k) { if (k.startsWith("ps:")) return Fonts.label(k); for (String[] a : TextDraw.FONTS) if (a[0].equals(k)) return a[1]; return "System"; }
     static final String[][] ONLY = {{"all", "All"}, {"pen", "Pen"}, {"pencil", "Pencil"}, {"highlighter", "Highlighter"}, {"shapes", "Shapes"}, {"text", "Text"}, {"pictures", "Pictures"}};
     static String onlyName(String k) { for (String[] a : ONLY) if (a[0].equals(k)) return a[1]; return "All"; }
     private void put(JSONObject o, String k, Object v) { ToolOptions.put(o, k, v); }
@@ -549,6 +549,7 @@ final class ToolPanels {
             r.setOnClickListener(v -> { pop[0].close(); pick.accept(a[0]); });
             c.addView(r);
         }
+        c.addView(ui.menuRow(new Ui.Item("search", "More fonts…", () -> { pop[0].close(); Fonts.more(s, now, pick); }), null));
         pop[0] = ui.pop(c, anchor, 280, 6);
     }
     void textSizes(View anchor, double now, DoubleConsumer pick) {
@@ -572,6 +573,7 @@ final class ToolPanels {
         c.addView(favourites(x -> { for (String k : FAV) if (x.has(k)) put(cfg.text, k, x.opt(k)); else if (!k.equals("variant")) cfg.text.remove(k); pop[0].close(); }, () -> cfg.text));
         c.addView(ui.slider("Size", cfg.text.optDouble("fontSize", 20), 8, 96, Ui::one, v -> put(cfg.text, "fontSize", Math.round(v))));
         c.addView(ui.toggle("Underline", null, cfg.text.optBoolean("underline"), v -> put(cfg.text, "underline", v)));
+        c.addView(ui.button("Convert text", false, () -> { pop[0].close(); ConvertText.sheet(s, "", null, s.page()); }), ui.m(Ui.full(), 0, 10, 0, 0));
         c.addView(ui.hint("Tap the page to type. Tap typed words to change them."));
         pop[0] = show(c, anchor, 344);
     }
@@ -596,18 +598,31 @@ final class ToolPanels {
                 if (o.optBoolean("underline")) t.setPaintFlags(t.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
                 t.setContentDescription("Favourite text look " + (i + 1));
                 final int k = i;
+                String name = o.optString("name");
+                if (!name.isEmpty()) t.setText(name);
                 t.setOnClickListener(v -> use.accept(o));
-                t.setOnLongClickListener(v -> { list.remove(k); pr.edit().putString("text-favs", list.toString()).apply(); fill[0].run(); return true; });
+                t.setOnLongClickListener(v -> {
+                    List<Ui.Item> m = new ArrayList<>();
+                    m.add(new Ui.Item("pen-line", "Rename", () -> ui.ask("Rename style", null, "Name", o.optString("name"), "OK", n -> { put(o, "name", n.trim()); pr.edit().putString("text-favs", list.toString()).apply(); fill[0].run(); })));
+                    m.add(new Ui.Item("trash-2", "Remove", () -> { list.remove(k); pr.edit().putString("text-favs", list.toString()).apply(); fill[0].run(); }).danger());
+                    ui.menu(t, null, m, 200);
+                    return true;
+                });
                 r.addView(t, ui.m(ui.size(-2, 40), 0, 0, 6, 0));
             }
-            FrameLayout add = ui.icon("plus", "Keep this look", 18, ui.ink, () -> {
+            TextView add = ui.chip("Save style", false, null);
+            add.setContentDescription("Save this text style");
+            add.setOnClickListener(v -> {
+                if (list.length() >= 8) { ui.toast("Up to 8 saved styles · hold one to remove it"); return; }
                 JSONObject o = new JSONObject(), n = now.get();
                 for (String k : FAV) if (n.has(k)) put(o, k, n.opt(k));
                 list.put(o);
                 pr.edit().putString("text-favs", list.toString()).apply();
+                ui.toast("Style saved");
                 fill[0].run();
             });
-            r.addView(add, ui.size(42, 40));
+            // first, so it's always in reach
+            r.addView(add, 0, ui.m(ui.size(-2, 40), 0, 0, 6, 0));
         };
         fill[0].run();
         HorizontalScrollView h = new HorizontalScrollView(s.getContext());

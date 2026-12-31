@@ -103,7 +103,7 @@ final class Recordings {
         rate.setContentDescription("Speed");
         rate.setOnClickListener(v -> {
             List<Ui.Item> l = new ArrayList<>();
-            for (double k : new double[] {0.75, 1, 1.25, 1.5, 2}) l.add(new Ui.Item(null, k == Math.rint(k) ? (int) k + "×" : k + "×", () -> { rate.setText(k == Math.rint(k) ? (int) k + "×" : k + "×"); s.cmd("rate", "rate", k); }).on(Math.abs(play.optDouble("rate", 1) - k) < 0.01));
+            for (double k : new double[] {0.75, 1, 1.5, 2}) l.add(new Ui.Item(null, k == Math.rint(k) ? (int) k + "×" : k + "×", () -> { rate.setText(k == Math.rint(k) ? (int) k + "×" : k + "×"); s.cmd("rate", "rate", k); }).on(Math.abs(play.optDouble("rate", 1) - k) < 0.01));
             ui.menu(rate, "Speed", l, 180);
         });
         r.addView(rate, ui.m(ui.size(-2, 34), 8, 0, 2, 0));
@@ -133,38 +133,54 @@ final class Recordings {
 
     // MARK: what was said
 
+    /** the transcript panel's ⋯: Copy all, Put on page, Language, Write out again */
+    private static final String[][] LANGS = {{"", "This device's language"}, {"en-US", "English"}, {"th-TH", "Thai"}, {"zh-CN", "Chinese"}, {"ja-JP", "Japanese"}, {"ko-KR", "Korean"}, {"fr-FR", "French"}, {"de-DE", "German"}, {"es-ES", "Spanish"}};
+    private String said = "", lang = "";
+    private void wordsMenu(View at) {
+        List<Ui.Item> l = new ArrayList<>();
+        l.add(new Ui.Item("copy", "Copy all", () -> s.clip.text(said)).off(said.isEmpty()));
+        l.add(new Ui.Item("text-cursor-input", "Put on page", () -> { ui.closeAll(); s.typing.insert(said); ui.toast("Put on the page"); }).off(said.isEmpty()));
+        l.add(new Ui.Item("globe", "Language", () -> {
+            List<Ui.Item> k = new ArrayList<>();
+            for (String[] x : LANGS) k.add(new Ui.Item(null, x[1], () -> { lang = x[0]; s.cmd("transcribe-lang", "lang", x[0]); }).on(x[0].equals(lang)));
+            ui.menu(at, "Language", k, 250);
+        }));
+        l.add(new Ui.Item("rotate-cw", "Write out again", () -> { s.cmd("transcribe-again", "id", wordsOf); ui.toast("Listening again…"); }));
+        ui.menu(at, null, l, 250);
+    }
+
     void openWords(String id) {
         wordsOf = id;
+        said = "";
         LinearLayout c = ui.col();
         c.setPadding(ui.px(14), 0, ui.px(14), ui.px(16));
         words = c;
         TextView t = ui.hint("Getting the words…");
         c.addView(t);
-        Ui.Pop p = ui.sheet("What was said", ui.scroll(c), 520, 620);
+        FrameLayout more = ui.icon("ellipsis", "Transcript options", 20, ui.ink, null);
+        more.setOnClickListener(v -> wordsMenu(more));
+        more.setLayoutParams(new LinearLayout.LayoutParams(ui.px(44), ui.px(44)));
+        Ui.Pop p = ui.sheet("Transcript", ui.scroll(c), 540, 640, more);
         p.onClose = () -> { words = null; wordsOf = null; };
         s.cmd("transcript", "id", id);
     }
     void transcript(JSONObject o) {
         if (words == null || !o.optString("id").equals(wordsOf)) return;
         words.removeAllViews();
+        lang = o.optString("lang");
         String st = o.optString("state");
         JSONArray l = o.optJSONArray("lines");
-        LinearLayout h = ui.row();
-        String[] k = {"", "th-TH", "en-US"};
-        int at = Math.max(0, java.util.Arrays.asList(k).indexOf(o.optString("lang")));
-        h.addView(ui.segments(new String[] {"Automatic", "ไทย", "English"}, at, i -> { s.cmd("transcribe-lang", "lang", k[i]); s.cmd("transcribe-again", "id", wordsOf); ui.toast("Listening again…"); }), ui.grow(-2));
-        words.addView(h, ui.m(Ui.full(), 0, 0, 0, 10));
-        if (l == null || l.length() == 0) { words.addView(ui.hint(st.equals("working") || st.equals("running") ? "Still listening… the words appear here when it's done." : "No words were made out. Android devices without a speech reader keep the sound only.")); return; }
         StringBuilder all = new StringBuilder();
-        for (int i = 0; i < l.length(); i++) {
+        for (int i = 0; l != null && i < l.length(); i++) {
             JSONObject x = l.optJSONObject(i);
             long t = x.optLong("t");
             all.append(x.optString("text")).append('\n');
-            View r = ui.menuRow(new Ui.Item(null, x.optString("text"), () -> { s.cmd("play", "id", wordsOf, "ms", t); }).sub(clock(t)), null);
+            View r = ui.menuRow(new Ui.Item(null, x.optString("text"), () -> s.cmd("play", "id", wordsOf, "ms", Math.max(0, t - 500))).sub(clock(t)), null);
             r.setTag(t);
             words.addView(r);
         }
-        words.addView(ui.button("Copy all", false, () -> s.clip.text(all.toString().trim())), ui.m(Ui.full(), 0, 12, 0, 0));
+        said = all.toString().trim();
+        if (l == null || l.length() == 0) words.addView(ui.hint(st.equals("working") || st.equals("running") ? "Writing out what was said…" : st.equals("failed") ? "Couldn't write this recording out. Try again from ⋯." : "No words found in this recording yet."));
     }
     private void lit(long at) {
         if (words == null) return;

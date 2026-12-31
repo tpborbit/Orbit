@@ -269,6 +269,40 @@ export interface PdfLink {
   pageIndex?: number
 }
 
+/** a form field of a PDF page, in display coordinates (the iPad's FormField) */
+export interface PdfField {
+  name: string
+  kind: 'text' | 'check' | 'choice'
+  x: number
+  y: number
+  width: number
+  height: number
+  options: string[]
+  multiline: boolean
+}
+
+/** a page's form fields, in reading order */
+export async function pageFields(fileId: string, index: number): Promise<PdfField[]> {
+  const pdf = await getPdf(fileId)
+  const page = await pdf.getPage(index + 1)
+  const vp = page.getViewport({ scale: 1 })
+  const out: PdfField[] = []
+  for (const a of (await page.getAnnotations({ intent: 'display' })) as Array<Record<string, unknown>>) {
+    if (a.subtype !== 'Widget' || !Array.isArray(a.rect)) continue
+    const [x1, y1, x2, y2] = a.rect as number[]
+    const [ax, ay] = vp.convertToViewportPoint(x1, y1) as number[]
+    const [bx, by] = vp.convertToViewportPoint(x2, y2) as number[]
+    const at = { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) }
+    if (at.width <= 4 || at.height <= 4) continue
+    const name = typeof a.fieldName === 'string' && a.fieldName ? a.fieldName : `field${out.length}`
+    const base = { ...at, name, options: [] as string[], multiline: false }
+    if (a.fieldType === 'Tx') out.push({ ...base, kind: 'text', multiline: !!a.multiLine })
+    else if (a.fieldType === 'Btn' && (a.checkBox || a.radioButton)) out.push({ ...base, kind: 'check', name: a.radioButton ? `${name}#${String(a.buttonValue ?? '')}` : name })
+    else if (a.fieldType === 'Ch') out.push({ ...base, kind: 'choice', options: ((a.options as Array<{ displayValue?: string; exportValue?: string }>) ?? []).map((o) => o.displayValue ?? o.exportValue ?? '') })
+  }
+  return out.sort((p, q) => (Math.abs(p.y - q.y) > 4 ? p.y - q.y : p.x - q.x))
+}
+
 const linkCache = new Map<string, Promise<PdfLink[]>>()
 
 /** Extract link annotations of a page, converted into display coordinates. */
@@ -312,6 +346,39 @@ export function pageLinks(fileId: string, index: number): Promise<PdfLink[]> {
     p.catch(() => linkCache.delete(key))
   }
   return p
+}
+
+/** one line of a PDF's own list of chapters: title, depth and the PDF page (0-based) it goes to */
+export interface PdfChapter {
+  t: string
+  l: number
+  i?: number
+}
+
+/** a PDF's outline as a flat list (the iPad's PdfOutline.read) */
+export async function pdfChapters(fileId: string): Promise<PdfChapter[]> {
+  const pdf = await getPdf(fileId)
+  type Node = { title: string; dest: string | unknown[] | null; items: Node[] }
+  const out: PdfChapter[] = []
+  const add = async (nodes: Node[], level: number) => {
+    for (const n of nodes) {
+      // (a damaged PDF's list can run in circles)
+      if (out.length >= 4000) return
+      let index: number | undefined
+      try {
+        const dest = typeof n.dest === 'string' ? await pdf.getDestination(n.dest) : n.dest
+        const ref = dest?.[0]
+        if (typeof ref === 'number') index = ref
+        else if (ref && typeof ref === 'object') index = await pdf.getPageIndex(ref as never)
+      } catch {
+        /* a line that goes nowhere is a title only */
+      }
+      out.push({ t: n.title.split(/\s+/).filter(Boolean).join(' ') || 'Untitled', l: level, ...(index !== undefined && index >= 0 && index < pdf.numPages ? { i: index } : {}) })
+      if (level < 8) await add(n.items ?? [], level + 1)
+    }
+  }
+  await add(((await pdf.getOutline()) ?? []) as unknown as Node[], 0)
+  return out
 }
 
 /** Page sizes (display points, rotation applied) for import. */

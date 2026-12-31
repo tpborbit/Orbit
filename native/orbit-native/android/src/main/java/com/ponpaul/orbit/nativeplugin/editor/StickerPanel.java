@@ -38,6 +38,8 @@ final class StickerPanel {
     private final int ink, panel, accent, line;
     private final Consumer<JSONObject> send;
     private final Runnable addFromPhotos;
+    /** circle something on the page to make a sticker of it */
+    Runnable fromPage;
     private Dialog dlg;
     private LinearLayout body;
     private TextView status;
@@ -198,6 +200,15 @@ final class StickerPanel {
                 edit.setTextColor(removing ? accent : ink);
                 edit.setOnClickListener(v -> { removing = !removing; refresh(); });
                 bar.addView(edit);
+            }
+            if (fromPage != null) {
+                TextView page = text("From this page", 15, true);
+                page.setTextColor(accent);
+                page.setMinHeight(px(44));
+                page.setGravity(Gravity.CENTER_VERTICAL);
+                page.setContentDescription("From this page");
+                page.setOnClickListener(v -> { dlg.dismiss(); fromPage.run(); });
+                body.addView(page);
             }
             body.addView(bar);
             if (mine == null) { status.setText("Loading your stickers…"); return; }

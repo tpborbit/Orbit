@@ -59,6 +59,9 @@ public final class EditorScreen extends FrameLayout {
     private TextView counter, recTime, timerText;
     private View timerPill, recPill, searchBtn, fullBtn;
     PagesPanel pagesPanel;
+    /** PDF chapter lists read by the web app (file id to its lines), and those files' names */
+    final java.util.Map<String, JSONArray> outlines = new java.util.HashMap<>();
+    final java.util.Map<String, String> pdfNames = new java.util.HashMap<>();
     final StudyPlayer study;
     int topInsetPx, navBottom, imeBottom, leftInsetPx, rightInsetPx;
     boolean full;
@@ -89,6 +92,7 @@ public final class EditorScreen extends FrameLayout {
         prefs = a.getSharedPreferences("orbit", 0);
         ui = new Ui(this, cfg);
         chrome = new Chrome(ui, cfg);
+        ui.desk = NotebookView.parseColor(prefs.getString(cfg.dark ? "desk-dark" : "desk-light", cfg.dark ? "#121217" : "#f6f6f6"), 1);
         setBackgroundColor(ui.desk);
         setClickable(true);
         OrbitShell.systemBars(a, ui.desk, ui.desk, cfg.dark);
@@ -252,10 +256,10 @@ public final class EditorScreen extends FrameLayout {
         r.addView(tabs(ph), ui.m(ui.grow(40), ph ? 6 : 10, 0, ph ? 6 : 10, 0));
         // the focus timer, while it runs
         LinearLayout tp = capsule("bar:view");
-        tp.addView(ui.icon("timer", "Focus timer", 18, ui.ink, () -> new FocusPanel(this).open(timerPill)), ui.size(36, 40));
+        tp.addView(ui.icon("timer", "Focus timer", 18, ui.ink, () -> timerTap()), ui.size(36, 40));
         timerText = ui.text("", 14, ui.ink);
         timerText.setPadding(0, 0, ui.px(12), 0);
-        timerText.setOnClickListener(v -> new FocusPanel(this).open(timerPill));
+        timerText.setOnClickListener(v -> timerTap());
         tp.addView(timerText);
         timerPill = tp;
         r.addView(tp, ui.m(ui.size(-2, 40), 0, 0, 8, 0));
@@ -273,7 +277,7 @@ public final class EditorScreen extends FrameLayout {
             LinearLayout b = capsule("bar:view");
             searchBtn = ui.icon("search", "Search", this::openSearch);
             b.addView(searchBtn, ui.size(42, 40));
-            fullBtn = ui.icon("maximize", "Full screen", () -> setFull(true));
+            fullBtn = ui.icon("maximize-2", "Fit page", () -> pages.fitPage());
             b.addView(fullBtn, ui.size(42, 40));
             r.addView(b, ui.m(ui.size(-2, 40), 0, 0, 8, 0));
         }
@@ -301,75 +305,24 @@ public final class EditorScreen extends FrameLayout {
         showTimer();
     }
 
-    /** the notebooks you have open, side by side (this one's name: tap to rename) */
+    /** the notebooks you have open, as tabs; a whiteboard just has its name (tap to rename) */
     private View tabs(boolean ph) {
+        if (!cfg.board && cfg.openDocs.length() > 0) return new NotebookTabs(this);
         LinearLayout r = ui.row();
-        int others = 0;
-        if (!ph) for (int i = 0; i < cfg.openDocs.length(); i++) if (!cfg.openDocs.optJSONObject(i).optString("id").equals(cfg.docId)) others++;
-        if (others == 0) {
-            TextView t = tab(cfg.title.isEmpty() ? "Untitled" : cfg.title, true, null);
-            t.setBackground(ui.round(chrome.tabFill(true, cfg.docId, openIndex()), 12, true));
-            t.setTextColor(chrome.tabInk(true, cfg.docId, openIndex()));
-            t.setOnClickListener(v -> rename());
-            r.addView(t, ui.grow(40));
-            return r;
-        }
-        View on = null;
-        for (int i = 0; i < cfg.openDocs.length(); i++) {
-            JSONObject o = cfg.openDocs.optJSONObject(i);
-            String id = o.optString("id");
-            boolean me = id.equals(cfg.docId);
-            LinearLayout b = ui.row();
-            int fill = chrome.tabFill(me, id, i), ink = chrome.tabInk(me, id, i);
-            b.setBackground(me ? ui.round(fill, 12, true) : ui.ripple(ui.round(fill, 12, false), 12));
-            String col = o.optString("color", "");
-            if (!col.isEmpty()) { View dot = new View(getContext()); dot.setBackground(ui.circle(NotebookView.parseColor(col, 1))); b.addView(dot, ui.m(ui.size(9, 9), 12, 0, 0, 0)); }
-            TextView t = tab(me ? cfg.title : o.optString("title"), me, null);
-            t.setBackground(null);
-            t.setMaxWidth(ui.px(me ? 260 : 170));
-            t.setOnClickListener(v -> { if (me) rename(); else close("open:" + id); });
-            t.setContentDescription(me ? "Rename " + cfg.title : "Open " + o.optString("title"));
-            b.addView(t, ui.size(-2, 40));
-            if (!me) b.addView(ui.icon("x", "Close " + o.optString("title"), 14, ui.soft, () -> {
-                cmd("close-open-doc", "id", id);
-                JSONArray n = new JSONArray();
-                for (int k = 0; k < cfg.openDocs.length(); k++) if (!cfg.openDocs.optJSONObject(k).optString("id").equals(id)) n.put(cfg.openDocs.optJSONObject(k));
-                cfg.openDocs = n;
-                buildTop();
-            }), ui.size(32, 40));
-            Chrome.paint(b, ink, me ? ui.ink : ui.soft);
-            t.setTextColor(ink);
-            t.setBackground(null);
-            r.addView(b, ui.m(ui.size(-2, 40), 0, 0, 6, 0));
-            if (me) on = b;
-        }
-        HorizontalScrollView h = new HorizontalScrollView(getContext());
-        h.setHorizontalScrollBarEnabled(false);
-        h.setHorizontalFadingEdgeEnabled(true);
-        h.setFadingEdgeLength(ui.px(20));
-        h.addView(r);
-        final View me = on;
-        if (me != null) h.post(() -> h.scrollTo(Math.max(0, me.getLeft() - ui.px(60)), 0));
-        return h;
-    }
-    /** where this notebook is among the open ones (its paper tab colour) */
-    private int openIndex() {
-        for (int i = 0; i < cfg.openDocs.length(); i++) if (cfg.openDocs.optJSONObject(i).optString("id").equals(cfg.docId)) return i;
-        return 0;
-    }
-    private TextView tab(String s, boolean me, Runnable tap) {
-        TextView t = ui.text(s, 15, me ? ui.ink : ui.soft);
-        if (me) t.setTypeface(Ui.MEDIUM);
+        TextView t = ui.text(cfg.title.isEmpty() ? "Untitled" : cfg.title, 15, ui.ink);
+        t.setTypeface(Ui.MEDIUM);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(ui.px(14), 0, ui.px(me ? 14 : 4), 0);
+        t.setPadding(ui.px(14), 0, ui.px(14), 0);
         t.setBackground(ui.round(ui.panel, 12, true));
-        return t;
+        t.setOnClickListener(v -> rename());
+        r.addView(t, ui.grow(40));
+        return r;
     }
 
     void rename() {
-        ui.ask("Rename notebook", null, "Name", cfg.title, "Save", n -> {
+        ui.ask("Rename notebook", null, "Name", cfg.title, "Rename", n -> {
             if (n.trim().isEmpty()) return;
             cfg.title = n.trim();
             cmd("rename", "title", cfg.title);
@@ -414,6 +367,7 @@ public final class EditorScreen extends FrameLayout {
     void openSearch() { search.open(); }
 
     void openLink(JSONObject l) {
+        if (l.has("field")) { pdfText.fill(l.optString("pageId"), l.optJSONObject("field")); return; }
         String pid = l.optString("pageId"), url = l.optString("url");
         if (!pid.isEmpty()) { for (int i = 0; i < cfg.pages.size(); i++) if (cfg.pages.get(i).id.equals(pid)) { pages.goTo(i, true); return; } ui.toast("That page isn't in this notebook any more"); return; }
         openUrl(url);
@@ -423,6 +377,15 @@ public final class EditorScreen extends FrameLayout {
         try { getContext().startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception e) { ui.toast("Nothing can open that link"); }
     }
 
+    /** ⋯ › Around the pages: kept for each theme on this device */
+    void setDesk(String hex, boolean dark) {
+        prefs.edit().putString(dark ? "desk-dark" : "desk-light", hex).apply();
+        if (dark != cfg.dark) { ui.toast(dark ? "Saved for the dark theme" : "Saved for the light theme"); return; }
+        ui.desk = NotebookView.parseColor(hex, 1);
+        setBackgroundColor(ui.desk);
+        OrbitShell.systemBars((Activity) getContext(), ui.desk, ui.desk, Ui.lum(ui.desk) < 0.5);
+        pages.invalidate();
+    }
     void selectAll() { int n = pages.selectAll(page()); if (n == 0) ui.toast("Nothing on this page yet"); else if (!pages.tool.equals("lasso")) { pages.tool = cfg.tool = "lasso"; rebuild(); } }
     void tapes(boolean open) { int n = pages.tapeAll(page(), open); ui.toast(n == 0 ? (open ? "Nothing covered on this page" : "Nothing to cover on this page") : open ? "Revealed " + n : "Covered " + n); }
     void clearPage(boolean inkOnly) { pages.clearSelection(); int n = pages.clearPage(page(), inkOnly); if (n == 0) ui.toast("Nothing to clear on this page"); else ui.toast(n == 1 ? "1 item cleared" : n + " items cleared", "Undo", this::undo); }
@@ -574,12 +537,22 @@ public final class EditorScreen extends FrameLayout {
         if (focus.optLong("plannedMs", 0) <= 0) return focus.optLong("elapsedMs") + gone;
         return Math.max(0, focus.optLong("remainingMs") - gone);
     }
+    /** the timer button: the video put away in it comes back from here */
+    private void timerTap() {
+        if (study == null || !study.tucked()) { new FocusPanel(this).open(timerPill); return; }
+        java.util.List<Ui.Item> l = new java.util.ArrayList<>();
+        l.add(new Ui.Item("circle-play", "Show the video player", () -> study.tuck(false)));
+        l.add(new Ui.Item("timer", "Focus", () -> new FocusPanel(this).open(timerPill)));
+        ui.menu(timerPill, null, l, 240);
+    }
+
     void showTimer() {
         if (timerPill == null) return;
         removeCallbacks(focusTick);
         String st = focus == null ? "" : focus.optString("status");
-        boolean on = st.equals("running") || st.equals("paused");
-        timerPill.setVisibility(on ? VISIBLE : GONE);
+        boolean on = st.equals("running") || st.equals("paused"), tucked = study != null && study.tucked();
+        timerPill.setVisibility(on || tucked ? VISIBLE : GONE);
+        timerText.setText("Video");
         if (!on) return;
         timerText.setText(Recordings.clock(focusMs()) + (st.equals("paused") ? " ❚❚" : ""));
         if (st.equals("running")) postDelayed(focusTick, 1000);
@@ -589,6 +562,10 @@ public final class EditorScreen extends FrameLayout {
 
     /** pictures of items, new page lists, items added elsewhere, exported files… */
     public void applyExtras(JSONObject d) {
+        JSONObject names = d.optJSONObject("pdfNames"), lists = d.optJSONObject("pdfOutline");
+        if (names != null) for (java.util.Iterator<String> it = names.keys(); it.hasNext();) { String k = it.next(); pdfNames.put(k, names.optString(k)); }
+        if (lists != null) for (java.util.Iterator<String> it = lists.keys(); it.hasNext();) { String k = it.next(); outlines.put(k, lists.optJSONArray(k)); }
+        if ((names != null || lists != null) && pagesPanel != null) pagesPanel.contentsChanged();
         JSONArray ps = d.optJSONArray("pages");
         if (ps != null) {
             typing.finish();
@@ -606,6 +583,8 @@ public final class EditorScreen extends FrameLayout {
             if (pagesPanel != null) pagesPanel.reload();
         }
         if (d.optJSONArray("objects") != null) model.applyRemote(d.optJSONArray("objects"), null);
+        JSONObject hand = d.optJSONObject("handwritten");
+        if (hand != null && hand.optBoolean("preview", !hand.optBoolean("ok")) && ConvertText.open != null) ConvertText.open.answer(hand);
         JSONArray added = d.optJSONArray("added");
         if (added != null) {
             // something you just put there: selected, and undo takes it away again
@@ -647,6 +626,7 @@ public final class EditorScreen extends FrameLayout {
         if (d.optJSONObject("rendered") != null) Present.rendered(d.optJSONObject("rendered"));
         if (d.optJSONObject("pageWords") != null) pdfText.words(d.optJSONObject("pageWords"));
         if (d.optJSONObject("links") != null) pdfText.links(d.optJSONObject("links"));
+        if (d.optJSONObject("fields") != null) pdfText.fields(d.optJSONObject("fields"));
         if (d.has("exportProgress")) ExportSheet.progress(this, d.optDouble("exportProgress"));
         String next = d.optString("openDoc", "");
         if (!next.isEmpty() && !next.equals(cfg.docId)) { close("open:" + next); return; }
@@ -708,6 +688,7 @@ public final class EditorScreen extends FrameLayout {
     // MARK: keyboard shortcuts
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getAction() == KeyEvent.ACTION_DOWN && Present.key(this, e.getKeyCode())) return true;
         if (e.getAction() == KeyEvent.ACTION_DOWN && !typing.on() && ui.open.isEmpty() && shortcut(e)) return true;
         return super.dispatchKeyEvent(e);
     }
@@ -719,6 +700,7 @@ public final class EditorScreen extends FrameLayout {
     public void back() {
         if (Present.close(this)) return;
         if (ui.closeTop()) return;
+        if (Calculator.closeOpen()) return;
         if (typing.on()) { typing.finish(); return; }
         if (search.close()) return;
         if (pdfText.has()) { pdfText.clear(); return; }

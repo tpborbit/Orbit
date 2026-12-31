@@ -1,4 +1,4 @@
-import { isIosApp } from '../native'
+import { OrbitNative, isAndroidApp, isIosApp } from '../native'
 import { bringFile, isHere } from '../sync/bring'
 import { backTarget } from '../lib/backTarget'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -113,7 +113,11 @@ export function DocumentPage() {
         </GlassButton>
       </div>
     )
-  return <DocumentOpener key={doc.id} doc={doc} />
+  return (
+    <LockGate key={doc.id} doc={doc}>
+      <DocumentOpener doc={doc} />
+    </LockGate>
+  )
 }
 
 /** a notebook that takes a moment (its PDF is still coming to this device): what is going on, and a way back */
@@ -133,6 +137,28 @@ function OpeningCard({ title, note, after = 700 }: { title: string; note?: strin
       <GlassButton onClick={() => nav('/documents', { replace: true })}>Back to Notebooks</GlassButton>
     </div>
   )
+}
+
+/** a locked notebook in the Android app: the phone's lock is asked before anything of it is shown, whichever editor opens */
+function LockGate({ doc, children }: { doc: OrbitDocument; children: React.ReactNode }) {
+  const nav = useNavigate()
+  const [open, setOpen] = useState(() => !(isAndroidApp && doc.locked))
+  useEffect(() => {
+    if (open) return
+    let gone = false
+    void OrbitNative.notebookUnlock({ id: doc.id, title: doc.title })
+      .catch((): { ok: boolean; reason?: string } => ({ ok: false }))
+      .then((r) => {
+        if (gone) return
+        if (r.ok) setOpen(true)
+        else {
+          if (r.reason) toast(r.reason, 'error')
+          nav('/documents', { replace: true })
+        }
+      })
+    return () => void (gone = true)
+  }, [open, doc.id, doc.title, nav])
+  return open ? <>{children}</> : null
 }
 
 /** iPad app with the native editor switched on: the document opens there; "Classic editor" comes back here */

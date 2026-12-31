@@ -33,6 +33,10 @@ final class PagesPanel {
     private final Ui ui;
     private LinearLayout box, head, foot;
     private Grid grid;
+    private LinearLayout tabs;
+    private PagesLists lists;
+    /** 0 Pages, 1 Open, 2 Contents (shown between them, when a PDF has one) */
+    private int tab;
     private boolean wide, selecting, flagged;
     private final Set<String> chosen = new LinkedHashSet<>();
 
@@ -51,11 +55,17 @@ final class PagesPanel {
         head = ui.row();
         foot = ui.row();
         grid = new Grid();
+        lists = new PagesLists(s, this);
+        tabs = ui.col();
+        tabs.setPadding(ui.px(8), ui.px(8), ui.px(8), 0);
+        if (!s.cfg.board) box.addView(tabs, ui.size(-1, -2));
         box.addView(head, ui.size(-1, 48));
         box.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+        box.addView(lists, new LinearLayout.LayoutParams(-1, 0, 1));
         box.addView(foot, ui.size(-1, 50));
         s.addView(box, s.indexOfChild(s.bar) + 1);
-        heads();
+        lists.askContents();
+        show(0);
         s.layoutBars();
         box.setTranslationX(-ui.px(40)); box.setAlpha(0);
         box.animate().translationX(0).alpha(1).setDuration(190).setInterpolator(Ui.EASE).start();
@@ -79,9 +89,28 @@ final class PagesPanel {
         s.layoutBars();
         b.animate().translationX(-ui.px(40)).alpha(0).setDuration(130).withEndAction(() -> s.removeView(b)).start();
     }
-    void reload() { chosen.retainAll(ids()); grid.thumbs.clear(); grid.layoutCells(); heads(); }
+    void reload() { chosen.retainAll(ids()); grid.thumbs.clear(); grid.layoutCells(); lists.askContents(); show(tab); }
+    void contentsChanged() { show(tab); }
+    private void show(int t) {
+        boolean has = lists.hasContents();
+        tab = t == 2 && !has ? 0 : t;
+        if (tab != 0) selecting = false;
+        tabs.removeAllViews();
+        int open = s.cfg.openDocs.length();
+        String o = open > 1 ? "Open " + open : "Open";
+        int[] at = has ? new int[] {0, 2, 1} : new int[] {0, 1};
+        String[] names = has ? new String[] {"Pages", "Contents", o} : new String[] {"Pages", o};
+        int on = 0;
+        for (int i = 0; i < at.length; i++) if (at[i] == tab) on = i;
+        tabs.addView(ui.segments(names, on, i -> show(at[i])), ui.size(-1, 36));
+        grid.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
+        lists.setVisibility(tab == 0 ? View.GONE : View.VISIBLE);
+        foot.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
+        if (tab != 0) lists.show(tab);
+        heads();
+    }
     private List<String> ids() { List<String> l = new ArrayList<>(); for (EdConfig.Page p : s.cfg.pages) l.add(p.id); return l; }
-    void pageChanged() { grid.reveal(s.pages.currentPage()); grid.invalidate(); }
+    void pageChanged() { grid.reveal(s.pages.currentPage()); grid.invalidate(); if (tab == 2) lists.post(() -> { if (tab == 2) lists.show(2); }); }
     private void again() { if (s.pagesPanel == this) { grid.thumbs.remove(s.page().id); grid.invalidate(); } }
     private final Runnable late = this::again;
     void changed() { s.removeCallbacks(late); s.postDelayed(late, 900); }
@@ -90,13 +119,15 @@ final class PagesPanel {
         head.removeAllViews();
         foot.removeAllViews();
         boolean narrow = !wide && !ui.phone();
-        TextView t = ui.text(selecting ? (chosen.isEmpty() ? "Choose" : "" + chosen.size()) : flagged ? "Flagged" : "Pages", 16, ui.ink);
+        TextView t = ui.text(tab == 1 ? "Open" : tab == 2 ? "Contents" : selecting ? (chosen.isEmpty() ? "Choose" : "" + chosen.size()) : flagged ? "Flagged" : "Pages", 16, ui.ink);
         t.setTypeface(Ui.MEDIUM);
         t.setPadding(ui.px(14), 0, 0, 0);
         head.addView(t, ui.grow(-2));
         if (selecting) {
             if (!narrow) head.addView(ui.chip("All", false, () -> { if (chosen.size() == ids().size()) chosen.clear(); else chosen.addAll(ids()); heads(); grid.invalidate(); }), ui.m(ui.size(-2, 34), 0, 0, 6, 0));
             head.addView(ui.chip("Done", true, () -> { selecting = false; chosen.clear(); heads(); grid.invalidate(); }), ui.m(ui.size(-2, 34), 0, 0, 8, 0));
+        } else if (tab != 0) {
+            head.addView(ui.icon("x", "Close pages", 18, ui.ink, this::close), ui.size(38, 44));
         } else {
             if (!ui.phone()) head.addView(ui.icon(wide ? "panel-left" : "layout-grid", wide ? "Beside the page" : "All pages", 18, ui.ink, () -> { wide = !wide; s.layoutBars(); heads(); grid.post(() -> { grid.layoutCells(); grid.reveal(s.pages.currentPage()); }); }), ui.size(38, 44));
             View f = ui.icon("flag", "Flagged pages only", 18, flagged ? ui.accent : ui.ink, () -> { flagged = !flagged; heads(); grid.layoutCells(); });
@@ -141,25 +172,30 @@ final class PagesPanel {
         List<Ui.Item> l = items(s, i);
         if (at != null) ui.menu(at, "Page " + (i + 1), l, 270);
     }
+    /** ••• on a page: the iPad's page menu, then what else can be done here */
     static List<Ui.Item> items(EditorScreen s, int i) {
         EdConfig.Page p = s.cfg.pages.get(i);
         int n = s.cfg.pages.size();
         List<Ui.Item> l = new ArrayList<>();
-        l.add(new Ui.Item("plus", "Add pages…", () -> { s.pages.goTo(i, false); s.post(() -> new AddPages(s).open()); }));
-        l.add(new Ui.Item("files", "Duplicate", () -> s.cmd("page-duplicate", "pageId", p.id)));
         l.add(new Ui.Item("copy", "Copy page", () -> s.cmd("pages-copy", "pageIds", new JSONArray().put(p.id))));
-        l.add(new Ui.Item("clipboard-paste", "Paste pages after", () -> s.cmd("pages-paste", "pageId", p.id)).off(s.cfg.pageClip == 0));
+        l.add(new Ui.Item("files", "Duplicate", () -> s.cmd("page-duplicate", "pageId", p.id)));
+        l.add(new Ui.Item("rotate-cw", "Rotate", () -> s.cmd("page-rotate", "pageId", p.id)));
+        if (!"pdf".equals(p.kind)) l.add(new Ui.Item("layout-template", "Change template", () -> paper(s, p)));
         l.add(Ui.LINE);
-        l.add(new Ui.Item("arrow-up", "Move up", () -> s.cmd("page-move", "pageId", p.id, "to", i - 1)).off(i == 0));
-        l.add(new Ui.Item("arrow-down", "Move down", () -> s.cmd("page-move", "pageId", p.id, "to", i + 1)).off(i >= n - 1));
-        l.add(new Ui.Item("rotate-cw", "Turn a quarter", () -> s.cmd("page-rotate", "pageId", p.id)));
-        if ("template".equals(p.kind)) l.add(new Ui.Item("layout-template", "Change paper…", () -> paper(s, p)));
-        l.add(new Ui.Item("flag", p.flagged ? "Remove flag" : "Flag", () -> s.cmd("page-flag", "pageId", p.id)));
+        l.add(new Ui.Item("flag", p.flagged ? "Unflag" : "Flag", () -> s.cmd("page-flag", "pageId", p.id)));
         l.add(new Ui.Item("history", "Review later", () -> s.cmd("review-page", "pageId", p.id)));
         l.add(new Ui.Item("share", "Export page…", () -> ExportSheet.open(s, new JSONArray().put(p.id))));
         l.add(Ui.LINE);
+        l.add(new Ui.Item("trash-2", "Delete page", () -> {
+            int on = s.model.on(p.owner).size();
+            s.ui.confirm("Remove page " + (i + 1) + "?", (on > 0 ? "Its " + on + " item" + (on == 1 ? "" : "s") + " will be deleted. " : "") + "The original PDF file is not changed.", "Remove page", true, () -> s.cmd("page-delete", "pageId", p.id));
+        }).danger().off(n < 2));
+        l.add(Ui.LINE);
+        l.add(new Ui.Item("file-plus", "Add pages…", () -> { s.pages.goTo(i, false); s.post(() -> new AddPages(s).open()); }));
+        l.add(new Ui.Item("clipboard-paste", "Paste page after this one", () -> s.cmd("pages-paste", "pageId", p.id)).off(s.cfg.pageClip == 0));
+        l.add(new Ui.Item("arrow-up", "Move page up", () -> s.cmd("page-move", "pageId", p.id, "to", i - 1)).off(i == 0));
+        l.add(new Ui.Item("arrow-down", "Move page down", () -> s.cmd("page-move", "pageId", p.id, "to", i + 1)).off(i >= n - 1));
         l.add(new Ui.Item("eraser", "Clear page", () -> { s.pages.goTo(i, false); s.post(() -> s.clearPage(false)); }));
-        l.add(new Ui.Item("trash-2", "Delete page", () -> s.cmd("page-delete", "pageId", p.id)).danger().off(n < 2));
         return l;
     }
     static void paper(EditorScreen s, EdConfig.Page p) {

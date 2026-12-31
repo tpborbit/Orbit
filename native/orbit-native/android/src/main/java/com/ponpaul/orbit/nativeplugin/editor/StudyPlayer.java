@@ -26,6 +26,8 @@ final class StudyPlayer {
     private String current = "";
     private boolean playing;
     private double at;
+    /** put away in the focus timer's button: not seen, so it waits there */
+    private boolean tucked;
     /** where it was put (kept from one notebook to the next) */
     private static float keptX = Float.NaN, keptY = Float.NaN;
 
@@ -49,6 +51,15 @@ final class StudyPlayer {
         } else if (asked && !playing) command("play");
         fill();
         place();
+    }
+    boolean tucked() { return tucked && card != null; }
+    /** into the timer button, or back out of it */
+    void tuck(boolean on) {
+        if (card == null) return;
+        tucked = on;
+        if (on) command("pause");
+        card.setVisibility(on ? View.GONE : View.VISIBLE);
+        s.showTimer();
     }
 
     @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
@@ -119,15 +130,28 @@ final class StudyPlayer {
         View g = ui.drawn(c -> { android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); p.setColor(ui.soft); for (int i = 0; i < 3; i++) for (int k = 0; k < 2; k++) c.drawCircle(Ui.vw / 2 + (k * 2 - 1) * ui.px(2.5f), Ui.vh / 2 + (i - 1) * ui.px(5), ui.px(1.3f), p); });
         head.addView(g, ui.size(22, 40));
         head.addView(ui.icon(playing ? "pause" : "play", playing ? "Pause video" : "Play video", 17, ui.ink, this::toggle), ui.size(38, 40));
-        TextView t = ui.text(info.optString("title", "Study with me"), 13, ui.ink);
+        TextView t = ui.text(small ? "" : info.optString("title", "Study with me"), 13, ui.ink);
         t.setMaxLines(1);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         String z = info.optString("size", "m");
-        if (!small) head.addView(ui.icon(z.equals("l") ? "minimize-2" : "maximize-2", z.equals("l") ? "Smaller video" : "Bigger video", 16, ui.ink, () -> act("video-size", "size", z.equals("s") ? "m" : z.equals("m") ? "l" : "s")), ui.size(36, 40));
-        if (info.optBoolean("hasNext")) head.addView(ui.icon("skip-forward", "Next video", 16, ui.ink, () -> act("video-next")), ui.size(36, 40));
-        head.addView(ui.icon(small ? "chevron-up" : "chevron-down", small ? "Open the player" : "Fold the player", 17, ui.ink, () -> { if (!small) command("pause"); act("video-collapse"); }), ui.size(36, 40));
-        head.addView(ui.icon("x", "Close player", 17, ui.ink, () -> act("video-close")), ui.size(36, 40));
+        if (!small) {
+            String[] sizes = {"s", "m", "l"};
+            for (String k : sizes) {
+                TextView b = ui.text(k.toUpperCase(java.util.Locale.ROOT), 13, k.equals(z) ? ui.ink : ui.soft);
+                b.setGravity(Gravity.CENTER);
+                b.setContentDescription("Player size " + k.toUpperCase(java.util.Locale.ROOT));
+                if (k.equals(z)) b.setBackground(ui.round(ui.wash(0.3), 8, false));
+                b.setOnClickListener(v -> act("video-size", "size", k));
+                head.addView(b, ui.size(26, 32));
+            }
+        }
+        if (info.optBoolean("hasPrev")) head.addView(ui.icon("skip-back", "Previous video", 16, ui.ink, () -> act("video-prev")), ui.size(34, 40));
+        if (info.optBoolean("hasNext")) head.addView(ui.icon("skip-forward", "Next video", 16, ui.ink, () -> act("video-next")), ui.size(34, 40));
+        head.addView(ui.icon("minus", "Put away in the timer", 17, ui.ink, () -> tuck(true)), ui.size(34, 40));
+        // (the small one plays on)
+        head.addView(ui.icon(small ? "maximize-2" : "chevron-down", small ? "Bigger player" : "Small player", 16, ui.ink, () -> act("video-collapse")), ui.size(34, 40));
+        head.addView(ui.icon("x", "Close player", 17, ui.ink, () -> act("video-close")), ui.size(34, 40));
     }
 
     /** its size and place, kept on the screen */
@@ -135,11 +159,10 @@ final class StudyPlayer {
         if (card == null || s.getWidth() == 0) return;
         boolean small = info.optBoolean("collapsed");
         String z = info.optString("size", "m");
-        int w = Math.min(ui.px(small ? 270 : z.equals("s") ? 280 : z.equals("l") ? 560 : 390), s.getWidth() - ui.px(24)), vh = small ? 0 : w * 9 / 16, h = vh + ui.px(42);
+        int w = Math.min(ui.px(small ? 240 : z.equals("s") ? 320 : z.equals("l") ? 560 : 420), s.getWidth() - ui.px(24)), vh = w * 9 / 16, h = vh + ui.px(42);
         LinearLayout.LayoutParams v = (LinearLayout.LayoutParams) web.getLayoutParams();
         v.height = vh;
         web.setLayoutParams(v);
-        web.setVisibility(small ? View.GONE : View.VISIBLE);
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) card.getLayoutParams();
         p.width = w; p.height = h; p.gravity = Gravity.TOP | Gravity.LEFT;
         card.setLayoutParams(p);
@@ -156,7 +179,8 @@ final class StudyPlayer {
         web.stopLoading();
         web.loadUrl("about:blank");
         web.destroy();
-        card = null; web = null; head = null; current = ""; playing = false;
+        card = null; web = null; head = null; current = ""; playing = false; tucked = false;
+        s.showTimer();
         FocusPanel.refresh(s);
     }
 }

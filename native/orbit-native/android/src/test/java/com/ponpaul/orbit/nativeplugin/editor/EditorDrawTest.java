@@ -147,7 +147,7 @@ public class EditorDrawTest {
         r.draw(false, 100, 350, 100, 350); r.shot("selected"); r.s.pages.clearSelection();
         r.tap("Text"); float[] q = r.s.pages.toScreen(r.s.page(), 90, 520); r.touch(true, 0, q); r.s.typing.type("Hello สวัสดี"); r.shot("typing"); r.tap("Done");
         r.tap("Pages"); r.shot("pages"); r.tap("Close pages");
-        r.tap("More"); r.tap("Share or export…"); r.shot("export"); r.s.ui.closeAll(); r.settle();
+        r.tap("More"); r.tap("Export / Share…"); r.shot("export"); r.s.ui.closeAll(); r.settle();
         r.tap("Insert"); r.tap("Calculator"); r.shot("calc"); r.tap("Close calculator");
         r.s.bar.move("left"); r.shot("left");
     }
