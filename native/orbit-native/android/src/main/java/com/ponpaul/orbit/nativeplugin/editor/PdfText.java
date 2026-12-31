@@ -267,19 +267,10 @@ final class PdfText implements NotebookView.Overlay {
         ui.keyboard(k, true);
     }
 
-    // MARK: look up, translate: the apps on the device that do it, else the web
+    // MARK: look up (LookUp.java); translate: the translate app, else the web
 
     void lookUp() { lookUp(s, text()); }
-    static void lookUp(EditorScreen s, String t) {
-        String q = t.length() > 120 ? t.substring(0, 120) : t;
-        List<Ui.Item> l = new ArrayList<>();
-        l.add(new Ui.Item("book-a", "Dictionary", () -> s.openUrl("https://www.google.com/search?q=" + Uri.encode("define " + q))));
-        l.add(new Ui.Item("globe", "Search the web", () -> { try { s.getContext().startActivity(new Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", q)); } catch (Exception e) { s.openUrl("https://www.google.com/search?q=" + Uri.encode(q)); } }));
-        l.add(new Ui.Item("book-open", "Wikipedia", () -> s.openUrl("https://" + (q.matches(".*[\\u0E00-\\u0E7F].*") ? "th" : "en") + ".wikipedia.org/w/index.php?search=" + Uri.encode(q))));
-        l.add(new Ui.Item("target", "Drugs (MIMS Thailand)", () -> s.openUrl("https://www.google.com/search?q=" + Uri.encode(q + " site:mims.com/thailand"))));
-        l.add(new Ui.Item("notebook-text", "PubMed", () -> s.openUrl("https://pubmed.ncbi.nlm.nih.gov/?term=" + Uri.encode(q))));
-        s.ui.menu(null, "Look up “" + (q.length() > 24 ? q.substring(0, 24) + "…" : q) + "”", l, 300);
-    }
+    static void lookUp(EditorScreen s, String t) { LookUp.open(s, t); }
     void translate() { translate(s, text()); }
     static void translate(EditorScreen s, String t) {
         boolean th = t.matches("(?s).*[\\u0E00-\\u0E7F].*");
