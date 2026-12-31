@@ -13,6 +13,8 @@ test('signed out: only the sign-in screen is reachable', async ({ page }) => {
   }
   // the screen is interactive (a real tap, not just visible)
   await page.getByRole('radio', { name: 'Create account' }).click()
+  const byEmail = page.getByRole('button', { name: 'Create an account with email' })
+  if (await byEmail.isVisible()) await byEmail.click()
   await expect(page.getByPlaceholder('Choose a password (8+ characters)')).toBeVisible()
   // the form checks input before contacting the server
   await page.getByLabel('Email', { exact: true }).fill('not-an-email')
