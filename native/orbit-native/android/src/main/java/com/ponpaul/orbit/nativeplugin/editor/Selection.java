@@ -266,6 +266,7 @@ final class Selection {
         if (ink) {
             l.add(new Ui.Item("scan-text", "Read text", () -> new HandRead(s).read(items, false)));
             l.add(new Ui.Item("text-cursor-input", "Convert to text", () -> new HandRead(s).read(items, true)));
+            l.add(new Ui.Item("square-pen", "Edit words", () -> editWords(items)));
             l.add(new Ui.Item("sticker", "Save as sticker", () -> {
                 android.graphics.RectF box = s.pages.selectionBox();
                 if (box == null) return;
@@ -374,6 +375,17 @@ final class Selection {
     }
     /** the page inside the selection's frame */
     Bitmap shot(float k) { RectF r = s.pages.selectionBox(); if (r == null) return null; r.inset(-6, -6); return s.pages.picture(s.pages.selPage, r, k, false); }
+
+    /** read what the writing says, correct it, write it again in My handwriting */
+    private void editWords(List<EdObj> items) {
+        List<List<EdObj>> lines = HandRead.lines(items);
+        if (lines.isEmpty()) return;
+        List<EdObj> ink = new ArrayList<>();
+        for (List<EdObj> l : lines) ink.addAll(l);
+        EdConfig.Page p = s.pages.selPage;
+        ui.toast("Reading…");
+        HandRead.reader(s.prefs.getString("read-lang", "en-US"), r -> HandRead.words(r, lines, 0, new StringBuilder(), t -> ConvertText.sheet(s, t, ink, p)), ui::toast);
+    }
 
     private void toHandwriting(List<EdObj> items) { EdConfig.Page p = s.pages.selPage; s.pages.clearSelection(); toHandwriting(items, p); }
     /** text boxes being written by hand: request → the box */

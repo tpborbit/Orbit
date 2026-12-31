@@ -133,7 +133,7 @@ final class EdModel {
     void applyAdded(JSONArray put, String instead) {
         Step s = new Step();
         // (handwriting takes a text box's place: the web app has already let the box go)
-        if (instead != null && objs.containsKey(instead)) { s.before.put(instead, objs.remove(instead)); s.after.put(instead, null); }
+        if (instead != null) for (String id : instead.split(",")) if (objs.containsKey(id)) { s.before.put(id, objs.remove(id)); s.after.put(id, null); }
         for (int i = 0; i < put.length(); i++) {
             JSONObject o = put.optJSONObject(i);
             if (o == null) continue;

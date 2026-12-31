@@ -562,6 +562,8 @@ public final class EditorScreen extends FrameLayout {
             if (pagesPanel != null) pagesPanel.reload();
         }
         if (d.optJSONArray("objects") != null) model.applyRemote(d.optJSONArray("objects"), null);
+        JSONObject hand = d.optJSONObject("handwritten");
+        if (hand != null && hand.optBoolean("preview", !hand.optBoolean("ok")) && ConvertText.open != null) ConvertText.open.answer(hand);
         JSONArray added = d.optJSONArray("added");
         if (added != null) {
             // something you just put there: selected, and undo takes it away again

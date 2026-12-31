@@ -290,6 +290,7 @@ final class ToolPanels {
         c.addView(favourites(x -> { for (String k : FAV) if (x.has(k)) put(cfg.text, k, x.opt(k)); else if (!k.equals("variant")) cfg.text.remove(k); pop[0].close(); }, () -> cfg.text));
         c.addView(ui.slider("Size", cfg.text.optDouble("fontSize", 20), 8, 96, Ui::one, v -> put(cfg.text, "fontSize", Math.round(v))));
         c.addView(ui.toggle("Underline", null, cfg.text.optBoolean("underline"), v -> put(cfg.text, "underline", v)));
+        c.addView(ui.button("Convert text", false, () -> { pop[0].close(); ConvertText.sheet(s, "", null, s.page()); }), ui.m(Ui.full(), 0, 10, 0, 0));
         c.addView(ui.hint("Tap the page to type. Tap typed words to change them."));
         pop[0] = show(c, anchor, 344);
     }
