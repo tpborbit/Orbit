@@ -13,6 +13,7 @@ import { focusAlarm, keepAwake } from './device'
 import { studyFollows } from './follow'
 import { scheduleReminders, useReminder } from '../cards/reminder'
 import { startWidgets } from '../widgets/android'
+import { startAndroidSafety } from '../backup/androidStart'
 
 const NO_LIMIT_MS = 4 * 60 * 60_000
 
@@ -27,6 +28,7 @@ export function FocusKeeper() {
 
   // Android: the Home screen widgets
   useEffect(() => startWidgets(), [])
+  useEffect(() => startAndroidSafety(), [])
 
   // the daily study reminder follows the cards and tasks
   const minute = useReminder((s) => s.minute)
