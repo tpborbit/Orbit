@@ -58,7 +58,7 @@ jobs:
           ISSUER: ${{ secrets.NEW_ASC_ISSUER_ID }}
           KEY_P8: ${{ secrets.NEW_ASC_KEY_P8 }}
         run: |
-          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install --only-binary :all: --timeout 30 pyjwt cryptography==48.0.1
           "$RUNNER_TEMP/py/bin/python" .github/scripts/new_account.py
 
   compile:
@@ -139,6 +139,7 @@ jobs:
       # APPLE_TEAM_ID is optional: without it, the team is read from the app's bundle ID
       # (com.ponpaul.orbit) through the App Store Connect API, using the same key
       - name: Find the Apple team
+        timeout-minutes: 8
         env:
           TEAM_SECRET: ${{ inputs.account != 'new' && secrets.APPLE_TEAM_ID || '' }}
           KEY_ID: ${{ inputs.account == 'new' && secrets.NEW_ASC_KEY_ID || secrets.ASC_KEY_ID }}
@@ -146,7 +147,7 @@ jobs:
           APP: ${{ inputs.account == 'new' && 'com.samutnotes.app' || 'com.ponpaul.orbit' }}
         run: |
           if [ -n "$TEAM_SECRET" ]; then echo "TEAM=$TEAM_SECRET" >> "$GITHUB_ENV"; exit 0; fi
-          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install --only-binary :all: --timeout 30 pyjwt cryptography==48.0.1
           TEAM=$("$RUNNER_TEMP/py/bin/python" - <<'PY'
           import json, os, sys, time, urllib.error, urllib.request, jwt
           key = open(f"{os.environ['RUNNER_TEMP']}/keys/AuthKey_{os.environ['KEY_ID']}.p8").read()
@@ -155,7 +156,7 @@ jobs:
                              key, algorithm="ES256", headers={"kid": os.environ["KEY_ID"], "typ": "JWT"})
           def get(path):
               req = urllib.request.Request("https://api.appstoreconnect.apple.com" + path, headers={"Authorization": f"Bearer {token}"})
-              return json.load(urllib.request.urlopen(req))["data"]
+              return json.load(urllib.request.urlopen(req, timeout=60))["data"]
           apps = get("/v1/apps?limit=50")
           print("Apps in App Store Connect: " + ", ".join(f"{a['attributes']['name']} ({a['attributes']['bundleId']})" for a in apps) or "none", file=sys.stderr)
           ids = get("/v1/bundleIds?limit=200")
@@ -167,7 +168,7 @@ jobs:
               req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/bundleIds", data=body, method="POST",
                                            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
               try:
-                  exact = [json.load(urllib.request.urlopen(req))["data"]]
+                  exact = [json.load(urllib.request.urlopen(req, timeout=60))["data"]]
                   print("Registered the bundle ID " + os.environ["APP"], file=sys.stderr)
               except urllib.error.HTTPError as e:
                   print(f"Couldn't register {os.environ['APP']}: {e.code} {e.read().decode()[:500]}", file=sys.stderr)
@@ -188,10 +189,11 @@ jobs:
           ISSUER: ${{ inputs.account == 'new' && secrets.NEW_ASC_ISSUER_ID || secrets.ASC_ISSUER_ID }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          test -x "$RUNNER_TEMP/py/bin/python" || { python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography; }
+          test -x "$RUNNER_TEMP/py/bin/python" || { python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install --only-binary :all: --timeout 30 pyjwt cryptography==48.0.1; }
           "$RUNNER_TEMP/py/bin/python" .github/scripts/orbit_certs.py old
 
       - name: Sign for the App Store (new account)
+        timeout-minutes: 8
         if: ${{ inputs.account == 'new' }}
         env:
           KEY_ID: ${{ secrets.NEW_ASC_KEY_ID }}

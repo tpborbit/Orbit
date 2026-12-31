@@ -91,7 +91,7 @@ jobs:
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           if [ -n "$TEAM_SECRET" ]; then echo "TEAM=$TEAM_SECRET" >> "$GITHUB_ENV"; exit 0; fi
-          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install --only-binary :all: --timeout 30 pyjwt cryptography==48.0.1
           TEAM=$("$RUNNER_TEMP/py/bin/python" - <<'PY'
           import json, os, time, urllib.request, jwt
           key = open(f"{os.environ['RUNNER_TEMP']}/keys/AuthKey_{os.environ['KEY_ID']}.p8").read()
@@ -111,7 +111,7 @@ jobs:
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          test -x "$RUNNER_TEMP/py/bin/python" || { python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography; }
+          test -x "$RUNNER_TEMP/py/bin/python" || { python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install --only-binary :all: --timeout 30 pyjwt cryptography==48.0.1; }
           "$RUNNER_TEMP/py/bin/python" .github/scripts/orbit_certs.py old
       - name: Archive the Mac app (signed automatically with the API key)
         env:

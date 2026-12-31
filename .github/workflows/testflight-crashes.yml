@@ -16,7 +16,7 @@ jobs:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
         run: |
-          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install --only-binary :all: --timeout 30 pyjwt cryptography==48.0.1
           mkdir -p crashes
           "$RUNNER_TEMP/py/bin/python" - <<'PY'
           import json, os, time, urllib.error, urllib.request, jwt
