@@ -94,21 +94,15 @@ final class ToolOptions {
                 break;
             }
             case "tape": {
-                boolean study = cfg.studyTape();
-                icon("eye-off", "Study tape: cover answers, tap to peek", study, () -> { put(cfg.shape, "tapeKind", "tape"); s.rebuild(); });
-                icon("bandage", "Washi tape: decorate", !study, () -> { put(cfg.shape, "tapeKind", "washi"); s.rebuild(); });
-                line();
-                if (study) {
-                    for (String c : ToolPanels.TAPES) dot(c, c.equalsIgnoreCase(cfg.shape.optString("tapeColour", "#ff9f0a")), "Tape colour " + c, () -> { put(cfg.shape, "tapeColour", c); s.rebuild(); });
-                    chip("Peek all", "Show everything under the tapes on this page", b -> s.tapes(true));
-                    chip("Cover all", "Cover everything on this page again", b -> s.tapes(false));
-                } else {
-                    View look = ui.drawn(c -> { Washi now = s.pages.washiStyle(); float k = Ui.vh / (float) Math.max(10, now.width); c.save(); c.scale(k, k); now.draw(c, Ui.vw / k, (float) now.width, "preview"); c.restore(); });
-                    look.setContentDescription("Washi tape look");
-                    look.setOnClickListener(p::tape);
-                    add(look, v ? 40 : 76, 22, 8);
-                    chip("Customise", "Customise the tape", p::tape);
-                }
+                View look = ui.drawn(c -> { Washi now = s.pages.washiStyle(); float k = ui.dp, h = (float) Math.min(22, Math.max(8, now.width)); c.save(); c.scale(k, k); c.translate(3, (Ui.vh / k - h) / 2); now.draw(c, Ui.vw / k - 6, h, "preview"); c.restore(); });
+                look.setContentDescription("My tapes");
+                look.setBackground(ui.ripple(ui.round(ui.fill, 10, false), 10));
+                look.setOnClickListener(x -> new Tape(s).myTapes(x));
+                add(look, v ? 44 : 84, 32, 4);
+                chip("Customise", "Customise washi", p::tape);
+                chip("Cover all", "Cover all", b -> new Tape(s).all(b, false));
+                chip("Reveal all", "Reveal all", b -> new Tape(s).all(b, true));
+                if (!v) hint("Drag to lay washi");
                 break;
             }
             case "laser": {

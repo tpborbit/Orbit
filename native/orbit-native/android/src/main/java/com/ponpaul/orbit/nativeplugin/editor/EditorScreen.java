@@ -411,7 +411,7 @@ public final class EditorScreen extends FrameLayout {
     }
 
     void selectAll() { int n = pages.selectAll(page()); if (n == 0) ui.toast("Nothing on this page yet"); else if (!pages.tool.equals("lasso")) { pages.tool = cfg.tool = "lasso"; rebuild(); } }
-    void tapes(boolean open) { int n = pages.tapeAll(page(), open); ui.toast(n == 0 ? (open ? "Nothing covered on this page" : "Nothing to cover on this page") : open ? "Peeking at " + n : "Covered " + n); }
+    void tapes(boolean open) { int n = pages.tapeAll(page(), open); ui.toast(n == 0 ? (open ? "Nothing covered on this page" : "Nothing to cover on this page") : open ? "Revealed " + n : "Covered " + n); }
     void clearPage(boolean inkOnly) { int n = pages.clearPage(page(), inkOnly); if (n == 0) ui.toast("Nothing to clear"); else ui.toast("Page cleared", "Undo", this::undo); }
     void hintOnce(String key, String text) { if (prefs.getBoolean("hint-" + key, false)) return; prefs.edit().putBoolean("hint-" + key, true).apply(); ui.toast(text); }
 

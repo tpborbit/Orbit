@@ -106,8 +106,6 @@ final class EdConfig {
         else for (String s : def) out.add(s);
     }
 
-    /** the Tape tool lays study tape (covers answers) rather than washi */
-    boolean studyTape() { return "tape".equals(shape.optString("tapeKind", "tape")); }
     static final double[] UL_SIZES = {1.5, 3, 5};
     double[] underlineSizes() {
         JSONObject all = shape.optJSONObject("ulSizes");

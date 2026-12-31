@@ -76,10 +76,10 @@ public class EditorPanelsTest {
         r.tap("More"); r.tap("Focus timer…"); r.shot("focus"); r.s.ui.closeAll(); r.settle();
         r.s.applyExtras(new JSONObject("{focus:{status:'idle'}}"));
         r.tap("More"); r.tap("Invert colours"); r.shot("invert"); assertTrue(r.cmd("invert").optBoolean("on"));
-        r.tap("More"); r.tap("Tool bar…"); r.shot("bar-settings"); r.tap("Hide Connector"); r.s.ui.closeAll(); r.settle(); assertFalse(r.has("Connector"));
+        r.tap("More"); r.tap("Toolbar settings…"); r.shot("bar-settings"); r.tap("Hide Connector"); r.s.ui.closeAll(); r.settle(); assertFalse(r.has("Connector"));
         r.tap("More"); r.tap("Shortcuts and gestures"); r.shot("help"); r.tap("Close");
         r.tap("Insert"); r.shot("insert"); r.s.ui.closeAll(); r.settle();
-        r.tap("Pictures"); r.shot("pictures"); r.s.ui.closeAll(); r.settle();
+        r.tap("Image"); r.shot("pictures"); r.s.ui.closeAll(); r.settle();
         r.tap("Insert"); r.tap("Signature"); r.shot("signature"); r.s.ui.closeAll(); r.settle();
         r.tap("Record audio"); assertNotNull(r.cmd("record-start")); r.s.applyExtras(new JSONObject("{recording:{status:'recording',startedAt:" + (System.currentTimeMillis() - 65000) + "}}")); r.shot("recording"); r.tap("Stop recording");
         r.tap("Full screen"); r.shot("full"); r.tap("Leave full screen");

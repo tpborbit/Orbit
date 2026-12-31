@@ -958,7 +958,7 @@ final class NotebookView extends View {
             d.put("kind", "washi"); d.put("stroke", ""); d.put("fill", ""); d.put("strokeWidth", 0); d.put("revealed", false);
             d.put("washi", st.json()); d.put("base", st.top.base); d.put("opacity", st.opacity);
             String png = st.previewPng((float) len, (float) w, id);
-            if (png.length() < 400_000) d.put("preview", png);
+            if (!png.isEmpty()) d.put("preview", png);
             org.json.JSONObject o = new org.json.JSONObject();
             String now = EdObj.isoNow();
             o.put("id", id); o.put("ownerId", page.owner); o.put("type", "shape");
@@ -1062,12 +1062,6 @@ final class NotebookView extends View {
             return;
         }
         if ("tape".equals(tool)) {
-            if (cfg.studyTape()) {
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(parseColor(cfg.shape.optString("tapeColour", "#ff9f0a"), 1));
-                c.drawRoundRect((float) Math.min(shX0, e[0]), (float) Math.min(shY0, e[1]), (float) Math.max(shX0, e[0]), (float) Math.max(shY0, e[1]), 4, 4, paint);
-                return;
-            }
             Washi st = washiStyle();
             double len = Math.max(1, Math.hypot(shX1 - shX0, shY1 - shY0));
             c.translate((float) shX0, (float) shY0);
@@ -1089,18 +1083,9 @@ final class NotebookView extends View {
         try {
             double z = model.nextZ(selPage.owner);
             if ("tape".equals(tool)) {
-                if (cfg.studyTape()) {
-                    if (far < 8 * density) { tapeTap(selPage, shX0, shY0); invalidate(); return; }
-                    JSONObject d = new JSONObject();
-                    d.put("kind", "tape"); d.put("stroke", ""); d.put("fill", cfg.shape.optString("tapeColour", "#ff9f0a")); d.put("strokeWidth", 0); d.put("radius", 4); d.put("revealed", false);
-                    double h = Math.max(14, Math.abs(e[1] - shY0));
-                    EdObj o = Shapes.make(selPage.owner, z, Math.min(shX0, e[0]), Math.abs(e[1] - shY0) < 14 ? shY0 - 7 : Math.min(shY0, e[1]), Math.abs(e[0] - shX0), h, d);
-                    ch.put(o.id, o);
-                } else {
-                    if (far < 8 * density && tapeTap(selPage, shX0, shY0)) { invalidate(); return; }
-                    addWashi(selPage, shX0, shY0, shX1, shY1);
-                    return;
-                }
+                if (far < 8 * density && tapeTap(selPage, shX0, shY0)) { invalidate(); return; }
+                addWashi(selPage, shX0, shY0, shX1, shY1);
+                return;
             } else if ("underline".equals(tool)) {
                 double x0 = Math.min(shX0, e[0]), x1 = Math.max(shX0, e[0]), y = shY0;
                 if (x1 - x0 < 12) {

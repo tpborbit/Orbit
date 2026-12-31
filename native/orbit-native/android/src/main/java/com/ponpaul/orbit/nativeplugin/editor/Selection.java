@@ -145,10 +145,13 @@ final class Selection {
             add(l, "replace", "Replace picture", () -> s.pictures.replace(one));
         }
         if (types.contains("image") || shape || tape) add(l, "contrast", "Opacity", this::opacity);
-        if (washi != null) { final EdObj w = washi; add(l, "sliders-horizontal", "Customise tape", v -> {
+        if (washi != null) { final EdObj w = washi; add(l, "sliders-horizontal", "Customise washi", v -> {
             Washi st = new Washi(w.data().optJSONObject("washi"));
             st.width = w.h;
-            new ToolPanels(s).washi(v, st, n -> change(o -> { if (!NotebookView.isWashi(o)) return null; EdObj x = o.with(d -> { d.put("washi", n.json()); d.put("base", n.top.base); d.put("opacity", n.opacity); String png = n.previewPng((float) o.w, (float) n.width, o.id); if (png.length() < 400_000) d.put("preview", png); }); x.h = n.width; return x; }));
+            new ToolPanels(s).washi(v, st, n -> change(o -> { if (!NotebookView.isWashi(o)) return null; EdObj x = o.with(d -> { d.put("washi", n.json()); d.put("base", n.top.base); d.put("opacity", n.opacity); String png = n.previewPng((float) o.w, (float) n.width, o.id); if (png.isEmpty()) d.remove("preview"); else d.put("preview", png); });
+                // wider or narrower about its middle line
+                double th = Math.toRadians(o.rot), half = (o.h - n.width) / 2;
+                x.x -= Math.sin(th) * half; x.y += Math.cos(th) * half; x.h = n.width; x.set("x", x.x); x.set("y", x.y); x.set("height", x.h); return x; }));
         }); }
         if (ink) add(l, "scan-text", "Read handwriting", () -> new HandRead(s).read(s.pages.selected(), false));
         if (ink || shape || text || types.contains("image") || washi != null) line(l);

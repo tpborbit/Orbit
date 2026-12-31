@@ -53,4 +53,34 @@ public class EditorToolsTest {
         assertEquals(400, looks.get(0).bx, 0.6);
         assertEquals(560, looks.get(0).ay, 0.6);
     }
+
+    @Test public void tape() throws Exception {
+        Rig r = new Rig("tape", false, paper());
+        r.tap("Washi tape"); r.shot("bar");
+        r.draw(true, 80, 560, 400, 560);
+        EdObj o = r.last("shape");
+        assertEquals("washi", o.data().getString("kind"));
+        assertTrue(o.data().getString("preview").length() > 100);
+        r.tap("Customise washi"); r.shot("panel");
+        r.tap("Two parts"); r.shot("two");
+        assertEquals("#cfe8ff", r.s.pages.washiStyle().bottom.base);
+        r.tap("Save to My tapes");
+        r.tap("Wide"); r.shot("saved");
+        r.s.ui.closeAll(); r.settle();
+        assertEquals(1, new Tape(r.s).mine().size());
+        r.tap("My tapes"); r.shot("mine"); r.tap("My tape 1");
+        assertEquals(22, r.s.pages.washiStyle().width, 0.1);
+        r.tap("Reveal all"); r.tap("Every page");
+        assertTrue(r.last("shape").data().getBoolean("revealed"));
+        // a photo as the pattern: a small strip, drawn along the tape
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(900, 600, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(b); c.drawColor(0xff7bbf6a);
+        android.graphics.Paint p = new android.graphics.Paint(); p.setColor(0xffe04557); c.drawCircle(450, 300, 200, p); b.setHasAlpha(false);
+        String t = Tape.tileOf(b);
+        assertTrue(t.length() > 100 && t.length() <= Tape.TILE_LIMIT);
+        assertEquals(320, Washi.tileBitmap(t).getHeight());
+        Washi w = r.s.pages.washiStyle(); w.bottom = null; w.width = 34; w.top.pattern = "photo"; w.top.tile = t; r.s.pages.setWashiStyle(w);
+        r.draw(true, 80, 620, 400, 640); r.s.rebuild(); r.shot("photo");
+        r.tap("Customise washi"); r.shot("photo-panel");
+    }
 }

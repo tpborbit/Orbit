@@ -22,7 +22,6 @@ final class ToolPanels {
     private final EdConfig cfg;
     ToolPanels(EditorScreen s) { this.s = s; ui = s.ui; cfg = s.cfg; }
 
-    static final String[] TAPES = {"#ff9f0a", "#ff6482", "#ffd60a", "#34c759", "#5ac8fa", "#0a84ff", "#bf5af2", "#8e8e93", "#1d1d1f"};
     static final String[] LASERS = {"#ff2d55", "#ff9500", "#34c759", "#0a84ff", "#af52de"};
     static final String[][] KINDS = {{"text", "Text"}, {"heading", "Heading"}, {"checklist", "Checklist"}, {"sticky", "Sticky note"}, {"callout", "Callout"}};
     static final double[] SIZES = {10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80};
@@ -406,97 +405,6 @@ final class ToolPanels {
         return h;
     }
 
-    // MARK: tape
-
-    void tape(View anchor) {
-        if (cfg.studyTape()) {
-            LinearLayout c = ui.col();
-            c.addView(ui.head("Study tape"));
-            c.addView(ui.hint("Drag over an answer to cover it. Tap a tape to peek, tap again to cover."));
-            LinearLayout r = ui.row();
-            Ui.Pop[] pop = new Ui.Pop[1];
-            r.addView(ui.button("Peek at all", false, () -> { pop[0].close(); s.tapes(true); }), ui.m(ui.grow(-2), 0, 8, 6, 0));
-            r.addView(ui.button("Cover all", false, () -> { pop[0].close(); s.tapes(false); }), ui.m(ui.grow(-2), 6, 8, 0, 0));
-            c.addView(r);
-            c.addView(ui.button("Washi tape instead", false, () -> { put(cfg.shape, "tapeKind", "washi"); pop[0].close(); }), ui.m(Ui.full(), 0, 8, 0, 0));
-            pop[0] = show(c, anchor, 330);
-            return;
-        }
-        washi(anchor, s.pages.washiStyle(), s.pages::setWashiStyle);
-    }
-
-    /** washi tape: pattern, colours, edges, ends, width, opacity, stickers, and a second part along the bottom */
-    void washi(View anchor, Washi st, Consumer<Washi> save) {
-        LinearLayout c = ui.col();
-        View preview = ui.drawn(cv -> {
-            float w = Ui.vw, h = Ui.vh, th = (float) Math.min(h, st.width * ui.dp), k = th / (float) st.width;
-            cv.save();
-            cv.translate(0, (h - th) / 2);
-            cv.scale(k, k);
-            int a = cv.saveLayerAlpha(null, (int) (255 * st.opacity));
-            st.draw(cv, w / k, (float) st.width, "preview");
-            cv.restoreToCount(a);
-            cv.restore();
-        });
-        c.addView(preview, ui.size(-1, 56));
-        int[] part = {0};
-        LinearLayout look = ui.col();
-        Runnable[] again = new Runnable[1];
-        Runnable changed = () -> { save.accept(st); preview.invalidate(); };
-        again[0] = () -> {
-            look.removeAllViews();
-            Washi.Part p = part[0] == 1 && st.bottom != null ? st.bottom : st.top;
-            look.addView(ui.head("Pattern"));
-            Ui.Flow f = ui.flow(6);
-            for (String[] a : Washi.PATTERNS) {
-                View t = ui.drawn(cv -> { Washi.Part q = new Washi.Part(); q.pattern = a[0]; q.base = p.base; q.ink = p.ink; float k = Ui.vw / 44f; cv.save(); cv.scale(k, k); Washi.drawPattern(cv, q, new android.graphics.RectF(0, 0, 44, 30)); cv.restore(); });
-                android.graphics.drawable.GradientDrawable g = ui.round(android.graphics.Color.WHITE, 7, true);
-                t.setBackground(g);
-                t.setClipToOutline(true);
-                FrameLayout box = new FrameLayout(s.getContext());
-                if (a[0].equals(p.pattern)) { android.graphics.drawable.GradientDrawable e = ui.round(0, 9, false); e.setStroke(ui.px(2.4), ui.accent); box.setBackground(e); }
-                box.addView(t, new FrameLayout.LayoutParams(ui.px(48), ui.px(32), Gravity.CENTER));
-                box.setContentDescription("Pattern " + a[1]);
-                box.setOnClickListener(v -> { p.pattern = a[0]; changed.run(); again[0].run(); });
-                f.put(box, ui.px(56), ui.px(40));
-            }
-            look.addView(f);
-            for (int i = 0; i < 2; i++) {
-                boolean base = i == 0;
-                look.addView(ui.head(base ? "Tape colour" : "Pattern colour"));
-                LinearLayout r = ui.row();
-                for (String x : Washi.COLOURS) r.addView(ui.dot(x, 25, x.equalsIgnoreCase(base ? p.base : p.ink), (base ? "Tape colour " : "Pattern colour ") + x, () -> { if (base) p.base = x; else p.ink = x; changed.run(); again[0].run(); }), ui.size(36, 38));
-                HorizontalScrollView h = new HorizontalScrollView(s.getContext());
-                h.setHorizontalScrollBarEnabled(false);
-                h.addView(r);
-                look.addView(h);
-            }
-        };
-        c.addView(ui.segments(new String[] {"One part", "Two parts"}, st.bottom == null ? 0 : 1, k -> {
-            if (k == 1 && st.bottom == null) { st.bottom = new Washi.Part(); st.bottom.pattern = "lined"; st.bottom.base = st.top.ink; st.bottom.ink = st.top.base; part[0] = 1; }
-            if (k == 0) { st.bottom = null; part[0] = 0; }
-            changed.run(); again[0].run();
-        }), ui.m(Ui.full(), 0, 6, 0, 0));
-        if (st.bottom != null) c.addView(ui.segments(new String[] {"Top part", "Bottom part"}, 0, k -> { part[0] = k; again[0].run(); }), ui.m(Ui.full(), 0, 8, 0, 0));
-        again[0].run();
-        c.addView(look);
-        c.addView(ui.slider("Width", st.width, 8, 80, Ui::one, v -> { st.width = Math.round(v); changed.run(); }));
-        c.addView(ui.slider("Opacity", st.opacity, 0.3, 1, Ui::percent, v -> { st.opacity = Math.round(v * 100) / 100.0; changed.run(); }));
-        for (int i = 0; i < 2; i++) {
-            boolean top = i == 0;
-            c.addView(ui.head(top ? "Top edge" : "Bottom edge"));
-            String[] n = new String[Washi.EDGES.length];
-            int at = 0;
-            for (int k = 0; k < n.length; k++) { n[k] = Washi.EDGES[k][1].replace("Small scallop", "Small"); if (Washi.EDGES[k][0].equals(top ? st.edgeTop : st.edgeBottom)) at = k; }
-            c.addView(ui.segments(n, at, k -> { if (top) st.edgeTop = Washi.EDGES[k][0]; else st.edgeBottom = Washi.EDGES[k][0]; changed.run(); }));
-        }
-        c.addView(ui.head("Ends"));
-        int ni = 1;
-        for (int i = 0; i < Washi.ENDS.length; i++) if (Washi.ENDS[i][0].equals(st.ends)) ni = i;
-        c.addView(ui.segments(new String[] {"Straight", "Zigzag", "Torn"}, ni, k -> { st.ends = Washi.ENDS[k][0]; changed.run(); }));
-        c.addView(ui.head("Little stickers"));
-        String[] sk = {"none", "few", "many"};
-        c.addView(ui.segments(new String[] {"None", "A few", "Many"}, Math.max(0, java.util.Arrays.asList(sk).indexOf(st.stickers)), k -> { st.stickers = sk[k]; changed.run(); }));
-        show(c, anchor, 380);
-    }
+    void tape(View anchor) { washi(anchor, s.pages.washiStyle(), w -> { s.pages.setWashiStyle(w); s.rebuild(); }); }
+    void washi(View anchor, Washi st, Consumer<Washi> save) { new Tape(s).panel(anchor, st, save); }
 }
