@@ -946,6 +946,18 @@ export function useNativeShellBridge() {
           await import('../handwriting/store').then((m) => m.setDefaultHandwriting(s('id')))
           push()
           break
+        case 'handwritingFont': {
+          const reply = (o: object) => void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'handwritingFont', ...o }) })
+          try {
+            const { fontFor, base64 } = await import('../handwriting/exportFont')
+            const f = await fontFor(s('id'))
+            reply(f ? { file: f.file, data: base64(f.bytes) } : { error: 'Write a few letters first' })
+          } catch (e) {
+            console.warn('[orbit] font', e)
+            reply({ error: 'The font couldn’t be made' })
+          }
+          break
+        }
         case 'handwritingGet': {
           const h = await db.handwritings.get(s('id'))
           void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'handwriting', id: s('id'), json: h ? JSON.stringify(h) : '' }) })

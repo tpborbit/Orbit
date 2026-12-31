@@ -150,7 +150,7 @@ final class ShellPlansController: UIViewController {
         page.addArrangedSubview(fine)
         page.setCustomSpacing(8, after: go)
         mark()
-        let rows: [(String, String)] = [("books.vertical", "Unlimited notebooks and pages"), ("signature", "My handwriting, handouts and practice sheets"), ("rectangle.on.rectangle.angled", "All your Anki decks"),
+        let rows: [(String, String)] = [("books.vertical", "Unlimited notebooks and pages"), ("signature", "My handwriting, also as a font for other apps"), ("eye.slash", "Handouts and practice sheets"), ("rectangle.on.rectangle.angled", "All your Anki decks"),
                                         ("text.quote", "Long recordings, written out"), ("cup.and.saucer", "Cookie oven and Café"), ("square.grid.2x2", "Every pet, widget and your own tapes")]
         let list = UIStackView(arrangedSubviews: rows.map { row($0.0, $0.1) })
         list.axis = .vertical

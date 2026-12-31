@@ -11,7 +11,7 @@ enum SamutPlan {
     static let notebooks = 3, pages = 100, spare = 10, minutes = 30, tries = 3
 
     enum Thing: String, CaseIterable {
-        case notebooks, pages, handwriting, handout, practice, anki, transcript, recording, tape, oven, cafe, insights, pets, widgets, cloud, plan
+        case notebooks, pages, handwriting, font, handout, practice, anki, transcript, recording, tape, oven, cafe, insights, pets, widgets, cloud, plan
 
         /// can be tried before paying
         var hasTries: Bool { [.handwriting, .handout, .practice, .oven, .cafe].contains(self) }
@@ -20,6 +20,7 @@ enum SamutPlan {
             case .notebooks, .plan: return "books.vertical"
             case .pages: return "doc.on.doc"
             case .handwriting: return "signature"
+            case .font: return "textformat"
             case .handout: return "text.below.photo"
             case .practice: return "eye.slash"
             case .anki: return "rectangle.on.rectangle.angled"
@@ -39,6 +40,7 @@ enum SamutPlan {
             case .notebooks: return "Room for every notebook"
             case .pages: return "Notebooks as long as you need"
             case .handwriting: return "Type in your own handwriting"
+            case .font: return "Your handwriting as a font"
             case .handout: return "Handouts from your slides"
             case .practice: return "Practice sheets from your notes"
             case .anki: return "All your Anki decks"
@@ -60,6 +62,7 @@ enum SamutPlan {
             case .notebooks: return "Free has \(SamutPlan.notebooks) notebooks, and you have them all. A plan has no limit."
             case .pages: return "Free notebooks have \(SamutPlan.pages) pages. With a plan they go on. What you wrote stays, and you can keep writing on it."
             case .handwriting: return "You’ve used your \(SamutPlan.tries) free tries. A plan turns everything you type into your own letters."
+            case .font: return "A plan makes a font file of your letters, for Word, Pages, Canva and your other devices."
             case .handout: return "You’ve used your \(SamutPlan.tries) free tries. A plan makes handouts with lines for notes from any slides."
             case .practice: return "You’ve used your \(SamutPlan.tries) free tries. A plan makes sheets with every answer covered."
             case .anki: return "Free has one Anki deck, and as many cards of your own as you like. A plan has no limit."

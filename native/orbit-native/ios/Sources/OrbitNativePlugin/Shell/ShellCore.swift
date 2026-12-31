@@ -386,6 +386,7 @@ enum OrbitShell {
         case "handwriting":
             // My handwriting: the record the grid asked for (handwritingGet)
             ShellHandwritingGrid.shown?.load(d["json"])
+        case "handwritingFont": ShellHandwriting.gotFont(d)
         case "handwritingLearned":
             HandwritingLearnController.shown?.learned(d)
         case "fileReady":

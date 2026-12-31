@@ -1057,6 +1057,35 @@ enum ShellHandwriting {
         if let p = presenter { p.present(vc, animated: true) } else { OrbitShell.root?.present(vc) }
     }
 
+    /// a font file of one handwriting, made by the web app (features/handwriting/ttf.ts); a plan's, without free tries
+    static func exportFont(from root: ShellRootView?) {
+        guard let r = root ?? OrbitShell.root, SamutPlan.ask(.font) else { return }
+        func make(_ id: String) {
+            r.toast("Making your font…")
+            OrbitShell.command("handwritingFont", ["id": id])
+        }
+        if list.count == 1 { make(list[0].str("id")); return }
+        let a = UIAlertController(title: "Which handwriting?", message: nil, preferredStyle: .actionSheet)
+        for h in list { a.addAction(UIAlertAction(title: h.str("name"), style: .default) { _ in make(h.str("id")) }) }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.popoverPresentationController?.sourceView = r
+        a.popoverPresentationController?.sourceRect = CGRect(x: r.bounds.midX, y: r.bounds.midY, width: 1, height: 1)
+        a.popoverPresentationController?.permittedArrowDirections = []
+        r.present(a)
+    }
+
+    /// (self-test) told about the file instead of the share sheet
+    static var fontMade: ((URL) -> Void)?
+    /// the file is here: share it, save it to Files, open it in another app
+    static func gotFont(_ d: [String: Any]) {
+        guard let r = OrbitShell.root else { return }
+        guard let data = Data(base64Encoded: d.str("data")), data.count > 100 else { r.toast(d.str("error").isEmpty ? "The font couldn’t be made" : d.str("error")); return }
+        let name = d.str("file").isEmpty ? "My handwriting.ttf" : d.str("file")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        do { try data.write(to: url, options: .atomic) } catch { r.toast("The font couldn’t be saved: \(error.localizedDescription)"); return }
+        if let f = fontMade { fontMade = nil; f(url) } else { r.share(url) }
+    }
+
     static func settingsRows(_ root: ShellRootView?) -> [ShellSettings.Row] {
         var rows: [ShellSettings.Row] = list.map { h in
             .link(h.str("name"), summary(h), { open(id: h.str("id"), name: h.str("name")) })
@@ -1066,7 +1095,9 @@ enum ShellHandwriting {
             let opts = [("", "None")] + list.map { ($0.str("id"), $0.str("name")) }
             rows.append(.menu("Default in the Text tool", "Used when the Text tool is set to My handwriting", opts, defaultId, { v in setDefault(v) }))
         }
-        rows.append(.info("Export as a font file (.ttf)", "Coming later"))
+        if !list.isEmpty {
+            rows.append(.button("Export as a font file (.ttf)", "Pro · Install it, or use it in Word, Pages and Canva", "Export…", false, { [weak root] in exportFont(from: root) }))
+        }
         return rows
     }
 }
