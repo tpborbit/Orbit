@@ -70,7 +70,7 @@ enum SamutPlan {
             case .insights: return "Free shows the last 7 days. A plan shows months, by subject and task."
             case .pets: return "Ginger is free. A plan lets everyone else out too."
             case .widgets: return "The small Today widget is free. A plan opens the others, in every size."
-            case .cloud: return "Your notebooks on every device, also on Android and the web. iCloud sync is free."
+            case .cloud: return "Your notebooks on every device, also on the web. iCloud sync is free."
             case .plan: return "Writing and planning are free. A plan opens the rest."
             }
         }

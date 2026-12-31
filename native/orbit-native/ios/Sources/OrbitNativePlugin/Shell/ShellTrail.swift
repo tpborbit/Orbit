@@ -175,7 +175,7 @@ enum OrbitTrail {
             guard let v = v else { return }
             ShellToast.show(in: v, "Samut closed unexpectedly last time.", error: true, action: "Copy report") {
                 UIPasteboard.general.string = r
-                ShellToast.show(in: v, "Report copied — paste it to Claude")
+                ShellToast.show(in: v, "Report copied. You can send it with App Support")
             }
         }
     }

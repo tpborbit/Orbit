@@ -28,7 +28,7 @@ extension CalculatorView {
         }
         let cols = CalculatorView.pharmCols[t]
         items.append(.grid(cols: cols, rows: [], ids: [cols.indices.map { "p:\($0)" }]))
-        items.append(.text(pharmacyText()))
+        items.append(.text(pharmacyText() + "\n\nFor studying only. Check every dose with a professional source."))
         return items
     }
 

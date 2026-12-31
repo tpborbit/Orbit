@@ -9,8 +9,8 @@
     {
      "id": "create-an-account",
      "title": "Create an account",
-     "how": "Tap Create account, type your email and a password, then send it.",
-     "more": "Passwords need 8 or more characters. Samut is invite-only, so a new account waits for approval.",
+     "how": "Tap Create account, then Continue with Apple or Google.",
+     "more": "Passwords need 8 or more characters. There is no password to remember. Samut also works without an account.",
      "where": "Start screen › Create account"
     },
     {

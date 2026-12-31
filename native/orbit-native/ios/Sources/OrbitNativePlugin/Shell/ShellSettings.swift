@@ -777,7 +777,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         // two separate things: where notebooks are kept, and what goes with the account
         let noCloud = st.account.bool("noCloud")
         if signedIn {
-            rows.append(.choice("Samut cloud", noCloud ? "Comes with Monthly, Yearly or the cloud add-on" : "Also for Android and the website", "books.vertical", slot == nil && !noCloud, { [weak self] in
+            rows.append(.choice("Samut cloud", noCloud ? "Comes with Monthly, Yearly or the cloud add-on" : "Also for the website", "books.vertical", slot == nil && !noCloud, { [weak self] in
                 guard let self = self else { return }
                 if noCloud { if SamutPlan.visible { SamutPlan.show(.cloud) } } else if slot != nil { self.keepNone() }
             }))
@@ -793,7 +793,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             // (only once everything is safely in the folder can the second copy stop)
             let sure = keep.str("phase") == "done", cloud = keep["cloud"] as? Bool ?? true
             small.append(sure || !cloud
-                ? .toggle("Notebooks in Samut cloud too", cloud ? "A second place, for Android and the website" : "Off: notebooks are only in \(s.name)", cloud, { [weak self] v in self?.keepCloud(v) })
+                ? .toggle("Notebooks in Samut cloud too", cloud ? "A second place, also for the website" : "Off: notebooks are only in \(s.name)", cloud, { [weak self] v in self?.keepCloud(v) })
                 : .info("Notebooks", "On their way to \(s.name)"))
         }
         out.append(Group(title: "Tasks, planner, cards and focus history", rows: small, footer: signedIn && slot != nil ? "Both work at the same time: notebooks through \(slot!.name), the rest with your account." : nil))
@@ -850,7 +850,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
 
     private func keepCloud(_ on: Bool) {
         if on { OrbitShell.command("keepCloud", ["on": true]); return }
-        let a = UIAlertController(title: "Keep notebooks out of Samut’s cloud?", message: "They go on through \(keepSlot?.name ?? "your folder"). A device that doesn’t use that folder (an Android tablet, the website) stops getting new notes. Nothing is deleted.", preferredStyle: .alert)
+        let a = UIAlertController(title: "Keep notebooks out of Samut’s cloud?", message: "They go on through \(keepSlot?.name ?? "your folder"). A device that doesn’t use that folder (the website, or an iPad that isn’t in it) stops getting new notes. Nothing is deleted.", preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in guard let self = self else { return }; self.apply(self.st) })
         a.addAction(UIAlertAction(title: "Keep them out", style: .default) { _ in OrbitShell.command("keepCloud", ["on": false]) })
         root?.present(a)

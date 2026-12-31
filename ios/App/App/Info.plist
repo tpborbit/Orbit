@@ -251,6 +251,8 @@
 	<string>Samut turns your recordings into text so you can read and search what was said.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Samut records audio while you take notes, so you can play it back alongside your writing.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Samut opens your locked notebooks with Face ID.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to add it to your page.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
