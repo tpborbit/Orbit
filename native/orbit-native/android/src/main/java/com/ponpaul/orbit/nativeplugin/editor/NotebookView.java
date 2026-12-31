@@ -1057,7 +1057,8 @@ final class NotebookView extends View {
     private void drawShaping(Canvas c) {
         double[] e = squared();
         if ("underline".equals(tool)) {
-            Shapes.drawUnderline(c, cfg.shape.optString("underline", "straight"), Math.min(shX0, e[0]), Math.max(shX0, e[0]), shY0, cfg.underlineWidth(), cfg.shape.optString("stroke", "#1d1d1f"), cfg.invert);
+            double[] adj = Underline.adjust(cfg, Underline.style(cfg));
+            if (Math.abs(e[0] - shX0) >= 2) Underline.draw(c, Underline.style(cfg), shX0, e[0], shY0, cfg.underlineWidth(), adj[0], adj[1], cfg.shape.optString("stroke", "#1d1d1f"), cfg.invert);
             return;
         }
         if ("tape".equals(tool)) {
@@ -1109,7 +1110,9 @@ final class NotebookView extends View {
                     if (box == null) { invalidate(); return; }
                     x0 = box.x + 4; x1 = box.x + box.w - 4; y = box.y + box.h + 2;
                 }
-                for (EdObj o : Shapes.makeUnderline(selPage.owner, z, cfg.shape.optString("underline", "straight"), x0, x1, y, cfg.underlineWidth(), cfg.shape.optString("stroke", "#1d1d1f"))) ch.put(o.id, o);
+                // from where the drag began to where it ended (waves and dashes start there)
+                boolean back = e[0] < shX0;
+                for (EdObj o : Underline.make(cfg, selPage.owner, z, back ? x1 : x0, back ? x0 : x1, y)) ch.put(o.id, o);
             } else {
                 boolean flat = Arrays.asList("line", "arrow", "double").contains(cfg.shape.optString("kind"));
                 if (far < 8 * density) e = new double[] {shX0 + 160, shY0 + (flat ? 0 : 110)};
@@ -1279,6 +1282,8 @@ final class NotebookView extends View {
         l.sort((a, b) -> Double.compare(a.z, b.z));
         return l;
     }
+    /** everything on the selection's page (to find an underline's other parts) */
+    List<EdObj> selectionPageItems() { return selPage == null ? new ArrayList<>() : model.on(selPage.owner); }
     RectF selectionBox() { return selBox == null ? null : new RectF(selBox); }
     int selectAll(EdConfig.Page p) {
         List<String> ids = new ArrayList<>();

@@ -43,6 +43,7 @@ public final class EditorScreen extends FrameLayout {
     final EdModel model = new EdModel();
     final NotebookView pages;
     final Ui ui;
+    final Chrome chrome;
     final Host host;
     final Clip clip;
     final Pictures pictures;
@@ -87,6 +88,7 @@ public final class EditorScreen extends FrameLayout {
         this.host = host;
         prefs = a.getSharedPreferences("orbit", 0);
         ui = new Ui(this, cfg);
+        chrome = new Chrome(ui, cfg);
         setBackgroundColor(ui.desk);
         setClickable(true);
         OrbitShell.systemBars(a, ui.desk, ui.desk, cfg.dark);
@@ -215,9 +217,11 @@ public final class EditorScreen extends FrameLayout {
 
     // MARK: the top row
 
-    private LinearLayout capsule() {
+    /** a group of buttons on the top bar, in its own colours ("bar:nav"…) */
+    private LinearLayout capsule(String key) {
         LinearLayout l = ui.row();
-        l.setBackground(ui.round(ui.panel, 20, true));
+        l.setTag(key);
+        l.setBackground(ui.round(chrome.headerFill(key), 20, true));
         l.setPadding(ui.px(2), 0, ui.px(2), 0);
         return l;
     }
@@ -228,13 +232,13 @@ public final class EditorScreen extends FrameLayout {
         LinearLayout r = ui.row();
         topRow = r;
         r.setPadding(ui.px(ph ? 8 : 12), ui.px(8), ui.px(ph ? 8 : 12), 0);
-        LinearLayout a = capsule();
+        LinearLayout a = capsule("bar:nav");
         a.addView(ui.icon("chevron-left", "Back", () -> close("back")), ui.size(42, 40));
         if (!cfg.board) a.addView(ui.icon("panel-left", "Pages", this::togglePages), ui.size(42, 40));
         r.addView(a, ui.size(-2, 40));
         r.addView(tabs(ph), ui.m(ui.grow(40), ph ? 6 : 10, 0, ph ? 6 : 10, 0));
         // the focus timer, while it runs
-        LinearLayout tp = capsule();
+        LinearLayout tp = capsule("bar:view");
         tp.addView(ui.icon("timer", "Focus timer", 18, ui.ink, () -> new FocusPanel(this).open(timerPill)), ui.size(36, 40));
         timerText = ui.text("", 14, ui.ink);
         timerText.setPadding(0, 0, ui.px(12), 0);
@@ -243,7 +247,8 @@ public final class EditorScreen extends FrameLayout {
         timerPill = tp;
         r.addView(tp, ui.m(ui.size(-2, 40), 0, 0, 8, 0));
         // recording: how long, and stop
-        LinearLayout rc = capsule();
+        LinearLayout rc = capsule("rec");
+        rc.setTag(null);
         rc.setBackground(ui.round(ui.red, 20, false));
         rc.addView(ui.icon("square-stop", "Stop recording", 18, Color.WHITE, this::toggleRecording), ui.size(36, 40));
         recTime = ui.text("0:00", 14, Color.WHITE);
@@ -252,7 +257,7 @@ public final class EditorScreen extends FrameLayout {
         recPill = rc;
         r.addView(rc, ui.m(ui.size(-2, 40), 0, 0, 8, 0));
         if (!ph) {
-            LinearLayout b = capsule();
+            LinearLayout b = capsule("bar:view");
             searchBtn = ui.icon("search", "Search", this::openSearch);
             b.addView(searchBtn, ui.size(42, 40));
             fullBtn = ui.icon("maximize", "Full screen", () -> setFull(true));
@@ -264,18 +269,19 @@ public final class EditorScreen extends FrameLayout {
         counter.setContentDescription("Page");
         counter.setOnClickListener(v -> goToPage());
         if (!cfg.board) {
-            LinearLayout c = capsule();
+            LinearLayout c = capsule("bar:pages");
             if (!ph) c.addView(ui.icon("chevron-left", "Previous page", 18, ui.ink, () -> pages.goTo(pages.currentPage() - 1, true)), ui.size(34, 40));
             counter.setPadding(ui.px(ph ? 12 : 4), 0, ui.px(ph ? 12 : 4), 0);
             c.addView(counter, ui.size(-2, 40));
             if (!ph) c.addView(ui.icon("chevron-right", "Next page", 18, ui.ink, () -> pages.goTo(pages.currentPage() + 1, true)), ui.size(34, 40));
             r.addView(c, ui.m(ui.size(-2, 40), 0, 0, 8, 0));
         }
-        LinearLayout d = capsule();
+        LinearLayout d = capsule("bar:more");
         FrameLayout more = ui.icon("ellipsis", "More", null);
         more.setOnClickListener(v -> new MoreMenu(this).open(more));
         d.addView(more, ui.size(42, 40));
         r.addView(d, ui.size(-2, 40));
+        for (int i = 0; i < r.getChildCount(); i++) if (r.getChildAt(i).getTag() instanceof String) Chrome.paint(r.getChildAt(i), chrome.headerInk((String) r.getChildAt(i).getTag()), ui.ink);
         top.addView(r, new LayoutParams(-1, ui.px(48)));
         updateCounter();
         showRecording();
@@ -289,6 +295,8 @@ public final class EditorScreen extends FrameLayout {
         if (!ph) for (int i = 0; i < cfg.openDocs.length(); i++) if (!cfg.openDocs.optJSONObject(i).optString("id").equals(cfg.docId)) others++;
         if (others == 0) {
             TextView t = tab(cfg.title.isEmpty() ? "Untitled" : cfg.title, true, null);
+            t.setBackground(ui.round(chrome.tabFill(true, cfg.docId, openIndex()), 12, true));
+            t.setTextColor(chrome.tabInk(true, cfg.docId, openIndex()));
             t.setOnClickListener(v -> rename());
             r.addView(t, ui.grow(40));
             return r;
@@ -299,7 +307,8 @@ public final class EditorScreen extends FrameLayout {
             String id = o.optString("id");
             boolean me = id.equals(cfg.docId);
             LinearLayout b = ui.row();
-            b.setBackground(me ? ui.round(ui.panel, 12, true) : ui.ripple(ui.round(ui.dark ? Color.rgb(32, 32, 35) : Color.rgb(232, 232, 235), 12, false), 12));
+            int fill = chrome.tabFill(me, id, i), ink = chrome.tabInk(me, id, i);
+            b.setBackground(me ? ui.round(fill, 12, true) : ui.ripple(ui.round(fill, 12, false), 12));
             String col = o.optString("color", "");
             if (!col.isEmpty()) { View dot = new View(getContext()); dot.setBackground(ui.circle(NotebookView.parseColor(col, 1))); b.addView(dot, ui.m(ui.size(9, 9), 12, 0, 0, 0)); }
             TextView t = tab(me ? cfg.title : o.optString("title"), me, null);
@@ -315,6 +324,9 @@ public final class EditorScreen extends FrameLayout {
                 cfg.openDocs = n;
                 buildTop();
             }), ui.size(32, 40));
+            Chrome.paint(b, ink, me ? ui.ink : ui.soft);
+            t.setTextColor(ink);
+            t.setBackground(null);
             r.addView(b, ui.m(ui.size(-2, 40), 0, 0, 6, 0));
             if (me) on = b;
         }
@@ -326,6 +338,11 @@ public final class EditorScreen extends FrameLayout {
         final View me = on;
         if (me != null) h.post(() -> h.scrollTo(Math.max(0, me.getLeft() - ui.px(60)), 0));
         return h;
+    }
+    /** where this notebook is among the open ones (its paper tab colour) */
+    private int openIndex() {
+        for (int i = 0; i < cfg.openDocs.length(); i++) if (cfg.openDocs.optJSONObject(i).optString("id").equals(cfg.docId)) return i;
+        return 0;
     }
     private TextView tab(String s, boolean me, Runnable tap) {
         TextView t = ui.text(s, 15, me ? ui.ink : ui.soft);

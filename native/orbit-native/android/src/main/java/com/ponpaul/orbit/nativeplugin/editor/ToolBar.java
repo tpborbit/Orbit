@@ -50,8 +50,6 @@ final class ToolBar extends FrameLayout {
         this.s = s; ui = s.ui; cfg = s.cfg;
         prefs = getContext().getSharedPreferences("orbit", 0);
         side = cfg.toolbarSide;
-        // a phone keeps its tools by the thumb unless you've moved them
-        if (ui.phone() && !prefs.getBoolean("bar-moved", false)) side = "bottom";
         mini = prefs.getBoolean("bar-mini", false);
         setClipChildren(false);
         setClipToPadding(false);
@@ -122,6 +120,7 @@ final class ToolBar extends FrameLayout {
             LinearLayout one = row(grip, toolScroll = scroll(in, v), end);
             addView(one, v ? new LayoutParams(ui.px(54), -1) : new LayoutParams(-1, ui.px(52)));
         }
+        Chrome.paint(this, s.chrome.toolbarInk(), ui.ink);
         toolScroll.post(() -> { if (toolScroll == null) return; if (vertical()) toolScroll.scrollTo(0, toolAt); else toolScroll.scrollTo(toolAt, 0); if (optScroll != null) optScroll.scrollTo(optAt, 0); });
         updateUndo();
     }
@@ -164,8 +163,9 @@ final class ToolBar extends FrameLayout {
     private LinearLayout row(View grip, View scroll, View end) {
         boolean v = vertical();
         LinearLayout l = strip(v);
-        l.setBackground(ui.round(ui.panel, 16, true));
-        l.setElevation(ui.px(5));
+        Integer fill = s.chrome.toolbarFill();
+        l.setBackground(ui.round(fill != null ? fill : 0, 18, fill != null));
+        l.setElevation(fill != null ? ui.px(5) : 0);
         l.setClipToOutline(true);
         l.setClickable(true);
         if (grip != null) l.addView(grip, v ? ui.size(-1, 26) : ui.size(26, -1)); else l.addView(new View(getContext()), cell(8, 8));
@@ -184,6 +184,7 @@ final class ToolBar extends FrameLayout {
         if (k.equals("record") && s.recording) icon = "square-stop";
         if (k.equals("tape") && cfg.studyTape()) name = "Study tape";
         FrameLayout f = ui.icon(icon, name + (on && !k.equals("hand") ? " (tap again for options)" : ""), 21, k.equals("record") && s.recording ? ui.red : ui.ink, null);
+        if (k.equals("record") && s.recording) ((Icon) f.getChildAt(0).getBackground()).keep = true;
         ui.lit(f, on);
         f.setSelected(on);
         f.setTag(k);
@@ -297,7 +298,7 @@ final class ToolBar extends FrameLayout {
         View h = new View(getContext()) {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void onDraw(Canvas c) {
-                p.setColor(ui.soft);
+                p.setColor(Chrome.alpha(s.chrome.toolbarInk(), 0.55));
                 float cx = getWidth() / 2f, cy = getHeight() / 2f, d = ui.px(5), r = ui.px(1.6);
                 for (int i = -1; i <= 1; i++) for (int j = 0; j < 2; j++) { float a = i * d * 1.25f, b = (j - 0.5f) * d * 1.2f; if (v) c.drawCircle(cx + a, cy + b, r, p); else c.drawCircle(cx + b, cy + a, r, p); }
             }
@@ -391,7 +392,9 @@ final class ToolBar extends FrameLayout {
         for (String[] a : ALL) if (isOn(a[0]) && !a[0].equals("ruler") && !a[0].equals("record")) icon = a[0].equals("pen") ? penIcon(cfg.penType) : a[2];
         EdConfig.InkOpt o = cfg.ink.get(t);
         FrameLayout f = ui.icon(icon, "Show the tool bar", 23, ui.ink, null);
-        f.setBackground(ui.circle(ui.panel));
+        Integer fill = s.chrome.toolbarFill();
+        f.setBackground(ui.circle(fill != null ? fill : ui.panel));
+        if (fill != null) ((Icon) f.getChildAt(0).getBackground()).setColor(s.chrome.toolbarInk());
         f.setElevation(ui.px(8));
         if (o != null) { View c = new View(getContext()); c.setBackground(ui.round(NotebookView.parseColor(o.color, 1), 2, false)); LayoutParams p = ui2(18, 4); p.bottomMargin = ui.px(9); f.addView(c, p); }
         f.setOnTouchListener(new Drag(true));

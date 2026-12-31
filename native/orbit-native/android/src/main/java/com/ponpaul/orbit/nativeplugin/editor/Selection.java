@@ -33,6 +33,26 @@ final class Selection {
     }
     private void data(String type, String k, Object v) { change(o -> !type.equals(o.type) ? null : o.with(d -> { if (v == null) d.remove(k); else d.put(k, v); })); }
 
+    /** the selected underlines made again with a change */
+    void underline(java.util.function.Consumer<Underline.Look> edit) {
+        if (s.pages.selPage == null) return;
+        List<String> keep = new java.util.ArrayList<>(s.pages.sel), added = new java.util.ArrayList<>(), gone = new java.util.ArrayList<>();
+        Map<String, EdObj> ch = new LinkedHashMap<>();
+        for (Underline.Look look : Underline.looks(s.pages.selected(), s.pages.selectionPageItems())) {
+            Underline.Look next = Underline.copy(look);
+            edit.accept(next);
+            List<EdObj> put = new java.util.ArrayList<>();
+            for (EdObj p : look.parts) keep.remove(p.id);
+            added.addAll(Underline.remake(look, next, put, gone));
+            for (EdObj o : put) ch.put(o.id, o);
+        }
+        if (ch.isEmpty()) return;
+        for (String id : gone) ch.put(id, null);
+        s.model.commit(ch);
+        keep.addAll(added);
+        s.pages.select(s.pages.selPage, keep);
+    }
+
     // MARK: the bar
 
     boolean shown() { return bar != null; }

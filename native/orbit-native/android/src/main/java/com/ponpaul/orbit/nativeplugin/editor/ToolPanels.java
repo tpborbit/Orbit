@@ -186,37 +186,110 @@ final class ToolPanels {
         pop[0] = show(c, anchor, 300);
     }
 
-    void underline(View anchor) {
+    /** Style, Height and Spacing for the next underline */
+    void underline(View anchor) { underlinePanel(anchor, false); }
+    /** the same for underlines already on the page, with their colour and thickness */
+    void underlineSelected(View anchor) { underlinePanel(anchor, true); }
+
+    private void underlinePanel(View anchor, boolean sel) {
         LinearLayout c = ui.col();
-        Ui.Pop[] pop = new Ui.Pop[1];
-        c.addView(ui.head("Underline style"));
-        Ui.Flow f = ui.flow(6);
-        String now = cfg.shape.optString("underline", "straight");
-        for (String[] a : Shapes.UNDERLINES) {
-            LinearLayout t = ui.col();
-            t.setGravity(Gravity.CENTER);
-            t.addView(ui.drawn(cv -> Shapes.drawUnderline(cv, a[0], ui.px(8), Ui.vw - ui.px(8), Ui.vh / 2f, ui.px(1.5), cfg.dark ? "#f2f2f7" : "#1d1d1f", false)), ui.size(-1, 26));
-            TextView n = ui.text(a[1], 11, ui.soft);
-            n.setGravity(Gravity.CENTER);
-            t.addView(n);
-            t.setBackground(ui.ripple(ui.round(a[0].equals(now) ? ui.wash(ui.dark ? 0.42 : 0.24) : ui.fill, 12, false), 12));
-            t.setContentDescription(a[1]);
-            t.setOnClickListener(v -> { put(cfg.shape, "underline", a[0]); pop[0].close(); });
-            f.put(t, ui.px(98), ui.px(50));
+        Runnable[] fill = new Runnable[1];
+        boolean[] dragging = {false};
+        fill[0] = () -> {
+            c.removeAllViews();
+            List<Underline.Look> looks = sel ? Underline.looks(s.pages.selected(), s.pages.selectionPageItems()) : null;
+            if (sel && looks.isEmpty()) return;
+            Underline.Look one = sel ? looks.get(0) : null;
+            String style = sel ? one.style : Underline.style(cfg);
+            double[] adj = sel ? new double[] {one.height, one.spacing} : Underline.adjust(cfg, style);
+            String colour = sel ? one.colour : cfg.shape.optString("stroke", "#1d1d1f");
+            double width = sel ? one.width : cfg.underlineWidth();
+            c.addView(ui.head("Style"));
+            Ui.Flow f = ui.flow(6);
+            for (String[] a : Shapes.UNDERLINES) {
+                LinearLayout t = ui.col();
+                t.setGravity(Gravity.CENTER);
+                t.addView(ui.drawn(cv -> look(cv, a[0], Underline.adjust(cfg, a[0]), ui.dark ? "#f2f2f7" : "#1d1d1f", 1.6)), ui.size(-1, 28));
+                TextView n = ui.text(a[1], 11, ui.soft);
+                n.setGravity(Gravity.CENTER);
+                n.setSingleLine(true);
+                t.addView(n);
+                t.setBackground(ui.ripple(ui.round(a[0].equals(style) ? ui.wash(ui.dark ? 0.42 : 0.24) : ui.fill, 12, false), 12));
+                t.setContentDescription(a[1]);
+                t.setSelected(a[0].equals(style));
+                t.setOnClickListener(v -> {
+                    if (sel) s.selection.underline(l -> { if (!l.style.equals(a[0])) { double[] d = Underline.adjust(cfg, a[0]); l.style = a[0]; l.height = d[0]; l.spacing = d[1]; } });
+                    else { put(cfg.shape, "underline", a[0]); s.rebuild(); }
+                    fill[0].run();
+                });
+                f.put(t, ui.px(98), ui.px(52));
+            }
+            c.addView(f);
+            double[] now = {adj[0], adj[1], width};
+            View big = ui.drawn(cv -> look(cv, style, now, colour, now[2]));
+            big.setBackground(ui.round(ui.fill, 12, false));
+            big.setContentDescription("Preview");
+            c.addView(big, ui.m(ui.size(-1, 56), 0, 8, 0, 0));
+            Runnable apply = () -> {
+                if (sel) s.model.beginGesture();
+                if (sel) s.selection.underline(l -> { l.height = now[0]; l.spacing = now[1]; l.width = now[2]; });
+                else { Underline.setAdjust(cfg, style, now[0], now[1]); s.rebuild(); }
+                big.invalidate();
+            };
+            if (Underline.hasHeight(style)) c.addView(step(ui.slider("Height", now[0], 0.5, 3, Ui::percent, v -> { now[0] = Math.round(v * 20) / 20.0; apply.run(); })));
+            if (Underline.hasSpacing(style)) c.addView(step(ui.slider("Spacing", now[1], 0.6, 3, Ui::percent, v -> { now[1] = Math.round(v * 20) / 20.0; apply.run(); })));
+            if (Underline.hasHeight(style) || Underline.hasSpacing(style)) c.addView(ui.button("Reset", false, () -> { now[0] = 1; now[1] = 1; apply.run(); fill[0].run(); }), ui.m(Ui.wrap(), 0, 6, 0, 0));
+            if (sel) {
+                c.addView(ui.head("Line colour"));
+                Ui.Flow cf = ui.flow(8);
+                for (String col : new ColorPanel(s, "ink").palette())
+                    cf.put(ui.dot(col, 26, col.equalsIgnoreCase(colour), "Colour " + col, () -> { s.selection.underline(l -> l.colour = col); fill[0].run(); }), ui.px(34), ui.px(34));
+                c.addView(cf);
+                c.addView(step(ui.slider("Thickness", width, 0.5, 12, Ui::one, v -> { now[2] = Math.round(v * 2) / 2.0; apply.run(); })));
+            }
+        };
+        fill[0].run();
+        Ui.Pop p = show(c, anchor, 344);
+        // one undo step for each drag
+        if (sel) p.onClose = () -> s.model.endGesture();
+    }
+
+    /** a slider whose whole drag is one undo step */
+    private View step(LinearLayout slider) { ((Ui.Slide) slider.getTag()).done = () -> s.model.endGesture(); return slider; }
+
+    /** an underline's style in a small picture: tall ornaments are shown smaller so they fit */
+    private void look(Canvas cv, String style, double[] adj, String colour, double width) {
+        cv.save();
+        float k = ui.dp;
+        cv.scale(k, k);
+        float w = Ui.vw / k, h = Ui.vh / k;
+        double reach = 1;
+        for (Underline.Part p : Underline.parts(style, 8, w - 8, 0, width, adj[0], adj[1])) {
+            if (p.pts != null) for (int i = 1; i < p.pts.length; i += 2) reach = Math.max(reach, Math.abs(p.pts[i]) + p.sw / 2);
+            else reach = Math.max(reach, Math.abs(p.box[1]) + p.sw / 2);
         }
-        c.addView(f);
-        int k = cfg.shape.optInt("ulSize", 1);
+        float fit = (float) Math.min(1, (h / 2 - 2) / reach);
+        cv.translate(0, h / 2);
+        cv.scale(1, fit);
+        Underline.draw(cv, style, 8, w - 8, 0, width, adj[0], adj[1], colour, false);
+        cv.restore();
+    }
+
+    /** one of a style's three sizes */
+    void underlineSize(View anchor, int slot) {
+        LinearLayout c = ui.col();
+        String style = Underline.style(cfg);
         double[] z = cfg.underlineSizes();
-        c.addView(ui.slider("Size " + (k + 1), z[k], 0.5, 12, Ui::one, v -> {
-            z[k] = Math.round(v * 2) / 2.0;
+        c.addView(ui.slider(Underline.title(style) + " · size " + (slot + 1), z[slot], 0.5, 12, Ui::one, v -> {
+            z[slot] = Math.round(v * 2) / 2.0;
             JSONObject all = cfg.shape.optJSONObject("ulSizes");
             if (all == null) put(cfg.shape, "ulSizes", all = new JSONObject());
             JSONArray a = new JSONArray();
             try { for (double x : z) a.put(x); } catch (Exception ignored) {}
-            put(all, now, a);
+            put(all, style, a);
+            s.rebuild();
         }));
-        c.addView(ui.hint("Drag under words. A tap on a text box underlines all of it."));
-        pop[0] = show(c, anchor, 344);
+        show(c, anchor, 290);
     }
 
     void connector(View anchor) {

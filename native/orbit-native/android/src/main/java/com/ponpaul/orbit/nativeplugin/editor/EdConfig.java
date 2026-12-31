@@ -35,6 +35,8 @@ final class EdConfig {
     boolean inputModeChanged;
     int pageClip;
     JSONObject options = new JSONObject(), text = new JSONObject(), shape = new JSONObject();
+    /** the app theme's colours by name (accent, pDark, pMid…), for the bars */
+    JSONObject palette;
 
     static EdConfig parse(JSONObject d) {
         EdConfig c = new EdConfig();
@@ -69,6 +71,7 @@ final class EdConfig {
         c.accent = theme != null ? theme.optString("accent", "#ff5fa2") : "#ff5fa2";
         if (c.accent.isEmpty()) c.accent = "#ff5fa2";
         c.dark = theme != null && theme.optBoolean("dark", false);
+        c.palette = theme != null ? theme.optJSONObject("palette") : null;
         JSONObject t = d.optJSONObject("tools");
         if (t == null) t = new JSONObject();
         c.tool = t.optString("tool", "fountain");

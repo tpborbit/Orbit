@@ -75,15 +75,22 @@ final class ToolOptions {
                 break;
             }
             case "underline": {
-                View pre = ui.drawn(c -> Shapes.drawUnderline(c, cfg.shape.optString("underline", "straight"), ui.px(8), Ui.vw - ui.px(8), Ui.vh / 2f, ui.px(1.4), hexInk(), false));
+                String style = Underline.style(cfg);
+                View pre = ui.drawn(c -> {
+                    double[] adj = Underline.adjust(cfg, style);
+                    float start = ui.px(6), end = v ? Ui.vw - ui.px(6) : ui.px(34);
+                    preview(c, style, start, end, Ui.vh / 2f, ui.px(1.4), adj, hexInk());
+                    if (!v) { Paint q = new Paint(Paint.ANTI_ALIAS_FLAG); q.setColor(s.chrome.toolbarInk()); q.setTextSize(ui.px(11.5)); c.drawText(Underline.title(style), ui.px(39), Ui.vh / 2f + ui.px(4), q); }
+                });
                 pre.setBackground(ui.ripple(ui.round(ui.fill, 10, false), 10));
                 pre.setContentDescription("Underline style");
-                pre.setOnClickListener(p::underline);
-                add(pre, v ? 44 : 84, 34, 5);
-                colours("ink", cfg.shape.optString("stroke", "#1d1d1f"), c -> { put(cfg.shape, "stroke", c); s.rebuild(); });
+                pre.setOnClickListener(x -> p.underline(x));
+                add(pre, v ? 44 : ui.phone() ? 112 : 130, 34, 4);
+                lineDot(cfg.shape.optString("stroke", "#1d1d1f"), c -> { put(cfg.shape, "stroke", c); s.rebuild(); });
                 line();
                 double[] z = cfg.underlineSizes();
-                for (int i = 0; i < 3; i++) { final int k = i; size(i, z[i], 3, cfg.shape.optInt("ulSize", 1) == i, v -> { if (cfg.shape.optInt("ulSize", 1) == k) p.underline(v); else { put(cfg.shape, "ulSize", k); s.rebuild(); } }); }
+                for (int i = 0; i < 3; i++) { final int k = i; size(i, z[i], 3, cfg.shape.optInt("ulSize", 1) == i, x -> { if (cfg.shape.optInt("ulSize", 1) == k) p.underlineSize(x, k); else { put(cfg.shape, "ulSize", k); s.rebuild(); } }); }
+                if (!v) hint("Drag under words");
                 break;
             }
             case "tape": {
@@ -145,8 +152,16 @@ final class ToolOptions {
         }
     }
 
+    /** an underline's look, drawn at screen size */
+    private void preview(Canvas c, String style, float start, float end, float y, double sw, double[] adj, String colour) {
+        c.save();
+        c.scale(ui.dp * 0.8f, ui.dp * 0.8f);
+        float k = 1 / (ui.dp * 0.8f);
+        Underline.draw(c, style, start * k, end * k, y * k, 1.8, adj[0], adj[1], colour, false);
+        c.restore();
+    }
     static void put(JSONObject o, String k, Object v) { try { o.put(k, v); } catch (Exception ignored) {} }
-    private String hexInk() { return cfg.dark ? "#f2f2f7" : "#1d1d1f"; }
+    private String hexInk() { return Chrome.light(s.chrome.toolbarInk()) ? "#f2f2f7" : "#1d1d1f"; }
 
     // MARK: pieces
 
@@ -161,6 +176,18 @@ final class ToolOptions {
         l.addView(c, v ? ui.m(ui.size(46, 38), 0, 4, 0, 4) : ui.m(ui.size(-2, 36), 4, 0, 4, 0));
     }
     private void more(java.util.function.Consumer<View> tap) { FrameLayout f = ui.icon("ellipsis", "More for this tool", 20, ui.ink, null); f.setOnClickListener(tap::accept); l.addView(f, bar.cell(42, 42)); }
+    /** one colour, named: tap to change it */
+    private void lineDot(String colour, Pick pick) {
+        View[] d = new View[1];
+        d[0] = ui.dot(colour, 24, true, "Line colour", () -> new ColorPanel(s, "ink").open(d[0], colour, -1, pick::on));
+        l.addView(d[0], bar.cell(38, 42));
+    }
+    private void hint(String text) {
+        TextView h = ui.text(text, 13, ui.soft);
+        h.setPadding(ui.px(8), 0, ui.px(8), 0);
+        h.setSingleLine(true);
+        l.addView(h);
+    }
     private void dot(String c, boolean on, String label, Runnable tap) { l.addView(ui.dot(c, 24, on, label, tap), bar.cell(35, 42)); }
 
     interface Pick { void on(String hex); }
@@ -188,7 +215,7 @@ final class ToolOptions {
     private void size(int i, double value, double scale, boolean on, java.util.function.Consumer<View> tap) {
         View d = ui.drawn(c -> {
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setColor(ui.ink);
+            p.setColor(s.chrome.toolbarInk());
             c.drawCircle(Ui.vw / 2f, Ui.vh / 2f, (float) Math.max(ui.px(1.6), Math.min(ui.px(11), value * scale * ui.dp / 2)), p);
         });
         d.setBackground(on ? ui.ripple(ui.round(ui.wash(ui.dark ? 0.42 : 0.24), 12, false), 12) : ui.ripple(null, 12));
@@ -210,7 +237,7 @@ final class ToolOptions {
             Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
             float r = ui.px(10), x = Ui.vw / 2f, y = Ui.vh / 2f;
             if (!f.isEmpty()) { q.setColor(NotebookView.parseColor(f, 1)); c.drawRoundRect(x - r, y - r, x + r, y + r, ui.px(5), ui.px(5), q); }
-            q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(ui.px(1.6)); q.setColor(ui.ink);
+            q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(ui.px(1.6)); q.setColor(s.chrome.toolbarInk());
             c.drawRoundRect(x - r, y - r, x + r, y + r, ui.px(5), ui.px(5), q);
             if (f.isEmpty()) { q.setColor(ui.red); c.drawLine(x - r * 0.7f, y + r * 0.7f, x + r * 0.7f, y - r * 0.7f, q); }
         });

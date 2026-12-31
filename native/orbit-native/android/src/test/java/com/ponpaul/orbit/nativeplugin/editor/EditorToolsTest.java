@@ -1,0 +1,56 @@
+package com.ponpaul.orbit.nativeplugin.editor;
+
+import static org.junit.Assert.*;
+
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+
+/** the tool bar's tools, as the iPad and iPhone have them */
+@RunWith(RobolectricTestRunner.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = 34, qualifiers = "w412dp-h915dp-port-xhdpi")
+public class EditorToolsTest {
+    /** the Paper theme's bars, as the web app hands them over */
+    static JSONObject paper() throws Exception {
+        JSONObject c = Rig.config(false);
+        c.getJSONObject("theme").put("accent", "#b5714a").put("palette", new JSONObject("{pDark:'#4a3b30',pMid:'#bac7cc',pLight:'#e8c9cc',pSand:'#c9b08a',accent:'#b5714a'}"));
+        c.getJSONObject("tools").put("options", new JSONObject("{toolbarColor:'theme',toolbarInk:'',headerColor:'theme:pDark',headerInk:'',tabMode:'paper',barItems:{},barStyle:'paper'}"));
+        return c;
+    }
+
+    @Test public void underlines() throws Exception {
+        Rig r = new Rig("under", false, paper());
+        r.shot("bars");
+        r.tap("Underline");
+        r.shot("underline-bar");
+        r.tap("Underline style"); r.shot("underline-panel");
+        r.tap("Wavy"); r.shot("underline-wavy");
+        r.s.ui.closeAll(); r.settle();
+        r.draw(true, 80, 560, 400, 560);
+        EdObj o = r.last("shape");
+        JSONObject ul = o.data().getJSONObject("ul");
+        assertEquals("wavy", ul.getString("style"));
+        assertEquals(1, ul.getInt("n"));
+        assertTrue(o.data().getBoolean("curve"));
+        // every style, and back again from its own note
+        for (String[] a : Shapes.UNDERLINES) {
+            for (EdObj made : Underline.make(r.s.cfg, "d1:p1", 50, 80, 400, 600)) assertNotNull(made.data().optJSONObject("ul"));
+            r.s.cfg.shape.put("underline", a[0]);
+        }
+        // select it and turn it into a ring: the same line, more parts
+        java.util.List<String> ids = new java.util.ArrayList<>(); ids.add(o.id);
+        r.s.setTool("lasso"); r.s.pages.select(r.s.page(), ids); r.settle();
+        r.s.selection.underline(l -> l.style = "ring"); r.settle();
+        assertEquals(4, r.s.pages.sel.size());
+        r.shot("underline-ring");
+        java.util.List<Underline.Look> looks = Underline.looks(r.s.pages.selected(), r.s.pages.selectionPageItems());
+        assertEquals(1, looks.size());
+        assertEquals(80, looks.get(0).ax, 0.6);
+        assertEquals(400, looks.get(0).bx, 0.6);
+        assertEquals(560, looks.get(0).ay, 0.6);
+    }
+}
