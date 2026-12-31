@@ -27,6 +27,26 @@ public class PdfSearchTest {
         assertEquals(before + 4, r.count("shape"));
     }
 
+    @Test public void forms() throws Exception {
+        Rig r = new Rig("forms", false, PagesTabsTest.config());
+        r.s.applyExtras(new JSONObject("{fields:{p1:[{name:'agree',kind:'check',x:60,y:500,width:16,height:16,options:[]},{name:'who',kind:'text',x:60,y:540,width:200,height:22,options:[]}]}}"));
+        r.settle();
+        r.s.openLink(r.s.pdfText.linkAt(r.s.cfg.pages.get(0), 68, 508));
+        r.settle();
+        assertEquals("✓", r.last("text").data().optString("text"));
+        r.s.openLink(r.s.pdfText.linkAt(r.s.cfg.pages.get(0), 100, 550));
+        r.settle();
+        r.s.typing.type("Ploy");
+        r.shot("filled");
+        r.s.typing.finish();
+        r.settle();
+        assertEquals("who", r.last("text").data().optString("formField"));
+        assertEquals("Ploy", r.last("text").data().optString("text"));
+        r.s.openLink(r.s.pdfText.linkAt(r.s.cfg.pages.get(0), 68, 508));
+        r.settle();
+        for (EdObj o : r.s.model.objs.values()) assertTrue(!o.data().optString("formField").equals("agree"));
+    }
+
     @Test public void kinds() throws Exception {
         Rig r = new Rig("kinds", false, Rig.config(false));
         r.s.openSearch();

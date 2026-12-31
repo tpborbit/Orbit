@@ -62,6 +62,87 @@ final class PdfText implements NotebookView.Overlay {
         if (id.equals(waiting)) { waiting = null; for (EdConfig.Page q : s.cfg.pages) if (q.id.equals(id)) choose(q); }
     }
 
+    // MARK: PDF forms (EditorForms.swift): fields lightly tinted; a tap types into one (an ordinary text box made to
+    // its size, so it saves, syncs, searches and exports like any text), ticks a box or picks from its list
+
+    private final Map<String, JSONArray> fields = new HashMap<>();
+    private NotebookView.Overlay tint;
+    void fields(JSONObject o) {
+        for (java.util.Iterator<String> k = o.keys(); k.hasNext();) { String id = k.next(); fields.put(id, o.optJSONArray(id)); }
+        if (tint == null) {
+            final Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+            tint = new NotebookView.Overlay() {
+                @Override public boolean touch(MotionEvent e) { return false; }
+                @Override public void draw(Canvas c) {
+                    for (EdConfig.Page q : s.cfg.pages) {
+                        JSONArray l = fields.get(q.id);
+                        for (int i = 0; l != null && i < l.length(); i++) {
+                            RectF r = s.pages.toScreen(q, rect(l.optJSONObject(i)));
+                            t.setStyle(Paint.Style.FILL); t.setColor(Color.argb(20, 0, 122, 255)); c.drawRoundRect(r, 4, 4, t);
+                            t.setStyle(Paint.Style.STROKE); t.setStrokeWidth(1); t.setColor(Color.argb(90, 0, 122, 255)); c.drawRoundRect(r, 4, 4, t);
+                        }
+                    }
+                }
+            };
+            s.pages.overlays.add(0, tint);
+        }
+        s.pages.invalidate();
+    }
+    private static RectF rect(JSONObject f) { float x = (float) f.optDouble("x"), y = (float) f.optDouble("y"); return new RectF(x, y, x + (float) f.optDouble("width"), y + (float) f.optDouble("height")); }
+    private JSONObject fieldAt(EdConfig.Page q, double x, double y) {
+        JSONArray l = fields.get(q.id);
+        for (int i = 0; l != null && i < l.length(); i++) { RectF r = rect(l.optJSONObject(i)); r.inset(-2, -2); if (r.contains((float) x, (float) y)) return l.optJSONObject(i); }
+        return null;
+    }
+    private EdObj value(EdConfig.Page q, String name) {
+        for (EdObj o : s.model.on(q.owner)) if ("text".equals(o.type) && name.equals(o.data().optString("formField"))) return o;
+        return null;
+    }
+    /** the field's words as a text box of its size */
+    private EdObj put(EdConfig.Page q, JSONObject f, String text, String align) {
+        EdObj was = value(q, f.optString("name"));
+        if (was != null) { EdObj n = was.with(d -> d.put("text", text)); s.pages.one(n); return n; }
+        RectF r = rect(f);
+        boolean many = f.optBoolean("multiline");
+        double fs = many ? 12 : Math.max(8, Math.min(16, r.height() * 0.62));
+        try {
+            JSONObject d = new JSONObject().put("variant", "text").put("text", text).put("fontSize", fs).put("color", "#1d1d1f").put("fill", "").put("align", align).put("bold", false).put("formField", f.optString("name"));
+            String now = EdObj.isoNow();
+            EdObj o = EdObj.from(new JSONObject().put("id", EdObj.newId()).put("ownerId", q.owner).put("type", "text").put("x", r.left).put("y", r.top + (many ? 0 : Math.max(0, r.height() - fs * 1.3 - 4) / 2))
+                .put("width", r.width()).put("height", many ? r.height() : fs * 1.3 + 4).put("rotation", 0).put("z", s.model.nextZ(q.owner)).put("locked", false).put("data", d).put("createdAt", now).put("updatedAt", now));
+            s.pages.one(o);
+            return o;
+        } catch (Exception e) { return null; }
+    }
+    private void clearValue(EdObj o) { Map<String, EdObj> ch = new LinkedHashMap<>(); ch.put(o.id, null); s.model.commit(ch); }
+    void fill(String pageId, JSONObject f) {
+        EdConfig.Page q = null;
+        for (EdConfig.Page x : s.cfg.pages) if (x.id.equals(pageId)) q = x;
+        if (q == null) return;
+        String kind = f.optString("kind"), name = f.optString("name");
+        EdConfig.Page on = q;
+        if (kind.equals("check")) {
+            EdObj o = value(q, name);
+            if (o != null) { clearValue(o); return; }
+            // a radio button: the others in its group are cleared
+            int hash = name.indexOf('#');
+            if (hash >= 0) for (EdObj x : new ArrayList<>(s.model.on(q.owner))) if (x.data().optString("formField").startsWith(name.substring(0, hash + 1))) clearValue(x);
+            put(q, f, "✓", "center");
+        } else if (kind.equals("choice") && f.optJSONArray("options") != null && f.optJSONArray("options").length() > 0) {
+            List<Ui.Item> l = new ArrayList<>();
+            JSONArray o = f.optJSONArray("options");
+            for (int i = 0; i < o.length(); i++) { String v = o.optString(i); l.add(new Ui.Item(null, v, () -> put(on, f, v, "left"))); }
+            EdObj was = value(q, name);
+            if (was != null) l.add(new Ui.Item("x", "Clear", () -> clearValue(was)).danger());
+            RectF at = s.pages.toScreen(q, rect(f));
+            s.ui.menuAt(at.left, at.bottom, null, l);
+        } else {
+            EdObj o = value(q, name);
+            if (o == null) o = put(q, f, "", "left");
+            if (o != null) s.typing.start(q, o.x, o.y, o);
+        }
+    }
+
     // links inside the PDF (planners, contents pages)
     private final Map<String, JSONArray> links = new HashMap<>();
     void links(JSONObject o) { for (java.util.Iterator<String> k = o.keys(); k.hasNext();) { String id = k.next(); links.put(id, o.optJSONArray(id)); } }
@@ -70,6 +151,8 @@ final class PdfText implements NotebookView.Overlay {
     void pageShown() { s.removeCallbacks(ask); s.postDelayed(ask, 500); }
     private void askLinks() { EdConfig.Page q = s.page(); if ("pdf".equals(q.kind) && asked.add(q.id)) { s.cmd("page-links", "pageId", q.id); if (!kept.containsKey(q.id)) s.cmd("page-words", "pageId", q.id); } }
     JSONObject linkAt(EdConfig.Page q, double x, double y) {
+        JSONObject f = fieldAt(q, x, y);
+        if (f != null) try { return new JSONObject().put("field", f).put("pageId", q.id); } catch (Exception ignored) {}
         JSONArray l = links.get(q.id);
         for (int i = 0; l != null && i < l.length(); i++) { JSONObject o = l.optJSONObject(i); if (x >= o.optDouble("x") && y >= o.optDouble("y") && x <= o.optDouble("x") + o.optDouble("w") && y <= o.optDouble("y") + o.optDouble("h")) return o; }
         return null;

@@ -1186,6 +1186,8 @@ final class NotebookView extends View {
         if (!quiz.isEmpty()) for (Cover k : covers(p)) if (k.r.contains((float) x, (float) y)) { if (first) { if (!quizOpen.remove(k.key)) quizOpen.add(k.key); dirty.add(p.owner); nearDirty = true; invalidate(); } return true; }
         if (playAt > 0) { EdObj o = itemAt(p, x, y, true); if (o != null && o.isStroke()) { if (first) listener.send("tap-ink", "at", createdAt(o)); return true; } }
         EdObj o = itemAt(p, x, y, false);
+        // (a filled form field is still the field: a tap types in it again, or unticks it)
+        if (o != null && !o.data().optString("formField").isEmpty()) o = null;
         if (o == null) {
             JSONObject l = listener.linkAt(p, x, y);
             if (l != null) { if (first) listener.openLink(l); return true; }

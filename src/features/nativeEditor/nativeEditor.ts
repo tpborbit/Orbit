@@ -9,7 +9,7 @@ import { db } from '../../db/db'
 import type { Board, CanvasObject, InkTool, OrbitDocument, DocLayer } from '../../db/types'
 import { OrbitNative, WEB_ORIGIN, isAndroidApp, isIosApp, trail } from '../../native'
 import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
-import { pageFileId, pageLinks, pdfChapters, type PdfChapter } from '../../pdf/pdf'
+import { pageFields, pageFileId, pageLinks, pdfChapters, type PdfChapter } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
 import { useOpenDocs } from '../docs/openDocs'
 import { addManyToDocument, useIncoming } from '../share/incoming'
@@ -634,6 +634,8 @@ export async function openNativeEditor(
               return [{ x: l.x, y: l.y, w: l.width, h: l.height, ...(l.url ? { url: l.url } : {}), ...(target ? { pageId: target.id } : {}) }]
             })
             send({ links: { [p.id]: list } })
+            const fields = await pageFields(fid, p.source.index).catch(() => [])
+            if (fields.length) send({ fields: { [p.id]: fields } })
             break
           }
           case 'pdf-names': {

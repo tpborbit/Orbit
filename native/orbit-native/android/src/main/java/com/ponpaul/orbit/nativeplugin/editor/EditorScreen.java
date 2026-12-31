@@ -348,6 +348,7 @@ public final class EditorScreen extends FrameLayout {
     void openSearch() { search.open(); }
 
     void openLink(JSONObject l) {
+        if (l.has("field")) { pdfText.fill(l.optString("pageId"), l.optJSONObject("field")); return; }
         String pid = l.optString("pageId"), url = l.optString("url");
         if (!pid.isEmpty()) { for (int i = 0; i < cfg.pages.size(); i++) if (cfg.pages.get(i).id.equals(pid)) { pages.goTo(i, true); return; } ui.toast("That page isn't in this notebook any more"); return; }
         openUrl(url);
@@ -605,6 +606,7 @@ public final class EditorScreen extends FrameLayout {
         if (d.optJSONObject("rendered") != null) Present.rendered(d.optJSONObject("rendered"));
         if (d.optJSONObject("pageWords") != null) pdfText.words(d.optJSONObject("pageWords"));
         if (d.optJSONObject("links") != null) pdfText.links(d.optJSONObject("links"));
+        if (d.optJSONObject("fields") != null) pdfText.fields(d.optJSONObject("fields"));
         if (d.has("exportProgress")) ExportSheet.progress(this, d.optDouble("exportProgress"));
         String next = d.optString("openDoc", "");
         if (!next.isEmpty() && !next.equals(cfg.docId)) { close("open:" + next); return; }
