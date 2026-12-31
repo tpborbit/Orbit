@@ -763,7 +763,8 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         let signedIn = !st.account.str("email").isEmpty
         var rows: [Row] = []
         for (id, symbol, words) in [("icloud", "icloud", "Best for your iPads. Your own storage"), ("gdrive", "externaldrive.connected.to.line.below", "Its app must be on this \(OrbitDevice.name)"),
-                                    ("onedrive", "cloud", "Its app must be on this \(OrbitDevice.name)"), ("other", "folder", "Dropbox, a USB drive, any place in Files")] {
+                                    ("onedrive", "cloud", "Its app must be on this \(OrbitDevice.name)"), ("other", "folder", "A USB drive, or another place in Files")]
+            where !["gdrive", "onedrive"].contains(id) || slot?.id == id || OrbitBackup.offered.contains(where: { $0.id == id }) {
             let on = slot?.id == id
             let name = id == "icloud" ? "iCloud" : id == "other" ? "Another folder" : OrbitBackup.slots.first { $0.id == id }?.name ?? id
             rows.append(.choice(name, on ? "In " + (OrbitSyncFolder.folderName(id) ?? "your folder") : words, symbol, on, { [weak self] in if !on { self?.keepChoose(id) } }))
@@ -851,7 +852,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
     /// Storage: backup folders (iCloud Drive, Google Drive, OneDrive, any folder), Back up now, Import from
     private func storageRows() -> (backup: [Row], bring: [Row]) {
         var rows: [Row] = [], bring: [Row] = []
-        for slot in OrbitBackup.slots {
+        for slot in OrbitBackup.offered {
             let has = OrbitBackup.place(slot.id) != nil
             let sub = has ? (OrbitBackup.folderName(slot.id) ?? "Folder chosen") : "Off · turn on to choose a folder"
             rows.append(.toggle(slot.id == "local" ? "Save copies on this \(OrbitDevice.name)" : "Back up to \(slot.name)", sub, OrbitBackup.isOn(slot.id), { [weak self] on in
@@ -889,7 +890,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         rows.append(.button("Change a backup folder", nil, "Change…", false, { [weak self] in
             guard let self = self, let host = self.root?.host else { return }
             let a = UIAlertController(title: "Change which folder?", message: nil, preferredStyle: .actionSheet)
-            for slot in OrbitBackup.slots where slot.id != "local" { a.addAction(UIAlertAction(title: slot.name, style: .default) { _ in OrbitBackup.pickFolder(slot.id, from: host) { _ in DispatchQueue.main.async { self.apply(self.st) } } }) }
+            for slot in OrbitBackup.offered where slot.id != "local" { a.addAction(UIAlertAction(title: slot.name, style: .default) { _ in OrbitBackup.pickFolder(slot.id, from: host) { _ in DispatchQueue.main.async { self.apply(self.st) } } }) }
             a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
             a.popoverPresentationController?.sourceView = self
             a.popoverPresentationController?.sourceRect = CGRect(x: self.bounds.midX, y: self.bounds.midY, width: 1, height: 1)

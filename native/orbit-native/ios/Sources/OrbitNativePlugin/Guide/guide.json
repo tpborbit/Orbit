@@ -2907,8 +2907,8 @@
     },
     {
      "id": "sync-with-another-cloud",
-     "title": "Sync with another cloud",
-     "how": "In Sync with, tap Google Drive, OneDrive or Another folder, and pick a folder once.",
+     "title": "Sync with another folder",
+     "how": "In Sync with, tap Another folder, and pick a folder once.",
      "more": "Choose the same folder on your other iPad.",
      "where": "Settings › Sync & backup",
      "go": "settings:keep"
@@ -2933,7 +2933,7 @@
      "id": "turn-on-automatic-backup",
      "title": "Turn on automatic backup",
      "how": "Switch on Save copies on this iPad or a Back up to folder.",
-     "more": "iCloud Drive, Google Drive, OneDrive, Dropbox or another folder.",
+     "more": "This iPad, iCloud Drive, a USB drive or another folder.",
      "where": "Settings › Sync & backup › Copies are kept in",
      "go": "settings:storage"
     },

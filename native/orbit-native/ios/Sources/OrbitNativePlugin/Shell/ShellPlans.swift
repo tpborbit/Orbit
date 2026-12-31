@@ -55,7 +55,7 @@ final class ShellPlansController: UIViewController {
         list.spacing = 14
         page.addArrangedSubview(section("In every paid plan", list))
 
-        let free = label("5 notebooks, planner, tasks, exams, focus, Study with me, basic cards, and sync and backup through your own iCloud, Google Drive or OneDrive.", t.font(14), t.text2)
+        let free = label("5 notebooks, planner, tasks, exams, focus, Study with me, basic cards, and sync and backup through your own iCloud.", t.font(14), t.text2)
         page.addArrangedSubview(section("Free", free))
 
         cards.axis = .horizontal
