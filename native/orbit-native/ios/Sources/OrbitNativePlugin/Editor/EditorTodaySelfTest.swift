@@ -224,31 +224,55 @@ extension EditorViewController {
             ("walkthrough text to handwriting", { SelfTest.walk("handwrite", snaps: ["hw-type", "hw-turn", "hw-live"]) }),
             ("walkthrough focus in the notebook", { SelfTest.walk("notefocus", snaps: ["fc-round", "fc-present-end", "fc-pill"]) }),
             ("walkthrough calculator", { SelfTest.walk("calculator", snaps: ["cc-sum", "cc-modes", "cc-page"]) }),
-            ("sign-in page: ways", {
-                guard let host = OrbitShell.root?.host else { return }
-                let g = ShellGate.gate(for: host)
-                g.apply(["kind": "none"])
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    g.apply(["kind": "signin", "providers": ["apple", "google"], "canSkip": true, "online": true])
-                    SelfTest.log(g.superview != nil ? "sign-in ways PASS" : "sign-in ways FAIL")
-                    SelfTest.picture("signin-ways")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { g.apply(["kind": "none"]) }
-                }
-            }),
-            ("sign-in page: a new account", {
-                guard let host = OrbitShell.root?.host else { return }
+            ("sign-in page: create, sign in, password", {
+                guard let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first { $0.isKeyWindow } }).first else { return }
                 let once = UserDefaults.standard.bool(forKey: "samut-signed-in-once")
-                UserDefaults.standard.set(false, forKey: "samut-signed-in-once")
-                let g = ShellGate()
-                g.frame = host.view.bounds
-                host.view.addSubview(g)
-                g.apply(["kind": "signin", "providers": ["apple", "google"], "canSkip": true, "online": true])
+                func has(_ v: UIView, _ id: String) -> Bool { v.accessibilityIdentifier == id || v.subviews.contains { has($0, id) } }
+                let both = ["apple", "google"]
+                let pages: [(String, Bool, [String], [String], [String])] = [
+                    ("signin-new", false, both, ["gate-agreement", "gate-google", "gate-apple"], ["gate-password-way"]),
+                    ("signin-ways", true, both, ["gate-google", "gate-password-way"], ["gate-agreement"]),
+                    ("signin-password", true, [], ["gate-email", "gate-password"], ["gate-agreement"]),
+                ]
+                SelfTest.busy += 1
+                func next(_ n: Int) {
+                    guard n < pages.count else { UserDefaults.standard.set(once, forKey: "samut-signed-in-once"); SelfTest.busy -= 1; return }
+                    let p = pages[n]
+                    UserDefaults.standard.set(p.1, forKey: "samut-signed-in-once")
+                    let g = ShellGate()
+                    g.frame = w.bounds
+                    w.addSubview(g)
+                    g.apply(["kind": "signin", "providers": p.2, "canSkip": true, "online": true])
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        let ok = p.3.allSatisfy { has(g, $0) } && !p.4.contains { has(g, $0) }
+                        SelfTest.log("\(p.0) \(ok ? "PASS" : "FAIL")")
+                        SelfTest.picture(p.0)
+                        g.removeFromSuperview()
+                        next(n + 1)
+                    }
+                }
+                next(0)
+            }),
+            ("sync page: notebooks and the account apart", {
+                guard let r = OrbitShell.root else { SelfTest.log("sync page FAIL (no shell)"); return }
+                r.go("/settings")
+                var s = OrbitShell.state
+                s.account = ["email": "you@example.com", "state": "idle", "cap": 0, "noCloud": true, "lastSync": Date().timeIntervalSince1970 * 1000] as [String: Any]
+                s.raw["keep"] = ["on": ["icloud"], "phase": "done", "cloud": false, "at": Date().timeIntervalSince1970 * 1000] as [String: Any]
+                r.settings.apply(s)
+                r.settings.open("keep")
+                SelfTest.busy += 1
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    func has(_ v: UIView, _ id: String) -> Bool { v.accessibilityIdentifier == id || v.subviews.contains { has($0, id) } }
-                    SelfTest.log(has(g, "gate-agreement") && has(g, "gate-google") && !has(g, "gate-password-way") ? "sign-in new account PASS" : "sign-in new account FAIL")
-                    SelfTest.picture("signin-new")
-                    g.removeFromSuperview()
-                    UserDefaults.standard.set(once, forKey: "samut-signed-in-once")
+                    SelfTest.log(r.settings.rowCount >= 6 ? "sync page PASS" : "sync page FAIL (\(r.settings.rowCount) rows)")
+                    // (a notebook may lie over it: the page draws itself)
+                    let page: UIView = r.settings
+                    page.layoutIfNeeded()
+                    let img = UIGraphicsImageRenderer(size: page.bounds.size).image { c in OrbitShell.state.theme.bg.setFill(); c.fill(page.bounds); page.layer.render(in: c.cgContext) }
+                    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("tour", isDirectory: true)
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    try? img.jpegData(compressionQuality: 0.8)?.write(to: dir.appendingPathComponent("sync-page.jpg"))
+                    r.settings.apply(OrbitShell.state)
+                    SelfTest.busy -= 1
                 }
             }),
             ("small video: stays in sight", {
@@ -265,17 +289,6 @@ extension EditorViewController {
                     let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("tour", isDirectory: true)
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                     try? img.jpegData(compressionQuality: 0.9)?.write(to: dir.appendingPathComponent("small-video.jpg"))
-                }
-            }),
-            ("sign-in page: password", {
-                guard let host = OrbitShell.root?.host else { return }
-                let g = ShellGate.gate(for: host)
-                g.apply(["kind": "none"])
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    g.apply(["kind": "signin", "providers": [String](), "canSkip": true, "online": true])
-                    SelfTest.log(g.superview != nil ? "sign-in password PASS" : "sign-in password FAIL")
-                    SelfTest.picture("signin-password")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { g.apply(["kind": "none"]) }
                 }
             }),
             ("walkthrough pens", { SelfTest.walk("pens", snaps: ["pn-types", "pn-stab", "pn-palettes", "pn-thick"]) }),

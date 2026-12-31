@@ -636,6 +636,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             if a.num("noRoom") > 0 { return ("Samut cloud is full", "Samut cloud is full", "New files stay on this \(OrbitDevice.name), where they're safe. Free some space, or choose your own storage below.", "exclamationmark.icloud", false) }
             let left = Int(a.num("pending"))
             if left > 0 { return ("\(left) left", "\(left) change\(left == 1 ? "" : "s") left to go up", "With your Samut account. It goes on by itself.", "arrow.up.circle", true) }
+            if a.bool("noCloud") { return ("Notebooks on this \(OrbitDevice.name) only", "Notebooks are only on this \(OrbitDevice.name)", "Tasks, planner and cards are in your Samut account. Choose iCloud below for your notebooks.", "ipad", true) }
             let last = a.num("lastSync")
             return ("Everything is synced", "Everything is synced", "On this \(OrbitDevice.name) and in your Samut account" + (last > 0 ? " · \(ago(last))" : ""), "checkmark.icloud.fill", true)
         }
@@ -660,7 +661,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         // (everything is in the folder: only the cloud's own upload is left, and that goes by itself)
         if up > 0 { return ("Uploading…", "Uploading to \(place)", "\(up) file\(up == 1 ? "" : "s") left. It goes on by itself while you're online.", "arrow.up.circle", true) }
         let at = keep.num("at")
-        return ("Everything is synced", "Everything is synced", "On this \(OrbitDevice.name) and in \(place)" + (at > 0 ? " · \(ago(at))" : ""), "checkmark.icloud.fill", true)
+        return ("Everything is synced", "Everything is synced", "Notebooks in \(place)" + (st.account.str("email").isEmpty ? "" : ", the rest in your Samut account") + (at > 0 ? " · \(ago(at))" : ""), "checkmark.icloud.fill", true)
     }
 
     /// the card on top of Sync & backup: how it stands, and Sync now
@@ -773,20 +774,31 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         }
         // (from before there was one list: Dropbox had a line of its own)
         if slot?.id == "dropbox" { rows.append(.choice("Dropbox", "In " + (OrbitSyncFolder.folderName("dropbox") ?? "your folder"), "shippingbox", true, {})) }
-        rows.append(.choice(signedIn ? "Samut account" : "Only this \(OrbitDevice.name)", signedIn ? (st.account.bool("noCloud") ? "Tasks, planner and cards. Notebooks come with a plan" : "Also for Android and the website") : "No syncing", signedIn ? "person.crop.circle" : "ipad", slot == nil, { [weak self] in
-            guard let self = self else { return }
-            if slot == nil { if self.st.account.bool("noCloud"), SamutPlan.live { SamutPlan.show(.cloud) } } else { self.keepNone() }
-        }))
-        out.append(Group(title: "Sync with", rows: rows, footer: "Notes are always saved on this \(OrbitDevice.name) first, also without internet. Changes go up when you pause or leave Samut, and come in by themselves. Choose the same one on your other \(OrbitDevice.name)."))
+        // two separate things: where notebooks are kept, and what goes with the account
+        let noCloud = st.account.bool("noCloud")
+        if signedIn {
+            rows.append(.choice("Samut cloud", noCloud ? "Comes with Monthly, Yearly or the cloud add-on" : "Also for Android and the website", "books.vertical", slot == nil && !noCloud, { [weak self] in
+                guard let self = self else { return }
+                if noCloud { if SamutPlan.visible { SamutPlan.show(.cloud) } } else if slot != nil { self.keepNone() }
+            }))
+        }
+        if !signedIn || noCloud {
+            rows.append(.choice("Only this \(OrbitDevice.name)", "No syncing", "ipad", slot == nil, { [weak self] in if slot != nil { self?.keepNone() } }))
+        }
+        out.append(Group(title: "Notebooks are kept in", rows: rows, footer: "Notebooks are always saved on this \(OrbitDevice.name) first, also without internet. Choose the same place on your other \(OrbitDevice.name)."))
+        var small: [Row] = signedIn
+            ? [.choice("Samut account", "Syncing by itself · " + st.account.str("email"), "person.crop.circle", true, {})]
+            : [.button("Samut account", "Only on this \(OrbitDevice.name) now. Sign in to have them everywhere", "Sign in", false, { OrbitShell.command("signInNow") })]
+        if signedIn, let s = slot, !noCloud {
+            // (only once everything is safely in the folder can the second copy stop)
+            let sure = keep.str("phase") == "done", cloud = keep["cloud"] as? Bool ?? true
+            small.append(sure || !cloud
+                ? .toggle("Notebooks in Samut cloud too", cloud ? "A second place, for Android and the website" : "Off: notebooks are only in \(s.name)", cloud, { [weak self] v in self?.keepCloud(v) })
+                : .info("Notebooks", "On their way to \(s.name)"))
+        }
+        out.append(Group(title: "Tasks, planner, cards and focus history", rows: small, footer: signedIn && slot != nil ? "Both work at the same time: notebooks through \(slot!.name), the rest with your account." : nil))
         if let s = slot, s.id == "icloud", OrbitSyncFolder.home != nil, !OrbitSyncFolder.inHome {
             out.append(Group(title: nil, rows: [.button("Samut has its own place in iCloud now", "Nothing to pick on your next \(OrbitDevice.name). The old folder stays as it is", "Move", false, { [weak self] in self?.keepMove() })]))
-        }
-        if signedIn, slot != nil {
-            let sure = keep.str("phase") == "done"
-            let cloud = keep["cloud"] as? Bool ?? true
-            out.append(Group(title: "Samut account", rows: sure || !cloud ? [
-                .toggle("Keep notebooks there too", cloud ? "For Android and the website" : "Only tasks, planner and cards go with your account", cloud, { [weak self] v in self?.keepCloud(v) }),
-            ] : [.info("Signed in", "Notebooks, tasks and planner")]))
         }
         let places = OrbitBackup.slots.filter { OrbitBackup.isOn($0.id) }.map { $0.id == "local" ? "This \(OrbitDevice.name)" : $0.name }
         out.append(Group(title: "Backup", rows: [
