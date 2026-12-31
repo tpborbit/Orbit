@@ -31,6 +31,7 @@ final class TextDraw {
     }
     static Typeface sarabun, sarabunBold;
     static void loadFonts(android.content.Context c) {
+        Fonts.register(c);
         if (sarabun != null) return;
         try {
             sarabun = Typeface.createFromAsset(c.getAssets(), "orbit-fonts/Sarabun-Regular.ttf");
@@ -39,6 +40,7 @@ final class TextDraw {
     }
     static Typeface face(String font, boolean bold, boolean italic) {
         Typeface f;
+        if (font.startsWith("ps:")) return Fonts.face(font, bold, italic);
         switch (font) {
             case "serif": case "times": f = Typeface.SERIF; break;
             case "elegant": f = Typeface.create("serif", Typeface.NORMAL); break;

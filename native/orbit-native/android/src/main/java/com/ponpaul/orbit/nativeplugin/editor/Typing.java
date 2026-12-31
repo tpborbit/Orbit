@@ -148,8 +148,17 @@ final class Typing {
             private boolean mine;
             private int at = -1;
             @Override public void beforeTextChanged(CharSequence a, int b, int c, int e) {}
-            @Override public void onTextChanged(CharSequence a, int st, int was, int now) { at = now == was + 1 && st + now <= a.length() && a.charAt(st + now - 1) == '\n' ? st + now - 1 : -1; }
+            private int typed = -1;
+            @Override public void onTextChanged(CharSequence a, int st, int was, int now) {
+                at = now == was + 1 && st + now <= a.length() && a.charAt(st + now - 1) == '\n' ? st + now - 1 : -1;
+                typed = !mine && now == was + 1 && st + now <= a.length() ? st + now - 1 : -1;
+            }
             @Override public void afterTextChanged(Editable e) {
+                if (!mine && shift != 0 && typed >= 0 && typed < e.length()) {
+                    char c = e.charAt(typed), small = Symbols.small(c, shift > 0);
+                    if (Character.isWhitespace(c)) { shift = 0; showSymbols(); }
+                    else if (small != c) { mine = true; e.replace(typed, typed + 1, String.valueOf(small)); mine = false; }
+                }
                 if (mine || at < 0 || lists) return;
                 mine = true;
                 carryOn(e, at);
@@ -374,6 +383,71 @@ final class Typing {
     // MARK: the format bar
 
     private LinearLayout barRow;
+    // MARK: symbols (x²): a strip above the text bar; left open, it's there the next time
+    private View strip;
+    /** what's typed next is raised (1), lowered (-1) or ordinary (0) */
+    private int shift;
+    private void toggleSymbols() {
+        boolean open = strip == null;
+        s.prefs.edit().putBoolean("symbols-open", open).apply();
+        if (open) showSymbols(); else hideSymbols();
+    }
+    private void hideSymbols() {
+        shift = 0;
+        if (strip != null) s.removeView(strip);
+        strip = null;
+    }
+    private void showSymbols() {
+        if (strip != null) s.removeView(strip);
+        LinearLayout o = ui.row();
+        o.setBackground(ui.round(ui.panel, 16, true));
+        o.setElevation(ui.px(12));
+        o.setClickable(true);
+        o.setPadding(ui.px(6), 0, ui.px(4), 0);
+        for (int[] k : new int[][] {{1}, {-1}}) {
+            TextView t = symbol(k[0] > 0 ? "x²" : "x₂", k[0] > 0 ? "Raised, like x²" : "Lowered, like x₂", () -> raise(k[0]));
+            if (shift == k[0]) t.setBackground(ui.round(ui.wash(0.2), 10, false));
+            o.addView(t, ui.size(48, 48));
+        }
+        LinearLayout row = ui.row();
+        for (String x : Symbols.ordered(s.prefs)) row.addView(symbol(x, x, () -> { insert(x); Symbols.used(s.prefs, x); }), ui.size(-2, 48));
+        HorizontalScrollView h = new HorizontalScrollView(s.getContext());
+        h.setHorizontalScrollBarEnabled(false);
+        h.addView(row);
+        o.addView(h, ui.grow(48));
+        o.addView(ui.icon("x", "Close symbols", 16, ui.ink, this::toggleSymbols), ui.size(48, 48));
+        strip = o;
+        s.addView(o);
+        placeSymbols();
+    }
+    private TextView symbol(String text, String label, Runnable tap) {
+        TextView t = ui.text(text, 18, ui.ink);
+        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(ui.px(44));
+        t.setPadding(ui.px(8), 0, ui.px(8), 0);
+        t.setContentDescription(label);
+        t.setOnClickListener(v -> tap.run());
+        return t;
+    }
+    private void placeSymbols() {
+        if (strip == null || bar == null) return;
+        FrameLayout.LayoutParams b = (FrameLayout.LayoutParams) bar.getLayoutParams();
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(ui.phone() ? -1 : Math.min(s.getWidth() - ui.px(24), ui.px(680)), ui.px(48), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        p.setMargins(ui.px(8), 0, ui.px(8), b.bottomMargin + ui.px(58));
+        strip.setLayoutParams(p);
+    }
+    /** the chosen characters, or else what's typed next (until a space or Return) */
+    private void raise(int way) {
+        if (et == null) return;
+        int a = et.getSelectionStart(), b = et.getSelectionEnd();
+        if (b <= a) { shift = shift == way ? 0 : way; showSymbols(); return; }
+        String was = et.getText().subSequence(a, b).toString(), now = Symbols.shifted(was, way > 0);
+        if (now.equals(was)) { ui.toast("Numbers, + − and some letters can be raised or lowered"); return; }
+        // letter by letter, so each keeps its colour and size
+        for (int i = 0; i < was.length(); i++) et.getText().replace(a + i, a + i + 1, now, i, i + 1);
+        et.setSelection(a, b);
+    }
+
     private void openBar() {
         LinearLayout o = ui.row();
         o.setBackground(ui.round(ui.panel, 16, true));
@@ -394,6 +468,7 @@ final class Typing {
         s.addView(o);
         placeBar();
         fillBar();
+        if (s.prefs.getBoolean("symbols-open", false)) showSymbols();
         o.setAlpha(0);
         o.animate().alpha(1).setDuration(150).start();
     }
@@ -402,6 +477,7 @@ final class Typing {
         boolean under = s.imeBottom == 0 && !ui.phone() && s.bar.side.equals("bottom") && !s.bar.mini && !s.full;
         p.setMargins(ui.px(8), 0, ui.px(8), s.keyboardOrNav() + ui.px(8) + (under ? s.bar.size() : 0));
         bar.setLayoutParams(p);
+        placeSymbols();
     }
 
     private void fillBar() {
@@ -438,6 +514,7 @@ final class Typing {
             r.addView(ui.icon("list", "Bullet list", 18, ui.ink, () -> toggleList(false)), ui.size(40, 42));
             r.addView(ui.icon("list-ordered", "Numbered list", 18, ui.ink, () -> toggleList(true)), ui.size(40, 42));
         }
+        r.addView(symbol("x²", "Symbols", this::toggleSymbols), ui.size(44, 42));
         FrameLayout fl = ui.icon("paint-bucket", "Box colour", 18, ui.ink, null);
         fl.setOnClickListener(v -> fills(fl));
         r.addView(fl, ui.size(40, 42));
@@ -532,6 +609,7 @@ final class Typing {
         et = null;
         ui.keyboard(b, false);
         s.removeView(b);
+        hideSymbols();
         if (bar != null) { View x = bar; bar = null; x.animate().alpha(0).setDuration(110).withEndAction(() -> s.removeView(x)).start(); }
         s.pages.hideId = null;
         s.pages.typingRoom = 0;
