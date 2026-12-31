@@ -347,7 +347,16 @@ final class ColorPanel {
         EditText hex = ui.field("#1D1D1F", draft.toUpperCase());
         hex.setContentDescription("Colour code");
         boolean[] typing = {false};
-        Runnable shown = () -> { View old = body.getChildAt(0); body.removeViewAt(0); header(); View made = body.getChildAt(body.getChildCount() - 1); body.removeView(made); body.addView(made, 0); };
+        android.widget.TextView[] keep = {null};
+        // the head of the panel and "Add to presets" follow the colour as it is made
+        Runnable shown = () -> {
+            body.removeViewAt(0);
+            header();
+            View made = body.getChildAt(body.getChildCount() - 1);
+            body.removeView(made);
+            body.addView(made, 0);
+            if (keep[0] != null) presetState(keep[0]);
+        };
         pk[0] = new Picker(ui, draft, () -> { draft = hex(pk[0].colour()); typing[0] = true; hex.setText(draft.toUpperCase()); typing[0] = false; if (slot >= 0 || !bar) applyNow(); shown.run(); });
         hex.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence a, int b, int d, int e) {}
@@ -379,8 +388,7 @@ final class ColorPanel {
         }
         LinearLayout b = ui.row();
         b.addView(ui.button(slot < 0 ? "Use" : "Done", false, () -> { applyNow(); if (!has(presets(), draft)) remember(draft); close(); }), ui.grow(44));
-        boolean in = has(presets(), draft);
-        android.widget.TextView add = ui.button(in ? "In presets" : "Add to presets", true, () -> {
+        android.widget.TextView add = ui.button("Add to presets", true, () -> {
             if (has(presets(), draft)) return;
             List<String> l = presets();
             l.add(draft);
@@ -389,7 +397,8 @@ final class ColorPanel {
             ui.toast("Added to presets");
             build();
         });
-        add.setAlpha(in ? 0.45f : 1);
+        keep[0] = add;
+        presetState(add);
         b.addView(add, ui.m(ui.grow(44), 8, 0, 0, 0));
         body.addView(b, ui.m(Ui.full(), 0, 10, 0, 0));
         List<String> mine = recent();
@@ -404,6 +413,12 @@ final class ColorPanel {
         plus.setBackground(ui.ripple(ui.round(ui.fill, 18, false), 18));
         f.put(plus, ui.px(36), ui.px(36));
         body.addView(f);
+    }
+    private void presetState(android.widget.TextView add) {
+        boolean in = has(presets(), draft);
+        add.setText(in ? "In presets" : "Add to presets");
+        add.setContentDescription(add.getText());
+        add.setAlpha(in ? 0.45f : 1);
     }
     static String normal(String t) {
         String h = t.trim().replace("#", "");
