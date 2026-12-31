@@ -239,10 +239,10 @@ public final class EditorScreen extends FrameLayout {
         r.addView(tabs(ph), ui.m(ui.grow(40), ph ? 6 : 10, 0, ph ? 6 : 10, 0));
         // the focus timer, while it runs
         LinearLayout tp = capsule();
-        tp.addView(ui.icon("timer", "Focus timer", 18, ui.ink, () -> new FocusPanel(this).open(timerPill)), ui.size(36, 40));
+        tp.addView(ui.icon("timer", "Focus timer", 18, ui.ink, () -> timerTap()), ui.size(36, 40));
         timerText = ui.text("", 14, ui.ink);
         timerText.setPadding(0, 0, ui.px(12), 0);
-        timerText.setOnClickListener(v -> new FocusPanel(this).open(timerPill));
+        timerText.setOnClickListener(v -> timerTap());
         tp.addView(timerText);
         timerPill = tp;
         r.addView(tp, ui.m(ui.size(-2, 40), 0, 0, 8, 0));
@@ -395,6 +395,7 @@ public final class EditorScreen extends FrameLayout {
             if (p == null) return;
             try { c.put("pageId", p.id); c.put("ownerId", p.owner); c.put("x", at[0]); c.put("y", at[1]); } catch (Exception ignored) {}
         };
+        sp.fromPage = () -> { pages.clearSelection(); setTool("lasso"); ui.toast("Circle a drawing or a picture, then ⋯ › Save as sticker"); };
         sp.show();
         return sp;
     }
@@ -515,12 +516,22 @@ public final class EditorScreen extends FrameLayout {
         if (focus.optLong("plannedMs", 0) <= 0) return focus.optLong("elapsedMs") + gone;
         return Math.max(0, focus.optLong("remainingMs") - gone);
     }
+    /** the timer button: the video put away in it comes back from here */
+    private void timerTap() {
+        if (study == null || !study.tucked()) { new FocusPanel(this).open(timerPill); return; }
+        java.util.List<Ui.Item> l = new java.util.ArrayList<>();
+        l.add(new Ui.Item("circle-play", "Show the video player", () -> study.tuck(false)));
+        l.add(new Ui.Item("timer", "Focus", () -> new FocusPanel(this).open(timerPill)));
+        ui.menu(timerPill, null, l, 240);
+    }
+
     void showTimer() {
         if (timerPill == null) return;
         removeCallbacks(focusTick);
         String st = focus == null ? "" : focus.optString("status");
-        boolean on = st.equals("running") || st.equals("paused");
-        timerPill.setVisibility(on ? VISIBLE : GONE);
+        boolean on = st.equals("running") || st.equals("paused"), tucked = study != null && study.tucked();
+        timerPill.setVisibility(on || tucked ? VISIBLE : GONE);
+        timerText.setText("Video");
         if (!on) return;
         timerText.setText(Recordings.clock(focusMs()) + (st.equals("paused") ? " ❚❚" : ""));
         if (st.equals("running")) postDelayed(focusTick, 1000);
