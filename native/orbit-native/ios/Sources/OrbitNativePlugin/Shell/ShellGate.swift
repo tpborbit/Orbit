@@ -238,10 +238,11 @@ final class ShellGate: UIView, UITextFieldDelegate {
                 self?.state["msg"] = nil
                 self?.rebuild()
             }, for: .valueChanged)
+            if let above = cardStack.arrangedSubviews.last { cardStack.setCustomSpacing(18, after: above) }
             cardStack.addArrangedSubview(seg)
             cardStack.setCustomSpacing(18, after: seg)
         }
-        let line = label(new ? "Make your free account" : "Welcome back. Use the same way as last time.", t.font(15), t.text2, lines: 0)
+        let line = label(new ? "Make your free account" : withPassword || ways.isEmpty ? "Sign in with your email" : "Welcome back", t.font(15), t.text2, lines: 0)
         line.textAlignment = .center
         cardStack.addArrangedSubview(line)
         cardStack.setCustomSpacing(22, after: line)
@@ -249,7 +250,7 @@ final class ShellGate: UIView, UITextFieldDelegate {
             let list = UIStackView()
             list.axis = .vertical
             list.spacing = 10
-            for (icon, words) in [("checkmark.circle", "Tasks, planner and cards on all your devices"), ("icloud", "Notebooks sync by your iCloud, or by Samut cloud with a plan"), ("lock", "No password to remember, no ads")] {
+            for (icon, words) in [("checkmark.circle", "Tasks, planner and cards on all your devices"), ("icloud", "Notebooks sync through your iCloud"), ("lock", "No new password and no ads")] {
                 let i = UIImageView(image: UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)))
                 i.tintColor = primary
                 i.contentMode = .center
@@ -286,6 +287,7 @@ final class ShellGate: UIView, UITextFieldDelegate {
             }
             b.configuration?.imagePadding = 8
             b.configuration?.baseBackgroundColor = .white
+            b.configuration?.background.backgroundColor = .white
             b.configuration?.baseForegroundColor = UIColor(white: 0.12, alpha: 1)
             b.configuration?.background.strokeColor = UIColor(white: 0, alpha: 0.22)
             b.configuration?.background.strokeWidth = 1
@@ -336,22 +338,26 @@ final class ShellGate: UIView, UITextFieldDelegate {
             pw.returnKeyType = .go
         }
         addMessage()
-        let row = UIStackView()
-        row.spacing = 14
-        row.alignment = .center
         let go = button("Sign in", style: .primary) { [weak self] in self?.submit() }
+        go.heightAnchor.constraint(equalToConstant: 48).isActive = true
         primaryButton = go
-        row.addArrangedSubview(go)
-        do {
-            let forgot = UIButton(type: .system)
-            forgot.setTitle("Forgot password?", for: .normal)
-            forgot.titleLabel?.font = t.font(13)
-            forgot.tintColor = primary
-            forgot.addAction(UIAction { [weak self] _ in self?.forgot() }, for: .touchUpInside)
-            buttons.append(forgot)
-            row.addArrangedSubview(forgot)
+        cardStack.addArrangedSubview(go)
+        func small(_ title: String, _ id: String, _ tap: @escaping () -> Void) -> UIButton {
+            let b = UIButton(type: .system)
+            b.setTitle(title, for: .normal)
+            b.titleLabel?.font = t.font(14)
+            b.tintColor = primary
+            b.accessibilityIdentifier = id
+            b.addAction(UIAction { _ in tap() }, for: .touchUpInside)
+            buttons.append(b)
+            return b
         }
-        row.addArrangedSubview(UIView())
+        let row = UIStackView()
+        row.distribution = .equalSpacing
+        row.addArrangedSubview(small("Forgot password?", "gate-forgot") { [weak self] in self?.forgot() })
+        if !providers.isEmpty {
+            row.addArrangedSubview(small("Use Apple or Google", "gate-other-ways") { [weak self] in self?.withPassword = false; self?.state["msg"] = nil; self?.rebuild() })
+        }
         cardStack.addArrangedSubview(row)
         addSkip()
     }
@@ -387,7 +393,7 @@ final class ShellGate: UIView, UITextFieldDelegate {
             skip.addAction(UIAction { [weak self] _ in self?.act("noAccount") }, for: .touchUpInside)
             buttons.append(skip)
             cardStack.addArrangedSubview(skip)
-            let why = label("Samut works the same without an account. Your notes stay on this \(OrbitDevice.name).", t.font(12), t.text3, lines: 0)
+            let why = label("No account needed to write. Notes stay on this \(OrbitDevice.name).", t.font(12), t.text3, lines: 0)
             why.textAlignment = .center
             cardStack.addArrangedSubview(why)
         }
@@ -603,7 +609,7 @@ private final class GateSheet: UIView {
 
     func look(dark: Bool, tape c: UIColor) {
         backgroundColor = dark ? UIColor(white: 0.145, alpha: 1) : UIColor(red: 0.996, green: 0.988, blue: 0.969, alpha: 1)
-        line = dark ? UIColor(white: 1, alpha: 0.045) : UIColor(red: 0.30, green: 0.42, blue: 0.58, alpha: 0.10)
+        line = dark ? UIColor(white: 1, alpha: 0.03) : UIColor(red: 0.30, green: 0.42, blue: 0.58, alpha: 0.055)
         layer.shadowOpacity = dark ? 0.5 : 0.16
         tape.colour = c
         setNeedsDisplay()

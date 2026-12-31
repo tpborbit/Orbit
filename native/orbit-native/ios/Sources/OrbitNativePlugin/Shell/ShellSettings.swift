@@ -770,7 +770,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             where !["gdrive", "onedrive"].contains(id) || slot?.id == id || OrbitBackup.offered.contains(where: { $0.id == id }) {
             let on = slot?.id == id
             let name = id == "icloud" ? "iCloud" : id == "other" ? "Another folder" : OrbitBackup.slots.first { $0.id == id }?.name ?? id
-            rows.append(.choice(name, on ? "In " + (OrbitSyncFolder.folderName(id) ?? "your folder") : words, symbol, on, { [weak self] in if !on { self?.keepChoose(id) } }))
+            rows.append(.choice(name, on ? "In " + (OrbitSyncFolder.folderName(id) ?? (id == "icloud" ? "your iCloud Drive" : "your folder")) : words, symbol, on, { [weak self] in if !on { self?.keepChoose(id) } }))
         }
         // (from before there was one list: Dropbox had a line of its own)
         if slot?.id == "dropbox" { rows.append(.choice("Dropbox", "In " + (OrbitSyncFolder.folderName("dropbox") ?? "your folder"), "shippingbox", true, {})) }
