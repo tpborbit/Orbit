@@ -1146,6 +1146,7 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         }
         let more = shellButton("", symbol: "ellipsis", theme: t) {}
         more.accessibilityLabel = "More"
+        more.accessibilityIdentifier = "shell-more"
         more.showsMenuAsPrimaryAction = true
         let main: UIButton
         if owner.selecting {

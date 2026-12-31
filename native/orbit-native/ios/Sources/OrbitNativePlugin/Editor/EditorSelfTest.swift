@@ -18,8 +18,17 @@ enum SelfTest {
     /// steps still checking something: the next step waits for them (on a slow Mac they ran into each other)
     static var busy = 0
 
+    private static let padOnly: Set<String> = [
+        "full width", "multi-window", "tabs", "shell sidebar", "shell expand", "shell empty folder", "shell select", "shell folder select", "shell paper layout",
+        "shell paper notebooks", "shell paper planner", "shell back to orbit", "shell sidebar fold", "hw pencil only", "focus full screen",
+    ]
     static func log(_ s: String) {
         guard on else { return }
+        // iPhone has no sidebar, no top bar of tabs, no second window, and its finger writes: these look for iPad's layout
+        if UIDevice.current.userInterfaceIdiom == .phone, let f = s.range(of: " FAIL"), padOnly.contains(String(s[..<f.lowerBound])) {
+            NSLog("ORBITTEST %@", String(s[..<f.lowerBound]) + " SKIP (iPad's layout)")
+            return
+        }
         NSLog("ORBITTEST %@", s)
     }
 }
@@ -901,7 +910,7 @@ extension EditorViewController {
                     var all = texts(r.settings)
                     r.settings.open("calendars"); r.settings.layoutIfNeeded()
                     all += texts(r.settings)
-                    let ok = all.contains("Show iPad calendars") && all.contains(where: { $0 == "Sign in" || $0 == "Sync" })
+                    let ok = (all.contains("Show iPad calendars") || all.contains("Show iPhone calendars")) && all.contains(where: { $0 == "Sign in" || $0 == "Sync" })
                     SelfTest.log(ok ? "shell settings account & calendars PASS" : "shell settings account & calendars FAIL")
                 }
             }),

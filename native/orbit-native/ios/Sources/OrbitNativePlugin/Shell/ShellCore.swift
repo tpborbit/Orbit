@@ -521,6 +521,9 @@ final class ShellRootView: UIView {
         phoneBar.root = self
         phoneBar.isHidden = !phone
         addSubview(phoneBar)
+        clockStrip.isUserInteractionEnabled = false
+        clockStrip.isHidden = true
+        addSubview(clockStrip)
         addSubview(pill)
         sidebar.onPick = { [weak self] route in
             // Notebooks opens the folder you were in; tapped again while there, it goes to the top
@@ -596,6 +599,8 @@ final class ShellRootView: UIView {
     /// iPhone: the sections along the bottom, no sidebar and no folder tabs
     let phone = UIDevice.current.userInterfaceIdiom == .phone
     let phoneBar = ShellPhoneBar()
+    /// iPhone: the page's own colour behind the clock, so a scrolled page doesn't show through it
+    private let clockStrip = UIView()
     var phoneBarH: CGFloat { phone && !focusFull ? safeAreaInsets.bottom + ShellPhoneBar.height : 0 }
     var paperBarH: CGFloat { paperLayout && !focusFull ? safeAreaInsets.top + 58 : 0 }
     var sideW: CGFloat { phone || paperLayout || focusFull ? 0 : ShellRootView.sidebarWidth }
@@ -641,6 +646,8 @@ final class ShellRootView: UIView {
         sidebar.isHidden = phone || paper || focusFull
         paperBar.isHidden = phone || !paper || focusFull
         phoneBar.isHidden = !phone || focusFull
+        clockStrip.isHidden = !phone || section == "web" || section == "/focus"
+        clockStrip.backgroundColor = content.backgroundColor
         if phone, !immersive { phoneBar.apply(s, current: r) }
         if paper && !phone && !immersive { paperBar.apply(s, current: r) }
         content.isHidden = section == "web"
@@ -688,6 +695,7 @@ final class ShellRootView: UIView {
         let sl: CGFloat = phone ? safeAreaInsets.left : 0, sr: CGFloat = phone ? safeAreaInsets.right : 0
         content.frame = CGRect(x: w + sl, y: barH, width: bounds.width - w - sl - sr, height: bounds.height - barH - phoneBarH)
         phoneBar.frame = CGRect(x: 0, y: bounds.height - phoneBarH, width: bounds.width, height: phoneBarH)
+        clockStrip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: safeAreaInsets.top)
         // (bounds and centre: a page may still be settling in)
         var all: [UIView] = [notebooks, settings]
         for p in pages.values { all.append(p) }

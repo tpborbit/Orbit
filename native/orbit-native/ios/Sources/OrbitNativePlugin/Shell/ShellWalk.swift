@@ -203,10 +203,17 @@ enum SamutWalk {
     static func at(_ keys: String...) -> () -> CGRect? {
         weak var last: UIView?
         return {
-            if let v = last, v.window != nil, !hiddenNow(v) { return rect(v) }
-            for k in keys { if let v = view(k) { last = v; return rect(v) } }
+            if let v = last, v.window != nil, !hiddenNow(v) { return rect(v) ?? fetch(v) }
+            for k in keys { if let v = view(k) { last = v; return rect(v) ?? fetch(v) } }
             return nil
         }
+    }
+
+    private static var fetched = Date.distantPast
+    /// it's there, but scrolled away (a small screen, a toolbar made again): bring it back, now and then
+    static func fetch(_ v: UIView) -> CGRect? {
+        if Date().timeIntervalSince(fetched) > 0.8 { fetched = Date(); bring(v) }
+        return nil
     }
 
     private static func hiddenNow(_ v: UIView) -> Bool {
@@ -216,8 +223,9 @@ enum SamutWalk {
     }
 
     /// scrolled into view, with room around it for the card
-    static func bring(_ key: String) {
-        guard let v = view(key) else { return }
+    static func bring(_ key: String) { if let v = view(key) { bring(v) } }
+
+    static func bring(_ v: UIView) {
         var up = v.superview
         while let s = up {
             if let sc = s as? UIScrollView {

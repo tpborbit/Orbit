@@ -74,6 +74,7 @@ extension SamutWalk {
         return {
             if let v = last, v.window != nil, let r = rect(v) { return r }
             for k in keys { if let v = view(k), let r = rect(v) { last = v; return r } }
+            for k in keys { if let v = view(k) { return fetch(v) } }
             return nil
         }
     }
@@ -205,7 +206,10 @@ extension SamutWalk {
 
     private static func notebookSteps() -> [WalkStep] {
         let r = "/documents"
-        return [
+        // iPhone, narrow windows: Select, New folder and Import are in ⋯
+        let small = (OrbitShell.root?.content.bounds.width ?? 1000) < 520
+        let more = read("nb-more", say("The rest is in ⋯", "ที่เหลืออยู่ใน ⋯"), say("Tap **⋯** for **Select**, **New folder** and **Import**: PDF, Word, PowerPoint, pictures, GoodNotes and Notability files.", "แตะ **⋯** เพื่อเลือกหลายเล่ม (**Select**) สร้างโฟลเดอร์ (**New folder**) และนำไฟล์เข้า (**Import**) ทั้ง PDF, Word, PowerPoint, รูป, GoodNotes และ Notability"), r, "shell-more")
+        let all = [
             read("nb-folder", say("Folders", "โฟลเดอร์"), say("Make one for each subject. Drag notebooks into it.", "สร้างโฟลเดอร์ให้แต่ละวิชา แล้วลากสมุดเข้าไป"), r, "shell-new-folder"),
             read("nb-import", say("Bring files in", "นำไฟล์เข้า"), say("PDF, Word, PowerPoint, pictures, GoodNotes and Notability files. You can also drop files on this page.", "PDF, Word, PowerPoint, รูป และไฟล์ GoodNotes หรือ Notability จะลากไฟล์มาวางบนหน้านี้ก็ได้"), r, "Import"),
             read("nb-new", say("New notebook", "สมุดเล่มใหม่"), say("Lined, dotted, grid, Cornell or blank, in the size you like.", "เส้นบรรทัด จุด ตาราง Cornell หรือหน้าเปล่า เลือกขนาดได้"), r, "shell-new-notebook"),
@@ -213,6 +217,7 @@ extension SamutWalk {
             read("nb-select", say("Several at once", "ทำหลายเล่มพร้อมกัน"), say("Tap **Select** to move, star or delete many together.", "แตะ **Select** เพื่อย้าย ติดดาว หรือลบหลายเล่มพร้อมกัน"), r, "shell-select"),
             read("nb-hold", say("Hold a notebook", "แตะสมุดค้างไว้"), say("Rename, move, share, lock, or go back to an older version.", "เปลี่ยนชื่อ ย้าย แชร์ ล็อก หรือย้อนกลับไปเวอร์ชันเก่า"), r, "shell-doc", "shell-continue"),
         ]
+        return small ? [more] + all.filter { !["nb-folder", "nb-import", "nb-select"].contains($0.id) } : all
     }
 
     private static func editorSteps() -> [WalkStep] {
