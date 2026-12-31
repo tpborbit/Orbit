@@ -30,6 +30,9 @@ final class PdfText implements NotebookView.Overlay {
     private double wx, wy;
     private Runnable otherwise;
     private String waiting;
+    /** All Pages: every page's words are chosen together */
+    private List<EdConfig.Page> many;
+    private final java.util.Set<String> wanted = new java.util.HashSet<>();
     private View bar;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -55,6 +58,7 @@ final class PdfText implements NotebookView.Overlay {
         w.text = t.toString();
         String id = o.optString("pageId");
         kept.put(id, w);
+        if (wanted.remove(id) && wanted.isEmpty()) chooseAll();
         if (id.equals(waiting)) { waiting = null; for (EdConfig.Page q : s.cfg.pages) if (q.id.equals(id)) choose(q); }
     }
 
@@ -118,10 +122,52 @@ final class PdfText implements NotebookView.Overlay {
         return all <= 0 ? (float) n / r.t.length() : WIDE.measureText(r.t, 0, n) / all;
     }
     /** the chosen words as boxes, one for each line */
+    void allPages() {
+        clear();
+        for (EdConfig.Page q : s.cfg.pages) if ("pdf".equals(q.kind) && !kept.containsKey(q.id)) { wanted.add(q.id); s.cmd("page-words", "pageId", q.id); }
+        if (wanted.isEmpty()) chooseAll();
+        else { ui.toast("Selecting…"); s.postDelayed(() -> { if (!wanted.isEmpty()) { wanted.clear(); chooseAll(); } }, 6000); }
+    }
+    private void chooseAll() {
+        List<EdConfig.Page> l = new ArrayList<>();
+        for (EdConfig.Page q : s.cfg.pages) { Words w = kept.get(q.id); if (w != null && !w.text.trim().isEmpty()) l.add(q); }
+        if (l.isEmpty()) { ui.toast("No selectable text in this PDF"); return; }
+        clear();
+        many = l;
+        s.pages.overlays.add(this);
+        s.pages.invalidate();
+        showAllBar();
+        ui.toast("Selected the text of " + l.size() + (l.size() == 1 ? " page" : " pages"));
+    }
+    private void showAllBar() {
+        LinearLayout l = ui.row();
+        l.setPadding(ui.px(6), 0, ui.px(6), 0);
+        l.setBackground(ui.round(ui.panel, 16, true));
+        l.setElevation(ui.px(9));
+        l.setClickable(true);
+        l.addView(ui.icon("copy", "Copy", this::copy), ui.size(48, 48));
+        l.addView(ui.icon("highlighter", "Highlight", () -> markAll("#ffcc00", false)), ui.size(48, 48));
+        l.addView(ui.icon("underline", "Underline", () -> markAll("#ff3b30", true)), ui.size(48, 48));
+        l.addView(ui.icon("share", "Share…", () -> share(text())), ui.size(48, 48));
+        l.addView(ui.icon("x", "Deselect", this::clear), ui.size(48, 48));
+        bar = l;
+        android.widget.FrameLayout.LayoutParams q = new android.widget.FrameLayout.LayoutParams(-2, ui.px(48), android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
+        q.topMargin = (int) s.pages.topInset + ui.px(8);
+        s.addView(l, q);
+    }
+    private void markAll(String colour, boolean under) {
+        Map<String, EdObj> ch = new LinkedHashMap<>();
+        for (EdConfig.Page q : many) marks(ch, q, rectsOf(kept.get(q.id), 0, kept.get(q.id).text.length()), colour, under);
+        s.model.commit(ch);
+        clear();
+    }
+
     List<RectF> rects() {
-        List<RectF> l = new ArrayList<>();
         Words w = page == null ? null : kept.get(page.id);
-        if (w == null) return l;
+        return w == null ? new ArrayList<>() : rectsOf(w, a, b);
+    }
+    private List<RectF> rectsOf(Words w, int a, int b) {
+        List<RectF> l = new ArrayList<>();
         for (Run r : w.runs) {
             int st = Math.max(a, r.at), e = Math.min(b, r.at + r.t.length());
             if (st >= e) continue;
@@ -132,11 +178,14 @@ final class PdfText implements NotebookView.Overlay {
         }
         return l;
     }
-    String text() { Words w = page == null ? null : kept.get(page.id); return w == null || !has() ? "" : w.text.substring(a, Math.min(b, w.text.length())).replace('\n', ' ').trim(); }
+    String text() {
+        if (many != null) { StringBuilder all = new StringBuilder(); for (EdConfig.Page q : many) all.append(all.length() > 0 ? "\n\n" : "").append(kept.get(q.id).text); return all.toString(); }
+        Words w = page == null ? null : kept.get(page.id); return w == null || !has() ? "" : w.text.substring(a, Math.min(b, w.text.length())).replace('\n', ' ').trim(); }
 
     void clear() {
         if (bar != null) { s.removeView(bar); bar = null; }
         waiting = null;
+        if (many != null) { many = null; s.pages.overlays.remove(this); s.pages.invalidate(); }
         if (page == null) return;
         page = null;
         a = b = -1;
@@ -145,6 +194,12 @@ final class PdfText implements NotebookView.Overlay {
     }
 
     @Override public void draw(Canvas c) {
+        if (many != null) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Color.argb(70, 41, 120, 255));
+            for (EdConfig.Page q : many) for (RectF r : rectsOf(kept.get(q.id), 0, kept.get(q.id).text.length())) c.drawRect(s.pages.toScreen(q, r), p);
+            return;
+        }
         if (!has()) return;
         List<RectF> l = rects();
         p.setStyle(Paint.Style.FILL);
@@ -220,7 +275,8 @@ final class PdfText implements NotebookView.Overlay {
             i.add(new Ui.Item("volume-2", "Read aloud", () -> Speak.say(s, text())));
             i.add(new Ui.Item("message-square-plus", "Comment", () -> { List<RectF> r = rects(); EdConfig.Page q = page; String t = text(); mark("#ffcc00", false); s.selection.addComment(q, r.get(r.size() - 1).right + 14, r.get(0).top, t); }));
             i.add(new Ui.Item("type", "Copy into a text box", () -> { List<RectF> r = rects(); EdConfig.Page q = page; String t = text(); clear(); s.typing.put(q, r.get(0).left, r.get(r.size() - 1).bottom + 24, t); }));
-            i.add(new Ui.Item("text-select", "Select the whole page", () -> { a = 0; b = kept.get(page.id).text.length(); s.pages.invalidate(); showBar(); }));
+            i.add(new Ui.Item("text-select", "Select All", () -> { a = 0; b = kept.get(page.id).text.length(); s.pages.invalidate(); showBar(); }));
+            i.add(new Ui.Item("files", "All Pages", this::allPages));
             i.add(new Ui.Item("share", "Share…", () -> share(text())));
             ui.menu(m, null, i, 250);
         });
@@ -234,11 +290,14 @@ final class PdfText implements NotebookView.Overlay {
     void copy() { s.clip.text(text()); clear(); }
     /** the words marked: highlighter-wide lines, or lines under them; together one item */
     private void mark(String colour, boolean under) {
-        EdConfig.Page q = page;
         Map<String, EdObj> ch = new LinkedHashMap<>();
+        marks(ch, page, rects(), colour, under);
+        s.model.commit(ch);
+        clear();
+    }
+    private void marks(Map<String, EdObj> ch, EdConfig.Page q, List<RectF> l, String colour, boolean under) {
         String g = EdObj.newId();
         double z = s.model.nextZ(q.owner);
-        List<RectF> l = rects();
         for (RectF r : l) try {
             JSONObject d = new JSONObject();
             EdObj o;
@@ -247,8 +306,6 @@ final class PdfText implements NotebookView.Overlay {
             if (l.size() > 1) o.set("groupId", g);
             ch.put(o.id, o);
         } catch (Exception ignored) {}
-        s.model.commit(ch);
-        clear();
     }
     private void card() {
         String t = text();
