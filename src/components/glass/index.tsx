@@ -13,6 +13,7 @@ import {
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cx } from '../../lib/util'
+import { useBackClose } from '../../app/paper/back'
 
 /* -------------------------------- Panel ------------------------------- */
 
@@ -184,6 +185,7 @@ export function GlassDialog({
   // arrows, and re-running it on every keystroke stole focus (iPad keyboard closed).
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  useBackClose(open, () => dismissible && closeRef.current())
   useEffect(() => {
     if (!open) return
     const prev = document.activeElement as HTMLElement | null
@@ -252,6 +254,7 @@ export function GlassPopover({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number; origin?: string } | null>(null)
+  useBackClose(open, onClose)
   useLayoutEffect(() => {
     if (!open || !anchor || !ref.current) return
     const a = anchor.getBoundingClientRect()

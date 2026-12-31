@@ -43,7 +43,7 @@ export function listenForBack() {
   void import('@capacitor/app').then(({ App }) =>
     App.addListener('backButton', ({ canGoBack }) => {
       if (goBackOne()) return
-      // a dialog of the older kind (Escape closes those)
+      // a dialog that doesn't say so itself: Escape closes those
       if (document.querySelector('[role="dialog"]')) {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
         return
