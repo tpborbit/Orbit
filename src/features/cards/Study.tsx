@@ -287,7 +287,7 @@ function Sitting({ deck, cards, onClose, all, more, answerFirst }: Props & { car
             spent={spent.current}
             left={!practice && choice.count > 0 ? ordered(cardPool(cards, decksNow(), key, choice.which, !!more).filter((c) => !answered.includes(c.id)), choice.order, seed) : []}
             fresh={practice || choice.which !== 'due' ? [] : cards.filter((c) => (deck === '*' || c.deck === deck) && neverStudied(c) && c.due <= today && !answered.includes(c.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))}
-            notDue={cards.some((c) => answered.includes(c.id) && c.due > today)}
+            notDue={start.some((c) => c.due > today)}
             onAgain={again}
             onPractise={() => again(cards.filter((c) => forgot.includes(c.id)), true)}
             onOptions={() => setOptions(true)}
