@@ -1,14 +1,14 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingTop="6dp">
     <FrameLayout android:id="@+id/w_one" android:layout_width="0dp" android:layout_weight="1" android:layout_height="36dp">
         <ImageView android:id="@+id/w_one_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/samut_w_button" android:importantForAccessibility="no"/>
-        <TextView android:id="@+id/w_one_text" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:singleLine="true" android:textSize="12sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/w_one_text" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:maxLines="1" android:textSize="12sp" android:textStyle="bold"/>
     </FrameLayout>
     <FrameLayout android:id="@+id/w_two" android:layout_width="0dp" android:layout_weight="1" android:layout_height="36dp" android:layout_marginLeft="7dp">
         <ImageView android:id="@+id/w_two_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/samut_w_button" android:importantForAccessibility="no"/>
-        <TextView android:id="@+id/w_two_text" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:singleLine="true" android:textSize="12sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/w_two_text" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:maxLines="1" android:textSize="12sp" android:textStyle="bold"/>
     </FrameLayout>
     <FrameLayout android:id="@+id/w_three" android:layout_width="0dp" android:layout_weight="1" android:layout_height="36dp" android:layout_marginLeft="7dp">
         <ImageView android:id="@+id/w_three_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/samut_w_button" android:importantForAccessibility="no"/>
-        <TextView android:id="@+id/w_three_text" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:singleLine="true" android:textSize="12sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/w_three_text" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:maxLines="1" android:textSize="12sp" android:textStyle="bold"/>
     </FrameLayout>
 </LinearLayout>

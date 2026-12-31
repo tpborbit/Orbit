@@ -422,6 +422,12 @@ final class OrbitWidgets {
             return new SimpleDateFormat(pattern, Locale.getDefault()).format(OrbitWidgetStore.calendar(key).getTime());
         }
 
+        /** M T W: the day's first letter */
+        private static String letter(String key) {
+            String d = date(key, "EEE");
+            return d.isEmpty() ? "" : d.substring(0, d.offsetByCodePoints(0, 1));
+        }
+
         private static String days(int n) {
             return n == 0 ? "today" : n == 1 ? "tomorrow" : "in " + n + " days";
         }
@@ -503,6 +509,8 @@ final class OrbitWidgets {
             }
             // room for the next class under the plan
             int keep = next.isEmpty() ? 0 : Math.min(next.size(), room > 190 ? 2 : 1) * 36 + 24;
+            // (a task comes before the next class)
+            if (keep > room - 24 - 38) keep = 0;
             head(root, R.id.w_body, "Plan", count);
             room -= 24 + keep;
             int shown = taskRows(root, R.id.w_body, plan, 8);
@@ -600,7 +608,7 @@ final class OrbitWidgets {
                 String[] under = new String[ahead.length];
                 for (int i = 0; i < ahead.length; i++) {
                     v[i] = ahead[i];
-                    under[i] = date(OrbitWidgetStore.add(today, i), "EEEEE");
+                    under[i] = letter(OrbitWidgetStore.add(today, i));
                 }
                 bars(root, v, under, true, 0, 70);
             }
@@ -668,7 +676,8 @@ final class OrbitWidgets {
             text(v, R.id.w_a, idle ? "Focus" : status.equals("paused") ? "Paused" : note.isEmpty() ? mode : note, sub);
             root.addView(R.id.w_body, v);
             if (idle) {
-                if (!small) {
+                // (a low one has room for the clock and Start only)
+                if (!small && h >= 200) {
                     Button[] pick = new Button[3];
                     for (int i = 0; i < 3; i++) pick[i] = new Button(lengths[i] + " min", act(c, "pick", "", lengths[i]), lengths[i] == length);
                     buttons(root, R.id.w_body, pick);
@@ -715,7 +724,7 @@ final class OrbitWidgets {
             int height = Math.min(90, room);
             if (height >= 40) {
                 String[] under = new String[7];
-                for (int i = 0; i < 7; i++) under[i] = date(OrbitWidgetStore.add(monday, i), "EEEEE");
+                for (int i = 0; i < 7; i++) under[i] = letter(OrbitWidgetStore.add(monday, i));
                 bars(root, v, under, false, day, height);
                 room -= height + 6;
             }
