@@ -58,6 +58,7 @@ public class OrbitNativePlugin extends Plugin {
 
     @Override
     public void load() {
+        OrbitWidgetAct.listener = () -> notifyListeners("widgetPressed", new JSObject());
         Intent launch = getActivity().getIntent();
         if (launch != null) handle(launch);
         takeDrops();
@@ -499,6 +500,16 @@ public class OrbitNativePlugin extends Plugin {
             d.put("path", path);
             notifyListeners("openPath", d, true);
         }
+        // a widget was tapped
+        String place = intent.getStringExtra("samutWidget");
+        if (place != null) {
+            intent.removeExtra("samutWidget");
+            JSObject d = new JSObject();
+            d.put("place", place);
+            d.put("id", intent.getStringExtra("samutWidgetId"));
+            notifyListeners("widgetOpen", d, true);
+            return;
+        }
         String action = intent.getAction();
         if (action == null) return;
         List<Uri> uris = new ArrayList<>();
@@ -772,4 +783,36 @@ public class OrbitNativePlugin extends Plugin {
             call.resolve(r);
         }).show(url));
     }
+
+    /** { json } — what the Home screen widgets show (features/widgets/snapshot.ts) */
+    @PluginMethod
+    public void widgetsData(PluginCall call) {
+        String json = call.getString("json");
+        if (json == null) {
+            call.reject("No data");
+            return;
+        }
+        OrbitWidgetStore.write(getContext(), json);
+        OrbitWidgets.updateAll(getContext());
+        call.resolve();
+    }
+
+    /** { json: [] } — what was pressed on a widget and not carried out yet */
+    @PluginMethod
+    public void widgetActions(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("json", OrbitWidgetStore.actions(getContext()).toString());
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void widgetDone(PluginCall call) {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        com.getcapacitor.JSArray a = call.getArray("ids", new com.getcapacitor.JSArray());
+        for (int i = 0; i < a.length(); i++) ids.add(a.optString(i));
+        OrbitWidgetStore.finished(getContext(), ids);
+        OrbitWidgets.updateAll(getContext());
+        call.resolve();
+    }
+
 }

@@ -1,6 +1,7 @@
 /* Today's Flashcards as on the iPad (ShellTodayDecks.swift): a "Study now" line, decks as card stacks (hold for
  * Quiz, Edit, Share and more), ＋ New deck, the next 7 days, the daily reminder, and a first-time card that flips. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { format, parseISO } from 'date-fns'
 import { ArrowLeftRight, Bell, BellOff, BellRing, CircleCheck, FileText, Gauge, Layers, List, ListChecks, Package, Pencil, Play, Plus, RotateCcw, Share2, SlidersHorizontal, Trash2 } from 'lucide-react'
@@ -51,6 +52,14 @@ export function FlashcardsCard() {
   const cards = useLiveQuery(() => db.cards.toArray(), [])
   const tasks = useLiveQuery(() => db.tasks.toArray(), [])
   const [open, setOpen] = useState<Open | null>(null)
+  // the Flash cards widget's "Study now"
+  const [params, setParams] = useSearchParams()
+  const study = params.get('study')
+  useEffect(() => {
+    if (!study) return
+    setOpen({ kind: 'study', deck: '*' })
+    setParams({}, { replace: true })
+  }, [study, setParams])
   if (!cards || !tasks) return null
   const info = cardsInfo(cards, tasks, new Date(), settings.newCardsPerDay)
   const decks = [...info.decks].sort((a, b) => dueNow(b) - dueNow(a) || a.deck.localeCompare(b.deck))

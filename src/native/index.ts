@@ -110,6 +110,12 @@ interface OrbitNativePlugin {
   backupPick(): Promise<{ ok: boolean }>
   backupSet(o: { on?: boolean; keep?: number }): Promise<void>
   /** Android: settings the native notebook reads (Settings › S Pen & touch, Paper & page) */
+  /** Android Home screen widgets: what they show, what was pressed on them, and a tap that leads somewhere */
+  widgetsData(o: { json: string }): Promise<void>
+  widgetActions(): Promise<{ json: string }>
+  widgetDone(o: { ids: string[] }): Promise<void>
+  addListener(e: 'widgetOpen', cb: (d: { place: string; id?: string }) => void): Promise<PluginListenerHandle>
+  addListener(e: 'widgetPressed', cb: () => void): Promise<PluginListenerHandle>
   devicePrefs(o: { set?: Partial<DevicePrefs> }): Promise<DevicePrefs>
   /** Android: crash reports (Settings › Privacy & data) */
   crashInfo(o: { auto?: boolean }): Promise<{ auto: boolean; sent: string; last: string; stopped?: boolean }>

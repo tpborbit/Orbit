@@ -12,6 +12,7 @@ import { keepCookies, useRoomPrefs } from './prefs'
 import { focusAlarm, keepAwake } from './device'
 import { studyFollows } from './follow'
 import { scheduleReminders, useReminder } from '../cards/reminder'
+import { startWidgets } from '../widgets/android'
 
 const NO_LIMIT_MS = 4 * 60 * 60_000
 
@@ -23,6 +24,9 @@ export function FocusKeeper() {
   useEffect(() => {
     if (sessions) keepCookies(sessions, today)
   }, [sessions, today])
+
+  // Android: the Home screen widgets
+  useEffect(() => startWidgets(), [])
 
   // the daily study reminder follows the cards and tasks
   const minute = useReminder((s) => s.minute)

@@ -1,0 +1,16 @@
+<resources>
+    <string name="samut_widget_today">Today</string>
+    <string name="samut_widget_today_about">Your plan, your next class and the days to your exam.</string>
+    <string name="samut_widget_plan">Plan</string>
+    <string name="samut_widget_plan_about">Today’s tasks. Tick them off right here.</string>
+    <string name="samut_widget_exam">Exam</string>
+    <string name="samut_widget_exam_about">Days left, your study plan and the exams after it.</string>
+    <string name="samut_widget_cards">Flash cards</string>
+    <string name="samut_widget_cards_about">Cards to study today, and the days ahead.</string>
+    <string name="samut_widget_continue">Continue</string>
+    <string name="samut_widget_continue_about">Back to the page you were on. Locked notebooks never show.</string>
+    <string name="samut_widget_focus">Focus</string>
+    <string name="samut_widget_focus_about">Start, pause and finish the timer without opening Samut.</string>
+    <string name="samut_widget_week">Week</string>
+    <string name="samut_widget_week_about">How long you focused this week, and your streak.</string>
+</resources>
