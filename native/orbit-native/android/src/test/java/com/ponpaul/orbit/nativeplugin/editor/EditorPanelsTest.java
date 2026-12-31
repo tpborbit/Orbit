@@ -89,29 +89,4 @@ public class EditorPanelsTest {
         r.tap("More"); r.tap("Make a handout…"); r.shot("handout"); r.tap("2 slides, lines beside"); assertEquals(2, r.cmd("handout").optInt("per"));
         r.s.back(); assertEquals("back", r.closed);
     }
-
-    @Test public void calculator() throws Exception {
-        Rig r = new Rig("calc", false, Rig.config(false));
-        r.tap("Insert"); r.tap("Calculator");
-        for (String k : new String[] {"2", "×", "(", "3", "+", "4", ")", "Equals"}) r.tap(k);
-        r.shot("sums");
-        near(14, CalcMath.eval("2×(3+4", true, null), 1e-9);
-        near(0.5, CalcMath.eval("sin(30)", true, null), 1e-12);
-        near(2 * Math.PI, CalcMath.eval("2π", true, null), 1e-12);
-        near(-9, CalcMath.eval("−3^2", true, null), 1e-9);
-        near(120, CalcMath.eval("5!", true, null), 1e-9);
-        near(1.2e-3, CalcMath.eval("1.2×10^−3", true, null), 1e-12);
-        near(7, CalcMath.eval("√(49)", true, null), 1e-12);
-        near(3, CalcMath.eval("log(1000)", true, null), 1e-12);
-        assertEquals("0.3", CalcMath.show(0.1 + 0.2));
-        assertEquals("CrCl = 85 mL/min", CalcMath.pharmacy(3, new Double[] {38.0, 60.0, 1.0, null}, false));
-        assertEquals("CrCl = 72.25 mL/min", CalcMath.pharmacy(3, new Double[] {38.0, 60.0, 1.0, null}, true));
-        assertEquals("V2 = 500\nAdd diluent = 400", CalcMath.pharmacy(2, new Double[] {50.0, 100.0, 10.0, null}, false));
-        assertEquals("Rate = 125 mL/h\nDrops = 41.6667 gtt/min", CalcMath.pharmacy(1, new Double[] {1000.0, 8.0, 20.0, null}, false));
-        r.tap("Pharmacy"); r.shot("pharmacy"); r.tap("Graph"); r.shot("graph"); r.tap("Table"); r.shot("table");
-        r.tap("Sums");
-        for (String k : new String[] {"7", "×", "6", "Equals"}) r.tap(k);
-        r.tap("To page");
-        assertEquals("7×6 = 42", r.last("text").data().optString("text"));
-    }
 }

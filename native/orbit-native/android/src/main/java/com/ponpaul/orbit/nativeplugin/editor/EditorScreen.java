@@ -723,6 +723,7 @@ public final class EditorScreen extends FrameLayout {
     public void back() {
         if (Present.close(this)) return;
         if (ui.closeTop()) return;
+        if (Calculator.closeOpen()) return;
         if (typing.on()) { typing.finish(); return; }
         if (search.close()) return;
         if (pdfText.has()) { pdfText.clear(); return; }
