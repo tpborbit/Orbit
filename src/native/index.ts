@@ -276,7 +276,7 @@ export interface WidgetPlace {
 }
 /** com.ponpaul.orbit://open/<place>?id=… (Widgets/WidgetLook.swift OWLink), else null */
 export function widgetPlace(url: string): WidgetPlace | null {
-  const m = /^com\.ponpaul\.orbit:\/\/open\/([a-z]+)(?:\?id=([^&#]*))?$/.exec(url)
+  const m = url.startsWith(`${APP_SCHEME}://`) ? /^open\/([a-z]+)(?:\?id=([^&#]*))?$/.exec(url.slice(APP_SCHEME.length + 3)) : null
   return m ? { place: m[1], id: plainName(m[2] ?? '') } : null
 }
 let onWidgetOpen: ((w: WidgetPlace) => void) | null = null

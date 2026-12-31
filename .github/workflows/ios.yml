@@ -28,14 +28,41 @@ on:
         description: Only check that it compiles (no signing, quick)
         type: boolean
         default: false
+      account:
+        description: Whose Apple account (new = the owner's own, SamutNotes)
+        type: choice
+        options: [old, new]
+        default: old
+      setup:
+        description: New account only - check its key and register the app's id (no build)
+        type: boolean
+        default: false
 
 concurrency:
   group: ios-testflight
   cancel-in-progress: false
 
 jobs:
+  # the owner's own Apple account: secrets NEW_ASC_KEY_ID, NEW_ASC_ISSUER_ID, NEW_ASC_KEY_P8
+  setup:
+    if: inputs.setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the key and register the app's id
+        env:
+          KEY_ID: ${{ secrets.NEW_ASC_KEY_ID }}
+          ISSUER: ${{ secrets.NEW_ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.NEW_ASC_KEY_P8 }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography
+          "$RUNNER_TEMP/py/bin/python" .github/scripts/new_account.py
+
   compile:
-    if: inputs.check_only
+    if: ${{ inputs.check_only && !inputs.setup }}
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -47,6 +74,9 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
+      - name: Build as SamutNotes
+        if: ${{ inputs.account == 'new' }}
+        run: python3 .github/scripts/use_new_app.py
       - run: |
           npm ci
           npm run build
@@ -59,7 +89,7 @@ jobs:
           exit ${PIPESTATUS[0]}
 
   testflight:
-    if: ${{ !inputs.check_only }}
+    if: ${{ !inputs.check_only && !inputs.setup }}
     runs-on: macos-26
     timeout-minutes: 60
     permissions:
@@ -78,6 +108,19 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      - name: The new account's key is there
+        if: ${{ inputs.account == 'new' }}
+        env:
+          A: ${{ secrets.NEW_ASC_KEY_ID }}
+          B: ${{ secrets.NEW_ASC_ISSUER_ID }}
+          C: ${{ secrets.NEW_ASC_KEY_P8 }}
+        run: |
+          test -n "$A" && test -n "$B" && test -n "$C" || { echo "::error::Add NEW_ASC_KEY_ID, NEW_ASC_ISSUER_ID and NEW_ASC_KEY_P8 first"; exit 1; }
+
+      - name: Build as SamutNotes
+        if: ${{ inputs.account == 'new' }}
+        run: python3 .github/scripts/use_new_app.py
+
       - name: Build the web app and copy it into the iPad project
         run: |
           npm ci
@@ -86,8 +129,8 @@ jobs:
 
       - name: Write the App Store Connect key
         env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ inputs.account == 'new' && secrets.NEW_ASC_KEY_P8 || secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ inputs.account == 'new' && secrets.NEW_ASC_KEY_ID || secrets.ASC_KEY_ID }}
         run: |
           test -n "$ASC_KEY_P8" || { echo "::error::Add the ASC_KEY_P8 secret first"; exit 1; }
           mkdir -p "$RUNNER_TEMP/keys"
@@ -97,9 +140,10 @@ jobs:
       # (com.ponpaul.orbit) through the App Store Connect API, using the same key
       - name: Find the Apple team
         env:
-          TEAM_SECRET: ${{ secrets.APPLE_TEAM_ID }}
-          KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM_SECRET: ${{ inputs.account != 'new' && secrets.APPLE_TEAM_ID || '' }}
+          KEY_ID: ${{ inputs.account == 'new' && secrets.NEW_ASC_KEY_ID || secrets.ASC_KEY_ID }}
+          ISSUER: ${{ inputs.account == 'new' && secrets.NEW_ASC_ISSUER_ID || secrets.ASC_ISSUER_ID }}
+          APP: ${{ inputs.account == 'new' && 'com.samutnotes.app' || 'com.ponpaul.orbit' }}
         run: |
           if [ -n "$TEAM_SECRET" ]; then echo "TEAM=$TEAM_SECRET" >> "$GITHUB_ENV"; exit 0; fi
           python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography
@@ -116,22 +160,22 @@ jobs:
           print("Apps in App Store Connect: " + ", ".join(f"{a['attributes']['name']} ({a['attributes']['bundleId']})" for a in apps) or "none", file=sys.stderr)
           ids = get("/v1/bundleIds?limit=200")
           print("Registered bundle IDs: " + ", ".join(r["attributes"]["identifier"] for r in ids) or "none", file=sys.stderr)
-          exact = [r for r in ids if r["attributes"]["identifier"] == "com.ponpaul.orbit"]
+          exact = [r for r in ids if r["attributes"]["identifier"] == os.environ["APP"]]
           if not exact:
               # register the app's bundle ID (needed before the app can be created in App Store Connect)
-              body = json.dumps({"data": {"type": "bundleIds", "attributes": {"identifier": "com.ponpaul.orbit", "name": "Orbit", "platform": "IOS"}}}).encode()
+              body = json.dumps({"data": {"type": "bundleIds", "attributes": {"identifier": os.environ["APP"], "name": "Orbit", "platform": "IOS"}}}).encode()
               req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/bundleIds", data=body, method="POST",
                                            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
               try:
                   exact = [json.load(urllib.request.urlopen(req))["data"]]
-                  print("Registered the bundle ID com.ponpaul.orbit", file=sys.stderr)
+                  print("Registered the bundle ID " + os.environ["APP"], file=sys.stderr)
               except urllib.error.HTTPError as e:
-                  print(f"Couldn't register com.ponpaul.orbit: {e.code} {e.read().decode()[:500]}", file=sys.stderr)
+                  print(f"Couldn't register {os.environ['APP']}: {e.code} {e.read().decode()[:500]}", file=sys.stderr)
           # every bundle ID of a team carries the same team ID (seedId)
           print((exact or ids)[0]["attributes"]["seedId"] if ids else "")
           PY
           )
-          test -n "$TEAM" || { echo "::error::Couldn't find the team: register the bundle ID com.ponpaul.orbit, or add the APPLE_TEAM_ID secret"; exit 1; }
+          test -n "$TEAM" || { echo "::error::Couldn't find the team: register the bundle ID $APP, or add the APPLE_TEAM_ID secret"; exit 1; }
           echo "Team: $TEAM"
           echo "TEAM=$TEAM" >> "$GITHUB_ENV"
 
@@ -139,8 +183,8 @@ jobs:
       # makes one. Remove those left by earlier Orbit builds (only those — see the script).
       - name: Clear signing certificates left by earlier Orbit builds
         env:
-          KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_ID: ${{ inputs.account == 'new' && secrets.NEW_ASC_KEY_ID || secrets.ASC_KEY_ID }}
+          ISSUER: ${{ inputs.account == 'new' && secrets.NEW_ASC_ISSUER_ID || secrets.ASC_ISSUER_ID }}
           GH_TOKEN: ${{ github.token }}
         run: |
           test -x "$RUNNER_TEMP/py/bin/python" || { python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pyjwt cryptography; }
@@ -148,8 +192,8 @@ jobs:
 
       - name: Archive (signed automatically with the API key)
         env:
-          KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_ID: ${{ inputs.account == 'new' && secrets.NEW_ASC_KEY_ID || secrets.ASC_KEY_ID }}
+          ISSUER: ${{ inputs.account == 'new' && secrets.NEW_ASC_ISSUER_ID || secrets.ASC_ISSUER_ID }}
         run: |
           cd ios/App
           xcodebuild archive \
@@ -170,12 +214,14 @@ jobs:
 
       # the app and its widgets talk through one keychain group: both must be signed for it, under the same name
       - name: Check that the app and its widgets share their store
+        env:
+          APP: ${{ inputs.account == 'new' && 'com.samutnotes.app' || 'com.ponpaul.orbit' }}
         run: |
           A="$RUNNER_TEMP/Orbit.xcarchive/Products/Applications/App.app"
           for x in "$A" "$A/PlugIns/OrbitWidgetsExtension.appex"; do
             p=$(/usr/libexec/PlistBuddy -c "Print :AppIdentifierPrefix" "$x/Info.plist")
             test -n "$p" || { echo "::error::no team prefix in $x"; exit 1; }
-            codesign -d --entitlements - --xml "$x" 2>/dev/null | grep -qF "${p}com.ponpaul.orbit.shared" || { echo "::error::$x is not signed for the shared store"; exit 1; }
+            codesign -d --entitlements - --xml "$x" 2>/dev/null | grep -qF "${p}${APP}.shared" || { echo "::error::$x is not signed for the shared store"; exit 1; }
             echo "$(basename "$x"): fine"
           done
 
@@ -190,8 +236,8 @@ jobs:
       - name: Upload to TestFlight
         if: ${{ inputs.upload }}
         env:
-          KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_ID: ${{ inputs.account == 'new' && secrets.NEW_ASC_KEY_ID || secrets.ASC_KEY_ID }}
+          ISSUER: ${{ inputs.account == 'new' && secrets.NEW_ASC_ISSUER_ID || secrets.ASC_ISSUER_ID }}
         run: |
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -220,8 +266,8 @@ jobs:
       - name: Remove the certificate this build made
         if: always()
         env:
-          KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_ID: ${{ inputs.account == 'new' && secrets.NEW_ASC_KEY_ID || secrets.ASC_KEY_ID }}
+          ISSUER: ${{ inputs.account == 'new' && secrets.NEW_ASC_ISSUER_ID || secrets.ASC_ISSUER_ID }}
         run: |
           test -f "$RUNNER_TEMP/keys/AuthKey_$KEY_ID.p8" && test -x "$RUNNER_TEMP/py/bin/python" || exit 0
           "$RUNNER_TEMP/py/bin/python" .github/scripts/orbit_certs.py new || echo "::warning::Couldn't remove this build's certificate; the next build clears it"
