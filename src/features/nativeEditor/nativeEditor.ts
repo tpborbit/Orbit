@@ -9,7 +9,7 @@ import { db } from '../../db/db'
 import type { Board, CanvasObject, InkTool, OrbitDocument, DocLayer } from '../../db/types'
 import { OrbitNative, WEB_ORIGIN, isAndroidApp, isIosApp, trail } from '../../native'
 import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
-import { pageFileId, pageLinks } from '../../pdf/pdf'
+import { pageFileId, pageLinks, pdfChapters, type PdfChapter } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
 import { useOpenDocs } from '../docs/openDocs'
 import { addManyToDocument, useIncoming } from '../share/incoming'
@@ -122,6 +122,14 @@ function configPages(doc: OrbitDocument): NativeEditorConfig['pages'] {
   ).map((x, i) => ({ ...x, flagged: !!doc.pages[i].flagged }))
 }
 
+async function openLibrary() {
+  const [docs, folders] = await Promise.all([db.documents.toArray(), db.folders.toArray()])
+  return {
+    folders: folders.map((f) => ({ id: f.id, name: f.name, color: f.color ?? '', parentId: f.parentId ?? '' })),
+    docs: docs.map((d) => ({ id: d.id, title: d.title, folderId: d.folderId ?? '', updatedAt: d.updatedAt })),
+  }
+}
+
 async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<NativeEditorConfig> {
   const pages = configPages(doc)
   const settings = await getSettings()
@@ -163,6 +171,8 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
         return { id, title: d?.title ?? '', color: f?.color ?? '' }
       }),
     ).then((l) => l.filter((d) => d.title)),
+    // Android: the Open tab's folders and notebooks (the iPad's editor gets them from its own library pages)
+    ...(isAndroidApp ? { library: await openLibrary() } : {}),
     inputMode: settings.inputMode,
     pressure: settings.pressure,
     snapToGrid: settings.snapToGrid,
@@ -630,6 +640,16 @@ export async function openNativeEditor(
             // several PDFs in one notebook: their names, for the Contents list
             const files = await db.files.bulkGet((c as unknown as { ids?: string[] }).ids ?? [])
             send({ pdfNames: Object.fromEntries(files.flatMap((f) => (f ? [[f.id, f.name.replace(/\.pdf$/i, '')]] : []))) })
+            break
+          }
+          case 'pdf-outline': {
+            // Android: each PDF's own chapter list, for the Contents tab (the iPad reads it with PDFKit)
+            const out: Record<string, PdfChapter[]> = {}
+            for (const id of (c as unknown as { ids?: string[] }).ids ?? []) {
+              const list = await pdfChapters(id).catch(() => undefined)
+              if (list) out[id] = list
+            }
+            send({ pdfOutline: out })
             break
           }
           case 'review-page': {

@@ -314,6 +314,39 @@ export function pageLinks(fileId: string, index: number): Promise<PdfLink[]> {
   return p
 }
 
+/** one line of a PDF's own list of chapters: title, depth and the PDF page (0-based) it goes to */
+export interface PdfChapter {
+  t: string
+  l: number
+  i?: number
+}
+
+/** a PDF's outline as a flat list (the iPad's PdfOutline.read) */
+export async function pdfChapters(fileId: string): Promise<PdfChapter[]> {
+  const pdf = await getPdf(fileId)
+  type Node = { title: string; dest: string | unknown[] | null; items: Node[] }
+  const out: PdfChapter[] = []
+  const add = async (nodes: Node[], level: number) => {
+    for (const n of nodes) {
+      // (a damaged PDF's list can run in circles)
+      if (out.length >= 4000) return
+      let index: number | undefined
+      try {
+        const dest = typeof n.dest === 'string' ? await pdf.getDestination(n.dest) : n.dest
+        const ref = dest?.[0]
+        if (typeof ref === 'number') index = ref
+        else if (ref && typeof ref === 'object') index = await pdf.getPageIndex(ref as never)
+      } catch {
+        /* a line that goes nowhere is a title only */
+      }
+      out.push({ t: n.title.split(/\s+/).filter(Boolean).join(' ') || 'Untitled', l: level, ...(index !== undefined && index >= 0 && index < pdf.numPages ? { i: index } : {}) })
+      if (level < 8) await add(n.items ?? [], level + 1)
+    }
+  }
+  await add(((await pdf.getOutline()) ?? []) as unknown as Node[], 0)
+  return out
+}
+
 /** Page sizes (display points, rotation applied) for import. */
 export async function readPageInfo(pdf: PDFDocumentProxy, onProgress?: (done: number) => void) {
   const out: Array<{ width: number; height: number; rotation: number }> = new Array(pdf.numPages)

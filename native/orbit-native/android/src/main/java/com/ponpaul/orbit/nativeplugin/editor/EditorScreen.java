@@ -58,6 +58,9 @@ public final class EditorScreen extends FrameLayout {
     private TextView counter, recTime, timerText;
     private View timerPill, recPill, searchBtn, fullBtn;
     PagesPanel pagesPanel;
+    /** PDF chapter lists read by the web app (file id to its lines), and those files' names */
+    final java.util.Map<String, JSONArray> outlines = new java.util.HashMap<>();
+    final java.util.Map<String, String> pdfNames = new java.util.HashMap<>();
     final StudyPlayer study;
     int topInsetPx, navBottom, imeBottom, leftInsetPx, rightInsetPx;
     boolean full;
@@ -283,64 +286,24 @@ public final class EditorScreen extends FrameLayout {
         showTimer();
     }
 
-    /** the notebooks you have open, side by side (this one's name: tap to rename) */
+    /** the notebooks you have open, as tabs; a whiteboard just has its name (tap to rename) */
     private View tabs(boolean ph) {
+        if (!cfg.board && cfg.openDocs.length() > 0) return new NotebookTabs(this);
         LinearLayout r = ui.row();
-        int others = 0;
-        if (!ph) for (int i = 0; i < cfg.openDocs.length(); i++) if (!cfg.openDocs.optJSONObject(i).optString("id").equals(cfg.docId)) others++;
-        if (others == 0) {
-            TextView t = tab(cfg.title.isEmpty() ? "Untitled" : cfg.title, true, null);
-            t.setOnClickListener(v -> rename());
-            r.addView(t, ui.grow(40));
-            return r;
-        }
-        View on = null;
-        for (int i = 0; i < cfg.openDocs.length(); i++) {
-            JSONObject o = cfg.openDocs.optJSONObject(i);
-            String id = o.optString("id");
-            boolean me = id.equals(cfg.docId);
-            LinearLayout b = ui.row();
-            b.setBackground(me ? ui.round(ui.panel, 12, true) : ui.ripple(ui.round(ui.dark ? Color.rgb(32, 32, 35) : Color.rgb(232, 232, 235), 12, false), 12));
-            String col = o.optString("color", "");
-            if (!col.isEmpty()) { View dot = new View(getContext()); dot.setBackground(ui.circle(NotebookView.parseColor(col, 1))); b.addView(dot, ui.m(ui.size(9, 9), 12, 0, 0, 0)); }
-            TextView t = tab(me ? cfg.title : o.optString("title"), me, null);
-            t.setBackground(null);
-            t.setMaxWidth(ui.px(me ? 260 : 170));
-            t.setOnClickListener(v -> { if (me) rename(); else close("open:" + id); });
-            t.setContentDescription(me ? "Rename " + cfg.title : "Open " + o.optString("title"));
-            b.addView(t, ui.size(-2, 40));
-            if (!me) b.addView(ui.icon("x", "Close " + o.optString("title"), 14, ui.soft, () -> {
-                cmd("close-open-doc", "id", id);
-                JSONArray n = new JSONArray();
-                for (int k = 0; k < cfg.openDocs.length(); k++) if (!cfg.openDocs.optJSONObject(k).optString("id").equals(id)) n.put(cfg.openDocs.optJSONObject(k));
-                cfg.openDocs = n;
-                buildTop();
-            }), ui.size(32, 40));
-            r.addView(b, ui.m(ui.size(-2, 40), 0, 0, 6, 0));
-            if (me) on = b;
-        }
-        HorizontalScrollView h = new HorizontalScrollView(getContext());
-        h.setHorizontalScrollBarEnabled(false);
-        h.setHorizontalFadingEdgeEnabled(true);
-        h.setFadingEdgeLength(ui.px(20));
-        h.addView(r);
-        final View me = on;
-        if (me != null) h.post(() -> h.scrollTo(Math.max(0, me.getLeft() - ui.px(60)), 0));
-        return h;
-    }
-    private TextView tab(String s, boolean me, Runnable tap) {
-        TextView t = ui.text(s, 15, me ? ui.ink : ui.soft);
-        if (me) t.setTypeface(Ui.MEDIUM);
+        TextView t = ui.text(cfg.title.isEmpty() ? "Untitled" : cfg.title, 15, ui.ink);
+        t.setTypeface(Ui.MEDIUM);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(ui.px(14), 0, ui.px(me ? 14 : 4), 0);
+        t.setPadding(ui.px(14), 0, ui.px(14), 0);
         t.setBackground(ui.round(ui.panel, 12, true));
-        return t;
+        t.setOnClickListener(v -> rename());
+        r.addView(t, ui.grow(40));
+        return r;
     }
 
     void rename() {
-        ui.ask("Rename notebook", null, "Name", cfg.title, "Save", n -> {
+        ui.ask("Rename notebook", null, "Name", cfg.title, "Rename", n -> {
             if (n.trim().isEmpty()) return;
             cfg.title = n.trim();
             cmd("rename", "title", cfg.title);
@@ -567,6 +530,10 @@ public final class EditorScreen extends FrameLayout {
 
     /** pictures of items, new page lists, items added elsewhere, exported files… */
     public void applyExtras(JSONObject d) {
+        JSONObject names = d.optJSONObject("pdfNames"), lists = d.optJSONObject("pdfOutline");
+        if (names != null) for (java.util.Iterator<String> it = names.keys(); it.hasNext();) { String k = it.next(); pdfNames.put(k, names.optString(k)); }
+        if (lists != null) for (java.util.Iterator<String> it = lists.keys(); it.hasNext();) { String k = it.next(); outlines.put(k, lists.optJSONArray(k)); }
+        if ((names != null || lists != null) && pagesPanel != null) pagesPanel.contentsChanged();
         JSONArray ps = d.optJSONArray("pages");
         if (ps != null) {
             typing.finish();
