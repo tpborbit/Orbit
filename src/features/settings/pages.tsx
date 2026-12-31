@@ -39,7 +39,8 @@ import { StylePicker } from '../style/StylePicker'
 import { AppIcons } from './AppIcons'
 import { PenColors, ColorSheet, useBarRows } from './colors'
 import { PetsGrid } from './PetsGrid'
-import { scheduleTaskReminders, setTaskRemindersOn, taskRemindersOn } from './taskReminders'
+import { setTaskRemindersOn, taskRemindersOn } from '../tasks/reminders'
+import { openHelp } from '../help/help'
 import { buttonRow, choiceRow, infoRow, linkRow, menuRow, segmentRow, toggleRow, viewRow, type Group, type Page, type Row } from './ui'
 
 const SITE = 'https://orbit-app-pb-e2c0.vercel.app'
@@ -478,17 +479,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
 
   // ---- reminders
   const reminders: Row[] = [
-    toggleRow('Remind me of tasks with a time', "At the time they're due. Not for exams", taskRemindersOn(), (v) => {
-      setTaskRemindersOn(v)
-      changed()
-      void (async () => {
-        if (v && isAndroidApp) {
-          const r = await OrbitNative.notifyPermission().catch(() => null)
-          if (r && !r.granted) toast(`Allow notifications for Samut in the ${device}'s Settings`, 'error')
-        }
-        await scheduleTaskReminders(await db.tasks.toArray())
-      })()
-    }),
+    toggleRow('Remind me of tasks with a time', "At the time they're due. Not for exams", taskRemindersOn(), (v) => (setTaskRemindersOn(v), changed())),
   ]
 
   // ---- privacy & data
@@ -513,6 +504,8 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
   ]
 
   const about: Row[] = [
+    linkRow("What's new", 'The latest changes, in a minute', () => openHelp('new')),
+    linkRow('Quick tips', "The gestures you can't see, in a minute", () => openHelp('tips')),
     linkRow('Help and contact', 'Answers, and our email', () => open(`${SITE}/samut/#help`)),
     linkRow('Privacy', 'What Samut keeps, and where', () => open(`${SITE}/privacy.html`)),
     linkRow('Terms', 'The rules, in plain words', () => open(`${SITE}/terms.html`)),

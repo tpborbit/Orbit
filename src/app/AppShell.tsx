@@ -20,7 +20,9 @@ import { OpenDocsList } from '../features/docs/OpenDocsList'
 import { useOpenDocs } from '../features/docs/openDocs'
 import { useActiveRecordKey } from '../features/recording/recorder'
 import { nativeShellEnabled, useNativeShell, useNativeShellBridge } from '../features/nativeShell/nativeShell'
-import { isAndroidApp, isIosApp } from '../native'
+import { isAndroidApp, isIosApp, OrbitNative } from '../native'
+import { watchReminders } from '../features/tasks/reminders'
+import { HelpHost } from '../features/help/help'
 import { setGate } from '../features/nativeShell/nativeGate'
 
 /** the tabbed notebook of the app icon */
@@ -193,6 +195,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => clearTimeout(t)
   }, [shellWait])
   useEffect(listenForBack, [])
+  // Android: reminders of timed tasks and events; a tapped one opens its page
+  const goTo = useNavigate()
+  useEffect(() => {
+    if (!isAndroidApp) return
+    const stop = watchReminders((list, ask) => void OrbitNative.setReminders({ json: JSON.stringify(list), ask }).catch(() => {}))
+    const tapped = OrbitNative.addListener('openPath', (d) => goTo(d.path))
+    return () => {
+      stop()
+      void tapped.then((h) => h.remove())
+    }
+  }, [goTo])
   // without the native layout (Android, the website): a study day missed still moves its tasks on
   useEffect(() => {
     if (nativeShellEnabled()) return
@@ -236,6 +249,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <RecordingPill hiddenFor={activeRecordKey} />
       <MenuHost />
       <AskHost />
+      <HelpHost />
     </div>
   )
 }

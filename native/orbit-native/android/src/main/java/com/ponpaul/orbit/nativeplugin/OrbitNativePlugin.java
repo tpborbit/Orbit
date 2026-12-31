@@ -60,12 +60,40 @@ public class OrbitNativePlugin extends Plugin {
     public void load() {
         Intent launch = getActivity().getIntent();
         if (launch != null) handle(launch);
+        takeDrops();
     }
 
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
         handle(intent);
+    }
+
+    /** files dragged in from another app (split screen) come in like "Open with" */
+    private void takeDrops() {
+        if (Build.VERSION.SDK_INT < 24 || getBridge() == null || getBridge().getWebView() == null) return;
+        String own = getContext().getPackageName();
+        getBridge().getWebView().setOnDragListener((v, e) -> {
+            android.content.ClipDescription d = e.getClipDescription();
+            if (e.getAction() == android.view.DragEvent.ACTION_DRAG_STARTED) {
+                // the page's own drags (text, its own pictures) stay the page's
+                return d != null && (d.hasMimeType("application/*") || d.hasMimeType("image/*"));
+            }
+            if (e.getAction() != android.view.DragEvent.ACTION_DROP) return true;
+            android.content.ClipData clip = e.getClipData();
+            List<Uri> uris = new ArrayList<>();
+            for (int i = 0; clip != null && i < clip.getItemCount(); i++) {
+                Uri u = clip.getItemAt(i).getUri();
+                if (u != null && "content".equals(u.getScheme()) && u.getAuthority() != null && !u.getAuthority().startsWith(own)) uris.add(u);
+            }
+            if (uris.isEmpty()) return false;
+            android.view.DragAndDropPermissions may = getActivity().requestDragAndDropPermissions(e);
+            Executors.newSingleThreadExecutor().execute(() -> {
+                for (Uri u : uris) copyAndSend(u, getContext().getContentResolver().getType(u));
+                if (may != null) may.release();
+            });
+            return true;
+        });
     }
 
     /** { on: boolean } — keep syncing while Orbit is in the background */
@@ -463,6 +491,14 @@ public class OrbitNativePlugin extends Plugin {
     }
 
     private void handle(Intent intent) {
+        // a reminder was tapped: show what it was about
+        String path = intent.getStringExtra(Reminders.EXTRA_PATH);
+        if (path != null && !path.isEmpty()) {
+            intent.removeExtra(Reminders.EXTRA_PATH);
+            JSObject d = new JSObject();
+            d.put("path", path);
+            notifyListeners("openPath", d, true);
+        }
         String action = intent.getAction();
         if (action == null) return;
         List<Uri> uris = new ArrayList<>();
@@ -666,5 +702,74 @@ public class OrbitNativePlugin extends Plugin {
             try { if (editor == null || !editor.isOpen()) OrbitShell.look(getActivity(), new JSONObject(json)); } catch (Throwable ignored) {}
             call.resolve();
         });
+    }
+
+    // MARK: reminders, sharing a file out, the two locks, a shared link
+
+    /** { json: [{id, at, title, body, path}], ask: boolean } — the whole list of reminders to come */
+    @PluginMethod
+    public void setReminders(PluginCall call) {
+        Reminders.set(getContext(), call.getString("json", "[]"));
+        if (Boolean.TRUE.equals(call.getBoolean("ask", false)) && Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
+            requestPermissionForAlias("notifications", call, "remindersAnswered");
+            return;
+        }
+        answerReminders(call);
+    }
+
+    @PermissionCallback
+    private void remindersAnswered(PluginCall call) {
+        answerReminders(call);
+    }
+
+    private void answerReminders(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("allowed", androidx.core.app.NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        try {
+            File f = ShareOut.add(getContext(), call.getString("name"), call.getString("data", ""), Boolean.TRUE.equals(call.getBoolean("first", true)));
+            if (Boolean.TRUE.equals(call.getBoolean("last", true))) getActivity().startActivity(ShareOut.chooser(getContext(), f));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("The file couldn’t be shared.");
+        }
+    }
+
+    @PluginMethod
+    public void deviceUnlock(PluginCall call) {
+        getActivity().runOnUiThread(() -> Unlock.device(getActivity(), call.getString("title", "Unlock"), ok -> {
+            JSObject r = new JSObject();
+            r.put("ok", ok);
+            call.resolve(r);
+        }));
+    }
+
+    @PluginMethod
+    public void unlockPdfAsk(PluginCall call) {
+        getActivity().runOnUiThread(() -> Unlock.pdf(getActivity(), call.getString("data", ""), call.getString("name", "PDF"), data -> {
+            JSObject r = new JSObject();
+            r.put("data", data);
+            call.resolve(r);
+        }, call::reject));
+    }
+
+    @PluginMethod
+    public void openWebImport(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!WebImport.webLink(url)) {
+            call.reject("That isn’t a web link.");
+            return;
+        }
+        getActivity().runOnUiThread(() -> new WebImport(getActivity(), (data, name, mime) -> {
+            JSObject r = new JSObject();
+            r.put("data", data);
+            r.put("name", name);
+            r.put("mime", mime);
+            call.resolve(r);
+        }).show(url));
     }
 }
