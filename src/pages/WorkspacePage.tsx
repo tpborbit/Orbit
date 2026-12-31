@@ -2,17 +2,19 @@ import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
-import { Ellipsis, LayoutGrid, Plus, Star } from 'lucide-react'
+import { Ellipsis, LayoutGrid, PencilLine, Plus, Star } from 'lucide-react'
 import { db } from '../db/db'
 import { createBoard, createWorkspace } from '../db/repo'
 import { trashBoard } from '../db/trash'
 import type { Board } from '../db/types'
-import { Page, PageHeader } from '../components/Page'
-import { EmptyState, GlassButton, GlassDialog, GlassPanel, GlassPopover, Field, confirmDialog, toast } from '../components/glass'
+import { askText, PaperButton, PaperChip, PaperChips, PaperEmpty, PaperField, PaperHeader, PaperPage } from '../app/paper'
+import { GlassButton, GlassDialog, GlassPopover, Field, confirmDialog, toast } from '../components/glass'
+import { getDayNotebook } from '../features/nativeShell/nativeShell'
+import { isAndroidApp } from '../native'
 import { BlobImage } from '../components/BlobImage'
 import { paperStyle } from '../canvas/paper'
 import { useIsDark } from '../stores/settings'
-import { PROJECT_COLORS, cx, nowIso } from '../lib/util'
+import { PROJECT_COLORS, nowIso, toDateKey } from '../lib/util'
 
 type Filter = { kind: 'all' } | { kind: 'favorites' } | { kind: 'planner' } | { kind: 'workspace'; id: string }
 
@@ -36,66 +38,66 @@ export function WorkspacePage() {
     return [...b].sort((a, b2) => b2.updatedAt.localeCompare(a.updatedAt))
   }, [boards, filter, q])
 
-  const create = async () => {
-    const b = await createBoard({ workspaceId: filter.kind === 'workspace' ? filter.id : undefined, name: 'Untitled board' })
+  const create = async (name: string) => {
+    const b = await createBoard({ workspaceId: filter.kind === 'workspace' ? filter.id : undefined, name })
     nav(`/board/${b.id}`)
   }
 
-  const chip = (f: Filter, label: string, color?: string) => {
-    const active = JSON.stringify(f) === JSON.stringify(filter)
-    return (
-      <button
-        key={label + (f.kind === 'workspace' ? f.id : '')}
-        onClick={() => setFilter(f)}
-        aria-pressed={active}
-        className={cx(
-          'glass-control flex h-9 shrink-0 items-center gap-2 rounded-full border px-3.5 text-[13px] font-medium',
-          active ? 'border-transparent bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent)]' : 'hairline bg-[var(--glass-fill)]',
-        )}
-      >
-        {color && <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />}
-        {label}
-      </button>
-    )
-  }
+  const chip = (f: Filter, label: string, color?: string) => (
+    <PaperChip key={label + (f.kind === 'workspace' ? f.id : '')} on={JSON.stringify(f) === JSON.stringify(filter)} onClick={() => setFilter(f)}>
+      {color && <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />}
+      {label}
+    </PaperChip>
+  )
+
+  // the iPad asks for the name first
+  const add = () =>
+    isAndroidApp ? askText({ title: 'New board', placeholder: 'Board name', button: 'Create', done: (name) => name.trim() && void create(name.trim()) }) : void create('Untitled board')
 
   return (
-    <Page wide>
-      <PageHeader
+    <PaperPage>
+      <PaperHeader
         title="My Workspace"
-        subtitle="Infinite boards for thinking freely."
+        eyebrow="Boards: infinite canvases"
         actions={
-          <GlassButton variant="primary" icon={<Plus size={18} />} onClick={create}>
-            New board
-          </GlassButton>
+          <>
+            <PaperButton icon={<PencilLine size={16} />} onClick={() => void getDayNotebook(toDateKey()).then((d) => nav(`/doc/${d.id}`))}>
+              Today canvas
+            </PaperButton>
+            <PaperButton variant="primary" icon={<Plus size={17} />} onClick={add}>
+              New board
+            </PaperButton>
+          </>
         }
       />
-      <div className="no-scrollbar mb-4 flex items-center gap-2 overflow-x-auto pb-1">
-        {chip({ kind: 'all' }, 'All boards')}
-        {chip({ kind: 'favorites' }, 'Favourites')}
-        {chip({ kind: 'planner' }, 'Daily planner boards')}
-        {workspaces.map((w) => chip({ kind: 'workspace', id: w.id }, w.name, w.color))}
-        <button onClick={() => setNewWs(true)} className="glass-control flex h-9 shrink-0 items-center gap-1 rounded-full px-3 text-[13px] text-[var(--accent-text)]">
-          <Plus size={15} /> Workspace
-        </button>
-        <input className="field ml-auto h-9 min-h-9 w-44 shrink-0 py-1 text-[14px]" placeholder="Search boards" value={q} onChange={(e) => setQ(e.target.value)} />
-      </div>
+      {boards.length > 0 && (
+        <>
+          <PaperChips label="Which boards">
+            {chip({ kind: 'all' }, 'All boards')}
+            {chip({ kind: 'favorites' }, 'Favourites')}
+            {boards.some((b) => b.plannerDate) && chip({ kind: 'planner' }, 'Daily planner boards')}
+            {workspaces.map((w) => chip({ kind: 'workspace', id: w.id }, w.name, w.color))}
+            <PaperChip onClick={() => setNewWs(true)}>
+              <Plus size={14} /> Workspace
+            </PaperChip>
+          </PaperChips>
+          {boards.length > 6 && <PaperField aria-label="Search boards" placeholder="Search boards" value={q} onChange={(e) => setQ(e.target.value)} />}
+        </>
+      )}
 
       {!shown.length ? (
-        <GlassPanel className="mt-2">
-          <EmptyState
-            icon={<LayoutGrid size={26} />}
-            title={q ? 'No boards match your search' : 'No boards here yet'}
-            body="A board is an infinite canvas for handwriting, sticky notes, tasks, PDFs and widgets."
-            action={
-              <GlassButton variant="primary" icon={<Plus size={18} />} onClick={create}>
-                Create a board
-              </GlassButton>
-            }
-          />
-        </GlassPanel>
+        <PaperEmpty
+          icon={<LayoutGrid size={28} />}
+          title={q ? 'No boards match your search' : 'No boards yet'}
+          body="A board is an infinite canvas for notes, pictures and ideas."
+          action={
+            <PaperButton variant="primary" icon={<Plus size={17} />} onClick={add}>
+              New board
+            </PaperButton>
+          }
+        />
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-4">
           {shown.map((b) => (
             <BoardCard key={b.id} board={b} workspaces={workspaces} />
           ))}
@@ -129,7 +131,7 @@ export function WorkspacePage() {
           <input className="field" value={wsName} onChange={(e) => setWsName(e.target.value)} placeholder="e.g. SAT prep" data-autofocus />
         </Field>
       </GlassDialog>
-    </Page>
+    </PaperPage>
   )
 }
 

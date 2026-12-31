@@ -13,11 +13,12 @@ interface Ask {
   button: string
   /** a date can be taken away */
   allowNone?: boolean
+  allowEmpty?: boolean
   done: (v: string) => void
 }
 const useAsk = create<{ ask: Ask | null }>(() => ({ ask: null }))
 
-export function askText(o: { title: string; message?: string; value?: string; placeholder?: string; button?: string; done: (v: string) => void }) {
+export function askText(o: { allowEmpty?: boolean; title: string; message?: string; value?: string; placeholder?: string; button?: string; done: (v: string) => void }) {
   useAsk.setState({ ask: { kind: 'text', button: 'Save', ...o } })
 }
 export function askDate(o: { title: string; value?: string; button?: string; allowNone?: boolean; done: (v: string) => void }) {
@@ -29,7 +30,7 @@ export function AskHost() {
   const [v, setV] = useState('')
   useEffect(() => setV(ask?.value ?? ''), [ask])
   const close = () => useAsk.setState({ ask: null })
-  const ok = !!v.trim()
+  const ok = !!ask?.allowEmpty || !!v.trim()
   const done = () => {
     if (!ok) return
     close()

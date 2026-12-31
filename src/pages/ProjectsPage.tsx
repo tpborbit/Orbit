@@ -2,15 +2,18 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { format } from 'date-fns'
-import { ChevronLeft, FolderKanban, LayoutGrid, Minus, Plus, Target, Trash2, X, FileText, NotebookText } from 'lucide-react'
+import { FolderKanban, LayoutGrid, Minus, Plus, Target, Trash2, X, FileText, NotebookText } from 'lucide-react'
 import { db } from '../db/db'
 import { createBoard, createProject, createTask, deleteProject } from '../db/repo'
-import type { Goal, Project, ProjectStatus } from '../db/types'
-import { Page, PageHeader, Section } from '../components/Page'
-import { Badge, EmptyState, Field, GlassButton, GlassDialog, GlassPanel, GlassSegmentedControl, ProgressBar, confirmDialog, toast } from '../components/glass'
+import type { Goal, Project, ProjectStatus, Task } from '../db/types'
+import { askDate, askText, openMenu, PaperAdd, PaperBack, PaperButton, PaperChip, PaperChips, PaperEmpty, PaperGroup, PaperHeader, PaperHint, PaperPage, PaperRow, PaperSegmented, PaperStat, PaperStats, PaperTick, useHold } from '../app/paper'
+import { Badge, Field, GlassButton, GlassDialog, GlassPanel, GlassSegmentedControl, ProgressBar, EmptyState, confirmDialog, toast } from '../components/glass'
 import { TaskRow } from '../features/tasks/TaskRow'
-import { goalProgress, milestoneProgress, projectProgress } from '../lib/metrics'
-import { PROJECT_COLORS, cx, fromDateKey, newId, nowIso } from '../lib/util'
+import { goalProgress } from '../lib/metrics'
+import { friendlyDay } from '../features/tasks/dates'
+import { useTasksView, type TaskFilterKey } from '../features/tasks/view'
+import { isAndroidApp } from '../native'
+import { PROJECT_COLORS, cx, fromDateKey, newId, nowIso, toDateKey } from '../lib/util'
 import { PickerDialog } from '../components/Picker'
 import { makeObject } from '../canvas/store'
 import { DEFAULT_SIZES } from '../canvas/nodes'
@@ -18,91 +21,184 @@ import { DEFAULT_SIZES } from '../canvas/nodes'
 const STATUS_LABEL: Record<ProjectStatus, string> = { planning: 'Planning', active: 'Active', on_hold: 'On hold', completed: 'Completed', archived: 'Archived' }
 const ICONS = ['📁', '📚', '🧪', '📐', '🎯', '💡', '🚀', '🎨', '📝', '🏆', '🧠', '💼']
 
+const COLUMNS: Array<[ProjectStatus, string]> = [
+  ['planning', 'Planned'],
+  ['active', 'Active'],
+  ['on_hold', 'Paused'],
+  ['completed', 'Completed'],
+]
+
+/** ask for a name, then make the project (same colour as the iPad's) */
+function newProject() {
+  askText({ title: 'New project', placeholder: 'Project name', button: 'Create', done: (name) => name.trim() && void createProject({ name: name.trim(), color: '#0a84ff' }) })
+}
+
 export function ProjectsPage() {
   const [params, setParams] = useSearchParams()
-  const tab = params.get('tab') === 'goals' ? 'goals' : 'projects'
   const nav = useNavigate()
   const projects = useLiveQuery(() => db.projects.toArray(), []) ?? []
   const tasks = useLiveQuery(() => db.tasks.toArray(), []) ?? []
-  const [showArchived, setShowArchived] = useState(false)
+  const goals = useLiveQuery(() => db.goals.toArray(), []) ?? []
   const [goalEdit, setGoalEdit] = useState<Goal | 'new' | null>(null)
-  const shown = projects.filter((p) => showArchived || p.status !== 'archived').sort((a, b) => a.name.localeCompare(b.name))
+  const tab = params.get('tab') === 'goals' ? 'goals' : 'projects'
+  // goals are the website's; the app shows them only to someone who has some
+  const hasGoals = !isAndroidApp || goals.length > 0 || tab === 'goals'
+
+  const today = toDateKey()
+  const active = projects.filter((p) => p.status === 'active')
+  const openTasks = tasks.filter((t) => t.status === 'in_progress' || (t.status === 'todo' && !!t.projectId)).length
+  const overdue = tasks.filter((t) => !!t.dueDate && t.dueDate < today && t.status !== 'done').length
+  const doneMonth = tasks.filter((t) => t.status === 'done' && (t.completedAt ?? '').startsWith(today.slice(0, 7))).length
+  const archived = projects.filter((p) => p.status === 'archived')
+
+  const showTasks = (filter: TaskFilterKey) => {
+    useTasksView.setState({ filter, project: '' })
+    nav('/tasks')
+  }
 
   return (
-    <Page wide>
-      <PageHeader
-        title="Projects"
-        subtitle="Progress is calculated only from your real tasks and milestones."
+    <PaperPage max={1300}>
+      <PaperHeader
+        title={tab === 'goals' ? 'Goals' : 'Projects'}
+        eyebrow={tab === 'goals' ? 'What you are working towards' : active.length ? `${active.length} active` : 'None active'}
         actions={
-          tab === 'projects' ? (
-            <GlassButton
-              variant="primary"
-              icon={<Plus size={18} />}
-              onClick={async () => {
-                const p = await createProject({ name: 'New project', color: PROJECT_COLORS[projects.length % PROJECT_COLORS.length] })
-                nav(`/projects/${p.id}`)
-              }}
-            >
-              New project
-            </GlassButton>
-          ) : (
-            <GlassButton variant="primary" icon={<Plus size={18} />} onClick={() => setGoalEdit('new')}>
-              New goal
-            </GlassButton>
-          )
+          <>
+            {hasGoals && (
+              <PaperSegmented
+                label="Show"
+                value={tab}
+                onChange={(t) => setParams(t === 'goals' ? { tab: 'goals' } : {}, { replace: true })}
+                options={[
+                  { value: 'projects', label: 'Projects' },
+                  { value: 'goals', label: 'Goals' },
+                ]}
+              />
+            )}
+            <PaperButton variant="primary" icon={<Plus size={17} />} onClick={() => (tab === 'goals' ? setGoalEdit('new') : newProject())}>
+              {tab === 'goals' ? 'New goal' : 'New project'}
+            </PaperButton>
+          </>
         }
       />
-      <GlassSegmentedControl
-        className="mb-5"
-        value={tab}
-        onChange={(t) => setParams(t === 'goals' ? { tab: 'goals' } : {}, { replace: true })}
-        options={[
-          { value: 'projects', label: 'Projects' },
-          { value: 'goals', label: 'Goals' },
-        ]}
-      />
-      {tab === 'projects' ? (
+      {tab === 'goals' ? (
+        <GoalsView onEdit={setGoalEdit} />
+      ) : !projects.length ? (
+        <PaperEmpty
+          icon={<FolderKanban size={28} />}
+          title="No projects yet"
+          body="A project keeps the tasks, notes and milestones of one course or piece of work together."
+          action={
+            <PaperButton variant="primary" icon={<Plus size={17} />} onClick={() => newProject()}>
+              New project
+            </PaperButton>
+          }
+        />
+      ) : (
         <>
-          {!shown.length ? (
-            <GlassPanel>
-              <EmptyState icon={<FolderKanban size={26} />} title="No projects yet" body="Group related tasks, boards, documents and notes into a project." />
-            </GlassPanel>
-          ) : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
-              {shown.map((p) => {
-                const prog = projectProgress(p.id, tasks)
+          <PaperStats>
+            <PaperStat
+              label="Active projects"
+              value={active.length}
+              onClick={() => {
+                if (!active.length) return void toast('No active projects', 'info')
+                openMenu(
+                  document.activeElement as HTMLElement,
+                  active.map((p) => ({ label: p.name, onClick: () => nav(`/projects/${p.id}`) })),
+                  'Active projects',
+                )
+              }}
+            />
+            <PaperStat label="Open tasks" value={openTasks} onClick={() => showTasks('open')} />
+            <PaperStat label="Overdue" value={overdue} note={overdue ? <span className="text-[var(--danger)]">needs a look</span> : undefined} onClick={() => showTasks('overdue')} />
+            <PaperStat label="Done this month" value={doneMonth} onClick={() => showTasks('done')} />
+          </PaperStats>
+          <PaperHint>Tap a project for its notes, milestones and tasks. Hold one to rename it, move it to another column or delete it.</PaperHint>
+          <div className="@container">
+            <div className="grid grid-cols-1 items-start gap-3 @[400px]:grid-cols-2 @[640px]:grid-cols-4">
+              {COLUMNS.map(([status, name]) => {
+                const mine = projects.filter((p) => p.status === status)
                 return (
-                  <button key={p.id} onClick={() => nav(`/projects/${p.id}`)} className="glass glass-control block rounded-[22px] p-4 text-left">
-                    <div className="mb-3 flex items-center gap-3">
-                      <span className="flex h-11 w-11 items-center justify-center rounded-[14px] text-[22px]" style={{ background: `${p.color}22` }}>
-                        {p.icon}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="line-clamp-2 text-[16px] leading-snug font-semibold break-words" title={p.name}>{p.name}</div>
-                        <Badge color={p.color}>{STATUS_LABEL[p.status]}</Badge>
-                      </div>
-                    </div>
-                    <ProgressBar value={prog.ratio} color={p.color} />
-                    <div className="mt-1.5 flex justify-between text-[12px] text-[var(--text-2)]">
-                      <span>{prog.total ? `${prog.done}/${prog.total} tasks` : 'No tasks yet'}</span>
-                      {p.targetDate && <span>Target {format(fromDateKey(p.targetDate), 'd MMM')}</span>}
-                    </div>
-                  </button>
+                  <section key={status} className="flex min-w-0 flex-col gap-2.5" aria-label={name} data-testid={`column-${status}`}>
+                    <h2 className="flex items-baseline gap-2 text-[15px] font-bold">
+                      {name}
+                      <span className="text-[12px] font-semibold text-[var(--text-2)]">{mine.length}</span>
+                    </h2>
+                    {mine.map((p) => (
+                      <ProjectCard key={p.id} project={p} tasks={tasks.filter((t) => t.projectId === p.id)} />
+                    ))}
+                    {!mine.length && <p className="pp-hint">Nothing here</p>}
+                  </section>
                 )
               })}
             </div>
-          )}
-          {projects.some((p) => p.status === 'archived') && (
-            <GlassButton variant="ghost" size="sm" className="mt-4" onClick={() => setShowArchived((s) => !s)}>
-              {showArchived ? 'Hide archived' : 'Show archived'}
-            </GlassButton>
+          </div>
+          {archived.length > 0 && (
+            <PaperChips label="Archived projects">
+              <span className="self-center text-[13px] text-[var(--text-2)]">Archived projects:</span>
+              {archived.map((p) => (
+                <PaperChip key={p.id} onClick={() => nav(`/projects/${p.id}`)}>
+                  {p.name}
+                </PaperChip>
+              ))}
+            </PaperChips>
           )}
         </>
-      ) : (
-        <GoalsView onEdit={setGoalEdit} />
       )}
       {goalEdit && <GoalDialog goal={goalEdit === 'new' ? null : goalEdit} onClose={() => setGoalEdit(null)} />}
-    </Page>
+    </PaperPage>
+  )
+}
+
+async function removeProject(p: Project) {
+  if (!(await confirmDialog({ title: `Delete “${p.name}”?`, body: 'Tasks, boards, documents and notes are kept and simply unlinked.', confirmLabel: 'Delete project', danger: true }))) return false
+  await deleteProject(p.id)
+  return true
+}
+
+function ProjectCard({ project: p, tasks }: { project: Project; tasks: Task[] }) {
+  const nav = useNavigate()
+  const done = tasks.filter((t) => t.status === 'done').length
+  const patch = (x: Partial<Project>) => void db.projects.update(p.id, { ...x, updatedAt: nowIso() })
+  const hold = useHold(({ el }) =>
+    openMenu(
+      el,
+      [
+        { label: 'Move to', items: [...COLUMNS, ['archived', 'Archived'] as [ProjectStatus, string]].map(([k, label]) => ({ label, checked: p.status === k, onClick: () => patch({ status: k }) })) },
+        {
+          label: 'Rename…',
+          onClick: () => askText({ title: 'Rename project', value: p.name, button: 'Save', done: (v) => v.trim() && patch({ name: v.trim() }) }),
+        },
+        {
+          label: 'Add a task…',
+          onClick: () => askText({ title: `New task in ${p.name}`, placeholder: 'Task', button: 'Add', done: (v) => v.trim() && void createTask({ title: v.trim(), projectId: p.id }) }),
+        },
+        { label: 'Details, notes & milestones', onClick: () => nav(`/projects/${p.id}`) },
+        { label: 'Delete project', danger: true, onClick: () => void removeProject(p) },
+      ],
+      p.name,
+    ),
+  )
+  const late = !!p.targetDate && p.targetDate < toDateKey() && p.status !== 'completed'
+  return (
+    <button type="button" className="pp-card pp-card-tap flex select-none flex-col gap-1.5 !p-3 text-left [-webkit-touch-callout:none]" {...hold} onClick={() => nav(`/projects/${p.id}`)} data-testid="project-card">
+      <span className="flex items-start gap-1.5 text-[15px] font-semibold">
+        <span aria-hidden style={{ color: p.color }}>
+          ●
+        </span>
+        <span className="line-clamp-2 min-w-0 break-words">{p.name}</span>
+      </span>
+      {p.description && <span className="line-clamp-2 text-[12px] text-[var(--text-2)]">{p.description}</span>}
+      <span className="flex justify-between text-[12px]">
+        <span className="text-[var(--text-2)]">Tasks</span>
+        <span className="font-semibold">
+          {done}/{tasks.length}
+        </span>
+      </span>
+      <span className="block h-[5px] overflow-hidden rounded-full bg-[var(--hover)]">
+        <span className="block h-full rounded-full" style={{ width: `${tasks.length ? (done / tasks.length) * 100 : 0}%`, background: p.color }} />
+      </span>
+      {p.targetDate && <span className={cx('text-[12px]', late ? 'text-[var(--danger)]' : 'text-[var(--text-2)]')}>Ends {friendlyDay(p.targetDate)}</span>}
+    </button>
   )
 }
 
@@ -289,9 +385,9 @@ export function ProjectDetailPage() {
   if (project === undefined) return <div className="flex h-full items-center justify-center text-[var(--text-2)]">Loading…</div>
   if (!project)
     return (
-      <Page>
-        <EmptyState icon={<FolderKanban size={26} />} title="Project not found" action={<GlassButton onClick={() => nav('/projects')}>Back</GlassButton>} />
-      </Page>
+      <PaperPage>
+        <PaperEmpty icon={<FolderKanban size={26} />} title="Project not found" action={<PaperButton onClick={() => nav('/projects')}>Back</PaperButton>} />
+      </PaperPage>
     )
   return <ProjectDetail key={project.id} project={project} />
 }
@@ -299,211 +395,126 @@ export function ProjectDetailPage() {
 function ProjectDetail({ project }: { project: Project }) {
   const nav = useNavigate()
   const tasks = useLiveQuery(() => db.tasks.where('projectId').equals(project.id).toArray(), [project.id]) ?? []
-  const allTasks = useLiveQuery(() => db.tasks.toArray(), []) ?? []
   const boards = useLiveQuery(() => db.boards.where('projectId').equals(project.id).toArray(), [project.id]) ?? []
   const docs = useLiveQuery(() => db.documents.where('projectId').equals(project.id).toArray(), [project.id]) ?? []
   const notes = useLiveQuery(() => db.notes.where('projectId').equals(project.id).toArray(), [project.id]) ?? []
   const allBoards = useLiveQuery(() => db.boards.toArray(), []) ?? []
-  const [quick, setQuick] = useState('')
-  const [milestone, setMilestone] = useState('')
-  const [showDone, setShowDone] = useState(false)
   const [placeOpen, setPlaceOpen] = useState(false)
   const upd = (p: Partial<Project>) => void db.projects.update(project.id, { ...p, updatedAt: nowIso() })
-  const prog = projectProgress(project.id, allTasks)
-  const ms = milestoneProgress(project)
-  const open = useMemo(() => tasks.filter((t) => t.status !== 'done' && t.status !== 'cancelled').sort((a, b) => (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9')), [tasks])
-  const done = tasks.filter((t) => t.status === 'done')
+  const mine = useMemo(
+    () => tasks.filter((t) => t.status !== 'cancelled').sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9')),
+    [tasks],
+  )
+  const done = mine.filter((t) => t.status === 'done').length
+  const setMilestones = (milestones: Project['milestones']) => upd({ milestones })
+  const date = (key: 'startDate' | 'targetDate', title: string) => askDate({ title, value: project[key] ?? '', button: 'Save', allowNone: true, done: (v) => upd({ [key]: v || undefined }) })
 
   return (
-    <Page>
-      <GlassButton variant="ghost" size="sm" icon={<ChevronLeft size={18} />} onClick={() => nav('/projects')} className="mb-2 -ml-2">
-        Projects
-      </GlassButton>
-      <div className="mb-5 flex flex-wrap items-start gap-4">
-        <select
-          aria-label="Icon"
-          value={project.icon}
-          onChange={(e) => upd({ icon: e.target.value })}
-          className="h-16 w-16 cursor-pointer appearance-none rounded-[20px] text-center text-[30px]"
-          style={{ background: `${project.color}22` }}
-        >
-          {ICONS.map((i) => (
-            <option key={i}>{i}</option>
-          ))}
-        </select>
-        <div className="min-w-[200px] flex-1" data-testid="project-title">
-          <input
-            className="w-full bg-transparent text-[28px] font-bold tracking-tight outline-none"
-            defaultValue={project.name}
-            onBlur={(e) => upd({ name: e.target.value.trim() || 'Untitled project' })}
-            aria-label="Project name"
-          />
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <select className="field h-8 min-h-8 py-0 text-[13px]" value={project.status} onChange={(e) => upd({ status: e.target.value as ProjectStatus })} aria-label="Status">
-              {Object.entries(STATUS_LABEL).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-            <div className="flex gap-1">
-              {PROJECT_COLORS.map((c) => (
-                <button key={c} aria-label={`Colour ${c}`} onClick={() => upd({ color: c })} className={cx('h-6 w-6 rounded-full', project.color === c && 'ring-2 ring-offset-2 ring-[var(--accent)]')} style={{ background: c }} />
-              ))}
-            </div>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <GlassButton variant="glass" icon={<LayoutGrid size={17} />} onClick={() => setPlaceOpen(true)}>
-            Place on board
-          </GlassButton>
-          <GlassButton
-            variant="glass"
-            iconOnly
-            aria-label="Delete project"
-            icon={<Trash2 size={17} className="text-[var(--danger)]" />}
-            onClick={async () => {
-              if (await confirmDialog({ title: `Delete “${project.name}”?`, body: 'Tasks, boards, documents and notes are kept and simply unlinked.', confirmLabel: 'Delete project', danger: true })) {
-                await deleteProject(project.id)
-                nav('/projects')
-              }
-            }}
-          />
-        </div>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-        <div>
-          <GlassPanel className="mb-4 p-4">
-            <div className="mb-2 flex items-baseline justify-between">
-              <span className="text-[15px] font-semibold">Progress</span>
-              <span className="text-[13px] text-[var(--text-2)]">{prog.total ? `${prog.done} of ${prog.total} tasks (${Math.round((prog.ratio ?? 0) * 100)}%)` : 'Add tasks to track progress'}</span>
-            </div>
-            <ProgressBar value={prog.ratio} color={project.color} />
-            {ms.total > 0 && <div className="mt-2 text-[12px] text-[var(--text-2)]">Milestones: {ms.done}/{ms.total}</div>}
-          </GlassPanel>
-
-          <Section title={`Tasks (${open.length} open)`}>
-            <GlassPanel className="p-2">
-              <form
-                className="mb-1 flex gap-2 p-1"
-                onSubmit={async (e) => {
-                  e.preventDefault()
-                  const title = quick.trim()
-                  if (!title) return
-                  setQuick('') // clear first so fast typing isn't lost
-                  await createTask({ title, projectId: project.id })
-                }}
-              >
-                <input className="field h-10 flex-1" placeholder="Add a task to this project" value={quick} onChange={(e) => setQuick(e.target.value)} />
-                <GlassButton type="submit" variant="glass" iconOnly aria-label="Add task" icon={<Plus size={18} />} />
-              </form>
-              {open.map((t) => (
-                <TaskRow key={t.id} task={t} project={project} />
-              ))}
-              {!open.length && <div className="py-6 text-center text-[13px] text-[var(--text-2)]">No open tasks.</div>}
-              {done.length > 0 && (
-                <>
-                  <button className="px-3 py-2 text-[13px] text-[var(--accent-text)]" onClick={() => setShowDone((s) => !s)}>
-                    {showDone ? 'Hide' : 'Show'} {done.length} completed
-                  </button>
-                  {showDone && done.map((t) => <TaskRow key={t.id} task={t} project={project} />)}
-                </>
-              )}
-            </GlassPanel>
-          </Section>
-
-          <Section title="Notes">
-            <textarea
-              className="field min-h-32 w-full"
-              defaultValue={project.notes}
-              placeholder="Project notes, decisions, links…"
-              onBlur={(e) => upd({ notes: e.target.value })}
-              aria-label="Project notes"
+    <PaperPage max={760}>
+      <PaperHeader
+        back={<PaperBack label="Projects" onClick={() => nav('/projects')} />}
+        eyebrow={mine.length ? `${done} of ${mine.length} tasks (${Math.round((done / mine.length) * 100)}%)` : 'Add tasks to track progress'}
+        title={
+          <span className="flex min-w-0" data-testid="project-title">
+            <input
+              key={project.name}
+              className="min-w-0 flex-1 bg-transparent outline-none [font:inherit]"
+              defaultValue={project.name}
+              onBlur={(e) => upd({ name: e.target.value.trim() || 'Untitled project' })}
+              aria-label="Project name"
             />
-          </Section>
+          </span>
+        }
+      />
+      <PaperGroup title="About">
+        <PaperRow
+          label={<span className={cx('whitespace-pre-wrap', !project.description && 'text-[var(--text-2)]')}>{project.description || 'Add a description…'}</span>}
+          onClick={() => askText({ allowEmpty: true, title: 'Description', value: project.description ?? '', button: 'Save', done: (v) => upd({ description: v }) })}
+        />
+        <PaperRow
+          label="Dates"
+          value={project.startDate || project.targetDate ? `${project.startDate ? friendlyDay(project.startDate) : '…'} → ${project.targetDate ? friendlyDay(project.targetDate) : '…'}` : 'Not set'}
+          onClick={(el) =>
+            openMenu(el, [
+              { label: 'End date…', onClick: () => date('targetDate', 'End date') },
+              { label: 'Start date…', onClick: () => date('startDate', 'Start date') },
+            ])
+          }
+        />
+        <PaperRow
+          label="Status"
+          value={STATUS_LABEL[project.status]}
+          onClick={(el) => openMenu(el, (Object.entries(STATUS_LABEL) as Array<[ProjectStatus, string]>).map(([k, label]) => ({ label, checked: project.status === k, onClick: () => upd({ status: k }) })))}
+        />
+        <PaperRow label="Icon" value={project.icon} onClick={(el) => openMenu(el, ICONS.map((icon) => ({ label: icon, checked: project.icon === icon, onClick: () => upd({ icon }) })))} />
+        <PaperRow label={<span className="whitespace-nowrap">Colour</span>}>
+          <span className="flex flex-wrap justify-end gap-2">
+            {PROJECT_COLORS.map((c) => (
+              <button key={c} type="button" aria-label={`Colour ${c}`} aria-pressed={project.color === c} onClick={() => upd({ color: c })} className={cx('h-7 w-7 rounded-full', project.color === c && 'ring-2 ring-[var(--accent)] ring-offset-2')} style={{ background: c }} />
+            ))}
+          </span>
+        </PaperRow>
+      </PaperGroup>
+
+      <PaperGroup title="Notes">
+        <textarea
+          className="min-h-36 w-full resize-y bg-transparent p-3 text-[16px] outline-none"
+          defaultValue={project.notes}
+          onBlur={(e) => upd({ notes: e.target.value })}
+          aria-label="Project notes"
+        />
+      </PaperGroup>
+
+      <PaperGroup title="Milestones">
+        {project.milestones.map((m) => (
+          <div key={m.id} className="flex min-h-12 items-center gap-1 pr-1">
+            <PaperTick done={m.done} label={m.title} onClick={() => setMilestones(project.milestones.map((x) => (x.id === m.id ? { ...x, done: !x.done } : x)))} />
+            <span className={cx('min-w-0 flex-1 break-words text-[15px]', m.done && 'text-[var(--text-3)] line-through')}>{m.title}</span>
+            <button
+              type="button"
+              className="min-h-12 px-2 text-[13px] text-[var(--text-2)]"
+              onClick={() =>
+                askDate({ title: m.title, value: m.dueDate ?? '', button: 'Save', allowNone: true, done: (v) => setMilestones(project.milestones.map((x) => (x.id === m.id ? { ...x, dueDate: v || undefined } : x))) })
+              }
+            >
+              {m.dueDate ? friendlyDay(m.dueDate) : 'Date'}
+            </button>
+            <PaperButton square variant="quiet" aria-label="Remove milestone" icon={<X size={16} />} onClick={() => setMilestones(project.milestones.filter((x) => x.id !== m.id))} />
+          </div>
+        ))}
+        <PaperRow
+          icon={<Plus size={18} />}
+          label="Add a milestone…"
+          onClick={() => askText({ title: 'New milestone', button: 'Save', done: (v) => v.trim() && setMilestones([...project.milestones, { id: newId(), title: v.trim(), done: false }]) })}
+        />
+      </PaperGroup>
+
+      <PaperGroup title="Tasks">
+        {mine.map((t) => (
+          <TaskRow key={t.id} task={t} project={project} />
+        ))}
+        <div className="p-2">
+          <PaperAdd placeholder="Add a task…" label="Add a task to this project" onAdd={(title) => void createTask({ title, projectId: project.id })} />
         </div>
+      </PaperGroup>
 
-        <div>
-          <Section title="Details">
-            <GlassPanel className="flex flex-col gap-3 p-4">
-              <Field label="Description">
-                <textarea className="field min-h-20" defaultValue={project.description} onBlur={(e) => upd({ description: e.target.value })} />
-              </Field>
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="Start">
-                  <input type="date" className="field" value={project.startDate ?? ''} onChange={(e) => upd({ startDate: e.target.value || undefined })} />
-                </Field>
-                <Field label="Target">
-                  <input type="date" className="field" value={project.targetDate ?? ''} onChange={(e) => upd({ targetDate: e.target.value || undefined })} />
-                </Field>
-              </div>
-            </GlassPanel>
-          </Section>
+      <PaperGroup title="Linked">
+        {boards.map((b) => (
+          <PaperRow key={b.id} icon={<LayoutGrid size={17} />} label={b.name} value="Board" onClick={() => nav(`/board/${b.id}`)} />
+        ))}
+        {docs.map((d) => (
+          <PaperRow key={d.id} icon={<FileText size={17} />} label={d.title} value="Document" onClick={() => nav(`/doc/${d.id}`)} />
+        ))}
+        {notes.map((n) => (
+          <PaperRow key={n.id} icon={<NotebookText size={17} />} label={n.title || 'Untitled note'} value="Note" onClick={() => nav(`/documents?tab=notes&note=${n.id}`)} />
+        ))}
+        <PaperRow icon={<Plus size={17} />} label="New board for this project" onClick={() => void createBoard({ name: `${project.name} board`, projectId: project.id }).then((b) => nav(`/board/${b.id}`))} />
+        <PaperRow icon={<LayoutGrid size={17} />} label="Place on a board…" onClick={() => setPlaceOpen(true)} />
+      </PaperGroup>
 
-          <Section title="Milestones">
-            <GlassPanel className="p-3">
-              {project.milestones.map((m) => (
-                <div key={m.id} className="flex items-center gap-2 py-1">
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 accent-[var(--accent)]"
-                    checked={m.done}
-                    onChange={(e) => upd({ milestones: project.milestones.map((x) => (x.id === m.id ? { ...x, done: e.target.checked } : x)) })}
-                    aria-label={m.title}
-                  />
-                  <span className={cx('flex-1 text-[14px]', m.done && 'text-[var(--text-3)] line-through')}>{m.title}</span>
-                  <input
-                    type="date"
-                    className="field h-8 min-h-8 w-36 py-0 text-[12px]"
-                    value={m.dueDate ?? ''}
-                    onChange={(e) => upd({ milestones: project.milestones.map((x) => (x.id === m.id ? { ...x, dueDate: e.target.value || undefined } : x)) })}
-                    aria-label="Milestone date"
-                  />
-                  <GlassButton iconOnly size="sm" aria-label="Remove milestone" icon={<X size={14} />} onClick={() => upd({ milestones: project.milestones.filter((x) => x.id !== m.id) })} />
-                </div>
-              ))}
-              <form
-                className="mt-1 flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (!milestone.trim()) return
-                  upd({ milestones: [...project.milestones, { id: newId(), title: milestone.trim(), done: false }] })
-                  setMilestone('')
-                }}
-              >
-                <input className="field h-9 min-h-9 flex-1 py-1" placeholder="Add milestone" value={milestone} onChange={(e) => setMilestone(e.target.value)} />
-                <GlassButton type="submit" iconOnly size="sm" aria-label="Add milestone" icon={<Plus size={16} />} />
-              </form>
-            </GlassPanel>
-          </Section>
-
-          <Section
-            title="Boards"
-            action={
-              <GlassButton
-                size="sm"
-                variant="ghost"
-                icon={<Plus size={15} />}
-                onClick={async () => {
-                  const b = await createBoard({ name: `${project.name} board`, projectId: project.id })
-                  nav(`/board/${b.id}`)
-                }}
-              >
-                New
-              </GlassButton>
-            }
-          >
-            <LinkList items={boards.map((b) => ({ id: b.id, label: b.name, icon: <LayoutGrid size={16} />, open: () => nav(`/board/${b.id}`) }))} empty="No linked boards" />
-          </Section>
-          <Section title="Documents">
-            <LinkList items={docs.map((d) => ({ id: d.id, label: d.title, icon: <FileText size={16} />, open: () => nav(`/doc/${d.id}`) }))} empty="Link documents from their Details menu" />
-          </Section>
-          <Section title="Notes">
-            <LinkList items={notes.map((n) => ({ id: n.id, label: n.title || 'Untitled note', icon: <NotebookText size={16} />, open: () => nav(`/documents?tab=notes&note=${n.id}`) }))} empty="No linked notes" />
-          </Section>
-        </div>
-      </div>
+      <PaperGroup>
+        <PaperRow danger icon={<Trash2 size={17} />} label="Delete project" onClick={() => void removeProject(project).then((ok) => ok && nav('/projects'))} />
+      </PaperGroup>
       <PickerDialog
         open={placeOpen}
         title="Place project card on which board?"
@@ -518,23 +529,6 @@ function ProjectDetail({ project }: { project: Project }) {
           toast('Project card placed', 'success', { action: { label: 'Open board', run: () => nav(`/board/${boardId}`) } })
         }}
       />
-    </Page>
-  )
-}
-
-function LinkList({ items, empty }: { items: Array<{ id: string; label: string; icon: React.ReactNode; open: () => void }>; empty: string }) {
-  return (
-    <GlassPanel className="p-2">
-      {items.length ? (
-        items.map((i) => (
-          <button key={i.id} onClick={i.open} className="glass-control flex h-10 w-full items-center gap-2 rounded-[10px] px-2 text-left text-[14px]">
-            <span className="text-[var(--text-2)]">{i.icon}</span>
-            <span className="truncate">{i.label}</span>
-          </button>
-        ))
-      ) : (
-        <div className="px-2 py-3 text-[13px] text-[var(--text-2)]">{empty}</div>
-      )}
-    </GlassPanel>
+    </PaperPage>
   )
 }

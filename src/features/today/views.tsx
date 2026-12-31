@@ -15,27 +15,28 @@ export interface DayBlock {
 
 const HOUR = 3_600_000
 
-export function Timeline({ blocks, quiet, now }: { blocks: DayBlock[]; quiet: string; now: number }) {
-  const from = startOfDay(now).getTime() + 6 * HOUR
+/** `still`: inside something tappable (a day of the week), so its blocks aren't buttons */
+export function Timeline({ blocks, quiet, now, day = now, still }: { blocks: DayBlock[]; quiet: string; now: number; day?: number; still?: boolean }) {
+  const Tag = still ? 'span' : 'button'
+  const from = startOfDay(day).getTime() + 6 * HOUR
   const x = (t: number) => Math.max(0, Math.min(1, (t - from) / (16 * HOUR))) * 100
   const say = (b: DayBlock) => toast(`${format(b.start, 'HH:mm')}–${format(b.end, 'HH:mm')}  ${b.title || (b.dashed ? 'Planned' : 'Focus')}`, 'info')
   return (
     <div>
       <div className="relative h-[46px] rounded-[8px] bg-[var(--hover)]" data-testid="day-timeline" aria-label={blocks.length ? undefined : 'Nothing on this day'}>
         {blocks.map((b, i) => (
-          <button
+          <Tag
             key={i}
-            type="button"
-            onClick={() => say(b)}
+            {...(still ? {} : { type: 'button' as const, onClick: () => say(b) })}
             aria-label={`${format(b.start, 'HH:mm')} ${b.title}`}
             className={cx('absolute inset-y-[3px] min-w-1 overflow-hidden rounded-[6px] px-1.5 text-left text-[11px] font-semibold whitespace-nowrap', b.dashed ? 'border-[1.5px] border-dashed' : 'text-white')}
             style={{ left: `${x(b.start)}%`, width: `${Math.max(0.6, x(b.end) - x(b.start))}%`, borderColor: b.color, background: b.dashed ? 'transparent' : b.color }}
           >
             <span className="block truncate">{b.title}</span>
-          </button>
+          </Tag>
         ))}
         {!blocks.length && <span className="absolute inset-0 flex items-center justify-center px-3 text-center text-[13px] text-[var(--text-2)]">{quiet}</span>}
-        <span className="pointer-events-none absolute -inset-y-0.5 w-0.5 bg-[var(--text)]" style={{ left: `calc(${x(now)}% - 1px)` }} />
+        {startOfDay(day).getTime() === startOfDay(now).getTime() && <span className="pointer-events-none absolute -inset-y-0.5 w-0.5 bg-[var(--text)]" style={{ left: `calc(${x(now)}% - 1px)` }} />}
       </div>
       <div className="relative mt-1 h-3.5 text-[10px] text-[var(--text-3)]" aria-hidden>
         {[6, 8, 10, 12, 14, 16, 18, 20, 22].map((h) => (
