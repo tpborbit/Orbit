@@ -19,7 +19,10 @@ import {
   Sun,
   Timer,
   Trash2,
+  Lightbulb,
+  Sparkles,
 } from 'lucide-react'
+import { openHelp } from '../../features/help/help'
 import { db } from '../../db/db'
 import { createTask } from '../../db/repo'
 import { toDateKey } from '../../lib/util'
@@ -93,6 +96,8 @@ export function PaperTabs({ pill }: { pill: React.ReactNode }) {
       { label: 'My Workspace', icon: <LayoutGrid size={18} />, onClick: () => nav('/workspace') },
       { label: 'Projects', icon: <Folder size={18} />, onClick: () => nav('/projects') },
       { label: 'Recycle Bin', icon: <Trash2 size={18} />, onClick: () => nav('/trash') },
+      { label: 'What’s new', icon: <Sparkles size={18} />, onClick: () => openHelp('new') },
+      { label: 'Quick tips', icon: <Lightbulb size={18} />, onClick: () => openHelp('tips') },
       ...books.map((d, i) => ({ label: d.title, icon: <BookText size={18} />, onClick: () => nav(`/doc/${d.id}`), separator: i === 0 })),
     ])
   return (
@@ -152,6 +157,8 @@ export function PhoneBar() {
       { label: 'Search', icon: <Search size={19} />, onClick: () => nav('/documents?search=1') },
       { label: 'Settings', icon: <Settings size={19} />, checked: at === '/settings', onClick: () => nav('/settings') },
       ...REST.map((r, i) => ({ label: r.name, icon: <r.icon size={19} />, checked: at === r.to, separator: i === 0, onClick: () => nav(r.to) })),
+      { label: 'What’s new', icon: <Sparkles size={19} />, onClick: () => openHelp('new') },
+      { label: 'Quick tips', icon: <Lightbulb size={19} />, onClick: () => openHelp('tips') },
       ...books.slice(-6).map((d, i) => ({ label: d.title, icon: <BookText size={19} />, separator: i === 0, onClick: () => nav(`/doc/${d.id}`) })),
     ]
     openMenu(el, items)

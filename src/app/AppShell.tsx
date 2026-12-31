@@ -22,6 +22,7 @@ import { useActiveRecordKey } from '../features/recording/recorder'
 import { nativeShellEnabled, useNativeShell, useNativeShellBridge } from '../features/nativeShell/nativeShell'
 import { isAndroidApp, isIosApp, OrbitNative } from '../native'
 import { watchReminders } from '../features/tasks/reminders'
+import { HelpHost } from '../features/help/help'
 import { setGate } from '../features/nativeShell/nativeGate'
 
 /** the tabbed notebook of the app icon */
@@ -248,6 +249,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <RecordingPill hiddenFor={activeRecordKey} />
       <MenuHost />
       <AskHost />
+      <HelpHost />
     </div>
   )
 }

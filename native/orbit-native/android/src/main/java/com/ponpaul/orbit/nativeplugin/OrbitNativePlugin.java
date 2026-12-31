@@ -60,12 +60,40 @@ public class OrbitNativePlugin extends Plugin {
     public void load() {
         Intent launch = getActivity().getIntent();
         if (launch != null) handle(launch);
+        takeDrops();
     }
 
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
         handle(intent);
+    }
+
+    /** files dragged in from another app (split screen) come in like "Open with" */
+    private void takeDrops() {
+        if (Build.VERSION.SDK_INT < 24 || getBridge() == null || getBridge().getWebView() == null) return;
+        String own = getContext().getPackageName();
+        getBridge().getWebView().setOnDragListener((v, e) -> {
+            android.content.ClipDescription d = e.getClipDescription();
+            if (e.getAction() == android.view.DragEvent.ACTION_DRAG_STARTED) {
+                // the page's own drags (text, its own pictures) stay the page's
+                return d != null && (d.hasMimeType("application/*") || d.hasMimeType("image/*"));
+            }
+            if (e.getAction() != android.view.DragEvent.ACTION_DROP) return true;
+            android.content.ClipData clip = e.getClipData();
+            List<Uri> uris = new ArrayList<>();
+            for (int i = 0; clip != null && i < clip.getItemCount(); i++) {
+                Uri u = clip.getItemAt(i).getUri();
+                if (u != null && "content".equals(u.getScheme()) && u.getAuthority() != null && !u.getAuthority().startsWith(own)) uris.add(u);
+            }
+            if (uris.isEmpty()) return false;
+            android.view.DragAndDropPermissions may = getActivity().requestDragAndDropPermissions(e);
+            Executors.newSingleThreadExecutor().execute(() -> {
+                for (Uri u : uris) copyAndSend(u, getContext().getContentResolver().getType(u));
+                if (may != null) may.release();
+            });
+            return true;
+        });
     }
 
     /** { on: boolean } — keep syncing while Orbit is in the background */
