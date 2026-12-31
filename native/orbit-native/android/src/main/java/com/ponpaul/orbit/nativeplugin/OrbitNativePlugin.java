@@ -155,6 +155,24 @@ public class OrbitNativePlugin extends Plugin {
         call.resolve();
     }
 
+    /** { items: [{ at, title, body }] } — the study reminders of the coming days */
+    @PluginMethod
+    public void studyReminder(PluginCall call) {
+        com.getcapacitor.JSArray items = call.getArray("items", new com.getcapacitor.JSArray());
+        int n = Math.min(7, items.length());
+        long[] at = new long[n];
+        String[] title = new String[n], body = new String[n];
+        for (int i = 0; i < n; i++) {
+            org.json.JSONObject o = items.optJSONObject(i);
+            if (o == null) continue;
+            at[i] = o.optLong("at");
+            title[i] = o.optString("title");
+            body[i] = o.optString("body");
+        }
+        OrbitFocusAlarm.study(getContext(), at, title, body);
+        call.resolve();
+    }
+
     /* ------------------------------ device calendars ------------------------------ */
 
     @PluginMethod

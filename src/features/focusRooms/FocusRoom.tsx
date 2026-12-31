@@ -603,7 +603,7 @@ export function FocusRooms() {
       ) : (
         <Windowed scene={scene} look={look} pop={pop} words={sceneWords} onScene={tapScene} onTouch={poke} calm={calm} stage={room === 'video' && rp.onStage} header={<PaperHeader title="Focus" actions={<>{win.h >= 640 && win.w >= 360 && fillButton}{gear}</>} />} tiles={tiles} corners={corners} time={timeEl} work={workEl} line={lineEl} buttons={buttons} today={todayEl} />
       )}
-      {studying && <StudyDialog deck={studying} cards={cards} onClose={() => setStudying('')} />}
+      {studying && <StudyDialog deck={studying} onClose={() => setStudying('')} />}
       {sheets}
     </>
   )
