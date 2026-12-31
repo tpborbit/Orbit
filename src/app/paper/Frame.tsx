@@ -31,6 +31,7 @@ import { useOpenDocs } from '../../features/docs/openDocs'
 import { parseTaskEntry } from '../../features/tasks/quickEntry'
 import { toast } from '../../components/glass/toast'
 import { PaperField, PaperSheet, openMenu, type MenuItem } from '.'
+import { useHiddenNav } from '../hiddenNav'
 
 /** what + ADD TO TODAY does with the words typed: "lab report fri 3pm" lands on Friday, without a date on today */
 export async function addToToday(text: string) {
@@ -80,6 +81,7 @@ const SECTIONS = [
 const isOn = (to: string, at: string) => (to === '/' ? at === '/' : at === to || at.startsWith(to + '/') || (to === '/tasks' && at.startsWith('/projects')))
 
 export function PaperTabs({ pill }: { pill: React.ReactNode }) {
+  const hidden = useHiddenNav((s) => s.hidden)
   const nav = useNavigate()
   const at = useLocation().pathname
   const [adding, setAdding] = useState(false)
@@ -121,7 +123,7 @@ export function PaperTabs({ pill }: { pill: React.ReactNode }) {
       </div>
       {pill}
       <nav className="pf-tabs" aria-label="Primary" ref={tabs}>
-        {SECTIONS.map((s) => (
+        {SECTIONS.filter((s) => !hidden.includes(s.to)).map((s) => (
           <button key={s.to} type="button" className={`pf-tab pf-tab-${s.k}`} aria-current={isOn(s.to, at) ? 'page' : undefined} onClick={() => nav(s.to)} data-testid={`paper-tab-${s.k}`}>
             {s.name}
           </button>
@@ -148,6 +150,7 @@ const REST = [
 ]
 
 export function PhoneBar() {
+  const hidden = useHiddenNav((s) => s.hidden)
   const nav = useNavigate()
   const at = useLocation().pathname
   const books = useOpenBooks()
@@ -156,7 +159,7 @@ export function PhoneBar() {
     const items: MenuItem[] = [
       { label: 'Search', icon: <Search size={19} />, onClick: () => nav('/documents?search=1') },
       { label: 'Settings', icon: <Settings size={19} />, checked: at === '/settings', onClick: () => nav('/settings') },
-      ...REST.map((r, i) => ({ label: r.name, icon: <r.icon size={19} />, checked: at === r.to, separator: i === 0, onClick: () => nav(r.to) })),
+      ...REST.filter((r) => !hidden.includes(r.to)).map((r, i) => ({ label: r.name, icon: <r.icon size={19} />, checked: at === r.to, separator: i === 0, onClick: () => nav(r.to) })),
       { label: 'What’s new', icon: <Sparkles size={19} />, onClick: () => openHelp('new') },
       { label: 'Quick tips', icon: <Lightbulb size={19} />, onClick: () => openHelp('tips') },
       ...books.slice(-6).map((d, i) => ({ label: d.title, icon: <BookText size={19} />, separator: i === 0, onClick: () => nav(`/doc/${d.id}`) })),
@@ -166,7 +169,7 @@ export function PhoneBar() {
   return (
     <div className="pf-bottom" data-testid="phone-bar">
       <nav className="pf-bottom-row" aria-label="Primary">
-        {PHONE.map((p) => (
+        {PHONE.filter((p) => !hidden.includes(p.to)).map((p) => (
           <button key={p.to} type="button" className="pf-item" aria-current={at === p.to ? 'page' : undefined} onClick={() => nav(p.to)}>
             <CustomIcon k={`nav:${p.to}`} size={22} fallback={<p.icon size={22} />} />
             <span className="max-w-full truncate">{p.name}</span>

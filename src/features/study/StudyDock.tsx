@@ -8,6 +8,7 @@ import { YouTubePlayer, type PlayerControl } from './YouTubePlayer'
 import { cx } from '../../lib/util'
 import { useNativeEditorOpen } from '../nativeEditor/openState'
 import { isIosApp } from '../../native'
+import { useStage } from './stage'
 
 const WIDTH = { s: 300, m: 420, l: 620 }
 
@@ -32,6 +33,23 @@ function StudyDockInner({ bottomOffset }: { bottomOffset: number }) {
   const [playing, setPlaying] = useState(false)
   const playingRef = useRef(false)
   playingRef.current = playing
+
+  // Study with me: the player sits on the study's screen while you're there
+  const stage = useStage((s) => s.rect)
+  useEffect(() => {
+    useStage.setState({ playing })
+  }, [playing])
+  useEffect(() => {
+    useStage.setState({
+      control: videoOpen
+        ? (c) => {
+            if (c === 'play') control.current?.play()
+            else control.current?.pause()
+          }
+        : null,
+    })
+    return () => useStage.setState({ control: null, playing: false })
+  }, [videoOpen])
 
   // Keep the player on screen after rotation / resize.
   useEffect(() => {
@@ -104,16 +122,22 @@ function StudyDockInner({ bottomOffset }: { bottomOffset: number }) {
   return (
     <div
       ref={boxRef}
-      className="glass glass-strong glass-lg anim-pop fixed z-50 overflow-hidden rounded-[22px]"
-      style={{
-        ...(videoPos ? { left: videoPos.x, top: videoPos.y } : { left: 12, bottom: bottomOffset }),
-        width: videoCollapsed ? 'min(280px, calc(100vw - 24px))' : `min(${WIDTH[videoSize]}px, calc(100vw - 24px))`,
-      }}
+      className={cx('glass glass-strong glass-lg fixed z-50 overflow-hidden', stage ? 'rounded-[14px]' : 'anim-pop rounded-[22px]')}
+      // (on the screen its bar goes over the top edge)
+      style={
+        stage
+          ? { left: stage.x, top: stage.y - 40, width: stage.w }
+          : {
+              ...(videoPos ? { left: videoPos.x, top: videoPos.y } : { left: 12, bottom: bottomOffset }),
+              width: videoCollapsed ? 'min(280px, calc(100vw - 24px))' : `min(${WIDTH[videoSize]}px, calc(100vw - 24px))`,
+            }
+      }
+      data-stage={stage ? '' : undefined}
       aria-label="Study With Me player"
     >
       <div
         className="flex cursor-grab touch-none items-center gap-1 py-1.5 pr-1.5 pl-2 select-none active:cursor-grabbing"
-        onPointerDown={onDown}
+        onPointerDown={stage ? undefined : onDown}
         // (a mouse or pen would start dragging a link lying under the player, and the player would stay behind)
         onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && e.preventDefault()}
         onPointerMove={onMove}
@@ -122,7 +146,7 @@ function StudyDockInner({ bottomOffset }: { bottomOffset: number }) {
         data-testid="dock-handle"
         title="Drag to move"
       >
-        <GripVertical size={16} className="shrink-0 text-[var(--text-3)]" aria-hidden />
+        {!stage && <GripVertical size={16} className="shrink-0 text-[var(--text-3)]" aria-hidden />}
         {video && (
           <GlassButton
             iconOnly
@@ -134,7 +158,7 @@ function StudyDockInner({ bottomOffset }: { bottomOffset: number }) {
           />
         )}
         <div className="min-w-0 flex-1 truncate text-[13px] font-semibold">{video?.title || 'Study With Me'}</div>
-        {!videoCollapsed && (
+        {!videoCollapsed && !stage && (
           <GlassSegmentedControl
             size="sm"
             label="Player size"
@@ -149,17 +173,19 @@ function StudyDockInner({ bottomOffset }: { bottomOffset: number }) {
         )}
         {hasPrev && <GlassButton iconOnly size="sm" aria-label="Previous video" icon={<SkipBack size={16} />} onClick={prevVideo} />}
         {hasNext && <GlassButton iconOnly size="sm" aria-label="Next video" icon={<SkipForward size={16} />} onClick={nextVideo} />}
-        <GlassButton
-          iconOnly
-          size="sm"
-          aria-label={videoCollapsed ? 'Expand player' : 'Collapse player'}
-          icon={videoCollapsed ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-          onClick={() => setVideoCollapsed(!videoCollapsed)}
-        />
+        {!stage && (
+          <GlassButton
+            iconOnly
+            size="sm"
+            aria-label={videoCollapsed ? 'Expand player' : 'Collapse player'}
+            icon={videoCollapsed ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+            onClick={() => setVideoCollapsed(!videoCollapsed)}
+          />
+        )}
         <GlassButton iconOnly size="sm" aria-label="Close player" icon={<X size={18} />} onClick={() => openVideo(null)} />
       </div>
       {/* Kept mounted (height 0) while collapsed so audio keeps playing */}
-      <div className={cx('px-2 pb-2', videoCollapsed && 'pointer-events-none h-0 overflow-hidden p-0 opacity-0')} style={videoCollapsed ? { width: WIDTH[videoSize] } : undefined} aria-hidden={videoCollapsed}>
+      <div className={cx(stage ? 'px-0' : 'px-2 pb-2', videoCollapsed && !stage && 'pointer-events-none h-0 overflow-hidden p-0 opacity-0')} style={videoCollapsed && !stage ? { width: WIDTH[videoSize] } : undefined} aria-hidden={videoCollapsed && !stage}>
         {video ? (
           <YouTubePlayer videoId={video.videoId} onEnded={hasNext && !last ? nextVideo : undefined} controlRef={control} onPlayingChange={(p) => {
             setPlaying(p)

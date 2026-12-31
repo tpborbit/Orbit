@@ -1502,6 +1502,8 @@ final class NotebookView extends View {
         invalidate();
     }
 
+    static double gridSnap(double v) { return Math.round(v / 24) * 24.0; }
+
     private void transform(float x, float y, float s) {
         double dx = (x - selSX) / s, dy = (y - selSY) / s;
         RectF b = new RectF(selOrigBox);
@@ -1517,6 +1519,13 @@ final class NotebookView extends View {
         } else if (selHandle == MOVE) {
             double[] g = guide(dx, dy);
             dx = g[0]; dy = g[1];
+            // Settings › Snap to grid (24 points, as on iPad): a tap that hardly moves leaves them where they are
+            if (cfg.raw != null && cfg.raw.optBoolean("snapToGrid", false)) {
+                if (Math.hypot(x - selSX, y - selSY) >= 4 * density) {
+                    dx = gridSnap(selOrigBox.left + dx) - selOrigBox.left;
+                    dy = gridSnap(selOrigBox.top + dy) - selOrigBox.top;
+                } else { dx = 0; dy = 0; }
+            }
             b.offset((float) dx, (float) dy);
         } else {
             boolean l = selHandle == 0 || selHandle == 6 || selHandle == 7, r = selHandle == 2 || selHandle == 3 || selHandle == 4;

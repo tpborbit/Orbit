@@ -1,0 +1,41 @@
+/* the plan page (the iPad's ShellPlans) */
+.pl { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 520px; margin: 0 auto; padding: 0 6px; }
+.pl.pl-wide { max-width: 880px; }
+.pl > * { flex: none; }
+.pl p { margin: 0; text-align: center; }
+.pl-icon { align-self: center; color: var(--accent); }
+.pl-title { margin: 0; text-align: center; font-size: 27px; font-weight: 700; }
+html.ui-paper .pl-title { font-family: 'Instrument Serif', 'Cormorant Garamond', Georgia, serif; font-size: 30px; font-weight: 400; }
+.pl-why { font-size: 15px; color: var(--text-2); }
+.pl-plans { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.pl-card { display: grid; grid-template-columns: 24px 1fr auto; grid-template-areas: 'ring name cost' 'ring line cost'; column-gap: 12px; align-items: center; padding: 13px 16px 13px 14px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: 14px; text-align: left; min-height: 64px; }
+.pl-card[aria-checked='true'] { border: 2px solid var(--accent); padding: 12px 15px 12px 13px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.pl-ring { grid-area: ring; display: flex; color: var(--text-2); }
+.pl-card[aria-checked='true'] .pl-ring { color: var(--accent); }
+.pl-name { grid-area: name; font-size: 17px; font-weight: 600; }
+.pl-line { grid-area: line; font-size: 13px; color: var(--text-2); }
+.pl-cost { grid-area: cost; display: flex; flex-direction: column; align-items: flex-end; }
+.pl-cost strong { font-size: 20px; }
+.pl-cost small { font-size: 12px; color: var(--text-2); }
+.pl-wide .pl-plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; align-items: stretch; }
+.pl-wide .pl-card { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 16px 16px 10px; position: relative; }
+.pl-wide .pl-card[aria-checked='true'] { padding: 15px 15px 9px; }
+.pl-wide .pl-ring { position: absolute; top: 15px; right: 15px; }
+.pl-wide .pl-cost { flex-direction: row; justify-content: flex-start; align-items: baseline; gap: 6px; margin: 6px 0 18px; padding-bottom: 14px; border-bottom: 1px solid color-mix(in srgb, var(--text) 18%, transparent); }
+.pl-wide .pl-cost strong { font-size: 30px; }
+.pl-answers { display: flex; flex-direction: column; gap: 9px; font-size: 14px; }
+.pl-answers > span { display: grid; grid-template-columns: 20px 1fr; gap: 8px; align-items: start; }
+.pl-answers svg { color: var(--accent); margin-top: 2px; }
+.pl-answers .pl-no, .pl-answers .pl-no svg { color: var(--text-2); }
+.pl-note { font-size: 14px; color: var(--accent); }
+.pl-go { align-self: stretch; justify-content: center; min-height: 52px; font-size: 17px; }
+.pl-fine { font-size: 12.5px; color: var(--text-2); }
+.pl-box { list-style: none; margin: 8px 0 0; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: 14px; display: grid; gap: 9px; font-size: 15px; }
+.pl-wide ul.pl-box { grid-template-columns: 1fr 1fr; grid-template-rows: repeat(4, auto); grid-auto-flow: column; column-gap: 20px; }
+.pl-box li { display: flex; gap: 10px; align-items: center; }
+.pl-box li svg { color: var(--accent); flex: none; }
+.pl-links { display: grid; grid-template-columns: repeat(3, 1fr); }
+.pl-links button { min-height: 48px; font-size: 13px; color: var(--text-2); }
+.pl-try { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pl-try > span { display: flex; flex-direction: column; gap: 2px; }
+.pl-try small { font-size: 12px; color: var(--text-2); }

@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- a focus session's end said on time (OrbitFocusAlarm; without it, a little late) -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
     <!-- device calendars (Settings → Calendars) -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
@@ -16,6 +19,50 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application>
+        <receiver android:name=".OrbitWidgetAct" android:exported="false" />
+        <receiver android:name=".SamutWidget$Today" android:label="@string/samut_widget_today" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/samut_widget_today" />
+        </receiver>
+        <receiver android:name=".SamutWidget$Plan" android:label="@string/samut_widget_plan" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/samut_widget_plan" />
+        </receiver>
+        <receiver android:name=".SamutWidget$Exam" android:label="@string/samut_widget_exam" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/samut_widget_exam" />
+        </receiver>
+        <receiver android:name=".SamutWidget$Cards" android:label="@string/samut_widget_cards" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/samut_widget_cards" />
+        </receiver>
+        <receiver android:name=".SamutWidget$Continue" android:label="@string/samut_widget_continue" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/samut_widget_continue" />
+        </receiver>
+        <receiver android:name=".SamutWidget$Focus" android:label="@string/samut_widget_focus" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/samut_widget_focus" />
+        </receiver>
+        <receiver android:name=".SamutWidget$Week" android:label="@string/samut_widget_week" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/samut_widget_week" />
+        </receiver>
+        <receiver android:name=".OrbitFocusAlarm" android:exported="false" />
         <receiver android:name=".ReminderReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

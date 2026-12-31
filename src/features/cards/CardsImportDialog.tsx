@@ -7,6 +7,7 @@ import { GlassButton, GlassDialog, toast } from '../../components/glass'
 import { GlassSwitch } from '../../components/glass/Switch'
 import { pickFile } from '../../lib/files'
 import type { CardsPreview } from './importFile'
+import { StudyDialog } from './Study'
 
 export const useCardsImport = create<{ open: boolean; file: File | null; show: (file?: File) => void; close: () => void }>((set) => ({
   open: false,
@@ -26,6 +27,10 @@ export function CardsImportDialog() {
   const [into, setInto] = useState('')
   const [paste, setPaste] = useState(false)
   const [text, setText] = useState('')
+  const [picking, setPicking] = useState(false)
+  const [made, setMade] = useState<{ text: string; deck: string } | null>(null)
+  const [learn, setLearn] = useState('')
+  const books = useLiveQuery(async () => (await db.documents.toArray()).filter((d) => !d.locked).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [], [])
   const decks = useLiveQuery(async () => [...new Set((await db.cards.toArray()).map((c) => c.deck))].sort(), [], [] as string[])
 
   const look = async (f: File) => {
@@ -43,6 +48,8 @@ export function CardsImportDialog() {
       setProgress(null)
       setPaste(false)
       setText('')
+      setPicking(false)
+      setMade(null)
     }
   }, [open, file])
 
@@ -55,8 +62,8 @@ export function CardsImportDialog() {
     setBusy(true)
     try {
       const r = await import('./importFile').then((m) => m.confirmCardsImport(preview.importId, { keepProgress: keep, into }, (d, t) => setProgress([d, t])))
-      toast(`Imported ${r.added} card${r.added === 1 ? '' : 's'}${r.decks.length > 1 ? ` into ${r.decks.length} decks` : ` into “${r.decks[0]}”`}`, 'success')
-      close()
+      setPreview(null)
+      setMade({ text: `Imported ${r.added} card${r.added === 1 ? '' : 's'}${r.decks.length > 1 ? ` into ${r.decks.length} decks` : ` into “${r.decks[0]}”`}`, deck: r.decks.length > 1 ? '*' : r.decks[0] })
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error')
     } finally {
@@ -70,9 +77,15 @@ export function CardsImportDialog() {
     toast(`“${r.deck}”: ${r.added} card${r.added === 1 ? '' : 's'}`, 'success')
     close()
   }
-  const fromHighlights = () => {
-    close()
-    toast('Open a notebook, then ⋯ › Flashcards from highlights', 'info')
+  const fromHighlights = async (docId: string) => {
+    setBusy(true)
+    const r = await import('./fromHighlights').then((m) => m.cardsFromHighlights(docId)).catch(() => null)
+    setBusy(false)
+    if (r?.added) {
+      setPicking(false)
+      return setMade({ text: `Added ${r.added} card${r.added === 1 ? '' : 's'} to “${r.deck}”`, deck: r.deck })
+    }
+    toast(!r ? 'Couldn’t read that notebook' : r.found ? 'Those highlights are cards already' : 'No highlighted words in that notebook yet', 'info')
   }
 
   const opt = (icon: string, title: string, sub: string, act: () => void, id: string) => (
@@ -85,6 +98,7 @@ export function CardsImportDialog() {
     </button>
   )
 
+  if (learn) return <StudyDialog deck={learn} onClose={() => setLearn('')} />
   return (
     <GlassDialog
       open={open}
@@ -104,12 +118,37 @@ export function CardsImportDialog() {
       }
     >
       {busy && !preview && <div className="py-6 text-center text-[14px] text-[var(--text-2)]">Reading the file…</div>}
-      {!busy && !preview && !paste && (
+      {made && (
+        <div className="flex flex-col items-center gap-3 py-4 text-center" data-testid="cards-imported">
+          <div className="text-[16px] font-semibold">{made.text}</div>
+          <GlassButton
+            variant="primary"
+            onClick={() => {
+              setLearn(made.deck)
+              close()
+            }}
+          >
+            Start learning
+          </GlassButton>
+          <GlassButton onClick={close}>Done</GlassButton>
+        </div>
+      )}
+      {picking && !made && (
+        <div className="max-h-[55vh] overflow-y-auto" data-testid="cards-import-books">
+          {books.map((d) => (
+            <button key={d.id} onClick={() => void fromHighlights(d.id)} disabled={busy} className="block min-h-12 w-full border-b border-[var(--separator)] px-1 py-3 text-left text-[15px]">
+              {d.title || 'Untitled'}
+            </button>
+          ))}
+          {!books.length && <div className="py-4 text-[14px] text-[var(--text-2)]">No notebooks yet.</div>}
+        </div>
+      )}
+      {!busy && !preview && !paste && !picking && !made && (
         <div data-testid="cards-import-options">
           {opt('🗂', 'Anki deck', '.apkg or .colpkg: AnkiWeb shared decks, Anki on a computer, AnkiMobile', choose, 'cards-import-anki')}
           {opt('📄', 'Text or spreadsheet', '.txt / .csv / .tsv: front and back separated by a tab, comma or “::” (Quizlet too)', choose, 'cards-import-text')}
           {opt('🗜', 'PDF or zip', 'a PDF with a table of words and meanings, or a zip of decks and PDFs', choose, 'cards-import-pdf')}
-          {opt('🖍', 'From a notebook’s highlights', 'highlighted words become fill-in-the-blank cards', fromHighlights, 'cards-import-highlights')}
+          {opt('🖍', 'From a notebook’s highlights', 'highlighted words become fill-in-the-blank cards', () => setPicking(true), 'cards-import-highlights')}
           {opt('📋', 'Paste', 'one card per line: “Atropine :: muscarinic antagonist”', () => setPaste(true), 'cards-import-paste')}
         </div>
       )}

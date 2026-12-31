@@ -25,7 +25,6 @@ import { emptyTrash, purgeTrash, restoreTrash, trashDocument } from '../../db/tr
 import { ORBIT, savePlannerEvent, shownCalendars, ownEvents, withDays, saveToDevice, refreshCalendars } from '../calendar/events'
 import { deleteDeviceEvent } from '../calendar/device'
 import { listEvents } from '../calendar/device'
-import { fetchOEmbed, parseYouTubeId, watchUrl } from '../../lib/youtube'
 import { ACCENTS, CUTE_ACCENTS, PAPER_PALETTES } from '../../lib/accent'
 import { FONT_CHOICES } from '../../lib/fonts'
 import { BREEDS } from '../pets/PetArt'
@@ -38,6 +37,7 @@ import { remaining } from '../../lib/timer'
 import { activeLayers, onAmbienceChange } from '../cafe/ambience'
 import { patchFocusPrefs } from '../../lib/focusRooms'
 import { nativeFocusAction, type NativeFocusCommand } from './nativeFocus'
+import { addStudyVideo, newPlaylist, playlistMove, playlistSort, videosBulk } from '../study/library'
 import { createFolder, deleteFolder } from '../folders/folders'
 import { downloadAgain, flushNotes, useSync, syncNow } from '../../sync/engine'
 import { deleteMyAccount, signOut } from '../../sync/auth'
@@ -1286,39 +1286,16 @@ export function useNativeShellBridge() {
           await db.videos.delete(s('id'))
           break
         case 'addVideo': {
-          const vid = parseYouTubeId(s('url'))
-          if (!vid) {
-            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: 'That isn’t a YouTube link.' }) })
-            break
-          }
-          // added while a playlist is open: it goes into that playlist too
-          const intoPlaylist = async (videoRowId: string) => {
-            const pl = s('playlistId') ? await db.playlists.get(s('playlistId')) : undefined
-            if (pl && !pl.videoIds.includes(videoRowId)) await db.playlists.update(pl.id, { videoIds: [...pl.videoIds, videoRowId], updatedAt: nowIso() })
-            return pl
-          }
-          const existing = await db.videos.where('videoId').equals(vid).first()
-          if (existing) {
-            const pl = await intoPlaylist(existing.id)
-            void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: pl ? `Added to “${pl.name}” (it was already in your library)` : 'That video is already in your library.' }) })
-            break
-          }
-          const meta = await fetchOEmbed(vid).catch(() => null)
-          const now = nowIso()
-          const rowId = newId()
-          await db.videos.add({ id: rowId, videoId: vid, url: watchUrl(vid), title: meta?.title || 'Untitled video', channel: meta?.channel ?? '', description: '', categoryId: s('categoryId') || undefined, favorite: false, sample: false, createdAt: now, updatedAt: now })
-          const pl = await intoPlaylist(rowId)
-          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: pl ? `Video added to “${pl.name}”` : 'Video added' }) })
+          const { message } = await addStudyVideo(s('url'), { playlistId: s('playlistId'), categoryId: s('categoryId') })
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: message }) })
           break
         }
         case 'videoCategory':
           await db.videos.update(s('id'), { categoryId: s('categoryId') || undefined, updatedAt: nowIso() })
           break
-        case 'newPlaylist': {
-          const now = nowIso()
-          await db.playlists.add({ id: newId(), name: s('name').trim() || 'New playlist', videoIds: (c.videoIds as string[]) ?? [], favorite: false, createdAt: now, updatedAt: now })
+        case 'newPlaylist':
+          await newPlaylist(s('name'), (c.videoIds as string[]) ?? [])
           break
-        }
         case 'addToPlaylist': {
           const p = await db.playlists.get(s('playlistId'))
           if (p && !p.videoIds.includes(s('videoId'))) await db.playlists.update(p.id, { videoIds: [...p.videoIds, s('videoId')], updatedAt: nowIso() })
@@ -1331,54 +1308,17 @@ export function useNativeShellBridge() {
         }
         // several videos at once (Select in Study With Me)
         case 'videosBulk': {
-          const ids = (c.ids as string[]) ?? []
-          const now = nowIso()
-          const action = s('action')
-          if (action === 'playlistAdd' || action === 'playlistRemove') {
-            const pl = await db.playlists.get(s('playlistId'))
-            if (pl) {
-              const videoIds = action === 'playlistAdd' ? [...pl.videoIds, ...ids.filter((x) => !pl.videoIds.includes(x))] : pl.videoIds.filter((x) => !ids.includes(x))
-              await db.playlists.update(pl.id, { videoIds, updatedAt: now })
-              void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: `${ids.length} video${ids.length === 1 ? '' : 's'} ${action === 'playlistAdd' ? 'added to' : 'removed from'} “${pl.name}”` }) })
-            }
-          } else if (action === 'newPlaylist') {
-            await db.playlists.add({ id: newId(), name: s('name').trim() || 'New playlist', videoIds: ids, favorite: false, createdAt: now, updatedAt: now })
-          } else if (action === 'favorite') {
-            await db.videos.bulkUpdate(ids.map((id) => ({ key: id, changes: { favorite: !!c.on, updatedAt: now } })))
-          } else if (action === 'category') {
-            await db.videos.bulkUpdate(ids.map((id) => ({ key: id, changes: { categoryId: s('categoryId') || undefined, updatedAt: now } })))
-          } else if (action === 'delete') {
-            await db.videos.bulkDelete(ids)
-            const pls = await db.playlists.toArray()
-            for (const pl of pls) if (pl.videoIds.some((x) => ids.includes(x))) await db.playlists.update(pl.id, { videoIds: pl.videoIds.filter((x) => !ids.includes(x)), updatedAt: now })
-          }
+          const said = await videosBulk((c.ids as string[]) ?? [], s('action'), { playlistId: s('playlistId'), name: s('name'), on: !!c.on, categoryId: s('categoryId') })
+          if (said) void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: said }) })
           break
         }
         // arrange a playlist: one video to a new place, or the whole list by name / date / creator
-        case 'playlistMove': {
-          const pl = await db.playlists.get(s('id'))
-          if (pl) {
-            const ids = pl.videoIds.filter((x) => x !== s('videoId'))
-            ids.splice(Math.max(0, Math.min(ids.length, Number(c.to) || 0)), 0, s('videoId'))
-            await db.playlists.update(pl.id, { videoIds: ids, updatedAt: nowIso() })
-          }
+        case 'playlistMove':
+          await playlistMove(s('id'), s('videoId'), Number(c.to) || 0)
           break
-        }
-        case 'playlistSort': {
-          const pl = await db.playlists.get(s('id'))
-          if (pl) {
-            const vids = (await db.videos.bulkGet(pl.videoIds)).filter((v): v is NonNullable<typeof v> => !!v)
-            const by = s('by')
-            const cmp = (a: (typeof vids)[number], b: (typeof vids)[number]) =>
-              by === 'oldest' ? a.createdAt.localeCompare(b.createdAt)
-              : by === 'name' ? a.title.localeCompare(b.title)
-              : by === 'nameDesc' ? b.title.localeCompare(a.title)
-              : by === 'channel' ? (a.channel || '').localeCompare(b.channel || '') || a.title.localeCompare(b.title)
-              : b.createdAt.localeCompare(a.createdAt)
-            await db.playlists.update(pl.id, { videoIds: vids.sort(cmp).map((v) => v.id), updatedAt: nowIso() })
-          }
+        case 'playlistSort':
+          await playlistSort(s('id'), s('by'))
           break
-        }
         case 'deletePlaylist':
           await db.playlists.delete(s('id'))
           break
@@ -1455,74 +1395,31 @@ export function useNativeShellBridge() {
         case 'calAccount':
           setAccountShown(s('account'), !!c.shown)
           break
-        case 'toolbarColor': {
-          const { loadToolOptions } = await import('../../canvas/store')
-          const o = loadToolOptions()
-          // which colour: the toolbar's background (default), its icons, or the top bar's background / icons
-          const key = s('key')
-          const k = key === 'toolbarInk' || key === 'headerColor' || key === 'headerInk' ? key : 'toolbarColor'
-          o[k] = s('hex')
-          o.barStyle = 'own'
-          localStorage.setItem('orbit-tool-options', JSON.stringify(o))
+        case 'toolbarColor':
+          ;(await import('../../canvas/barColors')).setBarColor(s('key'), s('hex'))
           toolColorsCache = await toolColors()
           push()
           break
-        }
         case 'barStyle':
         case 'tabMode': {
           // a ready-made bar style (sets everything at once) or how notebook tabs are coloured
-          const { loadToolOptions, PAPER_BARS } = await import('../../canvas/store')
-          const o = loadToolOptions()
-          if (c.cmd === 'tabMode') {
-            const m = s('mode')
-            o.tabMode = m === 'paper' || m === 'one' ? m : ''
-            o.barStyle = 'own'
-          } else {
-            const style = s('style')
-            const looks: Record<string, Partial<typeof o>> = {
-              auto: { toolbarColor: '', toolbarInk: '', headerColor: '', headerInk: '', tabMode: '', barItems: {}, barStyle: 'auto' },
-              paper: { ...PAPER_BARS, barItems: {} },
-              accent: { toolbarColor: 'theme', toolbarInk: '', headerColor: 'theme', headerInk: 'theme:accentText', tabMode: 'one', barItems: {}, barStyle: 'accent' },
-              own: { barStyle: 'own' },
-            }
-            Object.assign(o, looks[style] ?? {})
-          }
-          localStorage.setItem('orbit-tool-options', JSON.stringify(o))
+          const bars = await import('../../canvas/barColors')
+          if (c.cmd === 'tabMode') bars.setTabMode(s('mode'))
+          else bars.setBarStyle(s('style'))
           toolColorsCache = await toolColors()
           push()
           break
         }
-        case 'barItemColor': {
-          // one bar item's own background or icon colour ('' = back to Auto)
-          const { loadToolOptions } = await import('../../canvas/store')
-          const o = loadToolOptions()
-          const item = s('item')
-          const part = s('part') === 'ink' ? 'ink' : 'bg'
-          const items = { ...(o.barItems ?? {}) }
-          const cur = { ...(items[item] ?? {}) }
-          if (s('hex')) cur[part] = s('hex')
-          else delete cur[part]
-          if (cur.bg || cur.ink) items[item] = cur
-          else delete items[item]
-          o.barItems = items
-          o.barStyle = 'own'
-          localStorage.setItem('orbit-tool-options', JSON.stringify(o))
+        case 'barItemColor':
+          ;(await import('../../canvas/barColors')).setBarItemColor(s('item'), s('part'), s('hex'))
           toolColorsCache = await toolColors()
           push()
           break
-        }
-        case 'toolColors': {
-          const { loadToolOptions, DEFAULT_TOOL_OPTIONS } = await import('../../canvas/store')
-          const k = (s('kind') === 'highlighter' ? 'highlighter' : 'ink') as 'ink' | 'highlighter'
-          const o = loadToolOptions()
-          const colors = c.reset ? DEFAULT_TOOL_OPTIONS.palettes[k] : ((c.colors as string[]) ?? []).slice(0, 24)
-          o.palettes = { ...o.palettes, [k]: colors }
-          o.paletteSets = { ...o.paletteSets, [k]: o.paletteSets[k].map((x) => (x.id === o.activeSet[k] ? { ...x, colors } : x)) }
-          localStorage.setItem('orbit-tool-options', JSON.stringify(o))
+        case 'toolColors':
+          ;(await import('../../canvas/barColors')).setPenColors(s('kind'), c.reset ? null : ((c.colors as string[]) ?? []))
           toolColorsCache = await toolColors()
           push()
           break
-        }
         case 'toolbarItems':
           await updateSettings({ toolbar: (c.items as ToolbarItem[]) ?? [] })
           break

@@ -1,4 +1,5 @@
 /** A handwriting as a .ttf file, for the iPad's share sheet, the Android app and the website. */
+import { downloadBlob } from '../../lib/util'
 import { handwritingFor } from './store'
 import { handwritingFont, type FontFile } from './ttf'
 
@@ -27,11 +28,7 @@ export async function exportHandwritingFont(id?: string): Promise<boolean> {
       if ((e as Error).name === 'AbortError') return true
     }
   }
-  const url = URL.createObjectURL(file)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = f.file
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 60000)
+  // (the Android app's web view has no share of files and downloads nothing: downloadBlob uses the phone's share sheet)
+  downloadBlob(file, f.file)
   return true
 }

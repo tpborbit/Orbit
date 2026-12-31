@@ -8,13 +8,14 @@ import { isNativeApp } from '../native'
 import { setNoAccount, useNoAccount } from './noAccount'
 import { useEffect, useState, type ReactNode } from 'react'
 import { LogOut } from 'lucide-react'
-import { GlassButton, GlassPanel } from '../components/glass'
+import { GlassButton } from '../components/glass'
 import { cloudConfigured, enabledProviders, lastProviders } from './backend'
 import { lastSignedInUser, startSync, useSync } from './engine'
 import { sendMagicLink, sendPasswordReset, setNewPassword, signInWith, signInWithPassword, signOut, signUp, useRecovery } from './auth'
 import { nativeGate, onGateAction, setGate, type GateKind } from '../features/nativeShell/nativeGate'
 import { toast } from '../components/glass/toast'
-import { AccountChoice, SignInForm } from './AccountSection'
+import { AccountChoice } from './AccountSection'
+import { GateSheet, GateSignIn, SIGNED_IN_ONCE } from './GateScreens'
 import { ResumeApproveLink, WaitingForApproval, rememberApproveLink } from './Access'
 
 function useOnline() {
@@ -149,6 +150,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const noAccount = useNoAccount((x) => x.on) && isNativeApp
   const kind = gateKind(s, recovery, online, noAccount)
   useNativeGate(kind, s.user?.email ?? undefined, online)
+  const signedIn = !!s.user
+  useEffect(() => {
+    if (signedIn) localStorage.setItem(SIGNED_IN_ONCE, '1')
+  }, [signedIn])
   // iPad: the native screens are over this (nothing of the web's shows through)
   if (nativeGate && kind !== 'app') {
     if (kind === 'signin') rememberApproveLink()
@@ -192,34 +197,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if ((!online && lastSignedInUser()) || noAccount) return <>{children}</>
   rememberApproveLink() // admin opened a request link while signed out: continue there after sign-in
   return (
-    <Screen>
-      {!online && <p className="px-5 pt-4 text-[13px] text-[var(--danger)]">You’re offline. Connect to the internet to sign in.</p>}
-      <SignInForm bare />
-      {isNativeApp && (
-        <div className="flex flex-col gap-1 border-t border-[var(--separator)] p-5">
-          <GlassButton variant="ghost" onClick={() => setNoAccount(true)}>
-            Use Samut without an account
-          </GlassButton>
-          <p className="text-center text-[12px] text-[var(--text-2)]">Everything stays on this device. You can sign in later.</p>
-        </div>
-      )}
-    </Screen>
+    <GateSheet big>
+      <GateSignIn online={online} />
+    </GateSheet>
   )
 }
 
 function Screen({ children }: { children: ReactNode }) {
   return (
-    <div className="relative flex min-h-dvh items-center justify-center overflow-y-auto p-4" data-testid="auth-gate">
-      <div className="app-backdrop" aria-hidden />
-      <div className="w-full max-w-[460px]">
-        <div className="mb-5 flex flex-col items-center gap-2 text-center">
-          <img src="./icon-192.png" alt="" className="h-16 w-16 rounded-[18px] shadow-lg" />
-          <h1 className="text-[26px] font-bold tracking-tight">Samut</h1>
-          <p className="text-[14px] text-[var(--text-2)]">Your notebooks, planner and tasks — on every device.</p>
-        </div>
-        {children && <GlassPanel>{children}</GlassPanel>}
-      </div>
-    </div>
+    <GateSheet>
+      {!children && <p className="gate-line">Loading…</p>}
+      {children && <div className="gate-panel">{children}</div>}
+    </GateSheet>
   )
 }
 
