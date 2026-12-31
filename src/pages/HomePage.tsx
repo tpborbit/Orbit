@@ -1,208 +1,287 @@
-import { useMemo, useState } from 'react'
-import { openWithZoom } from '../lib/motion'
+/* Today, as on the iPhone and iPad (Shell/ShellToday.swift): numbers at the top, the day as a timeline, the study
+ * log, today's plan and focus, schedule and notebooks, the week, then flashcards. Customise shows, hides and
+ * orders the cards. */
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { usePlannerEvents } from '../features/calendar/events'
-import { format, startOfDay } from 'date-fns'
-import { CalendarDays, FileUp, LayoutGrid, NotebookPen, Play, Plus, Sparkles, Timer } from 'lucide-react'
+import { addDays, format, startOfDay } from 'date-fns'
+import { BookText, CalendarDays, FileText, GraduationCap, Pause, Play, RotateCcw, SlidersHorizontal, ArrowDown, ArrowUp, ArrowUpDown, SquarePen as Scribble } from 'lucide-react'
 import { db } from '../db/db'
-import { createBoard, createTask, getDayBoard } from '../db/repo'
-import { Page, Section } from '../components/Page'
-import { GlassButton, GlassPanel, ProgressBar } from '../components/glass'
+import { getDayNotebook } from '../features/nativeShell/nativeShell'
+import { usePlannerEvents } from '../features/calendar/events'
+import { openMenu, PaperAdd, PaperButton, PaperEmpty, PaperHeader, PaperHint, PaperPage, PaperSection, PaperStat, PaperStats } from '../app/paper'
+import { addToToday } from '../app/paper/Frame'
 import { TaskRow } from '../features/tasks/TaskRow'
-import { filterTasks, sortTasks } from '../lib/metrics'
-import { formatClock, formatMinutes, toDateKey, cx } from '../lib/util'
-import { MODE_LABEL, useFocus } from '../stores/focus'
-import { remaining } from '../lib/timer'
-import { NextExamPill } from '../features/studyPlan/ExamsCard'
-import { useCardsImport } from '../features/cards/CardsImportDialog'
+import { useTasksView } from '../features/tasks/view'
+import { focusByDay, studyStreak, weekStartKey } from '../features/tasks/dates'
+import { daysUntil, isExam } from '../features/studyPlan/studyPlan'
 import { FlashcardsCard } from '../features/cards/FlashcardsCard'
-import { StudyLogCard } from '../features/studyLog/StudyLogCard'
+import { useCardsImport } from '../features/cards/CardsImportDialog'
+import { StudyLog } from '../features/studyLog/StudyLogCard'
+import { Bars, Ring, Timeline, type DayBlock } from '../features/today/views'
+import { useFocus } from '../stores/focus'
+import { remaining } from '../lib/timer'
+import { cx, formatClock, fromDateKey, toDateKey } from '../lib/util'
+import type { Task } from '../db/types'
 
-function greeting(h: number) {
-  return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+const CARDS: Array<[string, string]> = [
+  ['day', 'Your day'],
+  ['log', 'Study log'],
+  ['planfocus', 'Today’s plan & Focus'],
+  ['schednb', 'Schedule & notebooks'],
+  ['week', 'This week'],
+  ['cards', 'Flashcards'],
+]
+const ORDER = 'orbit-today-order'
+const HIDDEN = 'orbit-today-hidden'
+const read = (key: string): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? '[]') as string[]
+  } catch {
+    return []
+  }
+}
+const minutes = (ms: number) => {
+  const m = Math.floor(ms / 60000)
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`
+}
+
+/** the order and the hidden cards, kept on this device */
+function useCards() {
+  const [state, set] = useState(() => ({ order: read(ORDER), hidden: read(HIDDEN) }))
+  const order = [...state.order.filter((k) => CARDS.some((c) => c[0] === k)), ...CARDS.map((c) => c[0]).filter((k) => !state.order.includes(k))]
+  const save = (next: { order: string[]; hidden: string[] }) => {
+    localStorage.setItem(ORDER, JSON.stringify(next.order))
+    localStorage.setItem(HIDDEN, JSON.stringify(next.hidden))
+    set(next)
+  }
+  const customise = (el: HTMLElement) => {
+    const name = (k: string) => CARDS.find((c) => c[0] === k)![1]
+    const swap = (i: number, j: number) => {
+      const o = [...order]
+      ;[o[i], o[j]] = [o[j], o[i]]
+      save({ order: o, hidden: state.hidden })
+    }
+    openMenu(
+      el,
+      [
+        ...order.map((k) => ({ label: name(k), checked: !state.hidden.includes(k), onClick: () => save({ order, hidden: state.hidden.includes(k) ? state.hidden.filter((x) => x !== k) : [...state.hidden, k] }) })),
+        {
+          label: 'Order',
+          icon: <ArrowUpDown size={18} />,
+          separator: true,
+          items: order.map((k, i) => ({
+            label: `${i + 1}. ${name(k)}`,
+            items: [
+              { label: 'Move up', icon: <ArrowUp size={18} />, disabled: i === 0, onClick: () => swap(i, i - 1) },
+              { label: 'Move down', icon: <ArrowDown size={18} />, disabled: i === order.length - 1, onClick: () => swap(i, i + 1) },
+            ],
+          })),
+        },
+        { label: 'Reset', icon: <RotateCcw size={18} />, onClick: () => save({ order: [], hidden: [] }) },
+      ],
+      'Customise Today',
+    )
+  }
+  return { shown: order.filter((k) => !state.hidden.includes(k)), customise }
 }
 
 export function HomePage() {
   const nav = useNavigate()
+  const now = useFocus((s) => s.now)
+  const timer = useFocus((s) => s.timer)
   const today = toDateKey()
   const tasks = useLiveQuery(() => db.tasks.toArray(), []) ?? []
   const projects = useLiveQuery(() => db.projects.toArray(), []) ?? []
-  const boards = useLiveQuery(() => db.boards.orderBy('updatedAt').reverse().limit(6).toArray(), []) ?? []
-  const docs = useLiveQuery(() => db.documents.orderBy('updatedAt').reverse().limit(6).toArray(), []) ?? []
-  const plan = useLiveQuery(() => db.dayPlans.get(today), [today])
-  const sessions = useLiveQuery(() => db.focusSessions.where('date').equals(today).toArray(), [today]) ?? []
-  const start = startOfDay(new Date()).getTime()
-  const events = usePlannerEvents(start, start + 86_400_000)
-  const habits = useLiveQuery(() => db.habits.filter((h) => !h.archived).toArray(), []) ?? []
-  const logs = useLiveQuery(() => db.habitLogs.where('date').equals(today).toArray(), [today]) ?? []
-  const timer = useFocus((s) => s.timer)
-  const now = useFocus((s) => s.now)
-  const [quick, setQuick] = useState('')
-  const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
+  const sessions = useLiveQuery(() => db.focusSessions.toArray(), []) ?? []
+  const focusMin = useLiveQuery(async () => (await db.settings.toCollection().first())?.focus.focusMin, []) ?? 25
+  const docs = useLiveQuery(() => db.documents.orderBy('updatedAt').reverse().filter((d) => !d.isPlanner).limit(2).toArray(), []) ?? []
+  const d0 = startOfDay(new Date())
+  const events = [...usePlannerEvents(d0.getTime(), addDays(d0, 1).getTime())].sort((a, b) => a.start - b.start)
+  const later = [...usePlannerEvents(addDays(d0, 1).getTime(), addDays(d0, 2).getTime())].sort((a, b) => a.start - b.start)
+  const { shown, customise } = useCards()
+  const projectMap = new Map(projects.map((p) => [p.id, p]))
 
-  // the same order as Tasks → Today: overdue first, then by time, then priority
-  const todayTasks = sortTasks(filterTasks(tasks, 'today', today), 'due')
-  const doneToday = tasks.filter((t) => t.status === 'done' && t.completedAt && toDateKey(new Date(t.completedAt)) === today).length
-  const priorities = (plan?.priorityTaskIds ?? []).map((id) => tasks.find((t) => t.id === id)).filter((t) => t && t.status !== 'done') as typeof tasks
-  const focusMin = sessions.filter((s) => s.mode === 'focus').reduce((a, s) => a + s.elapsedMs, 0) / 60000
-  const recent = [...boards.filter((b) => !b.plannerDate).map((b) => ({ kind: 'board' as const, id: b.id, title: b.name, at: b.updatedAt })), ...docs.map((d) => ({ kind: 'doc' as const, id: d.id, title: d.title, at: d.updatedAt }))]
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, 6)
-  const habitsDone = logs.length
+  const by = focusByDay(sessions)
+  const run = studyStreak(by)
+  const doneToday = (t: Task) => t.status === 'done' && !!t.completedAt && toDateKey(new Date(t.completedAt)) === today
+  const mine = tasks
+    .filter((t) => t.status !== 'cancelled' && ((t.dueDate && (t.dueDate === today || (t.dueDate < today && t.status !== 'done'))) || doneToday(t)))
+    .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (a.dueTime ?? '').localeCompare(b.dueTime ?? ''))
+  const doneCount = mine.filter((t) => t.status === 'done').length
+  const open = tasks.filter((t) => t.status !== 'done' && t.status !== 'cancelled' && t.dueDate)
+  const monday = weekStartKey()
+  const nextMonday = toDateKey(addDays(fromDateKey(monday), 7))
+  const dueWeek = open.filter((t) => t.dueDate! >= monday && t.dueDate! < nextMonday).length
+  const overdue = open.filter((t) => t.dueDate! < today).length
+  const goTasks = (filter: 'today' | 'overdue' | 'upcoming') => {
+    useTasksView.setState({ filter, project: '' })
+    nav('/tasks')
+  }
 
-  return (
-    <Page>
-      <header className="mb-6 pr-0 sm:pr-40">
-        <div className="text-[14px] font-medium text-[var(--text-2)]">{format(new Date(), 'EEEE, d MMMM')}</div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-[32px] leading-tight font-bold tracking-tight sm:text-[38px]">{greeting(new Date().getHours())}.</h1>
-          <NextExamPill tasks={tasks} onOpen={() => nav('/tasks')} />
-        </div>
-      </header>
-
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <QuickAction icon={<LayoutGrid size={20} />} label="Today’s canvas" onClick={async () => nav(`/board/${(await getDayBoard(today)).id}`)} />
-        <QuickAction icon={<Plus size={20} />} label="New board" onClick={async () => nav(`/board/${(await createBoard({ name: 'Untitled board' })).id}`)} />
-        <QuickAction icon={<FileUp size={20} />} label="Import files" onClick={() => nav('/documents')} />
-        <QuickAction icon={<Timer size={20} />} label={timer.status === 'idle' ? 'Start focus' : `${formatClock(remaining(timer, now))} ${MODE_LABEL[timer.mode]}`} onClick={() => nav('/focus')} accent={timer.status !== 'idle'} />
-      </div>
-
-      <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
-        <div>
-          {priorities.length > 0 && (
-            <Section title="Top priorities">
-              <GlassPanel className="p-2">
-                {priorities.map((t) => (
-                  <TaskRow key={t.id} task={t} project={t.projectId ? projectMap.get(t.projectId) : undefined} />
-                ))}
-              </GlassPanel>
-            </Section>
-          )}
-          <Section
-            title="Today"
-            action={
-              <GlassButton size="sm" variant="ghost" onClick={() => nav('/tasks?view=today')}>
-                All tasks
-              </GlassButton>
-            }
-          >
-            <GlassPanel className="p-2">
-              <form
-                className="flex gap-2 p-1"
-                onSubmit={async (e) => {
-                  e.preventDefault()
-                  const title = quick.trim()
-                  if (!title) return
-                  setQuick('')
-                  await createTask({ title, dueDate: today })
-                }}
-              >
-                <input className="field h-10 flex-1" placeholder="Add a task for today" value={quick} onChange={(e) => setQuick(e.target.value)} aria-label="Add a task for today" />
-                <GlassButton type="submit" variant="glass" iconOnly aria-label="Add" icon={<Plus size={18} />} />
-              </form>
-              {todayTasks.map((t) => (
-                <TaskRow key={t.id} task={t} project={t.projectId ? projectMap.get(t.projectId) : undefined} />
-              ))}
-              {!todayTasks.length && (
-                <div className="flex items-center gap-2 px-3 py-4 text-[14px] text-[var(--text-2)]">
-                  <Sparkles size={16} /> {doneToday ? `All clear — ${doneToday} done today.` : 'Nothing due today.'}
-                </div>
-              )}
-            </GlassPanel>
-          </Section>
-
-          <Section title="Study log">
-            <StudyLogCard />
-          </Section>
-
-          {recent.length > 0 && (
-            <Section title="Continue">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {recent.map((r) => (
-                  <button key={r.kind + r.id} onClick={(e) => (r.kind === 'board' ? nav(`/board/${r.id}`) : openWithZoom(e.currentTarget.querySelector<HTMLElement>('[data-doc-cover-of]'), () => nav(`/doc/${r.id}`)))} className="glass glass-control flex items-center gap-3 rounded-[16px] px-4 py-3 text-left">
-                    <span data-doc-cover-of={r.kind === 'doc' ? r.id : undefined} className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[var(--accent-soft)] text-[var(--accent-text)]">{r.kind === 'board' ? <LayoutGrid size={18} /> : <NotebookPen size={18} />}</span>
-                    <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{r.title}</span>
-                  </button>
-                ))}
-              </div>
-            </Section>
-          )}
-        </div>
-
-        <div>
-          <Section title="Focus today">
-            <GlassPanel className="flex items-center gap-4 p-4">
-              <div className="flex-1">
-                <div className="text-[28px] font-semibold tabular-nums">{formatMinutes(focusMin)}</div>
-                <div className="text-[12px] text-[var(--text-2)]">{sessions.filter((s) => s.mode === 'focus' && s.status === 'completed').length} sessions completed</div>
-              </div>
-              <GlassButton
-                variant="primary"
-                icon={<Play size={17} />}
-                onClick={() => {
-                  if (timer.status === 'idle') useFocus.getState().start()
-                  nav('/focus')
-                }}
-              >
-                {timer.status === 'idle' ? 'Focus' : 'Open'}
-              </GlassButton>
-            </GlassPanel>
-          </Section>
-
-          <Section title="Schedule" action={<GlassButton size="sm" variant="ghost" icon={<CalendarDays size={14} />} onClick={() => nav('/planner')}>Planner</GlassButton>}>
-            <GlassPanel className="p-3 text-[14px]">
-              {!events.length && <div className="text-[var(--text-2)]">No events today.</div>}
-              {events
-                .sort((a, b) => a.start - b.start)
-                .map((e) => (
-                  <div key={e.id} className="flex items-center gap-2 py-1">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: e.color }} />
-                    <span className="w-12 tabular-nums text-[var(--text-2)]">{e.allDay ? 'All day' : format(e.start, 'HH:mm')}</span>
-                    <span className="truncate">{e.title}</span>
-                  </div>
-                ))}
-            </GlassPanel>
-          </Section>
-
-          {habits.length > 0 && (
-            <Section title="Habits">
-              <GlassPanel className="p-4">
-                <div className="mb-2 flex justify-between text-[13px]">
-                  <span>
-                    {habitsDone} of {habits.length} today
-                  </span>
-                  <button className="text-[var(--accent-text)]" onClick={() => nav('/planner')}>
-                    Check in
-                  </button>
-                </div>
-                <ProgressBar value={habits.length ? habitsDone / habits.length : 0} color="var(--success)" />
-              </GlassPanel>
-            </Section>
-          )}
-        </div>
-      </div>
-
-      {/* flashcards last, under everything else (the owner's choice) */}
-      <Section
-        title="Flashcards"
-        action={
-          <GlassButton size="sm" variant="ghost" onClick={() => useCardsImport.getState().show()} data-testid="cards-import-open">
-            Import
-          </GlassButton>
-        }
+  // the next exam, a pill by the title (the exams themselves are in Tasks)
+  const exam = tasks.filter((t) => isExam(t) && t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate >= today).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))[0]
+  let pill = null
+  if (exam) {
+    const n = daysUntil(exam.dueDate!)
+    const study = tasks.filter((t) => t.description === `exam:${exam.id}` && t.status !== 'cancelled')
+    const said = `${exam.title} ${n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`}${study.length ? ` · ${study.filter((t) => t.status === 'done').length} of ${study.length} studied` : ''}`
+    pill = (
+      <button
+        type="button"
+        data-testid="next-exam-pill"
+        aria-label={said}
+        onClick={() => {
+          useTasksView.setState({ filter: 'today', project: '', exam: exam.id })
+          nav('/tasks')
+        }}
+        className={cx('flex min-h-12 max-w-full items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold', n <= 7 ? 'bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] text-[var(--danger)]' : 'bg-[var(--accent-soft)] text-[var(--accent-text)]')}
       >
-        <FlashcardsCard />
-      </Section>
-    </Page>
-  )
-}
+        <GraduationCap size={15} className="shrink-0" />
+        <span className="truncate">{said}</span> ›
+      </button>
+    )
+  }
 
-function QuickAction({ icon, label, onClick, accent }: { icon: React.ReactNode; label: string; onClick: () => void; accent?: boolean }) {
-  return (
-    <button onClick={onClick} className={cx('glass glass-control flex flex-col items-start gap-3 rounded-[20px] p-4 text-left', accent && 'ring-2 ring-[var(--accent)]')}>
-      <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent-text)]">{icon}</span>
-      <span className="text-[14px] font-semibold tabular-nums">{label}</span>
+  const blocks: DayBlock[] = [
+    ...sessions.filter((s) => s.date === today && s.mode === 'focus').map((s) => ({ start: s.startedAt, end: s.endedAt, color: 'var(--accent)', dashed: false, title: tasks.find((t) => t.id === s.taskId)?.title ?? 'Focus' })),
+    ...events.filter((e) => !e.allDay).map((e) => ({ start: e.start, end: e.end, color: e.color || 'var(--text-3)', dashed: true, title: e.title })),
+    ...tasks
+      .filter((t) => t.scheduledStart && t.status !== 'done' && toDateKey(new Date(t.scheduledStart)) === today)
+      .map((t) => ({ start: t.scheduledStart!, end: t.scheduledStart! + Math.max(30, t.estimateMinutes ?? 0) * 60000, color: 'var(--accent-text)', dashed: true, title: t.title })),
+  ]
+
+  const eventRow = (e: (typeof events)[number]) => (
+    <button key={e.id} type="button" className="flex min-h-12 w-full items-center gap-2.5 text-left" onClick={() => nav('/planner')}>
+      <span className="h-[30px] w-1 shrink-0 rounded-full" style={{ background: e.color || 'var(--text-3)' }} />
+      <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{e.title}</span>
+      <span className="text-[12px] text-[var(--text-2)]">{e.allDay ? 'All day' : format(e.start, 'HH:mm')}</span>
     </button>
+  )
+  const tomorrow = new Date(now).getHours() >= 20 ? (later.find((e) => !e.allDay) ?? later[0]) : undefined
+
+  const status = timer.status
+  const left = status === 'idle' ? focusMin * 60000 : remaining(timer, now)
+  const todaySessions = sessions.filter((s) => s.date === today && s.mode === 'focus').length
+  const weekDays = Array.from({ length: 7 }, (_, i) => addDays(fromDateKey(monday), i))
+  const weekMs = weekDays.reduce((n, d) => n + (by.get(toDateKey(d)) ?? 0), 0)
+  const doneWeek = tasks.filter((t) => t.status === 'done' && (t.completedAt ?? '') >= monday).length
+
+  const openDay = async () => nav(`/doc/${(await getDayNotebook(toDateKey())).id}`)
+  const nbRow = (key: string, icon: React.ReactNode, title: string, sub: string, onClick: () => void, side?: string) => (
+    <button key={key} type="button" className="flex min-h-12 w-full items-center gap-3 text-left" onClick={onClick}>
+      <span className="text-[var(--accent-text)]">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] font-semibold">{title}</span>
+        <span className="block text-[12px] text-[var(--text-2)]">{sub}</span>
+      </span>
+      {side && <span className="text-[13px] font-semibold text-[var(--accent-text)]">{side}</span>}
+    </button>
+  )
+
+  const cards: Record<string, React.ReactNode> = {
+    day: (
+      <PaperSection key="day" title="Your day" action={{ label: 'Open in Planner', onClick: () => nav('/planner') }}>
+        <Timeline blocks={blocks} quiet="Focus sessions, events and planned tasks show here" now={now} />
+        {!!blocks.length && <PaperHint>Solid: focus done · Dotted: planned and events · Tap a block to see what it is</PaperHint>}
+      </PaperSection>
+    ),
+    log: <StudyLog key="log" />,
+    planfocus: (
+      <div key="planfocus" className="@container">
+        <div className="grid gap-x-7 @[600px]:grid-cols-[minmax(0,1fr)_280px]">
+          <PaperSection title="Today’s plan" action={{ label: 'All tasks', onClick: () => nav('/tasks') }}>
+            {mine.length ? (
+              mine.slice(0, 8).map((t) => <TaskRow key={t.id} task={t} project={projectMap.get(t.projectId ?? '')} showDate={t.dueDate !== today} />)
+            ) : (
+              <PaperEmpty body="Nothing due today. Add something below, or enjoy the free time." />
+            )}
+            {mine.length > 8 && <div className="text-[13px] text-[var(--text-2)]">+ {mine.length - 8} more in Tasks</div>}
+            <PaperAdd placeholder="Add to today’s plan…" label="Add to today’s plan" testid="shell-today-add" onAdd={(v) => void addToToday(v)} />
+          </PaperSection>
+          <PaperSection title="Focus" action={{ label: 'Open', onClick: () => nav('/focus') }}>
+            <div className="flex flex-col items-center gap-3">
+              <Ring value={status === 'idle' ? 0 : 1 - left / Math.max(1, timer.plannedMs)} label={formatClock(left)} />
+              <PaperButton
+                variant="primary"
+                className="w-full max-w-[320px] justify-center"
+                icon={status === 'running' ? <Pause size={16} /> : <Play size={16} />}
+                onClick={() => {
+                  const f = useFocus.getState()
+                  if (status === 'idle') f.start()
+                  else if (status === 'running') f.pause()
+                  else f.resume()
+                }}
+              >
+                {status === 'idle' ? 'Start focus' : status === 'running' ? 'Pause' : 'Resume'}
+              </PaperButton>
+              <div className="text-[12px] text-[var(--text-2)]">
+                {todaySessions} session{todaySessions === 1 ? '' : 's'} today
+              </div>
+            </div>
+          </PaperSection>
+        </div>
+      </div>
+    ),
+    schednb: (
+      <div key="schednb" className="@container">
+        <div className="grid gap-x-7 @[560px]:grid-cols-2">
+          <PaperSection title="Schedule" action={{ label: 'Planner', onClick: () => nav('/planner') }}>
+            {events.slice(0, 6).map(eventRow)}
+            {!events.length && <PaperEmpty icon={<CalendarDays size={22} />} body="No events today. Add one in the Planner." />}
+            {tomorrow && (
+              <>
+                <div className="text-[11px] font-semibold text-[var(--text-2)]">TOMORROW</div>
+                {eventRow(tomorrow)}
+              </>
+            )}
+          </PaperSection>
+          <PaperSection title="Today canvas & notebooks" action={{ label: 'Notebooks', onClick: () => nav('/documents') }}>
+            {nbRow('canvas', <Scribble size={22} />, 'Today canvas', `Infinite notes · ${format(new Date(), 'EEE d MMM')}`, () => void openDay(), 'Open ›')}
+            {docs.map((d) => nbRow(d.id, d.kind === 'pdf' ? <FileText size={22} /> : <BookText size={22} />, d.title, `Page ${Math.max(0, d.pages.findIndex((p) => p.id === d.lastPageId)) + 1} of ${d.pages.length}`, () => nav(`/doc/${d.id}`)))}
+          </PaperSection>
+        </div>
+      </div>
+    ),
+    week: (
+      <PaperSection key="week" title="This week" action={{ label: 'Insights', onClick: () => nav('/analytics') }}>
+        <div className="mb-2 text-[14px] font-medium">
+          {minutes(weekMs)} focused · {doneWeek} task{doneWeek === 1 ? '' : 's'} done · {run}-day streak
+        </div>
+        <Bars values={weekDays.map((d) => (by.get(toDateKey(d)) ?? 0) / 60000)} labels={weekDays.map((d) => format(d, 'EEEEE'))} highlight={weekDays.findIndex((d) => toDateKey(d) === today)} />
+      </PaperSection>
+    ),
+    cards: (
+      <PaperSection key="cards" title="Flashcards" action={{ label: 'Import', onClick: () => useCardsImport.getState().show() }}>
+        <FlashcardsCard />
+      </PaperSection>
+    ),
+  }
+
+  return (
+    <PaperPage>
+      <PaperHeader
+        title="Today"
+        eyebrow={format(new Date(), 'EEEE d MMMM yyyy')}
+        actions={
+          <>
+            {pill}
+            <PaperButton icon={<SlidersHorizontal size={16} />} onClick={(e) => customise(e.currentTarget)}>
+              Customise
+            </PaperButton>
+            <PaperButton icon={<CalendarDays size={16} />} onClick={() => nav('/planner')}>
+              Plan
+            </PaperButton>
+          </>
+        }
+      />
+      <PaperStats>
+        <PaperStat label="Focused today" value={minutes(by.get(today) ?? 0)} onClick={() => nav('/analytics')} />
+        <PaperStat label="Today’s plan" value={`${doneCount} / ${mine.length}`} note={mine.length ? `${Math.floor((doneCount / mine.length) * 100)}%` : undefined} onClick={() => goTasks('today')} />
+        <PaperStat label="Study streak" value={`${run} day${run === 1 ? '' : 's'}`} onClick={() => nav('/analytics')} />
+        <PaperStat label="Due this week" value={String(dueWeek)} note={overdue ? <span className="text-[var(--danger)]">{overdue} overdue</span> : undefined} onClick={() => goTasks(overdue ? 'overdue' : 'upcoming')} />
+      </PaperStats>
+      {shown.map((k) => cards[k])}
+    </PaperPage>
   )
 }

@@ -149,11 +149,11 @@ export function PaperStat({ label, value, note, onClick, testid }: { label: stri
   )
 }
 
-export function PaperEmpty({ icon, title, body, action }: { icon?: ReactNode; title: string; body?: ReactNode; action?: ReactNode }) {
+export function PaperEmpty({ icon, title, body, action }: { icon?: ReactNode; title?: string; body?: ReactNode; action?: ReactNode }) {
   return (
     <div className="pp-empty">
       {icon && <div className="pp-empty-icon">{icon}</div>}
-      <div className="pp-empty-title">{title}</div>
+      {title && <div className="pp-empty-title">{title}</div>}
       {body && <p>{body}</p>}
       {action}
     </div>
