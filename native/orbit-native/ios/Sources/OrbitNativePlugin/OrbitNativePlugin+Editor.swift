@@ -68,7 +68,8 @@ extension OrbitNativePlugin {
     @objc func selfTest(_ call: CAPPluginCall) {
         if SelfTest.on {
             // sync folders start off; then "Another folder" points at a test folder for the sync checks
-            SelfTest.log("sync default off \(OrbitSyncFolder.on.isEmpty ? "PASS" : "FAIL \(OrbitSyncFolder.on)")")
+            // (a slow Mac can load the pages a second time: by then the test folder below is on)
+            if UserDefaults.standard.data(forKey: OrbitBackup.bookmarkKey("other")) == nil { SelfTest.log("sync default off \(OrbitSyncFolder.on.isEmpty ? "PASS" : "FAIL \(OrbitSyncFolder.on)")") }
             let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest-sync", isDirectory: true)
             try? FileManager.default.removeItem(at: dir)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

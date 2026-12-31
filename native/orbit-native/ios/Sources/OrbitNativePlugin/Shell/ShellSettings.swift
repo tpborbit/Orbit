@@ -489,6 +489,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         .link("Walkthrough", "Samut shows you round: you tap the real buttons", { [weak self] in if let r = self?.root { SamutWalk.list(from: r) } }),
         .link("Full list", "Everything Samut can do, chapter by chapter, with search", { [weak self] in if let r = self?.root { SamutGuide.show(from: r) } }),
         .link("Quick tips", "The gestures you can't see, in a minute", { [weak self] in if let v = self { OrbitTour.show(in: v) } }),
+        .link("Help and contact", "Answers, and our email", { UIApplication.shared.open(URL(string: "https://orbit-app-pb-e2c0.vercel.app/samut/#help")!) }),
         .link("Privacy", "What Samut keeps, and where", { UIApplication.shared.open(SamutPlans.privacy) }),
         .link("Terms", "The rules, in plain words", { UIApplication.shared.open(SamutPlans.terms) }),
         .info("Name", "SamutNotes & Study Planner"),
