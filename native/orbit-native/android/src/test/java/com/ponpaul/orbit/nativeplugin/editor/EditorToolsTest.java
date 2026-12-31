@@ -101,6 +101,50 @@ public class EditorToolsTest {
         return (double) n / all;
     }
 
+    @Test public void keysPenButtonAndSwipe() throws Exception {
+        Rig r = new Rig("keys", false, paper());
+        key(r, android.view.KeyEvent.KEYCODE_N, 0); assertEquals("ballpoint", r.s.pages.tool);
+        key(r, android.view.KeyEvent.KEYCODE_I, 0); assertEquals("highlighter", r.s.pages.tool);
+        key(r, android.view.KeyEvent.KEYCODE_H, 0); assertEquals("hand", r.s.pages.tool);
+        key(r, android.view.KeyEvent.KEYCODE_P, 0); assertEquals("fountain", r.s.pages.tool);
+        r.draw(true, 90, 620, 300, 640);
+        r.draw(true, 90, 660, 300, 680);
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        for (EdObj o : r.s.model.objs.values()) if (o.isStroke() && o.y > 100) ids.add(o.id);
+        r.s.setTool("lasso"); r.s.pages.select(r.s.page(), ids); r.settle();
+        EdObj first = r.s.model.objs.get(ids.get(0));
+        double x = first.x, y = first.y;
+        key(r, android.view.KeyEvent.KEYCODE_DPAD_RIGHT, android.view.KeyEvent.META_SHIFT_ON);
+        key(r, android.view.KeyEvent.KEYCODE_DPAD_UP, 0);
+        assertEquals(x + 10, r.s.model.objs.get(ids.get(0)).x, 0.01);
+        assertEquals(y - 1, r.s.model.objs.get(ids.get(0)).y, 0.01);
+        key(r, android.view.KeyEvent.KEYCODE_G, android.view.KeyEvent.META_CTRL_ON);
+        assertFalse(r.s.model.objs.get(ids.get(0)).group().isEmpty());
+        key(r, android.view.KeyEvent.KEYCODE_G, android.view.KeyEvent.META_CTRL_ON | android.view.KeyEvent.META_SHIFT_ON);
+        assertTrue(r.s.model.objs.get(ids.get(0)).group().isEmpty());
+        // the S Pen's button: once to the eraser and back, twice for the picker
+        r.s.setTool("fountain");
+        click(r); Thread.sleep(400); r.settle(); assertEquals("eraser", r.s.pages.tool);
+        click(r); Thread.sleep(400); r.settle(); assertEquals("fountain", r.s.pages.tool);
+        click(r); click(r); r.settle(); r.shot("picker");
+        r.tap("Highlighter"); assertEquals("highlighter", r.s.pages.tool);
+        // a finger in from the left edge
+        r.draw(false, 4, 400, 300, 410);
+        r.shot("pages");
+        assertNotNull(r.s.pagesPanel);
+        r.s.pagesPanel.close(); r.settle();
+        // pressure, and the setting
+        r.tap("Toolbar settings"); r.shot("settings");
+        r.tap("Soft");
+        assertEquals(1.4f, r.s.pages.pressureGain, 0.01f);
+    }
+    private static void key(Rig r, int code, int meta) {
+        long t = android.os.SystemClock.uptimeMillis();
+        r.s.dispatchKeyEvent(new android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, code, 0, meta));
+        r.settle();
+    }
+    private static void click(Rig r) { r.s.pages.penButton(true, 300, 500); r.s.pages.penButton(false, 300, 500); }
+
     @Test public void underlines() throws Exception {
         Rig r = new Rig("under", false, paper());
         r.shot("bars");

@@ -57,6 +57,14 @@ final class BarSettings {
         };
         fill[0].run();
         c.addView(modes);
+        c.addView(ui.head("Pencil pressure"));
+        String[] feel = {"soft", "normal", "firm"};
+        int felt = Math.max(0, Arrays.asList(feel).indexOf(s.getContext().getSharedPreferences("orbit", 0).getString("orbit-pencil-pressure", "normal")));
+        c.addView(ui.segments(new String[] {"Soft", "Normal", "Firm"}, felt, i -> {
+            s.getContext().getSharedPreferences("orbit", 0).edit().putString("orbit-pencil-pressure", feel[i]).apply();
+            s.pages.pressureGain = NotebookView.gain(feel[i]);
+        }));
+        c.addView(ui.hint("Soft: a light hand gets bold lines. Firm: press harder for bold."));
         c.addView(ui.head("Toolbar — drag to reorder"));
         LinearLayout list = ui.col();
         Runnable[] tools = new Runnable[1];

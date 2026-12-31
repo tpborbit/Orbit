@@ -469,6 +469,13 @@ final class ToolBar extends FrameLayout {
         toolScroll = optScroll = null;
     }
 
+    /** a small tool picker where the S Pen is */
+    void quickTools(float x, float y) {
+        List<Ui.Item> l = new ArrayList<>();
+        for (String[] a : new String[][] {{cfg.penType, "Pen", penIcon(cfg.penType)}, {"pencil", "Pencil", "pencil"}, {"highlighter", "Highlighter", "highlighter"}, {"eraser", "Eraser", "eraser"}, {"lasso", "Lasso", "lasso"}, {"text", "Text", "type"}, {"hand", "Pan", "hand"}})
+            l.add(new Ui.Item(a[2], a[1], () -> s.setTool(a[0])).on(s.pages.tool.equals(a[0])));
+        s.ui.menuAt(x, y, "Tool", l);
+    }
     private void miniMenu(View at) {
         List<Ui.Item> l = new ArrayList<>();
         String t = s.pages.tool;

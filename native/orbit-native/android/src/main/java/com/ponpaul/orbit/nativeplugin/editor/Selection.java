@@ -355,7 +355,7 @@ final class Selection {
         }
         ui.menu(at, "Move to layer", l);
     }
-    private void order(boolean front) {
+    void order(boolean front) {
         double z = 0, lo = 0;
         for (EdObj o : s.model.on(s.pages.selPage.owner)) { z = Math.max(z, o.z); lo = Math.min(lo, o.z); }
         double[] at = {front ? z + 1 : lo - s.pages.sel.size()};

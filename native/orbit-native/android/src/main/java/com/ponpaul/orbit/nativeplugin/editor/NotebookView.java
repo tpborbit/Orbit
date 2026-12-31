@@ -46,6 +46,10 @@ final class NotebookView extends View {
         void stylusSeen();
         /** the selection's box on screen (null: nothing selected, or it's being moved) */
         void selection(RectF screen);
+        /** the S Pen's button clicked while hovering (once or twice), at this point of the view */
+        default void penButton(int clicks, float x, float y) {}
+        /** a finger swiped in from the left edge */
+        default void edgeSwipe() {}
         /** an area circled with nothing of yours in it (page units) */
         default void area(EdConfig.Page p, RectF box) {}
         void textTap(EdConfig.Page page, double x, double y, EdObj existing);
@@ -406,6 +410,9 @@ final class NotebookView extends View {
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
+        // the middle of the left edge is ours (the pages), not the back gesture's
+        if (android.os.Build.VERSION.SDK_INT >= 29) setSystemGestureExclusionRects(java.util.Collections.singletonList(new android.graphics.Rect(0, h / 2 - (int) (100 * density), (int) (24 * density), h / 2 + (int) (100 * density))));
+        pressureGain = gain(getContext().getSharedPreferences("orbit", 0).getString("orbit-pencil-pressure", "normal"));
         layoutPages();
         refit(ow != w || !laidOut);
     }
@@ -1783,12 +1790,48 @@ final class NotebookView extends View {
 
     @Override public boolean onHoverEvent(MotionEvent e) {
         boolean pen = e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS;
+        if (pen) penButton((e.getButtonState() & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0, e.getX(), e.getY());
         hovering = pen && e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT;
         eraserX = hovering ? e.getX() : -1;
         eraserY = e.getY();
         invalidate();
         return pen || super.onHoverEvent(e);
     }
+
+    // the S Pen's button, clicked in the air (the iPad's Pencil double tap and squeeze):
+    // once = the eraser and back, twice = a small tool picker where the pen is
+    private boolean buttonDown;
+    private long buttonAt;
+    private int clicks;
+    private float clickX, clickY;
+    private final Runnable clicked = () -> { int n = clicks; clicks = 0; if (listener != null && n > 0) listener.penButton(n, clickX, clickY); };
+    void penButton(boolean down, float x, float y) {
+        if (down == buttonDown) return;
+        buttonDown = down;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (down) buttonAt = now;
+        else if (now - buttonAt < 500) {
+            clickX = x; clickY = y;
+            clicks++;
+            removeCallbacks(clicked);
+            postDelayed(clicked, clicks > 1 ? 0 : 350);
+        }
+    }
+
+    // a finger swiped in from the left edge opens the pages
+    private float swipeX = -1, swipeY;
+    private boolean edge(MotionEvent e) {
+        int act = e.getActionMasked();
+        if (act == MotionEvent.ACTION_DOWN) swipeX = !drawsWith(e, 0) && e.getX() < 24 * density ? e.getX() : -1;
+        if (act == MotionEvent.ACTION_DOWN) { swipeY = e.getY(); return swipeX >= 0; }
+        if (swipeX < 0) return false;
+        if (act == MotionEvent.ACTION_MOVE && e.getX() - swipeX > 48 * density && Math.abs(e.getY() - swipeY) < e.getX() - swipeX) { swipeX = -1; edgeDone = true; if (listener != null) listener.edgeSwipe(); }
+        // gone up or down instead: an ordinary scroll after all
+        else if (act == MotionEvent.ACTION_MOVE && Math.abs(e.getY() - swipeY) > 24 * density) { swipeX = -1; MotionEvent down = MotionEvent.obtain(e); down.setAction(MotionEvent.ACTION_DOWN); edgeOff = true; onTouchEvent(down); edgeOff = false; down.recycle(); }
+        if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL || act == MotionEvent.ACTION_POINTER_DOWN) swipeX = -1;
+        return true;
+    }
+    private boolean edgeDone, edgeOff;
 
     @Override public boolean onGenericMotionEvent(MotionEvent e) {
         // mouse wheel / trackpad: scroll; with Ctrl: zoom
@@ -1807,6 +1850,9 @@ final class NotebookView extends View {
     @SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouchEvent(MotionEvent e) {
         int act = e.getActionMasked();
+        if (act == MotionEvent.ACTION_DOWN) edgeDone = false;
+        if (edgeDone) return true;
+        if (!edgeOff && edge(e)) return true;
         if (act == MotionEvent.ACTION_DOWN) {
             fingers = 1; fingersAt = e.getEventTime(); fingersMoved = false;
             hovering = false;
@@ -1960,8 +2006,11 @@ final class NotebookView extends View {
         float p = h < 0 ? e.getPressure(i) : e.getHistoricalPressure(i, h);
         int t = e.getToolType(i);
         if (t != MotionEvent.TOOL_TYPE_STYLUS && t != MotionEvent.TOOL_TYPE_ERASER) return 0.5;
-        return Math.max(0.05, Math.min(1, p));
+        // Pencil pressure: soft (a light hand gets bold lines), normal, firm (press harder for bold)
+        return Math.max(0.05, Math.min(1, p * pressureGain));
     }
+    float pressureGain = 1;
+    static float gain(String feel) { return "soft".equals(feel) ? 1.4f : "firm".equals(feel) ? 0.7f : 1; }
 
     private void startStroke(MotionEvent e, int i) {
         float[] q = onRuler(e.getX(i), e.getY(i), true);

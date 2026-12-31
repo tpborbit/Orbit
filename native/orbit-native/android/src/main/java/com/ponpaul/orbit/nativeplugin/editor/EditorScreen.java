@@ -121,6 +121,11 @@ public final class EditorScreen extends FrameLayout {
             @Override public void changed() { if (bar != null) bar.updateUndo(); if (pagesPanel != null) pagesPanel.changed(); }
             @Override public void stylusSeen() { typing.penDown(); }
             @Override public void selection(RectF r) { selection.show(r); }
+            @Override public void edgeSwipe() { if (pagesPanel == null && !cfg.board) togglePages(); }
+            @Override public void penButton(int clicks, float x, float y) {
+                if (clicks > 1) { int[] a = new int[2], b = new int[2]; pages.getLocationInWindow(a); getLocationInWindow(b); bar.quickTools(x + a[0] - b[0], y + a[1] - b[1]); }
+                else eraserToggle();
+            }
             @Override public void area(EdConfig.Page p, RectF box) { selection.area(p, box); }
             @Override public void textTap(EdConfig.Page p, double x, double y, EdObj o) { typing.start(p, x, y, o); }
             @Override public void longPress(EdConfig.Page p, double x, double y, EdObj hit, float sx, float sy) { selection.heldAt(p, x, y, hit, sx, sy); }
@@ -202,6 +207,11 @@ public final class EditorScreen extends FrameLayout {
     /** the tool bar again (another tool, colour, size) */
     void rebuild() { if (bar != null) { bar.build(); bar.place(); } }
 
+    private String beforeEraser;
+    void eraserToggle() {
+        if ("eraser".equals(pages.tool)) setTool(beforeEraser == null ? cfg.penType : beforeEraser);
+        else { beforeEraser = pages.tool; setTool("eraser"); }
+    }
     void setTool(String t) {
         typing.finish();
         pdfText.clear();
@@ -701,43 +711,7 @@ public final class EditorScreen extends FrameLayout {
         if (e.getAction() == KeyEvent.ACTION_DOWN && !typing.on() && ui.open.isEmpty() && shortcut(e)) return true;
         return super.dispatchKeyEvent(e);
     }
-    private boolean shortcut(KeyEvent e) {
-        boolean c = e.isCtrlPressed(), sh = e.isShiftPressed();
-        int k = e.getKeyCode();
-        if (c) switch (k) {
-            case KeyEvent.KEYCODE_Z: if (sh) redo(); else undo(); return true;
-            case KeyEvent.KEYCODE_Y: redo(); return true;
-            case KeyEvent.KEYCODE_C: if (pages.sel.isEmpty()) { if (pdfText.has()) pdfText.copy(); } else clip.copy(); return true;
-            case KeyEvent.KEYCODE_X: clip.cut(); return true;
-            case KeyEvent.KEYCODE_V: clip.paste(null, 0, 0); return true;
-            case KeyEvent.KEYCODE_D: pages.duplicateSelection(); return true;
-            case KeyEvent.KEYCODE_A: selectAll(); return true;
-            case KeyEvent.KEYCODE_F: openSearch(); return true;
-            case KeyEvent.KEYCODE_G: goToPage(); return true;
-            case KeyEvent.KEYCODE_P: ExportSheet.open(this); return true;
-            case KeyEvent.KEYCODE_EQUALS: case KeyEvent.KEYCODE_PLUS: pages.zoomBy(1.25f); return true;
-            case KeyEvent.KEYCODE_MINUS: pages.zoomBy(0.8f); return true;
-            case KeyEvent.KEYCODE_0: pages.fitWidth(); return true;
-            default: return false;
-        }
-        if (e.isAltPressed() || e.isMetaPressed()) return false;
-        switch (k) {
-            case KeyEvent.KEYCODE_FORWARD_DEL: case KeyEvent.KEYCODE_DEL: if (pages.sel.isEmpty()) return false; pages.deleteSelection(); return true;
-            case KeyEvent.KEYCODE_ESCAPE: if (full) setFull(false); else pages.clearSelection(); return true;
-            case KeyEvent.KEYCODE_PAGE_DOWN: pages.goTo(pages.currentPage() + 1, true); return true;
-            case KeyEvent.KEYCODE_PAGE_UP: pages.goTo(pages.currentPage() - 1, true); return true;
-            case KeyEvent.KEYCODE_MOVE_HOME: pages.goTo(0, true); return true;
-            case KeyEvent.KEYCODE_MOVE_END: pages.goTo(cfg.pages.size() - 1, true); return true;
-            case KeyEvent.KEYCODE_P: setTool(cfg.penType); return true;
-            case KeyEvent.KEYCODE_H: setTool("highlighter"); return true;
-            case KeyEvent.KEYCODE_E: setTool("eraser"); return true;
-            case KeyEvent.KEYCODE_L: case KeyEvent.KEYCODE_V: setTool("lasso"); return true;
-            case KeyEvent.KEYCODE_T: setTool("text"); return true;
-            case KeyEvent.KEYCODE_S: setTool("shape"); return true;
-            case KeyEvent.KEYCODE_SPACE: setTool("hand"); return true;
-            default: return false;
-        }
-    }
+    private boolean shortcut(KeyEvent e) { return Keys.handle(this, e); }
 
     // MARK: closing
 
