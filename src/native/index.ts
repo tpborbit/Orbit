@@ -104,6 +104,8 @@ interface OrbitNativePlugin {
   /** Android: the share sheet for a file, sent in base64 pieces */
   shareFile(o: { name: string; data: string; first: boolean; last: boolean }): Promise<void>
   deviceUnlock(o: { title: string }): Promise<{ ok: boolean }>
+  /** Android: the reminders still to come (JSON of [{id, at, title, body, path}]); `ask` for the permission */
+  setReminders(o: { json: string; ask: boolean }): Promise<{ allowed: boolean }>
   unlockPdf(o: { data: string; password: string }): Promise<{ data: string }>
   /** the same, asking for the password on the iPad's own screen, over whatever is open; '' = cancelled */
   unlockPdfAsk(o: { data: string; name: string }): Promise<{ data: string }>
@@ -186,6 +188,8 @@ interface OrbitNativePlugin {
   addListener(e: 'openFile', cb: (d: { path?: string; name?: string; type?: string; error?: string }) => void): Promise<PluginListenerHandle>
   /** Android: a link or text shared to Orbit */
   addListener(e: 'openText', cb: (d: { title: string; text: string }) => void): Promise<PluginListenerHandle>
+  /** Android: a reminder was tapped */
+  addListener(e: 'openPath', cb: (d: { path: string }) => void): Promise<PluginListenerHandle>
 }
 
 export const OrbitNative = registerPlugin<OrbitNativePlugin>('OrbitNative')
