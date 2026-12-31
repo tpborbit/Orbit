@@ -16,7 +16,7 @@
 .hw-write { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--separator); }
 .hw-caption { font-size: 12px; font-weight: 600; color: var(--text-2); }
 .hw-pickers { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
-.hw-pad { display: block; flex: none; width: 100%; border: 2px solid var(--accent); border-radius: 16px; background: var(--glass-solid); touch-action: none; cursor: crosshair; }
+.hw-pad { -webkit-user-select: none; user-select: none; display: block; flex: none; width: 100%; border: 2px solid var(--accent); border-radius: 16px; background: var(--glass-solid); touch-action: none; cursor: crosshair; }
 .hw-pad text { font-size: 10px; font-weight: 500; fill: var(--text-3); pointer-events: none; }
 .hw-pad text.hw-ghost { font-weight: 400; fill: var(--text); opacity: 0.13; }
 .hw-guide { stroke: var(--accent); stroke-opacity: 0.3; stroke-dasharray: 6 5; }

@@ -71,6 +71,14 @@ export interface DeviceEventInput {
   occurrence?: number
 }
 
+export interface DevicePrefs {
+  scratch: boolean
+  pencilPressure: 'soft' | 'normal' | 'firm'
+  /** around the pages; '' = the theme's */
+  deskLight: string
+  deskDark: string
+}
+
 interface OrbitNativePlugin {
   photoAccess(o: { ask?: boolean }): Promise<{ status: PhotoStatus }>
   recentPhotos(o: { limit?: number; size?: number }): Promise<{ status: PhotoStatus; photos: RecentPhoto[] }>
@@ -97,7 +105,16 @@ interface OrbitNativePlugin {
   calendarEvents(o: { from: number; to: number; calendarIds?: string[] }): Promise<{ events: DeviceEvent[] }>
   saveCalendarEvent(o: DeviceEventInput): Promise<{ id: string }>
   /** backup folders the person turned on (iCloud Drive, Google Drive, OneDrive, any folder in Files) */
-  backupTargets(): Promise<{ on: boolean; targets: string[]; last: number }>
+  backupTargets(): Promise<{ on: boolean; targets: string[]; last: number; /** Android: the folder picked, and how many older copies stay */ folder?: string; keep?: number }>
+  /** Android: pick the backup folder (turns it on) */
+  backupPick(): Promise<{ ok: boolean }>
+  backupSet(o: { on?: boolean; keep?: number }): Promise<void>
+  /** Android: settings the native notebook reads (Settings › S Pen & touch, Paper & page) */
+  devicePrefs(o: { set?: Partial<DevicePrefs> }): Promise<DevicePrefs>
+  /** Android: crash reports (Settings › Privacy & data) */
+  crashInfo(o: { auto?: boolean }): Promise<{ auto: boolean; sent: string; last: string; stopped?: boolean }>
+  /** Android: a notification for each task with a time */
+  taskReminders(o: { at: number[]; titles: string[]; bodies: string[] }): Promise<void>
   /** a locked notebook: Face ID or the lock password (true once unlocked, until Orbit goes to the background) */
   notebookUnlock(o: { id: string; title: string }): Promise<{ ok: boolean }>
   /** speech to text on the iPad (on-device when the language allows): lines with their times */

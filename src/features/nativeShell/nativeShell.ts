@@ -1383,74 +1383,31 @@ export function useNativeShellBridge() {
         case 'calAccount':
           setAccountShown(s('account'), !!c.shown)
           break
-        case 'toolbarColor': {
-          const { loadToolOptions } = await import('../../canvas/store')
-          const o = loadToolOptions()
-          // which colour: the toolbar's background (default), its icons, or the top bar's background / icons
-          const key = s('key')
-          const k = key === 'toolbarInk' || key === 'headerColor' || key === 'headerInk' ? key : 'toolbarColor'
-          o[k] = s('hex')
-          o.barStyle = 'own'
-          localStorage.setItem('orbit-tool-options', JSON.stringify(o))
+        case 'toolbarColor':
+          ;(await import('../../canvas/barColors')).setBarColor(s('key'), s('hex'))
           toolColorsCache = await toolColors()
           push()
           break
-        }
         case 'barStyle':
         case 'tabMode': {
           // a ready-made bar style (sets everything at once) or how notebook tabs are coloured
-          const { loadToolOptions, PAPER_BARS } = await import('../../canvas/store')
-          const o = loadToolOptions()
-          if (c.cmd === 'tabMode') {
-            const m = s('mode')
-            o.tabMode = m === 'paper' || m === 'one' ? m : ''
-            o.barStyle = 'own'
-          } else {
-            const style = s('style')
-            const looks: Record<string, Partial<typeof o>> = {
-              auto: { toolbarColor: '', toolbarInk: '', headerColor: '', headerInk: '', tabMode: '', barItems: {}, barStyle: 'auto' },
-              paper: { ...PAPER_BARS, barItems: {} },
-              accent: { toolbarColor: 'theme', toolbarInk: '', headerColor: 'theme', headerInk: 'theme:accentText', tabMode: 'one', barItems: {}, barStyle: 'accent' },
-              own: { barStyle: 'own' },
-            }
-            Object.assign(o, looks[style] ?? {})
-          }
-          localStorage.setItem('orbit-tool-options', JSON.stringify(o))
+          const bars = await import('../../canvas/barColors')
+          if (c.cmd === 'tabMode') bars.setTabMode(s('mode'))
+          else bars.setBarStyle(s('style'))
           toolColorsCache = await toolColors()
           push()
           break
         }
-        case 'barItemColor': {
-          // one bar item's own background or icon colour ('' = back to Auto)
-          const { loadToolOptions } = await import('../../canvas/store')
-          const o = loadToolOptions()
-          const item = s('item')
-          const part = s('part') === 'ink' ? 'ink' : 'bg'
-          const items = { ...(o.barItems ?? {}) }
-          const cur = { ...(items[item] ?? {}) }
-          if (s('hex')) cur[part] = s('hex')
-          else delete cur[part]
-          if (cur.bg || cur.ink) items[item] = cur
-          else delete items[item]
-          o.barItems = items
-          o.barStyle = 'own'
-          localStorage.setItem('orbit-tool-options', JSON.stringify(o))
+        case 'barItemColor':
+          ;(await import('../../canvas/barColors')).setBarItemColor(s('item'), s('part'), s('hex'))
           toolColorsCache = await toolColors()
           push()
           break
-        }
-        case 'toolColors': {
-          const { loadToolOptions, DEFAULT_TOOL_OPTIONS } = await import('../../canvas/store')
-          const k = (s('kind') === 'highlighter' ? 'highlighter' : 'ink') as 'ink' | 'highlighter'
-          const o = loadToolOptions()
-          const colors = c.reset ? DEFAULT_TOOL_OPTIONS.palettes[k] : ((c.colors as string[]) ?? []).slice(0, 24)
-          o.palettes = { ...o.palettes, [k]: colors }
-          o.paletteSets = { ...o.paletteSets, [k]: o.paletteSets[k].map((x) => (x.id === o.activeSet[k] ? { ...x, colors } : x)) }
-          localStorage.setItem('orbit-tool-options', JSON.stringify(o))
+        case 'toolColors':
+          ;(await import('../../canvas/barColors')).setPenColors(s('kind'), c.reset ? null : ((c.colors as string[]) ?? []))
           toolColorsCache = await toolColors()
           push()
           break
-        }
         case 'toolbarItems':
           await updateSettings({ toolbar: (c.items as ToolbarItem[]) ?? [] })
           break

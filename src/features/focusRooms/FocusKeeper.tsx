@@ -12,6 +12,7 @@ import { keepCookies, useRoomPrefs } from './prefs'
 import { focusAlarm, keepAwake } from './device'
 import { studyFollows } from './follow'
 import { scheduleReminders, useReminder } from '../cards/reminder'
+import { scheduleTaskReminders } from '../settings/taskReminders'
 
 const NO_LIMIT_MS = 4 * 60 * 60_000
 
@@ -31,6 +32,7 @@ export function FocusKeeper() {
   const tasks = useLiveQuery(() => db.tasks.toArray(), [])
   useEffect(() => {
     if (cards && tasks) scheduleReminders(cards, tasks, minute, perDay ?? {})
+    if (tasks) void scheduleTaskReminders(tasks)
   }, [cards, tasks, minute, perDay])
 
   const running = timer.status === 'running'
