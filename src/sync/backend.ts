@@ -1,5 +1,6 @@
 /* The cloud side of sync, behind a small interface so the engine can be tested against an
  * in-memory server. The real implementation uses Supabase (Postgres `records` table + Storage). */
+import { OrbitNative, isIosApp } from '../native'
 import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
 
 export interface RemoteRow {
@@ -87,7 +88,11 @@ export function enabledProviders(): Promise<OAuthProvider[]> {
   if (!supabaseConfigured) return Promise.resolve([])
   providers ??= fetch(`${URL_}/auth/v1/settings`, { headers: { apikey: KEY! } })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-    .then((s: { external?: Record<string, boolean> }) => (['apple', 'google'] as const).filter((p) => s.external?.[p]))
+    .then(async (s: { external?: Record<string, boolean> }) => {
+      // (in the app, Apple's own sheet: only in a build signed for it)
+      const apple = !isIosApp || (await OrbitNative.signInWays().then((w) => w.apple, () => false))
+      return (['apple', 'google'] as const).filter((p) => s.external?.[p] && (p !== 'apple' || apple))
+    })
     .catch(() => {
       providers = null // offline: ask again next time
       return []

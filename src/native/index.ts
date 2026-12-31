@@ -152,6 +152,10 @@ interface OrbitNativePlugin {
   addListener(e: 'windowsMessage', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   /** the native start / sign-in screens: { kind: boot | signin | recovery | waiting | denied | choose | error | none, … } */
   gate(o: { json: string }): Promise<void>
+  /** iPad and iPhone: signing in without leaving the app (OrbitNativePlugin+SignIn.swift) */
+  signInWays(): Promise<{ apple: boolean }>
+  appleSignIn(): Promise<{ token: string; nonce: string; name: string }>
+  webSignIn(o: { url: string; scheme: string }): Promise<{ url: string }>
   /** a button on those screens: { action, email?, password? } */
   addListener(e: 'gateAction', cb: (d: { json: string }) => void): Promise<PluginListenerHandle>
   /** answers to the shell: a file to share ({ kind: 'file', name, data }) or a PDF ready ({ kind: 'fileReady', fileId }) */

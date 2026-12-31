@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { supabase } from './backend'
 import { deleteAccount, startSync, stopSync } from './engine'
 import { setNoAccount } from './noAccount'
-import { AUTH_CALLBACK, closeInAppBrowser, isNativeApp, openInAppBrowser } from '../native'
+import { APP_SCHEME, AUTH_CALLBACK, OrbitNative, closeInAppBrowser, isIosApp, isNativeApp, openInAppBrowser } from '../native'
 
 /** true after opening a password-reset link: show "set a new password" */
 export const useRecovery = create<{ active: boolean }>(() => ({ active: false }))
@@ -51,7 +51,33 @@ export async function sendMagicLink(email: string) {
   if (error) throw new Error(friendly(error.message))
 }
 
+/** closing the sign-in window isn't an error: nothing to say */
+async function native<T>(run: () => Promise<T>): Promise<T | null> {
+  try {
+    return await run()
+  } catch (e) {
+    if (/cancelled/i.test((e as Error).message)) return null
+    throw e
+  }
+}
+
 export async function signInWith(provider: 'google' | 'apple') {
+  if (isIosApp && provider === 'apple') {
+    const a = await native(() => OrbitNative.appleSignIn())
+    if (!a) return
+    const { error } = await sb().auth.signInWithIdToken({ provider: 'apple', token: a.token, nonce: a.nonce })
+    if (error) throw new Error(friendly(error.message))
+    // (Apple tells the name only the first time)
+    if (a.name) void sb().auth.updateUser({ data: { full_name: a.name } }).catch(() => {})
+    return
+  }
+  if (isIosApp) {
+    const { data, error } = await sb().auth.signInWithOAuth({ provider, options: { redirectTo: redirect(), skipBrowserRedirect: true } })
+    if (error) throw new Error(friendly(error.message))
+    const back = data.url ? await native(() => OrbitNative.webSignIn({ url: data.url, scheme: APP_SCHEME })) : null
+    if (back) await finishAuthRedirect(back.url)
+    return
+  }
   if (isNativeApp) {
     // Google doesn't allow sign-in inside an app's web view: use the in-app Safari sheet, which
     // comes back to Orbit through its URL scheme (finishAuthRedirect)
@@ -92,6 +118,7 @@ export async function deleteMyAccount() {
 
 export async function signOut() {
   stopSync()
+  setNoAccount(false)
   await supabase()?.auth.signOut()
 }
 

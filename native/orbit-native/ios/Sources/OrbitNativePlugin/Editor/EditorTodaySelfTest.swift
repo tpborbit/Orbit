@@ -223,6 +223,28 @@ extension EditorViewController {
             ("walkthrough text to handwriting", { SelfTest.walk("handwrite", snaps: ["hw-type", "hw-turn", "hw-live"]) }),
             ("walkthrough focus in the notebook", { SelfTest.walk("notefocus", snaps: ["fc-round", "fc-present-end", "fc-pill"]) }),
             ("walkthrough calculator", { SelfTest.walk("calculator", snaps: ["cc-sum", "cc-modes", "cc-page"]) }),
+            ("sign-in page: ways", {
+                guard let host = OrbitShell.root?.host else { return }
+                let g = ShellGate.gate(for: host)
+                g.apply(["kind": "none"])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    g.apply(["kind": "signin", "providers": ["apple", "google"], "canSkip": true, "online": true])
+                    SelfTest.log(g.superview != nil ? "sign-in ways PASS" : "sign-in ways FAIL")
+                    SelfTest.log("snap signin-ways")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { g.apply(["kind": "none"]) }
+                }
+            }),
+            ("sign-in page: password", {
+                guard let host = OrbitShell.root?.host else { return }
+                let g = ShellGate.gate(for: host)
+                g.apply(["kind": "none"])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    g.apply(["kind": "signin", "providers": [String](), "canSkip": true, "online": true])
+                    SelfTest.log(g.superview != nil ? "sign-in password PASS" : "sign-in password FAIL")
+                    SelfTest.log("snap signin-password")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { g.apply(["kind": "none"]) }
+                }
+            }),
             ("walkthrough pens", { SelfTest.walk("pens", snaps: ["pn-types", "pn-stab", "pn-palettes", "pn-thick"]) }),
             ("walkthrough tools", { SelfTest.walk("tools", snaps: ["ts-erase-how", "ts-laser-how", "ts-bar-how"]) }),
             ("walkthrough own tape", { SelfTest.walk("tape", snaps: ["tp-pattern", "tp-edge", "tp-save", "tp-lay", "tp-bye"]) }),

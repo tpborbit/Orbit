@@ -75,6 +75,12 @@ places = [pathlib.Path.home() / "Library/Developer/Xcode/UserData/Provisioning P
 for p in places:
     p.mkdir(parents=True, exist_ok=True)
 have = {b["attributes"]["identifier"]: b["id"] for b in asc("GET", "/v1/bundleIds?limit=200")["data"]}
+# what the app may do, before its profile is made
+caps = {c["attributes"]["capabilityType"] for c in asc("GET", f"/v1/bundleIds/{have['com.samutnotes.app']}/bundleIdCapabilities")["data"]}
+if "APPLE_ID_AUTH" not in caps:
+    asc("POST", "/v1/bundleIdCapabilities", {"data": {"type": "bundleIdCapabilities", "attributes": {"capabilityType": "APPLE_ID_AUTH", "settings": [
+        {"key": "APPLE_ID_AUTH_APP_CONSENT", "options": [{"key": "PRIMARY_APP_CONSENT"}]}]}, "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": have["com.samutnotes.app"]}}}}})
+    print("Sign in with Apple: switched on for the app's id")
 names = {}
 for ident, short in IDS.items():
     names[ident] = NAME + short + " " + os.environ.get("GITHUB_RUN_ID", str(now))

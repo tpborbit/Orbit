@@ -25,6 +25,11 @@ info = root / "ios/App/App/Info.plist"
 s = info.read_text()
 t, k = re.subn(r"(<key>CFBundleDisplayName</key>\s*<string>)[^<]*", r"\g<1>" + NAME, s)
 info.write_text(t)
+# Sign in with Apple (the app's id is given it in store_signing.py)
+ent = root / "ios/App/App/App.entitlements"
+e = ent.read_text()
+if "com.apple.developer.applesignin" not in e:
+    ent.write_text(e.replace("<dict>", "<dict>\n\t<key>com.apple.developer.applesignin</key>\n\t<array>\n\t\t<string>Default</string>\n\t</array>", 1))
 if n < 15 or k != 1:
     sys.exit(f"something moved: {n} names and {k} display names changed")
 print(f"This build is {NAME} ({NEW})")

@@ -1,5 +1,6 @@
-import UIKit
+import AuthenticationServices
 import Capacitor
+import UIKit
 
 /// What you see from the moment Orbit opens until your page is up: a native start screen (no white page or
 /// "Loading…" while the web engine starts underneath), and the native sign-in, new-password, waiting-for-approval
@@ -22,14 +23,21 @@ final class ShellGate: UIView, UITextFieldDelegate {
     private var state: [String: Any] = [:]
     /// your form (kept while the web app answers)
     private var mode = "signin"
+    /// the email and password fields are open
+    private var withPassword = false
     private var email = ""
     private var password = ""
 
     private let scroll = UIScrollView()
     private let column = UIStackView()
-    private let card = UIView()
+    private let card = GateSheet()
     private let cardStack = UIStackView()
     private let logo = UIImageView()
+    private var logoWidth: NSLayoutConstraint?
+    /// a picture that comes with the web part
+    static func picture(_ name: String) -> UIImage? {
+        Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "public").flatMap { UIImage(contentsOfFile: $0.path) }
+    }
     private let spinner = UIActivityIndicatorView(style: .medium)
     private var t = ShellGate.cachedTheme()
 
@@ -86,22 +94,20 @@ final class ShellGate: UIView, UITextFieldDelegate {
         column.spacing = 10
         scroll.addSubview(column)
         logo.contentMode = .scaleAspectFit
-        logo.layer.cornerRadius = 18
-        logo.layer.cornerCurve = .continuous
-        logo.clipsToBounds = true
-        if let url = Bundle.main.url(forResource: "icon-192", withExtension: "png", subdirectory: "public"), let img = UIImage(contentsOfFile: url.path) {
-            logo.image = img
-        } else {
-            logo.image = UIImage(systemName: "circle.circle.fill")
-        }
-        logo.widthAnchor.constraint(equalToConstant: 72).isActive = true
-        logo.heightAnchor.constraint(equalToConstant: 72).isActive = true
-        card.layer.cornerRadius = 22
-        card.layer.cornerCurve = .continuous
+        // the books of the app's icon, as a sticker
+        logo.image = ShellGate.picture("samut-books") ?? UIImage(systemName: "books.vertical.fill")
+        logo.transform = CGAffineTransform(rotationAngle: -0.05)
+        logo.layer.shadowColor = UIColor.black.cgColor
+        logo.layer.shadowOpacity = 0.18
+        logo.layer.shadowRadius = 5
+        logo.layer.shadowOffset = CGSize(width: 0, height: 3)
+        logoWidth = logo.widthAnchor.constraint(equalToConstant: 170)
+        logoWidth?.isActive = true
+        logo.heightAnchor.constraint(equalTo: logo.widthAnchor, multiplier: 0.8).isActive = true
         cardStack.axis = .vertical
         cardStack.spacing = 12
         cardStack.isLayoutMarginsRelativeArrangement = true
-        cardStack.layoutMargins = UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        cardStack.layoutMargins = UIEdgeInsets(top: 34, left: 30, bottom: 28, right: 30)
         cardStack.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(cardStack)
         NSLayoutConstraint.activate([
@@ -168,18 +174,20 @@ final class ShellGate: UIView, UITextFieldDelegate {
 
     private func rebuild() {
         backgroundColor = bgColor
-        card.backgroundColor = t.dark ? UIColor(white: 1, alpha: 0.06) : UIColor(white: 1, alpha: 0.72)
+        card.look(dark: t.dark, tape: t.paper ? t.pLight : t.accent)
         column.arrangedSubviews.forEach { $0.removeFromSuperview() }
         cardStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         messageLabel = nil
         primaryButton = nil
         buttons = []
 
-        column.addArrangedSubview(logo)
-        column.setCustomSpacing(14, after: logo)
-        let name = label("Samut", t.title(28), t.text)
-        column.addArrangedSubview(name)
+        let signin = kind == "signin"
+        logoWidth?.constant = kind == "boot" ? 170 : signin ? 190 : 120
+        let name = label("Samut", t.title(signin ? 36 : 28), t.text)
         if kind == "boot" {
+            column.addArrangedSubview(logo)
+            column.setCustomSpacing(18, after: logo)
+            column.addArrangedSubview(name)
             column.addArrangedSubview(spinner)
             spinner.color = t.text3
             spinner.stopAnimating()
@@ -187,10 +195,13 @@ final class ShellGate: UIView, UITextFieldDelegate {
             setNeedsLayout()
             return
         }
-        let sub = label("Your notebooks, planner and tasks — on every device.", t.font(14), t.text2, lines: 0)
-        sub.textAlignment = .center
-        column.addArrangedSubview(sub)
-        column.setCustomSpacing(20, after: sub)
+        // one sheet of paper: the sticker, the name, then what is asked
+        let head = UIStackView(arrangedSubviews: [logo, name])
+        head.axis = .vertical
+        head.alignment = .center
+        head.spacing = 12
+        cardStack.addArrangedSubview(head)
+        cardStack.setCustomSpacing(signin ? 4 : 16, after: head)
         column.addArrangedSubview(card)
         card.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
 
@@ -207,27 +218,57 @@ final class ShellGate: UIView, UITextFieldDelegate {
 
     private func buildSignIn() {
         let online = state["online"] as? Bool ?? true
-        if !online { cardStack.addArrangedSubview(label("You’re offline. Connect to the internet to sign in.", t.font(13), .systemRed, lines: 0)) }
-        cardStack.addArrangedSubview(label("Sign in to Samut", t.font(17, .semibold), t.text))
-        cardStack.addArrangedSubview(label("Use your account, or create one — it keeps your notebooks on all your devices.", t.font(13), t.text2, lines: 0))
+        let line = label("Sign in to have your notes on every device", t.font(15), t.text2, lines: 0)
+        line.textAlignment = .center
+        cardStack.addArrangedSubview(line)
+        cardStack.setCustomSpacing(22, after: line)
+        if !online {
+            let off = label("You’re offline. Connect to the internet to sign in.", t.font(13), .systemRed, lines: 0)
+            off.textAlignment = .center
+            cardStack.addArrangedSubview(off)
+        }
         let providers = state["providers"] as? [String] ?? []
-        if !providers.isEmpty {
-            if providers.contains("apple") { cardStack.addArrangedSubview(button("Continue with Apple", symbol: "apple.logo", style: .plain) { [weak self] in self?.act("apple") }) }
-            if providers.contains("google") { cardStack.addArrangedSubview(button("Continue with Google", symbol: "g.circle", style: .plain) { [weak self] in self?.act("google") }) }
-            cardStack.addArrangedSubview(label("OR WITH EMAIL", t.font(11, .medium), t.text3))
+        if providers.contains("apple") {
+            // (Apple's own button: its look is a rule of the App Store)
+            let b = ASAuthorizationAppleIDButton(authorizationButtonType: .continue, authorizationButtonStyle: t.dark ? .white : .black)
+            b.cornerRadius = 12
+            b.heightAnchor.constraint(equalToConstant: 48).isActive = true
+            b.accessibilityIdentifier = "gate-apple"
+            b.addAction(UIAction { [weak self] _ in if !(self?.state["busy"] as? Bool ?? false) { self?.act("apple") } }, for: .touchUpInside)
+            cardStack.addArrangedSubview(b)
         }
-        let seg = UISegmentedControl(items: ["Sign in", "Create account", "Email me a link"])
-        seg.selectedSegmentIndex = ["signin", "signup", "link"].firstIndex(of: mode) ?? 0
-        seg.addAction(UIAction { [weak self, weak seg] _ in
-            guard let self = self, let seg = seg else { return }
-            self.mode = ["signin", "signup", "link"][seg.selectedSegmentIndex]
-            self.state["msg"] = nil
-            self.rebuild()
-        }, for: .valueChanged)
-        cardStack.addArrangedSubview(seg)
-        if mode == "signup" {
-            cardStack.addArrangedSubview(label("Samut is invite-only. After you create an account, the admin gets a request and you can start once it’s approved.", t.font(12), t.text2, lines: 0))
+        if providers.contains("google") {
+            let b = button("Continue with Google", style: .plain) { [weak self] in self?.act("google") }
+            // (Google's own rules: its coloured letter, on white, as tall as Apple's button)
+            b.configuration?.image = ShellGate.picture("google-g").map { g in
+                UIGraphicsImageRenderer(size: CGSize(width: 18, height: 18)).image { _ in g.draw(in: CGRect(x: 0, y: 0, width: 18, height: 18)) }.withRenderingMode(.alwaysOriginal)
+            }
+            b.configuration?.imagePadding = 8
+            b.configuration?.baseBackgroundColor = .white
+            b.configuration?.baseForegroundColor = UIColor(white: 0.12, alpha: 1)
+            b.configuration?.background.strokeColor = UIColor(white: 0, alpha: 0.22)
+            b.configuration?.background.strokeWidth = 1
+            b.configuration?.cornerStyle = .fixed
+            b.configuration?.background.cornerRadius = 12
+            b.heightAnchor.constraint(equalToConstant: 48).isActive = true
+            b.accessibilityIdentifier = "gate-google"
+            cardStack.addArrangedSubview(b)
         }
+        // a password is for the accounts that have one (a new account comes with Apple or Google: no email to wait for)
+        if !providers.isEmpty && !withPassword {
+            addMessage()
+            let other = UIButton(type: .system)
+            other.setTitle("Sign in with a password", for: .normal)
+            other.titleLabel?.font = t.font(14)
+            other.tintColor = t.text2
+            other.accessibilityIdentifier = "gate-password-way"
+            other.addAction(UIAction { [weak self] _ in self?.withPassword = true; self?.state["msg"] = nil; self?.rebuild() }, for: .touchUpInside)
+            buttons.append(other)
+            cardStack.addArrangedSubview(other)
+            addSkip()
+            return
+        }
+        mode = "signin"
         let em = field("you@example.com", secure: false)
         em.text = email
         em.keyboardType = .emailAddress
@@ -237,24 +278,24 @@ final class ShellGate: UIView, UITextFieldDelegate {
         em.accessibilityIdentifier = "gate-email"
         em.addAction(UIAction { [weak self, weak em] _ in self?.email = em?.text ?? "" }, for: .editingChanged)
         cardStack.addArrangedSubview(em)
-        if mode != "link" {
-            let pw = field(mode == "signup" ? "Choose a password (8+ characters)" : "Password", secure: true)
+        do {
+            let pw = field("Password", secure: true)
             pw.text = password
-            pw.textContentType = mode == "signup" ? .newPassword : .password
+            pw.textContentType = .password
             pw.accessibilityIdentifier = "gate-password"
             pw.addAction(UIAction { [weak self, weak pw] _ in self?.password = pw?.text ?? "" }, for: .editingChanged)
             cardStack.addArrangedSubview(pw)
             em.returnKeyType = .next
             pw.returnKeyType = .go
-        } else { em.returnKeyType = .send }
+        }
         addMessage()
         let row = UIStackView()
         row.spacing = 14
         row.alignment = .center
-        let go = button(mode == "signin" ? "Sign in" : mode == "signup" ? "Create account" : "Send link", style: .primary) { [weak self] in self?.submit() }
+        let go = button("Sign in", style: .primary) { [weak self] in self?.submit() }
         primaryButton = go
         row.addArrangedSubview(go)
-        if mode == "signin" {
+        do {
             let forgot = UIButton(type: .system)
             forgot.setTitle("Forgot password?", for: .normal)
             forgot.titleLabel?.font = t.font(13)
@@ -265,13 +306,22 @@ final class ShellGate: UIView, UITextFieldDelegate {
         }
         row.addArrangedSubview(UIView())
         cardStack.addArrangedSubview(row)
+        addSkip()
+    }
+
+    private func addSkip() {
         if state["canSkip"] as? Bool ?? false {
-            let line = UIView()
-            line.backgroundColor = t.separator
-            line.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
-            cardStack.addArrangedSubview(line)
-            cardStack.addArrangedSubview(button("Use Samut without an account", style: .plain) { [weak self] in self?.act("noAccount") })
-            cardStack.addArrangedSubview(label("Everything stays on this \(OrbitDevice.name). You can sign in later.", t.font(12), t.text2, lines: 0))
+            let skip = UIButton(type: .system)
+            skip.setTitle("Not now", for: .normal)
+            skip.titleLabel?.font = t.font(16, .semibold)
+            skip.tintColor = primary
+            skip.accessibilityIdentifier = "gate-skip"
+            skip.addAction(UIAction { [weak self] _ in self?.act("noAccount") }, for: .touchUpInside)
+            buttons.append(skip)
+            cardStack.addArrangedSubview(skip)
+            let why = label("Samut works the same without an account. Your notes stay on this \(OrbitDevice.name).", t.font(12), t.text3, lines: 0)
+            why.textAlignment = .center
+            cardStack.addArrangedSubview(why)
         }
     }
 
@@ -431,7 +481,6 @@ final class ShellGate: UIView, UITextFieldDelegate {
             act("newPassword", ["password": password])
         case "signin":
             guard validEmail else { return say("Enter a valid email address.") }
-            if mode == "link" { return act("link", ["email": email]) }
             guard password.count >= 8 else { return say("Use at least 8 characters for the password.") }
             act(mode, ["email": email, "password": password])
         default:
@@ -459,5 +508,67 @@ final class ShellGate: UIView, UITextFieldDelegate {
         }
         submit()
         return false
+    }
+}
+
+/// A sheet of Samut's ruled paper, held by a strip of tape
+private final class GateSheet: UIView {
+    private let tape = TapeStrip()
+    private var line = UIColor.clear
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.cornerRadius = 8
+        layer.cornerCurve = .continuous
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowRadius = 22
+        layer.shadowOffset = CGSize(width: 0, height: 10)
+        contentMode = .redraw
+        isOpaque = false
+        addSubview(tape)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func look(dark: Bool, tape c: UIColor) {
+        backgroundColor = dark ? UIColor(white: 0.145, alpha: 1) : UIColor(red: 0.996, green: 0.988, blue: 0.969, alpha: 1)
+        line = dark ? UIColor(white: 1, alpha: 0.045) : UIColor(red: 0.30, green: 0.42, blue: 0.58, alpha: 0.10)
+        layer.shadowOpacity = dark ? 0.5 : 0.16
+        tape.colour = c
+        setNeedsDisplay()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: 8).cgPath
+        tape.transform = .identity
+        tape.frame = CGRect(x: bounds.midX - 62, y: -15, width: 124, height: 30)
+        tape.transform = CGAffineTransform(rotationAngle: -0.035)
+    }
+
+    override func draw(_ r: CGRect) {
+        line.setFill()
+        var y: CGFloat = 44
+        while y < bounds.height - 14 { UIRectFill(CGRect(x: 0, y: y, width: bounds.width, height: 1)); y += 30 }
+    }
+
+    private final class TapeStrip: UIView {
+        var colour = UIColor.gray { didSet { setNeedsDisplay() } }
+        override init(frame: CGRect) { super.init(frame: frame); isOpaque = false; backgroundColor = .clear; isUserInteractionEnabled = false }
+        required init?(coder: NSCoder) { fatalError() }
+        override func draw(_ r: CGRect) {
+            // torn ends, soft stripes
+            let p = UIBezierPath(), n = 5, h = bounds.height, w = bounds.width
+            p.move(to: CGPoint(x: 0, y: 0))
+            p.addLine(to: CGPoint(x: w, y: 0))
+            for i in 1...n * 2 { p.addLine(to: CGPoint(x: i % 2 == 1 ? w - 4 : w, y: h * CGFloat(i) / CGFloat(n * 2))) }
+            for i in 0..<n * 2 { p.addLine(to: CGPoint(x: i % 2 == 1 ? 4 : 0, y: h * CGFloat(n * 2 - i) / CGFloat(n * 2))) }
+            p.close()
+            colour.withAlphaComponent(0.78).setFill()
+            p.fill()
+            p.addClip()
+            UIColor(white: 1, alpha: 0.28).setStroke()
+            var x: CGFloat = -h
+            while x < w { let s = UIBezierPath(); s.lineWidth = 4; s.move(to: CGPoint(x: x, y: h)); s.addLine(to: CGPoint(x: x + h, y: 0)); s.stroke(); x += 13 }
+        }
     }
 }
