@@ -438,7 +438,7 @@ final class Ui {
             int h = p.card.getMeasuredHeight();
             if (side) {
                 // beside a bar on the left / right
-                lp.leftMargin = a.left < W / 2 ? a.right + g : a.left - g - w;
+                lp.leftMargin = Math.max(g, Math.min(W - g - w, a.left < W / 2 ? a.right + g : a.left - g - w));
                 lp.topMargin = Math.max(insetTop() + g, Math.min(H - insetBottom() - g - h, a.centerY() - h / 2));
             } else {
                 boolean below = spaceBelow >= h + g || spaceBelow >= spaceAbove;

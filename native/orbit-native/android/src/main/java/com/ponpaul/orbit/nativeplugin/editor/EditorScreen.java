@@ -121,6 +121,7 @@ public final class EditorScreen extends FrameLayout {
             @Override public void changed() { if (bar != null) bar.updateUndo(); if (pagesPanel != null) pagesPanel.changed(); }
             @Override public void stylusSeen() { typing.penDown(); }
             @Override public void selection(RectF r) { selection.show(r); }
+            @Override public void area(EdConfig.Page p, RectF box) { selection.area(p, box); }
             @Override public void textTap(EdConfig.Page p, double x, double y, EdObj o) { typing.start(p, x, y, o); }
             @Override public void longPress(EdConfig.Page p, double x, double y, EdObj hit, float sx, float sy) { selection.heldAt(p, x, y, hit, sx, sy); }
             @Override public void send(String c, Object... kv) {
@@ -206,7 +207,8 @@ public final class EditorScreen extends FrameLayout {
         pdfText.clear();
         pages.tool = t;
         pages.connectFrom = null;
-        if (!"lasso".equals(t)) pages.clearSelection();
+        selection.closeArea();
+        if (!"lasso".equals(t)) { pages.clearSelection(); selection.stickerWanted = false; }
         pages.clearLaser();
         cfg.tool = t;
         rebuild();
@@ -440,6 +442,8 @@ public final class EditorScreen extends FrameLayout {
             if (p == null) return;
             try { c.put("pageId", p.id); c.put("ownerId", p.owner); c.put("x", at[0]); c.put("y", at[1]); } catch (Exception ignored) {}
         };
+        // circle it on the page, and it asks
+        sp.fromPage = () -> { pages.clearSelection(); setTool("lasso"); selection.stickerWanted = true; ui.toast("Circle a drawing or a picture"); };
         sp.show();
         return sp;
     }
@@ -745,6 +749,7 @@ public final class EditorScreen extends FrameLayout {
         if (search.close()) return;
         if (pdfText.has()) { pdfText.clear(); return; }
         if (!pages.sel.isEmpty()) { pages.clearSelection(); return; }
+        if (selection.closeArea()) return;
         if (pagesPanel != null) { pagesPanel.close(); return; }
         if (full) { setFull(false); return; }
         close("back");

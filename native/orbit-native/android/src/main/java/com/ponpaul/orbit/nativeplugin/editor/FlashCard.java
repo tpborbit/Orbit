@@ -22,8 +22,8 @@ final class FlashCard {
     private final Ui ui;
     FlashCard(EditorScreen s) { this.s = s; ui = s.ui; }
 
-    void open() {
-        Bitmap b = s.selection.shot(3);
+    void open() { open(s.selection.shot(3)); }
+    void open(Bitmap b) {
         if (b == null) return;
         LinearLayout c = ui.col();
         c.setPadding(ui.px(20), 0, ui.px(20), ui.px(18));

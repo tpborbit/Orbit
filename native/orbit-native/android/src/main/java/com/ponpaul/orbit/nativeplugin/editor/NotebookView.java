@@ -46,6 +46,8 @@ final class NotebookView extends View {
         void stylusSeen();
         /** the selection's box on screen (null: nothing selected, or it's being moved) */
         void selection(RectF screen);
+        /** an area circled with nothing of yours in it (page units) */
+        default void area(EdConfig.Page p, RectF box) {}
         void textTap(EdConfig.Page page, double x, double y, EdObj existing);
         /** held still with a finger: the item there (or null), page and screen place */
         void longPress(EdConfig.Page page, double x, double y, EdObj hit, float sx, float sy);
@@ -1048,6 +1050,16 @@ final class NotebookView extends View {
         return b;
     }
 
+    /** only these items, on nothing (a sticker of your own) */
+    Bitmap alone(RectF r, float k, java.util.Collection<EdObj> items) {
+        Bitmap b = Bitmap.createBitmap(Math.max(1, Math.round(r.width() * k)), Math.max(1, Math.round(r.height() * k)), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.scale(k, k);
+        c.translate(-r.left, -r.top);
+        for (EdObj o : items) drawItem(c, o);
+        return b;
+    }
+
     void setSnaps(Map<String, Snap> add) {
         for (Map.Entry<String, Snap> e : add.entrySet()) {
             EdObj o = model.objs.get(e.getKey());
@@ -1683,6 +1695,15 @@ final class NotebookView extends View {
         // nothing touched, but it's wholly on something: that
         if (ids.isEmpty() && around != null) ids.addAll(withGroup(around));
         select(selPage, ids);
+        // nothing of yours circled (a picture or a scan inside the PDF): the area itself can be read or copied
+        if (ids.isEmpty() && listener != null) {
+            RectF box = null;
+            for (int i = 0; i + 1 < poly.length; i += 3) {
+                if (box == null) box = new RectF((float) poly[i], (float) poly[i + 1], (float) poly[i], (float) poly[i + 1]);
+                else box.union((float) poly[i], (float) poly[i + 1]);
+            }
+            if (box.width() > 12 && box.height() > 12) listener.area(selPage, box);
+        }
     }
 
     static boolean inPoly(double[] p, double x, double y) {

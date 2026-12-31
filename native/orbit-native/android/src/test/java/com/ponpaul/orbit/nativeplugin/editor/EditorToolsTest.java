@@ -64,6 +64,43 @@ public class EditorToolsTest {
         assertEquals(5, r.s.cfg.options.getJSONObject("paletteSets").getJSONArray("ink").length());
     }
 
+    @Test public void selectionAndStickers() throws Exception {
+        Rig r = new Rig("sel", false, paper());
+        r.draw(true, 90, 620, 300, 640);
+        EdObj ink = r.last("stroke");
+        r.s.setTool("lasso");
+        r.s.pages.select(r.s.page(), new java.util.ArrayList<>(java.util.Arrays.asList(ink.id))); r.settle();
+        r.shot("ink-bar");
+        r.tap("More for the selection"); r.shot("more"); r.tap("Save as sticker"); r.shot("sticker-menu");
+        android.graphics.Bitmap plain = Stickers.picture(r.s, r.s.pages.selected(), false), edged = Stickers.picture(r.s, r.s.pages.selected(), true);
+        double a = covered(plain), b = covered(edged);
+        assertTrue(a + " " + b, a > 0.01 && a < 0.7 && b > a);
+        assertEquals(0, plain.getPixel(0, 0) >>> 24);
+        r.s.ui.closeAll(); r.settle();
+        r.tap("Done");
+        assertTrue(r.s.pages.sel.isEmpty());
+        // a loop round nothing: the area itself
+        r.s.selection.area(r.s.page(), new android.graphics.RectF(20, 20, 200, 120)); r.settle();
+        r.shot("area");
+        r.tap("Close");
+        // a shape's bar
+        r.s.setTool("shape");
+        r.draw(true, 90, 620, 300, 720);
+        EdObj sh = r.last("shape");
+        r.s.setTool("lasso");
+        r.s.pages.select(r.s.page(), new java.util.ArrayList<>(java.util.Arrays.asList(sh.id))); r.settle();
+        r.shot("shape-bar");
+        r.tap("Dashed line");
+        assertTrue(r.s.model.objs.get(sh.id).data().getBoolean("dash"));
+        r.tap("Opacity"); r.tap("50%");
+        assertEquals(0.5, r.s.model.objs.get(sh.id).data().getDouble("opacity"), 0.01);
+    }
+    static double covered(android.graphics.Bitmap b) {
+        int n = 0, all = 0;
+        for (int y = 0; y < b.getHeight(); y += 4) for (int x = 0; x < b.getWidth(); x += 4) { all++; if ((b.getPixel(x, y) >>> 24) > 40) n++; }
+        return (double) n / all;
+    }
+
     @Test public void underlines() throws Exception {
         Rig r = new Rig("under", false, paper());
         r.shot("bars");
