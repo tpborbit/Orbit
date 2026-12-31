@@ -157,7 +157,9 @@ final class ShellGate: UIView, UITextFieldDelegate {
             return
         }
         let wasHidden = kind == "none"
-        let sameScreen = k == kind && !wasHidden
+        // (the server has said by now which buttons there are: Google's was missing until the next start)
+        let sameWays = k != "signin" || (state["providers"] as? [String] ?? []) == (d["providers"] as? [String] ?? [])
+        let sameScreen = k == kind && !wasHidden && sameWays
         kind = k
         state = d
         if let e = d["email"] as? String, !e.isEmpty, email.isEmpty { email = e }

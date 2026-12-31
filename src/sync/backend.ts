@@ -85,6 +85,17 @@ export const cloudConfigured = supabaseConfigured || !!(window as unknown as { _
 
 export type OAuthProvider = 'google' | 'apple'
 let providers: Promise<OAuthProvider[]> | null = null
+const WAYS = 'samut-sign-in-ways'
+/** what the server said last time (Google before it was ever asked): the buttons are there at once, also on a slow connection */
+export function lastProviders(): OAuthProvider[] {
+  try {
+    const l = JSON.parse(localStorage.getItem(WAYS) ?? 'null') as OAuthProvider[] | null
+    if (l) return l
+  } catch {
+    /* ignore */
+  }
+  return supabaseConfigured ? ['google'] : []
+}
 /** the "Continue with …" providers switched on in Supabase → Authentication → Providers
  * (a button for one that's off would only open an error page) */
 export function enabledProviders(): Promise<OAuthProvider[]> {
@@ -94,11 +105,17 @@ export function enabledProviders(): Promise<OAuthProvider[]> {
     .then(async (s: { external?: Record<string, boolean> }) => {
       // (in the app, Apple's own sheet: only in a build signed for it)
       const apple = !isIosApp || (await OrbitNative.signInWays().then((w) => w.apple, () => false))
-      return (['apple', 'google'] as const).filter((p) => s.external?.[p] && (p !== 'apple' || apple))
+      const l = (['apple', 'google'] as const).filter((p) => s.external?.[p] && (p !== 'apple' || apple))
+      try {
+        localStorage.setItem(WAYS, JSON.stringify(l))
+      } catch {
+        /* ignore */
+      }
+      return l
     })
     .catch(() => {
       providers = null // offline: ask again next time
-      return []
+      return lastProviders()
     })
   return providers
 }

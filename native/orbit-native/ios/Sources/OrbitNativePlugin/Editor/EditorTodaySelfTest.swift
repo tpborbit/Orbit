@@ -242,6 +242,8 @@ extension EditorViewController {
                     let g = ShellGate()
                     g.frame = w.bounds
                     w.addSubview(g)
+                    // (first without the buttons, as before the server has answered)
+                    g.apply(["kind": "signin", "providers": [String](), "canSkip": true, "online": true])
                     g.apply(["kind": "signin", "providers": p.2, "canSkip": true, "online": true])
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                         let ok = p.3.allSatisfy { has(g, $0) } && !p.4.contains { has(g, $0) }

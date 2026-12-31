@@ -9,7 +9,7 @@ import { setNoAccount, useNoAccount } from './noAccount'
 import { useEffect, useState, type ReactNode } from 'react'
 import { LogOut } from 'lucide-react'
 import { GlassButton, GlassPanel } from '../components/glass'
-import { cloudConfigured, enabledProviders } from './backend'
+import { cloudConfigured, enabledProviders, lastProviders } from './backend'
 import { lastSignedInUser, startSync, useSync } from './engine'
 import { sendMagicLink, sendPasswordReset, setNewPassword, signInWith, signInWithPassword, signOut, signUp, useRecovery } from './auth'
 import { nativeGate, onGateAction, setGate, type GateKind } from '../features/nativeShell/nativeGate'
@@ -56,7 +56,7 @@ function gateKind(s: ReturnType<typeof useSync.getState>, recovery: boolean, onl
 function useNativeGate(kind: GateKind | 'app', email: string | undefined, online: boolean) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [providers, setProviders] = useState<string[]>([])
+  const [providers, setProviders] = useState<string[]>(lastProviders)
   useEffect(() => {
     if (!nativeGate || kind !== 'signin') return
     let live = true
@@ -64,7 +64,7 @@ function useNativeGate(kind: GateKind | 'app', email: string | undefined, online
     return () => {
       live = false
     }
-  }, [kind])
+  }, [kind, online])
   // a new screen starts without the last one's message
   useEffect(() => setMsg(null), [kind])
   useEffect(() => {
