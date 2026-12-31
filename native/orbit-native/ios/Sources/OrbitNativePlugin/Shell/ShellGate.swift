@@ -146,6 +146,11 @@ final class ShellGate: UIView, UITextFieldDelegate {
         if let th = d["theme"] as? [String: Any] { t = ShellTheme(th); ShellGate.remember(theme: th) }
         if k == "none" {
             kind = k
+            if let way = way, !["noAccount", "signOut", "check"].contains(way) {
+                UserDefaults.standard.set(true, forKey: "samut-signed-in-once")
+                registering = false
+            }
+            way = nil
             endEditing(true)
             guard superview != nil else { return }
             UIView.animate(withDuration: t.reduceMotion ? 0 : 0.22, animations: { self.alpha = 0 }) { _ in self.removeFromSuperview(); self.alpha = 1 }
@@ -218,10 +223,46 @@ final class ShellGate: UIView, UITextFieldDelegate {
 
     private func buildSignIn() {
         let online = state["online"] as? Bool ?? true
-        let line = label("Sign in to have your notes on every device", t.font(15), t.text2, lines: 0)
+        let ways = state["providers"] as? [String] ?? []
+        // two clear pages: a new account, or the one you have
+        let new = registering && !ways.isEmpty
+        if !ways.isEmpty {
+            let seg = UISegmentedControl(items: ["Create account", "Sign in"])
+            seg.selectedSegmentIndex = new ? 0 : 1
+            seg.accessibilityIdentifier = "gate-new-or-back"
+            seg.setTitleTextAttributes([.font: t.font(14, .semibold), .foregroundColor: t.text], for: .normal)
+            seg.heightAnchor.constraint(equalToConstant: 38).isActive = true
+            seg.addAction(UIAction { [weak self, weak seg] _ in
+                self?.registering = seg?.selectedSegmentIndex == 0
+                self?.withPassword = false
+                self?.state["msg"] = nil
+                self?.rebuild()
+            }, for: .valueChanged)
+            cardStack.addArrangedSubview(seg)
+            cardStack.setCustomSpacing(18, after: seg)
+        }
+        let line = label(new ? "Make your free account" : "Welcome back. Use the same way as last time.", t.font(15), t.text2, lines: 0)
         line.textAlignment = .center
         cardStack.addArrangedSubview(line)
         cardStack.setCustomSpacing(22, after: line)
+        if new {
+            let list = UIStackView()
+            list.axis = .vertical
+            list.spacing = 10
+            for (icon, words) in [("checkmark.circle", "Tasks, planner and cards on all your devices"), ("icloud", "Notebooks sync by your iCloud, or by Samut cloud with a plan"), ("lock", "No password to remember, no ads")] {
+                let i = UIImageView(image: UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)))
+                i.tintColor = primary
+                i.contentMode = .center
+                i.widthAnchor.constraint(equalToConstant: 24).isActive = true
+                let row = UIStackView(arrangedSubviews: [i, label(words, t.font(14), t.text, lines: 0)])
+                row.spacing = 8
+                row.alignment = .center
+                list.addArrangedSubview(row)
+            }
+            cardStack.setCustomSpacing(12, after: line)
+            cardStack.addArrangedSubview(list)
+            cardStack.setCustomSpacing(20, after: list)
+        }
         if !online {
             let off = label("You’re offline. Connect to the internet to sign in.", t.font(13), .systemRed, lines: 0)
             off.textAlignment = .center
@@ -253,6 +294,12 @@ final class ShellGate: UIView, UITextFieldDelegate {
             b.heightAnchor.constraint(equalToConstant: 48).isActive = true
             b.accessibilityIdentifier = "gate-google"
             cardStack.addArrangedSubview(b)
+        }
+        if new {
+            addMessage()
+            cardStack.addArrangedSubview(agreement())
+            addSkip()
+            return
         }
         // a password is for the accounts that have one (a new account comes with Apple or Google: no email to wait for)
         if !providers.isEmpty && !withPassword {
@@ -307,6 +354,27 @@ final class ShellGate: UIView, UITextFieldDelegate {
         row.addArrangedSubview(UIView())
         cardStack.addArrangedSubview(row)
         addSkip()
+    }
+
+    /// "Create account" is shown first until this iPad has signed in once
+    private lazy var registering = !UserDefaults.standard.bool(forKey: "samut-signed-in-once") && email.isEmpty
+
+    private func agreement() -> UIView {
+        let v = UITextView()
+        v.isEditable = false
+        v.isScrollEnabled = false
+        v.backgroundColor = .clear
+        v.textContainerInset = .zero
+        let mid = NSMutableParagraphStyle()
+        mid.alignment = .center
+        let s = NSMutableAttributedString(string: "By creating an account you agree to the Terms and Privacy.", attributes: [.font: t.font(12), .foregroundColor: t.text2, .paragraphStyle: mid])
+        for (word, page) in [("Terms", "terms"), ("Privacy", "privacy")] {
+            s.addAttribute(.link, value: "https://orbit-app-pb-e2c0.vercel.app/\(page).html", range: (s.string as NSString).range(of: word))
+        }
+        v.attributedText = s
+        v.linkTextAttributes = [.foregroundColor: primary, .underlineStyle: NSUnderlineStyle.single.rawValue]
+        v.accessibilityIdentifier = "gate-agreement"
+        return v
     }
 
     private func addSkip() {
@@ -457,7 +525,11 @@ final class ShellGate: UIView, UITextFieldDelegate {
         if let m = messageLabel { updateMessage(m) }
     }
 
+    /// what was tapped last
+    private var way: String?
+
     private func act(_ action: String, _ extra: [String: Any] = [:]) {
+        way = action
         endEditing(true)
         state["busy"] = true
         state["msg"] = nil

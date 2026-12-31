@@ -3,8 +3,8 @@ import WebKit
 
 /// The Study With Me player for the whole iPad app (home, planner, the native editor…: one player, one sound),
 /// in its own see-through window. Translated from the web (StudyDock.tsx): drag it by the
-/// handle, play / pause, sizes S / M / L, previous / next in the playlist, collapse (the sound keeps
-/// playing), close. The video itself is YouTube's player on Orbit's website page (public/yt-embed.html),
+/// handle, play / pause, sizes S / M / L, previous / next in the playlist, fold to a small video
+/// that plays on), close. The video itself is YouTube's player on Orbit's website page (public/yt-embed.html),
 /// the same one the apps use, because YouTube only plays through its own player.
 final class StudyDockView: UIView, WKScriptMessageHandler {
     /// tells the web app: video-next / video-prev / video-close / video-collapse / video-size
@@ -16,7 +16,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     private var dark: Bool { info["dark"] as? Bool ?? true }
     /// the toolbar's own look: same glass, tint, border, corner and height (52)
     static let barHeight: CGFloat = 40
-    /// minimised: as tall as the header's pills (back · title, timer, zoom, pages)
+    /// small: as tall as the header's pills (back · title, timer, zoom, pages)
     static let miniHeight: CGFloat = 38
     private let web: WKWebView
     private var current: String?
@@ -95,7 +95,7 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     /// this video is the one loaded
     func shows(_ yt: String) -> Bool { current == yt }
 
-    /// tucked into the timer or folded to its bar: YouTube's rules don't let a video nobody can see
+    /// put away in the notebook's timer button: YouTube's rules don't let a video nobody can see
     /// play on, so it waits, and goes on when it's back
     private var away = false
     private var goOn = false
@@ -157,14 +157,14 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
     }
 
     /// the buttons drawn now are the ones for the study room's screen
-    private var headOnStage = false
+    /// inside the notebook's timer button: nobody sees it, so it waits
+    private var hiddenAway: Bool { OrbitStudy.minimized && EditorViewController.onScreen > 0 }
+    /// the small video: folded, or out of the timer button after leaving the notebook
+    private var tiny: Bool { info["collapsed"] as? Bool ?? false || (OrbitStudy.minimized && OrbitStudy.stage == nil) }
+    private var headKey = ""
+    private var headNow: String { "\(tiny)|\(OrbitStudy.stage != nil)|\(EditorViewController.onScreen > 0)" }
     private func rebuildHead() {
         head.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        // minimized (outside a notebook): one round button that brings the player back
-        if OrbitStudy.minimized {
-            head.addArrangedSubview(button("play.rectangle.fill", "Show the video player") { OrbitStudy.minimized = false })
-            return
-        }
         let grip = UIImageView(image: UIImage(systemName: "line.3.horizontal", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12)))
         grip.tintColor = ink.withAlphaComponent(0.55)
         grip.transform = CGAffineTransform(rotationAngle: .pi / 2)
@@ -172,18 +172,19 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         head.addArrangedSubview(button(playing ? "pause.fill" : "play.fill", playing ? "Pause video" : "Play video", active: playing) { [weak self] in
             guard let self = self else { return }
             self.command(self.playing ? "pause" : "play")
-            if self.away, self.info["collapsed"] as? Bool ?? false { self.send("video-collapse", [:]) } // to play, it has to be seen
         })
         let t = UILabel()
         t.text = info["title"] as? String ?? "Study With Me"
         t.font = .systemFont(ofSize: 13, weight: .semibold)
         t.textColor = ink
         t.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        t.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let collapsed = tiny
+        if collapsed { t.text = " " } // (no room for the name on the small one)
         head.addArrangedSubview(t)
-        let collapsed = info["collapsed"] as? Bool ?? false
+        headKey = headNow
         // (on the study room's screen the room decides its size: nothing to choose or fold there)
         let onStage = OrbitStudy.stage != nil && !collapsed
-        headOnStage = onStage
         if !collapsed, !onStage {
             let seg = UISegmentedControl(items: ["S", "M", "L"])
             seg.selectedSegmentIndex = ["s": 0, "m": 1, "l": 2][info["size"] as? String ?? "m"] ?? 1
@@ -197,41 +198,35 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         }
         if info["hasPrev"] as? Bool == true { head.addArrangedSubview(button("backward.end.fill", "Previous video") { [weak self] in self?.send("video-prev", [:]) }) }
         if info["hasNext"] as? Bool == true { head.addArrangedSubview(button("forward.end.fill", "Next video") { [weak self] in self?.send("video-next", [:]) }) }
-        // minimize: it tucks into the focus timer button (the video waits there)
-        head.addArrangedSubview(button("minus", "Minimize into the timer") { OrbitStudy.minimized = true })
-        if !onStage { head.addArrangedSubview(button(collapsed ? "chevron.up" : "chevron.down", collapsed ? "Expand player" : "Collapse player") { [weak self] in self?.send("video-collapse", [:]) }) }
+        // in a notebook it can go into the focus timer button (the video waits there)
+        if EditorViewController.onScreen > 0 { head.addArrangedSubview(button("minus", "Put away in the timer") { OrbitStudy.minimized = true }) }
+        if !onStage {
+            head.addArrangedSubview(button(collapsed ? "arrow.up.left.and.arrow.down.right" : "chevron.down", collapsed ? "Bigger player" : "Small player") { [weak self] in
+                guard let self = self else { return }
+                let folded = self.info["collapsed"] as? Bool ?? false
+                if OrbitStudy.minimized { OrbitStudy.minimized = false; if !folded { return } }
+                self.send("video-collapse", [:])
+            })
+        }
         head.addArrangedSubview(button("xmark", "Close player") { [weak self] in self?.send("video-close", [:]) })
     }
 
-    /// size and place (kept on screen); collapsed: just the bar, the video waits
+    /// size and place (kept on screen); folded: a small video that plays on
     func place() {
         guard let sup = superview else { return }
         alpha = OrbitStudy.covered ? 0 : 1
         isUserInteractionEnabled = !OrbitStudy.covered
-        waitWhenAway(OrbitStudy.minimized || info["collapsed"] as? Bool ?? false)
-        if OrbitStudy.minimized {
-            // in a notebook: inside the timer button (nothing here); elsewhere: a small round button
-            isHidden = EditorViewController.onScreen > 0
-            let side: CGFloat = 46
-            let vb = sup.bounds
-            var o = pos ?? CGPoint(x: 12 + sup.safeAreaInsets.left, y: vb.height - sup.safeAreaInsets.bottom - 12 - side - 60)
-            o.x = min(max(8, o.x), vb.width - side - 8)
-            o.y = min(max(sup.safeAreaInsets.top + 8, o.y), vb.height - side - 8)
-            frame = CGRect(origin: o, size: CGSize(width: side, height: side))
-            layer.cornerRadius = side / 2
-            pill.isHidden = true
-            head.frame = CGRect(x: 8, y: 8, width: side - 16, height: side - 16)
-            // the video stays loaded and waits
-            web.frame = CGRect(x: 0, y: side, width: 1, height: 1)
-            web.alpha = 0.01
+        waitWhenAway(hiddenAway)
+        if hiddenAway {
+            isHidden = true
             return
         }
         isHidden = false
-        let collapsed = info["collapsed"] as? Bool ?? false
+        let collapsed = tiny
         let vb = sup.bounds
         let safe = sup.safeAreaInsets
         // Study with me on the Focus page: on the room's big screen, its buttons along the top edge
-        if headOnStage != (OrbitStudy.stage != nil && !collapsed) { rebuildHead() }
+        if headKey != headNow { rebuildHead() }
         if let s = OrbitStudy.stage, !collapsed {
             frame = s
             layer.cornerRadius = 14
@@ -241,12 +236,12 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
             web.alpha = 1
             return
         }
-        let w = min(collapsed ? 280 : StudyDockView.widths[info["size"] as? String ?? "m"] ?? 420, vb.width - 24)
+        let w = min(collapsed ? 240 : StudyDockView.widths[info["size"] as? String ?? "m"] ?? 420, vb.width - 24)
         // a thin frame: 4 pt round the video
-        let videoH = collapsed ? 0 : (w - 8) * 9 / 16
+        let videoH = (w - 8) * 9 / 16
         let bar = collapsed ? StudyDockView.miniHeight : StudyDockView.barHeight
-        layer.cornerRadius = collapsed ? 19 : 18
-        let h = bar + videoH + (collapsed ? 0 : 4)
+        layer.cornerRadius = 18
+        let h = bar + videoH + 4
         var o = pos ?? CGPoint(x: 12 + safe.left, y: vb.height - safe.bottom - 12 - h - 60)
         o.x = min(max(8, o.x), vb.width - w - 8)
         o.y = min(max(safe.top + 8, o.y), vb.height - h - 8)
@@ -254,9 +249,8 @@ final class StudyDockView: UIView, WKScriptMessageHandler {
         // one colour all over, like the header pills: no box inside
         pill.isHidden = true
         head.frame = CGRect(x: 6, y: (bar - 30) / 2, width: w - 12, height: 30)
-        // collapsed: keep the web view alive, waiting
-        web.frame = collapsed ? CGRect(x: 4, y: bar, width: w - 8, height: 1) : CGRect(x: 4, y: bar, width: w - 8, height: videoH)
-        web.alpha = collapsed ? 0.01 : 1
+        web.frame = CGRect(x: 4, y: bar, width: w - 8, height: videoH)
+        web.alpha = 1
     }
 
     @objc private func drag(_ g: UIPanGestureRecognizer) {

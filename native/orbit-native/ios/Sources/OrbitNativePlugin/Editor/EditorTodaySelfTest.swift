@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 
 /// the simulator's checks for the Today / Tasks / Flashcards redesign (Orbit-today-tasks-flashcards-design.pdf),
 /// each with a named picture ("snap <name>") to look at
@@ -232,6 +233,38 @@ extension EditorViewController {
                     SelfTest.log(g.superview != nil ? "sign-in ways PASS" : "sign-in ways FAIL")
                     SelfTest.picture("signin-ways")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 4) { g.apply(["kind": "none"]) }
+                }
+            }),
+            ("sign-in page: a new account", {
+                guard let host = OrbitShell.root?.host else { return }
+                let once = UserDefaults.standard.bool(forKey: "samut-signed-in-once")
+                UserDefaults.standard.set(false, forKey: "samut-signed-in-once")
+                let g = ShellGate()
+                g.frame = host.view.bounds
+                host.view.addSubview(g)
+                g.apply(["kind": "signin", "providers": ["apple", "google"], "canSkip": true, "online": true])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    func has(_ v: UIView, _ id: String) -> Bool { v.accessibilityIdentifier == id || v.subviews.contains { has($0, id) } }
+                    SelfTest.log(has(g, "gate-agreement") && has(g, "gate-google") && !has(g, "gate-password-way") ? "sign-in new account PASS" : "sign-in new account FAIL")
+                    SelfTest.picture("signin-new")
+                    g.removeFromSuperview()
+                    UserDefaults.standard.set(once, forKey: "samut-signed-in-once")
+                }
+            }),
+            ("small video: stays in sight", {
+                let d: [String: Any] = ["id": "t", "yt": "M7lc1UVf-VE", "title": "Test video", "size": "m", "hasPrev": true, "hasNext": true, "autoplay": false, "origin": "https://orbit-app-pb-e2c0.vercel.app", "accent": "#C2542D", "dark": true]
+                OrbitStudy.set(d.merging(["collapsed": true]) { $1 })
+                SelfTest.busy += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                    defer { OrbitStudy.set(nil); SelfTest.busy -= 1 }
+                    guard let dock = OrbitStudy.window?.dock, let web = dock.subviews.first(where: { $0 is WKWebView }) else { SelfTest.log("small video FAIL (no player)"); return }
+                    dock.layoutIfNeeded()
+                    let ok = !dock.isHidden && web.alpha == 1 && web.frame.width >= 200 && web.frame.height >= 110 && dock.bounds.contains(web.frame)
+                    SelfTest.log(ok ? "small video PASS" : "small video FAIL (\(dock.frame) \(web.frame))")
+                    let img = UIGraphicsImageRenderer(bounds: dock.bounds).image { _ in _ = dock.drawHierarchy(in: dock.bounds, afterScreenUpdates: true) }
+                    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("tour", isDirectory: true)
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    try? img.jpegData(compressionQuality: 0.9)?.write(to: dir.appendingPathComponent("small-video.jpg"))
                 }
             }),
             ("sign-in page: password", {
