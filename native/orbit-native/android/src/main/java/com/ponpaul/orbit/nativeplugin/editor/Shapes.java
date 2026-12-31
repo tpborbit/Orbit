@@ -132,7 +132,9 @@ final class Shapes {
         if (kind.equals("arrow")) {
             double[] q = pts != null && pts.length >= 4 ? pts : new double[] {0, 0, w, h};
             int n = q.length;
-            head(c, q[n - 4], q[n - 3], q[n - 2], q[n - 1], 8 + sw * 2, col, sw);
+            String heads = d.optString("heads", "end");
+            if (!heads.equals("none")) head(c, q[n - 4], q[n - 3], q[n - 2], q[n - 1], 8 + sw * 2, col, sw);
+            if (heads.equals("both")) head(c, q[2], q[3], q[0], q[1], 8 + sw * 2, col, sw);
         }
     }
 
@@ -215,11 +217,22 @@ final class Shapes {
         if (ls.equals("dashed")) d.put("dash", true);
         if (ls.equals("dotted")) d.put("dotted", true);
         if (kind.equals("rect")) d.put("radius", cfg.shape.optDouble("radius", 6));
+        String heads = cfg.shape.optString("heads", "end");
+        if (kind.equals("arrow") && !heads.equals("end")) d.put("heads", heads);
         return d;
     }
 
     /** the kinds in the Shapes panel: key, name */
-    static final String[][] KINDS = {{"rect", "Box"}, {"rounded", "Rounded box"}, {"ellipse", "Oval"}, {"triangle", "Triangle"}, {"diamond", "Diamond"}, {"hexagon", "Hexagon"}, {"star", "Star"}, {"line", "Line"}, {"arrow", "Arrow"}, {"double", "Two-way arrow"}, {"callout", "Speech bubble"}, {"bracket", "Bracket"}};
+    static final String[][] KINDS = {{"rect", "Rectangle"}, {"rounded", "Rounded rectangle"}, {"ellipse", "Oval"}, {"triangle", "Triangle"}, {"star", "Star"}, {"bubble", "Speech bubble"}, {"line", "Line"}, {"arrow", "Arrow"},
+        {"diamond", "Diamond"}, {"hexagon", "Hexagon"}, {"double", "Two-way arrow"}, {"bracket", "Bracket"}};
+    /** the shape tool's kind (another device may have left one this list hasn't: a rectangle then) */
+    static String kind(EdConfig cfg) {
+        String k = cfg.shape.optString("kind", "rect");
+        if (k.equals("callout")) return "bubble";
+        for (String[] a : KINDS) if (a[0].equals(k)) return k;
+        return "rect";
+    }
+    static boolean open(String kind) { return kind.equals("line") || kind.equals("arrow") || kind.equals("double"); }
 
     /** polygon points of a named shape in a w × h box, or null for the ones that aren't polygons */
     static double[] polygon(String kind, double w, double h) {
@@ -231,18 +244,34 @@ final class Shapes {
                 double[] p = new double[20];
                 for (int i = 0; i < 10; i++) {
                     double a = -Math.PI / 2 + i * Math.PI / 5, k = i % 2 == 0 ? 0.5 : 0.2;
-                    p[i * 2] = w / 2 + Math.cos(a) * w * k; p[i * 2 + 1] = h / 2 + Math.sin(a) * h * k;
+                    p[i * 2] = w / 2 + Math.cos(a) * w * k; p[i * 2 + 1] = h * 0.52 + Math.sin(a) * h * k * 1.04;
                 }
                 return p;
             }
-            case "callout": return new double[] {0, 0, w, 0, w, h * 0.74, w * 0.42, h * 0.74, w * 0.22, h, w * 0.24, h * 0.74, 0, h * 0.74};
+            case "bubble": {
+                // a rounded box over the top 78 %, a tail down at a quarter of the width
+                double bh = h * 0.78, r = Math.min(w, bh) * 0.18;
+                java.util.List<Double> o = new ArrayList<>();
+                arc(o, r, r, r, Math.PI);
+                arc(o, w - r, r, r, -Math.PI / 2);
+                arc(o, w - r, bh - r, r, 0);
+                for (double v : new double[] {w * 0.34, bh, w * 0.16, h, w * 0.2, bh}) o.add(v);
+                arc(o, r, bh - r, r, Math.PI / 2);
+                double[] p = new double[o.size()];
+                for (int i = 0; i < p.length; i++) p[i] = o.get(i);
+                return p;
+            }
             default: return null;
         }
     }
 
+    private static void arc(java.util.List<Double> o, double cx, double cy, double r, double from) {
+        for (int k = 0; k <= 4; k++) { double a = from + k * (Math.PI / 2) / 4; o.add(cx + Math.cos(a) * r); o.add(cy + Math.sin(a) * r); }
+    }
+
     /** what the shape tool makes from a drag a → b */
     static EdObj tool(EdConfig cfg, String owner, double z, double ax, double ay, double bx, double by) throws Exception {
-        String kind = cfg.shape.optString("kind", "rect");
+        String kind = kind(cfg);
         double x = Math.min(ax, bx), y = Math.min(ay, by), w = Math.max(2, Math.abs(bx - ax)), h = Math.max(2, Math.abs(by - ay));
         switch (kind) {
             case "line": case "arrow": return fromPoints(owner, z, kind, new double[] {ax, ay, bx, by}, toolData(cfg, kind, w, h));

@@ -9,6 +9,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
@@ -22,12 +23,12 @@ final class ToolPanels {
     private final EdConfig cfg;
     ToolPanels(EditorScreen s) { this.s = s; ui = s.ui; cfg = s.cfg; }
 
-    static final String[] LASERS = {"#ff2d55", "#ff9500", "#34c759", "#0a84ff", "#af52de"};
+    static final String[] LASERS = {"#ff2d55", "#ff9f0a", "#30d158", "#0a84ff", "#bf5af2", "#ffffff"};
     static final String[][] KINDS = {{"text", "Text"}, {"heading", "Heading"}, {"checklist", "Checklist"}, {"sticky", "Sticky note"}, {"callout", "Callout"}};
     static final double[] SIZES = {10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80};
     static String kindName(String k) { for (String[] a : KINDS) if (a[0].equals(k)) return a[1]; return "Text"; }
     static String fontName(String k) { for (String[] a : TextDraw.FONTS) if (a[0].equals(k)) return a[1]; return "System"; }
-    static final String[][] ONLY = {{"all", "All"}, {"pen", "Pens"}, {"pencil", "Pencil"}, {"highlighter", "Highlighter"}, {"shapes", "Shapes"}};
+    static final String[][] ONLY = {{"all", "All"}, {"pen", "Pen"}, {"pencil", "Pencil"}, {"highlighter", "Highlighter"}, {"shapes", "Shapes"}, {"text", "Text"}, {"pictures", "Pictures"}};
     static String onlyName(String k) { for (String[] a : ONLY) if (a[0].equals(k)) return a[1]; return "All"; }
     private void put(JSONObject o, String k, Object v) { ToolOptions.put(o, k, v); }
     private Ui.Pop show(View c, View anchor, double w) { Ui.Pop p = ui.pop(c, anchor, w); p.onClose = s::rebuild; return p; }
@@ -90,19 +91,54 @@ final class ToolPanels {
 
     void eraser(View anchor) {
         LinearLayout c = ui.col();
-        c.addView(ui.head("Erases"));
-        c.addView(ui.segments(new String[] {"Whole strokes", "What it touches"}, "partial".equals(cfg.eraserMode) ? 1 : 0, k -> cfg.eraserMode = k == 1 ? "partial" : "stroke"));
-        c.addView(ui.slider("Size", cfg.eraserSize, 4, 120, Ui::one, v -> cfg.eraserSize = Math.round(v)));
-        c.addView(ui.head("Only"));
-        Ui.Flow f = ui.flow(8);
         Ui.Pop[] pop = new Ui.Pop[1];
-        for (String[] a : ONLY) f.put(ui.chip(a[1], a[0].equals(cfg.eraserOnly), () -> { cfg.eraserOnly = a[0]; pop[0].close(); }), -2, ui.px(38));
-        c.addView(f);
-        c.addView(ui.toggle("Back to the pen after erasing", null, s.pages.pref("eraser-back", false), v -> s.pages.pref("eraser-back", v)));
-        LinearLayout b = ui.row();
-        b.addView(ui.button("Clear ink on page", false, () -> { pop[0].close(); s.clearPage(true); }), ui.grow(-2));
-        c.addView(b, ui.m(Ui.full(), 0, 8, 0, 0));
+        c.addView(ui.head("Mode"));
+        c.addView(ui.segments(new String[] {"Whole stroke", "Partial"}, "partial".equals(cfg.eraserMode) ? 1 : 0, k -> cfg.eraserMode = k == 1 ? "partial" : "stroke"));
+        c.addView(ui.hint("Whole stroke removes a line you touch · Partial rubs out only where you go"));
+        c.addView(ui.slider("Size", cfg.eraserSize, 4, 120, Ui::one, v -> { cfg.eraserSize = Math.round(v); s.pages.setEraserSize(cfg.eraserSize); }));
+        c.addView(ui.head("Erase only"));
+        LinearLayout chips = ui.col();
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            chips.removeAllViews();
+            Ui.Flow f = ui.flow(8);
+            for (String[] a : ONLY) f.put(ui.chip(a[1], a[0].equals(cfg.eraserOnly), () -> { cfg.eraserOnly = a[0]; fill[0].run(); }), -2, ui.px(38));
+            chips.addView(f);
+        };
+        fill[0].run();
+        c.addView(chips);
+        c.addView(ui.head("After erasing"));
+        c.addView(ui.segments(new String[] {"Stay on eraser", "Back to pen"}, s.pages.pref("eraser-back", false) ? 1 : 0, k -> s.pages.pref("eraser-back", k == 1)));
+        c.addView(ui.head("This page"));
+        c.addView(ui.button("Clear this page…", false, () -> { pop[0].close(); askClear(); }));
         pop[0] = show(c, anchor, 340);
+    }
+    /** what to clear, with how many there are of each */
+    void askClear() {
+        EdConfig.Page page = s.page();
+        int all = 0, ink = 0;
+        for (EdObj o : s.model.on(page.owner)) if (!s.model.fixed(o)) { all++; if (o.isStroke()) ink++; }
+        if (all == 0) { ui.toast("Nothing to clear on this page"); return; }
+        LinearLayout c = ui.col();
+        c.setPadding(ui.px(20), 0, ui.px(20), ui.px(18));
+        c.addView(ui.text("You can bring it back with Undo.", 15, ui.soft));
+        Ui.Pop[] pop = new Ui.Pop[1];
+        if (ink > 0 && ink < all) {
+            TextView w = ui.button("Clear writing only (" + ink + ")", false, () -> { pop[0].close(); s.clearPage(true); });
+            w.setTextColor(ui.red);
+            c.addView(w, ui.m(Ui.full(), 0, 14, 0, 0));
+        }
+        TextView e = ui.button(ink == all ? "Clear writing (" + ink + ")" : "Clear everything (" + all + ")", false, () -> { pop[0].close(); s.clearPage(false); });
+        e.setTextColor(ui.red);
+        c.addView(e, ui.m(Ui.full(), 0, ink > 0 && ink < all ? 8 : 14, 0, 0));
+        c.addView(ui.button("Cancel", false, () -> pop[0].close()), ui.m(Ui.full(), 0, 8, 0, 0));
+        pop[0] = ui.sheet("Clear page " + (s.pages.currentPage() + 1) + "?", c, 380, 0);
+    }
+    void eraserSize(View anchor, int slot) {
+        double[] z = s.pages.eraserSizes();
+        LinearLayout c = ui.col();
+        c.addView(ui.slider("Eraser · size " + (slot + 1), z[slot], 4, 120, Ui::one, v -> { cfg.eraserSize = Math.round(v); s.pages.setEraserSize(cfg.eraserSize); s.rebuild(); }));
+        show(c, anchor, 290);
     }
     void eraseOnly(View anchor) {
         List<Ui.Item> l = new ArrayList<>();
@@ -137,52 +173,97 @@ final class ToolPanels {
             try {
                 EdConfig k = new EdConfig();
                 k.shape = new JSONObject().put("kind", kind).put("stroke", cfg.dark ? "#f2f2f7" : "#1d1d1f").put("strokeWidth", 1.7).put("radius", 2);
-                Shapes.draw(c, Shapes.tool(k, "", 0, 0, kind.equals("line") || kind.equals("arrow") || kind.equals("double") ? size * 0.8 : 0, size, kind.equals("line") || kind.equals("arrow") || kind.equals("double") ? 0 : size * 0.8), false);
+                Shapes.draw(c, Shapes.tool(k, "", 0, 0, Shapes.open(kind) ? size * 0.8 : 0, size, Shapes.open(kind) ? 0 : size * 0.8), false);
             } catch (Exception ignored) {}
             c.restore();
         });
     }
 
+    /** the shape pill's choices */
+    void shapeKinds(View anchor) {
+        List<Ui.Item> l = new ArrayList<>();
+        for (String[] a : Shapes.KINDS) l.add(new Ui.Item(null, a[1], () -> { put(cfg.shape, "kind", a[0]); s.rebuild(); }).on(a[0].equals(Shapes.kind(cfg))));
+        ui.menu(anchor, "Shape", l, 240);
+    }
+
+    /** shape, line, fill, corners or arrow heads, and what happens after drawing */
     void shape(View anchor) {
         LinearLayout c = ui.col();
-        Ui.Pop[] pop = new Ui.Pop[1];
-        c.addView(ui.head("Shape"));
-        Ui.Flow f = ui.flow(6);
-        String now = cfg.shape.optString("kind", "rect");
-        for (String[] a : Shapes.KINDS) {
-            View t = shapeTile(a[0], 26);
-            t.setBackground(ui.ripple(ui.round(a[0].equals(now) ? ui.wash(ui.dark ? 0.42 : 0.24) : ui.fill, 12, false), 12));
-            t.setContentDescription(a[1]);
-            t.setOnClickListener(v -> { put(cfg.shape, "kind", a[0]); pop[0].close(); });
-            f.put(t, ui.px(70), ui.px(48));
-        }
-        c.addView(f);
-        c.addView(ui.slider("Line width", cfg.shape.optDouble("strokeWidth", 2), 0.5, 16, Ui::one, v -> put(cfg.shape, "strokeWidth", Math.round(v * 2) / 2.0)));
-        String[] styles = {"solid", "dashed", "dotted"};
-        int ls = java.util.Arrays.asList(styles).indexOf(cfg.shape.optString("lineStyle", "solid"));
-        c.addView(ui.segments(new String[] {"Solid", "Dashed", "Dotted"}, ls, k -> put(cfg.shape, "lineStyle", styles[k])), ui.m(Ui.full(), 0, 8, 0, 0));
-        if (now.equals("rect")) c.addView(ui.slider("Corners", cfg.shape.optDouble("radius", 6), 0, 40, Ui::one, v -> put(cfg.shape, "radius", Math.round(v))));
-        c.addView(ui.head("Fill"));
-        c.addView(fills());
-        c.addView(ui.slider("Opacity", cfg.shape.optDouble("opacity", 1), 0.1, 1, Ui::percent, v -> put(cfg.shape, "opacity", Math.round(v * 20) / 20.0)));
-        pop[0] = show(c, anchor, 344);
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            c.removeAllViews();
+            Runnable again = () -> { s.rebuild(); fill[0].run(); };
+            String now = Shapes.kind(cfg);
+            c.addView(ui.head("Shape"));
+            Ui.Flow f = ui.flow(6);
+            for (String[] a : Shapes.KINDS) {
+                View t = shapeTile(a[0], 26);
+                t.setBackground(ui.ripple(ui.round(a[0].equals(now) ? ui.wash(ui.dark ? 0.42 : 0.24) : ui.fill, 12, false), 12));
+                t.setContentDescription(a[1]);
+                t.setOnClickListener(v -> { put(cfg.shape, "kind", a[0]); again.run(); });
+                f.put(t, ui.px(70), ui.px(48));
+            }
+            c.addView(f);
+            c.addView(ui.head("Line"));
+            String stroke = cfg.shape.optString("stroke", "#1d1d1f");
+            Ui.Flow lc = ui.flow(4);
+            for (String x : new ColorPanel(s, "ink").palette()) lc.put(ui.dot(x, 26, x.equalsIgnoreCase(stroke), "Line colour " + x, () -> { stroke(x); again.run(); }), ui.px(38), ui.px(38));
+            FrameLayout any = ui.icon("palette", "Any line colour", 20, ui.ink, null);
+            any.setOnClickListener(v -> new ColorPanel(s, "ink").open(any, stroke, -1, x -> { stroke(x); again.run(); }));
+            lc.put(any, ui.px(38), ui.px(38));
+            c.addView(lc);
+            c.addView(ui.slider("Width", cfg.shape.optDouble("strokeWidth", 2), 0.5, 16, Ui::one, v -> { put(cfg.shape, "strokeWidth", Math.round(v * 2) / 2.0); s.rebuild(); }));
+            String[] styles = {"solid", "dashed", "dotted"};
+            c.addView(ui.segments(new String[] {"Solid", "Dashed", "Dotted"}, Math.max(0, Arrays.asList(styles).indexOf(cfg.shape.optString("lineStyle", "solid"))), k -> put(cfg.shape, "lineStyle", styles[k])), ui.m(Ui.full(), 0, 8, 0, 0));
+            if (!Shapes.open(now)) { c.addView(ui.head("Fill")); c.addView(fills()); }
+            if (now.equals("rect")) {
+                c.addView(ui.head("Corners"));
+                double[] r = {0, 6, 12, 20, 999};
+                c.addView(ui.segments(new String[] {"Square", "6", "12", "20", "Round"}, nearest(r, cfg.shape.optDouble("radius", 6)), k -> put(cfg.shape, "radius", (int) r[k])));
+            }
+            if (now.equals("arrow")) {
+                String[] h = {"end", "both", "none"};
+                c.addView(ui.head("Arrow heads"));
+                c.addView(ui.segments(new String[] {"End", "Both", "None"}, Math.max(0, Arrays.asList(h).indexOf(cfg.shape.optString("heads", "end"))), k -> put(cfg.shape, "heads", h[k])));
+            }
+            c.addView(ui.head("Drawing"));
+            if (now.equals("line") || now.equals("arrow")) c.addView(ui.toggle("Snap ends to items", null, cfg.shape.optBoolean("snap", true), v -> put(cfg.shape, "snap", v)));
+            c.addView(ui.segments(new String[] {"Stay on Shapes", "Back to pen"}, "pen".equals(cfg.shape.optString("after")) ? 1 : 0, k -> put(cfg.shape, "after", k == 1 ? "pen" : "stay")));
+            c.addView(ui.hint("Drag to draw · a tap makes one at the standard size"));
+        };
+        fill[0].run();
+        show(c, anchor, 344);
+    }
+    /** the line's colour; a fill of the same colour follows it */
+    void stroke(String colour) {
+        String was = cfg.shape.optString("stroke"), f = cfg.shape.optString("fill");
+        put(cfg.shape, "stroke", colour);
+        if (!f.isEmpty() && !was.isEmpty() && f.toLowerCase(java.util.Locale.ROOT).startsWith(was.toLowerCase(java.util.Locale.ROOT))) put(cfg.shape, "fill", colour + f.substring(Math.min(7, f.length())));
+    }
+    double[] shapeSizes() {
+        org.json.JSONArray a = cfg.shape.optJSONArray("swSizes");
+        return a != null && a.length() == 3 ? new double[] {a.optDouble(0, 1), a.optDouble(1, 2), a.optDouble(2, 4)} : new double[] {1, 2, 4};
+    }
+    void shapeSize(View anchor, int slot) {
+        double[] z = shapeSizes();
+        LinearLayout c = ui.col();
+        c.addView(ui.slider("Line · size " + (slot + 1), z[slot], 0.5, 16, Ui::one, v -> {
+            z[slot] = Math.round(v * 2) / 2.0;
+            try { cfg.shape.put("swSizes", new org.json.JSONArray().put(z[0]).put(z[1]).put(z[2])); } catch (Exception ignored) {}
+            put(cfg.shape, "strokeWidth", z[slot]);
+            s.rebuild();
+        }));
+        show(c, anchor, 290);
     }
     private LinearLayout fills() {
         String f0 = cfg.shape.optString("fill", ""), st = cfg.shape.optString("stroke", "#1d1d1f");
-        return ui.segments(new String[] {"None", "Light", "Solid"}, f0.isEmpty() ? 0 : f0.length() > 7 ? 1 : 2, k -> put(cfg.shape, "fill", k == 0 ? "" : k == 1 ? st + "33" : st));
+        return ui.segments(new String[] {"None", "Light", "Solid"}, f0.isEmpty() ? 0 : f0.length() > 7 ? 1 : 2, k -> { put(cfg.shape, "fill", k == 0 ? "" : k == 1 ? st + "33" : st); s.rebuild(); });
     }
     void fill(View anchor) {
         LinearLayout c = ui.col();
         c.addView(ui.head("Fill"));
         c.addView(fills());
-        Ui.Flow f = ui.flow(4);
-        String now = cfg.shape.optString("fill", "");
-        Ui.Pop[] pop = new Ui.Pop[1];
-        List<String> l = new ArrayList<>(new ColorPanel(s, "ink").palette());
-        l.addAll(java.util.Arrays.asList("#fff3a3", "#c9f2c7", "#bfe6ff", "#ffd1dc", "#e3d2ff", "#ffffff"));
-        for (String x : l) f.put(ui.dot(x, 28, now.startsWith(x), "Fill " + x, () -> { put(cfg.shape, "fill", now.length() > 7 ? x + now.substring(7) : x); pop[0].close(); }), ui.px(36), ui.px(38));
-        c.addView(f, ui.m(Ui.full(), 0, 10, 0, 0));
-        pop[0] = show(c, anchor, 300);
+        show(c, anchor, 300);
     }
 
     /** Style, Height and Spacing for the next underline */
@@ -302,16 +383,64 @@ final class ToolPanels {
 
     void laser(View anchor) {
         LinearLayout c = ui.col();
-        c.addView(ui.head("Look"));
-        String[] k = {"line", "dot", "spotlight"};
-        c.addView(ui.segments(new String[] {"Line", "Dot", "Spotlight"}, java.util.Arrays.asList(k).indexOf(s.pages.laserLook()), i -> { s.pages.setLaser(null, k[i]); s.pages.clearLaser(); }));
-        c.addView(ui.head("Colour"));
-        Ui.Flow f = ui.flow(4);
-        Ui.Pop[] pop = new Ui.Pop[1];
-        for (String x : LASERS) f.put(ui.dot(x, 28, x.equalsIgnoreCase(s.pages.laserColour()), "Laser colour " + x, () -> { s.pages.setLaser(x, null); pop[0].close(); }), ui.px(40), ui.px(40));
-        c.addView(f);
-        c.addView(ui.toggle("Keep the line until I clear it", null, "stay".equals(s.pages.laserMode()), v -> { try { cfg.options.put("laser", new JSONObject().put("mode", v ? "stay" : "fade")); } catch (Exception ignored) {} s.pages.clearLaser(); }));
-        pop[0] = show(c, anchor, 300);
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            c.removeAllViews();
+            String look = s.pages.laserLook();
+            c.addView(ui.head("Look"));
+            LinearLayout looks = ui.row();
+            for (String[] a : LOOKS) {
+                LinearLayout t = ui.col();
+                t.setGravity(Gravity.CENTER);
+                View i = new View(s.getContext());
+                i.setBackground(new Icon(a[2], ui.px(22), ui.ink));
+                t.addView(i, ui.size(24, 24));
+                TextView n = ui.text(a[1], 12, ui.ink);
+                n.setGravity(Gravity.CENTER);
+                t.addView(n);
+                t.setBackground(ui.ripple(ui.round(a[0].equals(look) ? ui.wash(ui.dark ? 0.42 : 0.24) : ui.fill, 12, false), 12));
+                t.setContentDescription(a[1]);
+                t.setOnClickListener(v -> { s.pages.setLaser(null, a[0]); s.pages.clearLaser(); s.rebuild(); fill[0].run(); });
+                looks.addView(t, ui.m(ui.grow(64), 0, 0, 6, 0));
+            }
+            c.addView(looks);
+            if (look.equals("pointer")) {
+                String[] k = {"grey", "white", "pen"};
+                c.addView(ui.head("Colour"));
+                c.addView(ui.segments(new String[] {"Grey", "White", "Pen colour"}, Math.max(0, Arrays.asList(k).indexOf(s.pages.pointerColour())), i -> { s.pages.setPointerColour(k[i]); s.rebuild(); }));
+            } else if (look.equals("spotlight")) {
+                c.addView(ui.slider("Darkness", s.pages.laserNumber("spotlight-dark", 0.55f) * 100, 20, 90, v -> Math.round(v / 5) * 5 + "%", v -> { s.pages.laserNumber("spotlight-dark", Math.round(v / 5) * 5 / 100.0); s.rebuild(); }));
+                c.addView(ui.head("Circle size"));
+                double[] r = {0.1, 0.16, 0.24};
+                c.addView(ui.segments(new String[] {"Small", "Medium", "Large"}, nearest(r, s.pages.laserNumber("spotlight-size", 0.16f)), i -> s.pages.laserNumber("spotlight-size", r[i])));
+            } else {
+                c.addView(ui.head("Colour"));
+                Ui.Flow f = ui.flow(4);
+                List<String> pal = new ArrayList<>(Arrays.asList(LASERS));
+                String now = s.pages.laserColour().toLowerCase(java.util.Locale.ROOT);
+                if (!pal.contains(now)) pal.set(pal.size() - 1, now);
+                for (String x : pal) f.put(ui.dot(x, 28, x.equalsIgnoreCase(now), "Laser colour " + x, () -> { s.pages.setLaser(x, null); s.rebuild(); fill[0].run(); }), ui.px(40), ui.px(40));
+                FrameLayout any = ui.icon("palette", "Any colour", 20, ui.ink, null);
+                any.setOnClickListener(v -> new ColorPanel(s, "ink").open(any, now, -1, x -> { s.pages.setLaser(x, null); s.rebuild(); fill[0].run(); }));
+                f.put(any, ui.px(40), ui.px(40));
+                c.addView(f);
+                c.addView(ui.head("Size"));
+                double[] z = {0.7, 1, 1.6};
+                c.addView(ui.segments(new String[] {"Thin", "Medium", "Bold"}, nearest(z, s.pages.laserNumber("laser-size", 1)), i -> s.pages.laserNumber("laser-size", z[i])));
+                c.addView(ui.head("Trail"));
+                c.addView(ui.segments(new String[] {"Fade", "Stay"}, "stay".equals(s.pages.laserMode()) ? 1 : 0, i -> laserStay(i == 1)));
+                c.addView(ui.slider("Lasts", s.pages.laserNumber("laser-trail", 0.7f), 0.3, 3, v -> String.format(java.util.Locale.US, "%.1f s", v), v -> s.pages.laserNumber("laser-trail", Math.round(v * 10) / 10.0)));
+                c.addView(ui.hint("How long the line lasts behind the dot when it fades"));
+            }
+        };
+        fill[0].run();
+        show(c, anchor, 340);
+    }
+    static final String[][] LOOKS = {{"dot", "Dot", "circle-dot"}, {"pointer", "Pointer", "mouse-pointer-2"}, {"spotlight", "Spotlight", "spotlight"}};
+    private static int nearest(double[] l, double v) { int k = 0; for (int i = 1; i < l.length; i++) if (Math.abs(l[i] - v) < Math.abs(l[k] - v)) k = i; return k; }
+    void laserStay(boolean on) {
+        try { cfg.options.put("laser", new JSONObject().put("mode", on ? "stay" : "fade")); } catch (Exception ignored) {}
+        s.pages.clearLaser();
     }
 
     // MARK: text

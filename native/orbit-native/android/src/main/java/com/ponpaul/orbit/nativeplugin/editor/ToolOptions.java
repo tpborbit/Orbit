@@ -43,10 +43,13 @@ final class ToolOptions {
         }
         switch (t) {
             case "eraser": {
-                double[] z = {8, 16, 34};
-                for (int i = 0; i < 3; i++) { double w = z[i]; size(i, w, 0.6, Math.abs(cfg.eraserSize - w) < w * 0.25, v -> { cfg.eraserSize = w; s.rebuild(); }); }
-                chip("partial".equals(cfg.eraserMode) ? "Parts" : "Strokes", "Erase whole strokes or parts", b -> { cfg.eraserMode = "partial".equals(cfg.eraserMode) ? "stroke" : "partial"; s.rebuild(); s.ui.toast("partial".equals(cfg.eraserMode) ? "Erases only what it touches" : "Erases whole strokes"); });
-                chip(ToolPanels.onlyName(cfg.eraserOnly) + " ▾", "What the eraser takes", p::eraseOnly);
+                boolean part = "partial".equals(cfg.eraserMode);
+                View seg = ui.segments(new String[] {"Stroke", "Partial"}, part ? 1 : 0, k -> { cfg.eraserMode = k == 1 ? "partial" : "stroke"; });
+                if (v) chip(part ? "Partial" : "Stroke", "Erase whole strokes or parts", b -> { cfg.eraserMode = part ? "stroke" : "partial"; s.rebuild(); });
+                else add(seg, 132, 40, 4);
+                double[] z = s.pages.eraserSizes();
+                for (int i = 0; i < 3; i++) { final int k = i; size(i, z[i], 0.45, s.pages.eraserSlot() == i, x -> { if (s.pages.eraserSlot() == k) p.eraserSize(x, k); else { s.pages.useEraserSize(k); s.rebuild(); } }); }
+                chip("Only " + (cfg.eraserOnly.equals("all") ? "" : ToolPanels.onlyName(cfg.eraserOnly) + " ") + "▾", "Only", p::eraseOnly);
                 more(p::eraser);
                 break;
             }
@@ -59,18 +62,13 @@ final class ToolOptions {
                 break;
             }
             case "shape": {
-                String kind = cfg.shape.optString("kind", "rect");
+                String kind = Shapes.kind(cfg);
                 shape(kind, p);
-                colours("ink", cfg.shape.optString("stroke", "#1d1d1f"), c -> {
-                    String was = cfg.shape.optString("stroke"), f = cfg.shape.optString("fill");
-                    put(cfg.shape, "stroke", c);
-                    if (!f.isEmpty() && f.toLowerCase().startsWith(was.toLowerCase())) put(cfg.shape, "fill", c + f.substring(Math.min(7, f.length())));
-                    s.rebuild();
-                });
+                lineDot(cfg.shape.optString("stroke", "#1d1d1f"), c -> { p.stroke(c); s.rebuild(); });
+                if (!Shapes.open(kind)) fillButton(p);
                 line();
-                fillButton(p);
-                double[] w = {1.5, 3, 6};
-                for (int i = 0; i < 3; i++) { double k = w[i]; size(i, k, 2.4, Math.abs(cfg.shape.optDouble("strokeWidth", 2) - k) < 0.6, v -> { put(cfg.shape, "strokeWidth", k); s.rebuild(); }); }
+                double[] w = p.shapeSizes();
+                for (int i = 0; i < 3; i++) { final int k = i; double sz = w[i]; size(i, sz, 2.4, Math.abs(cfg.shape.optDouble("strokeWidth", 2) - sz) < 0.01, x -> { if (Math.abs(cfg.shape.optDouble("strokeWidth", 2) - sz) < 0.01) p.shapeSize(x, k); else { put(cfg.shape, "strokeWidth", sz); s.rebuild(); } }); }
                 more(p::shape);
                 break;
             }
@@ -106,12 +104,21 @@ final class ToolOptions {
                 break;
             }
             case "laser": {
-                String[][] looks = {{"line", "Line", "pencil-line"}, {"dot", "Dot", "circle-dot"}, {"spotlight", "Spotlight", "spotlight"}};
-                for (String[] k : looks) icon(k[2], k[1], k[0].equals(s.pages.laserLook()), () -> { s.pages.setLaser(null, k[0]); s.pages.clearLaser(); s.rebuild(); });
+                String look = s.pages.laserLook();
+                for (String[] k : ToolPanels.LOOKS) icon(k[2], k[1], k[0].equals(look), () -> { s.pages.setLaser(null, k[0]); s.pages.clearLaser(); s.rebuild(); });
                 line();
-                for (String c : ToolPanels.LASERS) dot(c, c.equalsIgnoreCase(s.pages.laserColour()), "Laser colour " + c, () -> { s.pages.setLaser(c, null); s.rebuild(); });
-                boolean stay = "stay".equals(s.pages.laserMode());
-                chip(stay ? "Stays" : "Fades", "The line fades, or stays until you clear it", b -> { try { cfg.options.put("laser", new JSONObject().put("mode", stay ? "fade" : "stay")); } catch (Exception ignored) {} s.pages.clearLaser(); s.rebuild(); });
+                if (look.equals("spotlight")) chip(Math.round(s.pages.laserNumber("spotlight-dark", 0.55f) * 100) + "%", "Spotlight darkness", p::laser);
+                else {
+                    View[] d = new View[1];
+                    d[0] = ui.dot(look.equals("pointer") ? s.pages.pointerHex() : s.pages.laserColour(), 24, true, look.equals("pointer") ? "Pointer colour" : "Laser colour", () -> p.laser(d[0]));
+                    l.addView(d[0], bar.cell(38, 42));
+                }
+                if (look.equals("dot")) {
+                    boolean stay = "stay".equals(s.pages.laserMode());
+                    if (v) chip(stay ? "Stay" : "Fade", "The line fades, or stays until you clear it", b -> { p.laserStay(!stay); s.rebuild(); });
+                    else add(ui.segments(new String[] {"Fade", "Stay"}, stay ? 1 : 0, k -> p.laserStay(k == 1)), 120, 40, 4);
+                }
+                more(p::laser);
                 break;
             }
             case "text": {
@@ -222,7 +229,7 @@ final class ToolOptions {
         View b = p.shapeTile(kind, 22);
         b.setBackground(ui.ripple(ui.round(ui.fill, 10, false), 10));
         b.setContentDescription("Shape: " + kind);
-        b.setOnClickListener(p::shape);
+        b.setOnClickListener(p::shapeKinds);
         add(b, 40, 36, 5);
     }
     private void fillButton(ToolPanels p) {

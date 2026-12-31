@@ -83,4 +83,42 @@ public class EditorToolsTest {
         r.draw(true, 80, 620, 400, 640); r.s.rebuild(); r.shot("photo");
         r.tap("Customise washi"); r.shot("photo-panel");
     }
+
+    @Test public void eraserLaserShapes() throws Exception {
+        Rig r = new Rig("els", false, paper());
+        r.tap("Eraser"); r.shot("eraser-bar");
+        r.tap("More for this tool"); r.shot("eraser-panel"); r.s.ui.closeAll(); r.settle();
+        r.s.cfg.eraserOnly = "text"; r.s.rebuild();
+        int texts = r.count("text"), shapes = r.count("shape");
+        r.draw(true, 80, 70, 120, 90);
+        assertTrue("the eraser set to Text takes a text box", r.count("text") < texts);
+        assertEquals(shapes, r.count("shape"));
+        r.tap("More for this tool"); r.tap("Clear this page…"); r.shot("clear");
+        r.tap("Clear everything (" + r.s.model.on("d1:p1").size() + ")");
+        assertEquals(0, r.s.model.on("d1:p1").size());
+        r.tap("Laser pointer"); r.shot("laser-bar");
+        r.tap("More for this tool"); r.shot("laser-panel");
+        r.tap("Pointer"); r.shot("pointer-panel"); r.tap("Spotlight"); r.shot("spot-panel"); r.tap("Dot"); r.s.ui.closeAll(); r.settle();
+        assertEquals("dot", r.s.pages.laserLook());
+        r.draw(true, 100, 200, 300, 300);
+        assertEquals(0, r.count("stroke"));
+        r.tap("Shapes"); r.shot("shape-bar");
+        r.tap("More for this tool"); r.shot("shape-panel");
+        r.tap("Arrow"); r.tap("Both"); r.s.ui.closeAll(); r.settle();
+        r.draw(true, 80, 300, 300, 300);
+        assertEquals("both", r.last("shape").data().getString("heads"));
+        for (String[] k : Shapes.KINDS) { r.s.cfg.shape.put("kind", k[0]); int n = r.count("shape"); r.draw(true, 330, 430, 440, 520); assertEquals(k[0], n + 1, r.count("shape")); }
+        r.s.cfg.shape.put("kind", "bubble"); r.s.cfg.shape.put("after", "pen");
+        r.draw(true, 80, 560, 240, 660);
+        assertEquals("polygon", r.last("shape").data().getString("kind"));
+        assertEquals("fountain", r.s.pages.tool);
+        r.shot("shapes-drawn");
+        // hold still: a circle-ish loop becomes an oval; a box held and turned keeps its turn
+        float[] c = r.s.pages.toScreen(r.s.page(), 300, 640);
+        float[] xy = new float[2 * 41];
+        for (int i = 0; i <= 40; i++) { double a = i * Math.PI / 20; xy[i * 2] = c[0] + (float) (70 * Math.cos(a)); xy[i * 2 + 1] = c[1] + (float) (45 * Math.sin(a)); }
+        int n = r.count("shape");
+        r.touch(true, 700, xy);
+        assertEquals(n + 1, r.count("shape"));
+    }
 }

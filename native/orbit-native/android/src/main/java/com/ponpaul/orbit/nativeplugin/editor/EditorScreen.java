@@ -128,6 +128,7 @@ public final class EditorScreen extends FrameLayout {
                     case "tap-undo": if (model.canUndo()) { undo(); ui.toast("Undo"); } return;
                     case "tap-redo": if (model.canRedo()) { redo(); ui.toast("Redo"); } return;
                     case "tap-ink": recordings.jumpTo((long) kv[1]); return;
+                    case "drew-shape": setTool(cfg.penType); return;
                     case "erased": if (prefs.getBoolean("eraser-back", false) && pages.tool.equals("eraser")) setTool(cfg.penType); return;
                     default: cmd(c, kv);
                 }
@@ -412,7 +413,7 @@ public final class EditorScreen extends FrameLayout {
 
     void selectAll() { int n = pages.selectAll(page()); if (n == 0) ui.toast("Nothing on this page yet"); else if (!pages.tool.equals("lasso")) { pages.tool = cfg.tool = "lasso"; rebuild(); } }
     void tapes(boolean open) { int n = pages.tapeAll(page(), open); ui.toast(n == 0 ? (open ? "Nothing covered on this page" : "Nothing to cover on this page") : open ? "Revealed " + n : "Covered " + n); }
-    void clearPage(boolean inkOnly) { int n = pages.clearPage(page(), inkOnly); if (n == 0) ui.toast("Nothing to clear"); else ui.toast("Page cleared", "Undo", this::undo); }
+    void clearPage(boolean inkOnly) { pages.clearSelection(); int n = pages.clearPage(page(), inkOnly); if (n == 0) ui.toast("Nothing to clear on this page"); else ui.toast(n == 1 ? "1 item cleared" : n + " items cleared", "Undo", this::undo); }
     void hintOnce(String key, String text) { if (prefs.getBoolean("hint-" + key, false)) return; prefs.edit().putBoolean("hint-" + key, true).apply(); ui.toast(text); }
 
     // MARK: talking to the web app
