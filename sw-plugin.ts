@@ -1,3 +1,5 @@
+import { rmSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { Plugin } from 'vite'
 
 /**
@@ -55,6 +57,9 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url)
   if (url.origin !== self.location.origin) return // YouTube etc. always go to the network
   if (req.mode === 'navigate') {
+    // the website, help and privacy pages are not the app: never keep them as its saved copy
+    const app = new URL(self.registration.scope).pathname
+    if (url.pathname !== app && url.pathname !== app + 'index.html') return
     // Network first for the page so updates arrive; cached copy when offline.
     // (a Wi-Fi without internet can hang for a long time: after 3 s use the saved copy)
     const cached = () => caches.match('./index.html', { ignoreVary: true })
@@ -77,5 +82,16 @@ self.addEventListener('fetch', (e) => {
 `
       this.emitFile({ type: 'asset', fileName: 'sw.js', source })
     },
+  }
+}
+
+/** The website (public/samut) is only for the web: the copy inside the iPad and iPhone app leaves it out. */
+export function websiteOnlyOnline(): Plugin {
+  let out = 'dist'
+  return {
+    name: 'samut-website-online',
+    apply: 'build',
+    configResolved(c) { out = resolve(c.root, c.build.outDir) },
+    closeBundle() { if (!process.env.VERCEL) rmSync(resolve(out, 'samut'), { recursive: true, force: true }) },
   }
 }
