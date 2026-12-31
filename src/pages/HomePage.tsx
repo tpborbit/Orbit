@@ -1,7 +1,7 @@
 /* Today, as on the iPhone and iPad (Shell/ShellToday.swift): numbers at the top, the day as a timeline, the study
  * log, today's plan and focus, schedule and notebooks, the week, then flashcards. Customise shows, hides and
  * orders the cards. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { addDays, format, startOfDay } from 'date-fns'
@@ -88,7 +88,14 @@ function useCards() {
 
 export function HomePage() {
   const nav = useNavigate()
-  const now = useFocus((s) => s.now)
+  // the focus store's clock only moves while a timer runs; this one moves the day line and "tomorrow" along
+  const ticked = useFocus((s) => s.now)
+  const [minute, setMinute] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setMinute(Date.now()), 60_000)
+    return () => clearInterval(t)
+  }, [])
+  const now = Math.max(ticked, minute)
   const timer = useFocus((s) => s.timer)
   const today = toDateKey()
   const tasks = useLiveQuery(() => db.tasks.toArray(), []) ?? []
