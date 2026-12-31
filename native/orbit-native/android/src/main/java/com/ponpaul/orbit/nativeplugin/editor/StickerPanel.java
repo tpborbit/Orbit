@@ -44,7 +44,6 @@ final class StickerPanel {
     private LinearLayout body;
     private TextView status;
     static int tab = 0; // 0 Samut, 1 My stickers, 2 GIFs
-    Runnable fromPage;
     private boolean removing;
     private JSONArray packs, mine;
     /** the packs are drawn once per run of the app */
@@ -201,18 +200,9 @@ final class StickerPanel {
                 edit.setOnClickListener(v -> { removing = !removing; refresh(); });
                 bar.addView(edit);
             }
-            if (fromPage != null) {
-                TextView page = text("From this page", 15, true);
-                page.setTextColor(accent);
-                page.setMinHeight(px(44));
-                page.setGravity(Gravity.CENTER_VERTICAL);
-                page.setContentDescription("From this page");
-                page.setOnClickListener(v -> { dlg.dismiss(); fromPage.run(); });
-                body.addView(page);
-            }
             body.addView(bar);
             if (mine == null) { status.setText("Loading your stickers…"); return; }
-            status.setText(mine.length() == 0 ? "Pictures you save as stickers appear here." : removing ? "Tap a sticker to remove it." : "Tap a sticker to add it to the page.");
+            status.setText(mine.length() == 0 ? "Make one from a drawing or a picture on your page, or add from Photos." : removing ? "Tap a sticker to remove it." : "Tap a sticker to add it to the page.");
             GridLayout g = grid(cols);
             for (int j = 0; j < mine.length(); j++) {
                 JSONObject it = mine.optJSONObject(j);

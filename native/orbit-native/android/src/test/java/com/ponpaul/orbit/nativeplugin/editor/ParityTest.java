@@ -90,7 +90,7 @@ public class ParityTest {
         Rig r = rig("par-small");
         more(r, "Around the pages"); r.tap("Dark theme"); r.tap("Black"); assertEquals("#000000", r.s.prefs.getString("desk-dark", ""));
         r.s.ui.closeAll(); r.settle();
-        r.tap("Pictures"); r.shot("add-picture"); assertTrue(r.has("Camera") && r.has("Photos") && r.has("Files") && r.has("Remove background before adding"));
+        r.tap("Image"); r.shot("add-picture"); assertTrue(r.has("Camera") && r.has("Photos") && r.has("Files") && r.has("Remove background before adding"));
         r.s.ui.closeAll(); r.settle();
         r.tap("Rename Pharmacology L8"); r.shot("rename"); assertTrue(r.has("Rename")); r.s.ui.closeAll(); r.settle();
         more(r, "Export / Share…"); r.tap("Images (PNG)"); r.tap("PDF"); r.tap("Flattened"); r.tap("Writing, shapes, text and cards"); r.shot("export"); r.tap("Print");
