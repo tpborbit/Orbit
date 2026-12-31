@@ -62,7 +62,7 @@ public class EditorPanelsTest {
 
     @Test public void menus() throws Exception {
         Rig r = new Rig("menu", false, Rig.config(false));
-        r.tap("More"); r.shot("more"); r.tap("Export / Share…"); r.shot("export"); r.tap("Samut file"); r.tap("Share…");
+        r.tap("More"); r.shot("more"); r.tap("Export / Share…"); r.shot("export"); r.tap("Samut file"); r.tap("Share / Save");
         assertEquals("orbit", r.cmd("export").optString("format")); r.s.ui.closeAll(); r.settle();
         r.tap("Search"); r.s.search.typeForTest("select"); r.settle();
         r.s.applyExtras(new JSONObject("{search:{q:'select',hits:[{pageId:'p2',snippet:'…selective blockers…',rects:[{x:100,y:100,width:60,height:14}]}]}}")); r.shot("search"); r.tap("Next result"); r.tap("Next result"); r.tap("Close search");
@@ -89,4 +89,17 @@ public class EditorPanelsTest {
         r.tap("More"); r.tap("Make a handout"); r.shot("handout"); r.tap("2 slides, lines beside"); assertEquals(2, r.cmd("handout").optInt("per"));
         r.s.back(); assertEquals("back", r.closed);
     }
+
+    @Test public void exportChoices() throws Exception {
+        assertEquals("[0, 1, 2, 4, 7, 8, 9]", ExportSheet.parseRange("1-3, 5, 8-", 10).toString());
+        assertEquals(null, ExportSheet.parseRange("1-3, x", 10));
+        assertEquals("1-3, 5", ExportSheet.rangeText(new java.util.TreeSet<>(java.util.Arrays.asList(0, 1, 2, 4))));
+        Rig r = new Rig("export", false, Rig.config(false));
+        r.s.prefs.edit().clear().commit();
+        r.tap("More"); r.tap("Export / Share…"); r.tap("Choose"); r.shot("choose");
+        r.tap("Page 3 tile"); r.tap("Images (PNG)"); r.tap("Share / Save");
+        assertEquals("[\"p1\",\"p3\"]", r.cmd("export").optJSONArray("pageIds").toString());
+        assertEquals("png", r.cmd("export").optString("format"));
+    }
 }
+
