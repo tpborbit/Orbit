@@ -300,7 +300,8 @@ extension EditorViewController {
             self.clearSelection()
             self.openInkWords(items.map { $0.id })
         }]
-        let more = UIMenu(children: editInk + convert + toHand + layerMove + [
+        let toSticker: [UIMenuElement] = items.contains { canBeSticker($0) } ? [stickerMenu(items.map { $0.id })] : []
+        let more = UIMenu(children: toSticker + editInk + convert + toHand + layerMove + [
             UIAction(title: "Cut", image: icon("scissors", size: 18)) { [weak self] _ in self?.copySelection(); self?.deleteSelection() },
             UIAction(title: "Copy", image: icon("copy", size: 18)) { [weak self] _ in self?.copySelection() },
             UIAction(title: "Duplicate", image: icon("files", size: 18)) { [weak self] _ in self?.duplicateSelection() },
@@ -342,6 +343,7 @@ extension EditorViewController {
         selectionBar = bar
         layoutSelectionBar()
         if fresh { OrbitMotion.arrive(bar, dy: -8, scale: 0.97) }
+        offerSticker()
     }
 
     func setShapeWidth(_ w: Double) {
@@ -509,8 +511,13 @@ extension EditorViewController {
         if let pid = link["pageId"] as? String, let i = config.pages.firstIndex(where: { $0.id == pid }) { acts.append(("Go to linked page \(i + 1)", .default, { [weak self] in self?.go(to: i, animated: true) })) }
         if !o.locked { acts.append((link.isEmpty ? "Add link…" : "Edit link…", .default, { [weak self] in self?.editLink(o) })) }
         if o.type == "comment" { acts.append(("Open comment", .default, { [weak self] in self?.openComment(o) })) }
-        if o.type == "image", let fid = o.data["fileId"] as? String {
-            acts.append(("Save to My stickers", .default, { [weak self] in self?.onCommand?(["cmd": "save-sticker", "fileId": fid]) }))
+        if canBeSticker(o) {
+            acts.append(("Save as sticker…", .default, { [weak self, weak page] in
+                guard let self = self, let page = page else { return }
+                DispatchQueue.main.async { self.askSticker(ids, at: p, in: page) }
+            }))
+        }
+        if o.type == "image" {
             acts.append(("Text in picture (OCR)", .default, { [weak self] in self?.readTextInPicture(o, on: page) }))
             if !o.locked {
                 acts.append(("Crop…", .default, { [weak self] in self?.openCrop(o) }))

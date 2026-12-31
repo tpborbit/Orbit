@@ -956,6 +956,7 @@ extension EditorViewController {
         if let i = all.firstIndex(where: { $0.0 == "close editor → home (pets)" }) { all.insert(contentsOf: flashcardSelfTestSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0 == "close editor → home (pets)" }) { all.insert(contentsOf: practiceSelfTestSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0 == "close editor → home (pets)" }) { all.insert(contentsOf: handwritingSelfTestSteps(), at: i) }
+        if let i = all.firstIndex(where: { $0.0 == "close editor → home (pets)" }) { all.insert(("own sticker from a drawing", { [weak self] in self?.testSticker() }), at: i) }
         if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.handwritingShellSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0.hasPrefix("native shell: Notebooks (stays") }) { all.insert(contentsOf: EditorViewController.todayShellSteps(), at: i) }
         if let i = all.firstIndex(where: { $0.0 == "native shell: collapse the sidebar" }) { all.insert(contentsOf: EditorViewController.designPictureSteps(), at: i) }

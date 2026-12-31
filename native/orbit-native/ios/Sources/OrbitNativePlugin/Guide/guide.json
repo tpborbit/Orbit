@@ -1145,9 +1145,9 @@
     },
     {
      "id": "save-a-picture-as-sticker",
-     "title": "Save a picture as sticker",
-     "how": "Hold a picture and tap Save to My stickers.",
-     "where": "Notebook › picture hold menu"
+     "title": "Make your own stickers",
+     "how": "Circle a drawing or a picture with the lasso, tap ⋯ and Save as sticker. Or open Stickers › My stickers › From this page.",
+     "where": "Notebook › lasso › ⋯"
     },
     {
      "id": "insert-planner-cards",

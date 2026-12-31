@@ -917,10 +917,19 @@ final class StickerPanelController: UIViewController, UICollectionViewDataSource
             e.title = editingMine ? "Done" : "Edit"
             let edit = UIButton(configuration: e)
             edit.addAction(UIAction { [weak self] _ in self?.editingMine.toggle(); self?.refresh() }, for: .touchUpInside)
-            let r = UIStackView(arrangedSubviews: [add, UIView(), edit])
+            c.title = "From this page"
+            c.image = UIImage(systemName: "lasso")
+            let page = UIButton(configuration: c)
+            page.accessibilityIdentifier = "sticker-from-page"
+            page.addAction(UIAction { [weak self] _ in
+                let h = self?.host
+                self?.dismiss(animated: true) { h?.stickerFromPage() }
+            }, for: .touchUpInside)
+            let r = UIStackView(arrangedSubviews: [page, add, UIView(), edit])
+            r.spacing = 8
             keyRow.addArrangedSubview(r)
             keyRow.isHidden = false
-            if mine.isEmpty { status.text = "Pictures and GIFs you add here stay on this device and in your sync." }
+            if mine.isEmpty { status.text = "Make one from a drawing or a picture on your page, or add from Photos." }
         }
         // Orbit's stickers are drawn the first time the panel opens: say so instead of an empty grid
         if t == 0 && packList.isEmpty { status.text = "Getting Samut’s stickers ready…" }

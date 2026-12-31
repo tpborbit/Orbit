@@ -50,6 +50,8 @@ final class EditorViewController: UIViewController, UIScrollViewDelegate, UIPenc
     var tool: Tool
     /// a plan ended and this notebook isn't one of the chosen ones (EditorReading.swift)
     var readingOnly = false
+    /// My stickers › From this page was tapped: the next thing circled is asked about (EditorSticker.swift)
+    var stickerWanted = false
     var readingBar: UIView?
     var toolBeforeReading: Tool?
     var pencilInput: PencilInput?
