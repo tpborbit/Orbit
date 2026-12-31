@@ -374,10 +374,13 @@ export async function openNativeEditor(
   // another one is still opening (a quick double tap, two windows): wait for it rather than the web editor
   for (let i = 0; opening && i < 240; i++) await new Promise((r) => setTimeout(r, 50))
   if (opening) return { reason: isIosApp ? 'back' : 'classic' }
-  // a locked notebook: Face ID or the lock password first
-  if (doc.locked && isIosApp) {
-    const r = await OrbitNative.notebookUnlock({ id: doc.id, title: doc.title }).catch(() => ({ ok: false }))
-    if (!r.ok) return { reason: 'back' }
+  // a locked notebook: Face ID or the lock password first (Android: fingerprint, face or screen lock)
+  if (doc.locked && (isIosApp || isAndroidApp)) {
+    const r: { ok: boolean; reason?: string } = await OrbitNative.notebookUnlock({ id: doc.id, title: doc.title }).catch(() => ({ ok: false }))
+    if (!r.ok) {
+      if (r.reason) void import('../../components/glass').then((m) => m.toast(r.reason!, 'error'))
+      return { reason: 'back' }
+    }
   }
   opening = true
   openCount++

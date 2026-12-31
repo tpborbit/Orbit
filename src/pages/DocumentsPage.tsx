@@ -5,9 +5,9 @@ import { IconPickerDialog, IconView } from '../features/icons/customIcons'
 import { DocDragGhost, consumeDragClick, startDocDrag, useDocDrag } from '../features/folders/docDrag'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
-import { CheckSquare, Ellipsis, Flag, FileUp, FolderInput, FolderPlus, ListTodo, NotebookPen, Plus, Star, Trash2 } from 'lucide-react'
+import { CheckSquare, Ellipsis, Flag, FileUp, FolderInput, FolderPlus, ListTodo, Lock, NotebookPen, Plus, Star, Trash2 } from 'lucide-react'
 import { db } from '../db/db'
-import { isIosApp } from '../native'
+import { OrbitNative, isAndroidApp, isIosApp } from '../native'
 import { useNativeDocDrag } from '../features/folders/nativeDocDrag'
 import { duplicateDocument } from '../db/repo'
 import { trashDocument, trashFolder } from '../db/trash'
@@ -489,6 +489,17 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
   const [moving, setMoving] = useState(false)
   const [coverPick, setCoverPick] = useState(false)
   const first = doc.pages[0]
+  // Android: locking and unlocking both ask for the phone's own lock first (the iPad's Lock… / Remove lock…)
+  const toggleLock = async () => {
+    const r: { ok: boolean; reason?: string } = await OrbitNative.notebookUnlock({ id: doc.id, title: doc.title }).catch(() => ({ ok: false }))
+    if (!r.ok) {
+      if (r.reason) toast(r.reason, 'error')
+      return
+    }
+    await db.documents.update(doc.id, { locked: !doc.locked })
+    if (!doc.locked) toast(`“${doc.title}” locked`, 'success')
+  }
+  const hidden = isAndroidApp && !!doc.locked
   return (
     <div className="relative" data-doc-card data-doc-title={doc.title}>
       <button
@@ -511,7 +522,11 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
           </span>
         )}
         <div ref={coverRef} data-doc-cover-of={doc.id} className="flex aspect-[4/3] items-center justify-center rounded-[14px] p-1.5 transition-transform group-hover:-translate-y-1">
-          {doc.cover ? (
+          {hidden ? (
+            <div className="flex h-full w-full items-center justify-center rounded-[6px] bg-[var(--text-2)]/15" data-testid="locked-cover">
+              <Lock size={40} aria-label="Locked" />
+            </div>
+          ) : doc.cover ? (
             <DocCover doc={doc} />
           ) : first ? (
             <PageThumb
@@ -558,6 +573,7 @@ function DocCard({ doc, selecting, picked, onToggle, onHold }: { doc: OrbitDocum
           ['Move to folder…', () => setMoving(true)],
           [doc.cover ? 'Change cover…' : 'Set cover…', () => setCoverPick(true)],
           ['Details & links…', () => setInfo(true)],
+          ...(isAndroidApp ? [[doc.locked ? 'Remove lock…' : 'Lock…', () => void toggleLock()]] : []),
           [
             'Duplicate',
             async () => {

@@ -91,7 +91,7 @@ interface OrbitNativePlugin {
   /** backup folders the person turned on (iCloud Drive, Google Drive, OneDrive, any folder in Files) */
   backupTargets(): Promise<{ on: boolean; targets: string[]; last: number }>
   /** a locked notebook: Face ID or the lock password (true once unlocked, until Orbit goes to the background) */
-  notebookUnlock(o: { id: string; title: string }): Promise<{ ok: boolean }>
+  notebookUnlock(o: { id: string; title: string }): Promise<{ ok: boolean; reason?: string }>
   /** speech to text on the iPad (on-device when the language allows): lines with their times */
   transcribe(o: { data: string; type: string; lang: string }): Promise<{ lines: { t: number; text: string }[]; lang: string }>
   /** one notebook's Orbit file (base64) into every backup folder that's on */
