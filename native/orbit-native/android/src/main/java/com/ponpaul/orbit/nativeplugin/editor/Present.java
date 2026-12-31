@@ -41,6 +41,16 @@ final class Present extends FrameLayout {
         OrbitShell.systemBars((android.app.Activity) s.getContext(), s.ui.desk, s.ui.desk, s.cfg.dark);
         return true;
     }
+    /** a keyboard or clicker: arrows and Space turn, Esc stops */
+    static boolean key(EditorScreen s, int k) {
+        if (now == null || now.s != s) return false;
+        switch (k) {
+            case android.view.KeyEvent.KEYCODE_DPAD_LEFT: case android.view.KeyEvent.KEYCODE_DPAD_UP: case android.view.KeyEvent.KEYCODE_PAGE_UP: now.turn(-1); return true;
+            case android.view.KeyEvent.KEYCODE_DPAD_RIGHT: case android.view.KeyEvent.KEYCODE_DPAD_DOWN: case android.view.KeyEvent.KEYCODE_PAGE_DOWN: case android.view.KeyEvent.KEYCODE_SPACE: now.turn(1); return true;
+            case android.view.KeyEvent.KEYCODE_ESCAPE: close(s); return true;
+            default: return false;
+        }
+    }
     /** a sharper picture from the web app, when it comes */
     static void rendered(JSONObject o) {}
 

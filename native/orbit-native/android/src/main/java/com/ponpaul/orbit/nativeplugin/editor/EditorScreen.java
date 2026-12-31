@@ -686,6 +686,7 @@ public final class EditorScreen extends FrameLayout {
     // MARK: keyboard shortcuts
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getAction() == KeyEvent.ACTION_DOWN && Present.key(this, e.getKeyCode())) return true;
         if (e.getAction() == KeyEvent.ACTION_DOWN && !typing.on() && ui.open.isEmpty() && shortcut(e)) return true;
         return super.dispatchKeyEvent(e);
     }
