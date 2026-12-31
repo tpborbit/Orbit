@@ -23,7 +23,7 @@ public class EditorPanelsTest {
         r.tap("All pages"); r.shot("grid");
         r.tap("Add pages"); r.shot("add"); r.tap("Cornell paper"); r.tap("More pages"); r.tap("Add");
         assertEquals("cornell", r.cmd("page-add").optString("template")); assertEquals(2, r.cmd("page-add").optInt("count"));
-        r.tap("This page"); r.shot("page-menu"); r.tap("Change paper…"); r.shot("paper"); r.tap("Grid paper"); assertEquals("grid", r.cmd("page-template").optString("template"));
+        r.tap("This page"); r.shot("page-menu"); r.tap("Change template"); r.shot("paper"); r.tap("Grid paper"); assertEquals("grid", r.cmd("page-template").optString("template"));
         r.tap("Close pages");
         assertNull(r.s.pagesPanel);
         r.tap("Next page"); for (int i = 0; i < 6; i++) r.shot("next"); assertEquals(1, r.s.pages.currentPage());
@@ -50,7 +50,7 @@ public class EditorPanelsTest {
         Rig r = new Rig("video", false, Rig.config(false));
         String f = "{focus:{status:'idle',prefs:{focusMin:25},ambience:[],videos:[{id:'v1',title:'Study with me 2 h'},{id:'v2',title:'Rain and piano'}],study:";
         r.s.applyExtras(new JSONObject(f + "null}}"));
-        r.tap("More"); r.tap("Focus timer…"); r.shot("panel"); r.tap("Choose a video"); r.tap("Rain and piano");
+        r.tap("More"); r.tap("Focus"); r.shot("panel"); r.tap("Choose a video"); r.tap("Rain and piano");
         assertEquals("v2", r.cmd("focus").optString("videoId")); r.s.ui.closeAll(); r.settle();
         r.s.applyExtras(new JSONObject(f + "{id:'v2',yt:'aaaaaaaaaaa',title:'Rain and piano',size:'m',hasNext:true,origin:'https://localhost'}}}")); r.settle();
         assertTrue(r.has("Next video")); r.shot("card");
@@ -62,7 +62,7 @@ public class EditorPanelsTest {
 
     @Test public void menus() throws Exception {
         Rig r = new Rig("menu", false, Rig.config(false));
-        r.tap("More"); r.shot("more"); r.tap("Share or export…"); r.shot("export"); r.tap("Samut file"); r.tap("Share…");
+        r.tap("More"); r.shot("more"); r.tap("Export / Share…"); r.shot("export"); r.tap("Samut file"); r.tap("Share…");
         assertEquals("orbit", r.cmd("export").optString("format")); r.s.ui.closeAll(); r.settle();
         r.tap("Search"); r.s.search.typeForTest("select"); r.settle();
         r.s.applyExtras(new JSONObject("{search:{q:'select',hits:[{pageId:'p2',snippet:'…selective blockers…',rects:[{x:100,y:100,width:60,height:14}]}]}}")); r.shot("search"); r.tap("Next result"); r.tap("Next result"); r.tap("Close search");
@@ -70,10 +70,10 @@ public class EditorPanelsTest {
         r.tap("More"); r.tap("Recordings…"); r.s.applyExtras(new JSONObject("{recordings:[{id:'r1',title:'Lecture 8',startedAt:1766600000000,durationMs:3125000}]}")); r.shot("recordings"); r.tap("What was said");
         r.s.applyExtras(new JSONObject("{transcript:{id:'r1',state:'done',lang:'',lines:[{t:0,text:'Today: beta blockers'},{t:9000,text:'ยากลุ่มนี้ลดอัตราการเต้นของหัวใจ'}]}}")); r.shot("transcript"); r.s.ui.closeAll(); r.settle();
         r.s.applyExtras(new JSONObject("{playback:{id:'r1',startedAt:1766600000000,durationMs:3125000,at:61000,playing:true,rate:1}}")); r.shot("playback"); r.tap("Stop playing");
-        r.tap("More"); r.tap("Study…"); r.shot("study"); r.tap("Hide a colour…"); r.tap("Hide #1b5fc1"); r.shot("hidden"); r.s.ui.closeAll(); r.settle();
-        r.tap("More"); r.tap("Study…"); r.tap("Show all colours");
+        r.tap("More"); r.shot("study"); r.tap("Hide a colour"); r.tap("Hide #1b5fc1"); r.shot("hidden"); r.s.ui.closeAll(); r.settle();
+        r.tap("More"); r.tap("Show all colours");
         r.s.applyExtras(new JSONObject("{focus:{label:'Focus',mode:'focus',status:'running',remainingMs:1200000,plannedMs:1500000,elapsedMs:300000,at:" + System.currentTimeMillis() + ",prefs:{focusMin:25},tasks:[{id:'x',title:'Read chapter 4'}],ambience:[]}}"));
-        r.tap("More"); r.tap("Focus timer…"); r.shot("focus"); r.s.ui.closeAll(); r.settle();
+        r.tap("More"); r.tap("Focus"); r.shot("focus"); r.s.ui.closeAll(); r.settle();
         r.s.applyExtras(new JSONObject("{focus:{status:'idle'}}"));
         r.tap("More"); r.tap("Invert colours"); r.shot("invert"); assertTrue(r.cmd("invert").optBoolean("on"));
         r.tap("More"); r.tap("Tool bar…"); r.shot("bar-settings"); r.tap("Hide Connector"); r.s.ui.closeAll(); r.settle(); assertFalse(r.has("Connector"));
@@ -82,11 +82,11 @@ public class EditorPanelsTest {
         r.tap("Pictures"); r.shot("pictures"); r.s.ui.closeAll(); r.settle();
         r.tap("Insert"); r.tap("Signature"); r.shot("signature"); r.s.ui.closeAll(); r.settle();
         r.tap("Record audio"); assertNotNull(r.cmd("record-start")); r.s.applyExtras(new JSONObject("{recording:{status:'recording',startedAt:" + (System.currentTimeMillis() - 65000) + "}}")); r.shot("recording"); r.tap("Stop recording");
-        r.tap("Full screen"); r.shot("full"); r.tap("Leave full screen");
+        r.tap("Fit page"); r.tap("More"); r.tap("Full screen"); r.shot("full"); r.tap("Leave full screen");
         r.tap("More"); r.tap("Present"); r.shot("present"); r.tap("Next page"); r.s.back(); r.settle();
         r.tap("More colours and palettes"); r.shot("colours"); r.s.ui.closeAll(); r.settle();
         r.tap("Page"); r.shot("goto"); r.s.ui.closeAll(); r.settle();
-        r.tap("More"); r.tap("Make a handout…"); r.shot("handout"); r.tap("2 slides, lines beside"); assertEquals(2, r.cmd("handout").optInt("per"));
+        r.tap("More"); r.tap("Make a handout"); r.shot("handout"); r.tap("2 slides, lines beside"); assertEquals(2, r.cmd("handout").optInt("per"));
         r.s.back(); assertEquals("back", r.closed);
     }
 }

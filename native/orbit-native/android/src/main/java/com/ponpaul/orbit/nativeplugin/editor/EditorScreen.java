@@ -87,6 +87,7 @@ public final class EditorScreen extends FrameLayout {
         this.host = host;
         prefs = a.getSharedPreferences("orbit", 0);
         ui = new Ui(this, cfg);
+        ui.desk = NotebookView.parseColor(prefs.getString(cfg.dark ? "desk-dark" : "desk-light", cfg.dark ? "#121217" : "#f6f6f6"), 1);
         setBackgroundColor(ui.desk);
         setClickable(true);
         OrbitShell.systemBars(a, ui.desk, ui.desk, cfg.dark);
@@ -255,7 +256,7 @@ public final class EditorScreen extends FrameLayout {
             LinearLayout b = capsule();
             searchBtn = ui.icon("search", "Search", this::openSearch);
             b.addView(searchBtn, ui.size(42, 40));
-            fullBtn = ui.icon("maximize", "Full screen", () -> setFull(true));
+            fullBtn = ui.icon("maximize-2", "Fit page", () -> pages.fitPage());
             b.addView(fullBtn, ui.size(42, 40));
             r.addView(b, ui.m(ui.size(-2, 40), 0, 0, 8, 0));
         }
@@ -393,6 +394,15 @@ public final class EditorScreen extends FrameLayout {
         try { getContext().startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception e) { ui.toast("Nothing can open that link"); }
     }
 
+    /** ⋯ › Around the pages: kept for each theme on this device */
+    void setDesk(String hex, boolean dark) {
+        prefs.edit().putString(dark ? "desk-dark" : "desk-light", hex).apply();
+        if (dark != cfg.dark) { ui.toast(dark ? "Saved for the dark theme" : "Saved for the light theme"); return; }
+        ui.desk = NotebookView.parseColor(hex, 1);
+        setBackgroundColor(ui.desk);
+        OrbitShell.systemBars((Activity) getContext(), ui.desk, ui.desk, Ui.lum(ui.desk) < 0.5);
+        pages.invalidate();
+    }
     void selectAll() { int n = pages.selectAll(page()); if (n == 0) ui.toast("Nothing on this page yet"); else if (!pages.tool.equals("lasso")) { pages.tool = cfg.tool = "lasso"; rebuild(); } }
     void tapes(boolean open) { int n = pages.tapeAll(page(), open); ui.toast(n == 0 ? (open ? "Nothing covered on this page" : "Nothing to cover on this page") : open ? "Peeking at " + n : "Covered " + n); }
     void clearPage(boolean inkOnly) { int n = pages.clearPage(page(), inkOnly); if (n == 0) ui.toast("Nothing to clear"); else ui.toast("Page cleared", "Undo", this::undo); }

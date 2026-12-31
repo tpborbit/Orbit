@@ -141,25 +141,30 @@ final class PagesPanel {
         List<Ui.Item> l = items(s, i);
         if (at != null) ui.menu(at, "Page " + (i + 1), l, 270);
     }
+    /** ••• on a page: the iPad's page menu, then what else can be done here */
     static List<Ui.Item> items(EditorScreen s, int i) {
         EdConfig.Page p = s.cfg.pages.get(i);
         int n = s.cfg.pages.size();
         List<Ui.Item> l = new ArrayList<>();
-        l.add(new Ui.Item("plus", "Add pages…", () -> { s.pages.goTo(i, false); s.post(() -> new AddPages(s).open()); }));
-        l.add(new Ui.Item("files", "Duplicate", () -> s.cmd("page-duplicate", "pageId", p.id)));
         l.add(new Ui.Item("copy", "Copy page", () -> s.cmd("pages-copy", "pageIds", new JSONArray().put(p.id))));
-        l.add(new Ui.Item("clipboard-paste", "Paste pages after", () -> s.cmd("pages-paste", "pageId", p.id)).off(s.cfg.pageClip == 0));
+        l.add(new Ui.Item("files", "Duplicate", () -> s.cmd("page-duplicate", "pageId", p.id)));
+        l.add(new Ui.Item("rotate-cw", "Rotate", () -> s.cmd("page-rotate", "pageId", p.id)));
+        if (!"pdf".equals(p.kind)) l.add(new Ui.Item("layout-template", "Change template", () -> paper(s, p)));
         l.add(Ui.LINE);
-        l.add(new Ui.Item("arrow-up", "Move up", () -> s.cmd("page-move", "pageId", p.id, "to", i - 1)).off(i == 0));
-        l.add(new Ui.Item("arrow-down", "Move down", () -> s.cmd("page-move", "pageId", p.id, "to", i + 1)).off(i >= n - 1));
-        l.add(new Ui.Item("rotate-cw", "Turn a quarter", () -> s.cmd("page-rotate", "pageId", p.id)));
-        if ("template".equals(p.kind)) l.add(new Ui.Item("layout-template", "Change paper…", () -> paper(s, p)));
-        l.add(new Ui.Item("flag", p.flagged ? "Remove flag" : "Flag", () -> s.cmd("page-flag", "pageId", p.id)));
+        l.add(new Ui.Item("flag", p.flagged ? "Unflag" : "Flag", () -> s.cmd("page-flag", "pageId", p.id)));
         l.add(new Ui.Item("history", "Review later", () -> s.cmd("review-page", "pageId", p.id)));
         l.add(new Ui.Item("share", "Export page…", () -> ExportSheet.open(s, new JSONArray().put(p.id))));
         l.add(Ui.LINE);
+        l.add(new Ui.Item("trash-2", "Delete page", () -> {
+            int on = s.model.on(p.owner).size();
+            s.ui.confirm("Remove page " + (i + 1) + "?", (on > 0 ? "Its " + on + " item" + (on == 1 ? "" : "s") + " will be deleted. " : "") + "The original PDF file is not changed.", "Remove page", true, () -> s.cmd("page-delete", "pageId", p.id));
+        }).danger().off(n < 2));
+        l.add(Ui.LINE);
+        l.add(new Ui.Item("file-plus", "Add pages…", () -> { s.pages.goTo(i, false); s.post(() -> new AddPages(s).open()); }));
+        l.add(new Ui.Item("clipboard-paste", "Paste page after this one", () -> s.cmd("pages-paste", "pageId", p.id)).off(s.cfg.pageClip == 0));
+        l.add(new Ui.Item("arrow-up", "Move page up", () -> s.cmd("page-move", "pageId", p.id, "to", i - 1)).off(i == 0));
+        l.add(new Ui.Item("arrow-down", "Move page down", () -> s.cmd("page-move", "pageId", p.id, "to", i + 1)).off(i >= n - 1));
         l.add(new Ui.Item("eraser", "Clear page", () -> { s.pages.goTo(i, false); s.post(() -> s.clearPage(false)); }));
-        l.add(new Ui.Item("trash-2", "Delete page", () -> s.cmd("page-delete", "pageId", p.id)).danger().off(n < 2));
         return l;
     }
     static void paper(EditorScreen s, EdConfig.Page p) {

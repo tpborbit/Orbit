@@ -38,7 +38,9 @@ final class Ui {
     final float dp;
     final boolean dark;
     /** accent, text, softer text, panels, the page's surroundings, hairlines, a control's background */
-    final int accent, ink, soft, panel, desk, line, fill, red = Color.rgb(255, 69, 58), onAccent;
+    final int accent, ink, soft, panel, line, fill, red = Color.rgb(255, 69, 58), onAccent;
+    /** the colour around the pages (⋯ › Around the pages) */
+    int desk;
     /** popovers, menus and sheets go in here (over the editor) */
     final FrameLayout root;
     final ArrayList<Pop> open = new ArrayList<>();

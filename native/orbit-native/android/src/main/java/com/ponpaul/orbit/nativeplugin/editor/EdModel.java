@@ -209,6 +209,8 @@ final class EdModel {
     }
 
     /** send what changed to the web app now */
+    /** something not yet handed to the app to save */
+    boolean unsaved() { return !pendingPut.isEmpty() || !pendingDel.isEmpty(); }
     void flush() { flush(false); }
     void flush(boolean force) {
         main.removeCallbacks(flushLater);
