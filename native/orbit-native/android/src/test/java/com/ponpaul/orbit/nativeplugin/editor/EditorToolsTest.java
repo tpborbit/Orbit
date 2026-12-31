@@ -42,6 +42,11 @@ public class EditorToolsTest {
         assertTrue(new ColorPanel(r.s, "ink").palette().contains("#7a5230"));
         r.tap("Custom"); r.shot("custom");
         r.tap("In presets"); r.shot("preset");
+        // mix one by its code, and keep it as a preset
+        ((android.widget.EditText) byLabel(r.s, "Colour code")).setText("#123456"); r.settle();
+        r.tap("Add to presets");
+        assertTrue(new ColorPanel(r.s, "ink").presets().contains("#123456"));
+        assertTrue(new ColorPanel(r.s, "ink").palette().contains("#123456"));
         r.tap("Palettes"); r.shot("palettes");
         r.tap("More for Pastel"); r.shot("example-menu");
         r.tap("Add to my palettes"); r.shot("added-pastel");
@@ -180,6 +185,11 @@ public class EditorToolsTest {
         float[] q = r.s.pages.toScreen(r.s.page(), 100, 330);
         r.s.selection.heldAt(r.s.page(), 100, 330, r.s.model.objs.get("s1"), q[0], q[1]); r.settle(); r.shot("held");
         r.tap("Comment"); r.shot("comment");
+    }
+    private static android.view.View byLabel(android.view.View v, String label) {
+        if (label.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription())) return v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) { android.view.View f = byLabel(((android.view.ViewGroup) v).getChildAt(i), label); if (f != null) return f; }
+        return null;
     }
     private static void send(android.view.View v, long down, int action, float x) {
         android.view.MotionEvent e = android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, x, 10, 0);
