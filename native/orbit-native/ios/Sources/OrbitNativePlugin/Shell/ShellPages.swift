@@ -315,9 +315,11 @@ class ShellPage: UIView {
         left.append(tl)
         let col = column(left, spacing: 2)
         // leave room for the floating focus pill
-        let r = headerRow(col, title, t.title(32), buttons, less: st.focusStatus == "idle" ? 0 : 150)
+        // the small timer sits at the top right on iPad; on iPhone it is over the tabs
+        let room: CGFloat = st.focusStatus == "idle" || UIDevice.current.userInterfaceIdiom == .phone ? 0 : 150
+        let r = headerRow(col, title, t.title(32), buttons, less: room)
         r.isLayoutMarginsRelativeArrangement = true
-        r.layoutMargins = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: st.focusStatus == "idle" ? 0 : 150)
+        r.layoutMargins = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: room)
         return r
     }
 

@@ -1029,7 +1029,7 @@ final class ShellNotebooksTop: UIView, UITextFieldDelegate {
         guard let owner = owner else { return }
         let t = s.theme
         let path = owner.path(folder)
-        pillRoom = s.focusStatus == "idle" || t.paper ? 0 : 175
+        pillRoom = s.focusStatus == "idle" || t.paper || UIDevice.current.userInterfaceIdiom == .phone ? 0 : 175
         back.isHidden = path.isEmpty
         back.tintColor = t.text
         title.text = favourites ? "Favourites" : path.last?.name ?? "Notebooks"

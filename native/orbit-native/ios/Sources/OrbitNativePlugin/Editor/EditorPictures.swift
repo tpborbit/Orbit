@@ -908,8 +908,11 @@ final class StickerPanelController: UIViewController, UICollectionViewDataSource
         status.text = nil
         if t == 1 {
             var c = UIButton.Configuration.gray()
-            c.title = "Add from Photos"
+            let small = view.bounds.width < 500
+            c.title = small ? "Photos" : "Add from Photos"
             c.image = UIImage(systemName: "plus")
+            c.imagePadding = 6
+            c.titleLineBreakMode = .byTruncatingTail
             c.cornerStyle = .capsule
             let add = UIButton(configuration: c)
             add.addAction(UIAction { [weak self] _ in self?.addMine() }, for: .touchUpInside)
@@ -917,7 +920,7 @@ final class StickerPanelController: UIViewController, UICollectionViewDataSource
             e.title = editingMine ? "Done" : "Edit"
             let edit = UIButton(configuration: e)
             edit.addAction(UIAction { [weak self] _ in self?.editingMine.toggle(); self?.refresh() }, for: .touchUpInside)
-            c.title = "From this page"
+            c.title = small ? "This page" : "From this page"
             c.image = UIImage(systemName: "lasso")
             let page = UIButton(configuration: c)
             page.accessibilityIdentifier = "sticker-from-page"

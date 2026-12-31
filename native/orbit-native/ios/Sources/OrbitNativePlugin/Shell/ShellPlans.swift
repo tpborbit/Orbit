@@ -384,7 +384,7 @@ private final class PlanCard: UIControl {
         words.spacing = 2
         let cost = UIStackView(arrangedSubviews: [price, per])
         cost.axis = .vertical
-        [price, per].forEach { $0.setContentCompressionResistancePriority(.required, for: .horizontal); $0.setContentHuggingPriority(.required, for: .horizontal) }
+        [price, per].forEach { $0.setContentCompressionResistancePriority(.required, for: .horizontal); $0.setContentHuggingPriority(.defaultHigh, for: .horizontal) }
         ring.widthAnchor.constraint(equalToConstant: 24).isActive = true
         ring.contentMode = .center
         let all = UIStackView(arrangedSubviews: [ring, words, cost])

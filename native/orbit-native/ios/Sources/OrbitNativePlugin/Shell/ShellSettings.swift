@@ -257,6 +257,7 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
             sections = p?.groups.filter { !$0.rows.isEmpty } ?? []
             pageTitle.text = p?.title
             pageHint.text = p?.hint
+            setNeedsLayout()
         } else {
             let q = query.lowercased()
             var out: [Group] = []
@@ -317,9 +318,14 @@ final class ShellSettings: UIView, UITableViewDataSource, UITableViewDelegate, U
         backButton.frame = CGRect(x: narrow ? 8 : tx + 12, y: top + 2, width: 40, height: 40)
         let hx = narrow ? (backButton.isHidden ? 20 : 50) : tx + (backButton.isHidden ? 20 : 54)
         let hy = narrow && !query.isEmpty ? top + 48 : top + 6
+        // the line under the title: two lines when it doesn't fit in one
+        pageHint.numberOfLines = 2
+        let hw: CGFloat = max(60, tx + tw - hx - 16)
+        let hh: CGFloat = min(38, max(18, ceil(pageHint.sizeThatFits(CGSize(width: hw, height: 60)).height)))
+        let ty: CGFloat = hy + 32 + hh
         // (frames only while not mid-animation)
-        let spots: [(UIView, CGRect)] = [(pageTitle, CGRect(x: hx, y: hy, width: tw - 40, height: 28)), (pageHint, CGRect(x: hx, y: hy + 29, width: tw - 40, height: 18)),
-                       (table, CGRect(x: tx, y: hy + 50, width: tw, height: max(0, bounds.height - hy - 50)))]
+        let spots: [(UIView, CGRect)] = [(pageTitle, CGRect(x: hx, y: hy, width: hw, height: 28)), (pageHint, CGRect(x: hx, y: hy + 29, width: hw, height: hh)),
+                       (table, CGRect(x: tx, y: ty, width: tw, height: max(0, bounds.height - ty)))]
         for (v, f) in spots {
             v.isHidden = !onPage
             v.bounds.size = f.size
