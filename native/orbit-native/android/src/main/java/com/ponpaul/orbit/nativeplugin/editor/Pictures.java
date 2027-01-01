@@ -272,6 +272,21 @@ final class Pictures {
         s.cmd("image-file", "fileId", fid, "raw", true);
     }
 
+    /** a picture's words for Search (empty when there are none or it can't be read) */
+    void words(String fileId, Consumer<String> done) {
+        boolean[] said = {false};
+        Consumer<String> once = t -> { if (!said[0]) { said[0] = true; done.accept(t); } };
+        wantId = fileId;
+        wanting = b -> PictureText.read(b, lines -> {
+            StringBuilder t = new StringBuilder();
+            for (PictureText.Line l : lines) t.append(l.text).append('\n');
+            once.accept(t.toString().trim());
+        }, () -> once.accept(""));
+        s.cmd("image-file", "fileId", fileId, "raw", true);
+        // (a file that isn't on this device: on to the next)
+        s.postDelayed(() -> once.accept(""), 8000);
+    }
+
     /** Text: the words in the picture, to copy or to put on the page */
     void text(EdObj o) {
         wantId = o.data().optString("fileId");

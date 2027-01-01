@@ -149,6 +149,37 @@ public class WriteTextTest {
         assertEquals(NotebookView.gain("soft"), r.s.pages.pressureGain, 0.0001);
     }
 
+    @Test public void searchFindsWordsInPicturesAndInk() throws Exception {
+        Rig r = rig("wtt-search");
+        PictureText.pretend = (b, done) -> done.accept(java.util.Collections.singletonList(new PictureText.Line("Warfarin dose", new android.graphics.RectF())));
+        try {
+            String now = EdObj.isoNow();
+            EdObj pic = EdObj.from(new JSONObject().put("id", "pic1").put("ownerId", "d1:p1").put("type", "image").put("x", 60).put("y", 60).put("width", 200).put("height", 120).put("rotation", 0).put("z", 1).put("locked", false)
+                .put("data", new JSONObject().put("fileId", "f1")).put("createdAt", now).put("updatedAt", now));
+            r.s.model.commit(java.util.Collections.singletonMap(pic.id, pic));
+            word(r, 100, 300);
+            wait(r);
+            says = "ยาลดความดัน";
+            SearchPanel sp = new SearchPanel(r.s);
+            sp.open();
+            r.settle();
+            sp.typeForTest("warfarin");
+            wait(r);
+            r.tap("Search my handwriting too");
+            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888);
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+            r.s.applyExtras(new JSONObject().put("imageFile", new JSONObject().put("fileId", "f1").put("b64", android.util.Base64.encodeToString(o.toByteArray(), 0))));
+            wait(r);
+            assertTrue("both languages are tried", asked.contains("th-TH") && asked.contains("en-US"));
+            assertTrue(says(r.s, "Warfarin dose"));
+            assertTrue(says(r.s, "Picture · page 1"));
+            r.shot("found");
+        } finally {
+            PictureText.pretend = null;
+        }
+    }
+
     @Test public void scratchShape() throws Exception {
         EdObj zig = dense(0, 0, 30, 3, 2, 6, 32, 9, 4, 12, 34, 15), line = dense(0, 0, 10, 0, 20, 1, 30, 0, 40, 1, 50, 0);
         assertTrue(WriteText.isScratch(zig, 1));
