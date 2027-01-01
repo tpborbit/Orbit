@@ -209,6 +209,7 @@ final class EdModel {
         n.stamp();
         return n;
     }
+    int undoCount() { return undo.size(); }
     boolean canUndo() { return !undo.isEmpty(); }
     boolean canRedo() { return !redo.isEmpty(); }
 

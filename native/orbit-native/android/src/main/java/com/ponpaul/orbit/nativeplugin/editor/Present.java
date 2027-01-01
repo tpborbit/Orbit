@@ -33,6 +33,7 @@ final class Present extends FrameLayout {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
     static void open(EditorScreen s) { s.typing.finish(); s.pages.clearSelection(); now = new Present(s); s.addView(now, new LayoutParams(-1, -1)); now.setElevation(s.ui.px(30)); OrbitShell.systemBars((android.app.Activity) s.getContext(), Color.BLACK, Color.BLACK, true); }
+    static boolean on(EditorScreen s) { return now != null && now.getParent() == s; }
     static boolean close(EditorScreen s) {
         if (now == null || now.s != s) return false;
         s.pages.goTo(now.at, false);

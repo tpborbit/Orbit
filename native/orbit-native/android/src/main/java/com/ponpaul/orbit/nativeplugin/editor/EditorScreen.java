@@ -71,6 +71,11 @@ public final class EditorScreen extends FrameLayout {
     boolean full;
     private boolean closedOnce;
     EditorSelfTest test;
+    /** the walkthrough over this notebook (Walk.java), a tour being offered, and what was offered before */
+    Walk walk;
+    View walkOffer;
+    boolean walkFresh;
+    java.util.Set<String> walkOffered = new java.util.HashSet<>();
     public static void setSelfTest(boolean on) { EditorSelfTest.on = on; }
 
     public static EditorScreen open(Activity a, JSONObject config, Host host) {
@@ -581,6 +586,8 @@ public final class EditorScreen extends FrameLayout {
 
     /** pictures of items, new page lists, items added elsewhere, exported files… */
     public void applyExtras(JSONObject d) {
+        JSONObject told = d.optJSONObject("walk");
+        if (told != null) Walk.message(this, told);
         JSONObject names = d.optJSONObject("pdfNames"), lists = d.optJSONObject("pdfOutline");
         if (names != null) for (java.util.Iterator<String> it = names.keys(); it.hasNext();) { String k = it.next(); pdfNames.put(k, names.optString(k)); }
         if (lists != null) for (java.util.Iterator<String> it = lists.keys(); it.hasNext();) { String k = it.next(); outlines.put(k, lists.optJSONArray(k)); }
@@ -720,6 +727,8 @@ public final class EditorScreen extends FrameLayout {
 
     /** Android's back gesture: what's open closes first, then the notebook */
     public void back() {
+        if (walk != null) { walk.leave(); return; }
+        if (walkOffer != null) { Walk.closeOffer(this); return; }
         if (Present.close(this)) return;
         if (ui.closeTop()) return;
         if (Calculator.closeOpen()) return;
@@ -742,6 +751,7 @@ public final class EditorScreen extends FrameLayout {
         typing.finish();
         ui.closeAll();
         closedOnce = true;
+        Walk.stop(this);
         model.endGesture();
         model.flush(true);
         cmd("remember-page");

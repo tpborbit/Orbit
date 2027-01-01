@@ -136,6 +136,7 @@ final class Calculator {
         if (s.prefs.getBoolean("calc-min", false)) setMinimized(true);
         box.setAlpha(0); box.setScaleX(0.92f); box.setScaleY(0.92f);
         box.animate().alpha(1).scaleX(1).scaleY(1).setDuration(180).start();
+        Walk.arrived(s, "calculator");
     }
     static boolean closeOpen() {
         if (open == null) return false;
@@ -146,6 +147,41 @@ final class Calculator {
         return true;
     }
     static Calculator current() { return open; }
+
+    // what the walkthrough asks and does (WalkSteps.java)
+    boolean shownOn(EditorScreen e) { return s == e && box != null && box.getParent() == e; }
+    View box() { return box; }
+    View menuView() { return menu; }
+    boolean isMinimized() { return minimized; }
+    boolean evaluated() { return justEvaluated; }
+    boolean shifted() { return shift; }
+    int left() { return fx; }
+    int top() { return fy; }
+    int wide() { return fw; }
+    int high() { return fh; }
+    void walkPlain() { shift = false; alphaOn = false; showMenu(false); refreshAll(); }
+    void walkReady() {
+        if (minimized) setMinimized(false);
+        showMenu(false);
+        if (mode != Mode.CALCULATE) switchMode(Mode.CALCULATE);
+        press(new Key("AC", null, null, Kind.CLEAR));
+        // (a phone: at the bottom, so the card fits above it and hides nothing)
+        if (ui.phone()) { fy = s.getHeight(); keepInside(); }
+    }
+    /** an answer on the screen (worked out again if there's none) */
+    void walkAnswer() {
+        showMenu(false);
+        if (minimized) setMinimized(false);
+        if (mode != Mode.CALCULATE) switchMode(Mode.CALCULATE);
+        if (result == null || errorText != null) {
+            setTokens(java.util.Arrays.asList("7", "×", "8"));
+            evaluate();
+            refreshScreen();
+        }
+    }
+    void walkPut() { String a = shownResult(); if (a != null) toPageText(a); }
+    void walkMove() { fx += fx > ui.px(80) ? -ui.px(40) : ui.px(40); fy += fy > ui.px(160) ? -ui.px(40) : ui.px(40); keepInside(); saveFrame(); }
+    void walkGrow() { fh += fh > ui.px(420) ? -ui.px(30) : ui.px(30); keepInside(); saveFrame(); }
 
     private void load() {
         setup = CalcMath.Setup.load(s.prefs.getString("calc-setup", ""));

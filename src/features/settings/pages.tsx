@@ -1,4 +1,5 @@
 /* What is on each Settings page: the same pages, groups and words as Shell/ShellSettings.swift. */
+import { openWalkList } from '../walk/store'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
 import { ArrowDown, ArrowUp, Bell, BookOpen, CalendarDays, Cloud, CloudAlert, CloudCheck, FileText, Lock, PanelLeft, Palette, PawPrint, PencilLine, RefreshCw, Signature, SlidersHorizontal, Smartphone, Sparkles, UserRound, WifiOff, HardDrive } from 'lucide-react'
@@ -593,6 +594,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
   const tester = isTester(sync.user)
   const about: Row[] = [
     ...(planVisible(admin, tryFree) ? [linkRow('Your plan', planName(tester, tryFree), () => setPlans(true))] : []),
+    linkRow('Walkthrough', 'Samut shows you round: you tap the real buttons', openWalkList),
     linkRow("What's new", 'The latest changes, in a minute', () => openHelp('new')),
     linkRow('Quick tips', "The gestures you can't see, in a minute", () => openHelp('tips')),
     linkRow('Help and contact', 'Answers, and our email', () => open(`${SITE}/samut/#help`)),

@@ -35,7 +35,9 @@ final class ToolBar extends FrameLayout {
     /** two rows: tools, and what the tool in use can do (narrow screens) */
     private boolean two;
     private View undo, redo;
-    private LinearLayout tools, opts;
+    private LinearLayout tools;
+    /** what the tool in use can do */
+    LinearLayout opts;
     private ViewGroup toolScroll, optScroll;
     private int toolAt, optAt;
     private String optsFor = "";

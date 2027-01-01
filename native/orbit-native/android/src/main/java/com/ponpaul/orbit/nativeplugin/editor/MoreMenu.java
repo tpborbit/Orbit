@@ -81,6 +81,7 @@ final class MoreMenu {
         l.add(new Ui.Item("sliders-horizontal", "Toolbar settings…", () -> new BarSettings(s, s.bar).open(at)));
         if (!board) l.add(new Ui.Item("app-window", "Open in the classic editor", () -> s.close("classic")));
         l.add(new Ui.Item("keyboard", "Shortcuts and gestures", this::help));
+        if (!board) l.add(new Ui.Item("circle-help", Walk.ui(s.getContext(), "showMeHow"), () -> Walk.menu(s, at)));
         ui.menu(at, board ? s.cfg.title : "Page " + (i + 1), l, 296);
     }
 
