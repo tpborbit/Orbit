@@ -23,7 +23,7 @@ test('flashcards quiz: four answers, right and wrong shown, score at the end', a
     await page.getByTestId('quiz-next').click()
   }
   await expect(page.getByTestId('quiz-score')).toContainText('3 of 4 right')
-  await expect(page.getByTestId('quiz-score')).toContainText('The 1 you missed')
+  await expect(page.getByTestId('quiz-score')).toContainText('This one comes back')
   expect(errors).toEqual([])
 })
 

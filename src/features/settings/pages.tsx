@@ -153,7 +153,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
   // ---- account
   const ago = sync.lastSync ? formatDistanceToNow(sync.lastSync, { addSuffix: true }) : ''
   let status =
-    sync.state === 'syncing' ? 'Syncing…' : sync.state === 'offline' ? `Offline · changes wait on this ${device}` : sync.state === 'error' ? `Couldn't sync: ${sync.error}` : ago ? `Up to date · synced ${ago}` : 'Up to date'
+    sync.state === 'syncing' ? 'Syncing…' : sync.state === 'offline' ? `Offline · changes wait on this ${device}` : sync.state === 'error' ? `Couldn't sync: ${sync.error}` : sync.state === 'choose' ? 'Choose what to do with this device’s notebooks' : ago ? `Up to date · synced ${ago}` : 'Up to date'
   if (sync.pending > 0) status += ` · ${sync.pending} waiting`
   const signInNow = () => {
     if (!navigator.onLine) return toast('Connect to the internet to sign in.', 'error')

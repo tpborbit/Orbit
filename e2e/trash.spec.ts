@@ -13,7 +13,7 @@ async function newNotebook(page: Page, title: string) {
   await page.goto('/#/documents')
 }
 
-test('delete → Recycle Bin → restore; delete for good; folder goes with its documents', async ({ page }) => {
+test('delete → Recycle Bin → restore; delete for good; a deleted folder keeps its notebooks', async ({ page }) => {
   await freshApp(page, '/documents')
   await newNotebook(page, 'Bio')
   await newNotebook(page, 'Chem')
@@ -21,8 +21,8 @@ test('delete → Recycle Bin → restore; delete for good; folder goes with its 
   // delete a notebook: it leaves the library and waits in the bin
   await page.getByTestId('select-docs').click()
   await page.getByRole('button', { name: 'Select Bio' }).click()
-  await page.getByTestId('doc-select-bar').getByRole('button', { name: 'Delete' }).click()
-  await page.getByRole('button', { name: 'Delete', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Move to Recycle Bin' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Move to Recycle Bin' }).click()
   await expect.poll(async () => (await table<Doc>(page, 'documents')).map((d) => d.title)).toEqual(['Chem'])
   await page.goto('/#/trash')
   await expect(page.getByTestId('trash-item')).toHaveCount(1)
@@ -41,27 +41,24 @@ test('delete → Recycle Bin → restore; delete for good; folder goes with its 
   await page.getByLabel('Folder name').press('Enter')
   await page.getByTestId('select-docs').click()
   await page.getByRole('button', { name: 'Select Chem' }).click()
-  await page.getByTestId('doc-select-bar').getByRole('button', { name: 'Move' }).click()
+  await page.getByTestId('shell-select-move').click()
   await page.getByTestId('folder-option').filter({ hasText: 'Science' }).click()
   await expect.poll(async () => (await table<Doc>(page, 'documents')).filter((d) => d.folderId).length).toBe(1)
-  await page.getByText('Science').first().click()
-  await page.getByRole('button', { name: 'Folder options' }).click()
-  await page.getByRole('button', { name: 'Delete folder' }).first().click()
-  await page.getByRole('button', { name: 'Delete folder', exact: true }).last().click()
-  await expect.poll(async () => (await table<Doc>(page, 'documents')).map((d) => d.title)).toEqual(['Bio'])
-  expect(await table(page, 'folders')).toHaveLength(0)
-  await page.goto('/#/trash')
-  await expect(page.getByTestId('trash-item')).toContainText('Folder · 1 document')
-  await page.getByRole('button', { name: 'Restore Science' }).click()
-  await expect.poll(async () => (await table<Doc>(page, 'documents')).length).toBe(2)
-  expect(await table(page, 'folders')).toHaveLength(1)
+  await page.getByRole('button', { name: 'Science options' }).click()
+  await page.getByRole('menuitem', { name: 'Delete folder' }).click()
+  // as on the iPad: only the folder goes, its notebooks stay in the library
+  await expect(page.getByRole('dialog')).toContainText('Its notebooks stay in your library.')
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect.poll(async () => (await table(page, 'folders')).length).toBe(0)
+  expect((await table<Doc>(page, 'documents')).filter((d) => !d.folderId).map((d) => d.title).sort()).toEqual(['Bio', 'Chem'])
+  expect(await table(page, 'trash')).toHaveLength(0)
 
   // delete for good: gone from the bin and from the device
   await page.goto('/#/documents')
   await page.getByTestId('select-docs').click()
   await page.getByRole('button', { name: 'Select Bio' }).click()
-  await page.getByTestId('doc-select-bar').getByRole('button', { name: 'Delete' }).click()
-  await page.getByRole('button', { name: 'Delete', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Move to Recycle Bin' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Move to Recycle Bin' }).click()
   await page.goto('/#/trash')
   await page.getByRole('button', { name: 'Delete Bio for good' }).click()
   await page.getByRole('button', { name: 'Delete', exact: true }).last().click()
@@ -74,8 +71,8 @@ test('items older than 30 days are removed for good when Samut starts', async ({
   await newNotebook(page, 'Old notes')
   await page.getByTestId('select-docs').click()
   await page.getByRole('button', { name: 'Select Old notes' }).click()
-  await page.getByTestId('doc-select-bar').getByRole('button', { name: 'Delete' }).click()
-  await page.getByRole('button', { name: 'Delete', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Move to Recycle Bin' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Move to Recycle Bin' }).click()
   await expect.poll(async () => (await table<Trash>(page, 'trash')).length).toBe(1)
   // pretend it was deleted 31 days ago
   await page.evaluate(

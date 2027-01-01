@@ -152,7 +152,7 @@ test('signing in with a different account asks before mixing notebooks', async (
   await page.getByRole('button', { name: 'Start empty on this device' }).click()
   await page.getByRole('button', { name: 'Remove from device' }).click()
   await expect(page.getByTestId('settings-page')).toHaveText(/Up to date/, { timeout: 15000 })
-  expect(await table(page, 'documents')).toHaveLength(0)
+  await expect.poll(async () => (await table(page, 'documents')).length).toBe(0)
   expect([...srv.rows.values()].some((r) => r.user === 'u1' && r.tbl === 'documents')).toBe(true) // first account untouched
 })
 

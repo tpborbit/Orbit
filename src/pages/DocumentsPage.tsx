@@ -354,6 +354,7 @@ export function DocumentsPage() {
                   { label: 'Select all', icon: <ListChecks size={18} />, onClick: selectAll },
                   { label: 'Move', icon: <Folder size={18} />, disabled: !n, onClick: () => setMoving({ docs: picked, folders: pickedFolders }) },
                   { label: 'Favourite', icon: <Star size={18} />, disabled: !picked.length, onClick: () => void favouritePicked() },
+                  { label: 'Link to task', icon: <ListTodo size={18} />, disabled: !picked.length, onClick: () => setLinking(picked) },
                   !!pickedFolders.length && { label: 'Colour', icon: <Palette size={18} />, items: colours(pickedFolders) },
                   { label: 'Move to Recycle Bin', icon: <Trash2 size={18} />, danger: true, disabled: !n, onClick: () => void deletePicked() },
                 ]
@@ -381,6 +382,7 @@ export function DocumentsPage() {
         </PaperButton>
       )}
       <PaperButton square icon={<Star size={16} />} aria-label="Favourite" disabled={!picked.length} onClick={() => void favouritePicked()} />
+      <PaperButton square icon={<ListTodo size={16} />} aria-label="Link to task" disabled={!picked.length} onClick={() => setLinking(picked)} />
       <PaperButton square variant="danger" icon={<Trash2 size={16} />} aria-label="Move to Recycle Bin" disabled={!n} onClick={() => void deletePicked()} />
       {done}
     </>
@@ -599,7 +601,7 @@ export function DocumentsPage() {
         onPick={(c) => icon && void db.folders.update(icon.id, { icon: c, updatedAt: nowIso() })}
         onClose={() => setIcon(null)}
       />
-      <LinkToTaskDialog open={!!linking} links={(linking ?? []).map((documentId) => ({ documentId }))} onClose={() => setLinking(null)} onDone={() => setLinking(null)} />
+      <LinkToTaskDialog open={!!linking} links={(linking ?? []).map((documentId) => ({ documentId }))} onClose={() => setLinking(null)} onDone={() => (setLinking(null), selecting && endSelect())} />
     </PaperPage>
   )
 }

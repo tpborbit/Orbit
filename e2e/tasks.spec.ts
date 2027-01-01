@@ -7,7 +7,8 @@ test('tasks & projects: consistent status across views, real progress, confirmat
   await freshApp(page, '/projects')
   await page.getByRole('button', { name: 'New project' }).first().click()
   await page.getByLabel('Project name').fill('SAT prep')
-  await page.getByLabel('Project name').blur()
+  await page.getByLabel('Project name').press('Enter')
+  await page.getByTestId('project-card').filter({ hasText: 'SAT prep' }).click()
   for (const t of ['Math practice test', 'Reading section', 'Vocab list']) {
     await page.getByLabel('Add a task to this project').fill(t)
     await page.getByLabel('Add a task to this project').press('Enter')
