@@ -1,7 +1,6 @@
 /* Notebooks, as on the iPhone and iPad (Shell/ShellNotebooks.swift): the folder path and favourites, continue
  * where you left off, folders, notebooks, select several, search (inside the notebooks too), and in the Paper
  * theme on a wide screen the folder list with a note to yourself. */
-import { canConvertOffice } from '../import/office'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -563,7 +562,7 @@ export function DocumentsPage() {
                   ) : current ? (
                     <PaperEmpty icon={<Folder size={26} />} title="This folder is empty" body="Start a notebook in it, or hold and drag one here from your library." action={newButton} />
                   ) : (
-                    !all.length && <PaperEmpty icon={<BookText size={26} />} title="Your notebooks live here" body={canConvertOffice ? "Start a new one, or bring in a PDF, Word or PowerPoint file with Import." : "Start a new one, or bring in a PDF or pictures with Import."} action={newButton} />
+                    !all.length && <PaperEmpty icon={<BookText size={26} />} title="Your notebooks live here" body="Start a new one, or bring in a PDF, Word or PowerPoint file with Import." action={newButton} />
                   ))}
               </>
             )}

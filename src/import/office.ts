@@ -1,7 +1,8 @@
-import { OrbitNative, isAndroidApp, isIosApp } from '../native'
+import { OrbitNative, isIosApp } from '../native'
 
-/** Word and PowerPoint files: on iPad they're turned into a PDF (iPadOS's own Office viewer draws them),
- * then imported like any PDF. In a browser they can't be read — save them as PDF first. */
+/** Word and PowerPoint files: turned into a PDF on the device, then imported like any PDF. Samut's own
+ * reader does it (officeWorker.ts). On iPad and iPhone Apple's Office viewer is there for a file it can't read: it draws
+ * most, but without table colours, and Thai in other fonts that run out of their boxes. */
 export const OFFICE_EXT = /\.(docx?|pptx?|txt)$/i
 export const isTextFile = (f: File) => /\.txt$/i.test(f.name) || f.type === 'text/plain'
 export const isOfficeFile = (f: File) =>
@@ -9,7 +10,7 @@ export const isOfficeFile = (f: File) =>
   f.type === 'text/plain' ||
   /^(application\/msword|application\/vnd\.ms-powerpoint|application\/vnd\.openxmlformats-officedocument\.(wordprocessingml|presentationml))/.test(f.type)
 
-export const canConvertOffice = isIosApp
+const appleViewer = isIosApp
 
 function toB64(bytes: Uint8Array) {
   let s = ''
@@ -20,12 +21,67 @@ function toB64(bytes: Uint8Array) {
 /** the Office file as a PDF file with the same name (….pdf) */
 export async function officeToPdf(f: File): Promise<File> {
   if (isTextFile(f)) return textToPdf(f)
-  if (!canConvertOffice) throw new Error(isAndroidApp ? 'Word and PowerPoint files can’t be imported here yet. Save them as PDF first.' : 'Word and PowerPoint files can be imported in the iPad app. Here, save them as PDF first.')
-  const { data } = await OrbitNative.officeToPdf({ data: toB64(new Uint8Array(await f.arrayBuffer())), name: f.name })
+  try {
+    return asPdf(await ownReader(f), f)
+  } catch (e) {
+    if (!appleViewer || /password/.test(String(e))) throw e
+    try {
+      const { data } = await OrbitNative.officeToPdf({ data: toB64(new Uint8Array(await f.arrayBuffer())), name: f.name })
+      return asPdf(fromB64(data), f)
+    } catch {
+      throw e
+    }
+  }
+}
+
+const asPdf = (bytes: Uint8Array, f: File) => new File([bytes as BlobPart], f.name.replace(OFFICE_EXT, '') + '.pdf', { type: 'application/pdf' })
+
+function fromB64(data: string) {
   const bin = atob(data)
   const out = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
-  return new File([out], f.name.replace(OFFICE_EXT, '.pdf'), { type: 'application/pdf' })
+  return out
+}
+
+/** which reader a file needs, by its first bytes and then its name (a .doc may really be a .docx) */
+export function officeKind(name: string, type = ''): 'word' | 'slides' {
+  return /\.pp[a-z]{1,2}$/i.test(name) || /powerpoint|presentationml/.test(type) ? 'slides' : 'word'
+}
+
+/** what went wrong, in words that say what to do */
+export function officeTrouble(raw: string): string {
+  if (/password|encrypt/i.test(raw)) return 'This file is locked with a password. Take the password off in Word or PowerPoint, then import it again.'
+  if (raw === 'offline') return 'Connect to the internet once to open Word and PowerPoint files here. After that it works offline too.'
+  return 'This file couldn’t be read. Open it in Word or PowerPoint and save it as PDF, then import the PDF.'
+}
+
+const LONGEST = 120_000
+async function ownReader(f: File): Promise<Uint8Array> {
+  const bytes = await f.arrayBuffer()
+  const start = performance.now()
+  const test = (window as unknown as { __orbitSelfTest?: boolean }).__orbitSelfTest
+  const worker = new Worker(new URL('./officeWorker.ts', import.meta.url), { type: 'module' })
+  let timer = 0
+  try {
+    return await new Promise<Uint8Array>((done, fail) => {
+      const no = (raw: string) => {
+        console.warn('office:', raw)
+        if (test) console.log(`ORBITTEST own reader ${f.name} FAIL (${raw})`)
+        fail(new Error(officeTrouble(raw)))
+      }
+      timer = window.setTimeout(() => no('took too long'), LONGEST)
+      worker.onmessage = (e: MessageEvent<{ pdf?: Uint8Array; error?: string }>) => {
+        if (!e.data.pdf) return no(e.data.error ?? '')
+        if (test) console.log(`ORBITTEST own reader ${f.name} PASS (${Math.round(e.data.pdf.length / 1024)} KB in ${Math.round(performance.now() - start)} ms)`)
+        done(e.data.pdf)
+      }
+      worker.onerror = (e) => no(e.message || 'the reader stopped')
+      worker.postMessage({ base: new URL('office/', document.baseURI.split('#')[0]).href, kind: officeKind(f.name, f.type), name: f.name, bytes }, [bytes])
+    })
+  } finally {
+    clearTimeout(timer)
+    worker.terminate()
+  }
 }
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -35,7 +91,7 @@ const pdfName = (n: string) => (/\.txt$/i.test(n) ? n.replace(/\.txt$/i, '.pdf')
  * elsewhere drawn onto A4 pages. Lines wrap; blank lines are kept. */
 export async function textToPdf(f: File): Promise<File> {
   const text = (await f.text()).replace(/\r\n?/g, '\n')
-  if (canConvertOffice) {
+  if (appleViewer) {
     const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;font:12pt -apple-system,'Thonburi',sans-serif;line-height:1.45;color:#111;white-space:pre-wrap;word-wrap:break-word}</style><body>${esc(text)}</body>`
     const bytes = new TextEncoder().encode(html)
     const { data } = await OrbitNative.officeToPdf({ data: toB64(bytes), name: 'file.html' })

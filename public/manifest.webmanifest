@@ -33,7 +33,15 @@
           "name": "files",
           "accept": [
             "application/pdf",
-            ".pdf"
+            ".pdf",
+            "application/msword",
+            ".doc",
+            "application/vnd.ms-powerpoint",
+            ".ppt",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".docx",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            ".pptx"
           ]
         }
       ]

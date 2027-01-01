@@ -1,0 +1,272 @@
+diff --git a/crates/fonts/src/fontdb.rs b/crates/fonts/src/fontdb.rs
+index a720941..bed381a 100644
+--- a/crates/fonts/src/fontdb.rs
++++ b/crates/fonts/src/fontdb.rs
+@@ -34,6 +34,15 @@ pub fn substitutes(family: &str) -> &'static [&'static str] {
+     if is_monospace_family(&f) {
+         return &["Liberation Mono", "Courier New", "Menlo", "Courier", "DejaVu Sans Mono"];
+     }
++    if is_thai_family(&f) {
++        return if f.starts_with("leelawadee") {
++            &["Noto Sans Thai", "Samut Sarabun"]
++        } else if f.contains("sarabun") && f.ends_with("psk") {
++            &["Samut Sarabun PSK", "Samut Sarabun", "Noto Sans Thai"]
++        } else {
++            &["Samut Sarabun", "Noto Sans Thai"]
++        };
++    }
+     match f.as_str() {
+         "calibri" | "calibri light" => &["Carlito", "Liberation Sans", "Arial", "Inter"],
+         "cambria" | "cambria math" => &["Caladea", "Liberation Serif", "Times New Roman", "Merriweather"],
+@@ -55,6 +64,13 @@ pub fn substitutes(family: &str) -> &'static [&'static str] {
+     }
+ }
+ 
++/// Thai document fonts (TH Sarabun New and the other national fonts, Cordia, Angsana, Browallia, the
++/// UPC families): a missing one is drawn in a Thai face of the same size, never in Calibri.
++fn is_thai_family(f: &str) -> bool {
++    f.starts_with("th ") || f.starts_with("leelawadee") || f.ends_with("upc") || f.contains("thai") || f.contains("sarabun")
++        || matches!(f, "cordia new" | "angsana new" | "browallia new")
++}
++
+ /// Families that are monospaced: when not installed, documents keep a monospaced substitute
+ /// ([`substitutes`]) so code blocks and columns stay aligned instead of falling back to
+ /// proportional Calibri.
+@@ -1105,7 +1121,7 @@ impl FontDb {
+         if let Some(twin) = office_twin(family) {
+             return self.face(twin, style);
+         }
+-        if is_monospace_family(family) {
++        if is_monospace_family(family) || is_thai_family(&family.to_ascii_lowercase()) {
+             return self.face(family, style);
+         }
+         self.face(MISSING_FONT_FAMILY, style)
+diff --git a/crates/pdf/src/lib.rs b/crates/pdf/src/lib.rs
+index 518742d..8acadee 100644
+--- a/crates/pdf/src/lib.rs
++++ b/crates/pdf/src/lib.rs
+@@ -736,7 +736,43 @@ impl Exporter<'_> {
+     }
+ }
+ 
++/// Thai text for the unseen layer: one glyph a character, the face's own for it, so the PDF's map from
++/// glyphs to letters is exact (shaped marks share one range, and readers lost letters or moved them).
++/// None for other text, or for a run that doesn't go left to right.
++fn thai_layer_glyphs(run: &deckcraft_text::GlyphRun, text: &str) -> Option<Vec<KrillaGlyph>> {
++    let thai = |c: char| matches!(c, '\u{0e00}'..='\u{0eff}');
++    let mark = |c: char| matches!(c, '\u{0e31}' | '\u{0e34}'..='\u{0e3a}' | '\u{0e47}'..='\u{0e4e}' | '\u{0eb1}' | '\u{0eb4}'..='\u{0ebc}' | '\u{0ec8}'..='\u{0ece}');
++    if !text.chars().any(thai) || !run.cells.windows(2).all(|w| matches!(w, [a, b] if a.0 <= b.0)) {
++        return None;
++    }
++    let chars: Vec<(usize, char)> = text.char_indices().collect();
++    // where each shaping cluster starts: its first character and its left edge
++    let mut starts: Vec<(usize, f64)> = Vec::new();
++    for (g, cell) in run.glyphs.iter().zip(&run.cells) {
++        let c = cell.0.checked_sub(run.chars.0)?;
++        if starts.last().is_none_or(|l| l.0 != c) {
++            starts.push((c, g.1));
++        }
++    }
++    let last = run.glyphs.last()?;
++    let right = last.1 + run.face.advance(last.0) * run.size / run.face.upem.max(1.0);
++    let mut out = Vec::with_capacity(chars.len());
++    for (k, &(c0, x)) in starts.iter().enumerate() {
++        let (c1, x1) = starts.get(k + 1).copied().unwrap_or((chars.len(), right));
++        let part = chars.get(c0..c1)?;
++        let bases = part.iter().filter(|(_, c)| !mark(*c)).count().max(1) as f64;
++        for (i, &(b, c)) in part.iter().enumerate() {
++            let w = if mark(c) && i > 0 { 0.0 } else { (x1 - x) / bases };
++            out.push(KrillaGlyph::new(GlyphId::new(run.face.glyph_for(c)), (w / run.size) as f32, 0.0, 0.0, 0.0, b..b + c.len_utf8(), None));
++        }
++    }
++    Some(out)
++}
++
+ fn text_layer_glyphs(run: &deckcraft_text::GlyphRun, text: &str, baseline: f64) -> Vec<KrillaGlyph> {
++    if let Some(g) = thai_layer_glyphs(run, text) {
++        return g;
++    }
+     let ranges = glyph_text_ranges(text, run.chars, &run.cells, run.glyphs.len());
+     run.glyphs
+         .iter()
+diff --git a/crates/samut/Cargo.toml b/crates/samut/Cargo.toml
+new file mode 100644
+index 0000000..b48d471
+--- /dev/null
++++ b/crates/samut/Cargo.toml
+@@ -0,0 +1,19 @@
++[package]
++name = "samut-slides"
++version = "0.1.0"
++edition = "2024"
++license = "MIT OR Apache-2.0"
++description = "PowerPoint files as PDF, for Samut"
++publish = false
++
++[lib]
++crate-type = ["cdylib", "rlib"]
++
++[dependencies]
++deckcraft-pptx = { workspace = true }
++deckcraft-ppt = { workspace = true }
++deckcraft-pdf = { workspace = true }
++deckcraft-fonts = { workspace = true }
++log = "0.4"
++[target.'cfg(target_arch = "wasm32")'.dependencies]
++wasm-bindgen = "=0.2.129"
+diff --git a/crates/samut/examples/slides2pdf.rs b/crates/samut/examples/slides2pdf.rs
+new file mode 100644
+index 0000000..eced8a3
+--- /dev/null
++++ b/crates/samut/examples/slides2pdf.rs
+@@ -0,0 +1,10 @@
++fn main() {
++    let a: Vec<String> = std::env::args().collect();
++    for f in std::fs::read_dir(&a[3]).unwrap() {
++        samut_slides::font(std::fs::read(f.unwrap().path()).unwrap());
++    }
++    let t = std::time::Instant::now();
++    let pdf = samut_slides::to_pdf(&a[1], &std::fs::read(&a[1]).unwrap()).unwrap();
++    eprintln!("{:?} {} bytes", t.elapsed(), pdf.len());
++    std::fs::write(&a[2], pdf).unwrap();
++}
+diff --git a/crates/samut/src/lib.rs b/crates/samut/src/lib.rs
+new file mode 100644
+index 0000000..3821c43
+--- /dev/null
++++ b/crates/samut/src/lib.rs
+@@ -0,0 +1,33 @@
++//! PowerPoint files as PDF, without a window: the whole of what Samut uses from this project.
++use deckcraft_fonts::FontDb;
++
++/// A font file the documents may be drawn with. Returns how many faces it had.
++pub fn font(bytes: Vec<u8>) -> usize {
++    FontDb::global().add_font(bytes)
++}
++
++/// The slides as a PDF, one page each, hidden slides left out: pictures with real text under them.
++pub fn to_pdf(_name: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
++    let pres = if deckcraft_ppt::sniff(bytes) {
++        deckcraft_ppt::import(bytes).map_err(|e| e.to_string())?
++    } else {
++        deckcraft_pptx::import(bytes).map_err(|e| e.to_string())?
++    };
++    let opts = deckcraft_pdf::PdfOptions { dpi: 160.0, ..Default::default() };
++    deckcraft_pdf::export(&pres, &opts).map_err(|e| e.to_string())
++}
++
++#[cfg(target_arch = "wasm32")]
++mod web {
++    use wasm_bindgen::prelude::*;
++
++    #[wasm_bindgen]
++    pub fn font(bytes: Vec<u8>) -> usize {
++        super::font(bytes)
++    }
++
++    #[wasm_bindgen(js_name = toPdf)]
++    pub fn to_pdf(name: &str, bytes: &[u8]) -> Result<Vec<u8>, JsError> {
++        super::to_pdf(name, bytes).map_err(|e| JsError::new(&e))
++    }
++}
+diff --git a/crates/sea/Cargo.toml b/crates/sea/Cargo.toml
+new file mode 100644
+index 0000000..4bb0b2d
+--- /dev/null
++++ b/crates/sea/Cargo.toml
+@@ -0,0 +1,10 @@
++[package]
++name = "craft-sea"
++version = "0.1.0"
++edition = "2024"
++license = "MIT OR Apache-2.0"
++description = "Word breaks for scripts without spaces (Thai, Lao, Khmer, Burmese), for Samut"
++publish = false
++
++[dependencies]
++icu_segmenter = { version = "2", default-features = false, features = ["compiled_data"] }
+diff --git a/crates/sea/src/lib.rs b/crates/sea/src/lib.rs
+new file mode 100644
+index 0000000..e41ca89
+--- /dev/null
++++ b/crates/sea/src/lib.rs
+@@ -0,0 +1,50 @@
++//! Where a line may break inside Thai, Lao, Khmer or Burmese text, which has no spaces between
++//! words. Unicode's line breaking (UAX #14) leaves these letters (class SA) to a dictionary.
++
++use icu_segmenter::{LineSegmenter, LineSegmenterBorrowed, options::LineBreakOptions};
++
++fn sea(c: char) -> bool {
++    matches!(c, '\u{0e00}'..='\u{0eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}')
++}
++
++thread_local! {
++    static SEGMENTER: LineSegmenterBorrowed<'static> = LineSegmenter::new_dictionary(LineBreakOptions::default());
++}
++
++/// The breaks between two letters of these scripts, as byte offsets into `text`, in order.
++pub fn breaks(text: &str) -> Vec<usize> {
++    if !text.chars().any(sea) {
++        return Vec::new();
++    }
++    let all: Vec<usize> = SEGMENTER.with(|s| s.segment_str(text).collect());
++    all.into_iter()
++        .filter(|&i| {
++            let (Some(a), Some(b)) = (text.get(..i).and_then(|t| t.chars().next_back()), text.get(i..).and_then(|t| t.chars().next())) else {
++                return false;
++            };
++            sea(a) && sea(b)
++        })
++        .collect()
++}
++
++/// Adds [`breaks`] to `found` (sorted, each once).
++pub fn extend(text: &str, found: &mut Vec<usize>) {
++    let more = breaks(text);
++    if !more.is_empty() {
++        found.extend(more);
++        found.sort_unstable();
++        found.dedup();
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn thai_words() {
++        let t = "การรับประทานยาแก้ปวด paracetamol";
++        let b = super::breaks(t);
++        assert!(b.len() >= 3, "{b:?}");
++        assert!(b.iter().all(|&i| t.is_char_boundary(i)));
++        assert!(super::breaks("plain words").is_empty());
++    }
++}
+diff --git a/crates/text/Cargo.toml b/crates/text/Cargo.toml
+index 7076b9e..123d9da 100644
+--- a/crates/text/Cargo.toml
++++ b/crates/text/Cargo.toml
+@@ -9,6 +9,7 @@ description = "DeckCraft text layout: runs to shaped glyph lines with bullets, i
+ workspace = true
+ 
+ [dependencies]
++craft-sea = { path = "../sea" }
+ craft = { workspace = true, features = ["text"] }
+ deckcraft-model = { workspace = true }
+ deckcraft-geom = { workspace = true }
+diff --git a/crates/text/src/breaking.rs b/crates/text/src/breaking.rs
+index 3d5d885..08413e5 100644
+--- a/crates/text/src/breaking.rs
++++ b/crates/text/src/breaking.rs
+@@ -115,6 +115,12 @@ pub(crate) fn break_opportunities(text: &str, latin_break: bool) -> (Vec<bool>,
+             }
+         }
+     }
++    // Thai, Lao, Khmer and Burmese words have no spaces between them: a dictionary finds them.
++    for b in craft_sea::breaks(text) {
++        if let Some(a) = byte_to_char.get(&b).and_then(|&ci| allowed.get_mut(ci)) {
++            *a = true;
++        }
++    }
+     let chars: Vec<char> = text.chars().collect();
+     for (i, w) in chars.windows(2).enumerate() {
+         let (prev, next) = (w[0], w[1]);

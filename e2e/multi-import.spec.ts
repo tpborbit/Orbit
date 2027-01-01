@@ -107,20 +107,21 @@ test('several files opened in Samut together: one question, all go into the note
   expect(pages).toEqual([2])
 })
 
-test('Word and PowerPoint files are accepted (in a browser they ask to be saved as PDF first)', async ({ page }) => {
+test('Word and PowerPoint files come in with the others; a broken one says so and the rest go on', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 820 })
   await freshApp(page, '/documents')
   await page.getByTestId('import-pdf').click()
   const fc = page.waitForEvent('filechooser')
   await page.getByTestId('choose-pdf').click()
   await (await fc).setFiles([
-    { name: 'Lecture.pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', buffer: Buffer.from('PK') },
+    { name: 'Lecture.pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', buffer: readFileSync('e2e/fixtures/thai.pptx') },
     { name: 'Report.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('PK') },
   ])
   await expect(page.getByTestId('import-all')).toHaveText('Import 2 files')
   await page.getByTestId('import-all').click()
   await expect(page.getByTestId('import-done')).toBeVisible({ timeout: 20000 })
-  await expect(page.getByTestId('import-list')).toContainText('iPad app')
+  await expect(page.getByTestId('import-list')).toContainText('save it as PDF')
+  await expect(page.getByTestId('import-list')).toContainText('Imported')
 })
 
 /* A .txt file becomes a PDF notebook; importing the same name twice keeps both (the second is "… (2)"). */

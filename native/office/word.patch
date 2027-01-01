@@ -1,0 +1,374 @@
+diff --git a/crates/fonts/src/fontdb/face.rs b/crates/fonts/src/fontdb/face.rs
+index 1011f25..25364c3 100644
+--- a/crates/fonts/src/fontdb/face.rs
++++ b/crates/fonts/src/fontdb/face.rs
+@@ -21,26 +21,10 @@ pub fn bundled_inter() -> [(&'static str, &'static [u8]); 2] {
+ }
+ 
+ static INTER_REGULAR: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Regular.ttf");
+-static INTER_SEMIBOLD: &[u8] = include_bytes!("../../../../assets/fonts/Inter-SemiBold.ttf");
+-
+-pub(super) static BUNDLED: &[&[u8]] = &[
+-    include_bytes!("../../../../assets/fonts/SourceSans3-Regular.ttf"),
+-    include_bytes!("../../../../assets/fonts/SourceSans3-Semibold.ttf"),
+-    include_bytes!("../../../../assets/fonts/SourceSans3-Bold.ttf"),
+-    include_bytes!("../../../../assets/fonts/SourceSans3-It.ttf"),
+-    include_bytes!("../../../../assets/fonts/SourceSerif4-Regular.ttf"),
+-    include_bytes!("../../../../assets/fonts/SourceSerif4-It.ttf"),
+-    include_bytes!("../../../../assets/fonts/SourceSerif4-Semibold.ttf"),
+-    include_bytes!("../../../../assets/fonts/SourceSerif4-Bold.ttf"),
+-    include_bytes!("../../../../assets/fonts/SourceSerif4-BoldIt.ttf"),
+-    INTER_REGULAR,
+-    include_bytes!("../../../../assets/fonts/Inter-Medium.ttf"),
+-    INTER_SEMIBOLD,
+-    include_bytes!("../../../../assets/fonts/Inter-Bold.ttf"),
+-    include_bytes!("../../../../assets/fonts/Inter-Italic.ttf"),
+-    include_bytes!("../../../../assets/fonts/Inter-BoldItalic.ttf"),
+-    include_bytes!("../../../../assets/fonts/JetBrainsMono-Regular.ttf"),
+-];
++static INTER_SEMIBOLD: &[u8] = INTER_REGULAR;
++
++// Samut gives the document fonts itself, so only the last resorts are built in.
++pub(super) static BUNDLED: &[&[u8]] = &[include_bytes!("../../../../assets/fonts/SourceSans3-Regular.ttf"), INTER_REGULAR];
+ 
+ #[derive(Clone)]
+ pub(super) enum FontBytes {
+diff --git a/crates/fonts/src/lib.rs b/crates/fonts/src/lib.rs
+index d128309..c936b1c 100644
+--- a/crates/fonts/src/lib.rs
++++ b/crates/fonts/src/lib.rs
+@@ -225,6 +225,7 @@ fn shape_dir(
+             cmap_glyphs(face, sub, r.start, map, &mut out);
+             continue;
+         }
++        let first = out.len();
+         for (info, pos) in buf.glyph_infos().iter().zip(buf.glyph_positions()) {
+             out.push(ShapedGlyph {
+                 gid: info.glyph_id,
+@@ -234,10 +235,45 @@ fn shape_dir(
+                 y_offset: pos.y_offset,
+             });
+         }
++        if sub.contains('\u{0e33}') {
++            join_sara_am(face, text, &mut out, first);
++        }
+     }
+     out
+ }
+ 
++/// The shaper draws SARA AM as its two halves (the ring, then SARA AA), and a PDF of them reads as two
++/// letters that no search finds. The face's own SARA AM draws the same: put it back.
++fn join_sara_am(face: &FontFace, text: &str, out: &mut Vec<ShapedGlyph>, first: usize) {
++    let (am, ring, aa) = (face.glyph_for('\u{0e33}'), face.glyph_for('\u{0e4d}'), face.glyph_for('\u{0e32}'));
++    if am == 0 || ring == 0 || aa == 0 {
++        return;
++    }
++    let mut i = first;
++    while i < out.len() {
++        let Some(c) = out.get(i).map(|g| g.cluster) else { break };
++        let end = i + out.iter().skip(i).take_while(|g| g.cluster == c).count();
++        if !text.get(c..).is_some_and(|t| t.chars().take(4).any(|c| c == '\u{0e33}')) {
++            i = end;
++            continue;
++        }
++        let at = |gid: u32| out.iter().enumerate().take(end).skip(i).find(|(_, g)| g.gid == gid).map(|(k, _)| k);
++        // (under a tone mark a face may use another ring: the first mark after the letter)
++        let other = || Some(i + 1).filter(|&k| k + 2 < end && out.get(k).is_some_and(|g| g.x_advance == 0));
++        if let (Some(r), Some(a)) = (at(ring).or_else(other), at(aa))
++            && r < a
++        {
++            if let Some(g) = out.get_mut(a) {
++                g.gid = am;
++            }
++            out.remove(r);
++            i = end - 1;
++        } else {
++            i = end;
++        }
++    }
++}
++
+ /// One glyph per character straight from the cmap, for a run the shaper could not do.
+ fn cmap_glyphs(face: &FontFace, text: &str, base: usize, map: &impl Fn(char) -> char, out: &mut Vec<ShapedGlyph>) {
+     let Some(f) = face.skrifa() else { return };
+diff --git a/crates/fonts/src/word.rs b/crates/fonts/src/word.rs
+index f50074f..ec04964 100644
+--- a/crates/fonts/src/word.rs
++++ b/crates/fonts/src/word.rs
+@@ -115,14 +115,16 @@ fn substitutes_by_name(family: &str) -> (&'static [&'static str], bool) {
+     #[cfg(target_os = "macos")]
+     const THAI: &[&str] = &["Thonburi", "Ayuthaya", "Sathu", "Krungthep", "Noto Sans Thai", "Tahoma"];
+     #[cfg(not(any(windows, target_os = "macos")))]
+-    const THAI: &[&str] = &["Noto Sans Thai", "Laksaman", "Garuda", "Waree", "Tlwg Typo", "Loma", "Umpush", "Noto Serif Thai"];
++    const THAI: &[&str] = &["Samut Sarabun", "Noto Sans Thai", "Laksaman", "Garuda", "Waree", "Tlwg Typo", "Loma", "Umpush", "Noto Serif Thai"];
++    const THAI_PSK: &[&str] = &["TH SarabunPSK", "Samut Sarabun PSK", "Samut Sarabun", "Noto Sans Thai"];
++    const THAI_SCREEN: &[&str] = &["Leelawadee UI", "Leelawadee", "Noto Sans Thai", "Samut Sarabun"];
+     // Serif Thai document fonts (Angsana New, EucrosiaUPC, Norasi…) prefer a serif Thai face.
+     #[cfg(windows)]
+     const THAI_SERIF: &[&str] = &["Angsana New", "AngsanaUPC", "Noto Serif Thai", "Cordia New", "Leelawadee UI", "Tahoma", "Noto Sans Thai"];
+     #[cfg(target_os = "macos")]
+     const THAI_SERIF: &[&str] = &["Sathu", "Noto Serif Thai", "Thonburi", "Ayuthaya", "Krungthep", "Noto Sans Thai", "Tahoma"];
+     #[cfg(not(any(windows, target_os = "macos")))]
+-    const THAI_SERIF: &[&str] = &["Noto Serif Thai", "Norasi", "Kinnari", "Noto Sans Thai", "Laksaman", "Garuda", "Waree"];
++    const THAI_SERIF: &[&str] = &["Samut Sarabun", "Noto Serif Thai", "Norasi", "Kinnari", "Noto Sans Thai", "Laksaman", "Garuda", "Waree"];
+     // Khmer document fonts (Khmer OS …, Khmer Mool1…): a missing one is drawn in the system's
+     // Khmer font, as Word does, not in whatever Khmer font the document happens to load: the Khmer
+     // OS fonts are wider, so lines wrap and boxes overflow where Word's don't.
+@@ -154,6 +156,12 @@ fn substitutes_by_name(family: &str) -> (&'static [&'static str], bool) {
+     if is_thai_serif(&f) {
+         return (THAI_SERIF, true);
+     }
++    if f.contains("sarabun") && f.ends_with("psk") {
++        return (THAI_PSK, true); // (the same letters on closer lines)
++    }
++    if f.starts_with("leelawadee") {
++        return (THAI_SCREEN, true); // (drawn larger than the document fonts)
++    }
+     if is_thai(&f) {
+         return (THAI, true);
+     }
+diff --git a/crates/layout/Cargo.toml b/crates/layout/Cargo.toml
+index 7cf71a1..69368db 100644
+--- a/crates/layout/Cargo.toml
++++ b/crates/layout/Cargo.toml
+@@ -9,6 +9,7 @@ description = "WordCraft layout: shaping, line breaking, tabs, lists, tables, pa
+ workspace = true
+ 
+ [dependencies]
++craft-sea = { path = "../sea" }
+ wordcraft-geom = { workspace = true, features = ["image"] }
+ wordcraft-doc = { workspace = true }
+ wordcraft-fonts = { workspace = true }
+diff --git a/crates/layout/src/para/lines.rs b/crates/layout/src/para/lines.rs
+index c71f19c..92e9450 100644
+--- a/crates/layout/src/para/lines.rs
++++ b/crates/layout/src/para/lines.rs
+@@ -14,6 +14,8 @@ const MIN_LINE_WIDTH: f32 = 1.0;
+ struct Breaker<'e> {
+     /// Justified syllable gaps, indexed by the cluster before the gap. Empty for other text.
+     aksara_gaps: Vec<bool>,
++    /// the paragraph has Thai letters: "distributed" is then Word's Thai Distributed, whose last line is left alone
++    thai: bool,
+     level: Option<&'e Level>,
+     rp: wordcraft_doc::resolve::ResolvedPara,
+     /// The space before the paragraph that the flow laid out above it, which a Top-and-Bottom
+@@ -233,6 +235,7 @@ impl<'e> Breaker<'e> {
+             .max(1.0);
+         Breaker {
+             aksara_gaps: mark_aksara_gaps(pl, text),
++            thai: text.chars().any(|c| matches!(c, '\u{0e00}'..='\u{0e7f}')),
+             level,
+             mark_style,
+             exclusions,
+@@ -819,7 +822,7 @@ impl<'e> Breaker<'e> {
+         }
+         // A line ending in a manual line break is stretched too, unless `doNotExpandShiftReturn` says not to.
+         let stretch_end = sc.end == LineEnd::Wrap || (sc.end == LineEnd::LineBreak && self.expand_break);
+-        let justify = display.is_none() && ((align == Align::Justify && stretch_end) || align == Align::Distribute);
++        let justify = display.is_none() && ((align == Align::Justify && stretch_end) || (align == Align::Distribute && (stretch_end || !self.thai)));
+         // A line that only fits with shrunk spaces is shrunk, the last line of the paragraph too,
+         // unless its last tab is a non-left tab whose anchor was resolved with unshrunk widths.
+         let can_shrink_tab = last_tab.is_none_or(|k| !sc.non_left_tabs.contains(&k));
+diff --git a/crates/layout/src/para/paragraph.rs b/crates/layout/src/para/paragraph.rs
+index 21dcbbb..09c1c27 100644
+--- a/crates/layout/src/para/paragraph.rs
++++ b/crates/layout/src/para/paragraph.rs
+@@ -977,6 +977,8 @@ fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, cs_sla
+             found.push(i);
+         }
+     }
++    // Thai, Lao, Khmer and Burmese words have no spaces between them: a dictionary finds them.
++    craft_sea::extend(text, &mut found);
+     let thai_slash_breaks: Vec<usize> = text.match_indices('/').map(|(i, _)| i + 1).filter(|&i| break_after_slash(i)).collect();
+     if !thai_slash_breaks.is_empty() {
+         found.extend(thai_slash_breaks);
+diff --git a/crates/pdf/src/glyphs.rs b/crates/pdf/src/glyphs.rs
+index c41c538..a1248f7 100644
+--- a/crates/pdf/src/glyphs.rs
++++ b/crates/pdf/src/glyphs.rs
+@@ -64,8 +64,10 @@ pub(crate) fn split_clusters_with_actual<'a>(
+     rev: &HashMap<u32, char>,
+     decompose_sara_am: bool,
+ ) -> (std::borrow::Cow<'a, str>, Vec<std::ops::Range<usize>>, Vec<(std::ops::Range<usize>, &'a str)>) {
++    // (drawn whole, as `join_sara_am` in the fonts crate does, it is one glyph for one letter)
++    let whole = glyphs.iter().any(|g| rev.get(&g.0) == Some(&'\u{0E33}'));
+     let has_sara_am =
+-        decompose_sara_am && ranges.iter().any(|r| text.get(r.clone()).is_some_and(|t| t.contains(['\u{0E33}', '\u{0EB3}']) && r.start < r.end));
++        decompose_sara_am && !whole && ranges.iter().any(|r| text.get(r.clone()).is_some_and(|t| t.contains(['\u{0E33}', '\u{0EB3}']) && r.start < r.end));
+     if !has_sara_am {
+         let mut out = ranges.to_vec();
+         let mut i = 0;
+@@ -152,6 +154,14 @@ fn split_one_to_one_cluster(
+     cluster_out: &mut [std::ops::Range<usize>],
+ ) {
+     let n = cluster_glyphs.len();
++    // Thai marks keep their typed order, and a face has other shapes of them (beside ป, ฝ, ฟ) that its
++    // character map doesn't name: the order says which letter each one is.
++    if chars.len() == n && chars.iter().all(|(_, c)| matches!(c, '\u{0E00}'..='\u{0E7F}')) {
++        for (out, (a, c)) in cluster_out.iter_mut().zip(chars) {
++            *out = *a..a + c.len_utf8();
++        }
++        return;
++    }
+     let mut used = vec![false; n];
+     let mut of: Vec<Option<usize>> = cluster_glyphs
+         .iter()
+diff --git a/crates/samut/Cargo.toml b/crates/samut/Cargo.toml
+new file mode 100644
+index 0000000..6c60c8b
+--- /dev/null
++++ b/crates/samut/Cargo.toml
+@@ -0,0 +1,20 @@
++[package]
++name = "samut-word"
++version = "0.1.0"
++edition = "2024"
++license = "MIT OR Apache-2.0"
++description = "Word files as PDF, for Samut"
++publish = false
++
++[lib]
++crate-type = ["cdylib", "rlib"]
++
++[dependencies]
++wordcraft-docbin = { workspace = true }
++wordcraft-pdf = { workspace = true }
++wordcraft-doc = { workspace = true }
++wordcraft-fonts = { workspace = true }
++wordcraft-docx = { workspace = true }
++log = "0.4"
++[target.'cfg(target_arch = "wasm32")'.dependencies]
++wasm-bindgen = "=0.2.129"
+diff --git a/crates/samut/examples/word2pdf.rs b/crates/samut/examples/word2pdf.rs
+new file mode 100644
+index 0000000..0b6b437
+--- /dev/null
++++ b/crates/samut/examples/word2pdf.rs
+@@ -0,0 +1,10 @@
++fn main() {
++    let a: Vec<String> = std::env::args().collect();
++    for f in std::fs::read_dir(&a[3]).unwrap() {
++        samut_word::font(std::fs::read(f.unwrap().path()).unwrap());
++    }
++    let t = std::time::Instant::now();
++    let pdf = samut_word::to_pdf(&a[1], &std::fs::read(&a[1]).unwrap()).unwrap();
++    eprintln!("{:?} {} bytes", t.elapsed(), pdf.len());
++    std::fs::write(&a[2], pdf).unwrap();
++}
+diff --git a/crates/samut/src/lib.rs b/crates/samut/src/lib.rs
+new file mode 100644
+index 0000000..7a0aed3
+--- /dev/null
++++ b/crates/samut/src/lib.rs
+@@ -0,0 +1,39 @@
++//! Word files as PDF, without a window: the whole of what Samut uses from this project.
++use wordcraft_fonts::FontDb;
++
++/// A font file the documents may be drawn with. Returns how many faces it had.
++pub fn font(bytes: Vec<u8>) -> usize {
++    FontDb::global().add_font(bytes)
++}
++
++/// The document (.docx or .doc, told apart by its bytes) as a PDF with real text.
++pub fn to_pdf(_name: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
++    let mut doc = if bytes.starts_with(b"PK") || wordcraft_docx::is_encrypted(bytes) {
++        wordcraft_docx::read(bytes).map_err(|e| e.to_string())?
++    } else {
++        wordcraft_docbin::read(bytes).map_err(|e| e.to_string())?
++    };
++    doc.ensure_nonempty();
++    // the fonts the file brings with it
++    let own: Vec<(Vec<u8>, String)> =
++        wordcraft_docx::embedded_fonts(&doc).into_iter().filter_map(|f| wordcraft_fonts::decode_font_file(&f.data).ok().map(|d| (d, f.name))).collect();
++    if !own.is_empty() {
++        FontDb::global().add_document_fonts(own);
++    }
++    wordcraft_pdf::export(&doc, &wordcraft_pdf::PdfOptions::default()).map_err(|e| e.to_string())
++}
++
++#[cfg(target_arch = "wasm32")]
++mod web {
++    use wasm_bindgen::prelude::*;
++
++    #[wasm_bindgen]
++    pub fn font(bytes: Vec<u8>) -> usize {
++        super::font(bytes)
++    }
++
++    #[wasm_bindgen(js_name = toPdf)]
++    pub fn to_pdf(name: &str, bytes: &[u8]) -> Result<Vec<u8>, JsError> {
++        super::to_pdf(name, bytes).map_err(|e| JsError::new(&e))
++    }
++}
+diff --git a/crates/sea/Cargo.toml b/crates/sea/Cargo.toml
+new file mode 100644
+index 0000000..4bb0b2d
+--- /dev/null
++++ b/crates/sea/Cargo.toml
+@@ -0,0 +1,10 @@
++[package]
++name = "craft-sea"
++version = "0.1.0"
++edition = "2024"
++license = "MIT OR Apache-2.0"
++description = "Word breaks for scripts without spaces (Thai, Lao, Khmer, Burmese), for Samut"
++publish = false
++
++[dependencies]
++icu_segmenter = { version = "2", default-features = false, features = ["compiled_data"] }
+diff --git a/crates/sea/src/lib.rs b/crates/sea/src/lib.rs
+new file mode 100644
+index 0000000..e41ca89
+--- /dev/null
++++ b/crates/sea/src/lib.rs
+@@ -0,0 +1,50 @@
++//! Where a line may break inside Thai, Lao, Khmer or Burmese text, which has no spaces between
++//! words. Unicode's line breaking (UAX #14) leaves these letters (class SA) to a dictionary.
++
++use icu_segmenter::{LineSegmenter, LineSegmenterBorrowed, options::LineBreakOptions};
++
++fn sea(c: char) -> bool {
++    matches!(c, '\u{0e00}'..='\u{0eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}')
++}
++
++thread_local! {
++    static SEGMENTER: LineSegmenterBorrowed<'static> = LineSegmenter::new_dictionary(LineBreakOptions::default());
++}
++
++/// The breaks between two letters of these scripts, as byte offsets into `text`, in order.
++pub fn breaks(text: &str) -> Vec<usize> {
++    if !text.chars().any(sea) {
++        return Vec::new();
++    }
++    let all: Vec<usize> = SEGMENTER.with(|s| s.segment_str(text).collect());
++    all.into_iter()
++        .filter(|&i| {
++            let (Some(a), Some(b)) = (text.get(..i).and_then(|t| t.chars().next_back()), text.get(i..).and_then(|t| t.chars().next())) else {
++                return false;
++            };
++            sea(a) && sea(b)
++        })
++        .collect()
++}
++
++/// Adds [`breaks`] to `found` (sorted, each once).
++pub fn extend(text: &str, found: &mut Vec<usize>) {
++    let more = breaks(text);
++    if !more.is_empty() {
++        found.extend(more);
++        found.sort_unstable();
++        found.dedup();
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn thai_words() {
++        let t = "การรับประทานยาแก้ปวด paracetamol";
++        let b = super::breaks(t);
++        assert!(b.len() >= 3, "{b:?}");
++        assert!(b.iter().all(|&i| t.is_char_boundary(i)));
++        assert!(super::breaks("plain words").is_empty());
++    }
++}
