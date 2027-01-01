@@ -4,6 +4,8 @@ set -x
 mkdir -p emu-out
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb shell pm grant com.ponpaul.orbit android.permission.RECORD_AUDIO || true
+# (the self-test looks for its own reminder in the notification shade)
+adb shell pm grant com.ponpaul.orbit android.permission.POST_NOTIFICATIONS || true
 # the emulator's own "isn't responding" boxes (its launcher) would cover the pictures
 adb shell settings put global hide_error_dialogs 1 || true
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
@@ -23,7 +25,7 @@ sleep 10; shot 02-notebook
 sleep 8; shot 03-written
 sleep 8; shot 04-erased
 # after the self-test's own touches (a real line during them would mix with its made-up touches)
-for i in $(seq 1 420); do grep -q "android editor checks done" emu-out/logcat.txt && break; sleep 1; done
+for i in $(seq 1 540); do grep -q "android editor checks done" emu-out/logcat.txt && break; sleep 1; done
 shot 05-after-test
 # a real S Pen line through Android's input (not the self-test's made-up touches)
 size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${size%x*}; H=${size#*x}

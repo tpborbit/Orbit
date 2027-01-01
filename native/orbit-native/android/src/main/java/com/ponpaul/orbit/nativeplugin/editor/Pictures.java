@@ -64,7 +64,9 @@ final class Pictures {
         l.add(new Ui.Item("clipboard-paste", "Paste", () -> s.clip.paste(null, 0, 0)).off(!s.clip.has()));
         ui.menu(at, null, l, 250);
     }
-    void pick(Consumer<Uri> then) { launch(new ActivityResultContracts.GetContent(), "image/*", u -> { if (u != null) then.accept(u); }); }
+    /** self-test: what the next pick answers, without the system picker */
+    static Uri proofPick;
+    void pick(Consumer<Uri> then) { if (proofPick != null) { Uri u = proofPick; proofPick = null; then.accept(u); return; } launch(new ActivityResultContracts.GetContent(), "image/*", u -> { if (u != null) then.accept(u); }); }
     /** the phone's own photo picker (recent photos first), and any file */
     void photos() {
         launch(new ActivityResultContracts.PickVisualMedia(), new androidx.activity.result.PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build(), u -> { if (u != null) add(u); });

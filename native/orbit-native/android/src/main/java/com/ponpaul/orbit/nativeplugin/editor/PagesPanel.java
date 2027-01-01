@@ -250,6 +250,7 @@ final class PagesPanel {
                 }
             });
         }
+        android.graphics.RectF cellForTest(int i) { if (i >= cells.size()) return null; android.graphics.RectF r = new android.graphics.RectF(cells.get(i)); r.offset(0, -scroll); return r; }
         private boolean movedAway;
         private void menuAt(int i) {
             int[] a = new int[2], r = new int[2];
@@ -374,5 +375,9 @@ final class PagesPanel {
         }
     }
     void wideForTest() { wide = true; s.layoutBars(); heads(); grid.layoutCells(); }
+    /** self-test: where a page's picture is in the list, and how many are chosen */
+    View gridForTest() { return grid; }
+    float[] cellForTest(int i) { android.graphics.RectF r = grid.cellForTest(i); return r == null ? null : new float[] {r.centerX(), r.centerY()}; }
+    int chosenForTest() { return chosen.size(); }
     void selectForTest() { selecting = true; chosen.add(s.cfg.pages.get(0).id); heads(); grid.invalidate(); }
 }

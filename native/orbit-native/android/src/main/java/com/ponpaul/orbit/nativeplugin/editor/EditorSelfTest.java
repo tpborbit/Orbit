@@ -33,7 +33,7 @@ final class EditorSelfTest {
     }
 
     /** a stylus line across the screen, through NotebookView.onTouchEvent */
-    private void swipe(float x1, float y1, float x2, float y2, int steps, int toolType) {
+    void swipe(float x1, float y1, float x2, float y2, int steps, int toolType) {
         long t0 = SystemClock.uptimeMillis();
         MotionEvent.PointerProperties[] pp = {new MotionEvent.PointerProperties()};
         pp[0].id = 0;
@@ -120,7 +120,7 @@ final class EditorSelfTest {
         send(t0, t + 8, MotionEvent.ACTION_UP, new MotionEvent.PointerProperties[]{palm}, new MotionEvent.PointerCoords[]{pc});
     }
 
-    private void send(long down, long at, int action, MotionEvent.PointerProperties[] pp, MotionEvent.PointerCoords[] pc) {
+    void send(long down, long at, int action, MotionEvent.PointerProperties[] pp, MotionEvent.PointerCoords[] pc) {
         MotionEvent e = MotionEvent.obtain(down, at, action, pp.length, pp, pc, 0, 0, 1, 1, 0, 0, 0, 0);
         s.pages.dispatchTouchEvent(e);
         e.recycle();
@@ -391,7 +391,7 @@ final class EditorSelfTest {
     private int at, pressed, missed;
     private void tour() { at = 0; next(); }
     private void next() {
-        if (at >= TOUR.length) { log(missed == 0 ? "every button PASS (" + pressed + " pressed)" : "every button FAIL (" + missed + " missing)"); finish(); return; }
+        if (at >= TOUR.length) { log(missed == 0 ? "every button PASS (" + pressed + " pressed)" : "every button FAIL (" + missed + " missing)"); new EditorProof(s, this).run(this::finish); return; }
         String t = TOUR[at++];
         long wait = 420;
         try {

@@ -732,6 +732,7 @@ final class Calculator {
         }
     }
 
+    String exprForTest() { return exprText(); }
     private String exprText() { return String.join("", tokens); }
 
     /** the answer so far, while you type (no error until =) */

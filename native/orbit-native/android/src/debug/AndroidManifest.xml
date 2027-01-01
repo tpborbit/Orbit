@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- debug builds only: a folder of the app for the self-test's backup check -->
+        <provider
+            android:name="com.ponpaul.orbit.nativeplugin.ProofDocs"
+            android:authorities="${applicationId}.proofdocs"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS" />
+    </application>
+</manifest>
