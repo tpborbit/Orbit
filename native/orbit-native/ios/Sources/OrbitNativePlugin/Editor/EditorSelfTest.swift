@@ -88,6 +88,8 @@ extension EditorViewController {
             ("crop: heart shrinks and grows from any handle", { SelfTest.cropCheck() }),
             ("since 1027: locked PDF unlocks with its password", { SelfTest.lockedCheck() }),
             ("Word → PDF", { SelfTest.officeCheck("selftest.docx") }),
+            ("Word → PDF, Thai", { SelfTest.officeCheck("thai.docx") }),
+            ("PowerPoint → PDF, Thai", { SelfTest.officeCheck("thai.pptx") }),
             ("PowerPoint → PDF", { SelfTest.officeCheck("selftest.pptx") }),
             ("toolbar minimised (settings)", { [weak self] in self?.setToolbarMinimized(true) }),
             ("toolbar minimised check", { [weak self] in guard let s = self else { return }; SelfTest.log(s.toolBar.isHidden && s.chrome.mini?.isHidden == false && (s.chrome.mini?.frame.width ?? 0) == 52 ? "minimised toolbar PASS (round button at \(s.chrome.mini!.frame.origin))" : "minimised toolbar FAIL (toolbar hidden \(s.toolBar.isHidden), mini \(String(describing: s.chrome.mini?.frame)))"); s.setToolbarMinimized(false) }),
@@ -2373,6 +2375,7 @@ extension SelfTest {
         let win = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
         OfficeConverter.convert(tmp, slides: name.hasSuffix("pptx"), in: win) { pdf in
             let pages = pdf.flatMap { CGDataProvider(data: $0 as CFData) }.flatMap { CGPDFDocument($0) }?.numberOfPages ?? 0
+            try? pdf?.write(to: url.appendingPathExtension("pdf")) // (the workflow keeps it, to look at)
             log(pages > 0 ? "office \(name) PASS (\(pages) pages, \(pdf?.count ?? 0) bytes)" : "office \(name) FAIL (no PDF)")
         }
     }

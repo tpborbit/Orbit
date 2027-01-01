@@ -68,7 +68,7 @@ jobs:
           ls -R "$APP/PlugIns" | head -20 || true; grep -i orbit out/widgets.txt || echo "widget extension not listed"
           # Word / PowerPoint samples for the Office → PDF check
           DATA=$(xcrun simctl get_app_container "$UDID" com.ponpaul.orbit data)
-          mkdir -p "$DATA/Documents" && cp "$GITHUB_WORKSPACE/e2e/fixtures/selftest.docx" "$GITHUB_WORKSPACE/e2e/fixtures/selftest.pptx" "$GITHUB_WORKSPACE/e2e/fixtures/selftest-locked.pdf" "$GITHUB_WORKSPACE/e2e/fixtures/selftest-thai.pdf" "$GITHUB_WORKSPACE/e2e/fixtures/selftest-deck.apkg" "$DATA/Documents/" || true
+          mkdir -p "$DATA/Documents" && cp "$GITHUB_WORKSPACE/e2e/fixtures/selftest.docx" "$GITHUB_WORKSPACE/e2e/fixtures/selftest.pptx" "$GITHUB_WORKSPACE/e2e/fixtures/thai.docx" "$GITHUB_WORKSPACE/e2e/fixtures/thai.pptx" "$GITHUB_WORKSPACE/e2e/fixtures/selftest-locked.pdf" "$GITHUB_WORKSPACE/e2e/fixtures/selftest-thai.pdf" "$GITHUB_WORKSPACE/e2e/fixtures/selftest-deck.apkg" "$DATA/Documents/" || true
           xcrun simctl spawn "$UDID" log stream --style compact --level debug --predicate 'process == "App"' > out/device.log 2>&1 &
           SIMCTL_CHILD_ORBIT_TOUR=${{ inputs.tour && '1' || '0' }} SIMCTL_CHILD_ORBIT_ONLY="$ONLY" SIMCTL_CHILD_ORBIT_SELFTEST=1 xcrun simctl launch --console-pty "$UDID" com.ponpaul.orbit > out/console.log 2>&1 &
           # a CPU sample of the app at every step: shows what the main thread is busy with when it freezes
@@ -97,6 +97,7 @@ jobs:
           done
           # the Paper tour's own pictures (drawn by the app at the right moment)
           cp -R "$DATA/Documents/tour" out/tour-app 2>/dev/null || true
+          cp "$DATA"/Documents/*.docx.pdf "$DATA"/Documents/*.pptx.pdf out/ 2>/dev/null || true
           echo "running: $(xcrun simctl spawn "$UDID" launchctl list | grep -c com.ponpaul.orbit)"
           cp ~/Library/Logs/DiagnosticReports/App* out/ 2>/dev/null || true
           find ~/Library/Logs/DiagnosticReports -newer out/console.log -name "*.ips" -exec cp {} out/ \; 2>/dev/null || true

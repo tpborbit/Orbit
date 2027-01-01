@@ -225,6 +225,34 @@ async function walkProof(): Promise<Verdict> {
   return [!!done, done ? 'the Tools tour ran to its end in the practice notebook' : opened ? 'the tour did not end' : 'the practice notebook did not open']
 }
 
+/** a Word and a PowerPoint file in Thai, read by Samut's own reader and looked at (the workflow puts the two in the app) */
+async function officeProof() {
+  for (const name of ['thai.docx', 'thai.pptx']) {
+    let line: string
+    try {
+      const r = await fetch(new URL(`office/${name}`, document.baseURI.split('#')[0]))
+      const bytes = r.ok ? await r.arrayBuffer() : null
+      if (!bytes || new Uint8Array(bytes)[0] !== 0x50) line = 'SKIP (no sample in this build)'
+      else {
+        const t = performance.now()
+        const { officeToPdf } = await import('../../import/office')
+        const pdf = await officeToPdf(new File([bytes], name))
+        const ms = Math.round(performance.now() - t)
+        const { importAnyFile } = await import('../../pdf/ImportDialog')
+        const { doc } = await importAnyFile(new File([pdf], name + '.pdf', { type: 'application/pdf' }))
+        location.hash = `#/documents`
+        await wait(2500)
+        await snap(name.replace('.', '-'))
+        await db.documents.delete(doc.id)
+        line = `PASS (${doc.pages.length} pages, ${Math.round(pdf.size / 1024)} KB in ${ms} ms)`
+      }
+    } catch (e) {
+      line = `FAIL (${String(e)})`
+    }
+    console.log(`ORBITTEST proof-office-${name.split('.')[1]} ${line}`)
+  }
+}
+
 const LIMIT = 6000
 
 export async function selfTestProof() {
@@ -249,6 +277,7 @@ export async function selfTestProof() {
       }
     await wait(300)
   }
+  await officeProof()
   const [ok, why] = await walkProof().catch((e): Verdict => [false, String(e)])
   console.log(`ORBITTEST proof-walk-notebook ${ok ? 'PASS' : 'FAIL'} (${why})`)
   location.hash = '#/'
