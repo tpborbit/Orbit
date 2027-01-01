@@ -100,6 +100,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
   useEffect(() => {
     const id = asked.get('hw')
     if (id) setGrid({ id, learn: asked.get('learn') === '1' })
+    else if (asked.get('new') === '1') setGrid({ id: null })
   }, [asked])
   const [fontPick, setFontPick] = useState(false)
   const [plans, setPlans] = useState(false)

@@ -134,6 +134,15 @@ public class HandwritingTest {
         assertFalse(r.s.hand.busy());
     }
 
+    @Test public void withNoHandwritingItIsMadeFromHere() throws Exception {
+        JSONObject c = Rig.config(false);
+        c.getJSONObject("tools").put("tool", "text");
+        Rig r = new Rig("handwriting-none", false, c);
+        r.tap("Text");
+        r.tap("Make my handwriting…");
+        assertEquals("go:/settings?section=handwriting&new=1", r.closed);
+    }
+
     @Test public void theTextPanelRow() throws Exception {
         Rig r = rig("handwriting-panel");
         r.tap("Text");

@@ -417,7 +417,7 @@ final class HandInk {
         LinearLayout r = ui.row();
         boolean none = list().length() == 0;
         TextView b = ui.button(none ? "Make my handwriting…" : "My handwriting ›", false, () -> {
-            if (none) { close.run(); s.close("go:/settings?section=handwriting"); return; }
+            if (none) { close.run(); s.close("go:/settings?section=handwriting&new=1"); return; }
             if (id() == null) turn(true);
             settings.run();
         });
