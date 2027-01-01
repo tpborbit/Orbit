@@ -1,4 +1,5 @@
 /* Settings → Calendars: one row that opens a sheet to connect and choose the device's calendars. */
+import { isAndroidApp } from '../../native'
 import { useEffect, useState } from 'react'
 import { CalendarCheck, CalendarDays, CalendarX, ChevronRight } from 'lucide-react'
 import { GlassButton, GlassDialog, GlassPanel, toast } from '../../components/glass'
@@ -58,7 +59,7 @@ function CalendarSheet() {
             <div className="text-[12px] text-[var(--text-2)]">
               {s.connected && s.access === 'denied'
                 ? 'Samut no longer has access to your calendars. Allow it in the device’s Settings → Samut → Calendars, then come back.'
-                : 'Uses the calendars already on this device — iCloud, Google, Outlook / Microsoft 365 and work accounts. Events you change in Samut are saved there too.'}
+                : `Uses the calendars already on this device — ${isAndroidApp ? '' : 'iCloud, '}Google, Outlook / Microsoft 365 and work accounts. Events you change in Samut are saved there too.`}
             </div>
           </div>
           <GlassButton

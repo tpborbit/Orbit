@@ -50,6 +50,8 @@ public class ParityTest {
         r.tap("Insert"); r.tap("Calendar");
         assertTrue("" + r.cmds, r.cmds.size() > n || r.s.model.objs.size() > objs);
         r.tap("Stickers & GIFs"); r.settle(); r.settle(); assertTrue(StickerPanel.open != null); assertTrue(r.cmd("stickers") != null || r.cmds.size() > n); r.s.ui.closeAll(); r.settle();
+        // (as on the iPad: offered once there is a handwriting)
+        r.s.cfg.raw.put("handwritings", new org.json.JSONArray().put(new org.json.JSONObject().put("id", "h").put("name", "Mine").put("isDefault", true)));
         r.s.pages.select(r.s.page(), java.util.Arrays.asList("t2")); r.settle();
         r.s.selection.more(r.s.bar, null); r.settle(); r.shot("more-text");
         r.tap("Turn into my handwriting"); assertTrue(r.cmds.toString(), r.cmd("handwrite") != null);

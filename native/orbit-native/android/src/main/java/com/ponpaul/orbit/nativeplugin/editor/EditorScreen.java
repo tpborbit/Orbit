@@ -49,6 +49,10 @@ public final class EditorScreen extends FrameLayout {
     final Pictures pictures;
     final Selection selection;
     final Typing typing;
+    /** My handwriting */
+    final HandInk hand;
+    /** Write to text, writing into text boxes */
+    final WriteText writeText;
     final SearchPanel search;
     final Recordings recordings;
     final PdfText pdfText;
@@ -102,6 +106,10 @@ public final class EditorScreen extends FrameLayout {
         pictures = new Pictures(this);
         selection = new Selection(this);
         typing = new Typing(this);
+        hand = new HandInk(this);
+        pages.typedInk = hand;
+        writeText = new WriteText(this);
+        pages.writeText = writeText;
         search = new SearchPanel(this);
         recordings = new Recordings(this);
         study = new StudyPlayer(this);
@@ -227,8 +235,15 @@ public final class EditorScreen extends FrameLayout {
         cfg.tool = t;
         rebuild();
     }
-    void undo() { typing.finish(); pages.clearSelection(); model.undo(); }
-    void redo() { typing.finish(); pages.clearSelection(); model.redo(); }
+    void undo() { if (inkOnItsWay()) return; pages.clearSelection(); model.undo(); }
+    void redo() { if (inkOnItsWay()) return; pages.clearSelection(); model.redo(); }
+    /** open words are closed first (what changed is written, so Undo takes that back); ink on its way comes in first */
+    private boolean inkOnItsWay() {
+        typing.finish();
+        if (!hand.busy()) return false;
+        ui.toast("Still writing…");
+        return true;
+    }
     void toggleRuler() { if (rulerKept == null) rulerKept = new Ruler(pages, ui); rulerKept.toggle(); rebuild(); }
     private Ruler rulerKept;
 
@@ -583,10 +598,13 @@ public final class EditorScreen extends FrameLayout {
             if (pagesPanel != null) pagesPanel.reload();
         }
         if (d.optJSONArray("objects") != null) model.applyRemote(d.optJSONArray("objects"), null);
-        JSONObject hand = d.optJSONObject("handwritten");
-        if (hand != null && hand.optBoolean("preview", !hand.optBoolean("ok")) && ConvertText.open != null) ConvertText.open.answer(hand);
+        JSONObject written = d.optJSONObject("handwritten");
+        if (d.optJSONObject("handwritingLive") != null) typing.liveAnswer(d.optJSONObject("handwritingLive"));
+        if (written != null && written.optBoolean("preview", !written.optBoolean("ok")) && ConvertText.open != null) ConvertText.open.answer(written);
+        if (written != null && !written.optBoolean("preview")) this.hand.answer(written);
         JSONArray added = d.optJSONArray("added");
-        if (added != null) {
+        // (handwriting: the ink comes just before its answer and takes the words' place in one step)
+        if (added != null && !(d.has("handwriting") && this.hand.added(d.optString("handwriting"), added))) {
             // something you just put there: selected, and undo takes it away again
             model.applyAdded(added, d.has("handwriting") ? selection.handwritten.remove(d.optString("handwriting")) : null);
             List<String> ids = new ArrayList<>();

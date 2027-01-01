@@ -200,7 +200,7 @@ final class NotebookView extends View {
     static final class Snap { Bitmap bmp; RectF r; String at = ""; double x, y, w, h, rot; boolean placed, animated; }
     final Map<String, Snap> snaps = new HashMap<>();
     final Gifs gifs = new Gifs(this);
-    boolean moving(String id) { return lifted.containsKey(id) || id.equals(hideId); }
+    boolean moving(String id) { return lifted.containsKey(id) || id.equals(hideId) || waitingInk.contains(id); }
 
     // PDF page images (at most ~140 MB of them)
     private final LinkedHashMap<String, Bitmap> pdf = new LinkedHashMap<>(8, 0.75f, true);
@@ -251,6 +251,8 @@ final class NotebookView extends View {
     private double shX0, shY0, shX1, shY1;
     private boolean shaping;
     String hideId;
+    /** text boxes waiting for their ink: hidden while the ink shown as they were typed stays up */
+    final java.util.Set<String> waitingInk = new java.util.HashSet<>();
     private float tapX, tapY;
     private boolean tapping;
     /** the connector tool: the first item tapped */
@@ -868,7 +870,7 @@ final class NotebookView extends View {
     /** a page's items, those that reach `in` (null: all) */
     private void drawItems(Canvas c, EdConfig.Page p, RectF in) {
         for (EdObj o : model.on(p.owner)) {
-            if (lifted.containsKey(o.id) || o.id.equals(hideId)) continue;
+            if (lifted.containsKey(o.id) || o.id.equals(hideId) || waitingInk.contains(o.id)) continue;
             if (in != null && !"connector".equals(o.type) && !RectF.intersects(in, reach(o))) continue;
             if (!quiz.isEmpty() && covered(o)) continue;
             drawItem(c, o);
@@ -1301,6 +1303,19 @@ final class NotebookView extends View {
 
     // MARK: the selection
 
+    /** Write to text and writing into text boxes */
+    WriteText writeText;
+    /** the selected text box this pen stroke started in */
+    private String writeInto;
+    boolean penIsDown() { return drawing; }
+    /** typed handwriting (the Text tool opens its words) */
+    HandInk typedInk;
+    private boolean openTyped() {
+        List<EdObj> l = new ArrayList<>();
+        for (String i : sel) if (model.objs.containsKey(i)) l.add(model.objs.get(i));
+        return HandInk.typed(l) && typedInk.open(new ArrayList<>(sel));
+    }
+
     void select(EdConfig.Page p, List<String> ids) {
         sel.clear();
         selPage = p;
@@ -1432,6 +1447,16 @@ final class NotebookView extends View {
     void setPref(String k, boolean v) { getContext().getSharedPreferences("orbit", 0).edit().putBoolean(k, v).apply(); }
 
     /** on the selection's frame, dots or inside: start moving it */
+    /** on one of the selection's dots (sizing, turning): not writing */
+    private boolean onHandle(float x, float y) {
+        if (selBox == null) return false;
+        RectF r = screenBox();
+        float[] t = turnHandle(r);
+        if (Math.hypot(x - t[0], y - t[1]) < 20 * density) return true;
+        float reach = Math.max(8 * density, Math.min(14 * density, Math.min(r.width(), r.height()) * 0.3f));
+        for (float[] h : handles(r)) if (Math.hypot(x - h[0], y - h[1]) < reach) return true;
+        return false;
+    }
     private boolean grab(float x, float y) {
         if (selBox == null || selPage == null || sel.isEmpty()) return false;
         RectF r = screenBox();
@@ -1667,6 +1692,7 @@ final class NotebookView extends View {
                 lifted.clear();
                 // a tap on the only thing selected: type in it, else its menu again
                 EdObj o = sel.size() == 1 ? model.objs.get(sel.get(0)) : null;
+                if (selHandle == MOVE && typedInk != null && "text".equals(tool) && openTyped()) return;
                 if (selHandle == MOVE && o != null && "text".equals(o.type) && listener != null) { EdConfig.Page p = selPage; clearSelection(); listener.textTap(p, 0, 0, o); return; }
                 if (listener != null && selBox != null) listener.selection(screenBox());
                 return;
@@ -1881,6 +1907,15 @@ final class NotebookView extends View {
             boolean side = pen && ((e.getButtonState() & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0 || tt == MotionEvent.TOOL_TYPE_ERASER);
             drawPointer = e.getPointerId(0);
             float x = e.getX(), y = e.getY();
+            writeInto = null;
+            if (writeText != null) writeText.penDown();
+            // a pen writing on the selected text box: the words go into the box (its handles still size and turn it)
+            if (!side && pen && writeText != null && WriteText.intoBoxes(getContext()) && cfg.isInk(tool) && !"highlighter".equals(tool) && sel.size() == 1 && selPage != null
+                    && pageAt(x, y, pt) == selPage && writeText.takes(model.objs.get(sel.get(0)), pt[0], pt[1]) && !onHandle(x, y)) {
+                writeInto = sel.get(0);
+                startStroke(e, 0);
+                return true;
+            }
             if (!side) {
                 // the frame of what's selected moves with any tool
                 if (selBox != null && (!cfg.isInk(tool) || !drawsWith(e, 0) || screenNear(x, y)) && grab(x, y)) return true;
@@ -2008,6 +2043,9 @@ final class NotebookView extends View {
 
     private void textTapAt(EdConfig.Page p, double x, double y) {
         if (listener == null) return;
+        // words typed in My handwriting: like a text box — a tap selects them, a tap on them again types
+        List<String> ink = typedInk == null ? null : typedInk.at(p, x, y);
+        if (ink != null) { select(p, ink); return; }
         EdObj o = itemAt(p, x, y, false);
         if (o != null && cardTap(o, x, y)) return;
         if (o != null && (!"text".equals(o.type) || model.fixed(o))) o = null;
@@ -2185,7 +2223,9 @@ final class NotebookView extends View {
             if (st != null) { pts = st; lined = true; }
         }
         // a scribble over ink: that ink is erased (scribble and all), one undo step
-        if (!lined && Scratch.on(getContext()) && Scratch.isScribble(pts, scale() / density)) {
+        boolean toText = writeText != null && !"pencil".equals(t) && !"highlighter".equals(t) && (writeInto != null || WriteText.on(getContext()));
+        // (writing into text has its own scratch-out)
+        if (!lined && !toText && Scratch.on(getContext()) && Scratch.isScribble(pts, scale() / density)) {
             List<String> hits = Scratch.targets(model, pts, page.owner, size);
             if (!hits.isEmpty()) {
                 Map<String, EdObj> gone = new HashMap<>();
@@ -2200,6 +2240,7 @@ final class NotebookView extends View {
         EdObj s = EdObj.newStroke(page.owner, model.nextZ(page.owner), pts, t, color, size, true);
         if (lined) try { s.j.getJSONObject("data").put("lined", true); } catch (Exception ignored) {}
         one(s);
+        if (toText) writeText.queue(s.id, page, writeInto);
     }
 
     // MARK: erasing

@@ -184,6 +184,10 @@ function DocumentOpener({ doc }: { doc: OrbitDocument }) {
           nav(`/doc/${r.docId}${r.pageId ? `?pageId=${r.pageId}` : ''}`, { replace: true })
           return
         }
+        if (r.reason === 'go' && r.to) {
+          nav(r.to, { replace: true })
+          return
+        }
         if (r.reason === 'versions') {
           // ⋯ › Version history in the editor: this notebook's versions (with one saved just now)
           void import('../features/versions/versions').then((m) => m.snapshotDoc(doc.id)).finally(() => nav(`/versions?doc=${doc.id}`, { replace: true }))
