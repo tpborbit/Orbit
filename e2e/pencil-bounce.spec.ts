@@ -6,7 +6,7 @@ const client = (page: import('@playwright/test').Page, w: number[][]) => page.ev
 
 test('Pencil bounce right after lifting is ignored; a real dot a moment later is kept', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
   await page.keyboard.press('p')
@@ -30,7 +30,7 @@ test('Pencil bounce right after lifting is ignored; a real dot a moment later is
 
 test('open notebooks stay in the sidebar, also when it is collapsed', async ({ page }) => {
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.goto('/#/')

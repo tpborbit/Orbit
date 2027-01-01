@@ -60,7 +60,7 @@ test('Open tab: stays open when switching documents, keeps its order, and reorde
   await freshApp(page, '/documents')
   for (const name of ['Alpha', 'Beta']) {
     await page.goto('/#/documents')
-    await page.getByRole('button', { name: 'New notebook' }).click()
+    await page.getByRole('button', { name: 'New notebook' }).first().click()
     await page.getByLabel('Title').fill(name)
     await page.getByRole('button', { name: 'Create' }).click()
     await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')

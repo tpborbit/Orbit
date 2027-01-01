@@ -354,6 +354,7 @@ export function DocumentsPage() {
                   { label: 'Select all', icon: <ListChecks size={18} />, onClick: selectAll },
                   { label: 'Move', icon: <Folder size={18} />, disabled: !n, onClick: () => setMoving({ docs: picked, folders: pickedFolders }) },
                   { label: 'Favourite', icon: <Star size={18} />, disabled: !picked.length, onClick: () => void favouritePicked() },
+                  { label: 'Link to task', icon: <ListTodo size={18} />, disabled: !picked.length, onClick: () => setLinking(picked) },
                   !!pickedFolders.length && { label: 'Colour', icon: <Palette size={18} />, items: colours(pickedFolders) },
                   { label: 'Move to Recycle Bin', icon: <Trash2 size={18} />, danger: true, disabled: !n, onClick: () => void deletePicked() },
                 ]
@@ -381,6 +382,7 @@ export function DocumentsPage() {
         </PaperButton>
       )}
       <PaperButton square icon={<Star size={16} />} aria-label="Favourite" disabled={!picked.length} onClick={() => void favouritePicked()} />
+      <PaperButton square icon={<ListTodo size={16} />} aria-label="Link to task" disabled={!picked.length} onClick={() => setLinking(picked)} />
       <PaperButton square variant="danger" icon={<Trash2 size={16} />} aria-label="Move to Recycle Bin" disabled={!n} onClick={() => void deletePicked()} />
       {done}
     </>
@@ -440,21 +442,23 @@ export function DocumentsPage() {
           data-testid="library-search"
         />
         <PaperChips>
-          <PaperChip on={view === 'library' && !current} onClick={() => openFolder('')}>
-            <span data-drop-folder="" className="flex items-center gap-1.5">
-              <BookText size={14} /> Notebooks
-            </span>
-          </PaperChip>
-          {path.map((f) => (
-            <span key={f.id} className="flex items-center gap-1.5">
-              <ChevronRight size={13} className="text-[var(--text-3)]" />
-              <PaperChip on={f.id === current && view === 'library'} onClick={() => openFolder(f.id)}>
-                <span data-drop-folder={f.id} className="flex items-center gap-1.5" aria-label={`Folder ${f.name}`}>
-                  <Folder size={14} fill={f.color} color={f.color} /> {f.name}
-                </span>
-              </PaperChip>
-            </span>
-          ))}
+          <nav aria-label="Folder path" className="contents">
+            <PaperChip on={view === 'library' && !current} onClick={() => openFolder('')} data-drop-folder="">
+              <span className="flex items-center gap-1.5">
+                <BookText size={14} /> Notebooks
+              </span>
+            </PaperChip>
+            {path.map((f) => (
+              <span key={f.id} className="flex items-center gap-1.5">
+                <ChevronRight size={13} className="text-[var(--text-3)]" />
+                <PaperChip on={f.id === current && view === 'library'} onClick={() => openFolder(f.id)} data-drop-folder={f.id}>
+                  <span className="flex items-center gap-1.5" aria-label={`Folder ${f.name}`}>
+                    <Folder size={14} fill={f.color} color={f.color} /> {f.name}
+                  </span>
+                </PaperChip>
+              </span>
+            ))}
+          </nav>
           <span className="w-2" />
           <PaperChip on={view === 'favourites'} onClick={() => setView(view === 'favourites' ? 'library' : 'favourites')}>
             <span className="flex items-center gap-1.5">
@@ -522,7 +526,8 @@ export function DocumentsPage() {
                           picked={picked.includes(d.id)}
                           onOpen={(el) => (selecting ? toggle(d.id) : open(d, el))}
                           onMenu={(el) => docMenu(d, el)}
-                          onDrop={(to) => void move([d.id], [], to)}
+                          onDrop={(to) => (selecting ? void move(picked, pickedFolders, to).then(endSelect) : void move([d.id], [], to))}
+                          dragLabel={selecting && picked.length > 1 ? `${picked.length} documents` : undefined}
                         />
                       ))}
                     </div>
@@ -596,7 +601,7 @@ export function DocumentsPage() {
         onPick={(c) => icon && void db.folders.update(icon.id, { icon: c, updatedAt: nowIso() })}
         onClose={() => setIcon(null)}
       />
-      <LinkToTaskDialog open={!!linking} links={(linking ?? []).map((documentId) => ({ documentId }))} onClose={() => setLinking(null)} onDone={() => setLinking(null)} />
+      <LinkToTaskDialog open={!!linking} links={(linking ?? []).map((documentId) => ({ documentId }))} onClose={() => setLinking(null)} onDone={() => (setLinking(null), selecting && endSelect())} />
     </PaperPage>
   )
 }

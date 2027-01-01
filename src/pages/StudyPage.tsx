@@ -3,10 +3,10 @@
  * player (StudyDock), which goes on over other pages. */
 import { useMemo, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpDown, ArrowUpToLine, Check, CheckCircle2, Ellipsis, FolderClosed, Heart, History, ListMusic, ListPlus, ListVideo, MinusCircle, Play, Plus, SkipForward, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpDown, ArrowUpToLine, Check, CheckCircle2, Ellipsis, FolderClosed, Heart, History, ListMusic, ListPlus, ListVideo, MinusCircle, Pencil, Play, Plus, SkipForward, Trash2 } from 'lucide-react'
 import { db } from '../db/db'
 import type { Playlist, StudyVideo } from '../db/types'
-import { addStudyVideo, newPlaylist, playlistMove, playlistSort, sortVideos, VIDEO_SORTS, videosBulk, type VideoSort } from '../features/study/library'
+import { addSampleVideo, addStudyVideo, deleteCategory, newCategory, newPlaylist, playlistMove, playlistSort, sortVideos, VIDEO_SORTS, videosBulk, type VideoSort } from '../features/study/library'
 import { PaperButton, PaperChip, PaperChips, PaperEmpty, PaperHeader, PaperPage, askText, openMenu, useBackClose, useHold, type MenuItem } from '../app/paper'
 import { confirmDialog, toast } from '../components/glass'
 import { useFocus } from '../stores/focus'
@@ -117,7 +117,16 @@ export function StudyPage() {
           { label: 'New playlist…', icon: <Plus size={17} />, onClick: () => askPlaylist([v.id]) },
         ],
       },
-      { label: 'Group', icon: <FolderClosed size={17} />, items: [group('', 'No group'), ...categories.map((c) => group(c.id, c.name))] },
+      {
+        label: 'Group',
+        icon: <FolderClosed size={17} />,
+        items: [
+          group('', 'No group'),
+          ...categories.map((c) => group(c.id, c.name)),
+          { label: 'New group…', icon: <Plus size={17} />, onClick: () => askText({ title: 'New group', placeholder: 'Group name', button: 'Create', done: (name) => void newCategory(name).then((categoryId) => db.videos.update(v.id, { categoryId, updatedAt: nowIso() })) }) },
+        ],
+      },
+      { label: 'Rename…', icon: <Pencil size={17} />, onClick: () => askText({ title: 'Rename video', value: v.title, button: 'Rename', done: (title) => void db.videos.update(v.id, { title, updatedAt: nowIso() }) }) },
       ...(playlist
         ? [
             {
@@ -144,6 +153,10 @@ export function StudyPage() {
       },
     ]
   }
+
+  const groupMenu = (id: string): MenuItem[] => [
+    { label: 'Delete group', icon: <Trash2 size={17} />, danger: true, onClick: () => void deleteCategory(id).then(() => list === `cat:${id}` && show('all')) },
+  ]
 
   const bulk = async (action: string, o: Parameters<typeof videosBulk>[2] = {}) => {
     if (!selected.length) return
@@ -196,7 +209,11 @@ export function StudyPage() {
           {sideItem('fav', 'Favourites', videos.filter((v) => v.favorite).length, <Heart size={17} />)}
           {sideItem('recent', 'Recently added', Math.min(20, videos.length), <History size={17} />)}
           <div className="pp-caps st-head">Groups</div>
-          {categories.map((c) => sideItem(`cat:${c.id}`, c.name, videos.filter((v) => v.categoryId === c.id).length, <span className="st-dot" />))}
+          {categories.map((c) => (
+            <Held key={c.id} menu={() => groupMenu(c.id)} title={c.name}>
+              {sideItem(`cat:${c.id}`, c.name, videos.filter((v) => v.categoryId === c.id).length, <span className="st-dot" />)}
+            </Held>
+          ))}
           <div className="pp-caps st-head">Playlists</div>
           {playlists.map((p) => (
             <Held key={p.id} menu={() => playlistMenu(p)} title={p.name}>
@@ -221,9 +238,11 @@ export function StudyPage() {
                 </Held>
               ))}
               {categories.map((c) => (
-                <PaperChip key={c.id} on={!q && list === `cat:${c.id}`} onClick={() => show(`cat:${c.id}`)}>
-                  {c.name}
-                </PaperChip>
+                <Held key={c.id} menu={() => groupMenu(c.id)} title={c.name} inline>
+                  <PaperChip on={!q && list === `cat:${c.id}`} onClick={() => show(`cat:${c.id}`)}>
+                    {c.name}
+                  </PaperChip>
+                </Held>
               ))}
             </PaperChips>
           </div>
@@ -311,9 +330,12 @@ export function StudyPage() {
                 title="No videos here yet"
                 body="Add a study-with-me or lo-fi video with its YouTube link."
                 action={
-                  <PaperButton variant="primary" icon={<Plus size={16} />} onClick={addVideo}>
-                    Add video
-                  </PaperButton>
+                  <>
+                    <PaperButton variant="primary" icon={<Plus size={16} />} onClick={addVideo}>
+                      Add video
+                    </PaperButton>
+                    {!videos.length && <PaperButton onClick={() => void addSampleVideo().then(() => toast('Sample video added (marked “Sample”)', 'success'))}>Add a sample video</PaperButton>}
+                  </>
                 }
               />
             ))}

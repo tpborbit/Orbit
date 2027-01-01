@@ -2,7 +2,9 @@ import { expect, test, type Page } from '@playwright/test'
 import { freshApp, table, waitSaved } from './helpers'
 
 async function enablePets(page: Page) {
+  await page.goto('/#/settings?section=appearance')
   await page.getByTestId('style-picker').getByRole('radio', { name: 'Cute' }).click()
+  await page.getByTestId('settings-pets').click()
   for (const p of ['Ginger', 'Shiba', 'Goose']) await page.getByRole('button', { name: `${p} pet` }).click()
   await expect(page.getByTestId('pet-goose')).toBeVisible()
 }
@@ -17,7 +19,7 @@ const fire = (page: Page, type: string, x: number, y: number, pointerType: strin
   )
 
 test('pets: in every theme, they walk, react to a tap, and can be carried anywhere', async ({ page }) => {
-  await freshApp(page, '/settings')
+  await freshApp(page, '/settings?section=pets')
   await expect(page.getByTestId('desk-pets')).toBeVisible() // Settings › Pets, whatever the theme
   await enablePets(page)
   // walking: someone moves within a few seconds
@@ -50,6 +52,7 @@ test('pets: in every theme, they walk, react to a tap, and can be carried anywhe
   expect((await goose.boundingBox())!.y).toBeLessThan(b.y - 400)
 
   // other themes keep the pets
+  await page.goto('/#/settings?section=appearance')
   await page.getByTestId('style-picker').getByRole('radio', { name: 'Original' }).click()
   await expect(page.getByTestId('pet-cat')).toBeVisible()
   await page.getByTestId('style-picker').getByRole('radio', { name: 'Paper' }).click()
@@ -60,9 +63,10 @@ test('pets: the Pencil writes straight through a pet onto the page', async ({ pa
   await freshApp(page, '/settings')
   await page.evaluate(() => localStorage.setItem('orbit-pets', JSON.stringify({ cat: { x: 560, bottom: 330 } })))
   await page.getByTestId('style-picker').getByRole('radio', { name: 'Cute' }).click()
+  await page.getByTestId('settings-pets').click()
   await page.getByRole('button', { name: 'Ginger pet' }).click()
   await page.goto('/#/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.keyboard.press('p')
   const cat = page.getByTestId('pet-cat')

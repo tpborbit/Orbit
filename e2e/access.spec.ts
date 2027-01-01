@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { navItem } from './helpers'
 
 /** fake server with invite-only access; state lives in localStorage so it survives reloads */
 async function setup(page: Page, who: { email: string; access: string; admin?: boolean }) {
@@ -8,6 +9,7 @@ async function setup(page: Page, who: { email: string; access: string; admin?: b
     ;(window as unknown as Record<string, unknown>).__orbitSyncBackend = {
       user: async () => (ls('__out', '0') === '1' ? null : { id: ls('__email', 'x'), email: ls('__email', 'x') }),
       access: async () => ls('__access', 'pending'),
+      isAdmin: async () => ls('__admin', '0') === '1',
       accessRequests: async () => (ls('__admin', '0') === '1' ? reqs() : null),
       reviewAccess: async (token: string, approve: boolean) => {
         if (ls('__admin', '0') !== '1') throw new Error('Only the Samut admin can do this. Sign in with the admin account.')
@@ -54,7 +56,7 @@ test('a new account waits for approval and gets in once approved', async ({ page
   await page.evaluate(() => localStorage.setItem('__access', 'approved'))
   await page.getByRole('button', { name: 'Check again' }).click()
   await expect(page.getByTestId('auth-gate')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Tasks' }).first()).toBeVisible()
+  await expect(navItem(page, 'Tasks')).toBeVisible()
 })
 
 test('a declined account sees a message and can only sign out', async ({ page }) => {

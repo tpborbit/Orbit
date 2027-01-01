@@ -5,7 +5,7 @@ const bg = (l: import('@playwright/test').Locator) => l.evaluate((e) => getCompu
 
 test('Invert colours: the palette, size dots and the pen icon show colours as they look on the page', async ({ page }) => {
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.keyboard.press('p')

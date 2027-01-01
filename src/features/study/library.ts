@@ -89,3 +89,24 @@ export async function playlistSort(id: string, by: string) {
   const vids = (await db.videos.bulkGet(pl.videoIds)).filter((v): v is StudyVideo => !!v)
   await db.playlists.update(pl.id, { videoIds: sortVideos(vids, by).map((v) => v.id), updatedAt: nowIso() })
 }
+
+/** a group of videos (Study With Me › a video's Group menu); the new one's id */
+export async function newCategory(name: string): Promise<string> {
+  const id = newId()
+  await db.videoCategories.add({ id, name: name.trim() || 'New group', builtin: false, createdAt: nowIso() })
+  return id
+}
+
+/** the videos stay, outside any group */
+export async function deleteCategory(id: string) {
+  await db.videos.where('categoryId').equals(id).modify({ categoryId: undefined, updatedAt: nowIso() })
+  await db.videoCategories.delete(id)
+}
+
+/** the example offered by an empty library, marked "Sample" (its words are written here: no YouTube API) */
+export async function addSampleVideo() {
+  const videoId = 'jfKfPfyJRdk'
+  if (await db.videos.where('videoId').equals(videoId).count()) return
+  const now = nowIso()
+  await db.videos.add({ id: newId(), videoId, url: watchUrl(videoId), title: 'lofi hip hop radio – beats to relax/study to', channel: 'Lofi Girl', description: 'Sample entry added by Samut. Live streams may be offline at times.', categoryId: 'cat-lo-fi', favorite: false, sample: true, createdAt: now, updatedAt: now })
+}

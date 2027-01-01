@@ -61,6 +61,7 @@ export function DocTile({
   onOpen,
   onMenu,
   onDrop,
+  dragLabel,
 }: {
   doc: OrbitDocument
   folder?: DocFolder
@@ -69,6 +70,8 @@ export function DocTile({
   onOpen: (cover: HTMLElement | null) => void
   onMenu: (el: HTMLElement) => void
   onDrop: (folderId: string) => void
+  /** in Select mode, what a picked card carries when dragged (all the picked ones) */
+  dragLabel?: string
 }) {
   const cover = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLDivElement>(null)
@@ -78,8 +81,8 @@ export function DocTile({
         type="button"
         // hold, then drag onto a folder; hold and let go: its menu (also the S Pen's button)
         onPointerDown={(e) => {
-          if (e.button === 2 || selecting) return
-          startDocDrag(e, doc.title, onDrop, undefined, () => onMenu(card.current!))
+          if (e.button === 2 || (selecting && !picked)) return
+          startDocDrag(e, dragLabel ?? doc.title, onDrop, undefined, selecting ? undefined : () => onMenu(card.current!))
         }}
         onContextMenu={(e) => {
           e.preventDefault()

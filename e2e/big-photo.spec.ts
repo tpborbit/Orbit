@@ -5,7 +5,7 @@ type Img = { type: string; data: { naturalWidth: number; crop?: { x: number; wid
 
 test('large photos are drawn from a smaller copy (no freeze on iPad); crop still maps correctly', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   const png = await page.evaluate(async () => {
     const c = document.createElement('canvas')

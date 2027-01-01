@@ -87,7 +87,7 @@ function ScheduleBlock({ block: b, dayStart, place }: { block: Block; dayStart: 
   const liveRef = useRef(live)
   liveRef.current = live
   const hold = useRef<{ timer: ReturnType<typeof setTimeout>; sx: number; sy: number; id: number } | null>(null)
-  const drag = useRef<{ mode: 'move' | 'end'; y0: number; s0: number; e0: number; scroll0: number; scroller: HTMLElement | null } | null>(null)
+  const drag = useRef<{ mode: 'move' | 'start' | 'end'; y0: number; s0: number; e0: number; scroll0: number; scroller: HTMLElement | null } | null>(null)
   const suppress = useRef(false)
   const el = useRef<HTMLButtonElement>(null)
 
@@ -121,7 +121,7 @@ function ScheduleBlock({ block: b, dayStart, place }: { block: Block; dayStart: 
     if (ev.button > 0 || b.fixed) return
     const r = ev.currentTarget.getBoundingClientRect()
     const edge = Math.min(14, r.height / 4)
-    const mode: 'move' | 'end' = r.bottom - ev.clientY < edge ? 'end' : 'move'
+    const mode: 'move' | 'start' | 'end' = r.bottom - ev.clientY < edge ? 'end' : ev.clientY - r.top < edge ? 'start' : 'move'
     const id = ev.pointerId
     const target = ev.currentTarget
     const y0 = ev.clientY
@@ -165,7 +165,8 @@ function ScheduleBlock({ block: b, dayStart, place }: { block: Block; dayStart: 
       const len = d.e0 - d.s0
       ns = Math.min(Math.max(minT, snap(d.s0 + dt)), maxT - len)
       ne = ns + len
-    } else ne = Math.max(Math.min(maxT, snap(d.e0 + dt)), d.s0 + MIN_LEN)
+    } else if (d.mode === 'start') ns = Math.min(Math.max(minT, snap(d.s0 + dt)), d.e0 - MIN_LEN)
+    else ne = Math.max(Math.min(maxT, snap(d.e0 + dt)), d.s0 + MIN_LEN)
     const cur = liveRef.current
     if (!cur || cur.s !== ns || cur.e !== ne) setLive({ s: ns, e: ne })
   }

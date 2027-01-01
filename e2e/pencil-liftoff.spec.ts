@@ -5,7 +5,7 @@ type W = { __toClient: (s: number, x: number, y: number) => number[]; __ptr: (t:
 
 test('iPad Pencil lift-off: no stray dot and no pinched end when pressure falls to 0', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
   await page.keyboard.press('p')

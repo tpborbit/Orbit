@@ -7,10 +7,9 @@ test('flashcards quiz: four answers, right and wrong shown, score at the end', a
   const card = page.getByTestId('flashcards-card')
   await card.getByTestId('cards-first-input').fill('Atropine :: antimuscarinic\nPropranolol :: beta blocker\nSalbutamol :: beta-2 agonist\nPilocarpine :: muscarinic agonist')
   await card.getByTestId('cards-first-make').click()
-  // the deck's ⋯ opens it (tapping the stack studies it)
-  await card.getByLabel('Atropine: more').click()
-  await settled(page)
-  await page.getByTestId('deck-quiz').click()
+  // holding the deck (or a right click) opens its menu, tapping the stack studies it
+  await card.getByTestId('deck-stack').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Quiz (multiple choice)' }).click()
   await settled(page)
   for (let i = 0; i < 4; i++) {
     const front = (await page.getByTestId('quiz-front').textContent())!.trim()
@@ -24,7 +23,7 @@ test('flashcards quiz: four answers, right and wrong shown, score at the end', a
     await page.getByTestId('quiz-next').click()
   }
   await expect(page.getByTestId('quiz-score')).toContainText('3 of 4 right')
-  await expect(page.getByTestId('quiz-score')).toContainText('The 1 you missed')
+  await expect(page.getByTestId('quiz-score')).toContainText('This one comes back')
   expect(errors).toEqual([])
 })
 

@@ -5,7 +5,7 @@ type W = { __orbit: { editor: () => { getViewport: () => { x: number; y: number;
 
 test('Goodnotes-style transitions: cover zooms open, page glides, page shrinks back into its cover', async ({ page }) => {
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   // record the overlay's widest size on every frame (it only lives ~half a second)
@@ -60,7 +60,7 @@ test('Goodnotes-style transitions: cover zooms open, page glides, page shrinks b
 test('reduce motion: no zoom overlay, pages jump', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.getByRole('button', { name: 'Back' }).click()

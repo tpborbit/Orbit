@@ -33,7 +33,10 @@ test('five app styles: each changes the look, Midnight is always dark, choice pe
   await pick('Cute')
   await expect(page.locator('html')).toHaveClass(/\bcute\b/)
   await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
+  await expect(page.locator('html')).toHaveClass(/\bcute\b/)
+  await page.getByTestId('settings-pets').click()
   await expect(page.getByTestId('desk-pets')).toBeVisible()
+  await page.getByTestId('settings-appearance').click()
 
   await pick('Original')
   await expect(page.locator('html')).not.toHaveClass(/cute|ui-/)
@@ -57,7 +60,7 @@ test('two theme groups: Samut looks and Paper with Muted, Sage, Blush, Ocean col
   await expect.poll(() => accent(page)).toBe('#b5532d')
   await expect(page.locator('html')).not.toHaveAttribute('data-paper', /./)
   // every section is listed on the iPad settings index
-  await expect(page.getByTestId('settings-index').getByRole('button')).toHaveCount(11)
+  await expect(page.getByTestId('settings-index').getByRole('button')).toHaveCount(13)
   for (const p of ['muted', 'sage', 'blush', 'ocean']) {
     await page.getByRole('button', { name: `Paper colours: ${p[0].toUpperCase() + p.slice(1)}` }).click()
     await page.goto('/#/')

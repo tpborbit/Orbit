@@ -6,7 +6,7 @@ import { freshApp, installPointer, table, waitSaved } from './helpers'
 // leave the previous stroke's live ink behind as a stray copy.
 test('fast handwriting: the stroke being written stays visible; no stray copies', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
   for (let k = 0; k < 6; k++) {

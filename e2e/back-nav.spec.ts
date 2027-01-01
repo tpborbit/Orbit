@@ -5,7 +5,7 @@ test('Back from a PDF returns to where it was opened (the folder), not the Plann
   await freshApp(page, '/documents')
   await page.getByTestId('new-folder').click()
   await page.getByLabel('Folder name').fill('Term 1')
-  await page.getByTestId('create-folder').click()
+  await page.getByLabel('Folder name').press('Enter')
   await page.getByRole('button', { name: 'Open folder Term 1' }).click()
   // imported as a planner (the default)
   await page.getByTestId('import-pdf').click()

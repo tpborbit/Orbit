@@ -46,7 +46,7 @@ test('native editor (beta): opens documents when switched on, stores its strokes
   const doc = (await table<Doc>(page, 'documents'))[0]
 
   // off by default: the classic editor opened above; switch it on in Settings
-  await page.goto('/#/settings')
+  await page.goto('/#/settings?section=pencil')
   await page.getByRole('switch', { name: 'Native editor (beta)' }).click()
   await page.goto('/#/documents')
   await page.getByRole('button', { name: `Open ${doc.title}` }).first().click()

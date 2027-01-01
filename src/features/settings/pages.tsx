@@ -153,7 +153,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
   // ---- account
   const ago = sync.lastSync ? formatDistanceToNow(sync.lastSync, { addSuffix: true }) : ''
   let status =
-    sync.state === 'syncing' ? 'Syncing…' : sync.state === 'offline' ? `Offline · changes wait on this ${device}` : sync.state === 'error' ? `Couldn't sync: ${sync.error}` : ago ? `Up to date · synced ${ago}` : 'Up to date'
+    sync.state === 'syncing' ? 'Syncing…' : sync.state === 'offline' ? `Offline · changes wait on this ${device}` : sync.state === 'error' ? `Couldn't sync: ${sync.error}` : sync.state === 'choose' ? 'Choose what to do with this device’s notebooks' : ago ? `Up to date · synced ${ago}` : 'Up to date'
   if (sync.pending > 0) status += ` · ${sync.pending} waiting`
   const signInNow = () => {
     if (!navigator.onLine) return toast('Connect to the internet to sign in.', 'error')
@@ -558,7 +558,10 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
               c.title,
               <div className="set-row set-indent">
                 <span className="set-cal-dot" style={{ background: c.color }} />
-                <span className="set-label set-grow">{c.title}</span>
+                <span className="set-label set-grow">
+                  {c.title}
+                  {!c.writable && <span className="set-sub"> · read-only</span>}
+                </span>
                 <PaperToggle label={c.title} on={!cal.hidden.includes(c.id)} onChange={(v) => setCalendarShown(c.id, v)} />
               </div>,
             ),

@@ -206,7 +206,7 @@ export function EventSheet({ event, start, onClose }: { event: PlannerEvent | nu
       {(event || readOnly) && (
         <PaperGroup>
           {readOnly ? (
-            <div className="pp-row text-[var(--text-2)]">This calendar is read-only: change it in the Calendar app</div>
+            <div className="pp-row text-[var(--text-2)]">{ext?.recurring ? 'Repeating events: change them in the Calendar app' : 'This calendar is read-only: change it in the Calendar app'}</div>
           ) : (
             <button type="button" className="pp-row text-[var(--danger)]" onClick={() => void remove()} data-testid="event-delete">
               <span className="pp-row-label">Delete event</span>

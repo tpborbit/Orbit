@@ -5,7 +5,7 @@ type Img = { type: string; x: number; y: number; width: number; height: number; 
 
 async function boardWithImage(page: Page) {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
   const png = await page.evaluate(() => {

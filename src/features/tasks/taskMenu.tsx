@@ -11,6 +11,7 @@ import type { Task, TaskPriority } from '../../db/types'
 import { askDate, askText, openMenu, PaperField, PaperGroup, PaperHint, PaperSheet, type MenuItem } from '../../app/paper'
 import { useFocus } from '../../stores/focus'
 import { newId, toDateKey } from '../../lib/util'
+import { confirmDialog } from '../../components/glass'
 import { useTaskDialog } from './TaskDialog'
 import { weekdayNames, WEEK } from './weekdays'
 
@@ -101,7 +102,14 @@ export async function openTaskMenu(anchor: HTMLElement | { x: number; y: number 
         ],
       },
       { label: 'All details…', icon: <SlidersHorizontal size={18} />, onClick: () => useTaskDialog.getState().open(task.id) },
-      { label: 'Delete', icon: <Trash2 size={18} />, danger: true, separator: true, onClick: () => void deleteTask(task.id) },
+      {
+        label: 'Delete',
+        icon: <Trash2 size={18} />,
+        danger: true,
+        separator: true,
+        onClick: () =>
+          void confirmDialog({ title: 'Delete this task?', body: `“${task.title}” is removed for good.`, confirmLabel: 'Delete', danger: true }).then((yes) => (yes ? deleteTask(task.id) : undefined)),
+      },
     ],
     task.title,
   )
