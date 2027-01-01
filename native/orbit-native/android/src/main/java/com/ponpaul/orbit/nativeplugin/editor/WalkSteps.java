@@ -415,7 +415,7 @@ final class WalkSteps {
         turn.done = () -> box[0] != null && !s.model.objs.containsKey(box[0]);
         turn.act = () -> {
             EdObj o = mine.get();
-            if (o != null) { EdConfig.Page p = pageOf(o); s.pages.clearSelection(); s.selection.toHandwriting(java.util.Collections.singletonList(o), p); }
+            if (o != null) { s.pages.clearSelection(); s.hand.turnInto(java.util.Collections.singletonList(o)); }
         };
 
         Walk.Step later = bye("hw-later");
