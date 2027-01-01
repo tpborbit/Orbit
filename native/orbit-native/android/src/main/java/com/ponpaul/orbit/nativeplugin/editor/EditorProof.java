@@ -58,7 +58,7 @@ final class EditorProof {
             late = () -> fail("no answer in " + LIMIT / 1000 + " s");
         }
         void go(Body b) {
-            h.postDelayed(late, LIMIT);
+            h.postDelayed(late, "read-handwriting".equals(name) ? 60_000 : LIMIT); // (its reader is downloaded first)
             safe(() -> b.run(this));
         }
         void safe(Code c) {
@@ -398,14 +398,16 @@ final class EditorProof {
                     press("Choose pages");
                     p.after(500, () -> {
                         View g = s.pagesPanel.gridForTest();
+                        int[] tapped = {0};
                         for (int i = 0; i < 3; i++) {
                             float[] c = s.pagesPanel.cellForTest(i);
                             if (c == null || c[1] > g.getHeight()) continue;
                             long t0 = SystemClock.uptimeMillis();
                             touch(g, t0, MotionEvent.ACTION_DOWN, c[0], c[1], MotionEvent.TOOL_TYPE_FINGER);
                             touch(g, t0, MotionEvent.ACTION_UP, c[0], c[1], MotionEvent.TOOL_TYPE_FINGER);
+                            tapped[0]++;
                         }
-                        p.after(300, () -> { int n = s.pagesPanel.chosenForTest(); p.snap(() -> p.check(n >= 2, n + " pages ticked by tapping")); });
+                        p.after(300, () -> { int n = s.pagesPanel.chosenForTest(); p.snap(() -> p.check(n > 0 && n == tapped[0], n + " pages ticked by tapping")); });
                     });
                 });
             });

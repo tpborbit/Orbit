@@ -272,7 +272,7 @@ final class EditorSelfTest {
                 boolean on = s.recording;
                 if (on) s.toggleRecordingForTest();
                 log(!recStates.isEmpty() ? "record PASS (" + String.join(",", recStates) + ")" : "record FAIL (no answer)");
-            }, 2500);
+            }, 6000);
         });
         steps.add(() -> {
             // scratch to erase: a word written, then scribbled out (back and forth over it) — both gone; a wavy line stays

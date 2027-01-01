@@ -168,6 +168,8 @@ final class Ui {
         int up = dark ? Color.rgb(99, 99, 102) : Color.WHITE;
         for (int i = 0; i < titles.length; i++) {
             TextView t = text(titles[i], 13.5, ink);
+            // one line always, a little smaller when the panel is narrow
+            t.setMaxLines(1); if (android.os.Build.VERSION.SDK_INT >= 26) t.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
             t.setGravity(Gravity.CENTER);
             t.setMaxLines(1);
             t.setContentDescription(titles[i]);
