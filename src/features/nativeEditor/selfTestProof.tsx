@@ -212,6 +212,8 @@ async function walkProof(): Promise<Verdict> {
   }
   const main = inEditor && steps[0] === 'hello' && steps.at(-1) === 'bye' && !useWalk.getState().run
   console.log(`ORBITTEST proof-walk-main ${main ? 'PASS' : 'FAIL'} (${steps.join(' ')}${inEditor ? ', through the editor' : ', the editor never opened'})`)
+  // (the editor still open would count as the practice notebook)
+  if (useNativeEditorOpen.getState().open) return [false, 'the main tour left the editor open']
   await startNotebookTour('tools')
   const opened = await until(() => useNativeEditorOpen.getState().open, 15_000)
   const { seen } = await import('../walk/store')

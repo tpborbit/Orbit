@@ -93,7 +93,10 @@ function Runner({ tour }: { tour: string }) {
   if (!s || (native && editorOpen())) return null
   const next = () => {
     if (me.current.nice) return
-    if (s.done && !s.done()) s.act?.()
+    if (s.done && !s.done()) {
+      s.act?.()
+      if (s.waits) return
+    }
     goTo(view.index + 1)
   }
   const words = stepWords(s.id)

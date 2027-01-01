@@ -16,6 +16,8 @@ export interface WalkStep {
   before?: () => void
   /** what a person would do here (Next does it when the steps after need it) */
   act?: () => void
+  /** Next does it and waits until it is done (the steps after happen on what it opens) */
+  waits?: boolean
   skip?: () => boolean
   /** no light, a card in the middle */
   plain?: boolean
@@ -94,7 +96,7 @@ function main(): WalkStep[] {
     plain('hello', { next: 'start' }),
     go('tab-notebooks', '/documents', '/'),
     { id: 'new-notebook', find: newButton, done: () => !!sheet(), act: click(newButton), before: () => be('/documents'), patient: true },
-    { id: 'create', find: sheet, done: editorOpen, act: click(testid('create-notebook')), patient: true, low: true },
+    { id: 'create', find: sheet, done: editorOpen, act: click(testid('create-notebook')), waits: true, patient: true, low: true },
     // (the Android editor is over the page: its own Java card does these three, and this one waits)
     { id: 'write', find: testid('canvas'), done: wrote, skip: () => !editorOpen() || native(), roomBelow: true, patient: true },
     // (two and three fingers are the Android editor's)
