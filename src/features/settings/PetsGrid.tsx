@@ -6,20 +6,20 @@ import { BREEDS, PetSprite } from '../pets/PetArt'
 export function PetsGrid() {
   const s = useSettings()
   return (
-    <div className="st-block" data-testid="desk-pets">
+    <div className="set-block" data-testid="desk-pets">
       {(['cat', 'dog', 'other'] as const).map((g) => {
         const name = g === 'cat' ? 'Cats' : g === 'dog' ? 'Dogs' : 'Others'
         return (
           <div key={g}>
             <div className="pp-group-title">{name}</div>
-            <div className="st-pets" role="group" aria-label={g === 'other' ? 'Other pets' : name}>
+            <div className="set-pets" role="group" aria-label={g === 'other' ? 'Other pets' : name}>
               {BREEDS.filter((b) => (g === 'other' ? b.species === 'goose' || b.species === 'penguin' : b.species === g)).map((p) => {
                 const on = !!s.pets?.includes(p.id)
                 return (
                   <button
                     key={p.id}
                     type="button"
-                    className={`st-pet${on ? ' st-on' : ''}`}
+                    className={`set-pet${on ? ' set-on' : ''}`}
                     aria-pressed={on}
                     aria-label={`${p.label} pet`}
                     onClick={() =>

@@ -4,6 +4,8 @@ set -x
 mkdir -p emu-out
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb shell pm grant com.ponpaul.orbit android.permission.RECORD_AUDIO || true
+# the emulator's own "isn't responding" boxes (its launcher) would cover the pictures
+adb shell settings put global hide_error_dialogs 1 || true
 adb logcat -c
 adb logcat > emu-out/logcat.txt 2>&1 &
 adb shell am start -n com.ponpaul.orbit/.MainActivity --ez orbit_selftest true

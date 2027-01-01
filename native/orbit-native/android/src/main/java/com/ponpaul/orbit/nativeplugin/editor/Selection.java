@@ -307,13 +307,6 @@ final class Selection {
             l.add(new Ui.Item("scan-text", "Read text", () -> new HandRead(s).read(items, false)));
             l.add(new Ui.Item("text-cursor-input", "Convert to text", () -> s.writeText.convert(items)));
             l.add(new Ui.Item("square-pen", "Edit words", () -> editWords(items)));
-            l.add(new Ui.Item("sticker", "Save as sticker", () -> {
-                android.graphics.RectF box = s.pages.selectionBox();
-                if (box == null) return;
-                box.inset(-4, -4);
-                s.cmd("store-file", "reqId", "", "data", Pictures.b64(Pictures.png(s.pages.picture(s.pages.selPage, box, 3, true))), "name", "Sticker", "type", "image/png", "sticker", true);
-                ui.toast("Saved to My stickers");
-            }));
         }
         if (text && s.hand.list().length() > 0) l.add(new Ui.Item("signature", "Turn into my handwriting", () -> toHandwriting(items)));
         if (s.cfg.layers.length() > 0) l.add(new Ui.Item("layers", "Move to layer", () -> layers(at)));

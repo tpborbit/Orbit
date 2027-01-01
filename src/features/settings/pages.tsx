@@ -179,19 +179,19 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
           ...(admin ? [viewRow('access', 'Access requests People asking to join', <AccessRequestsSection />)] : []),
           ...(ACCOUNT_DELETE_READY && getBackend()?.deleteAccount ? [linkRow('Delete my account…', `Everything in Samut’s cloud goes; this ${device} keeps its notes`, () => (setTyped(''), setAsk('account')))] : []),
         ]
-  if (signedIn && sync.state === 'choose') account.unshift(viewRow('choose', 'different account', <div className="st-block"><AccountChoice /></div>))
-  if (sync.notice) account.push(viewRow('notice', sync.notice, <p className="st-block st-sub" data-testid="sync-notice">{sync.notice}</p>))
+  if (signedIn && sync.state === 'choose') account.unshift(viewRow('choose', 'different account', <div className="set-block"><AccountChoice /></div>))
+  if (sync.notice) account.push(viewRow('notice', sync.notice, <p className="set-block set-sub" data-testid="sync-notice">{sync.notice}</p>))
 
   // ---- theme & fonts
   const swatches = <K extends string>(title: string, all: Record<K, { label: string; accent: string }>, cur: K, set: (k: K) => void) =>
     viewRow(
       title,
       `${title} ${(Object.values(all) as Array<{ label: string }>).map((a) => a.label).join(' ')}`,
-      <div className="st-block">
-        <span className="st-label">{title}</span>
-        <div className="st-dots" role="radiogroup" aria-label={title}>
+      <div className="set-block">
+        <span className="set-label">{title}</span>
+        <div className="set-dots" role="radiogroup" aria-label={title}>
           {(Object.keys(all) as K[]).map((k) => (
-            <button key={k} type="button" role="radio" aria-checked={cur === k} aria-label={all[k].label} className={`st-dot st-big${cur === k ? ' st-on' : ''}`} style={{ background: all[k].accent }} onClick={() => set(k)} />
+            <button key={k} type="button" role="radio" aria-checked={cur === k} aria-label={all[k].label} className={`set-dot set-big${cur === k ? ' set-on' : ''}`} style={{ background: all[k].accent }} onClick={() => set(k)} />
           ))}
         </div>
       </div>,
@@ -200,7 +200,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     viewRow(
       'theme',
       'Theme Original Cute Minimal Midnight Paper Classic Muted Sage Blush Pink Ocean',
-      <div className="st-block">
+      <div className="set-block">
         <StylePicker value={style} onChange={(v) => patch({ uiStyle: v, cute: v === 'cute' })} paper={s.paperPalette} onPaper={(p) => patch({ paperPalette: p, uiStyle: 'paper', cute: false })} />
       </div>,
     ),
@@ -231,14 +231,14 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     viewRow(
       `tool-${k}`,
       `${TOOLBAR_ITEM_LABEL[k]} tool`,
-      <div className={`st-row${i < 0 ? ' st-off' : ''}`} data-testid="toolbar-setting-row">
-        <span className="st-label st-grow">{TOOLBAR_ITEM_LABEL[k]}</span>
+      <div className={`set-row${i < 0 ? ' set-off' : ''}`} data-testid="toolbar-setting-row">
+        <span className="set-label set-grow">{TOOLBAR_ITEM_LABEL[k]}</span>
         {i >= 0 && (
           <>
-            <button type="button" className="st-arrow" aria-label={`Move ${TOOLBAR_ITEM_LABEL[k]} up`} disabled={i === 0} onClick={() => swap(i, i - 1)}>
+            <button type="button" className="set-arrow" aria-label={`Move ${TOOLBAR_ITEM_LABEL[k]} up`} disabled={i === 0} onClick={() => swap(i, i - 1)}>
               <ArrowUp size={17} />
             </button>
-            <button type="button" className="st-arrow" aria-label={`Move ${TOOLBAR_ITEM_LABEL[k]} down`} disabled={i === items.length - 1} onClick={() => swap(i, i + 1)}>
+            <button type="button" className="set-arrow" aria-label={`Move ${TOOLBAR_ITEM_LABEL[k]} down`} disabled={i === items.length - 1} onClick={() => swap(i, i + 1)}>
               <ArrowDown size={17} />
             </button>
           </>
@@ -354,14 +354,14 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
         viewRow(
           'sync-card',
           `${card.title} Sync now`,
-          <div className="st-card" data-testid="sync-card">
-            <span className={`st-card-icon${card.good ? '' : ' st-warn'}`}>{card.icon}</span>
-            <span className="st-text">
-              <span className="st-card-title">{card.title}</span>
-              <span className="st-sub">{card.long}</span>
+          <div className="set-card" data-testid="sync-card">
+            <span className={`set-card-icon${card.good ? '' : ' set-warn'}`}>{card.icon}</span>
+            <span className="set-text">
+              <span className="set-card-title">{card.title}</span>
+              <span className="set-sub">{card.long}</span>
             </span>
             {signedIn && (
-              <button type="button" className="st-pill st-act" onClick={() => void syncNow()}>
+              <button type="button" className="set-pill set-act" onClick={() => void syncNow()}>
                 Sync now
               </button>
             )}
@@ -378,10 +378,10 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     const words = `Samut cloud: ${gb(used)} of ${gb(cap)} used${part >= 1 ? ' · full' : part >= 0.8 ? ' · almost full' : ''}`
     keepGroups[0].rows.push(
       viewRow('space', words, (
-        <div className="st-block" data-testid="cloud-space">
-          <span className="st-label">{words}</span>
-          <div className="st-bar">
-            <span className={part >= 0.8 ? 'st-warn' : ''} style={{ width: `${used ? Math.max(1, part * 100) : 0}%` }} />
+        <div className="set-block" data-testid="cloud-space">
+          <span className="set-label">{words}</span>
+          <div className="set-bar">
+            <span className={part >= 0.8 ? 'set-warn' : ''} style={{ width: `${used ? Math.max(1, part * 100) : 0}%` }} />
           </div>
         </div>
       )),
@@ -555,9 +555,9 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
             viewRow(
               `cal-${c.id}`,
               c.title,
-              <div className="st-row st-indent">
-                <span className="st-cal-dot" style={{ background: c.color }} />
-                <span className="st-label st-grow">{c.title}</span>
+              <div className="set-row set-indent">
+                <span className="set-cal-dot" style={{ background: c.color }} />
+                <span className="set-label set-grow">{c.title}</span>
                 <PaperToggle label={c.title} on={!cal.hidden.includes(c.id)} onChange={(v) => setCalendarShown(c.id, v)} />
               </div>,
             ),
@@ -667,7 +667,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
         width={440}
         testid="delete-sheet"
       >
-        <div className="st-ask">
+        <div className="set-ask">
           <p>
             {ask === 'account'
               ? `Everything in Samut’s cloud for ${email} is deleted for good: notebooks, files, tasks and the account itself. What is on this ${device} stays here. Other devices stop syncing. A subscription is stopped in Google Play, not here: Google Play › your picture › Payments & subscriptions.`
@@ -699,7 +699,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
         </div>
       </PaperSheet>
       <PaperSheet open={report !== null} onClose={() => setReport(null)} title="Last crash report">
-        <pre className="st-report">{report}</pre>
+        <pre className="set-report">{report}</pre>
       </PaperSheet>
     </>
   )
