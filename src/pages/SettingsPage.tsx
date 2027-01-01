@@ -32,7 +32,7 @@ export function SettingsPage() {
   const all = pages.flatMap((p) => p[1])
   const current = all.find((p) => p.id === want) ?? (wide ? all.find((p) => p.id === 'appearance') : undefined)
   useEffect(() => {
-    document.querySelector('.st-page')?.scrollTo?.(0, 0)
+    document.querySelector('.set-page')?.scrollTo?.(0, 0)
     window.scrollTo(0, 0)
   }, [current?.id])
 
@@ -49,7 +49,7 @@ export function SettingsPage() {
   const onList = wide || (!current && !q)
 
   const search = (
-    <label className="st-search">
+    <label className="set-search">
       <Search size={17} aria-hidden />
       <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search settings" aria-label="Search settings" />
       {query && (
@@ -62,24 +62,24 @@ export function SettingsPage() {
   const parent = current?.parent
   return (
     <PaperPage max={1100}>
-      <div className={`st${wide ? ' st-wide' : ''}`}>
+      <div className={`set-all${wide ? ' set-wide' : ''}`}>
         {(onList || q) && (
-          <div className="st-side">
-            {onList && !(q && !wide) && <h1 className="st-title">Settings</h1>}
+          <div className="set-side">
+            {onList && !(q && !wide) && <h1 className="set-title">Settings</h1>}
             {search}
             {onList && (
               <nav aria-label="Settings sections" data-testid="settings-index">
                 {pages.map(([name, list]) => (
                   <div key={name ?? ''}>
-                    {name && <div className="st-group-name">{name}</div>}
+                    {name && <div className="set-group-name">{name}</div>}
                     {list
                       .filter((p) => !p.parent)
                       .map((p) => (
-                        <button key={p.id} type="button" className="st-item" aria-current={!q && wide && (current?.id === p.id || parent === p.id) ? 'page' : undefined} onClick={() => go(p.id)} data-testid={`settings-${p.id}`}>
+                        <button key={p.id} type="button" className="set-item" aria-current={!q && wide && (current?.id === p.id || parent === p.id) ? 'page' : undefined} onClick={() => go(p.id)} data-testid={`settings-${p.id}`}>
                           <Tile page={p} />
-                          <span className="st-text">
-                            <span className="st-label">{p.title}</span>
-                            <span className="st-sub st-one">{p.status}</span>
+                          <span className="set-text">
+                            <span className="set-label">{p.title}</span>
+                            <span className="set-sub set-one">{p.status}</span>
                           </span>
                         </button>
                       ))}
@@ -90,10 +90,10 @@ export function SettingsPage() {
           </div>
         )}
         {onPage && (
-          <div className="st-page" data-testid="settings-page">
-            <header className="st-head">
+          <div className="set-page" data-testid="settings-page">
+            <header className="set-head">
               {!q && current && (parent || !wide) && (
-                <button type="button" className="st-back" aria-label="Back" onClick={() => back(parent ?? '')}>
+                <button type="button" className="set-back" aria-label="Back" onClick={() => back(parent ?? '')}>
                   <ArrowLeft size={20} />
                 </button>
               )}
@@ -102,17 +102,17 @@ export function SettingsPage() {
                 <p>{q ? (found.length ? `For “${query.trim()}”` : '') : current?.hint}</p>
               </div>
             </header>
-            {q && !found.length && <p className="st-empty">No setting called “{query.trim()}”</p>}
+            {q && !found.length && <p className="set-empty">No setting called “{query.trim()}”</p>}
             {(q ? found : (current?.groups ?? [])).map((g, i) =>
               g.rows.length ? (
-                <section key={g.title ?? i} className="st-group">
+                <section key={g.title ?? i} className="set-group">
                   {g.title && <h3>{g.title}</h3>}
-                  <div className="st-box">
+                  <div className="set-box">
                     {g.rows.map((r) => (
                       <div key={r.key}>{r.el}</div>
                     ))}
                   </div>
-                  {g.footer && !q && <p className="st-foot">{g.footer}</p>}
+                  {g.footer && !q && <p className="set-foot">{g.footer}</p>}
                 </section>
               ) : null,
             )}
@@ -125,7 +125,7 @@ export function SettingsPage() {
 }
 
 const Tile = ({ page }: { page: Page }) => (
-  <span className="st-tile" style={{ background: page.tint }}>
+  <span className="set-tile" style={{ background: page.tint }}>
     {page.icon}
   </span>
 )
