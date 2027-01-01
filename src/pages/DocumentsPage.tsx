@@ -421,6 +421,7 @@ export function DocumentsPage() {
   return (
     <PaperPage max={1200}>
       <div
+        className="[&>.pp-header]:mb-3"
         onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
         onDrop={(e) => {
           const files = [...e.dataTransfer.files]

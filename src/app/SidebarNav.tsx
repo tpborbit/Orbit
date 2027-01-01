@@ -56,7 +56,7 @@ export function SidebarNav({ expanded }: { expanded: boolean }) {
         title={expanded ? undefined : n.label}
         className={({ isActive }) =>
           cx(
-            'glass-control flex h-11 min-w-0 flex-1 shrink-0 items-center gap-3 rounded-[12px] text-[15px] font-medium',
+            'glass-control flex h-11 min-w-0 shrink-0 items-center gap-3 rounded-[12px] text-[15px] font-medium',
             expanded ? 'px-3' : 'justify-center',
             isActive && !(n.to === '/documents' && folder) ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'text-[var(--text-2)]',
           )
@@ -70,7 +70,7 @@ export function SidebarNav({ expanded }: { expanded: boolean }) {
     if (n.to !== '/documents' || !expanded || !top.length) return link
     return (
       <div key={n.to} className="flex shrink-0 flex-col gap-0.5">
-        <div className="flex items-center">
+        <div className="flex items-center [&>a]:flex-1 [&>a]:shrink">
           {link}
           <button type="button" className="glass-control flex h-11 w-10 shrink-0 items-center justify-center rounded-[12px] text-[var(--text-3)]" onClick={() => fold('folders')} aria-expanded={foldersOpen} aria-label={foldersOpen ? 'Hide folders' : 'Show folders'}>
             {foldersOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
