@@ -226,6 +226,16 @@ final class Walk extends FrameLayout {
         draw(st);
         place();
         sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+        if (EditorSelfTest.on && EditorSelfTest.ran) proof(st, index);
+    }
+    /** the self-test only: a picture of each step, then Next (see selfTestProof.tsx, "walk") */
+    private void proof(Step st, int at) {
+        postDelayed(() -> {
+            if (over || index != at) return;
+            EditorSelfTest.log("snap walk-" + tour + "-" + st.id);
+            EditorSelfTest.log("walk step " + tour + " " + st.id + (st.plain ? " card" : hole != null ? " lit" : " nothing lit"));
+            postDelayed(() -> { if (!over && index == at) tappedNext(); }, 1600);
+        }, 1000);
     }
 
     private void finish() { end("done"); }

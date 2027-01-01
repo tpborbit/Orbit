@@ -181,6 +181,48 @@ const steps: Record<string, Step> = {
   },
 }
 
+/** the main tour from the first card to the last, through the Android editor and back, pressing Next all the way; then a
+ *  tour that only lives in a notebook (its steps are pressed by Walk.java) */
+async function walkProof(): Promise<Verdict> {
+  const { startWalk, useWalk } = await import('../walk/store')
+  const { startNotebookTour } = await import('../walk/bridge')
+  const { useNativeEditorOpen } = await import('./openState')
+  const before = new Set((await db.documents.toCollection().primaryKeys()) as string[])
+  const steps: string[] = []
+  let inEditor = false
+  location.hash = '#/'
+  await wait(800)
+  startWalk('main')
+  let last = ''
+  for (const end = Date.now() + 100_000; Date.now() < end && (useWalk.getState().run || !steps.length); await wait(250)) {
+    if (useNativeEditorOpen.getState().open) {
+      inEditor = true
+      continue
+    }
+    const step = document.querySelector<HTMLElement>('[data-testid="walk"]')?.dataset.step ?? ''
+    const next = document.querySelector<HTMLElement>('[data-testid="walk-next"]')
+    if (!step || step === last || !next) continue
+    last = step
+    steps.push(step)
+    await wait(700)
+    console.log(`ORBITTEST snap walk-${step}`)
+    await wait(1800)
+    // (the done ones go on by themselves)
+    if (document.querySelector<HTMLElement>('[data-testid="walk"]')?.dataset.step === step) document.querySelector<HTMLElement>('[data-testid="walk-next"]')?.click()
+  }
+  const main = inEditor && steps[0] === 'hello' && steps.at(-1) === 'bye' && !useWalk.getState().run
+  console.log(`ORBITTEST proof-walk-main ${main ? 'PASS' : 'FAIL'} (${steps.join(' ')}${inEditor ? ', through the editor' : ', the editor never opened'})`)
+  await startNotebookTour('tools')
+  const opened = await until(() => useNativeEditorOpen.getState().open, 15_000)
+  const { seen } = await import('../walk/store')
+  const done = opened && (await until(() => seen().includes('tools'), 60_000))
+  await wait(1500)
+  location.hash = '#/'
+  const made = ((await db.documents.toCollection().primaryKeys()) as string[]).filter((id) => !before.has(id))
+  await db.documents.bulkDelete(made)
+  return [!!done, done ? 'the Tools tour ran to its end in the practice notebook' : opened ? 'the tour did not end' : 'the practice notebook did not open']
+}
+
 const LIMIT = 6000
 
 export async function selfTestProof() {
@@ -205,5 +247,7 @@ export async function selfTestProof() {
       }
     await wait(300)
   }
+  const [ok, why] = await walkProof().catch((e): Verdict => [false, String(e)])
+  console.log(`ORBITTEST proof-walk-notebook ${ok ? 'PASS' : 'FAIL'} (${why})`)
   location.hash = '#/'
 }

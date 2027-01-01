@@ -90,7 +90,7 @@ public final class EditorScreen extends FrameLayout {
         s.animate().alpha(1).setDuration(160).start();
         s.cmd("focus-state");
         s.cmd("recordings");
-        if (EditorSelfTest.on) { s.test = new EditorSelfTest(s); s.post(s.test::run); }
+        if (EditorSelfTest.on && !EditorSelfTest.ran) { s.test = new EditorSelfTest(s); s.post(s.test::run); }
         return s;
     }
 

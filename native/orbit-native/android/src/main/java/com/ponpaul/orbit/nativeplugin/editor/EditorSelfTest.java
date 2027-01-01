@@ -12,6 +12,8 @@ import java.util.List;
  *  zooms with made-up S Pen touches through the real touch code, and logs "ORBITTEST" lines */
 final class EditorSelfTest {
     static boolean on;
+    /** the checks run once; a notebook opened after them is for the walkthrough's proof (Walk presses Next by itself) */
+    static boolean ran;
     private final EditorScreen s;
     private final Handler h = new Handler(Looper.getMainLooper());
     private int saves;
@@ -363,6 +365,7 @@ final class EditorSelfTest {
         tour();
     }
     private void finish() {
+            ran = true;
             log("android editor checks done");
             // back to the library (the native sidebar), then its Notebooks page
             // (the workflow draws a real S Pen line once it sees "checks done", then this closes)

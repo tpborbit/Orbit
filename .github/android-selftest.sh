@@ -33,7 +33,7 @@ adb shell input stylus swipe $((W/4)) $((H*3/4)) $((W*3/4)) $((H*3/4)) 600
 sleep 3; shot 06-input-stylus
 sleep 8; shot 07-library
 sleep 10; shot 08-notebooks
-for i in $(seq 1 200); do grep -q "ORBITTEST tour done" emu-out/logcat.txt && break; sleep 1; done
+for i in $(seq 1 420); do grep -q "ORBITTEST tour done" emu-out/logcat.txt && break; sleep 1; done
 sleep 4; kill $WATCH || true
 grep -h "ORBITTEST" emu-out/logcat.txt | sed 's/.*ORBITTEST/ORBITTEST/' | tee emu-out/orbittest.txt
 # no editor at all is a failure too, not just fewer lines
