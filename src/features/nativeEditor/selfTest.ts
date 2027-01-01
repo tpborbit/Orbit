@@ -168,6 +168,7 @@ async function androidTour() {
     }
   }
   await db.settings.update('settings', { theme: prev ?? 'system' })
+  await import('./selfTestProof').then((m) => m.selfTestProof()).catch((e) => console.log('ORBITTEST proof-web FAIL', String(e)))
   console.log('ORBITTEST tour done')
 }
 

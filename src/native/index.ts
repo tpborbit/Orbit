@@ -85,7 +85,8 @@ interface OrbitNativePlugin {
   photo(o: { id: string; maxSize?: number }): Promise<{ path: string; name: string }>
   pencilAction(): Promise<{ action: PencilAction }>
   /** Android: the screen stays on (a focus session) */
-  keepAwake(o: { on: boolean }): Promise<void>
+  /** `on`: what the Android window says afterwards */
+  keepAwake(o: { on: boolean }): Promise<void | { on?: boolean }>
   /** Android: ask to show notifications */
   notifyPermission(): Promise<{ granted: boolean }>
   /** Android: a notification at `at` (ms), also with Samut closed; `at` 0 takes it back */

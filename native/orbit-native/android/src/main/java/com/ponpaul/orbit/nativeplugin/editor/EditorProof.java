@@ -98,7 +98,7 @@ final class EditorProof {
         s.pages.clearSelection();
         s.selection.closeArea();
         if (s.pagesPanel != null) s.pagesPanel.close();
-        if (RefPicker.open != null) RefPicker.open = null;
+        if (RefPicker.open != null) { RefPicker.open.closeForTest(); RefPicker.open = null; }
         s.setTool(s.cfg.penType);
     }
 
@@ -350,7 +350,7 @@ final class EditorProof {
         });
         steps.put("planner-cards", p -> {
             java.util.Set<String> had = ids();
-            p.after.add(() -> { remove(had); if (RefPicker.open != null) RefPicker.open = null; });
+            p.after.add(() -> { remove(had); });
             RefPicker a = s.openRef("project");
             p.after(700, () -> {
                 s.cmd("create-ref", "kind", "project", "title", "Proof project");
