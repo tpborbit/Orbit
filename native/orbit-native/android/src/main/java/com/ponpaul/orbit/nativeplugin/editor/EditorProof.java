@@ -58,7 +58,7 @@ final class EditorProof {
             late = () -> fail("no answer in " + LIMIT / 1000 + " s");
         }
         void go(Body b) {
-            h.postDelayed(late, "read-handwriting".equals(name) ? 60_000 : LIMIT); // (its reader is downloaded first)
+            h.postDelayed(late, name.endsWith("read-handwriting") ? 60_000 : LIMIT); // (its reader is downloaded first)
             safe(() -> b.run(this));
         }
         void safe(Code c) {
