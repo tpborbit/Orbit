@@ -163,6 +163,7 @@ public class WriteTextTest {
             SearchPanel sp = new SearchPanel(r.s);
             sp.open();
             r.settle();
+            r.tap("All");
             sp.typeForTest("warfarin");
             wait(r);
             r.tap("Search my handwriting too");
@@ -171,10 +172,10 @@ public class WriteTextTest {
             b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
             r.s.applyExtras(new JSONObject().put("imageFile", new JSONObject().put("fileId", "f1").put("b64", android.util.Base64.encodeToString(o.toByteArray(), 0))));
             wait(r);
+            r.shot("found");
             assertTrue("both languages are tried", asked.contains("th-TH") && asked.contains("en-US"));
             assertTrue(says(r.s, "Warfarin dose"));
             assertTrue(says(r.s, "Picture · page 1"));
-            r.shot("found");
         } finally {
             PictureText.pretend = null;
         }
