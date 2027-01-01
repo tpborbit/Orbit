@@ -181,6 +181,17 @@ public class WriteTextTest {
         }
     }
 
+    /** Settings › Toolbar & bars writes these options; the notebook's bars take them */
+    @Test public void eachBarPartsOwnColour() throws Exception {
+        JSONObject c = Rig.config(false);
+        c.getJSONObject("tools").put("options", new JSONObject("{tabMode:'paper',barItems:{'bar:pages':{bg:'#ff0000'},'tab:d2':{bg:'#00ff00'}}}"));
+        Rig r = new Rig("bar-parts", false, c);
+        assertEquals(Chrome.alpha(0xffff0000, 0.95), r.s.chrome.headerFill("bar:pages"));
+        assertEquals(Chrome.alpha(0xff00ff00, 0.94), r.s.chrome.tabFill(false, "d2", 1));
+        assertFalse(r.s.chrome.headerFill("bar:pages") == r.s.chrome.headerFill("bar:view"));
+        r.shot("painted");
+    }
+
     @Test public void scratchShape() throws Exception {
         EdObj zig = dense(0, 0, 30, 3, 2, 6, 32, 9, 4, 12, 34, 15), line = dense(0, 0, 10, 0, 20, 1, 30, 0, 40, 1, 50, 0);
         assertTrue(WriteText.isScratch(zig, 1));
