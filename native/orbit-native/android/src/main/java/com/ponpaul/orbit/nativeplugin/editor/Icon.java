@@ -52,5 +52,7 @@ final class Icon extends Drawable {
     @Override public void setAlpha(int a) { paint.setAlpha(a); }
     @Override public void setColorFilter(ColorFilter f) { paint.setColorFilter(f); }
     @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
-    void setColor(int c) { paint.setColor(c); invalidateSelf(); }
+    /** a colour of its own (recording's red): the bar's colour leaves it alone */
+    boolean keep;
+    void setColor(int c) { if (keep) return; paint.setColor(c); invalidateSelf(); }
 }

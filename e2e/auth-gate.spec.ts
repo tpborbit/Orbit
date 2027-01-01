@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { freshApp } from './helpers'
+import { freshApp, navItem } from './helpers'
 
 test('signed out: only the sign-in screen is reachable', async ({ page }) => {
   await freshApp(page, '/', { signedIn: false })
@@ -13,6 +13,8 @@ test('signed out: only the sign-in screen is reachable', async ({ page }) => {
   }
   // the screen is interactive (a real tap, not just visible)
   await page.getByRole('radio', { name: 'Create account' }).click()
+  const byEmail = page.getByRole('button', { name: 'Create an account with email' })
+  if (await byEmail.isVisible()) await byEmail.click()
   await expect(page.getByPlaceholder('Choose a password (8+ characters)')).toBeVisible()
   // the form checks input before contacting the server
   await page.getByLabel('Email', { exact: true }).fill('not-an-email')
@@ -23,7 +25,7 @@ test('signed out: only the sign-in screen is reachable', async ({ page }) => {
 test('signed in: the app opens; offline with a remembered sign-in it still opens', async ({ page, context }) => {
   await freshApp(page, '/')
   await expect(page.getByTestId('auth-gate')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Tasks' }).first()).toBeVisible()
+  await expect(navItem(page, 'Tasks')).toBeVisible()
   // remembered on this device
   expect(await page.evaluate(() => localStorage.getItem('orbit-last-user'))).toContain('tester@orbit.app')
   // offline + sign-in can't be confirmed → still opens for the person who was signed in here
@@ -32,7 +34,7 @@ test('signed in: the app opens; offline with a remembered sign-in it still opens
   })
   await context.setOffline(true)
   await page.evaluate(() => window.dispatchEvent(new Event('offline')))
-  await expect(page.getByRole('link', { name: 'Tasks' }).first()).toBeVisible()
+  await expect(navItem(page, 'Tasks')).toBeVisible()
   await context.setOffline(false)
 })
 

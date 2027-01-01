@@ -18,14 +18,14 @@ public class EditorTest {
         r.draw(true, 80, 500, 200, 480, 300, 520, 420, 490);
         r.shot("open");
         for (String side : new String[] {"bottom", "left", "right", "top"}) { r.s.bar.move(side); r.shot("bar-" + side); assertEquals(side, r.cmd("toolbar-side").optString("side")); }
-        r.s.bar.shrink(true); r.shot("bar-mini"); r.tap("Show the tool bar");
+        r.s.bar.shrink(true); r.shot("bar-mini"); r.tap("Show the toolbar");
     }
     @Test public void tools() throws Exception {
         Rig r = new Rig("tool", false, Rig.config(false));
-        for (String t : new String[] {"Select", "Hand", "Pen", "Pencil", "Highlighter", "Eraser", "Text", "Shapes", "Underline", "Study tape", "Laser pointer", "Connector"}) {
+        for (String t : new String[] {"Select", "Pan", "Pen", "Pencil", "Highlighter", "Eraser", "Text", "Shapes", "Underline", "Washi tape", "Laser pointer", "Connector"}) {
             r.tap(t);
             r.shot(t.toLowerCase().replace(' ', '-'));
-            if (t.equals("Hand")) continue;
+            if (t.equals("Pan")) continue;
             r.tap(t);
             r.shot(t.toLowerCase().replace(' ', '-') + "-panel");
             r.s.ui.closeAll(); r.settle();

@@ -32,7 +32,7 @@ async function inkStats(page: import('@playwright/test').Page, x0: number, y0: n
 
 test('pencil is graphite: grainy texture, light pressure faint, firm pressure dark', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
   await page.keyboard.press('b') // pencil

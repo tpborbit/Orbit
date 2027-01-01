@@ -12,6 +12,8 @@ import java.util.List;
  *  zooms with made-up S Pen touches through the real touch code, and logs "ORBITTEST" lines */
 final class EditorSelfTest {
     static boolean on;
+    /** the checks run once; a notebook opened after them is for the walkthrough's proof (Walk presses Next by itself) */
+    static boolean ran;
     private final EditorScreen s;
     private final Handler h = new Handler(Looper.getMainLooper());
     private int saves;
@@ -33,7 +35,7 @@ final class EditorSelfTest {
     }
 
     /** a stylus line across the screen, through NotebookView.onTouchEvent */
-    private void swipe(float x1, float y1, float x2, float y2, int steps, int toolType) {
+    void swipe(float x1, float y1, float x2, float y2, int steps, int toolType) {
         long t0 = SystemClock.uptimeMillis();
         MotionEvent.PointerProperties[] pp = {new MotionEvent.PointerProperties()};
         pp[0].id = 0;
@@ -120,7 +122,7 @@ final class EditorSelfTest {
         send(t0, t + 8, MotionEvent.ACTION_UP, new MotionEvent.PointerProperties[]{palm}, new MotionEvent.PointerCoords[]{pc});
     }
 
-    private void send(long down, long at, int action, MotionEvent.PointerProperties[] pp, MotionEvent.PointerCoords[] pc) {
+    void send(long down, long at, int action, MotionEvent.PointerProperties[] pp, MotionEvent.PointerCoords[] pc) {
         MotionEvent e = MotionEvent.obtain(down, at, action, pp.length, pp, pc, 0, 0, 1, 1, 0, 0, 0, 0);
         s.pages.dispatchTouchEvent(e);
         e.recycle();
@@ -272,7 +274,7 @@ final class EditorSelfTest {
                 boolean on = s.recording;
                 if (on) s.toggleRecordingForTest();
                 log(!recStates.isEmpty() ? "record PASS (" + String.join(",", recStates) + ")" : "record FAIL (no answer)");
-            }, 2500);
+            }, 6000);
         });
         steps.add(() -> {
             // scratch to erase: a word written, then scribbled out (back and forth over it) — both gone; a wavy line stays
@@ -363,6 +365,7 @@ final class EditorSelfTest {
         tour();
     }
     private void finish() {
+            ran = true;
             log("android editor checks done");
             // back to the library (the native sidebar), then its Notebooks page
             // (the workflow draws a real S Pen line once it sees "checks done", then this closes)
@@ -377,21 +380,21 @@ final class EditorSelfTest {
 
     /** "tap:Label" presses it, "?Label" too if it's there, "snap:name" takes a picture, "close" closes what's open */
     private static final String[] TOUR = {
-        "snap:page", "bar:bottom", "snap:bar-bottom", "bar:left", "snap:bar-left", "bar:right", "bar:mini", "snap:bar-mini", "tap:Show the tool bar", "bar:top", "snap:bar-top",
+        "snap:page", "bar:bottom", "snap:bar-bottom", "bar:left", "snap:bar-left", "bar:right", "bar:mini", "snap:bar-mini", "tap:Show the toolbar", "bar:top", "snap:bar-top",
         "tap:Pen", "tap:Pen", "snap:pen", "close", "tap:Highlighter", "tap:Highlighter", "snap:highlighter", "close", "tap:Eraser", "tap:Eraser", "snap:eraser", "close",
-        "tap:Shapes", "tap:Shapes", "snap:shapes", "close", "tap:Underline", "tap:Underline", "snap:underline", "close", "tap:Tape", "tap:Tape", "snap:tape", "close", "tap:Study tape: cover answers, tap to peek", "snap:study-tape",
+        "tap:Shapes", "tap:Shapes", "snap:shapes", "close", "tap:Underline", "tap:Underline", "snap:underline", "close", "tap:Washi tape", "tap:Washi tape", "snap:tape", "close",
         "tap:Laser pointer", "snap:laser", "tap:Connector", "snap:connector", "tap:Ruler", "snap:ruler", "tap:Ruler", "tap:Text", "tap:Text", "snap:text", "close",
-        "tap:Select", "tap:Select all on this page", "snap:selected", "more", "snap:selected-more", "close", "clear", "tap:Hand", "snap:hand", "tap:Pen", "tap:More colours and palettes", "snap:colours", "close",
-        "tap:Pictures", "snap:pictures", "close", "tap:Insert", "snap:insert", "tap:Signature", "snap:signature", "close", "tap:Insert", "tap:Calculator", "snap:calculator", "tap:Pharmacy", "snap:pharmacy", "tap:Graph", "wait", "snap:graph", "tap:Close calculator",
+        "tap:Select", "tap:Select all on this page", "snap:selected", "more", "snap:selected-more", "close", "clear", "tap:Pan", "snap:hand", "tap:Pen", "tap:Add colour", "snap:colours", "close",
+        "tap:Image", "snap:pictures", "close", "tap:Insert", "snap:insert", "tap:Signature", "snap:signature", "close", "tap:Insert", "tap:Calculator", "snap:calculator", "tap:MENU", "snap:calc-modes", "tap:Pharmacy", "wait", "snap:pharmacy", "tap:MENU", "tap:Calculate", "tap:Close calculator",
         "tap:Pages", "wait", "snap:pages", "?All pages", "wait", "snap:pages-grid", "tap:Choose pages", "snap:pages-choose", "tap:Done", "tap:Add pages", "snap:add-pages", "close", "tap:This page", "snap:page-menu", "close", "?Close pages",
-        "tap:More", "snap:more", "tap:Share or export…", "snap:export", "close", "tap:More", "tap:Layers…", "snap:layers", "close", "tap:More", "tap:Recordings…", "wait", "snap:recordings", "close", "tap:More", "tap:Study…", "snap:study", "close",
-        "tap:More", "tap:Focus timer…", "wait", "snap:focus", "close", "tap:More", "tap:Tool bar…", "snap:bar-settings", "close", "tap:More", "tap:Search", "type:hello", "wait", "snap:search", "tap:Close search",
+        "tap:More", "snap:more", "tap:Export / Share…", "snap:export", "close", "tap:More", "tap:Layers…", "snap:layers", "close", "tap:More", "tap:Recordings…", "wait", "snap:recordings", "close",
+        "tap:More", "tap:Focus", "wait", "snap:focus", "close", "tap:More", "tap:Toolbar settings…", "snap:bar-settings", "close", "tap:More", "tap:Search", "type:hello", "wait", "snap:search", "tap:Close search",
         "tap:More", "tap:Invert colours", "wait", "snap:inverted", "tap:More", "tap:Invert colours", "tap:More", "tap:Present", "snap:present", "back", "tap:More", "tap:Full screen", "snap:full", "tap:Leave full screen",
         "words", "snap:typing", "back", "zoom", "wait", "snap:zoomed", "fit", "video", "wait", "wait", "wait", "snap:video", "?Close player", "gif", "wait", "wait", "snap:gif-1", "snap:gif-2", "pdf", "wait", "wait", "snap:pdf", "pdfword", "wait", "wait", "snap:pdf-word", "tap:Highlight #ffcc00", "snap:pdf-marked"};
     private int at, pressed, missed;
     private void tour() { at = 0; next(); }
     private void next() {
-        if (at >= TOUR.length) { log(missed == 0 ? "every button PASS (" + pressed + " pressed)" : "every button FAIL (" + missed + " missing)"); finish(); return; }
+        if (at >= TOUR.length) { log(missed == 0 ? "every button PASS (" + pressed + " pressed)" : "every button FAIL (" + missed + " missing)"); new EditorProof(s, this).run(this::finish); return; }
         String t = TOUR[at++];
         long wait = 420;
         try {

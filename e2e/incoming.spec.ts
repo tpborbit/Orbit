@@ -29,8 +29,8 @@ async function share(page: Page, kind: 'png' | 'pdf') {
 
 test('shared picture / PDF: add to the open notebook (after this page, at the end) or as a new notebook in a folder', async ({ page }) => {
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
-  await page.getByPlaceholder('e.g. Physics notes').fill('Bio')
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
+  await page.getByPlaceholder('Title', { exact: true }).fill('Bio')
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page).toHaveURL(/#\/doc\//)
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
@@ -63,7 +63,7 @@ test('shared picture / PDF: add to the open notebook (after this page, at the en
   await page.goto('/#/documents')
   await page.getByTestId('new-folder').click()
   await page.getByLabel('Folder name').fill('Photos')
-  await page.getByTestId('create-folder').click()
+  await page.getByLabel('Folder name').press('Enter')
   await share(page, 'png')
   await expect(page.getByTestId('incoming-title')).toHaveValue('Board photo')
   await page.getByRole('dialog').getByRole('button', { name: 'Folder Photos' }).click()

@@ -21,7 +21,7 @@ async function fingers(page: Page, n: number, spread = 0) {
 
 test('two-finger tap undoes, three-finger tap redoes, pinching does neither', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
   await drawLocal(page, 0, [-200, 100], [0, 120])
@@ -50,7 +50,7 @@ test('two-finger tap undoes, three-finger tap redoes, pinching does neither', as
 
 test('repeated undo taps show one notification, not a stack', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
   for (let i = 0; i < 4; i++) await drawLocal(page, 0, [-200, 60 * i], [0, 60 * i + 10])

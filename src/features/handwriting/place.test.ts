@@ -56,6 +56,9 @@ describe('placeHandwriting', () => {
     expect(s.english).toBe(s.englishOf)
     expect(s.thai).toBe(s.thaiOf)
     expect(s.isDefault).toBe(true)
+    // Android's editor asks for this list as it opens: an unindexed sort here once kept every notebook shut
+    const { handwritingList } = await import('../nativeEditor/nativeEditor')
+    expect(await handwritingList()).toEqual([expect.objectContaining({ id, name: 'Neat', isDefault: true })])
     await deleteHandwriting(id)
     expect(await db.handwritings.get(id)).toBeUndefined()
   })

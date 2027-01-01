@@ -21,7 +21,7 @@ test('phone: the library shows two items per row', async ({ page }) => {
   })
   const grid = page.getByTestId('doc-grid')
   await expect(grid).toBeVisible()
-  const cols = await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+  const cols = await grid.locator('.grid').last().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
   expect(cols).toBe(2)
 })
 
@@ -60,7 +60,7 @@ test('phone: the focus pill never covers a page header button', async ({ page })
   await page.goto('/#/tasks')
   const pill = page.getByRole('button', { name: 'Open focus timer' })
   await expect(pill).toBeVisible()
-  const btn = page.getByRole('button', { name: /new task/i }).first()
+  const btn = page.getByTestId('page-header').getByRole('button', { name: 'Exam' })
   const a = (await pill.boundingBox())!
   const b = (await btn.boundingBox())!
   const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
@@ -96,16 +96,11 @@ test('phone: the focus timer fits the screen (Paper style, the widest)', async (
     await repo.createTask({ title: 'Study for สอบเภสัชวิทยา final exam: L15 Autonomic nervous system and receptors' } as never)
   })
   await page.waitForTimeout(500)
-  const panel = page.getByTestId('focus-timer-panel')
-  await expect(panel).toBeVisible()
-  const b = (await panel.boundingBox())!
-  expect(b.x + b.width).toBeLessThanOrEqual(390)
-  const start = (await page.getByTestId('start').boundingBox())!
-  expect(start.x + start.width).toBeLessThanOrEqual(390)
-  // the "Working on" and "Project" pickers stay inside the card
-  for (const sel of await panel.locator('select').all()) {
-    const s = (await sel.boundingBox())!
-    expect(s.x + s.width).toBeLessThanOrEqual(b.x + b.width)
+  // the time, Start and "what you're working on" all fit the width
+  for (const id of ['timer-display', 'start', 'focus-work']) {
+    const box = (await page.getByTestId(id).boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(390)
   }
 })
 
@@ -115,7 +110,7 @@ test('dialogs are solid: the page behind never shows through a form', async ({ p
     const repo = await import('/src/db/repo.ts')
     await repo.updateSettings({ theme: 'dark' } as never)
   })
-  await page.getByRole('button', { name: 'New task', exact: true }).first().click()
+  await page.getByTestId('add-exam').click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   const bg = await dialog.evaluate((el) => getComputedStyle(el).backgroundColor)

@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { freshApp } from './helpers'
 
-/* Library: folders are pocket folders the same size as file cards, with the newest files peeking out. */
-test('folders show as pocket folders with previews, lined up with file cards', async ({ page }) => {
+/* Library: folders are tiles (as on the iPad) with what's inside counted. */
+test('folders show as tiles that count what is inside, lined up', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 820 })
   await freshApp(page, '/documents')
   const pdf = readFileSync('e2e/fixtures/planner.pdf')
@@ -26,12 +26,13 @@ test('folders show as pocket folders with previews, lined up with file cards', a
     const docs = await db.documents.toArray()
     for (const d of docs) if (d.fileName !== 'Loose.pdf') await db.documents.update(d.id, { folderId: folder.id })
   })
-  const pocket = page.getByTestId('folder-pocket')
-  await expect(pocket).toHaveCount(2)
-  await expect(page.getByTestId('folder-card').filter({ hasText: 'Y1' })).toContainText('3 items')
-  // the first card row lines up: folders and files are the same height
-  const boxes = await page.locator('[data-testid="folder-card"], [data-doc-cover-of]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))
+  const cards = page.getByTestId('folder-card')
+  await expect(cards).toHaveCount(2)
+  await expect(cards.filter({ hasText: 'Y1' })).toContainText('3 notebooks')
+  await expect(cards.filter({ hasText: 'Before' })).toContainText('0 notebooks')
+  // the folder tiles line up in their row
+  const boxes = await cards.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))
   await page.waitForTimeout(800)
   await page.screenshot({ path: 'test-results/folder-pocket.png' })
-  expect(new Set(boxes.slice(0, 3)).size).toBeLessThanOrEqual(2)
+  expect(new Set(boxes).size).toBe(1)
 })

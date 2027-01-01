@@ -3,13 +3,14 @@
  * with Orbit's own pens ported to Swift (native/orbit-ink — tested against src/canvas/ink.ts).
  * This file hands a document to it and stores what comes back, exactly like the classic editor
  * would (same objects in db.canvasObjects), so sync, Android and the web see the changes. */
+import { walkCommand, walkEditorOpened } from '../walk/bridge'
 import { boardDoc, boardSize } from '../../db/boardDoc'
 import { setTranscribeLang, transcribe, transcribeLang } from '../recording/transcribe'
 import { db } from '../../db/db'
 import type { Board, CanvasObject, InkTool, OrbitDocument, DocLayer } from '../../db/types'
 import { OrbitNative, WEB_ORIGIN, isAndroidApp, isIosApp, trail } from '../../native'
 import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
-import { pageFileId, pageLinks } from '../../pdf/pdf'
+import { pageFields, pageFileId, pageLinks, pdfChapters, type PdfChapter } from '../../pdf/pdf'
 import { loadToolOptions } from '../../canvas/store'
 import { useOpenDocs } from '../docs/openDocs'
 import { addManyToDocument, useIncoming } from '../share/incoming'
@@ -122,6 +123,23 @@ function configPages(doc: OrbitDocument): NativeEditorConfig['pages'] {
   ).map((x, i) => ({ ...x, flagged: !!doc.pages[i].flagged }))
 }
 
+async function openLibrary() {
+  const [docs, folders] = await Promise.all([db.documents.toArray(), db.folders.toArray()])
+  return {
+    folders: folders.map((f) => ({ id: f.id, name: f.name, color: f.color ?? '', parentId: f.parentId ?? '' })),
+    docs: docs.map((d) => ({ id: d.id, title: d.title, folderId: d.folderId ?? '', updatedAt: d.updatedAt })),
+  }
+}
+
+/** Android: the Text panel's "My handwriting" (the iPad's editor gets the same list with the shell's state) */
+export async function handwritingList() {
+  const { summary } = await import('../handwriting/store')
+  return (await db.handwritings.orderBy('updatedAt').reverse().toArray()).map((h) => {
+    const s = summary(h)
+    return { id: s.id, name: s.name, learned: s.learned, isDefault: s.isDefault }
+  })
+}
+
 async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<NativeEditorConfig> {
   const pages = configPages(doc)
   const settings = await getSettings()
@@ -163,6 +181,9 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
         return { id, title: d?.title ?? '', color: f?.color ?? '' }
       }),
     ).then((l) => l.filter((d) => d.title)),
+    // Android: the Open tab's folders and notebooks (the iPad's editor gets them from its own library pages)
+    ...(isAndroidApp ? // (a list that can't be read never keeps the notebook from opening)
+      { library: await openLibrary().catch(() => ({ folders: [], docs: [] })), handwritings: await handwritingList().catch(() => []) } : {}),
     inputMode: settings.inputMode,
     pressure: settings.pressure,
     snapToGrid: settings.snapToGrid,
@@ -370,7 +391,7 @@ export async function openNativeEditor(
   startPageId?: string,
   /** show a web picker (photos, stickers, cards…) and resolve with the new items (stored here) */
   onRequest?: (req: NativeRequest) => Promise<CanvasObject[]>,
-): Promise<{ reason: 'back' | 'classic' | 'open' | 'versions'; pageId?: string; docId?: string }> {
+): Promise<{ reason: 'back' | 'classic' | 'open' | 'versions' | 'go'; pageId?: string; docId?: string; to?: string }> {
   // another one is still opening (a quick double tap, two windows): wait for it rather than the web editor
   for (let i = 0; opening && i < 240; i++) await new Promise((r) => setTimeout(r, 50))
   if (opening) return { reason: isIosApp ? 'back' : 'classic' }
@@ -378,7 +399,7 @@ export async function openNativeEditor(
   if (doc.locked && isIosApp) {
     const r = await OrbitNative.notebookUnlock({ id: doc.id, title: doc.title }).catch(() => ({ ok: false }))
     if (!r.ok) return { reason: 'back' }
-  }
+  } else if (doc.locked && !(await (await import('../notebooks/lock')).unlockNotebook(doc.id, doc.title))) return { reason: 'back' }
   opening = true
   openCount++
   try {
@@ -587,6 +608,9 @@ export async function openNativeEditor(
         const rec = useRecorder.getState()
         const play = usePlayback.getState()
         switch (c.cmd) {
+          case 'walk':
+            await walkCommand(c as unknown as { event?: string; tour?: string; back?: string }, doc.id, send)
+            break
           case 'remember-page':
             {
               const pid = (c as unknown as { pageId?: string }).pageId
@@ -621,12 +645,24 @@ export async function openNativeEditor(
               return [{ x: l.x, y: l.y, w: l.width, h: l.height, ...(l.url ? { url: l.url } : {}), ...(target ? { pageId: target.id } : {}) }]
             })
             send({ links: { [p.id]: list } })
+            const fields = await pageFields(fid, p.source.index).catch(() => [])
+            if (fields.length) send({ fields: { [p.id]: fields } })
             break
           }
           case 'pdf-names': {
             // several PDFs in one notebook: their names, for the Contents list
             const files = await db.files.bulkGet((c as unknown as { ids?: string[] }).ids ?? [])
             send({ pdfNames: Object.fromEntries(files.flatMap((f) => (f ? [[f.id, f.name.replace(/\.pdf$/i, '')]] : []))) })
+            break
+          }
+          case 'pdf-outline': {
+            // Android: each PDF's own chapter list, for the Contents tab (the iPad reads it with PDFKit)
+            const out: Record<string, PdfChapter[]> = {}
+            for (const id of (c as unknown as { ids?: string[] }).ids ?? []) {
+              const list = await pdfChapters(id).catch(() => undefined)
+              if (list) out[id] = list
+            }
+            send({ pdfOutline: out })
             break
           }
           case 'review-page': {
@@ -671,6 +707,17 @@ export async function openNativeEditor(
               send({ toast: `${n} flashcard${n === 1 ? '' : 's'} added to “${deck}” · study ${n === 1 ? 'it' : 'them'} on Today` })
             } catch (e) {
               send({ toast: `Couldn’t make the flashcard: ${e instanceof Error ? e.message : String(e)}` })
+            }
+            break
+          }
+          case 'handwriting-reset': {
+            // Android's Text panel: "Use the normal spacing instead"
+            const id = (c as unknown as { id?: string }).id
+            const h = id ? await db.handwritings.get(id) : undefined
+            if (h) {
+              const { letterGap: _l, wordGap: _w, markGap: _m, ...rest } = h
+              await db.handwritings.put({ ...rest, updatedAt: nowIso() })
+              liveHand?.forget()
             }
             break
           }
@@ -1691,6 +1738,7 @@ export async function openNativeEditor(
         sendSnapshots()
         void sendFocus()
         prewarmNext(doc.id, () => !closed)
+        void walkEditorOpened(doc.id, send)
       }
       OrbitNative.openEditor({ config: JSON.stringify(config) }).then(opened, async (e) => {
         // it was let go in the meantime (memory): the whole notebook after all
@@ -1740,6 +1788,8 @@ export async function openNativeEditor(
       return { reason: 'open', docId, pageId: at || undefined }
     }
     if (result.reason === 'versions') return { reason: 'versions', pageId: result.pageId }
+    // "go:<route>": the editor closed to show a page of the app (My handwriting's letters)
+    if (result.reason.startsWith('go:')) return { reason: 'go', to: result.reason.slice(3), pageId: result.pageId }
     return { reason: result.reason === 'classic' ? 'classic' : 'back', pageId: result.pageId }
   } finally {
     openCount = Math.max(0, openCount - 1)

@@ -38,7 +38,9 @@ final class Ui {
     final float dp;
     final boolean dark;
     /** accent, text, softer text, panels, the page's surroundings, hairlines, a control's background */
-    final int accent, ink, soft, panel, desk, line, fill, red = Color.rgb(255, 69, 58), onAccent;
+    final int accent, ink, soft, panel, line, fill, red = Color.rgb(255, 69, 58), onAccent;
+    /** the colour around the pages (⋯ › Around the pages) */
+    int desk;
     /** popovers, menus and sheets go in here (over the editor) */
     final FrameLayout root;
     final ArrayList<Pop> open = new ArrayList<>();
@@ -166,6 +168,8 @@ final class Ui {
         int up = dark ? Color.rgb(99, 99, 102) : Color.WHITE;
         for (int i = 0; i < titles.length; i++) {
             TextView t = text(titles[i], 13.5, ink);
+            // one line always, a little smaller when the panel is narrow
+            t.setMaxLines(1); if (android.os.Build.VERSION.SDK_INT >= 26) t.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
             t.setGravity(Gravity.CENTER);
             t.setMaxLines(1);
             t.setContentDescription(titles[i]);
@@ -438,7 +442,7 @@ final class Ui {
             int h = p.card.getMeasuredHeight();
             if (side) {
                 // beside a bar on the left / right
-                lp.leftMargin = a.left < W / 2 ? a.right + g : a.left - g - w;
+                lp.leftMargin = Math.max(g, Math.min(W - g - w, a.left < W / 2 ? a.right + g : a.left - g - w));
                 lp.topMargin = Math.max(insetTop() + g, Math.min(H - insetBottom() - g - h, a.centerY() - h / 2));
             } else {
                 boolean below = spaceBelow >= h + g || spaceBelow >= spaceAbove;

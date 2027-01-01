@@ -4,6 +4,7 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.provider.CalendarContract;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -58,8 +59,12 @@ public class OrbitNativePlugin extends Plugin {
 
     @Override
     public void load() {
+        OrbitCrash.install(getContext());
+        OrbitCrash.send(getContext());
+        OrbitWidgetAct.listener = () -> notifyListeners("widgetPressed", new JSObject());
         Intent launch = getActivity().getIntent();
         if (launch != null) handle(launch);
+        takeDrops();
     }
 
     @Override
@@ -68,12 +73,39 @@ public class OrbitNativePlugin extends Plugin {
         handle(intent);
     }
 
+    /** files dragged in from another app (split screen) come in like "Open with" */
+    private void takeDrops() {
+        if (Build.VERSION.SDK_INT < 24 || getBridge() == null || getBridge().getWebView() == null) return;
+        String own = getContext().getPackageName();
+        getBridge().getWebView().setOnDragListener((v, e) -> {
+            android.content.ClipDescription d = e.getClipDescription();
+            if (e.getAction() == android.view.DragEvent.ACTION_DRAG_STARTED) {
+                // the page's own drags (text, its own pictures) stay the page's
+                return d != null && (d.hasMimeType("application/*") || d.hasMimeType("image/*"));
+            }
+            if (e.getAction() != android.view.DragEvent.ACTION_DROP) return true;
+            android.content.ClipData clip = e.getClipData();
+            List<Uri> uris = new ArrayList<>();
+            for (int i = 0; clip != null && i < clip.getItemCount(); i++) {
+                Uri u = clip.getItemAt(i).getUri();
+                if (u != null && "content".equals(u.getScheme()) && u.getAuthority() != null && !u.getAuthority().startsWith(own)) uris.add(u);
+            }
+            if (uris.isEmpty()) return false;
+            android.view.DragAndDropPermissions may = getActivity().requestDragAndDropPermissions(e);
+            Executors.newSingleThreadExecutor().execute(() -> {
+                for (Uri u : uris) copyAndSend(u, getContext().getContentResolver().getType(u));
+                if (may != null) may.release();
+            });
+            return true;
+        });
+    }
+
     /** { on: boolean } — keep syncing while Orbit is in the background */
     @PluginMethod
     public void backgroundSync(PluginCall call) {
         keepSyncing = Boolean.TRUE.equals(call.getBoolean("on", false));
         if (!keepSyncing) stopService();
-        // Android 13+: the "Orbit is syncing" notification needs permission (asked once)
+        // Android 13+: the "Samut is syncing" notification needs permission (asked once)
         if (keepSyncing && Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") == PermissionState.PROMPT) {
             requestPermissionForAlias("notifications", call, "notificationsAnswered");
             return;
@@ -102,6 +134,13 @@ public class OrbitNativePlugin extends Plugin {
     }
 
     @Override
+    protected void handleOnStop() {
+        super.handleOnStop();
+        // locked notebooks ask again next time
+        NotebookLock.unlocked.clear();
+    }
+
+    @Override
     protected void handleOnResume() {
         super.handleOnResume();
         stopService();
@@ -113,6 +152,65 @@ public class OrbitNativePlugin extends Plugin {
         } catch (Exception ignored) {
             // wasn't running
         }
+    }
+
+    /* ------------------------------ focus sessions ------------------------------ */
+
+    /** { on } — the screen stays on (a focus session) */
+    @PluginMethod
+    public void keepAwake(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        getActivity().runOnUiThread(() -> {
+            android.view.Window w = getActivity().getWindow();
+            if (on) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            // (what the window now says, for the self-test)
+            call.resolve(new JSObject().put("on", (w.getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0));
+        });
+    }
+
+    /** → { granted } — asks once to show notifications (Android 13+) */
+    @PluginMethod
+    public void notifyPermission(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
+            requestPermissionForAlias("notifications", call, "notifyAnswered");
+            return;
+        }
+        notifyAnswered(call);
+    }
+
+    @PermissionCallback
+    private void notifyAnswered(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("granted", androidx.core.app.NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
+        call.resolve(r);
+    }
+
+    /** { at, title, body, sound } — a notification when the session ends; at 0 takes it back */
+    @PluginMethod
+    public void focusAlarm(PluginCall call) {
+        Double at = call.getDouble("at", 0.0);
+        OrbitFocusAlarm.set(getContext(), at == null ? 0 : at.longValue(), call.getString("title", "Samut"), call.getString("body", ""),
+            Boolean.TRUE.equals(call.getBoolean("sound", true)));
+        call.resolve();
+    }
+
+    /** { items: [{ at, title, body }] } — the study reminders of the coming days */
+    @PluginMethod
+    public void studyReminder(PluginCall call) {
+        com.getcapacitor.JSArray items = call.getArray("items", new com.getcapacitor.JSArray());
+        int n = Math.min(7, items.length());
+        long[] at = new long[n];
+        String[] title = new String[n], body = new String[n];
+        for (int i = 0; i < n; i++) {
+            org.json.JSONObject o = items.optJSONObject(i);
+            if (o == null) continue;
+            at[i] = o.optLong("at");
+            title[i] = o.optString("title");
+            body[i] = o.optString("body");
+        }
+        OrbitFocusAlarm.study(getContext(), at, title, body);
+        call.resolve();
     }
 
     /* ------------------------------ device calendars ------------------------------ */
@@ -405,6 +503,24 @@ public class OrbitNativePlugin extends Plugin {
     }
 
     private void handle(Intent intent) {
+        // a reminder was tapped: show what it was about
+        String path = intent.getStringExtra(Reminders.EXTRA_PATH);
+        if (path != null && !path.isEmpty()) {
+            intent.removeExtra(Reminders.EXTRA_PATH);
+            JSObject d = new JSObject();
+            d.put("path", path);
+            notifyListeners("openPath", d, true);
+        }
+        // a widget was tapped
+        String place = intent.getStringExtra("samutWidget");
+        if (place != null) {
+            intent.removeExtra("samutWidget");
+            JSObject d = new JSObject();
+            d.put("place", place);
+            d.put("id", intent.getStringExtra("samutWidgetId"));
+            notifyListeners("widgetOpen", d, true);
+            return;
+        }
         String action = intent.getAction();
         if (action == null) return;
         List<Uri> uris = new ArrayList<>();
@@ -500,6 +616,31 @@ public class OrbitNativePlugin extends Plugin {
     // MARK: the native notebook editor (same messages as the iPad's: openEditor / editorSnapshots in,
     // editorSave / editorCommand / editorClosed out)
 
+    // MARK: locked notebooks
+
+    @PluginMethod
+    public void notebookUnlock(PluginCall call) {
+        String id = call.getString("id", ""), title = call.getString("title", "Notebook");
+        if (NotebookLock.unlocked.contains(id)) { unlockAnswer(call, true); return; }
+        if (!NotebookLock.possible(getContext())) {
+            JSObject r = new JSObject(); r.put("ok", false); r.put("reason", "Set a screen lock in the phone’s settings first"); call.resolve(r); return;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getActivity().runOnUiThread(() -> NotebookLock.ask(getActivity(), title, ok -> unlockAnswer(call, ok)));
+        } else {
+            android.content.Intent i = NotebookLock.page(getContext(), title);
+            if (i == null) unlockAnswer(call, false); else startActivityForResult(call, i, "unlockResult");
+        }
+    }
+    @com.getcapacitor.annotation.ActivityCallback
+    private void unlockResult(PluginCall call, androidx.activity.result.ActivityResult result) {
+        if (call != null) unlockAnswer(call, result.getResultCode() == android.app.Activity.RESULT_OK);
+    }
+    private void unlockAnswer(PluginCall call, boolean ok) {
+        if (ok) NotebookLock.unlocked.add(call.getString("id", ""));
+        JSObject r = new JSObject(); r.put("ok", ok); call.resolve(r);
+    }
+
     private EditorScreen editor;
     private OnBackPressedCallback editorBack;
 
@@ -590,45 +731,375 @@ public class OrbitNativePlugin extends Plugin {
     @PluginMethod
     public void editorResume(PluginCall call) { call.resolve(); }
 
-    // MARK: the library (sidebar + Notebooks), like the iPad's native shell
-
-    private OrbitShell shell;
+    // MARK: the pages are the web app's; the phone's own bars follow their colours
 
     @PluginMethod
-    public void shellStart(PluginCall call) {
+    public void shellStart(PluginCall call) { bars(call); }
+
+    @PluginMethod
+    public void shellState(PluginCall call) { bars(call); }
+
+    @PluginMethod
+    public void shellReply(PluginCall call) { call.resolve(); }
+
+    private void bars(PluginCall call) {
         String json = call.getString("json", "{}");
         getActivity().runOnUiThread(() -> {
-            try {
-                if (shell == null) shell = OrbitShell.start(getActivity(), c -> {
-                    JSObject d = new JSObject();
-                    d.put("json", c.toString());
-                    notifyListeners("shellCommand", d);
-                });
-                // the editor stays on top of the library
-                if (editor != null && editor.isOpen()) editor.bringToFront();
-                shell.apply(new JSONObject(json));
-            } catch (Throwable ignored) {}
+            // (a notebook open over the pages keeps its own colours)
+            try { if (editor == null || !editor.isOpen()) OrbitShell.look(getActivity(), new JSONObject(json)); } catch (Throwable ignored) {}
+            call.resolve();
+        });
+    }
+
+    // MARK: reminders, sharing a file out, the two locks, a shared link
+
+    /** { json: [{id, at, title, body, path}], ask: boolean } — the whole list of reminders to come */
+    @PluginMethod
+    public void setReminders(PluginCall call) {
+        Reminders.set(getContext(), call.getString("json", "[]"));
+        if (Boolean.TRUE.equals(call.getBoolean("ask", false)) && Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
+            requestPermissionForAlias("notifications", call, "remindersAnswered");
+            return;
+        }
+        answerReminders(call);
+    }
+
+    @PermissionCallback
+    private void remindersAnswered(PluginCall call) {
+        answerReminders(call);
+    }
+
+    private void answerReminders(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("allowed", androidx.core.app.NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        try {
+            File f = ShareOut.add(getContext(), call.getString("name"), call.getString("data", ""), Boolean.TRUE.equals(call.getBoolean("first", true)));
+            if (Boolean.TRUE.equals(call.getBoolean("last", true))) getActivity().startActivity(ShareOut.chooser(getContext(), f));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("The file couldn’t be shared.");
+        }
+    }
+
+    @PluginMethod
+    public void deviceUnlock(PluginCall call) {
+        getActivity().runOnUiThread(() -> Unlock.device(getActivity(), call.getString("title", "Unlock"), ok -> {
             JSObject r = new JSObject();
-            r.put("owner", true);
+            r.put("ok", ok);
             call.resolve(r);
+        }));
+    }
+
+    @PluginMethod
+    public void unlockPdfAsk(PluginCall call) {
+        getActivity().runOnUiThread(() -> Unlock.pdf(getActivity(), call.getString("data", ""), call.getString("name", "PDF"), data -> {
+            JSObject r = new JSObject();
+            r.put("data", data);
+            call.resolve(r);
+        }, call::reject));
+    }
+
+    @PluginMethod
+    public void openWebImport(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!WebImport.webLink(url)) {
+            call.reject("That isn’t a web link.");
+            return;
+        }
+        getActivity().runOnUiThread(() -> new WebImport(getActivity(), (data, name, mime) -> {
+            JSObject r = new JSObject();
+            r.put("data", data);
+            r.put("name", name);
+            r.put("mime", mime);
+            call.resolve(r);
+        }).show(url));
+    }
+
+    /** { json } — what the Home screen widgets show (features/widgets/snapshot.ts) */
+    @PluginMethod
+    public void widgetsData(PluginCall call) {
+        String json = call.getString("json");
+        if (json == null) {
+            call.reject("No data");
+            return;
+        }
+        OrbitWidgetStore.write(getContext(), json);
+        OrbitWidgets.updateAll(getContext());
+        call.resolve();
+    }
+
+    /** { json: [] } — what was pressed on a widget and not carried out yet */
+    @PluginMethod
+    public void widgetActions(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("json", OrbitWidgetStore.actions(getContext()).toString());
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void widgetDone(PluginCall call) {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        com.getcapacitor.JSArray a = call.getArray("ids", new com.getcapacitor.JSArray());
+        for (int i = 0; i < a.length(); i++) ids.add(a.optString(i));
+        OrbitWidgetStore.finished(getContext(), ids);
+        OrbitWidgets.updateAll(getContext());
+        call.resolve();
+    }
+
+
+    // ---- Settings › S Pen & touch, Paper & page: what the native notebook reads
+
+    /** { set? } → { scratch, pencilPressure, deskLight, deskDark } */
+    @PluginMethod
+    public void devicePrefs(PluginCall call) {
+        android.content.SharedPreferences p = getContext().getSharedPreferences("orbit", 0);
+        JSObject set = call.getObject("set");
+        if (set != null) {
+            android.content.SharedPreferences.Editor e = p.edit();
+            if (set.has("scratch")) e.putBoolean("orbit-scratch-erase", set.optBoolean("scratch", true));
+            if (set.has("pencilPressure")) e.putString("orbit-pencil-pressure", set.optString("pencilPressure", "normal"));
+            if (set.has("deskLight")) e.putString("desk-light", set.optString("deskLight"));
+            if (set.has("deskDark")) e.putString("desk-dark", set.optString("deskDark"));
+            e.apply();
+        }
+        JSObject r = new JSObject();
+        r.put("scratch", p.getBoolean("orbit-scratch-erase", true));
+        r.put("pencilPressure", p.getString("orbit-pencil-pressure", "normal"));
+        r.put("deskLight", p.getString("desk-light", ""));
+        r.put("deskDark", p.getString("desk-dark", ""));
+        call.resolve(r);
+    }
+
+    /** { auto? } → { auto, sent, last, stopped } (stopped: said once after a crash) */
+    @PluginMethod
+    public void crashInfo(PluginCall call) {
+        android.content.SharedPreferences p = OrbitCrash.prefs(getContext());
+        Boolean auto = call.getBoolean("auto");
+        if (auto != null) {
+            p.edit().putBoolean("auto", auto).commit();
+            if (auto) OrbitCrash.send(getContext());
+        }
+        JSObject r = new JSObject();
+        r.put("auto", p.getBoolean("auto", false));
+        r.put("sent", p.getString("sent", ""));
+        r.put("last", p.getString("report", ""));
+        r.put("stopped", p.getBoolean("stopped", false));
+        p.edit().remove("stopped").apply();
+        call.resolve(r);
+    }
+
+    // ---- the sync folder (src/features/sync/folderSync.ts; off until a folder is chosen)
+
+    private static final java.util.concurrent.ExecutorService SYNC = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    @PluginMethod
+    public void syncSlots(PluginCall call) {
+        Context c = getContext().getApplicationContext();
+        SYNC.execute(() -> {
+            boolean on = OrbitSyncFolder.on(c);
+            com.getcapacitor.JSArray slots = new com.getcapacitor.JSArray(), ons = new com.getcapacitor.JSArray(), wanted = new com.getcapacitor.JSArray();
+            slots.put(new JSObject().put("id", OrbitSyncFolder.SLOT).put("name", "A folder").put("folder", OrbitSyncFolder.name(c)).put("on", on));
+            if (on) ons.put(OrbitSyncFolder.SLOT);
+            if (OrbitSyncFolder.wanted(c)) wanted.put(OrbitSyncFolder.SLOT);
+            call.resolve(new JSObject().put("slots", slots).put("on", ons).put("wanted", wanted));
+        });
+    }
+
+    /** { slot, on, home? } — on: the folder picked before, or (home: "choose another") the system's folder picker */
+    @PluginMethod
+    public void syncSet(PluginCall call) {
+        Context c = getContext().getApplicationContext();
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", true));
+        if (!OrbitSyncFolder.SLOT.equals(call.getString("slot"))) {
+            call.resolve(new JSObject().put("on", false));
+            return;
+        }
+        if (!on) {
+            OrbitSyncFolder.set(c, false);
+            call.resolve(new JSObject().put("on", false));
+            return;
+        }
+        if (!Boolean.TRUE.equals(call.getBoolean("home", false))) {
+            OrbitSyncFolder.set(c, true);
+            if (OrbitSyncFolder.on(c)) {
+                call.resolve(new JSObject().put("on", true));
+                return;
+            }
+            OrbitSyncFolder.set(c, false);
+        }
+        startActivityForResult(call, new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), "syncPicked");
+    }
+
+    @com.getcapacitor.annotation.ActivityCallback
+    private void syncPicked(PluginCall call, androidx.activity.result.ActivityResult result) {
+        if (call == null) return;
+        Uri tree = result.getData() == null ? null : result.getData().getData();
+        boolean ok = result.getResultCode() == android.app.Activity.RESULT_OK && tree != null;
+        if (ok) {
+            try {
+                OrbitSyncFolder.picked(getContext(), tree);
+            } catch (SecurityException e) {
+                ok = false;
+            }
+        }
+        call.resolve(new JSObject().put("on", ok));
+    }
+
+    @PluginMethod
+    public void syncRead(PluginCall call) {
+        String path = OrbitSyncFolder.safePath(call.getString("path"));
+        if (path == null) { call.reject("Bad path"); return; }
+        Context c = getContext().getApplicationContext();
+        SYNC.execute(() -> {
+            OrbitSyncFolder.Read r = OrbitSyncFolder.read(c, path);
+            JSObject o = new JSObject().put("exists", r.exists);
+            if (r.pending) o.put("pending", true);
+            if (r.error != null) o.put("error", r.error);
+            if (r.text != null) o.put("text", r.text).put("modified", r.modified);
+            call.resolve(o);
         });
     }
 
     @PluginMethod
-    public void shellState(PluginCall call) {
-        String json = call.getString("json", "{}");
-        getActivity().runOnUiThread(() -> {
-            try { if (shell != null) shell.apply(new JSONObject(json)); } catch (Throwable ignored) {}
-            call.resolve();
+    public void syncWrite(PluginCall call) {
+        String path = OrbitSyncFolder.safePath(call.getString("path")), text = call.getString("text");
+        if (path == null || text == null) { call.reject("Bad path"); return; }
+        Context c = getContext().getApplicationContext();
+        SYNC.execute(() -> call.resolve(new JSObject().put("ok", OrbitSyncFolder.write(c, path, text.getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
+    }
+
+    @PluginMethod
+    public void syncList(PluginCall call) {
+        String dir = call.getString("dir"), safe = OrbitSyncFolder.safePath(dir);
+        if (dir != null && safe == null) { call.reject("Bad path"); return; }
+        Context c = getContext().getApplicationContext();
+        SYNC.execute(() -> {
+            java.util.List<String> names = OrbitSyncFolder.list(c, safe);
+            if (names == null) { call.reject("The folder can't be reached"); return; }
+            com.getcapacitor.JSArray a = new com.getcapacitor.JSArray();
+            for (String n : names) a.put(n);
+            call.resolve(new JSObject().put("names", a));
         });
     }
 
     @PluginMethod
-    public void shellReply(PluginCall call) {
-        String json = call.getString("json", "{}");
-        getActivity().runOnUiThread(() -> {
-            try { if (shell != null) shell.reply(new JSONObject(json)); } catch (Throwable ignored) {}
-            call.resolve();
+    public void syncStat(PluginCall call) {
+        com.getcapacitor.JSArray paths = call.getArray("paths");
+        Context c = getContext().getApplicationContext();
+        SYNC.execute(() -> {
+            JSObject at = new JSObject();
+            for (int i = 0; paths != null && i < paths.length(); i++) {
+                String p = OrbitSyncFolder.safePath(paths.optString(i));
+                if (p != null) at.put(paths.optString(i), OrbitSyncFolder.modified(c, p));
+            }
+            call.resolve(new JSObject().put("at", at));
         });
     }
+
+    /** what the folder's own sync app has sent on isn't known here */
+    @PluginMethod
+    public void syncHealth(PluginCall call) {
+        call.resolve(new JSObject().put("full", false).put("uploading", 0));
+    }
+
+    /** { slot, path, fileId, toFolder } — a PDF or picture, file to file (never through the web view) */
+    @PluginMethod
+    public void syncCopy(PluginCall call) {
+        String path = OrbitSyncFolder.safePath(call.getString("path")), id = call.getString("fileId", "");
+        if (path == null || id.isEmpty()) { call.reject("Bad path"); return; }
+        boolean out = Boolean.TRUE.equals(call.getBoolean("toFolder", false));
+        Context c = getContext().getApplicationContext();
+        SYNC.execute(() -> {
+            java.io.File local = OrbitPdf.pdfFile(c, id);
+            boolean ok = out ? OrbitSyncFolder.toFolder(c, path, local) : OrbitSyncFolder.fromFolder(c, path, local);
+            JSObject o = new JSObject().put("ok", ok);
+            if (ok && !out) o.put("path", local.getAbsolutePath());
+            call.resolve(o);
+        });
+    }
+
+    // ---- automatic backup into a folder
+
+    @PluginMethod
+    public void backupTargets(PluginCall call) {
+        Context c = getContext();
+        boolean on = OrbitFolderBackup.on(c);
+        JSObject r = new JSObject();
+        r.put("on", on);
+        com.getcapacitor.JSArray t = new com.getcapacitor.JSArray();
+        if (on) t.put("folder");
+        r.put("targets", t);
+        r.put("last", OrbitFolderBackup.prefs(c).getLong("last", 0));
+        String name = OrbitFolderBackup.prefs(c).getString("name", null);
+        if (name != null) r.put("folder", name);
+        r.put("keep", OrbitFolderBackup.keep(c));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void backupPick(PluginCall call) {
+        startActivityForResult(call, new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), "backupPicked");
+    }
+
+    @com.getcapacitor.annotation.ActivityCallback
+    private void backupPicked(PluginCall call, androidx.activity.result.ActivityResult result) {
+        if (call == null) return;
+        JSObject r = new JSObject();
+        Uri tree = result.getData() == null ? null : result.getData().getData();
+        boolean ok = result.getResultCode() == android.app.Activity.RESULT_OK && tree != null;
+        if (ok) {
+            try {
+                OrbitFolderBackup.picked(getContext(), tree);
+            } catch (SecurityException e) {
+                ok = false;
+            }
+        }
+        r.put("ok", ok);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void backupSet(PluginCall call) {
+        android.content.SharedPreferences.Editor e = OrbitFolderBackup.prefs(getContext()).edit();
+        Boolean on = call.getBoolean("on");
+        Integer keep = call.getInt("keep");
+        if (on != null) e.putBoolean("on", on);
+        if (keep != null) e.putInt("keep", Math.max(1, keep));
+        e.apply();
+        call.resolve();
+    }
+
+    /** { name, data (base64) } → { written, missed? } */
+    @PluginMethod
+    public void backupWrite(PluginCall call) {
+        String name = call.getString("name"), data = call.getString("data");
+        if (name == null || data == null) {
+            call.reject("No data");
+            return;
+        }
+        Context c = getContext().getApplicationContext();
+        boolean on = OrbitFolderBackup.on(c);
+        new Thread(() -> {
+            boolean ok = false;
+            try {
+                ok = OrbitFolderBackup.write(c, name, android.util.Base64.decode(data, android.util.Base64.DEFAULT));
+            } catch (IllegalArgumentException | OutOfMemoryError e) {
+                android.util.Log.w("SamutBackup", "Too big or not base64");
+            }
+            JSObject r = new JSObject();
+            r.put("written", ok ? 1 : 0);
+            com.getcapacitor.JSArray missed = new com.getcapacitor.JSArray();
+            if (on && !ok) missed.put("folder");
+            r.put("missed", missed);
+            call.resolve(r);
+        }).start();
+    }
+
 }

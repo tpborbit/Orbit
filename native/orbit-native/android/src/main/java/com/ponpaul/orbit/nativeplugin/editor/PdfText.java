@@ -30,6 +30,9 @@ final class PdfText implements NotebookView.Overlay {
     private double wx, wy;
     private Runnable otherwise;
     private String waiting;
+    /** All Pages: every page's words are chosen together */
+    private List<EdConfig.Page> many;
+    private final java.util.Set<String> wanted = new java.util.HashSet<>();
     private View bar;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -55,7 +58,104 @@ final class PdfText implements NotebookView.Overlay {
         w.text = t.toString();
         String id = o.optString("pageId");
         kept.put(id, w);
+        if (wanted.remove(id) && wanted.isEmpty()) chooseAll();
         if (id.equals(waiting)) { waiting = null; for (EdConfig.Page q : s.cfg.pages) if (q.id.equals(id)) choose(q); }
+    }
+
+    /** the PDF's own words inside a circled area */
+    String within(EdConfig.Page q, android.graphics.RectF box) {
+        Words w = kept.get(q.id);
+        StringBuilder t = new StringBuilder();
+        Run last = null;
+        for (int i = 0; w != null && i < w.runs.size(); i++) {
+            Run n = w.runs.get(i);
+            if (!box.contains(n.x + n.w / 2, n.y + n.h / 2)) continue;
+            if (last != null) t.append(Math.abs(n.y - last.y) < n.h * 0.5 ? " " : "\n");
+            t.append(n.t);
+            last = n;
+        }
+        return t.toString().trim();
+    }
+
+    // MARK: PDF forms (EditorForms.swift): fields lightly tinted; a tap types into one (an ordinary text box made to
+    // its size, so it saves, syncs, searches and exports like any text), ticks a box or picks from its list
+
+    private final Map<String, JSONArray> fields = new HashMap<>();
+    private NotebookView.Overlay tint;
+    void fields(JSONObject o) {
+        for (java.util.Iterator<String> k = o.keys(); k.hasNext();) { String id = k.next(); fields.put(id, o.optJSONArray(id)); }
+        if (tint == null) {
+            final Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+            tint = new NotebookView.Overlay() {
+                @Override public boolean touch(MotionEvent e) { return false; }
+                @Override public void draw(Canvas c) {
+                    for (EdConfig.Page q : s.cfg.pages) {
+                        JSONArray l = fields.get(q.id);
+                        for (int i = 0; l != null && i < l.length(); i++) {
+                            RectF r = s.pages.toScreen(q, rect(l.optJSONObject(i)));
+                            t.setStyle(Paint.Style.FILL); t.setColor(Color.argb(20, 0, 122, 255)); c.drawRoundRect(r, 4, 4, t);
+                            t.setStyle(Paint.Style.STROKE); t.setStrokeWidth(1); t.setColor(Color.argb(90, 0, 122, 255)); c.drawRoundRect(r, 4, 4, t);
+                        }
+                    }
+                }
+            };
+            s.pages.overlays.add(0, tint);
+        }
+        s.pages.invalidate();
+    }
+    private static RectF rect(JSONObject f) { float x = (float) f.optDouble("x"), y = (float) f.optDouble("y"); return new RectF(x, y, x + (float) f.optDouble("width"), y + (float) f.optDouble("height")); }
+    private JSONObject fieldAt(EdConfig.Page q, double x, double y) {
+        JSONArray l = fields.get(q.id);
+        for (int i = 0; l != null && i < l.length(); i++) { RectF r = rect(l.optJSONObject(i)); r.inset(-2, -2); if (r.contains((float) x, (float) y)) return l.optJSONObject(i); }
+        return null;
+    }
+    private EdObj value(EdConfig.Page q, String name) {
+        for (EdObj o : s.model.on(q.owner)) if ("text".equals(o.type) && name.equals(o.data().optString("formField"))) return o;
+        return null;
+    }
+    /** the field's words as a text box of its size */
+    private EdObj put(EdConfig.Page q, JSONObject f, String text, String align) {
+        EdObj was = value(q, f.optString("name"));
+        if (was != null) { EdObj n = was.with(d -> d.put("text", text)); s.pages.one(n); return n; }
+        RectF r = rect(f);
+        boolean many = f.optBoolean("multiline");
+        double fs = many ? 12 : Math.max(8, Math.min(16, r.height() * 0.62));
+        try {
+            JSONObject d = new JSONObject().put("variant", "text").put("text", text).put("fontSize", fs).put("color", "#1d1d1f").put("fill", "").put("align", align).put("bold", false).put("formField", f.optString("name"));
+            String now = EdObj.isoNow();
+            EdObj o = EdObj.from(new JSONObject().put("id", EdObj.newId()).put("ownerId", q.owner).put("type", "text").put("x", r.left).put("y", r.top + (many ? 0 : Math.max(0, r.height() - fs * 1.3 - 4) / 2))
+                .put("width", r.width()).put("height", many ? r.height() : fs * 1.3 + 4).put("rotation", 0).put("z", s.model.nextZ(q.owner)).put("locked", false).put("data", d).put("createdAt", now).put("updatedAt", now));
+            s.pages.one(o);
+            return o;
+        } catch (Exception e) { return null; }
+    }
+    private void clearValue(EdObj o) { Map<String, EdObj> ch = new LinkedHashMap<>(); ch.put(o.id, null); s.model.commit(ch); }
+    void fill(String pageId, JSONObject f) {
+        EdConfig.Page q = null;
+        for (EdConfig.Page x : s.cfg.pages) if (x.id.equals(pageId)) q = x;
+        if (q == null) return;
+        String kind = f.optString("kind"), name = f.optString("name");
+        EdConfig.Page on = q;
+        if (kind.equals("check")) {
+            EdObj o = value(q, name);
+            if (o != null) { clearValue(o); return; }
+            // a radio button: the others in its group are cleared
+            int hash = name.indexOf('#');
+            if (hash >= 0) for (EdObj x : new ArrayList<>(s.model.on(q.owner))) if (x.data().optString("formField").startsWith(name.substring(0, hash + 1))) clearValue(x);
+            put(q, f, "✓", "center");
+        } else if (kind.equals("choice") && f.optJSONArray("options") != null && f.optJSONArray("options").length() > 0) {
+            List<Ui.Item> l = new ArrayList<>();
+            JSONArray o = f.optJSONArray("options");
+            for (int i = 0; i < o.length(); i++) { String v = o.optString(i); l.add(new Ui.Item(null, v, () -> put(on, f, v, "left"))); }
+            EdObj was = value(q, name);
+            if (was != null) l.add(new Ui.Item("x", "Clear", () -> clearValue(was)).danger());
+            RectF at = s.pages.toScreen(q, rect(f));
+            s.ui.menuAt(at.left, at.bottom, null, l);
+        } else {
+            EdObj o = value(q, name);
+            if (o == null) o = put(q, f, "", "left");
+            if (o != null) s.typing.start(q, o.x, o.y, o);
+        }
     }
 
     // links inside the PDF (planners, contents pages)
@@ -66,6 +166,8 @@ final class PdfText implements NotebookView.Overlay {
     void pageShown() { s.removeCallbacks(ask); s.postDelayed(ask, 500); }
     private void askLinks() { EdConfig.Page q = s.page(); if ("pdf".equals(q.kind) && asked.add(q.id)) { s.cmd("page-links", "pageId", q.id); if (!kept.containsKey(q.id)) s.cmd("page-words", "pageId", q.id); } }
     JSONObject linkAt(EdConfig.Page q, double x, double y) {
+        JSONObject f = fieldAt(q, x, y);
+        if (f != null) try { return new JSONObject().put("field", f).put("pageId", q.id); } catch (Exception ignored) {}
         JSONArray l = links.get(q.id);
         for (int i = 0; l != null && i < l.length(); i++) { JSONObject o = l.optJSONObject(i); if (x >= o.optDouble("x") && y >= o.optDouble("y") && x <= o.optDouble("x") + o.optDouble("w") && y <= o.optDouble("y") + o.optDouble("h")) return o; }
         return null;
@@ -118,10 +220,52 @@ final class PdfText implements NotebookView.Overlay {
         return all <= 0 ? (float) n / r.t.length() : WIDE.measureText(r.t, 0, n) / all;
     }
     /** the chosen words as boxes, one for each line */
+    void allPages() {
+        clear();
+        for (EdConfig.Page q : s.cfg.pages) if ("pdf".equals(q.kind) && !kept.containsKey(q.id)) { wanted.add(q.id); s.cmd("page-words", "pageId", q.id); }
+        if (wanted.isEmpty()) chooseAll();
+        else { ui.toast("Selecting…"); s.postDelayed(() -> { if (!wanted.isEmpty()) { wanted.clear(); chooseAll(); } }, 6000); }
+    }
+    private void chooseAll() {
+        List<EdConfig.Page> l = new ArrayList<>();
+        for (EdConfig.Page q : s.cfg.pages) { Words w = kept.get(q.id); if (w != null && !w.text.trim().isEmpty()) l.add(q); }
+        if (l.isEmpty()) { ui.toast("No selectable text in this PDF"); return; }
+        clear();
+        many = l;
+        s.pages.overlays.add(this);
+        s.pages.invalidate();
+        showAllBar();
+        ui.toast("Selected the text of " + l.size() + (l.size() == 1 ? " page" : " pages"));
+    }
+    private void showAllBar() {
+        LinearLayout l = ui.row();
+        l.setPadding(ui.px(6), 0, ui.px(6), 0);
+        l.setBackground(ui.round(ui.panel, 16, true));
+        l.setElevation(ui.px(9));
+        l.setClickable(true);
+        l.addView(ui.icon("copy", "Copy", this::copy), ui.size(48, 48));
+        l.addView(ui.icon("highlighter", "Highlight", () -> markAll("#ffcc00", false)), ui.size(48, 48));
+        l.addView(ui.icon("underline", "Underline", () -> markAll("#ff3b30", true)), ui.size(48, 48));
+        l.addView(ui.icon("share", "Share…", () -> share(text())), ui.size(48, 48));
+        l.addView(ui.icon("x", "Deselect", this::clear), ui.size(48, 48));
+        bar = l;
+        android.widget.FrameLayout.LayoutParams q = new android.widget.FrameLayout.LayoutParams(-2, ui.px(48), android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
+        q.topMargin = (int) s.pages.topInset + ui.px(8);
+        s.addView(l, q);
+    }
+    private void markAll(String colour, boolean under) {
+        Map<String, EdObj> ch = new LinkedHashMap<>();
+        for (EdConfig.Page q : many) marks(ch, q, rectsOf(kept.get(q.id), 0, kept.get(q.id).text.length()), colour, under);
+        s.model.commit(ch);
+        clear();
+    }
+
     List<RectF> rects() {
-        List<RectF> l = new ArrayList<>();
         Words w = page == null ? null : kept.get(page.id);
-        if (w == null) return l;
+        return w == null ? new ArrayList<>() : rectsOf(w, a, b);
+    }
+    private List<RectF> rectsOf(Words w, int a, int b) {
+        List<RectF> l = new ArrayList<>();
         for (Run r : w.runs) {
             int st = Math.max(a, r.at), e = Math.min(b, r.at + r.t.length());
             if (st >= e) continue;
@@ -132,11 +276,14 @@ final class PdfText implements NotebookView.Overlay {
         }
         return l;
     }
-    String text() { Words w = page == null ? null : kept.get(page.id); return w == null || !has() ? "" : w.text.substring(a, Math.min(b, w.text.length())).replace('\n', ' ').trim(); }
+    String text() {
+        if (many != null) { StringBuilder all = new StringBuilder(); for (EdConfig.Page q : many) all.append(all.length() > 0 ? "\n\n" : "").append(kept.get(q.id).text); return all.toString(); }
+        Words w = page == null ? null : kept.get(page.id); return w == null || !has() ? "" : w.text.substring(a, Math.min(b, w.text.length())).replace('\n', ' ').trim(); }
 
     void clear() {
         if (bar != null) { s.removeView(bar); bar = null; }
         waiting = null;
+        if (many != null) { many = null; s.pages.overlays.remove(this); s.pages.invalidate(); }
         if (page == null) return;
         page = null;
         a = b = -1;
@@ -145,6 +292,12 @@ final class PdfText implements NotebookView.Overlay {
     }
 
     @Override public void draw(Canvas c) {
+        if (many != null) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Color.argb(70, 41, 120, 255));
+            for (EdConfig.Page q : many) for (RectF r : rectsOf(kept.get(q.id), 0, kept.get(q.id).text.length())) c.drawRect(s.pages.toScreen(q, r), p);
+            return;
+        }
         if (!has()) return;
         List<RectF> l = rects();
         p.setStyle(Paint.Style.FILL);
@@ -220,7 +373,8 @@ final class PdfText implements NotebookView.Overlay {
             i.add(new Ui.Item("volume-2", "Read aloud", () -> Speak.say(s, text())));
             i.add(new Ui.Item("message-square-plus", "Comment", () -> { List<RectF> r = rects(); EdConfig.Page q = page; String t = text(); mark("#ffcc00", false); s.selection.addComment(q, r.get(r.size() - 1).right + 14, r.get(0).top, t); }));
             i.add(new Ui.Item("type", "Copy into a text box", () -> { List<RectF> r = rects(); EdConfig.Page q = page; String t = text(); clear(); s.typing.put(q, r.get(0).left, r.get(r.size() - 1).bottom + 24, t); }));
-            i.add(new Ui.Item("text-select", "Select the whole page", () -> { a = 0; b = kept.get(page.id).text.length(); s.pages.invalidate(); showBar(); }));
+            i.add(new Ui.Item("text-select", "Select All", () -> { a = 0; b = kept.get(page.id).text.length(); s.pages.invalidate(); showBar(); }));
+            i.add(new Ui.Item("files", "All Pages", this::allPages));
             i.add(new Ui.Item("share", "Share…", () -> share(text())));
             ui.menu(m, null, i, 250);
         });
@@ -234,11 +388,14 @@ final class PdfText implements NotebookView.Overlay {
     void copy() { s.clip.text(text()); clear(); }
     /** the words marked: highlighter-wide lines, or lines under them; together one item */
     private void mark(String colour, boolean under) {
-        EdConfig.Page q = page;
         Map<String, EdObj> ch = new LinkedHashMap<>();
+        marks(ch, page, rects(), colour, under);
+        s.model.commit(ch);
+        clear();
+    }
+    private void marks(Map<String, EdObj> ch, EdConfig.Page q, List<RectF> l, String colour, boolean under) {
         String g = EdObj.newId();
         double z = s.model.nextZ(q.owner);
-        List<RectF> l = rects();
         for (RectF r : l) try {
             JSONObject d = new JSONObject();
             EdObj o;
@@ -247,8 +404,6 @@ final class PdfText implements NotebookView.Overlay {
             if (l.size() > 1) o.set("groupId", g);
             ch.put(o.id, o);
         } catch (Exception ignored) {}
-        s.model.commit(ch);
-        clear();
     }
     private void card() {
         String t = text();
@@ -267,19 +422,10 @@ final class PdfText implements NotebookView.Overlay {
         ui.keyboard(k, true);
     }
 
-    // MARK: look up, translate: the apps on the device that do it, else the web
+    // MARK: look up (LookUp.java); translate: the translate app, else the web
 
     void lookUp() { lookUp(s, text()); }
-    static void lookUp(EditorScreen s, String t) {
-        String q = t.length() > 120 ? t.substring(0, 120) : t;
-        List<Ui.Item> l = new ArrayList<>();
-        l.add(new Ui.Item("book-a", "Dictionary", () -> s.openUrl("https://www.google.com/search?q=" + Uri.encode("define " + q))));
-        l.add(new Ui.Item("globe", "Search the web", () -> { try { s.getContext().startActivity(new Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", q)); } catch (Exception e) { s.openUrl("https://www.google.com/search?q=" + Uri.encode(q)); } }));
-        l.add(new Ui.Item("book-open", "Wikipedia", () -> s.openUrl("https://" + (q.matches(".*[\\u0E00-\\u0E7F].*") ? "th" : "en") + ".wikipedia.org/w/index.php?search=" + Uri.encode(q))));
-        l.add(new Ui.Item("target", "Drugs (MIMS Thailand)", () -> s.openUrl("https://www.google.com/search?q=" + Uri.encode(q + " site:mims.com/thailand"))));
-        l.add(new Ui.Item("notebook-text", "PubMed", () -> s.openUrl("https://pubmed.ncbi.nlm.nih.gov/?term=" + Uri.encode(q))));
-        s.ui.menu(null, "Look up “" + (q.length() > 24 ? q.substring(0, 24) + "…" : q) + "”", l, 300);
-    }
+    static void lookUp(EditorScreen s, String t) { LookUp.open(s, t); }
     void translate() { translate(s, text()); }
     static void translate(EditorScreen s, String t) {
         boolean th = t.matches("(?s).*[\\u0E00-\\u0E7F].*");

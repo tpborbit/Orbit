@@ -1,11 +1,14 @@
-import { CustomIcon } from '../features/icons/customIcons'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Ellipsis, PanelLeftClose, PanelLeftOpen, Timer } from 'lucide-react'
-import { orderNav } from './nav'
-import { useSettings as useNavSettings } from '../stores/settings'
-import { GlassFloatingDock, GlassPopover } from '../components/glass'
-import { useLayoutSize } from '../lib/useMedia'
+import { useEffect, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { PaperTabs, PhoneBar } from './paper/Frame'
+import { AskHost, MenuHost } from './paper'
+import { listenForBack } from './paper/back'
+import { useAndroidBars } from './paper/androidBars'
+import { useMedia } from '../lib/useMedia'
+import { useSettings } from '../stores/settings'
+import { uiStyleOf } from '../lib/accent'
+import { PanelLeftClose, PanelLeftOpen, Timer } from 'lucide-react'
+import { SidebarNav } from './SidebarNav'
 import { cx, formatClock } from '../lib/util'
 import { MODE_LABEL, useFocus } from '../stores/focus'
 import { remaining } from '../lib/timer'
@@ -15,7 +18,10 @@ import { OpenDocsList } from '../features/docs/OpenDocsList'
 import { useOpenDocs } from '../features/docs/openDocs'
 import { useActiveRecordKey } from '../features/recording/recorder'
 import { nativeShellEnabled, useNativeShell, useNativeShellBridge } from '../features/nativeShell/nativeShell'
-import { isIosApp } from '../native'
+import { isAndroidApp, isIosApp, OrbitNative } from '../native'
+import { watchReminders } from '../features/tasks/reminders'
+import { HelpHost } from '../features/help/help'
+import { WalkHost } from '../features/walk/Walk'
 import { setGate } from '../features/nativeShell/nativeGate'
 
 /** the tabbed notebook of the app icon */
@@ -37,12 +43,7 @@ function OrbitMark({ size = 28 }: { size?: number }) {
   )
 }
 
-function useNav() {
-  return orderNav(useNavSettings().navOrder)
-}
-
 function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
-  const NAV = useNav()
   const openCount = useOpenDocs((s) => s.ids.length)
   return (
     <aside
@@ -57,24 +58,7 @@ function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => vo
         {expanded && <span className="text-[19px] font-semibold tracking-tight">Samut</span>}
       </div>
       <nav className="scroll-y no-scrollbar flex flex-1 flex-col gap-0.5 px-2">
-        {NAV.map((n) => (
-          <NavLink
-            key={n.to}
-            to={n.to}
-            end={n.to === '/'}
-            title={expanded ? undefined : n.label}
-            className={({ isActive }) =>
-              cx(
-                'glass-control flex h-11 items-center gap-3 rounded-[12px] text-[15px] font-medium',
-                expanded ? 'px-3' : 'justify-center',
-                isActive ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'text-[var(--text-2)]',
-              )
-            }
-          >
-            <CustomIcon k={`nav:${n.to}`} size={20} fallback={n.icon(20)} />
-            {expanded && <span className="truncate">{n.label}</span>}
-          </NavLink>
-        ))}
+        <SidebarNav expanded={expanded} />
         {openCount > 0 && (
           // open notebooks stay one tap away — also when the sidebar is collapsed
           <div className="mt-3 border-t hairline pt-2" data-testid="sidebar-open-docs">
@@ -95,65 +79,6 @@ function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => vo
         {expanded && <span className="text-[13px]">Collapse</span>}
       </button>
     </aside>
-  )
-}
-
-function PhoneDock() {
-  const NAV = useNav()
-  const [more, setMore] = useState(false)
-  const moreRef = useRef<HTMLButtonElement>(null)
-  const nav = useNavigate()
-  const loc = useLocation()
-  const docked = NAV.filter((n) => n.dock)
-  const rest = NAV.filter((n) => !n.dock)
-  return (
-    <div className="safe-bottom pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-2">
-      <GlassFloatingDock className="pointer-events-auto mx-auto max-w-md" aria-label="Primary">
-        {docked.map((n) => (
-          <NavLink
-            key={n.to}
-            to={n.to}
-            end={n.to === '/'}
-            className={({ isActive }) =>
-              cx(
-                'glass-control flex h-12 flex-1 flex-col items-center justify-center rounded-[18px] text-[10px] font-medium',
-                isActive ? 'text-[var(--accent-text)]' : 'text-[var(--text-2)]',
-              )
-            }
-          >
-            <CustomIcon k={`nav:${n.to}`} size={21} fallback={n.icon(21)} />
-            <span>{n.label.replace('My ', '')}</span>
-          </NavLink>
-        ))}
-        <button
-          ref={moreRef}
-          onClick={() => setMore((m) => !m)}
-          className={cx(
-            'glass-control flex h-12 flex-1 flex-col items-center justify-center rounded-[18px] text-[10px] font-medium',
-            rest.some((r) => loc.pathname.startsWith(r.to)) ? 'text-[var(--accent-text)]' : 'text-[var(--text-2)]',
-          )}
-          aria-expanded={more}
-        >
-          <Ellipsis size={21} />
-          <span>More</span>
-        </button>
-      </GlassFloatingDock>
-      <GlassPopover anchor={moreRef.current} open={more} onClose={() => setMore(false)} placement="top" className="w-56">
-        {rest.map((n) => (
-          <button
-            key={n.to}
-            onClick={() => {
-              setMore(false)
-              nav(n.to)
-            }}
-            className="glass-control flex h-11 w-full items-center gap-3 rounded-[12px] px-3 text-[15px]"
-          >
-            <CustomIcon k={`nav:${n.to}`} size={19} fallback={n.icon(19)} />
-            {n.label}
-          </button>
-        ))}
-      </GlassPopover>
-    </div>
   )
 }
 
@@ -190,7 +115,7 @@ let restored = false
 function useReopenWhereLeft(where: string) {
   const nav = useNavigate()
   useEffect(() => {
-    if (!isIosApp) return
+    if (!isIosApp && !isAndroidApp) return
     if (!restored) {
       restored = true
       let last = ''
@@ -215,8 +140,12 @@ function useReopenWhereLeft(where: string) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const size = useLayoutSize()
+  // a tablet has the width for tabs or a sidebar; a phone (also on its side) has the bar along the bottom
+  const tablet = useMedia('(min-width: 600px) and (min-height: 480px)')
+  const phone = !tablet
+  const paper = uiStyleOf(useSettings()) === 'paper'
   const [expanded, setExpanded] = useState(() => localStorage.getItem('orbit-sidebar') !== 'collapsed')
+  const wide = useMedia('(min-width: 900px)')
   const loc = useLocation()
   useReopenWhereLeft(loc.pathname + loc.search)
   const activeRecordKey = useActiveRecordKey((s) => s.key)
@@ -242,6 +171,29 @@ export function AppShell({ children }: { children: ReactNode }) {
     const t = setTimeout(() => setGate({ kind: 'none' }), 120)
     return () => clearTimeout(t)
   }, [shellWait])
+  useEffect(listenForBack, [])
+  // Android: reminders of timed tasks and events; a tapped one opens its page
+  const goTo = useNavigate()
+  useEffect(() => {
+    if (!isAndroidApp) return
+    const stop = watchReminders((list, ask) => void OrbitNative.setReminders({ json: JSON.stringify(list), ask }).catch(() => {}))
+    const tapped = OrbitNative.addListener('openPath', (d) => goTo(d.path))
+    return () => {
+      stop()
+      void tapped.then((h) => h.remove())
+    }
+  }, [goTo])
+  // without the native layout (Android, the website): a study day missed still moves its tasks on
+  useEffect(() => {
+    if (nativeShellEnabled()) return
+    let stop = () => {}
+    let gone = false
+    void import('../features/studyPlan/autoCatchUp').then((m) => !gone && (stop = m.startExamCatchUp()))
+    return () => {
+      gone = true
+      stop()
+    }
+  }, [])
   // a page the native layout draws itself (Paper / sidebar pages): nothing underneath it, so the older web
   // version never shows through (switching notebooks, Split View, a sheet closing)
   // (iPad: every page but the passing ones is drawn natively, also while the native side hasn't said so yet: back from a
@@ -252,18 +204,32 @@ export function AppShell({ children }: { children: ReactNode }) {
     setExpanded(next)
     localStorage.setItem('orbit-sidebar', next ? 'expanded' : 'collapsed')
   }
+  const framed = !immersive && !shell.active
+  const tabs = framed && paper && tablet
+  // the floating timer sits over a page's top right corner: the header keeps clear of it
+  const timing = useFocus((s) => s.timer.status !== 'idle')
+  const bar = framed && phone
+  useAndroidBars(immersive, tabs, bar)
+  const onFocus = loc.pathname.startsWith('/focus')
   return (
-    <div className="flex h-dvh overflow-hidden" style={shell.active && !immersive ? { paddingLeft: shell.width, paddingTop: shell.top, paddingBottom: shell.bottom } : undefined}>
-      {size !== 'phone' && !immersive && !shell.active && <Sidebar expanded={expanded} onToggle={toggle} />}
-      <main className={cx('relative min-w-0 flex-1 overflow-hidden', size === 'phone' && !immersive && !shell.active && 'pb-[76px]')}>
-        <div key={loc.pathname.split('/')[1]} className="page-enter h-full">
-          {coveredByNative ? null : children}
-        </div>
-        {!loc.pathname.startsWith('/focus') && !immersive && !shell.active && <FocusPill className="absolute top-3 right-4 z-30" />}
-      </main>
-      {size === 'phone' && !immersive && !shell.active && <PhoneDock />}
-      <StudyDock bottomOffset={size === 'phone' && !immersive && !shell.active ? 84 : 12} />
+    <div className="pf-desk-root flex h-dvh overflow-hidden" style={shell.active && !immersive ? { paddingLeft: shell.width, paddingTop: shell.top, paddingBottom: shell.bottom } : undefined}>
+      {framed && tablet && !paper && <Sidebar expanded={expanded && wide} onToggle={toggle} />}
+      <div className={cx('flex min-w-0 flex-1 flex-col', framed && 'pf-desk', tabs && 'pf-tabs-on')}>
+        {tabs && <PaperTabs pill={!onFocus && <FocusPill className="pf-pill" />} />}
+        <main className={cx('relative min-h-0 min-w-0 flex-1 overflow-hidden', framed && 'pf-sheet-page')} data-pill-top={(!onFocus && framed && !tabs && !phone && timing) || undefined}>
+          <div key={loc.pathname.split('/')[1]} className="page-enter h-full">
+            {coveredByNative ? null : children}
+          </div>
+          {!onFocus && framed && !tabs && <FocusPill className={cx('absolute right-4 z-30', phone ? 'bottom-3' : 'top-3')} />}
+        </main>
+        {bar && <PhoneBar />}
+      </div>
+      <StudyDock bottomOffset={bar ? 68 : 12} />
       <RecordingPill hiddenFor={activeRecordKey} />
+      <MenuHost />
+      <AskHost />
+      <HelpHost />
+      {!shell.active && !shellWait && <WalkHost />}
     </div>
   )
 }

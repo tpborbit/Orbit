@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { freshApp, table } from './helpers'
+import { wake, freshApp, table, navItem } from './helpers'
 
 type Session = { mode: string; status: string; elapsedMs: number; taskId?: string }
 
@@ -7,31 +7,36 @@ test('focus timer: start, pause, resume, navigate, reload, complete, history', a
   await page.clock.install({ time: new Date('2026-10-20T09:00:00') })
   await freshApp(page, '/tasks')
   // a task to link
-  await page.getByLabel('Quick add task').fill('Read chapter 4')
-  await page.getByLabel('Quick add task').press('Enter')
+  await page.getByLabel('Add a task').fill('Read chapter 4')
+  await page.getByLabel('Add a task').press('Enter')
   await page.goto('/#/focus')
-  await page.getByLabel('Working on').selectOption({ label: 'Read chapter 4' })
+  await page.getByTestId('focus-work').click()
+  await page.getByRole('menuitem', { name: 'Read chapter 4' }).click()
   const display = page.getByTestId('timer-display')
   await expect(display).toHaveText('25:00')
 
   // the installed clock runs in real time; stop it so slow page loads don't count
   await page.clock.pauseAt(new Date('2026-10-20T09:05:00'))
   await page.getByTestId('start').click()
-  await page.clock.runFor(60_000)
+  await page.clock.fastForward(60_000)
   await expect(display).toHaveText('24:00')
 
+  await wake(page)
   await page.getByTestId('pause').click()
-  await page.clock.runFor(5 * 60_000) // paused time doesn't count
+  await page.clock.fastForward(5 * 60_000) // paused time doesn't count
   await expect(display).toHaveText('24:00')
+  await wake(page)
   await page.getByTestId('resume').click()
-  await page.clock.runFor(60_000)
+  await page.clock.fastForward(60_000)
   await expect(display).toHaveText('23:00')
 
-  // Navigate away and back: session keeps running
-  await page.getByRole('link', { name: 'Tasks' }).click()
-  await page.clock.runFor(60_000)
+  // Navigate away and back: session keeps running (full screen first goes back to the tabs, as on the iPad)
+  await wake(page)
+  await page.getByTestId('focus-leave').click()
+  await navItem(page, 'Tasks').click()
+  await page.clock.fastForward(60_000)
   await expect(page.getByRole('button', { name: 'Open focus timer' })).toContainText('22:00')
-  await page.getByRole('link', { name: 'Focus' }).click()
+  await navItem(page, 'Focus').click()
   await expect(display).toHaveText('22:00')
 
   // Reload: remaining time is recalculated from timestamps (no double start, no false completion)
@@ -46,14 +51,18 @@ test('focus timer: start, pause, resume, navigate, reload, complete, history', a
   await page.clock.fastForward(22 * 60_000)
   await page.clock.runFor(2000)
   // switched to the short break, which runs by itself (it started when focus ended)
-  await expect(display).toHaveText(/^0[45]:\d\d$/)
-  const t0 = await display.textContent()
+  await expect(display).toHaveText('Nicely done')
+  const line = page.getByTestId('focus-line')
+  await expect(line).toContainText(/your break has started, [45]:\d\d/)
+  const t0 = await line.textContent()
   await page.clock.runFor(3000)
-  await expect(display).not.toHaveText(t0!)
+  await expect(line).not.toHaveText(t0!)
   const sessions = await table<Session>(page, 'focusSessions')
   expect(sessions).toHaveLength(1)
   expect(sessions[0]).toMatchObject({ mode: 'focus', status: 'completed', elapsedMs: 25 * 60_000 })
   expect(sessions[0].taskId).toBeTruthy()
+  const today = page.getByTestId('focus-today-line')
+  await expect(today).toContainText(/25m today.*1 session/)
+  await today.click()
   await expect(page.getByTestId('session-row')).toHaveCount(1)
-  await expect(page.getByTestId('focus-today')).toHaveText('25m')
 })

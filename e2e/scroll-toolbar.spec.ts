@@ -57,7 +57,7 @@ test('PDF scrolls like a notebook: centred, momentum, clamped, scrollbar jumps',
 test('toolbar: fixed sections, one Pen with type picker, editable sizes & palette, settings popover on screen', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1180 }) // iPad portrait: the case that hid settings before
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   const bar = page.getByTestId('main-toolbar')
 

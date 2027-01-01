@@ -31,6 +31,7 @@ final class TextDraw {
     }
     static Typeface sarabun, sarabunBold;
     static void loadFonts(android.content.Context c) {
+        Fonts.register(c);
         if (sarabun != null) return;
         try {
             sarabun = Typeface.createFromAsset(c.getAssets(), "orbit-fonts/Sarabun-Regular.ttf");
@@ -39,6 +40,7 @@ final class TextDraw {
     }
     static Typeface face(String font, boolean bold, boolean italic) {
         Typeface f;
+        if (font.startsWith("ps:")) return Fonts.face(font, bold, italic);
         switch (font) {
             case "serif": case "times": f = Typeface.SERIF; break;
             case "elegant": f = Typeface.create("serif", Typeface.NORMAL); break;
@@ -104,6 +106,18 @@ final class TextDraw {
     }
 
     /** the height a box needs at a width */
+    /** where a text box's words sit: the handwriting takes their place line for line (the iPad's TextDraw.place) */
+    static JSONObject place(JSONObject d, double width) throws org.json.JSONException {
+        double pad = pad(d.optString("variant", "text")), fs = d.optDouble("fontSize", 20);
+        String t = d.optString("text", "");
+        Layout l = layout(d, t, Math.max(10, width - pad * 2), false);
+        JSONArray lines = new JSONArray();
+        for (int i = 0; i < l.getLineCount(); i++) lines.put(t.substring(Math.min(t.length(), l.getLineStart(i)), Math.min(t.length(), l.getLineEnd(i))).replace("\n", ""));
+        String al = d.optString("align", "left");
+        return new JSONObject().put("pad", pad).put("firstBaseline", pad + l.getLineBaseline(0) / K).put("lineHeight", fs * LINE)
+            .put("align", al.equals("center") || al.equals("right") ? al : "left").put("lines", lines);
+    }
+
     static double height(JSONObject d, double width) {
         String v = d.optString("variant", "text");
         double pad = pad(v), fs = d.optDouble("fontSize", 20);

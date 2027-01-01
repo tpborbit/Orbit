@@ -25,9 +25,28 @@ final class BarSettings {
         String[] k = {"top", "bottom", "left", "right"};
         c.addView(ui.segments(new String[] {"Top", "Bottom", "Left", "Right"}, bar.mini ? -1 : Arrays.asList(k).indexOf(bar.side), i -> bar.move(k[i])));
         c.addView(ui.hint("Or drag the bar by its dots to any side."));
-        c.addView(ui.toggle("Shrink to a floating button", null, bar.mini, v -> bar.shrink(v)));
-        c.addView(ui.head("Pen and fingers"));
-        String[] m = {"pencil-write-finger-nav", "finger-draw", "pencil-only"}, n = {"Pen writes, fingers move", "Fingers write too", "Pen only"};
+        c.addView(ui.head("Toolbar size"));
+        int count = bar.items().size();
+        LinearLayout seen = ui.row();
+        seen.setMinimumHeight(ui.px(48));
+        TextView label = ui.text("", 15.5, ui.ink);
+        int[] n3 = {s.cfg.options.optInt("toolbarVisibleTools", 0)};
+        Runnable say = () -> label.setText("Tools seen at once: " + (n3[0] <= 0 || n3[0] >= count ? "all (" + count + ")" : n3[0] + " of " + count));
+        java.util.function.IntConsumer step = d -> {
+            int now = n3[0] <= 0 || n3[0] > count ? count : n3[0], next = Math.max(3, Math.min(count, now + d));
+            n3[0] = next >= count ? 0 : next;
+            ToolOptions.put(s.cfg.options, "toolbarVisibleTools", n3[0]);
+            say.run(); s.rebuild();
+        };
+        say.run();
+        seen.addView(label, ui.grow(-2));
+        seen.addView(ui.icon("minus", "Fewer tools at once", () -> step.accept(-1)), ui.size(48, 48));
+        seen.addView(ui.icon("plus", "More tools at once", () -> step.accept(1)), ui.size(48, 48));
+        c.addView(seen);
+        c.addView(ui.toggle("Minimise toolbar", null, bar.mini, v -> bar.shrink(v)));
+        c.addView(ui.hint("How many tools the toolbar shows at once; the rest scroll inside it. Minimise: the toolbar becomes one round button showing your tool — tap it to bring the toolbar back, hold it to switch tools."));
+        c.addView(ui.head("Pen & touch"));
+        String[] m = {"pencil-write-finger-nav", "finger-draw", "pencil-only"}, n = {"Pen writes, finger navigates", "Finger draws too", "Pen only"};
         int at = Math.max(0, Arrays.asList(m).indexOf(s.cfg.inputMode));
         LinearLayout modes = ui.col();
         Runnable[] fill = new Runnable[1];
@@ -38,7 +57,15 @@ final class BarSettings {
         };
         fill[0].run();
         c.addView(modes);
-        c.addView(ui.head("Tools (drag to reorder)"));
+        c.addView(ui.head("S Pen pressure"));
+        String[] feel = {"soft", "normal", "firm"};
+        int felt = Math.max(0, Arrays.asList(feel).indexOf(s.getContext().getSharedPreferences("orbit", 0).getString("orbit-pencil-pressure", "normal")));
+        c.addView(ui.segments(new String[] {"Soft", "Normal", "Firm"}, felt, i -> {
+            s.getContext().getSharedPreferences("orbit", 0).edit().putString("orbit-pencil-pressure", feel[i]).apply();
+            s.pages.pressureGain = NotebookView.gain(feel[i]);
+        }));
+        c.addView(ui.hint("Soft: a light hand gets bold lines. Firm: press harder for bold."));
+        c.addView(ui.head("Toolbar — drag to reorder"));
         LinearLayout list = ui.col();
         Runnable[] tools = new Runnable[1];
         tools[0] = () -> {
@@ -55,7 +82,7 @@ final class BarSettings {
         tools[0].run();
         c.addView(list);
         c.addView(ui.button("Back to Samut's order", false, () -> { List<String> l = new ArrayList<>(); for (String[] a : ToolBar.ALL) l.add(a[0]); bar.save(l); s.rebuild(); tools[0].run(); }), ui.m(Ui.full(), 0, 14, 0, 0));
-        pop[0] = ui.sheet("Tool bar", ui.scroll(c), 420, 700);
+        pop[0] = ui.sheet("Toolbar", ui.scroll(c), 420, 700);
         pop[0].onClose = s::rebuild;
     }
 
@@ -68,7 +95,8 @@ final class BarSettings {
         r.addView(i, ui.m(ui.size(20, 20), 4, 0, 14, 0));
         r.addView(ui.text(a[1], 15.5, ui.ink), ui.grow(-2));
         FrameLayout b = ui.icon(on ? "circle-minus" : "circle-plus", (on ? "Hide " : "Show ") + a[1], 20, on ? ui.red : ui.accent, tap);
-        r.addView(b, ui.size(44, 44));
+        if (!on || !ToolBar.stays(t)) r.addView(b, ui.size(48, 48));
+        else r.addView(new View(s.getContext()), ui.size(48, 48));
         return r;
     }
 

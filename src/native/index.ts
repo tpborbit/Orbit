@@ -71,11 +71,28 @@ export interface DeviceEventInput {
   occurrence?: number
 }
 
+export interface DevicePrefs {
+  scratch: boolean
+  pencilPressure: 'soft' | 'normal' | 'firm'
+  /** around the pages; '' = the theme's */
+  deskLight: string
+  deskDark: string
+}
+
 interface OrbitNativePlugin {
   photoAccess(o: { ask?: boolean }): Promise<{ status: PhotoStatus }>
   recentPhotos(o: { limit?: number; size?: number }): Promise<{ status: PhotoStatus; photos: RecentPhoto[] }>
   photo(o: { id: string; maxSize?: number }): Promise<{ path: string; name: string }>
   pencilAction(): Promise<{ action: PencilAction }>
+  /** Android: the screen stays on (a focus session) */
+  /** `on`: what the Android window says afterwards */
+  keepAwake(o: { on: boolean }): Promise<void | { on?: boolean }>
+  /** Android: ask to show notifications */
+  notifyPermission(): Promise<{ granted: boolean }>
+  /** Android: a notification at `at` (ms), also with Samut closed; `at` 0 takes it back */
+  focusAlarm(o: { at: number; title: string; body: string; sound: boolean }): Promise<void>
+  /** Android: the study reminders of the next days (none: taken back) */
+  studyReminder(o: { items: Array<{ at: number; title: string; body: string }> }): Promise<void>
   /** iPad: ask for ~30 s to finish work after leaving the app (no-op on Android) */
   beginBackground(): Promise<{ id: number }>
   /** iPad: Orbit's own copy of a file another app handed over (waits for it to download; shows why if it can't) */
@@ -89,9 +106,22 @@ interface OrbitNativePlugin {
   calendarEvents(o: { from: number; to: number; calendarIds?: string[] }): Promise<{ events: DeviceEvent[] }>
   saveCalendarEvent(o: DeviceEventInput): Promise<{ id: string }>
   /** backup folders the person turned on (iCloud Drive, Google Drive, OneDrive, any folder in Files) */
-  backupTargets(): Promise<{ on: boolean; targets: string[]; last: number }>
+  backupTargets(): Promise<{ on: boolean; targets: string[]; last: number; /** Android: the folder picked, and how many older copies stay */ folder?: string; keep?: number }>
+  /** Android: pick the backup folder (turns it on) */
+  backupPick(): Promise<{ ok: boolean }>
+  backupSet(o: { on?: boolean; keep?: number }): Promise<void>
+  /** Android: settings the native notebook reads (Settings › S Pen & touch, Paper & page) */
+  /** Android Home screen widgets: what they show, what was pressed on them, and a tap that leads somewhere */
+  widgetsData(o: { json: string }): Promise<void>
+  widgetActions(): Promise<{ json: string }>
+  widgetDone(o: { ids: string[] }): Promise<void>
+  addListener(e: 'widgetOpen', cb: (d: { place: string; id?: string }) => void): Promise<PluginListenerHandle>
+  addListener(e: 'widgetPressed', cb: () => void): Promise<PluginListenerHandle>
+  devicePrefs(o: { set?: Partial<DevicePrefs> }): Promise<DevicePrefs>
+  /** Android: crash reports (Settings › Privacy & data) */
+  crashInfo(o: { auto?: boolean }): Promise<{ auto: boolean; sent: string; last: string; stopped?: boolean }>
   /** a locked notebook: Face ID or the lock password (true once unlocked, until Orbit goes to the background) */
-  notebookUnlock(o: { id: string; title: string }): Promise<{ ok: boolean }>
+  notebookUnlock(o: { id: string; title: string }): Promise<{ ok: boolean; reason?: string }>
   /** speech to text on the iPad (on-device when the language allows): lines with their times */
   transcribe(o: { data: string; type: string; lang: string }): Promise<{ lines: { t: number; text: string }[]; lang: string }>
   /** one notebook's Orbit file (base64) into every backup folder that's on */
@@ -100,6 +130,12 @@ interface OrbitNativePlugin {
   /** iPad: Word / PowerPoint (.doc .docx .ppt .pptx) → PDF with iPadOS's Office viewer */
   officeToPdf(o: { data: string; name: string }): Promise<{ data: string }>
   /** iPad: a password-protected PDF → the same pages without the lock (wrong password: rejects "wrong-password") */
+  /** Android: fingerprint, face or screen lock; ok false when cancelled or there's none */
+  /** Android: the share sheet for a file, sent in base64 pieces */
+  shareFile(o: { name: string; data: string; first: boolean; last: boolean }): Promise<void>
+  deviceUnlock(o: { title: string }): Promise<{ ok: boolean }>
+  /** Android: the reminders still to come (JSON of [{id, at, title, body, path}]); `ask` for the permission */
+  setReminders(o: { json: string; ask: boolean }): Promise<{ allowed: boolean }>
   unlockPdf(o: { data: string; password: string }): Promise<{ data: string }>
   /** the same, asking for the password on the iPad's own screen, over whatever is open; '' = cancelled */
   unlockPdfAsk(o: { data: string; name: string }): Promise<{ data: string }>
@@ -182,6 +218,8 @@ interface OrbitNativePlugin {
   addListener(e: 'openFile', cb: (d: { path?: string; name?: string; type?: string; error?: string }) => void): Promise<PluginListenerHandle>
   /** Android: a link or text shared to Orbit */
   addListener(e: 'openText', cb: (d: { title: string; text: string }) => void): Promise<PluginListenerHandle>
+  /** Android: a reminder was tapped */
+  addListener(e: 'openPath', cb: (d: { path: string }) => void): Promise<PluginListenerHandle>
 }
 
 export const OrbitNative = registerPlugin<OrbitNativePlugin>('OrbitNative')

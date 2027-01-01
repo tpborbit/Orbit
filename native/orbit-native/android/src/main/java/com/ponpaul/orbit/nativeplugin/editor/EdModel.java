@@ -98,6 +98,11 @@ final class EdModel {
 
     /** change items (null = remove), as one undo step unless inside a gesture */
     void commit(Map<String, EdObj> changes) {
+        if (standIn != null) {
+            // the box and the ink behind it change only by closing the words
+            changes = new LinkedHashMap<>(changes);
+            changes.keySet().removeIf(k -> k.equals(standIn) || away.containsKey(k));
+        }
         if (changes.isEmpty()) return;
         boolean own = gesture == null;
         Step s = own ? new Step() : gesture;
@@ -133,7 +138,7 @@ final class EdModel {
     void applyAdded(JSONArray put, String instead) {
         Step s = new Step();
         // (handwriting takes a text box's place: the web app has already let the box go)
-        if (instead != null && objs.containsKey(instead)) { s.before.put(instead, objs.remove(instead)); s.after.put(instead, null); }
+        if (instead != null) for (String id : instead.split(",")) if (objs.containsKey(id)) { s.before.put(id, objs.remove(id)); s.after.put(id, null); }
         for (int i = 0; i < put.length(); i++) {
             JSONObject o = put.optJSONObject(i);
             if (o == null) continue;
@@ -143,6 +148,43 @@ final class EdModel {
             objs.put(e.id, e);
         }
         if (!s.before.isEmpty()) { undo.add(s); redo.clear(); }
+        byOwner.clear();
+        if (onChange != null) onChange.run(null);
+    }
+
+    // typed handwriting with its words open: the box you type in stands in for the ink. Nothing of this is saved (the
+    // saved page keeps the ink until the new one is there), so a crash or a closed notebook loses nothing
+    private String standIn;
+    private final Map<String, EdObj> away = new LinkedHashMap<>();
+    boolean wordsOpen() { return standIn != null; }
+    void openWords(EdObj box, List<EdObj> ink) {
+        closeWords();
+        standIn = box.id;
+        for (EdObj o : ink) { away.put(o.id, o); objs.remove(o.id); }
+        objs.put(box.id, box);
+        redrawAll();
+    }
+    /** the ink back in place of the box */
+    void closeWords() {
+        if (standIn == null) return;
+        objs.remove(standIn);
+        objs.putAll(away);
+        away.clear();
+        standIn = null;
+        redrawAll();
+    }
+    /** the open box as it is now, still not saved */
+    void swapQuietly(EdObj box) { if (box.id.equals(standIn)) { objs.put(box.id, box); redrawAll(); } }
+    /** changed here after it came from the web app: saved once more */
+    void resave(String id) {
+        EdObj o = objs.get(id);
+        if (o == null) return;
+        o.stamp();
+        pendingPut.put(id, o);
+        main.removeCallbacks(flushLater);
+        main.postDelayed(flushLater, 350);
+    }
+    private void redrawAll() {
         byOwner.clear();
         if (onChange != null) onChange.run(null);
     }
@@ -167,6 +209,7 @@ final class EdModel {
         n.stamp();
         return n;
     }
+    int undoCount() { return undo.size(); }
     boolean canUndo() { return !undo.isEmpty(); }
     boolean canRedo() { return !redo.isEmpty(); }
 
@@ -209,6 +252,8 @@ final class EdModel {
     }
 
     /** send what changed to the web app now */
+    /** something not yet handed to the app to save */
+    boolean unsaved() { return !pendingPut.isEmpty() || !pendingDel.isEmpty(); }
     void flush() { flush(false); }
     void flush(boolean force) {
         main.removeCallbacks(flushLater);

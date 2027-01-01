@@ -35,7 +35,7 @@ test('planner: hold a box and drag to move it; hold an edge to resize; tap still
   const block = page.getByTestId('schedule-block').first()
   await expect(block).toContainText('09:00–10:00')
   const b = (await block.boundingBox())!
-  const HOUR = 52
+  const HOUR = 60
 
   // quick swipe (no hold) does nothing
   await touchDrag(page, b.x + 40, b.y + b.height / 2, HOUR, 0)
@@ -69,13 +69,14 @@ test('planner: dragging a scheduled task block changes its start and length', as
   await page.setViewportSize({ width: 1180, height: 1400 })
   await page.clock.install({ time: new Date(2026, 9, 21, 7, 0) })
   await freshApp(page, '/planner')
-  await page.getByRole('button', { name: 'Schedule a task block' }).click()
-  await page.getByPlaceholder('Task title').fill('Revise chapter 2')
-  await page.getByRole('button', { name: /^(Save|Create|Add task)$/ }).click()
+  // tap the empty 09:00 hour (the grid starts at 06:00) and name the block (as on the iPad)
+  await page.getByTestId('day-grid').click({ position: { x: 300, y: 3 * 60 + 15 } })
+  await page.getByTestId('ask-field').fill('Revise chapter 2')
+  await page.getByTestId('ask-ok').click()
   const block = page.getByTestId('schedule-block').first()
-  await expect(block).toContainText('09:00–10:00')
+  await expect(block).toContainText('09:00–09:30')
   const b = (await block.boundingBox())!
-  await touchDrag(page, b.x + 40, b.y + b.height - 4, -52 / 2, 450) // shorten by 30 min
-  await expect.poll(async () => (await table<Task>(page, 'tasks'))[0].estimateMinutes).toBe(30)
+  await touchDrag(page, b.x + 40, b.y + b.height - 4, 60 / 2, 450) // lengthen by 30 min
+  await expect.poll(async () => (await table<Task>(page, 'tasks'))[0].estimateMinutes).toBe(60)
   expect((await table<Task>(page, 'tasks'))[0].scheduledStart).toBe(at(9))
 })

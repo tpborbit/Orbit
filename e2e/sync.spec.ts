@@ -57,10 +57,10 @@ async function device(browser: Browser, srv: ReturnType<typeof fakeServer>, user
   return page
 }
 const syncNow = async (page: Page) => {
-  await page.goto('/#/settings')
-  await expect(page.getByTestId('account-signed-in')).toBeVisible()
+  await page.goto('/#/settings?section=account')
+  await expect(page.getByTestId('account-email')).toBeVisible()
   await page.getByTestId('sync-now').click()
-  await expect(page.getByTestId('sync-status')).toHaveText(/Up to date/, { timeout: 15000 })
+  await expect(page.getByTestId('settings-page')).toHaveText(/Up to date/, { timeout: 15000 })
 }
 
 test('two devices: notebook, ink and PDF sync; edits and deletions flow back; settings not overwritten', async ({ browser }) => {
@@ -85,8 +85,8 @@ test('two devices: notebook, ink and PDF sync; edits and deletions flow back; se
 
   // device B (fresh): signs in → gets everything, keeps the account's settings
   const b = await device(browser, srv)
-  await b.goto('/#/settings')
-  await expect(b.getByTestId('sync-status')).toHaveText(/Up to date/, { timeout: 15000 })
+  await b.goto('/#/settings?section=account')
+  await expect(b.getByTestId('settings-page')).toHaveText(/Up to date/, { timeout: 15000 })
   await expect(b.locator('html')).toHaveClass(/\bcute\b/) // A's setting arrived, not B's defaults
   const docs = await table<{ id: string; title: string; fileId?: string }>(b, 'documents')
   expect(docs.map((d) => d.title)).toEqual(['Test Planner 2026'])
@@ -101,8 +101,8 @@ test('two devices: notebook, ink and PDF sync; edits and deletions flow back; se
   await b.getByLabel('Document title').fill('Renamed on B')
   await b.getByLabel('Document title').press('Enter')
   await b.goto('/#/tasks')
-  await b.getByLabel('Quick add task').fill('From iPad B')
-  await b.getByLabel('Quick add task').press('Enter')
+  await b.getByLabel('Add a task').fill('From iPad B')
+  await b.getByLabel('Add a task').press('Enter')
   await syncNow(b)
   await syncNow(a)
   expect((await table<{ title: string }>(a, 'documents'))[0].title).toBe('Renamed on B')
@@ -138,21 +138,21 @@ test('signing in with a different account asks before mixing notebooks', async (
   const srv = fakeServer()
   const page = await device(browser, srv, 'u1', 'first@example.com')
   await page.goto('/#/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
-  await page.getByPlaceholder('e.g. Physics notes').fill('Private')
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
+  await page.getByPlaceholder('Title', { exact: true }).fill('Private')
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page).toHaveURL(/#\/doc\//)
   await syncNow(page)
   // same device, now another account
   await page.evaluate(() => localStorage.setItem('__testUser', 'u2|second@example.com'))
   await page.reload()
-  await page.goto('/#/settings')
+  await page.goto('/#/settings?section=account')
   await expect(page.getByTestId('sync-choose')).toBeVisible()
   expect([...srv.rows.values()].filter((r) => r.user === 'u2')).toHaveLength(0) // nothing uploaded yet
   await page.getByRole('button', { name: 'Start empty on this device' }).click()
   await page.getByRole('button', { name: 'Remove from device' }).click()
-  await expect(page.getByTestId('sync-status')).toHaveText(/Up to date/, { timeout: 15000 })
-  expect(await table(page, 'documents')).toHaveLength(0)
+  await expect(page.getByTestId('settings-page')).toHaveText(/Up to date/, { timeout: 15000 })
+  await expect.poll(async () => (await table(page, 'documents')).length).toBe(0)
   expect([...srv.rows.values()].some((r) => r.user === 'u1' && r.tbl === 'documents')).toBe(true) // first account untouched
 })
 
@@ -190,7 +190,7 @@ test('a file that failed to download is retried until this device has its offlin
   const handle = srv.handle.bind(srv)
   srv.handle = (u, op, x, y) => (op === 'download' && failing ? null : handle(u, op, x, y))
   const b = await device(browser, srv)
-  await b.goto('/#/settings')
+  await b.goto('/#/settings?section=account')
   await expect(b.getByTestId('sync-notice')).toContainText('1 file still downloading', { timeout: 15000 })
   const docs = await table<{ fileId?: string }>(b, 'documents')
   expect((await table<{ id: string }>(b, 'files')).find((f) => f.id === docs[0].fileId)).toBeFalsy()

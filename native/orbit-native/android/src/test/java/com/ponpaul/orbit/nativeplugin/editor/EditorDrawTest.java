@@ -44,15 +44,13 @@ public class EditorDrawTest {
         for (String[] s : Shapes.KINDS) { r.s.cfg.shape.put("kind", s[0]); k = r.count("shape"); r.draw(true, 330, 330, 420, 390); assertEquals(s[0], k + 1, r.count("shape")); }
         r.tap("Underline");
         for (String[] s : Shapes.UNDERLINES) { r.s.cfg.shape.put("underline", s[0]); k = r.count("shape"); r.draw(true, 60, 160, 260, 170); assertTrue(s[0], r.count("shape") > k); }
-        r.tap("Study tape");
-        r.draw(true, 60, 200, 260, 225);
-        assertEquals("tape", r.last("shape").data().optString("kind"));
-        r.draw(false, 100, 210, 100, 210);
-        assertTrue("a finger peeks", r.last("shape").data().optBoolean("revealed"));
-        r.tap("Cover everything on this page again");
-        assertFalse(r.last("shape").data().optBoolean("revealed"));
-        r.tap("Washi tape: decorate"); r.draw(true, 300, 200, 480, 210);
+        r.tap("Washi tape");
+        r.draw(true, 60, 200, 260, 200);
         assertEquals("washi", r.last("shape").data().optString("kind"));
+        r.draw(false, 100, 200, 100, 200);
+        assertTrue("a finger peeks", r.last("shape").data().optBoolean("revealed"));
+        r.tap("Cover all"); r.tap("This page");
+        assertFalse(r.last("shape").data().optBoolean("revealed"));
         r.tap("Connector");
         int j = r.count("connector");
         float[] t4 = r.s.pages.toScreen(r.s.page(), 440, 250), t1 = r.s.pages.toScreen(r.s.page(), 100, 90);
@@ -93,7 +91,7 @@ public class EditorDrawTest {
         r.shot("shape");
         r.s.selection.colour("#ff3b30"); assertEquals("#ff3b30", r.s.model.objs.get("s1").data().optString("stroke"));
         r.tap("Fill"); r.shot("shape-fill"); r.tap("No fill"); assertEquals("", r.s.model.objs.get("s1").data().optString("fill")); r.s.ui.closeAll(); r.settle();
-        r.tap("Line"); r.tap("Dotted"); assertTrue(r.s.model.objs.get("s1").data().optBoolean("dotted")); r.s.ui.closeAll(); r.settle();
+        r.tap("Dashed line"); assertTrue(r.s.model.objs.get("s1").data().optBoolean("dash"));
         r.tap("Opacity"); r.s.ui.closeAll(); r.settle();
         int n = r.count("shape");
         r.tap("Duplicate"); assertEquals(n + 1, r.count("shape"));
@@ -139,7 +137,7 @@ public class EditorDrawTest {
         assertEquals(t.data().toString(), r.s.model.objs.get(t.id).data().toString());
         r.s.typing.start(r.s.page(), 0, 0, r.s.model.objs.get("t3")); r.settle(); r.shot("checklist"); r.tap("Done");
         assertTrue(r.s.model.objs.get("t3").data().optJSONArray("items").getJSONObject(0).optBoolean("done"));
-        r.tap("Hand"); r.draw(false, 78, 241, 78, 241);
+        r.tap("Pan"); r.draw(false, 78, 241, 78, 241);
         assertTrue("ticked", r.s.model.objs.get("t3").data().optJSONArray("items").getJSONObject(1).optBoolean("done"));
     }
 
@@ -149,7 +147,7 @@ public class EditorDrawTest {
         r.draw(false, 100, 350, 100, 350); r.shot("selected"); r.s.pages.clearSelection();
         r.tap("Text"); float[] q = r.s.pages.toScreen(r.s.page(), 90, 520); r.touch(true, 0, q); r.s.typing.type("Hello สวัสดี"); r.shot("typing"); r.tap("Done");
         r.tap("Pages"); r.shot("pages"); r.tap("Close pages");
-        r.tap("More"); r.tap("Share or export…"); r.shot("export"); r.s.ui.closeAll(); r.settle();
+        r.tap("More"); r.tap("Export / Share…"); r.shot("export"); r.s.ui.closeAll(); r.settle();
         r.tap("Insert"); r.tap("Calculator"); r.shot("calc"); r.tap("Close calculator");
         r.s.bar.move("left"); r.shot("left");
     }

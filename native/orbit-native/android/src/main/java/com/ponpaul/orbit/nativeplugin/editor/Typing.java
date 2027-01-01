@@ -42,6 +42,67 @@ final class Typing {
     private float shown = 1;
 
     Typing(EditorScreen s) { this.s = s; ui = s.ui; }
+
+    // MARK: My handwriting: the ink of the words as you type (LiveInk)
+    private LiveInk live;
+    private String liveKey = "";
+    /** the text box's own letters are clear while the ink covers them */
+    private static final class Clear extends CharacterStyle implements android.text.style.UpdateAppearance {
+        @Override public void updateDrawState(android.text.TextPaint p) { p.setColor(Color.TRANSPARENT); p.setUnderlineText(false); p.bgColor = 0; }
+    }
+    LiveInk liveForTest() { return live; }
+    String typedForTest() { return et == null ? null : et.getText().toString(); }
+    void liveAnswer(JSONObject a) { if (live != null) { live.answer(a); liveLayout(); } }
+    /** something changed (words, size, place, settings) or may have */
+    void liveSync() {
+        if (et == null || obj == null || live == null) return;
+        boolean hand = !lists && s.hand.writes(obj);
+        JSONObject cmd = null;
+        String key = "", text = et.getText().toString();
+        int colour = NotebookView.parseColor(Shapes.tone(d().optString("color", "#1d1d1f"), s.cfg.invert), 1);
+        if (hand) try {
+            HandInk.Look look = s.hand.liveLook(obj.id);
+            cmd = s.hand.liveCommand(obj, text, look);
+            key = s.hand.id() + "|" + obj.x + "|" + obj.y + "|" + obj.w + "|" + obj.rot + "|" + look.json() + "|" + d().optString("font") + d().optDouble("fontSize") + d().optString("align") + d().optBoolean("bold") + d().optBoolean("italic") + "|" + text;
+        } catch (Exception e) { cmd = null; }
+        live.sync(text, cmd, key, colour);
+        live.selection(Math.max(0, et.getSelectionStart()), Math.max(0, et.getSelectionEnd()), ui.accent);
+        liveCover();
+    }
+    /** the ink or the text box's own letters: always one of them */
+    private void liveCover() {
+        if (et == null || live == null) return;
+        Editable e = et.getText();
+        for (Clear c : e.getSpans(0, e.length(), Clear.class)) e.removeSpan(c);
+        boolean covered = live.covers();
+        if (covered) e.setSpan(new Clear(), 0, e.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+        // only one caret, and the selection drawn where the ink's letters are
+        et.setCursorVisible(!covered);
+        et.setHighlightColor(covered ? Color.TRANSPARENT : (ui.accent & 0x00ffffff) | 0x55000000);
+        et.invalidate();
+        liveLayout();
+    }
+    private void liveLayout() {
+        if (et == null || live == null) return;
+        float k = s.pages.scale();
+        float[] at = s.pages.toScreen(page, obj.x, obj.y);
+        live.place(at[0], at[1], obj.rot, k, obj.w);
+        int min = (int) Math.round((live.covers() ? Math.max(live.tall(), 0) : 0) * k);
+        if (!"sticky".equals(d().optString("variant")) && et.getMinHeight() != min) et.setMinHeight(min);
+    }
+    private float downX, downY;
+    /** a tap goes where the ink's letter is, not where the hidden one would be */
+    private boolean inkTap(android.view.MotionEvent e) {
+        if (live == null || !live.covers()) return false;
+        if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); return false; }
+        if (e.getActionMasked() != android.view.MotionEvent.ACTION_UP || e.getEventTime() - e.getDownTime() > 300 || Math.hypot(e.getX() - downX, e.getY() - downY) > ui.px(10)) return false;
+        float k = s.pages.scale();
+        int i = live.closest(e.getX() / k, e.getY() / k);
+        if (i < 0) return false;
+        int to = Math.min(i, et.length());
+        et.post(() -> { if (et != null) { et.setSelection(to); ui.keyboard(et, true); } });
+        return false;
+    }
     boolean on() { return et != null; }
     private JSONObject d() { return obj.data(); }
     private void put(String k, Object v) { try { obj.j.getJSONObject("data").put(k, v); } catch (Exception ignored) {} }
@@ -49,7 +110,18 @@ final class Typing {
     @SuppressLint("ViewConstructor")
     private final class Box extends EditText {
         Box() { super(s.getContext()); }
-        @Override protected void onSelectionChanged(int a, int b) { super.onSelectionChanged(a, b); if (et == this) { post(Typing.this::fillBar); inSight(); } }
+        @Override protected void onSelectionChanged(int a, int b) {
+            super.onSelectionChanged(a, b);
+            if (et != this) return;
+            post(Typing.this::fillBar);
+            if (live != null) live.selection(Math.max(0, a), Math.max(0, b), ui.accent);
+            inSight();
+        }
+        @SuppressLint("ClickableViewAccessibility")
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            inkTap(e);
+            return super.onTouchEvent(e);
+        }
         @Override public boolean onKeyPreIme(int k, android.view.KeyEvent e) {
             if (k == android.view.KeyEvent.KEYCODE_ESCAPE && e.getAction() == android.view.KeyEvent.ACTION_DOWN) { finish(); return true; }
             return super.onKeyPreIme(k, e);
@@ -148,21 +220,39 @@ final class Typing {
             private boolean mine;
             private int at = -1;
             @Override public void beforeTextChanged(CharSequence a, int b, int c, int e) {}
-            @Override public void onTextChanged(CharSequence a, int st, int was, int now) { at = now == was + 1 && st + now <= a.length() && a.charAt(st + now - 1) == '\n' ? st + now - 1 : -1; }
+            private int typed = -1;
+            @Override public void onTextChanged(CharSequence a, int st, int was, int now) {
+                at = now == was + 1 && st + now <= a.length() && a.charAt(st + now - 1) == '\n' ? st + now - 1 : -1;
+                typed = !mine && now == was + 1 && st + now <= a.length() ? st + now - 1 : -1;
+            }
             @Override public void afterTextChanged(Editable e) {
-                if (mine || at < 0 || lists) return;
-                mine = true;
-                carryOn(e, at);
-                mine = false;
+                if (!mine && shift != 0 && typed >= 0 && typed < e.length()) {
+                    char c = e.charAt(typed), small = Symbols.small(c, shift > 0);
+                    if (Character.isWhitespace(c)) { shift = 0; showSymbols(); }
+                    else if (small != c) { mine = true; e.replace(typed, typed + 1, String.valueOf(small)); mine = false; }
+                }
+                if (!mine && at >= 0 && !lists) {
+                    mine = true;
+                    carryOn(e, at);
+                    mine = false;
+                }
+                if (!mine) liveSync();
             }
         });
         s.addView(et, new FrameLayout.LayoutParams(10, FrameLayout.LayoutParams.WRAP_CONTENT));
+        live = new LiveInk(s);
+        live.setVisibility(View.GONE);
+        live.caretShown(true);
+        live.changed = this::liveCover;
+        s.addView(live, new FrameLayout.LayoutParams(10, 10));
+        if (s.hand.open != null && s.hand.open.boxId.equals(obj.id) && s.hand.writes(obj)) live.showOld(s.hand.open.old, obj.x, obj.y);
         follow();
         et.setSelection(et.getText().length());
         openBar();
         ui.keyboard(et, true);
         s.layoutBars();
         s.pages.invalidate();
+        liveSync();
     }
 
     /** the box looks as it will on the page */
@@ -193,6 +283,7 @@ final class Typing {
         g.setCornerRadius(ui.px(6));
         et.setBackground(g);
         if (v.equals("sticky")) et.setMinHeight((int) (obj.w * 0.75 * k)); else et.setMinHeight(0);
+        if (live != null) liveSync();
     }
 
     /** it moves and grows with the page under it */
@@ -209,6 +300,7 @@ final class Typing {
         et.setPivotX(0); et.setPivotY(0);
         et.setRotation((float) obj.rot);
         et.setLayoutParams(lp);
+        liveLayout();
     }
 
     /** the keyboard came or went: the line being typed stays in sight, the bar sits on the keyboard */
@@ -374,6 +466,71 @@ final class Typing {
     // MARK: the format bar
 
     private LinearLayout barRow;
+    // MARK: symbols (x²): a strip above the text bar; left open, it's there the next time
+    private View strip;
+    /** what's typed next is raised (1), lowered (-1) or ordinary (0) */
+    private int shift;
+    private void toggleSymbols() {
+        boolean open = strip == null;
+        s.prefs.edit().putBoolean("symbols-open", open).apply();
+        if (open) showSymbols(); else hideSymbols();
+    }
+    private void hideSymbols() {
+        shift = 0;
+        if (strip != null) s.removeView(strip);
+        strip = null;
+    }
+    private void showSymbols() {
+        if (strip != null) s.removeView(strip);
+        LinearLayout o = ui.row();
+        o.setBackground(ui.round(ui.panel, 16, true));
+        o.setElevation(ui.px(12));
+        o.setClickable(true);
+        o.setPadding(ui.px(6), 0, ui.px(4), 0);
+        for (int[] k : new int[][] {{1}, {-1}}) {
+            TextView t = symbol(k[0] > 0 ? "x²" : "x₂", k[0] > 0 ? "Raised, like x²" : "Lowered, like x₂", () -> raise(k[0]));
+            if (shift == k[0]) t.setBackground(ui.round(ui.wash(0.2), 10, false));
+            o.addView(t, ui.size(48, 48));
+        }
+        LinearLayout row = ui.row();
+        for (String x : Symbols.ordered(s.prefs)) row.addView(symbol(x, x, () -> { insert(x); Symbols.used(s.prefs, x); }), ui.size(-2, 48));
+        HorizontalScrollView h = new HorizontalScrollView(s.getContext());
+        h.setHorizontalScrollBarEnabled(false);
+        h.addView(row);
+        o.addView(h, ui.grow(48));
+        o.addView(ui.icon("x", "Close symbols", 16, ui.ink, this::toggleSymbols), ui.size(48, 48));
+        strip = o;
+        s.addView(o);
+        placeSymbols();
+    }
+    private TextView symbol(String text, String label, Runnable tap) {
+        TextView t = ui.text(text, 18, ui.ink);
+        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(ui.px(44));
+        t.setPadding(ui.px(8), 0, ui.px(8), 0);
+        t.setContentDescription(label);
+        t.setOnClickListener(v -> tap.run());
+        return t;
+    }
+    private void placeSymbols() {
+        if (strip == null || bar == null) return;
+        FrameLayout.LayoutParams b = (FrameLayout.LayoutParams) bar.getLayoutParams();
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(ui.phone() ? -1 : Math.min(s.getWidth() - ui.px(24), ui.px(680)), ui.px(48), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        p.setMargins(ui.px(8), 0, ui.px(8), b.bottomMargin + ui.px(58));
+        strip.setLayoutParams(p);
+    }
+    /** the chosen characters, or else what's typed next (until a space or Return) */
+    private void raise(int way) {
+        if (et == null) return;
+        int a = et.getSelectionStart(), b = et.getSelectionEnd();
+        if (b <= a) { shift = shift == way ? 0 : way; showSymbols(); return; }
+        String was = et.getText().subSequence(a, b).toString(), now = Symbols.shifted(was, way > 0);
+        if (now.equals(was)) { ui.toast("Numbers, + − and some letters can be raised or lowered"); return; }
+        // letter by letter, so each keeps its colour and size
+        for (int i = 0; i < was.length(); i++) et.getText().replace(a + i, a + i + 1, now, i, i + 1);
+        et.setSelection(a, b);
+    }
+
     private void openBar() {
         LinearLayout o = ui.row();
         o.setBackground(ui.round(ui.panel, 16, true));
@@ -394,6 +551,7 @@ final class Typing {
         s.addView(o);
         placeBar();
         fillBar();
+        if (s.prefs.getBoolean("symbols-open", false)) showSymbols();
         o.setAlpha(0);
         o.animate().alpha(1).setDuration(150).start();
     }
@@ -402,6 +560,7 @@ final class Typing {
         boolean under = s.imeBottom == 0 && !ui.phone() && s.bar.side.equals("bottom") && !s.bar.mini && !s.full;
         p.setMargins(ui.px(8), 0, ui.px(8), s.keyboardOrNav() + ui.px(8) + (under ? s.bar.size() : 0));
         bar.setLayoutParams(p);
+        placeSymbols();
     }
 
     private void fillBar() {
@@ -438,6 +597,7 @@ final class Typing {
             r.addView(ui.icon("list", "Bullet list", 18, ui.ink, () -> toggleList(false)), ui.size(40, 42));
             r.addView(ui.icon("list-ordered", "Numbered list", 18, ui.ink, () -> toggleList(true)), ui.size(40, 42));
         }
+        r.addView(symbol("x²", "Symbols", this::toggleSymbols), ui.size(44, 42));
         FrameLayout fl = ui.icon("paint-bucket", "Box colour", 18, ui.ink, null);
         fl.setOnClickListener(v -> fills(fl));
         r.addView(fl, ui.size(40, 42));
@@ -450,7 +610,7 @@ final class Typing {
             p[0] = ui.pop(c, fav, 320);
         });
         r.addView(fav, ui.size(40, 42));
-        if (!lists) r.addView(ui.icon("signature", "Write it in my handwriting", 18, ui.ink, () -> { EdObj o = obj; EdConfig.Page p = page; finish(); if (s.model.objs.containsKey(o.id)) s.selection.toHandwriting(java.util.Collections.singletonList(s.model.objs.get(o.id)), p); }), ui.size(40, 42));
+        if (!lists && s.hand.list().length() > 0 && s.hand.id() == null) r.addView(ui.icon("signature", "Write it in my handwriting", 18, ui.ink, () -> { EdObj o = obj; finish(); if (s.model.objs.containsKey(o.id)) s.hand.turnInto(java.util.Collections.singletonList(s.model.objs.get(o.id))); }), ui.size(40, 42));
         r.addView(ui.icon("trash-2", "Delete text box", 18, ui.red, () -> { et.setText(""); finish(); }), ui.size(40, 42));
     }
     private void chip(LinearLayout r, View v) { r.addView(v, ui.m(ui.size(-2, 36), 3, 0, 3, 0)); }
@@ -517,7 +677,7 @@ final class Typing {
     private boolean empty() { return et.getText().toString().trim().isEmpty(); }
     /** leaving Orbit for a moment: what's typed so far is stored, the box stays open */
     void keep() {
-        if (et == null || empty()) return;
+        if (et == null || empty() || s.model.wordsOpen()) return;
         collect();
         s.pages.one(obj.dup());
         fresh = false;
@@ -526,22 +686,40 @@ final class Typing {
     void finish() {
         if (et == null) return;
         Box b = et;
+        boolean reopened = s.hand.open != null && s.hand.open.boxId.equals(obj.id);
         boolean gone = empty(), had = s.model.objs.containsKey(obj.id);
         String before = had ? s.model.objs.get(obj.id).data().toString() : "";
         if (!gone) collect();
+        LiveInk ink = live;
+        live = null;
+        if (ink != null) ink.finish(b.getText().toString());
         et = null;
         ui.keyboard(b, false);
         s.removeView(b);
+        hideSymbols();
         if (bar != null) { View x = bar; bar = null; x.animate().alpha(0).setDuration(110).withEndAction(() -> s.removeView(x)).start(); }
         s.pages.hideId = null;
         s.pages.typingRoom = 0;
-        Map<String, EdObj> ch = new HashMap<>();
-        if (gone) { if (had) ch.put(obj.id, null); }
-        else if (!had || !before.equals(obj.data().toString())) ch.put(obj.id, obj);
-        s.pages.all();
-        s.model.commit(ch);
-        s.pages.nudge(0);
+        EdObj done = obj;
         obj = null;
+        // words that become ink: what was shown while typing stays up until the page has its own
+        boolean inked = !gone && (reopened || s.hand.writes(done));
+        Runnable letGo = () -> {
+            if (ink != null) s.removeView(ink);
+            s.pages.waitingInk.remove(done.id);
+        };
+        if (inked && ink != null && ink.hasInk()) s.pages.waitingInk.add(done.id); else { letGo.run(); }
+        if (reopened) s.hand.closed(done, gone, letGo);
+        else {
+            Map<String, EdObj> ch = new HashMap<>();
+            if (gone) { if (had) ch.put(done.id, null); }
+            else if (!had || !before.equals(done.data().toString())) ch.put(done.id, done);
+            s.model.commit(ch);
+            // My handwriting on: the box becomes ink in the person's own hand
+            if (!gone && (!had || !before.equals(done.data().toString()))) s.hand.boxClosed(done, letGo); else letGo.run();
+        }
+        s.pages.all();
+        s.pages.nudge(0);
         s.layoutBars();
     }
     /** the pen touched the page while typing: done (it isn't a second text box) */

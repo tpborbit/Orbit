@@ -104,7 +104,12 @@ final class Shapes {
         switch (kind) {
             case "ellipse": path = new Path(); path.addOval(r, Path.Direction.CW); break;
             case "polygon": path = pts != null ? lines(pts, true) : new Path(); break;
-            case "line": case "arrow": path = lines(pts != null && pts.length >= 4 ? pts : new double[] {0, 0, w, h}, false); open = true; break;
+            case "line": case "arrow": {
+                double[] q = pts != null && pts.length >= 4 ? pts : new double[] {0, 0, w, h};
+                path = kind.equals("line") && Underline.isCurve(q, d.optBoolean("curve")) ? Underline.smooth(q) : lines(q, false);
+                open = true;
+                break;
+            }
             default: { path = new Path(); float rad = (float) Math.max(0, Math.min(d.optDouble("radius", 6), Math.min(w, h) / 2)); path.addRoundRect(r, rad, rad, Path.Direction.CW); }
         }
         if (!fill.isEmpty() && !open && !fill.equals("transparent")) {
@@ -120,13 +125,16 @@ final class Shapes {
         int col = NotebookView.parseColor(tone(stroke, inv), op);
         p.setColor(col);
         String ds = d.optString("dash", "");
-        if (d.optBoolean("dotted", false) || ds.equals("dotted")) p.setPathEffect(new DashPathEffect(new float[] {0.01f, (float) sw * 2}, 0));
-        else if (d.optBoolean("dash", false) || ds.equals("dashed")) { p.setPathEffect(new DashPathEffect(new float[] {(float) sw * 3, (float) (sw * 2.2)}, 0)); p.setStrokeCap(Paint.Cap.BUTT); }
+        double gap = Math.max(0.1, d.optDouble("dashScale", 1));
+        if (d.optBoolean("dotted", false) || ds.equals("dotted")) p.setPathEffect(new DashPathEffect(new float[] {0.01f, (float) (sw * 2 * gap)}, 0));
+        else if (d.optBoolean("dash", false) || ds.equals("dashed")) { p.setPathEffect(new DashPathEffect(new float[] {(float) (sw * 3 * gap), (float) (sw * 2.2 * gap)}, 0)); p.setStrokeCap(Paint.Cap.BUTT); }
         c.drawPath(path, p);
         if (kind.equals("arrow")) {
             double[] q = pts != null && pts.length >= 4 ? pts : new double[] {0, 0, w, h};
             int n = q.length;
-            head(c, q[n - 4], q[n - 3], q[n - 2], q[n - 1], 8 + sw * 2, col, sw);
+            String heads = d.optString("heads", "end");
+            if (!heads.equals("none")) head(c, q[n - 4], q[n - 3], q[n - 2], q[n - 1], 8 + sw * 2, col, sw);
+            if (heads.equals("both")) head(c, q[2], q[3], q[0], q[1], 8 + sw * 2, col, sw);
         }
     }
 
@@ -209,11 +217,22 @@ final class Shapes {
         if (ls.equals("dashed")) d.put("dash", true);
         if (ls.equals("dotted")) d.put("dotted", true);
         if (kind.equals("rect")) d.put("radius", cfg.shape.optDouble("radius", 6));
+        String heads = cfg.shape.optString("heads", "end");
+        if (kind.equals("arrow") && !heads.equals("end")) d.put("heads", heads);
         return d;
     }
 
     /** the kinds in the Shapes panel: key, name */
-    static final String[][] KINDS = {{"rect", "Box"}, {"rounded", "Rounded box"}, {"ellipse", "Oval"}, {"triangle", "Triangle"}, {"diamond", "Diamond"}, {"hexagon", "Hexagon"}, {"star", "Star"}, {"line", "Line"}, {"arrow", "Arrow"}, {"double", "Two-way arrow"}, {"callout", "Speech bubble"}, {"bracket", "Bracket"}};
+    static final String[][] KINDS = {{"rect", "Rectangle"}, {"rounded", "Rounded rectangle"}, {"ellipse", "Oval"}, {"triangle", "Triangle"}, {"star", "Star"}, {"bubble", "Speech bubble"}, {"line", "Line"}, {"arrow", "Arrow"},
+        {"diamond", "Diamond"}, {"hexagon", "Hexagon"}, {"double", "Two-way arrow"}, {"bracket", "Bracket"}};
+    /** the shape tool's kind (another device may have left one this list hasn't: a rectangle then) */
+    static String kind(EdConfig cfg) {
+        String k = cfg.shape.optString("kind", "rect");
+        if (k.equals("callout")) return "bubble";
+        for (String[] a : KINDS) if (a[0].equals(k)) return k;
+        return "rect";
+    }
+    static boolean open(String kind) { return kind.equals("line") || kind.equals("arrow") || kind.equals("double"); }
 
     /** polygon points of a named shape in a w × h box, or null for the ones that aren't polygons */
     static double[] polygon(String kind, double w, double h) {
@@ -225,18 +244,34 @@ final class Shapes {
                 double[] p = new double[20];
                 for (int i = 0; i < 10; i++) {
                     double a = -Math.PI / 2 + i * Math.PI / 5, k = i % 2 == 0 ? 0.5 : 0.2;
-                    p[i * 2] = w / 2 + Math.cos(a) * w * k; p[i * 2 + 1] = h / 2 + Math.sin(a) * h * k;
+                    p[i * 2] = w / 2 + Math.cos(a) * w * k; p[i * 2 + 1] = h * 0.52 + Math.sin(a) * h * k * 1.04;
                 }
                 return p;
             }
-            case "callout": return new double[] {0, 0, w, 0, w, h * 0.74, w * 0.42, h * 0.74, w * 0.22, h, w * 0.24, h * 0.74, 0, h * 0.74};
+            case "bubble": {
+                // a rounded box over the top 78 %, a tail down at a quarter of the width
+                double bh = h * 0.78, r = Math.min(w, bh) * 0.18;
+                java.util.List<Double> o = new ArrayList<>();
+                arc(o, r, r, r, Math.PI);
+                arc(o, w - r, r, r, -Math.PI / 2);
+                arc(o, w - r, bh - r, r, 0);
+                for (double v : new double[] {w * 0.34, bh, w * 0.16, h, w * 0.2, bh}) o.add(v);
+                arc(o, r, bh - r, r, Math.PI / 2);
+                double[] p = new double[o.size()];
+                for (int i = 0; i < p.length; i++) p[i] = o.get(i);
+                return p;
+            }
             default: return null;
         }
     }
 
+    private static void arc(java.util.List<Double> o, double cx, double cy, double r, double from) {
+        for (int k = 0; k <= 4; k++) { double a = from + k * (Math.PI / 2) / 4; o.add(cx + Math.cos(a) * r); o.add(cy + Math.sin(a) * r); }
+    }
+
     /** what the shape tool makes from a drag a → b */
     static EdObj tool(EdConfig cfg, String owner, double z, double ax, double ay, double bx, double by) throws Exception {
-        String kind = cfg.shape.optString("kind", "rect");
+        String kind = kind(cfg);
         double x = Math.min(ax, bx), y = Math.min(ay, by), w = Math.max(2, Math.abs(bx - ax)), h = Math.max(2, Math.abs(by - ay));
         switch (kind) {
             case "line": case "arrow": return fromPoints(owner, z, kind, new double[] {ax, ay, bx, by}, toolData(cfg, kind, w, h));
@@ -264,87 +299,6 @@ final class Shapes {
     // MARK: underlines (the iPad's twelve styles)
 
     static final String[][] UNDERLINES = {{"straight", "Straight"}, {"double", "Double"}, {"wavy", "Wavy"}, {"dashed", "Dashed"}, {"dotted", "Dotted"}, {"swoosh", "Swoosh"}, {"diamond", "Diamond ends"}, {"ring", "Ring centre"}, {"star", "Star centre"}, {"marker", "Marker band"}, {"arrow", "Arrow"}, {"bracket", "Bracket"}};
-    static final class Part { String kind; double[] pts; RectF rect; boolean filled, dash, dotted; double sw = -1, opacity = 1; }
-    private static Part ln(double a, double b, double y) { Part p = new Part(); p.kind = "line"; p.pts = new double[] {a, y, b, y}; return p; }
-    private static Part poly(double... q) { Part p = new Part(); p.kind = "polygon"; p.pts = q; p.filled = true; return p; }
-    private static Part oval(double cx, double cy, double r, boolean filled) { Part p = new Part(); p.kind = "ellipse"; p.rect = new RectF((float) (cx - r), (float) (cy - r), (float) (cx + r), (float) (cy + r)); p.filled = filled; return p; }
-
-    static List<Part> underline(String style, double x0, double x1, double y, double sw) {
-        List<Part> o = new ArrayList<>();
-        double L = Math.max(8, x1 - x0), cx = x0 + L / 2;
-        switch (style) {
-            case "double": { double g = Math.max(3, sw * 1.6); o.add(ln(x0, x1, y - g / 2)); o.add(ln(x0, x1, y + g / 2)); break; }
-            case "wavy": {
-                double amp = Math.max(2.2, sw * 1.2), wl = Math.max(9, sw * 5);
-                int n = Math.max(8, (int) (L / wl * 10));
-                Part p = new Part(); p.kind = "line"; p.pts = new double[(n + 1) * 2];
-                for (int i = 0; i <= n; i++) { double x = x0 + L * i / n; p.pts[i * 2] = x; p.pts[i * 2 + 1] = y - amp * Math.sin((x - x0) / wl * 2 * Math.PI); }
-                o.add(p); break;
-            }
-            case "dashed": { Part p = ln(x0, x1, y); p.dash = true; o.add(p); break; }
-            case "dotted": { Part p = ln(x0, x1, y); p.dotted = true; o.add(p); break; }
-            case "swoosh": {
-                double amp = Math.max(3, sw * 1.6);
-                Part p = new Part(); p.kind = "line"; p.pts = new double[58];
-                for (int i = 0; i <= 28; i++) {
-                    double t = i / 28.0, u = 1 - t;
-                    p.pts[i * 2] = u * u * u * x0 + 3 * u * u * t * (x0 + L / 3) + 3 * u * t * t * (x0 + 2 * L / 3) + t * t * t * x1;
-                    p.pts[i * 2 + 1] = u * u * u * y + 3 * u * u * t * (y - amp * 2) + 3 * u * t * t * (y + amp * 2) + t * t * t * y;
-                }
-                o.add(p); break;
-            }
-            case "diamond": {
-                double s = Math.max(8, sw * 3.6);
-                o.add(ln(x0 + s * 2, x1 - s * 2, y));
-                for (double c : new double[] {x0 + s, x1 - s}) o.add(poly(c - s, y, c, y - s * 0.45, c + s, y, c, y + s * 0.45));
-                break;
-            }
-            case "ring": { double r = Math.max(5.5, sw * 2.6), gap = r + Math.max(3, sw); o.add(ln(x0, cx - gap, y)); o.add(ln(cx + gap, x1, y)); o.add(oval(cx, y, r, false)); o.add(oval(cx, y, r / 3, true)); break; }
-            case "star": {
-                double s = Math.max(8, sw * 4), k = s * 0.28, d = Math.max(2.4, sw * 1.1);
-                o.add(ln(x0 + d * 2, x1 - d * 2, y));
-                o.add(poly(cx, y - s, cx + k, y - k, cx + s, y, cx + k, y + k, cx, y + s, cx - k, y + k, cx - s, y, cx - k, y - k));
-                o.add(oval(x0 + d, y, d, true)); o.add(oval(x1 - d, y, d, true)); break;
-            }
-            case "marker": { Part p = ln(x0, x1, y); p.sw = Math.max(8, sw * 4); p.opacity = 0.4; o.add(p); break; }
-            case "arrow": { double h = Math.max(7, sw * 3.4); o.add(ln(x0, x1 - h, y)); o.add(poly(x1, y, x1 - h * 1.4, y - h * 0.6, x1 - h * 1.1, y, x1 - h * 1.4, y + h * 0.6)); break; }
-            case "bracket": { double h = Math.max(6, sw * 3); Part p = new Part(); p.kind = "line"; p.pts = new double[] {x0, y - h, x0, y, x1, y, x1, y - h}; o.add(p); break; }
-            default: o.add(ln(x0, x1, y));
-        }
-        return o;
-    }
-    static JSONObject partData(Part p, String colour, double sw) throws Exception {
-        JSONObject d = new JSONObject();
-        d.put("kind", p.kind); d.put("stroke", colour); d.put("fill", p.filled ? colour : ""); d.put("strokeWidth", p.sw > 0 ? p.sw : p.kind.equals("polygon") ? 0.8 : sw);
-        if (p.dash) d.put("dash", true);
-        if (p.dotted) d.put("dotted", true);
-        if (p.opacity < 1) d.put("opacity", p.opacity);
-        return d;
-    }
-    static void drawUnderline(Canvas c, String style, double x0, double x1, double y, double sw, String colour, boolean invert) {
-        try {
-            for (Part p : underline(style, x0, x1, y, sw)) {
-                JSONObject d = partData(p, colour, sw);
-                c.save();
-                if (p.rect != null) { c.translate(p.rect.left, p.rect.top); drawData(c, d, p.rect.width(), p.rect.height(), invert); }
-                else { JSONArray a = new JSONArray(); for (double v : p.pts) a.put(v); d.put("points", a); drawData(c, d, 1, 1, invert); }
-                c.restore();
-            }
-        } catch (Exception ignored) {}
-    }
-    static List<EdObj> makeUnderline(String owner, double z, String style, double x0, double x1, double y, double sw, String colour) throws Exception {
-        List<EdObj> out = new ArrayList<>();
-        List<Part> parts = underline(style, x0, x1, y, sw);
-        String gid = parts.size() > 1 ? EdObj.newId() : null;
-        for (Part p : parts) {
-            JSONObject d = partData(p, colour, sw);
-            EdObj o = p.rect != null ? make(owner, z++, p.rect.left, p.rect.top, p.rect.width(), p.rect.height(), d) : fromPoints(owner, z++, p.kind, p.pts, d);
-            if (gid != null) o.j.put("groupId", gid);
-            out.add(o);
-        }
-        return out;
-    }
-
     // MARK: hold still at the end of a stroke → a clean shape (recognize.ts)
 
     static final class Found { String kind; double[] p; /** rect / ellipse: x y w h · line: 4 numbers · polygon: points */ }

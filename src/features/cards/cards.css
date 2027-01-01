@@ -1,0 +1,98 @@
+/* Flashcards: Today's section, the study screen and the quiz (ShellTodayDecks / ShellCards / ShellCardQuiz) */
+.fc { display: flex; flex-direction: column; gap: 10px; }
+.fc-now { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
+.fc-ring, .cs-ring { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 50%; }
+.fc-ring > span { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--glass-solid); font-size: 11px; font-weight: 700; }
+.fc-now-words { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; }
+.fc-now-words b { font-size: 16px; }
+.fc-now-words small, .fc-more small { font-size: 12px; color: var(--text-2); }
+.fc-more { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.fc-shelf { display: flex; gap: 18px; overflow-x: auto; padding: 8px 8px; scrollbar-width: none; }
+.fc-stack { position: relative; flex: none; width: 156px; height: 116px; text-align: left; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.fc-stack > i { position: absolute; inset: 0; border-radius: 12px; border: 1px solid var(--separator); background: var(--hover); transform: translate(-4px, 4px) rotate(-4deg); }
+.fc-stack > i + i { transform: translate(4px, 2px) rotate(3deg); }
+.fc-stack > span { position: absolute; inset: 0; border-radius: 12px; border: 1px solid var(--separator); background: var(--glass-solid); box-shadow: 0 2px 6px rgb(0 0 0 / 0.07); }
+.fc-stack b { position: absolute; top: 12px; left: 12px; right: 10px; font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fc-stack small { position: absolute; left: 12px; bottom: 10px; font-size: 11px; color: var(--text-2); }
+.fc-learnt { position: absolute; left: 12px; right: 10px; bottom: 35px; height: 5px; border-radius: 3px; background: var(--separator); overflow: hidden; }
+.fc-learnt > span { display: block; height: 100%; background: var(--accent); }
+.fc-stack em { position: absolute; right: 10px; bottom: 9px; min-width: 24px; height: 20px; padding: 0 7px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; font-style: normal; line-height: 20px; text-align: center; }
+.fc-stack svg { position: absolute; right: 10px; bottom: 9px; color: var(--accent-text); }
+.fc-new { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 156px; height: 116px; border: 1.5px dashed var(--text-3); border-radius: 12px; font-size: 13px; color: var(--text-2); }
+.fc-caption { font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 6px; }
+.fc-week { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; }
+.fc-week > span { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; height: 76px; }
+.fc-week b { font-size: 10px; font-weight: 600; }
+.fc-week i { width: 50%; max-width: 34px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 32%, transparent); }
+.fc-week > span:first-child i { background: var(--accent); }
+.fc-week small { font-size: 10px; color: var(--text-3); }
+.fc-remind { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 40px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.fc-remind[data-on] { color: var(--accent-text); }
+.fc-first { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 22px; padding: 8px; }
+.fc-first form { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 8px; }
+.fc-first form > b { font-size: 16px; }
+.fc-first form > div { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* the study screen: over the page on a tablet, the whole screen on a phone or when asked */
+.cs-scrim { position: fixed; inset: 0; z-index: 55; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / 0.35); }
+.cs-box { display: flex; flex-direction: column; gap: 16px; width: min(620px, 100vw - 32px); height: min(680px, 100dvh - 32px); padding: 18px 24px 12px; border-radius: 16px; background: var(--bg); color: var(--text); overflow: hidden; }
+.cs-full .cs-box { width: 100%; height: 100%; border-radius: 0; padding: calc(18px + env(safe-area-inset-top)) max(24px, calc((100vw - 780px) / 2)) calc(12px + env(safe-area-inset-bottom)); }
+@media (max-width: 599px), (max-height: 520px) {
+  .cs-box { width: 100%; height: 100%; border-radius: 0; padding: calc(12px + env(safe-area-inset-top)) 16px calc(8px + env(safe-area-inset-bottom)); }
+}
+.cs-top { display: flex; align-items: center; gap: 4px; }
+.cs-top h2 { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-count { font-size: 13px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; margin-right: 4px; }
+.cs-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; color: var(--text-2); }
+.cs-bar { flex: none; height: 4px; border-radius: 2px; background: var(--separator); overflow: hidden; }
+.cs-bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.25s; }
+.cs-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 18px; background: var(--glass-solid); border: 1px solid var(--separator); }
+.cs-inner { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 22px; padding: 28px; text-align: center; overflow-wrap: anywhere; }
+.cs-inner hr { width: 100%; border: 0; border-top: 1px solid var(--separator); }
+.cs-front { font-weight: 600; line-height: 1.3; white-space: pre-line; }
+.cs-front em { font-style: normal; color: var(--accent-text); }
+.cs-back { color: var(--accent-text); line-height: 1.4; white-space: pre-line; }
+.cs-source { display: inline-flex; align-self: center; align-items: center; gap: 6px; min-height: 40px; max-width: 90%; font-size: 13px; font-weight: 500; color: var(--accent-text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cs-source:disabled { color: var(--text-2); }
+.cs-show { display: flex; flex: none; align-items: center; justify-content: center; min-width: 280px; min-height: 56px; padding: 0 20px; border-radius: 14px; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 600; }
+.cs-full .cs-show { min-height: 72px; }
+.cs-grades { display: flex; flex: none; gap: 10px; }
+.cs-grade { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 60px; border-radius: 14px; --g: #e5484d; background: color-mix(in srgb, var(--g) 15%, transparent); color: color-mix(in srgb, var(--g) 70%, var(--text)); }
+.cs-full .cs-grade { min-height: 72px; }
+.cs-grade b { font-size: 16px; }
+.cs-grade small { font-size: 12px; }
+.cs-g1 { --g: #f08c00; }
+.cs-g2 { --g: #2f9e44; }
+.cs-g3 { --g: #1c7ed6; }
+.cs-quiet { display: flex; flex: none; justify-content: space-between; }
+.cs-quiet button, .cs-undo { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 14px; font-weight: 500; color: var(--text-2); }
+.cs-quiet button:disabled { opacity: 0.4; }
+.cs-done { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; text-align: center; }
+.cs-ring { width: 124px; height: 124px; margin-bottom: 8px; }
+.cs-ring > span { display: grid; place-items: center; width: 102px; height: 102px; border-radius: 50%; background: var(--bg); font-size: 27px; font-weight: 700; }
+.cs-done h3 { font-size: 24px; font-weight: 700; }
+.cs-tally { font-size: 16px; font-weight: 500; }
+.cs-small { font-size: 14px; color: var(--text-2); margin-bottom: 12px; }
+.cs-done .cs-show, .cs-plain { min-height: 48px; min-width: 280px; }
+.cs-plain { flex: none; font-size: 16px; color: var(--accent-text); }
+.cs-lines { min-height: 220px; resize: vertical; }
+.cs-deck-head { display: flex; justify-content: flex-end; gap: 8px; }
+.cs-card-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--separator); }
+.cs-card-row > button:first-child { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 0; text-align: left; overflow-wrap: anywhere; }
+.cs-card-row span { font-size: 13px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cs-card-row small { font-size: 12px; font-weight: 500; color: var(--text-2); }
+.cs-card-row small[data-due] { color: #d9480f; }
+.cq { display: flex; flex-direction: column; gap: 10px; }
+.cq-front { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 120px; padding: 18px; border-radius: 16px; border: 1px solid var(--separator); background: var(--glass-solid); font-size: 22px; font-weight: 600; text-align: center; white-space: pre-line; }
+.cq-option { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--separator); background: var(--glass-solid); font-size: 16px; font-weight: 500; text-align: left; overflow-wrap: anywhere; }
+.cq-option span { flex: 1; min-width: 0; }
+.cq-right { border-color: #2f9e44; background: color-mix(in srgb, #2f9e44 18%, transparent); }
+.cq-right svg { color: #2f9e44; }
+.cq-wrong { border-color: #e5484d; background: color-mix(in srgb, #e5484d 15%, transparent); }
+.cq-wrong svg { color: #e5484d; }
+.cq-dim { color: var(--text-3); }
+.cq-score { font-size: 20px; font-weight: 600; text-align: center; }
+.cq-weak { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 12px; background: var(--glass-solid); }
+.cq-weak span { color: var(--accent-text); font-size: 14px; }
+.cq-weak small { font-size: 12px; color: #d9480f; }
+.cq-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }

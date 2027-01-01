@@ -79,7 +79,7 @@ export async function prepareSelfTest() {
 /** the editor has closed (its own tour takes a few minutes) */
 async function afterEditor() {
   const { useNativeEditorOpen } = await import('./openState')
-  for (let i = 0; i < 400 && useNativeEditorOpen.getState().open; i++) await new Promise((r) => setTimeout(r, 1000))
+  for (let i = 0; i < 600 && useNativeEditorOpen.getState().open; i++) await new Promise((r) => setTimeout(r, 1000))
   await new Promise((r) => setTimeout(r, 16000))
 }
 
@@ -91,11 +91,28 @@ async function addPdfPage(docId: string) {
   const font = await pdf.embedFont(StandardFonts.Helvetica)
   page.drawText('Propranolol is a non-selective beta blocker.', { x: 60, y: 740, size: 18, font })
   page.drawText('Contraindications: asthma, severe bradycardia, heart block.', { x: 60, y: 700, size: 14, font })
+  // for selfTest proof (EditorProof.java): a link to a second page (200–220 points from the top), a form field
+  // (255–275) and an outline
+  const { PDFName, PDFHexString } = await import('pdf-lib')
+  const two = pdf.addPage([595.28, 841.89])
+  two.drawText('Chapter two', { x: 60, y: 740, size: 18, font })
+  page.drawText('Go to chapter two', { x: 60, y: 627, size: 14, font })
+  const ctx = pdf.context
+  page.node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [60, 622, 260, 642], Border: [0, 0, 0], Dest: [two.ref, 'Fit'] })))
+  const field = pdf.getForm().createTextField('proof.name')
+  field.addToPage(page, { x: 60, y: 567, width: 220, height: 20 })
+  const root = ctx.nextRef()
+  const [o1, o2] = [ctx.nextRef(), ctx.nextRef()]
+  const item = (title: string, to: typeof two, more: Record<string, unknown>) => ctx.obj({ Title: PDFHexString.fromText(title), Parent: root, Dest: [to.ref, 'Fit'], ...more } as never)
+  ctx.assign(o1, item('Proof chapter one', page, { Next: o2 }))
+  ctx.assign(o2, item('Proof chapter two', two, { Prev: o1 }))
+  ctx.assign(root, ctx.obj({ Type: 'Outlines', First: o1, Last: o2, Count: 2 }))
+  pdf.catalog.set(PDFName.of('Outlines'), root)
   const bytes = await pdf.save()
   const fid = newId()
   await db.files.add({ id: fid, name: 'Self-test.pdf', type: 'application/pdf', size: bytes.byteLength, blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), createdAt: nowIso() })
   const d = await db.documents.get(docId)
-  if (d) await db.documents.update(docId, { pages: [...d.pages, { id: newId(), source: { kind: 'pdf', index: 0, fileId: fid }, width: 595.28, height: 841.89, rotation: 0 }] })
+  if (d) await db.documents.update(docId, { pages: [...d.pages, ...[1, 0].map((index) => ({ id: newId(), source: { kind: 'pdf' as const, index, fileId: fid }, width: 595.28, height: 841.89, rotation: 0 }))] })
 }
 
 /** a moving picture on the second page: it plays (two screenshots, a moment apart) */
@@ -151,6 +168,7 @@ async function androidTour() {
     }
   }
   await db.settings.update('settings', { theme: prev ?? 'system' })
+  await import('./selfTestProof').then((m) => m.selfTestProof()).catch((e) => console.log('ORBITTEST proof-web FAIL', String(e)))
   console.log('ORBITTEST tour done')
 }
 

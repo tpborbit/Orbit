@@ -117,3 +117,15 @@ export async function waitSaved(page: Page) {
 export async function settled(page: Page) {
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || (a.effect?.getTiming().iterations ?? 1) === Infinity))
 }
+
+/** a section in the app's navigation: tabs or bottom bar (buttons) in the Paper look, links in the sidebar */
+export const navItem = (page: Page, name: string) => {
+  const nav = page.locator('[aria-label="Primary"]')
+  return nav.getByRole('link', { name, exact: true }).or(nav.getByRole('button', { name, exact: true })).first()
+}
+
+/** Focus: while a session runs only the picture and the time stay; a tap brings the buttons back */
+export async function wake(page: Page) {
+  const show = page.getByRole('button', { name: 'Show the buttons' })
+  if (await show.isVisible()) await show.click()
+}

@@ -4,7 +4,7 @@ type W = { __toClient: (s: number, x: number, y: number) => number[]; __ptr: (t:
 
 test('highlighter: a wobbly swipe lands as a straight line (toggle in its options); pen icons show their colour', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
   await page.keyboard.press('i')

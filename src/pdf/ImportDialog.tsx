@@ -180,7 +180,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [title, setTitle] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [mode, setMode] = useState<Mode>('planner')
+  const [mode, setMode] = useState<Mode>(isAndroidApp ? 'document' : 'planner')
   const [workspaceId, setWorkspaceId] = useState('')
   const [projectId, setProjectId] = useState('')
   // defaults to the folder that's open in the library each time the dialog opens; can be changed below
@@ -469,17 +469,19 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
     }
   }
 
-  const modes: Array<{ m: Mode; title: string; body: string; icon: React.ReactNode }> = [
+  const allModes: Array<{ m: Mode; title: string; body: string; icon: React.ReactNode }> = [
     { m: 'planner', title: 'Planner notebook', body: 'A standalone planner, shown in Planner and Notebooks.', icon: <NotebookPen size={20} /> },
     { m: 'document', title: 'Document in a workspace', body: 'Keep it with related boards and notes.', icon: <FolderOpen size={20} /> },
     { m: 'board', title: 'Pages on a board', body: 'Place every page on an infinite canvas.', icon: <LayoutGrid size={20} /> },
   ]
+  // the Android app says it as the iPad does
+  const modes = !isAndroidApp ? allModes : (['document', 'planner', 'board'] as const).map((m) => ({ ...allModes.find((x) => x.m === m)!, title: { document: 'Notebook', planner: 'Planner', board: 'On a board' }[m] }))
 
   return (
     <GlassDialog
       open={open}
       onClose={step === 'importing' ? () => (cancelled.current = true) : close}
-      title="Import files"
+      title={isAndroidApp && step === 'review' ? 'Where should this go?' : 'Import files'}
       width={720}
       dismissible={step !== 'importing'}
       footer={
@@ -490,7 +492,7 @@ export function ImportPdfDialog({ open, onClose, initialFile, initialFiles, defa
             </GlassButton>
             <GlassButton onClick={close}>Cancel</GlassButton>
             <GlassButton variant="primary" onClick={doImport} data-testid="import-confirm">
-              Import
+              {isAndroidApp ? 'Import here' : 'Import'}
             </GlassButton>
           </>
         ) : step === 'batch' ? (

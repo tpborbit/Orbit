@@ -186,6 +186,8 @@ final class RefPicker {
 
     private int px(float v) { return (int) (v * dp); }
 
+    void closeForTest() { if (dlg != null) dlg.dismiss(); }
+
     /** the self-test: the first item, or a new one when the list is empty */
     boolean pickFirstForTest() {
         if (items == null) return false;

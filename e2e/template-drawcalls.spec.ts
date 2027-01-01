@@ -3,7 +3,7 @@ import { freshApp } from './helpers'
 
 async function notebook(page: Page, style: 'Dotted' | 'Grid' | 'Lined') {
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
   await page.getByText(style, { exact: true }).click()
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')

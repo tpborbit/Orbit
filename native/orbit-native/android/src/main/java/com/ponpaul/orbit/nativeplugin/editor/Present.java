@@ -33,6 +33,7 @@ final class Present extends FrameLayout {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
     static void open(EditorScreen s) { s.typing.finish(); s.pages.clearSelection(); now = new Present(s); s.addView(now, new LayoutParams(-1, -1)); now.setElevation(s.ui.px(30)); OrbitShell.systemBars((android.app.Activity) s.getContext(), Color.BLACK, Color.BLACK, true); }
+    static boolean on(EditorScreen s) { return now != null && now.getParent() == s; }
     static boolean close(EditorScreen s) {
         if (now == null || now.s != s) return false;
         s.pages.goTo(now.at, false);
@@ -40,6 +41,16 @@ final class Present extends FrameLayout {
         now = null;
         OrbitShell.systemBars((android.app.Activity) s.getContext(), s.ui.desk, s.ui.desk, s.cfg.dark);
         return true;
+    }
+    /** a keyboard or clicker: arrows and Space turn, Esc stops */
+    static boolean key(EditorScreen s, int k) {
+        if (now == null || now.s != s) return false;
+        switch (k) {
+            case android.view.KeyEvent.KEYCODE_DPAD_LEFT: case android.view.KeyEvent.KEYCODE_DPAD_UP: case android.view.KeyEvent.KEYCODE_PAGE_UP: now.turn(-1); return true;
+            case android.view.KeyEvent.KEYCODE_DPAD_RIGHT: case android.view.KeyEvent.KEYCODE_DPAD_DOWN: case android.view.KeyEvent.KEYCODE_PAGE_DOWN: case android.view.KeyEvent.KEYCODE_SPACE: now.turn(1); return true;
+            case android.view.KeyEvent.KEYCODE_ESCAPE: close(s); return true;
+            default: return false;
+        }
     }
     /** a sharper picture from the web app, when it comes */
     static void rendered(JSONObject o) {}

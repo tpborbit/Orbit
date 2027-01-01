@@ -23,8 +23,6 @@ final class Washi {
     static final String[][] EDGES = {{"straight", "Straight"}, {"scallop", "Scallop"}, {"small", "Small"}, {"wavy", "Wavy"}, {"zigzag", "Zigzag"}, {"lace", "Lace"}};
     static final String[][] ENDS = {{"straight", "Straight"}, {"zigzag", "Zigzag"}, {"torn", "Torn"}};
     static final double[] WIDTHS = {10, 22, 34, 50};
-    static final String[] COLOURS = {"#ffffff", "#fff6c9", "#ffe39a", "#f9c6d6", "#f7a6c1", "#fbd3e0", "#cfe8ff", "#b9dcff", "#d9f0cf", "#c9e8b8", "#e6dcff", "#c9ccd2", "#f3efe6",
-        "#cfd8e3", "#9fc3e6", "#7cc4e8", "#d9425f", "#e04557", "#e58fb3", "#7bbf6a", "#b5d56a", "#f5a623", "#8e7cc3", "#5b6470", "#1f2430"};
 
     static final class Part {
         String pattern = "grid", base = "#ffffff", ink = "#cfd8e3", tile;
@@ -184,6 +182,21 @@ final class Washi {
         for (float x = r.left + every / 2; x < r.right; x += every) c.drawText(s, x, base, t);
     }
 
+    private static final LruCache<String, Bitmap> TILES = new LruCache<String, Bitmap>(32 * 1024 * 1024) {
+        @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
+    };
+    /** a photo pattern's picture, decoded once */
+    static Bitmap tileBitmap(String t) {
+        if (t == null || t.isEmpty()) return null;
+        String key = t.length() + "." + t.hashCode();
+        Bitmap b = TILES.get(key);
+        if (b == null) {
+            try { byte[] d = Base64.decode(t, Base64.DEFAULT); b = android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length); } catch (Exception e) { return null; }
+            if (b != null) TILES.put(key, b);
+        }
+        return b;
+    }
+
     static void drawPattern(Canvas c, Part part, RectF r) {
         int base = NotebookView.parseColor(part.base, 1), ink = NotebookView.parseColor(part.ink, 1);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -230,6 +243,15 @@ final class Washi {
                 c.drawLine(r.left, r.centerY(), r.right, r.centerY(), p);
                 glyphs(c, r, "★", Math.max(6, h * 0.45f), Math.max(14, h * 1.8f), ink);
                 break;
+            case "photo": {
+                Bitmap t = tileBitmap(part.tile);
+                if (t != null && t.getHeight() > 0) {
+                    float tw = Math.max(1, t.getWidth() * h / t.getHeight());
+                    Paint q = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+                    for (float x = r.left; x < r.right; x += tw) c.drawBitmap(t, null, new RectF(x, r.top, x + tw, r.bottom), q);
+                }
+                break;
+            }
             default: break;
         }
         c.restore();
@@ -285,15 +307,21 @@ final class Washi {
         return b;
     }
 
-    /** a PNG of the tape (base64), kept in the item for exports made elsewhere, like the iPad does */
+    /** a PNG of the tape (base64), kept in the item for exports made elsewhere, like the iPad does; "" if too big */
     String previewPng(float w, float h, String seed) {
-        try {
-            Bitmap b = bitmap(w, h, seed, 2);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            b.compress(Bitmap.CompressFormat.PNG, 100, out);
-            b.recycle();
-            return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
-        } catch (Throwable t) { return ""; }
+        boolean photo = "photo".equals(top.pattern) || bottom != null && "photo".equals(bottom.pattern);
+        float sharpest = (float) Math.min(8190 / Math.max(1, Math.max(w, h)), Math.sqrt(6_000_000 / Math.max(1, w * h)));
+        for (int s = 3; s >= 1; s--) {
+            try {
+                Bitmap b = bitmap(w, h, seed, Math.min(s, sharpest));
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                b.compress(Bitmap.CompressFormat.PNG, 100, out);
+                b.recycle();
+                String t = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+                if (t.length() < (photo && s > 2 ? 250_000 : 400_000)) return t;
+            } catch (Throwable t) { return ""; }
+        }
+        return "";
     }
 
     private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(24 * 1024 * 1024) {

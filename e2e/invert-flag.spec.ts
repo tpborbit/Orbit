@@ -115,7 +115,7 @@ test('flag pages and find them under Flagged pages in the library', async ({ pag
   expect(doc.pages.map((p) => !!p.flagged)).toEqual([true, false, true, false, true])
 
   await page.goto('/#/documents')
-  await page.getByRole('button', { name: '⚑ Flagged pages' }).click()
+  await page.getByRole('button', { name: 'Flagged pages' }).click()
   await expect(page.getByTestId('flagged-page')).toHaveCount(3)
   await page.getByRole('button', { name: /page 3$/ }).click()
   await expect(page).toHaveURL(new RegExp(`page=${doc.pages[2].id}`))

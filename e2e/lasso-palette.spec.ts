@@ -5,7 +5,7 @@ type W = { __toClient: (a: number, b: number, c: number) => number[]; __ptr: (a:
 
 test('lasso recolour uses my palette (including colours I added)', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.waitForTimeout(500)
   await installPointer(page)

@@ -34,6 +34,7 @@ function NativeBoard({ board }: { board: Board }) {
       .then((m) => m.openNativeBoard(board))
       .then((r) => {
         if (r.reason === 'open' && r.docId) nav(`/doc/${r.docId}${r.pageId ? `?pageId=${r.pageId}` : ''}`, { replace: true })
+        else if (r.reason === 'go' && r.to) nav(r.to, { replace: true })
         else if (window.history.length > 1) nav(-1)
         else nav('/workspace')
       })

@@ -38,10 +38,12 @@ final class StickerPanel {
     private final int ink, panel, accent, line;
     private final Consumer<JSONObject> send;
     private final Runnable addFromPhotos;
+    /** circle something on the page to make a sticker of it */
+    Runnable fromPage;
     private Dialog dlg;
     private LinearLayout body;
     private TextView status;
-    private int tab = 0; // 0 Samut, 1 My stickers
+    static int tab = 0; // 0 Samut, 1 My stickers, 2 GIFs
     private boolean removing;
     private JSONArray packs, mine;
     /** the packs are drawn once per run of the app */
@@ -184,6 +186,14 @@ final class StickerPanel {
             add.setTextColor(accent);
             add.setOnClickListener(v -> addFromPhotos.run());
             bar.addView(add, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (fromPage != null) {
+                TextView page = text("From this page", 15, true);
+                page.setTextColor(accent);
+                page.setContentDescription("From this page");
+                page.setOnClickListener(v -> { if (dlg != null) dlg.dismiss(); fromPage.run(); });
+                bar.addView(page);
+                page.setPadding(0, px(10), px(16), px(10));
+            }
             if (mine != null && mine.length() > 0) {
                 TextView edit = text(removing ? "Done" : "Remove", 15, false);
                 edit.setTextColor(removing ? accent : ink);
@@ -192,7 +202,7 @@ final class StickerPanel {
             }
             body.addView(bar);
             if (mine == null) { status.setText("Loading your stickers…"); return; }
-            status.setText(mine.length() == 0 ? "Pictures you save as stickers appear here." : removing ? "Tap a sticker to remove it." : "Tap a sticker to add it to the page.");
+            status.setText(mine.length() == 0 ? "Make one from a drawing or a picture on your page, or add from Photos." : removing ? "Tap a sticker to remove it." : "Tap a sticker to add it to the page.");
             GridLayout g = grid(cols);
             for (int j = 0; j < mine.length(); j++) {
                 JSONObject it = mine.optJSONObject(j);

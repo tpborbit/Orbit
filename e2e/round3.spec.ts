@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { collectErrors, freshApp, installPointer, table, waitSaved } from './helpers'
+import { collectErrors, freshApp, installPointer, table, waitSaved, navItem } from './helpers'
 
 type Obj = { id: string; type: string; x: number; y: number; width: number; height: number; data: Record<string, unknown> }
 
@@ -37,7 +37,7 @@ const rectPath = (x: number, y: number, w: number, h: number): Array<[number, nu
 
 async function newBoard(page: Page) {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
 }
@@ -133,24 +133,24 @@ test('text: font and size from the toolbar', async ({ page }) => {
 
 test('folders: create, move a document in, browse with breadcrumb', async ({ page }) => {
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
-  await page.getByPlaceholder('e.g. Physics notes').fill('Biology')
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
+  await page.getByPlaceholder('Title', { exact: true }).fill('Biology')
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page).toHaveURL(/#\/doc\//)
   await page.goto('/#/documents')
   await page.getByTestId('new-folder').click()
   await page.getByLabel('Folder name').fill('Semester 1')
-  await page.getByTestId('create-folder').click()
+  await page.getByLabel('Folder name').press('Enter')
   await expect(page.getByTestId('folder-card')).toHaveCount(1)
-  await page.getByRole('button', { name: 'Document options' }).click()
-  await page.getByRole('button', { name: 'Move to folder…' }).click()
+  await page.getByRole('button', { name: 'Biology options' }).click()
+  await page.getByRole('menuitem', { name: 'Move to…' }).click()
   await page.getByTestId('folder-option').filter({ hasText: 'Semester 1' }).click()
   await expect(page.getByTestId('doc-card')).toHaveCount(0) // left the top level
   await page.getByRole('button', { name: 'Open folder Semester 1' }).click()
   await expect(page.getByTestId('doc-card')).toHaveCount(1)
   await expect(page.getByRole('navigation', { name: 'Folder path' })).toContainText('Semester 1')
-  await page.getByRole('button', { name: 'All documents' }).click()
-  await expect(page.getByTestId('folder-card')).toContainText('1 item')
+  await page.getByRole('navigation', { name: 'Folder path' }).getByRole('button', { name: 'Notebooks' }).click()
+  await expect(page.getByTestId('folder-card')).toContainText('1 notebook')
 })
 
 test('Study player can be dragged and stays where you put it', async ({ page }) => {
@@ -168,7 +168,7 @@ test('Study player can be dragged and stays where you put it', async ({ page }) 
   const p1 = (await page.getByLabel('Study With Me player').boundingBox())!
   expect(p1.y).toBeLessThan(200)
   expect(p1.x).toBeGreaterThan(500)
-  await page.getByRole('link', { name: 'Tasks' }).click()
+  await navItem(page, 'Tasks').click()
   const p2 = (await page.getByLabel('Study With Me player').boundingBox())!
   expect(Math.abs(p2.x - p1.x)).toBeLessThan(2)
   expect(Math.abs(p2.y - p1.y)).toBeLessThan(2)
@@ -178,19 +178,21 @@ test('Study player: previous / next video buttons', async ({ page }) => {
   await page.route(/youtube\.com|ytimg\.com|youtube-nocookie\.com|noembed/, (r) => r.abort())
   await freshApp(page, '/study')
   await page.getByRole('button', { name: 'Add a sample video' }).click()
+  // (a video's queue is its group, as on the iPad: add the second one to the sample's group)
+  await page.getByRole('button', { name: /^Lo-fi/ }).first().click()
   await page.getByRole('button', { name: 'Add video' }).first().click()
   await page.getByLabel('YouTube link').fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
-  await page.getByLabel('Title').fill('Second clip')
-  await page.getByTestId('save-video').click()
+  await page.getByTestId('ask-ok').click()
   const cards = page.getByRole('button', { name: /^Play / })
   await expect(cards).toHaveCount(2)
   await cards.first().click()
   const player = page.getByLabel('Study With Me player')
   // previous and next go round the list
   await expect(player).toContainText(/\S/)
-  const first = await player.innerText()
+  const title = async () => (await player.innerText()).split('\n')[0] // (the lines under it come and go with YouTube)
+  const first = await title()
   await player.getByRole('button', { name: 'Next video' }).click()
-  await expect.poll(() => player.innerText()).not.toBe(first)
+  await expect.poll(title).not.toBe(first)
   await player.getByRole('button', { name: 'Previous video' }).click()
-  await expect.poll(() => player.innerText()).toBe(first)
+  await expect.poll(title).toBe(first)
 })

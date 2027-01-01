@@ -44,6 +44,8 @@ export function formatBytes(n: number) {
 }
 
 export function downloadBlob(blob: Blob, filename: string) {
+  // the Android app's web view downloads nothing: the phone's share sheet instead
+  if ((window as { Capacitor?: { getPlatform?: () => string } }).Capacitor?.getPlatform?.() === 'android') return void shareOnAndroid(blob, filename)
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -52,6 +54,18 @@ export function downloadBlob(blob: Blob, filename: string) {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+/** a file for the share sheet: handed to Android in pieces (a zip of a folder can be big) */
+async function shareOnAndroid(blob: Blob, name: string) {
+  const { OrbitNative } = await import('../native')
+  const STEP = 3 * 256 * 1024 // a multiple of 3: each piece's base64 stands on its own
+  for (let at = 0, first = true; first || at < blob.size; at += STEP, first = false) {
+    const bytes = new Uint8Array(await blob.slice(at, at + STEP).arrayBuffer())
+    let bin = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    await OrbitNative.shareFile({ name, data: btoa(bin), first, last: at + STEP >= blob.size })
+  }
 }
 
 // ---- saves waiting on a timer, run at once when Orbit is left (switched away from, closed, put in the background):

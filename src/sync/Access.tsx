@@ -263,7 +263,7 @@ function WebApprovePage() {
         <div className="flex flex-col gap-3 p-5">
           <div className="text-[18px] font-semibold">Access request</div>
           {body}
-          <GlassButton size="sm" variant="ghost" className="self-start" onClick={() => nav('/settings')}>
+          <GlassButton size="sm" variant="ghost" className="self-start" onClick={() => nav('/settings?section=account')}>
             See everyone with access
           </GlassButton>
         </div>

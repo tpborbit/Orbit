@@ -5,7 +5,7 @@ type W = { __toClient: (a: number, b: number, c: number) => number[]; __ptr: (a:
 
 async function board(page: Page) {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.waitForTimeout(400)
   await installPointer(page)

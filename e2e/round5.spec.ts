@@ -28,7 +28,7 @@ async function pen(page: Page, pts: Array<[number, number]>, holdMs = 0, type = 
 
 async function newBoard(page: Page) {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
 }
@@ -126,22 +126,26 @@ test('zoom controls sit in the top row (with the header buttons), not under the 
 test('library: select several documents → favourite, move to a folder, link to a task, delete', async ({ page }) => {
   await freshApp(page, '/documents')
   for (const t of ['Bio', 'Chem', 'Physics']) {
-    await page.getByRole('button', { name: 'New notebook' }).click()
-    await page.getByPlaceholder('e.g. Physics notes').fill(t)
+    await page.getByRole('button', { name: 'New notebook' }).first().click()
+    await page.getByPlaceholder('Title', { exact: true }).fill(t)
     await page.getByRole('button', { name: 'Create' }).click()
     await expect(page).toHaveURL(/#\/doc\//)
     await page.goto('/#/documents')
   }
   await page.getByTestId('new-folder').click()
   await page.getByLabel('Folder name').fill('Science')
-  await page.getByTestId('create-folder').click()
+  await page.getByLabel('Folder name').press('Enter')
   await page.getByTestId('select-docs').click()
   await page.getByRole('button', { name: 'Select Bio' }).click()
   await page.getByRole('button', { name: 'Select Chem' }).click()
-  await expect(page.getByTestId('doc-select-bar')).toContainText('2 selected')
-  await page.getByTestId('doc-select-bar').getByRole('button', { name: 'Favourite' }).click()
+  await expect(page.getByRole('heading', { name: '2 selected' })).toBeVisible()
+  await page.getByRole('button', { name: 'Favourite', exact: true }).click()
   await expect.poll(async () => (await table<Doc>(page, 'documents')).filter((d) => d.favorite).length).toBe(2)
-  await page.getByTestId('doc-select-bar').getByRole('button', { name: 'Link to task' }).click()
+  // (favouriting ends the selection, as on the iPad)
+  await page.getByTestId('select-docs').click()
+  await page.getByRole('button', { name: 'Select Bio' }).click()
+  await page.getByRole('button', { name: 'Select Chem' }).click()
+  await page.getByRole('button', { name: 'Link to task' }).click()
   await page.getByRole('dialog').getByPlaceholder('Search').fill('Exam revision')
   await page.getByRole('dialog').getByRole('button', { name: 'New task' }).click()
   await expect.poll(async () => (await table<Task>(page, 'tasks'))[0]?.links?.length).toBe(2)
@@ -149,13 +153,13 @@ test('library: select several documents → favourite, move to a folder, link to
   await page.getByTestId('select-docs').click()
   await page.getByRole('button', { name: 'Select Bio' }).click()
   await page.getByRole('button', { name: 'Select Chem' }).click()
-  await page.getByTestId('doc-select-bar').getByRole('button', { name: 'Move' }).click()
+  await page.getByTestId('shell-select-move').click()
   await page.getByTestId('folder-option').filter({ hasText: 'Science' }).click()
   await expect.poll(async () => (await table<Doc>(page, 'documents')).filter((d) => d.folderId).length).toBe(2)
   await page.getByTestId('select-docs').click()
   await page.getByRole('button', { name: 'Select Physics' }).click()
-  await page.getByTestId('doc-select-bar').getByRole('button', { name: 'Delete' }).click()
-  await page.getByRole('button', { name: 'Delete', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Move to Recycle Bin' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Move to Recycle Bin' }).click()
   await expect.poll(async () => (await table<Doc>(page, 'documents')).length).toBe(2)
 })
 
@@ -185,8 +189,9 @@ test('pages: select several → link to a task, copy, delete; Open tab lists ope
 
   // the task opens its linked page
   await page.goto('/#/tasks')
-  await page.getByRole('tab', { name: /Inbox/ }).click()
+  await page.getByRole('button', { name: /^No date/ }).click()
   await page.getByText('Read pages 2 and 4', { exact: true }).click()
+  await page.getByRole('menuitem', { name: 'All details…' }).click()
   await expect(page.getByTestId('task-links')).toContainText('removed page') // page 2 was deleted
   await expect(page.getByTestId('task-links')).toContainText('page 2') // old page 4 is now page 2
 

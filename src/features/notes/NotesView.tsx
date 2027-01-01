@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { isAndroidApp } from '../../native'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { differenceInCalendarDays, format, isThisYear } from 'date-fns'
@@ -114,7 +115,7 @@ export function NotesView() {
           <NoteEditor key={selected.id} note={selected} onClose={() => select(null)} showBack={size === 'phone'} />
         ) : (
           <GlassPanel className="hidden md:block">
-            <EmptyState icon={<NotebookText size={26} />} title="Select or create a note" body="Type like the Notes app — or tap Markup and write with your Pencil." />
+            <EmptyState icon={<NotebookText size={26} />} title="Select or create a note" body={isAndroidApp ? 'Type — or tap Markup and write with your S Pen.' : 'Type like the Notes app — or tap Markup and write with your Pencil.'} />
           </GlassPanel>
         ))}
     </div>

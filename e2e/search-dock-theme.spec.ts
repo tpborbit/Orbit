@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { freshApp } from './helpers'
+import { freshApp, navItem } from './helpers'
 
 test('PDF: search words, highlight & jump; page sidebar scrolls', async ({ page }) => {
   await freshApp(page, '/documents')
@@ -33,7 +33,7 @@ test('Study player collapses to a small pill on any screen', async ({ page }) =>
   await freshApp(page, '/study')
   await page.getByRole('button', { name: 'Add a sample video' }).click()
   await page.getByRole('button', { name: /^Play / }).first().click()
-  await page.getByRole('link', { name: 'Tasks' }).click()
+  await navItem(page, 'Tasks').click()
   await page.getByRole('button', { name: 'Collapse player' }).click()
   const box = (await page.getByLabel('Study With Me player').boundingBox())!
   expect(box.height).toBeLessThan(80)
