@@ -131,9 +131,9 @@ async function openLibrary() {
 }
 
 /** Android: the Text panel's "My handwriting" (the iPad's editor gets the same list with the shell's state) */
-async function handwritingList() {
+export async function handwritingList() {
   const { summary } = await import('../handwriting/store')
-  return (await db.handwritings.orderBy('createdAt').toArray()).map((h) => {
+  return (await db.handwritings.orderBy('updatedAt').reverse().toArray()).map((h) => {
     const s = summary(h)
     return { id: s.id, name: s.name, learned: s.learned, isDefault: s.isDefault }
   })
@@ -181,7 +181,8 @@ async function buildConfig(doc: OrbitDocument, startPageId?: string): Promise<Na
       }),
     ).then((l) => l.filter((d) => d.title)),
     // Android: the Open tab's folders and notebooks (the iPad's editor gets them from its own library pages)
-    ...(isAndroidApp ? { library: await openLibrary(), handwritings: await handwritingList() } : {}),
+    ...(isAndroidApp ? // (a list that can't be read never keeps the notebook from opening)
+      { library: await openLibrary().catch(() => ({ folders: [], docs: [] })), handwritings: await handwritingList().catch(() => []) } : {}),
     inputMode: settings.inputMode,
     pressure: settings.pressure,
     snapToGrid: settings.snapToGrid,
