@@ -17,6 +17,8 @@ import { updateSettings } from '../../db/repo'
 import type { AccentName, CuteAccentName, InputMode, PaperColor, PaperPattern, PhoneUiSize, Settings, ThemePref, ToolbarItem } from '../../db/types'
 import { ACCENTS, ALWAYS_DARK, CUTE_ACCENTS, uiStyleOf } from '../../lib/accent'
 import { backupFileName, deleteAllData, exportBackup, importBackup } from '../../lib/backup'
+import { notebooksInCloud, setNotebooksInCloud } from '../../sync/held'
+import { checkFolders, chooseFolder, fillFolders, foldersOff, forgetFolderNotes, useFolders } from '../sync/folderSync'
 import { FONT_CHOICES, loadFont, normalizeFont } from '../../lib/fonts'
 import { pickFile } from '../../lib/files'
 import { downloadBlob, formatBytes } from '../../lib/util'
@@ -113,6 +115,15 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
   }
   const [desk, setDesk] = useState<null | 'deskLight' | 'deskDark'>(null)
   const bars = useBarRows(s, changed)
+  // Android: the one sync folder (features/sync/folderSync.ts)
+  const folders = useFolders()
+  const [folder, setFolder] = useState({ name: '', on: false })
+  useEffect(() => {
+    if (!isAndroidApp) return
+    void OrbitNative.syncSlots()
+      .then((r) => setFolder({ name: r.slots[0]?.folder ?? '', on: (r.wanted ?? r.on).length > 0 }))
+      .catch(() => {})
+  }, [tick, folders.on.length, folders.phase])
 
   useEffect(() => {
     FONT_CHOICES.forEach((f) => void loadFont(f.id))
@@ -322,7 +333,9 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
   // ---- sync & backup
   const left = sync.pending
   const card: { title: string; long: string; good: boolean; icon: ReactNode } = !signedIn
-    ? { title: `Only on this ${device}`, long: 'Sign in below to have your notes on your other devices too.', good: true, icon: <Smartphone size={22} /> }
+    ? folder.on
+      ? { title: 'Syncing with your folder', long: `On this ${device} and in “${folder.name}”.`, good: true, icon: <RefreshCw size={22} /> }
+      : { title: `Only on this ${device}`, long: 'Sign in below to have your notes on your other devices too.', good: true, icon: <Smartphone size={22} /> }
     : sync.state === 'syncing'
       ? { title: 'Syncing…', long: 'With your Samut account. You can go on working.', good: true, icon: <RefreshCw size={22} className="animate-spin" /> }
       : sync.state === 'offline'
@@ -377,7 +390,10 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     title: 'Notebooks are kept in',
     footer: `Notebooks are always saved on this ${device} first, also without internet.`,
     rows: [
-      signedIn && cap !== 0 ? choiceRow('Samut cloud', 'Also for the website', <BookOpen size={20} />, true, () => {}) : choiceRow(`Only this ${device}`, 'No syncing', <Smartphone size={20} />, true, () => {}),
+      ...(folder.on ? [choiceRow('Your folder', folder.name, <RefreshCw size={20} />, true, () => {})] : []),
+      ...(folder.on && (!signedIn || !notebooksInCloud())
+        ? []
+        : [signedIn && cap !== 0 ? choiceRow('Samut cloud', 'Also for the website', <BookOpen size={20} />, true, () => {}) : choiceRow(`Only this ${device}`, 'No syncing', <Smartphone size={20} />, true, () => {})]),
     ],
   })
   keepGroups.push({
@@ -414,6 +430,45 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
       ],
     })
 
+  if (isAndroidApp) {
+    const pick = async (on: boolean, another = false) => {
+      const got = await chooseFolder('other', on, another).catch(() => false)
+      if (on) toast(got ? 'Copying your notebooks. You can go on working.' : 'No folder chosen, so nothing changed')
+      changed()
+    }
+    const status =
+      folders.problem === 'folder'
+        ? 'Samut can’t reach the folder. Choose it again.'
+        : folders.phase === 'working'
+          ? `Copying… ${folders.done} of ${folders.total}`
+          : folders.phase === 'done'
+            ? 'Everything is in the folder'
+            : folders.out || folders.in
+              ? `${folders.out} to go to the folder, ${folders.in} to come`
+              : 'On'
+    keepGroups.push({
+      title: 'Sync folder',
+      footer: 'Samut never deletes a file in the folder. What you delete in Samut is also deleted on your other devices that use the folder. Pick a folder that another app keeps the same on your devices; some cloud apps don’t let a folder be picked. An iPad that opens the same folder can read it.',
+      rows: [
+        toggleRow('Sync with a folder', folder.on ? folder.name : 'Your notebooks, kept in a folder you choose', folder.on, (v) => void pick(v)),
+        ...(folder.name ? [buttonRow('Another folder', folder.name, 'Choose', () => void pick(true, true))] : []),
+        ...(folder.on ? [buttonRow('In the folder', status, 'Check now', () => void fillFolders().then(checkFolders).catch(() => {}))] : []),
+        ...(folder.on && signedIn
+          ? [
+              toggleRow('Keep notebooks out of your Samut account', 'Only once everything is in the folder', !notebooksInCloud(), (v) => {
+                if (!v) return void (setNotebooksInCloud(true), changed())
+                void checkFolders().then((r) => {
+                  if (r.phase !== 'done') return toast('Not everything is in your folder yet. Try again when it is.', 'error')
+                  setNotebooksInCloud(false)
+                  changed()
+                })
+              }),
+            ]
+          : []),
+      ],
+    })
+  }
+
   const doBackupAll = async () => {
     try {
       setBusy('Preparing backup…')
@@ -433,9 +488,17 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     if (!(await confirmDialog({ title: 'Replace all data with this backup?', body: `Everything currently in Samut on this ${device} will be replaced.`, confirmLabel: 'Restore', danger: true }))) return
     try {
       setBusy('Restoring…')
-      await importBackup(f)
+      // Android's sync folder waits until it is switched on again: then what was restored stays
+      const was = isAndroidApp ? await foldersOff(true) : []
+      try {
+        await importBackup(f)
+        if (was.length) await forgetFolderNotes()
+      } catch (e) {
+        for (const slot of was) await chooseFolder(slot, true)
+        throw e
+      }
       await flushNotes()
-      toast('Backup restored', 'success')
+      toast(was.length ? 'Backup restored. Your sync folder is off until you switch it on again.' : 'Backup restored', 'success')
       setTimeout(() => location.reload(), 600)
     } catch (e) {
       toast(`Restore failed: ${(e as Error).message}`, 'error')

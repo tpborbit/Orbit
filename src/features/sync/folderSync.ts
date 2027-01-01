@@ -1,7 +1,7 @@
 import Dexie, { type Table, type Transaction } from 'dexie'
 import { db } from '../../db/db'
 import { Capacitor } from '@capacitor/core'
-import { OrbitNative, isIosApp, trail } from '../../native'
+import { OrbitNative, isAndroidApp, isIosApp, trail } from '../../native'
 import { copyPictureToNative, ensureCopied } from '../../pdf/nativePdf'
 import { joinDocs } from '../../db/pagesMerge'
 import { create } from 'zustand'
@@ -10,6 +10,9 @@ import { bringFrom, fileCame } from '../../sync/bring'
 import { purgeTx, remoteTx, wipeTx } from '../../db/wipe'
 import { filesNeeded } from '../../db/trash'
 import type { CanvasObject, OrbitDocument } from '../../db/types'
+
+/** where there is a folder to keep in step with: the iPad and iPhone apps, and Android (one chosen folder) */
+const hasFolders = () => isIosApp || isAndroidApp
 
 /**
  * Sync folders: Orbit's library kept in a folder you pick in iCloud Drive, Google Drive, OneDrive or anywhere in
@@ -137,7 +140,7 @@ let slotsKnown = false
 let slotsWanted: string[] = []
 
 export async function syncSlotsOn(): Promise<string[]> {
-  if (!isIosApp) return []
+  if (!hasFolders()) return []
   try {
     const r = await OrbitNative.syncSlots()
     slotsOn = r.on
@@ -153,7 +156,7 @@ export async function syncSlotsOn(): Promise<string[]> {
 let watched = false
 /** note what is made, changed and deleted from here on */
 export function watchChanges() {
-  if (watched || !isIosApp) return
+  if (watched || !hasFolders()) return
   watched = true
   // a PDF or picture deleted for good: the folder must not bring it back
   db.files.hook('deleting', (pk, _obj, tx) => {
@@ -182,7 +185,7 @@ export function watchChanges() {
 
 /** at start: read the library from every sync folder, then keep in step with it */
 export async function startFolderSync() {
-  if (started || !isIosApp) return
+  if (started || !hasFolders()) return
   started = true
   watchChanges()
   keepInStep()
@@ -414,7 +417,7 @@ export async function chooseFolder(slot: string, on: boolean, home = false): Pro
 /** every sync folder off (another account starts here, or a backup was restored). `keep`: when one is switched on
  *  again, what is here now stays, whatever was deleted in the folder before */
 export async function foldersOff(keep = false): Promise<string[]> {
-  if (!isIosApp) return []
+  if (!hasFolders()) return []
   await syncSlotsOn()
   clearTimeout(soonTimer)
   const was = slotsWanted
