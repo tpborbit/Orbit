@@ -68,8 +68,8 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(Promise.race([net.catch(cached), slow.then((hit) => hit || net)]).then((r) => r || net))
     return
   }
-  if (/\.(woff2?|ttf)$/.test(url.pathname)) {
-    // fonts: from the cache, else download once and keep (works offline afterwards)
+  if (/\.(woff2?|ttf)$/.test(url.pathname) || /\/office\//.test(url.pathname)) {
+    // fonts, and the Word / PowerPoint reader (its addresses carry a version): from the cache, else download once and keep (works offline afterwards)
     e.respondWith(
       caches.match(req, { ignoreVary: true }).then(
         (hit) => hit || fetch(req).then((r) => { if (r.ok) { const copy = r.clone(); caches.open('orbit-fonts').then((c) => c.put(req, copy)) } return r }),

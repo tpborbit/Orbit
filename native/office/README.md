@@ -16,5 +16,6 @@ What the patches change:
 - Thai text in the PDF can be searched and copied (SARA AM, marks beside ป ฝ ฟ, the slides' text layer)
 - `crates/samut`: the two functions Samut calls, without the editors' windows
 
-To build again: `./build.sh <an empty folder>` (Rust with wasm32-unknown-unknown, about 30 minutes). Fonts: `fonts.py`
+To build again: `./build.sh <an empty folder>` (Rust with wasm32-unknown-unknown, about 30 minutes), then raise `V` in
+`src/import/officeWorker.ts`. Fonts: `fonts.py`
 (Sarabun and Noto Sans Thai from Fontsource; TH Sarabun New is only measured, never shipped).

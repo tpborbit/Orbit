@@ -2,6 +2,9 @@
  *  The reading and drawing is WebAssembly in public/office (see native/office/README.md). */
 const FONTS = ['Caladea-Bold', 'Caladea-BoldItalic', 'Caladea-Italic', 'Caladea-Regular', 'Carlito-Bold', 'Carlito-BoldItalic', 'Carlito-Italic', 'Carlito-Regular', 'LiberationMono-Bold', 'LiberationMono-Regular', 'LiberationSans-Bold', 'LiberationSans-BoldItalic', 'LiberationSans-Italic', 'LiberationSans-Regular', 'LiberationSerif-Bold', 'LiberationSerif-BoldItalic', 'LiberationSerif-Italic', 'LiberationSerif-Regular', 'NotoSansThai-Bold', 'NotoSansThai-Regular', 'SamutSarabun-Bold', 'SamutSarabun-BoldItalic', 'SamutSarabun-Italic', 'SamutSarabun-Regular', 'SamutSarabunPSK-Bold', 'SamutSarabunPSK-BoldItalic', 'SamutSarabunPSK-Italic', 'SamutSarabunPSK-Regular']
 
+/** raise it when public/office is built again: browsers keep the files by address */
+const V = '?v=1'
+
 interface Engine {
   default(o: { module_or_path: Promise<Response> | Response | ArrayBuffer }): Promise<unknown>
   font(bytes: Uint8Array): number
@@ -12,12 +15,12 @@ self.onmessage = async (e: MessageEvent<{ base: string; kind: 'word' | 'slides';
   const { base, kind, name, bytes } = e.data
   try {
     const get = async (f: string) => {
-      const r = await fetch(base + f)
+      const r = await fetch(base + f + V)
       if (!r.ok) throw new Error('offline')
       return r.arrayBuffer()
     }
     const [engine, wasm, ...fonts] = await Promise.all([
-      import(/* @vite-ignore */ `${base}samut_${kind}.js`) as Promise<Engine>,
+      import(/* @vite-ignore */ `${base}samut_${kind}.js${V}`) as Promise<Engine>,
       get(`samut_${kind}.wasm`),
       ...FONTS.map((f) => get(`fonts/${f}.ttf`)),
     ]).catch(() => {
