@@ -64,12 +64,13 @@ final class ToolPanels {
                 nm.setGravity(Gravity.CENTER);
                 b.addView(nm);
                 b.setPadding(0, ui.px(6), 0, ui.px(6));
-                b.setBackground(ui.ripple(k.equals(tool) ? ui.round(ui.wash(ui.dark ? 0.42 : 0.2), 12, false) : null, 12));
+                b.setBackground(ui.ripple(k.equals(tool) && !WriteText.on(s.getContext()) ? ui.round(ui.wash(ui.dark ? 0.42 : 0.2), 12, false) : null, 12));
                 b.setContentDescription(type[1]);
-                b.setOnClickListener(v -> { cfg.penType = k; s.setTool(k); pop[0].close(); });
+                b.setOnClickListener(v -> { WriteText.set(s.getContext(), false); cfg.penType = k; s.setTool(k); pop[0].close(); });
                 r.addView(b, ui.grow(-2));
             }
             c.addView(r);
+            writeToText(c, pop);
         }
         EdConfig.InkOpt o = cfg.ink.get(t[0]);
         double max = tool.equals("highlighter") ? 40 : tool.equals("brush") ? 24 : 14;
@@ -81,6 +82,32 @@ final class ToolPanels {
         c.addView(ui.toggle("Hold to make a shape", "Keep the pen still at the end of a line, box or circle", s.pages.pref("hold-shape", true), v -> s.pages.setPref("hold-shape", v)));
         c.addView(ui.toggle("Scratch to erase", "Scribble over ink to erase it", Scratch.on(s.getContext()), v -> Scratch.set(s.getContext(), v)));
         pop[0] = show(c, anchor, 344);
+    }
+
+    /** Write to text: what you write with it becomes typed text, in place */
+    private void writeToText(LinearLayout c, Ui.Pop[] pop) {
+        android.content.Context x = s.getContext();
+        View b = ui.menuRow(new Ui.Item("text-cursor-input", "Write to text", () -> { WriteText.set(x, true); cfg.penType = "ballpoint"; s.setTool("ballpoint"); pop[0].close(); }).sub("Turns into typed text as you write").on(WriteText.on(x)), null);
+        c.addView(b);
+        String f = WriteText.font(x);
+        TextView font = ui.chip((f == null ? "Font: as Text tool" : "Font: " + fontName(f)) + " ▾", false, null);
+        font.setContentDescription("Font for Write to text");
+        java.util.function.Consumer<String> pick = k -> {
+            WriteText.font(x, k);
+            font.setText((k == null ? "Font: as Text tool" : "Font: " + fontName(k)) + " ▾");
+        };
+        font.setOnClickListener(v -> {
+            List<Ui.Item> l = new ArrayList<>();
+            l.add(new Ui.Item(null, "As the Text tool", () -> pick.accept(null)).on(WriteText.font(x) == null));
+            for (String[] a : TextDraw.FONTS) l.add(new Ui.Item(null, a[1], () -> pick.accept(a[0])).on(a[0].equals(WriteText.font(x))));
+            l.add(new Ui.Item("search", "More fonts…", () -> { pop[0].close(); Fonts.more(s, WriteText.font(x), pick::accept); }));
+            ui.menu(font, "Font for Write to text", l, 240);
+        });
+        c.addView(font, ui.m(ui.size(-2, 40), 34, 0, 0, 6));
+        // (the reader on the device takes one language at a time)
+        c.addView(ui.hint("Writing is read in:"));
+        c.addView(ui.segments(new String[] {HandRead.LANGS[0][1], HandRead.LANGS[1][1]}, HandRead.LANGS[0][0].equals(s.prefs.getString("read-lang", "en-US")) ? 0 : 1, i -> s.prefs.edit().putString("read-lang", HandRead.LANGS[i][0]).apply()));
+        c.addView(ui.toggle("Write into text boxes", "Select a text box, then write on it", WriteText.intoBoxes(x), v -> WriteText.intoBoxes(x, v)));
     }
 
     // MARK: favourite pens (type, colour and size; up to five, kept on this device as the iPad keeps them)
@@ -124,6 +151,7 @@ final class ToolPanels {
                     if (o == null) return;
                     o.color = colour;
                     o.size = size;
+                    WriteText.set(s.getContext(), false);
                     cfg.penType = type;
                     s.setTool(type);
                     s.rebuild();

@@ -1303,6 +1303,11 @@ final class NotebookView extends View {
 
     // MARK: the selection
 
+    /** Write to text and writing into text boxes */
+    WriteText writeText;
+    /** the selected text box this pen stroke started in */
+    private String writeInto;
+    boolean penIsDown() { return drawing; }
     /** typed handwriting (the Text tool opens its words) */
     HandInk typedInk;
     private boolean openTyped() {
@@ -1442,6 +1447,16 @@ final class NotebookView extends View {
     void setPref(String k, boolean v) { getContext().getSharedPreferences("orbit", 0).edit().putBoolean(k, v).apply(); }
 
     /** on the selection's frame, dots or inside: start moving it */
+    /** on one of the selection's dots (sizing, turning): not writing */
+    private boolean onHandle(float x, float y) {
+        if (selBox == null) return false;
+        RectF r = screenBox();
+        float[] t = turnHandle(r);
+        if (Math.hypot(x - t[0], y - t[1]) < 20 * density) return true;
+        float reach = Math.max(8 * density, Math.min(14 * density, Math.min(r.width(), r.height()) * 0.3f));
+        for (float[] h : handles(r)) if (Math.hypot(x - h[0], y - h[1]) < reach) return true;
+        return false;
+    }
     private boolean grab(float x, float y) {
         if (selBox == null || selPage == null || sel.isEmpty()) return false;
         RectF r = screenBox();
@@ -1892,6 +1907,15 @@ final class NotebookView extends View {
             boolean side = pen && ((e.getButtonState() & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0 || tt == MotionEvent.TOOL_TYPE_ERASER);
             drawPointer = e.getPointerId(0);
             float x = e.getX(), y = e.getY();
+            writeInto = null;
+            if (writeText != null) writeText.penDown();
+            // a pen writing on the selected text box: the words go into the box (its handles still size and turn it)
+            if (!side && pen && writeText != null && WriteText.intoBoxes(getContext()) && cfg.isInk(tool) && !"highlighter".equals(tool) && sel.size() == 1 && selPage != null
+                    && pageAt(x, y, pt) == selPage && writeText.takes(model.objs.get(sel.get(0)), pt[0], pt[1]) && !onHandle(x, y)) {
+                writeInto = sel.get(0);
+                startStroke(e, 0);
+                return true;
+            }
             if (!side) {
                 // the frame of what's selected moves with any tool
                 if (selBox != null && (!cfg.isInk(tool) || !drawsWith(e, 0) || screenNear(x, y)) && grab(x, y)) return true;
@@ -2199,7 +2223,9 @@ final class NotebookView extends View {
             if (st != null) { pts = st; lined = true; }
         }
         // a scribble over ink: that ink is erased (scribble and all), one undo step
-        if (!lined && Scratch.on(getContext()) && Scratch.isScribble(pts, scale() / density)) {
+        boolean toText = writeText != null && !"pencil".equals(t) && !"highlighter".equals(t) && (writeInto != null || WriteText.on(getContext()));
+        // (writing into text has its own scratch-out)
+        if (!lined && !toText && Scratch.on(getContext()) && Scratch.isScribble(pts, scale() / density)) {
             List<String> hits = Scratch.targets(model, pts, page.owner, size);
             if (!hits.isEmpty()) {
                 Map<String, EdObj> gone = new HashMap<>();
@@ -2214,6 +2240,7 @@ final class NotebookView extends View {
         EdObj s = EdObj.newStroke(page.owner, model.nextZ(page.owner), pts, t, color, size, true);
         if (lined) try { s.j.getJSONObject("data").put("lined", true); } catch (Exception ignored) {}
         one(s);
+        if (toText) writeText.queue(s.id, page, writeInto);
     }
 
     // MARK: erasing

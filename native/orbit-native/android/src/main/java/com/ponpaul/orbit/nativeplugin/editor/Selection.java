@@ -305,7 +305,7 @@ final class Selection {
         else if (!Stickers.usable(items).isEmpty()) l.add(new Ui.Item("sticker", "Save as sticker", () -> Stickers.ask(s, items, at)));
         if (ink) {
             l.add(new Ui.Item("scan-text", "Read text", () -> new HandRead(s).read(items, false)));
-            l.add(new Ui.Item("text-cursor-input", "Convert to text", () -> new HandRead(s).read(items, true)));
+            l.add(new Ui.Item("text-cursor-input", "Convert to text", () -> s.writeText.convert(items)));
             l.add(new Ui.Item("square-pen", "Edit words", () -> editWords(items)));
             l.add(new Ui.Item("sticker", "Save as sticker", () -> {
                 android.graphics.RectF box = s.pages.selectionBox();
@@ -468,7 +468,7 @@ final class Selection {
         for (List<EdObj> l : lines) ink.addAll(l);
         EdConfig.Page p = s.pages.selPage;
         ui.toast("Reading…");
-        HandRead.reader(s.prefs.getString("read-lang", "en-US"), r -> HandRead.words(r, lines, 0, new StringBuilder(), t -> ConvertText.sheet(s, t, ink, p)), ui::toast);
+        HandRead.read(s, lines, t -> ConvertText.sheet(s, t, ink, p), ui::toast);
     }
 
     private void toHandwriting(List<EdObj> items) { s.pages.clearSelection(); s.hand.turnInto(items); }

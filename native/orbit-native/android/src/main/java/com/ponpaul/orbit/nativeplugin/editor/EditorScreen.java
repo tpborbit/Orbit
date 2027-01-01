@@ -51,6 +51,8 @@ public final class EditorScreen extends FrameLayout {
     final Typing typing;
     /** My handwriting */
     final HandInk hand;
+    /** Write to text, writing into text boxes */
+    final WriteText writeText;
     final SearchPanel search;
     final Recordings recordings;
     final PdfText pdfText;
@@ -106,6 +108,8 @@ public final class EditorScreen extends FrameLayout {
         typing = new Typing(this);
         hand = new HandInk(this);
         pages.typedInk = hand;
+        writeText = new WriteText(this);
+        pages.writeText = writeText;
         search = new SearchPanel(this);
         recordings = new Recordings(this);
         study = new StudyPlayer(this);

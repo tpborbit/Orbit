@@ -220,14 +220,15 @@ final class SearchPanel {
     private void readInk() {
         ink = true;
         ui.toast("Reading your handwriting…");
-        HandRead.reader(s.prefs.getString("read-lang", "en-US"), r -> next(r, 0), no -> { ink = false; ui.toast(no); });
+        next(0);
     }
-    private void next(com.google.mlkit.vision.digitalink.DigitalInkRecognizer r, int i) {
+    private void next(int i) {
         if (i >= s.cfg.pages.size()) { ink = false; go(); return; }
         EdConfig.Page p = s.cfg.pages.get(i);
         String k = key(p);
-        if (k.isEmpty() || read.containsKey(k)) { next(r, i + 1); return; }
-        HandRead.words(r, HandRead.lines(s.model.on(p.owner)), 0, new StringBuilder(), t -> { read.put(k, t); next(r, i + 1); });
+        if (k.isEmpty() || read.containsKey(k)) { next(i + 1); return; }
+        // Thai and English both, so either is found
+        HandRead.readBoth(s, HandRead.lines(s.model.on(p.owner)), t -> { read.put(k, t); next(i + 1); }, no -> { ink = false; ui.toast(no); });
     }
     void typeForTest(String t) { field.setText(t); }
 }
