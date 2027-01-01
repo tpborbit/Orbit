@@ -135,6 +135,20 @@ public class WriteTextTest {
         assertEquals("ballpoint", r.s.cfg.penType);
     }
 
+    /** Settings › Pencil & touch writes this same key (devicePrefs): the editor starts from it and changes it */
+    @Test public void pressureIsOneSetting() throws Exception {
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("orbit", 0).edit().putString("orbit-pencil-pressure", "firm").apply();
+        Rig r = rig("pressure");
+        assertEquals(NotebookView.gain("firm"), r.s.pages.pressureGain, 0.0001);
+        new BarSettings(r.s, r.s.bar).open(r.s.bar);
+        r.settle();
+        r.shot("panel");
+        assertTrue(says(r.s, "S Pen pressure"));
+        r.tap("Soft");
+        assertEquals("soft", r.s.prefs.getString("orbit-pencil-pressure", ""));
+        assertEquals(NotebookView.gain("soft"), r.s.pages.pressureGain, 0.0001);
+    }
+
     @Test public void scratchShape() throws Exception {
         EdObj zig = dense(0, 0, 30, 3, 2, 6, 32, 9, 4, 12, 34, 15), line = dense(0, 0, 10, 0, 20, 1, 30, 0, 40, 1, 50, 0);
         assertTrue(WriteText.isScratch(zig, 1));

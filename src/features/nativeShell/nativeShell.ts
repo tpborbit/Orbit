@@ -1168,7 +1168,7 @@ export function useNativeShellBridge() {
         // show the iPad's calendars (asks for access): then they can be picked in the event editor
         case 'connectCalendars': {
           const r = await connectDeviceCalendars().catch(() => 'denied' as const)
-          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: r === 'granted' ? 'Your iPad calendars are on' : 'Allow Samut in Settings → Privacy → Calendars' }) })
+          void OrbitNative.shellReply({ json: JSON.stringify({ kind: 'toast', text: r === 'granted' ? `Your ${isAndroidApp ? 'device' : 'iPad'} calendars are on` : 'Allow Samut in Settings → Privacy → Calendars' }) })
           break
         }
         // the native event editor: a new event or a change — title, place, times, repeat, alerts, colour, link, notes,
@@ -1599,7 +1599,7 @@ export function useNativeShellBridge() {
           break
         case 'deleteAccount':
           await deleteMyAccount()
-          toast('Your account and everything in Samut’s cloud are deleted. This iPad keeps its notes.', 'success', { duration: 8000 })
+          toast(`Your account and everything in Samut’s cloud are deleted. This ${isAndroidApp ? 'device' : 'iPad'} keeps its notes.`, 'success', { duration: 8000 })
           break
         // ---- Settings → Where your notes are kept: your own cloud folder (it's picked first when there's none)
         case 'keepIn': {

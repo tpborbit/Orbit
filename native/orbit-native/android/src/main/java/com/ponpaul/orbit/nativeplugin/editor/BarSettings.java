@@ -57,7 +57,7 @@ final class BarSettings {
         };
         fill[0].run();
         c.addView(modes);
-        c.addView(ui.head("Pencil pressure"));
+        c.addView(ui.head("S Pen pressure"));
         String[] feel = {"soft", "normal", "firm"};
         int felt = Math.max(0, Arrays.asList(feel).indexOf(s.getContext().getSharedPreferences("orbit", 0).getString("orbit-pencil-pressure", "normal")));
         c.addView(ui.segments(new String[] {"Soft", "Normal", "Firm"}, felt, i -> {
