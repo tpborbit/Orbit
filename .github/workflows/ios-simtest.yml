@@ -22,7 +22,7 @@ on:
 
 jobs:
   simtest:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 130
     steps:
       - uses: actions/checkout@v4
