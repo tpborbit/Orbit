@@ -9,6 +9,7 @@ async function setup(page: Page, who: { email: string; access: string; admin?: b
     ;(window as unknown as Record<string, unknown>).__orbitSyncBackend = {
       user: async () => (ls('__out', '0') === '1' ? null : { id: ls('__email', 'x'), email: ls('__email', 'x') }),
       access: async () => ls('__access', 'pending'),
+      isAdmin: async () => ls('__admin', '0') === '1',
       accessRequests: async () => (ls('__admin', '0') === '1' ? reqs() : null),
       reviewAccess: async (token: string, approve: boolean) => {
         if (ls('__admin', '0') !== '1') throw new Error('Only the Samut admin can do this. Sign in with the admin account.')

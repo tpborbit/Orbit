@@ -42,7 +42,7 @@ test('flashcards redesign: Anki import with a preview, decks as stacks at the bo
   await page.screenshot({ path: 'test-results/cards-import-preview.png' })
   await page.getByTestId('cards-import-confirm').click()
   const card = page.getByTestId('flashcards-card')
-  await expect(card).toContainText('3 cards to review today')
+  await expect(card).toContainText('3 cards to study today')
   await expect(card.getByTestId('deck-stack')).toContainText('Biochem · Glycolysis')
   await card.scrollIntoViewIfNeeded()
   await page.screenshot({ path: 'test-results/cards-today.png', fullPage: true })

@@ -43,7 +43,7 @@ test('hold a document and drag it into a folder, then back out via the breadcrum
   await folder(page, 'Semester 1')
   const card = page.getByTestId('doc-card').first()
   await holdDrag(page, await centre(card), await centre(page.getByTestId('folder-card')))
-  await expect(page.getByText(/“Biology” moved to Semester 1/)).toBeVisible()
+  await expect(page.getByText('Moved to Semester 1')).toBeVisible()
   await expect(page.getByTestId('doc-card')).toHaveCount(0)
   expect((await table<Doc>(page, 'documents'))[0].folderId).toBeTruthy()
   // dropping didn't open the document
@@ -70,7 +70,7 @@ test('Select mode: drag several picked documents into a folder at once', async (
   await page.getByRole('button', { name: 'Select A', exact: true }).click()
   await page.getByRole('button', { name: 'Select B', exact: true }).click()
   await holdDrag(page, await centre(page.getByRole('button', { name: 'Select A', exact: true })), await centre(page.getByTestId('folder-card')))
-  await expect(page.getByText(/2 documents moved to Exams/)).toBeVisible()
+  await expect(page.getByText('Moved to Exams')).toBeVisible()
   const docs = await table<Doc>(page, 'documents')
   expect(docs.every((d) => d.folderId)).toBe(true)
 })
@@ -101,7 +101,7 @@ test('new notebook and PDF import start in the open folder, and can be changed',
   await page.getByRole('button', { name: 'New notebook' }).first().click()
   // "Select a Location": back up to Year 1's level and tap Year 1
   await page.getByTestId('location-back').click()
-  await page.getByRole('button', { name: 'Folder Year 1' }).click()
+  await page.getByTestId('location-folder').filter({ hasText: 'Year 1' }).click()
   await expect(page.getByTestId('location-path')).toHaveText('Saving to: Documents › Year 1')
   await page.getByPlaceholder('Title', { exact: true }).fill('Timetable')
   await page.getByRole('button', { name: 'Create' }).click()

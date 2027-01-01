@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { freshApp, table, navItem } from './helpers'
+import { wake, freshApp, table, navItem } from './helpers'
 
 type Session = { mode: string; status: string; elapsedMs: number; taskId?: string }
 
@@ -18,19 +18,23 @@ test('focus timer: start, pause, resume, navigate, reload, complete, history', a
   // the installed clock runs in real time; stop it so slow page loads don't count
   await page.clock.pauseAt(new Date('2026-10-20T09:05:00'))
   await page.getByTestId('start').click()
-  await page.clock.runFor(60_000)
+  await page.clock.fastForward(60_000)
   await expect(display).toHaveText('24:00')
 
+  await wake(page)
   await page.getByTestId('pause').click()
-  await page.clock.runFor(5 * 60_000) // paused time doesn't count
+  await page.clock.fastForward(5 * 60_000) // paused time doesn't count
   await expect(display).toHaveText('24:00')
+  await wake(page)
   await page.getByTestId('resume').click()
-  await page.clock.runFor(60_000)
+  await page.clock.fastForward(60_000)
   await expect(display).toHaveText('23:00')
 
-  // Navigate away and back: session keeps running
+  // Navigate away and back: session keeps running (full screen first goes back to the tabs, as on the iPad)
+  await wake(page)
+  await page.getByTestId('focus-leave').click()
   await navItem(page, 'Tasks').click()
-  await page.clock.runFor(60_000)
+  await page.clock.fastForward(60_000)
   await expect(page.getByRole('button', { name: 'Open focus timer' })).toContainText('22:00')
   await navItem(page, 'Focus').click()
   await expect(display).toHaveText('22:00')
@@ -58,7 +62,7 @@ test('focus timer: start, pause, resume, navigate, reload, complete, history', a
   expect(sessions[0]).toMatchObject({ mode: 'focus', status: 'completed', elapsedMs: 25 * 60_000 })
   expect(sessions[0].taskId).toBeTruthy()
   const today = page.getByTestId('focus-today-line')
-  await expect(today).toContainText(/25\s?min.*1 session/)
+  await expect(today).toContainText(/25m today.*1 session/)
   await today.click()
   await expect(page.getByTestId('session-row')).toHaveCount(1)
 })

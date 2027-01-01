@@ -441,16 +441,16 @@ export function DocumentsPage() {
         />
         <PaperChips>
           <nav aria-label="Folder path" className="contents">
-            <PaperChip on={view === 'library' && !current} onClick={() => openFolder('')}>
-              <span data-drop-folder="" className="flex items-center gap-1.5">
+            <PaperChip on={view === 'library' && !current} onClick={() => openFolder('')} data-drop-folder="">
+              <span className="flex items-center gap-1.5">
                 <BookText size={14} /> Notebooks
               </span>
             </PaperChip>
             {path.map((f) => (
               <span key={f.id} className="flex items-center gap-1.5">
                 <ChevronRight size={13} className="text-[var(--text-3)]" />
-                <PaperChip on={f.id === current && view === 'library'} onClick={() => openFolder(f.id)}>
-                  <span data-drop-folder={f.id} className="flex items-center gap-1.5" aria-label={`Folder ${f.name}`}>
+                <PaperChip on={f.id === current && view === 'library'} onClick={() => openFolder(f.id)} data-drop-folder={f.id}>
+                  <span className="flex items-center gap-1.5" aria-label={`Folder ${f.name}`}>
                     <Folder size={14} fill={f.color} color={f.color} /> {f.name}
                   </span>
                 </PaperChip>
@@ -524,7 +524,8 @@ export function DocumentsPage() {
                           picked={picked.includes(d.id)}
                           onOpen={(el) => (selecting ? toggle(d.id) : open(d, el))}
                           onMenu={(el) => docMenu(d, el)}
-                          onDrop={(to) => void move([d.id], [], to)}
+                          onDrop={(to) => (selecting ? void move(picked, pickedFolders, to).then(endSelect) : void move([d.id], [], to))}
+                          dragLabel={selecting && picked.length > 1 ? `${picked.length} documents` : undefined}
                         />
                       ))}
                     </div>

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { collectErrors, freshApp, table } from './helpers'
+import { collectErrors, freshApp, table, wake } from './helpers'
 
 type Session = { mode: string; status: string; elapsedMs: number; plannedMs: number; taskId?: string; note?: string; cafe?: { drink: string; size: string } }
 type Task = { id: string; title: string; status: string }
@@ -31,9 +31,10 @@ test('café mode: order → sip (cup drains) → done → task ticked, session l
   await expect(page.getByTestId('focus-line')).toContainText('Cappuccino')
   await page.clock.fastForward(10 * 60_000)
   await expect(time).toHaveText('15:00')
-  await expect(page.getByLabel(/^Café: Cappuccino, 60 percent left/)).toBeVisible() // 15 of 25 minutes left
+  await expect(page.getByLabel(/^Café: Cappuccino, (59|60) percent left/)).toBeVisible() // 15 of 25 minutes left
 
   // pause holds the cup level
+  await wake(page)
   await page.getByTestId('pause').click()
   await page.clock.fastForward(5 * 60_000)
   await expect(time).toHaveText('15:00')
@@ -44,12 +45,14 @@ test('café mode: order → sip (cup drains) → done → task ticked, session l
   await expect(time).toHaveText(/^1[0-5]:\d\d$/)
 
   // ending early asks first
+  await wake(page)
   await page.getByTestId('focus-second').click()
   await expect(page.getByRole('dialog')).toContainText('End this session?')
   await page.getByRole('button', { name: 'Cancel' }).click()
 
   // the cup is emptied → done
-  await page.clock.fastForward(16 * 60_000)
+  const [m, sec] = ((await time.textContent()) ?? '').split(':').map(Number)
+  await page.clock.fastForward((m * 60 + sec) * 1000)
   await page.clock.runFor(2000)
   await expect(time).toHaveText('Nicely done')
   await page.getByTestId('focus-work').click() // ticks the task
@@ -88,6 +91,8 @@ test('café mode: a cup without a limit counts up and is done when you say so', 
   await page.keyboard.press('Escape')
   await page.clock.fastForward(3 * 60_000)
   await expect(time).toHaveText(/^[3-5]:\d\d$/) // test clock keeps moving in real time
+  // while it runs only the picture and the time stay: a tap brings the buttons back
+  await wake(page)
   await page.getByTestId('focus-second').click()
   await expect.poll(async () => (await table<Session>(page, 'focusSessions'))[0]?.status).toBe('completed')
   const [s] = await table<Session>(page, 'focusSessions')

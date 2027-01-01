@@ -8,7 +8,7 @@ test('flashcards: make a deck by pasting, study it, cards come back later', asyn
   // no decks yet: the first deck is typed right on Today (design: Make your first deck)
   await card.getByTestId('cards-first-input').fill('Atropine :: muscarinic antagonist\nยาลดไข้ – พาราเซตามอล\nnot a card')
   await card.getByTestId('cards-first-make').click()
-  await expect(card).toContainText('2 cards to review today')
+  await expect(card).toContainText('2 cards to study today')
   await expect(card.getByTestId('deck-stack')).toContainText('Atropine')
   await card.getByTestId('cards-study-all').click()
   await settled(page)
@@ -18,7 +18,7 @@ test('flashcards: make a deck by pasting, study it, cards come back later', asyn
   await page.getByRole('button', { name: /^Good, back in/ }).click()
   await page.keyboard.press(' ')
   await page.keyboard.press('4')
-  await expect(page.getByText(/2 cards reviewed/)).toBeVisible()
+  await expect(page.getByTestId('card-done')).toContainText('2 remembered')
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(card).toContainText('All caught up')
   const due = await page.evaluate(

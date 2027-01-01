@@ -53,7 +53,7 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
   // edit a calendar event → saved back to that calendar
   await page.getByTestId('schedule-block').filter({ hasText: 'Team meeting' }).click()
   await settled(page)
-  await expect(page.getByTestId('event-calendar')).toContainText('Work')
+  await expect(page.getByTestId('event-editor').getByRole('button', { name: 'Calendar', exact: true })).toContainText('Work')
   await page.getByLabel('Title').fill('Team meeting (room 4)')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByTestId('schedule-block').filter({ hasText: 'Team meeting (room 4)' })).toBeVisible()
@@ -62,18 +62,18 @@ test('device calendars: connect, see events in the Planner, edit one, add one to
   // a repeating event is shown but changed in the calendar app
   await page.getByTestId('schedule-block').filter({ hasText: 'Daily stand-up' }).click()
   await settled(page)
-  await expect(page.getByTestId('event-calendar')).toContainText('Repeating events')
+  await expect(page.getByTestId('event-editor')).toContainText('Repeating events')
   await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Close', exact: true }).last().click()
+  await page.keyboard.press('Escape')
 
   // new event → choose the Work calendar (read-only calendars aren't offered)
   await page.getByRole('button', { name: 'Add event' }).click()
   await settled(page)
-  const target = page.getByTestId('event-target')
-  await expect(target.locator('option')).toHaveText(['Samut', 'Work · paul@company.com'])
-  await target.selectOption('work')
+  await page.getByTestId('event-editor').getByRole('button', { name: 'Calendar', exact: true }).click()
+  await expect(page.getByRole('menuitem')).toHaveText([/Samut/, /Work/])
+  await page.getByRole('menuitem', { name: /Work/ }).click()
   await page.getByLabel('Title').fill('Client call')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByTestId('event-save').click()
   await expect(page.getByTestId('schedule-block').filter({ hasText: 'Client call' })).toBeVisible()
   expect((await mockEvents(page)).find((e) => e.title === 'Client call')?.calendarId).toBe('work')
 
