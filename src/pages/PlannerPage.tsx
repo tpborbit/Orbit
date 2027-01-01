@@ -200,8 +200,8 @@ function DayView({ date, onGo, onEvent }: { date: string; onGo: (k: string) => v
   const list = (
     <PaperSection title="To plan">
       <label className="flex min-h-12 items-center justify-between gap-2">
-        <span className="text-[13px] font-semibold text-[var(--text-2)]">Go to</span>
-        <input type="date" className="pp-field min-h-10" value={date} onChange={(e) => e.target.value && onGo(e.target.value)} aria-label="Go to" />
+        <span className="whitespace-nowrap text-[13px] font-semibold text-[var(--text-2)]">Go to</span>
+        <input type="date" className="pp-field min-h-10 min-w-0" value={date} onChange={(e) => e.target.value && onGo(e.target.value)} aria-label="Go to" />
       </label>
       {!!allDay.length && (
         <div className="flex flex-wrap items-center gap-1 text-[12px] font-medium text-[var(--text-2)]">
