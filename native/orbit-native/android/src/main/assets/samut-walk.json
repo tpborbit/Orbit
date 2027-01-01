@@ -71,6 +71,10 @@
   "tablet": [
    "tablet",
    "แท็บเล็ต"
+  ],
+  "computer": [
+   "computer",
+   "คอมพิวเตอร์"
   ]
  },
  "tours": [
@@ -311,6 +315,10 @@
    "phone": [
     "Write or draw here with your finger.",
     "เขียนหรือวาดตรงนี้ด้วยนิ้ว"
+   ],
+   "web": [
+    "Write or draw here. No pen with you? Tap **Next**.",
+    "เขียนหรือวาดตรงนี้ ถ้าไม่มีปากกา แตะ **ถัดไป**"
    ]
   },
   "undo": {

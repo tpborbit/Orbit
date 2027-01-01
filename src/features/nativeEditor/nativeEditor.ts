@@ -3,6 +3,7 @@
  * with Orbit's own pens ported to Swift (native/orbit-ink — tested against src/canvas/ink.ts).
  * This file hands a document to it and stores what comes back, exactly like the classic editor
  * would (same objects in db.canvasObjects), so sync, Android and the web see the changes. */
+import { walkCommand, walkEditorOpened } from '../walk/bridge'
 import { boardDoc, boardSize } from '../../db/boardDoc'
 import { setTranscribeLang, transcribe, transcribeLang } from '../recording/transcribe'
 import { db } from '../../db/db'
@@ -597,6 +598,9 @@ export async function openNativeEditor(
         const rec = useRecorder.getState()
         const play = usePlayback.getState()
         switch (c.cmd) {
+          case 'walk':
+            await walkCommand(c as unknown as { event?: string; tour?: string; back?: string }, doc.id, send)
+            break
           case 'remember-page':
             {
               const pid = (c as unknown as { pageId?: string }).pageId
@@ -1713,6 +1717,7 @@ export async function openNativeEditor(
         sendSnapshots()
         void sendFocus()
         prewarmNext(doc.id, () => !closed)
+        void walkEditorOpened(doc.id, send)
       }
       OrbitNative.openEditor({ config: JSON.stringify(config) }).then(opened, async (e) => {
         // it was let go in the meantime (memory): the whole notebook after all

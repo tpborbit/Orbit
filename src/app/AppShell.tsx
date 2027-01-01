@@ -1,6 +1,5 @@
-import { CustomIcon } from '../features/icons/customIcons'
 import { useEffect, useState, type ReactNode } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { PaperTabs, PhoneBar } from './paper/Frame'
 import { AskHost, MenuHost } from './paper'
 import { listenForBack } from './paper/back'
@@ -9,8 +8,7 @@ import { useMedia } from '../lib/useMedia'
 import { useSettings } from '../stores/settings'
 import { uiStyleOf } from '../lib/accent'
 import { PanelLeftClose, PanelLeftOpen, Timer } from 'lucide-react'
-import { orderNav } from './nav'
-import { useSettings as useNavSettings } from '../stores/settings'
+import { SidebarNav } from './SidebarNav'
 import { cx, formatClock } from '../lib/util'
 import { MODE_LABEL, useFocus } from '../stores/focus'
 import { remaining } from '../lib/timer'
@@ -23,6 +21,7 @@ import { nativeShellEnabled, useNativeShell, useNativeShellBridge } from '../fea
 import { isAndroidApp, isIosApp, OrbitNative } from '../native'
 import { watchReminders } from '../features/tasks/reminders'
 import { HelpHost } from '../features/help/help'
+import { WalkHost } from '../features/walk/Walk'
 import { setGate } from '../features/nativeShell/nativeGate'
 
 /** the tabbed notebook of the app icon */
@@ -44,12 +43,7 @@ function OrbitMark({ size = 28 }: { size?: number }) {
   )
 }
 
-function useNav() {
-  return orderNav(useNavSettings().navOrder)
-}
-
 function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
-  const NAV = useNav()
   const openCount = useOpenDocs((s) => s.ids.length)
   return (
     <aside
@@ -64,24 +58,7 @@ function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => vo
         {expanded && <span className="text-[19px] font-semibold tracking-tight">Samut</span>}
       </div>
       <nav className="scroll-y no-scrollbar flex flex-1 flex-col gap-0.5 px-2">
-        {NAV.map((n) => (
-          <NavLink
-            key={n.to}
-            to={n.to}
-            end={n.to === '/'}
-            title={expanded ? undefined : n.label}
-            className={({ isActive }) =>
-              cx(
-                'glass-control flex h-11 items-center gap-3 rounded-[12px] text-[15px] font-medium',
-                expanded ? 'px-3' : 'justify-center',
-                isActive ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'text-[var(--text-2)]',
-              )
-            }
-          >
-            <CustomIcon k={`nav:${n.to}`} size={20} fallback={n.icon(20)} />
-            {expanded && <span className="truncate">{n.label}</span>}
-          </NavLink>
-        ))}
+        <SidebarNav expanded={expanded} />
         {openCount > 0 && (
           // open notebooks stay one tap away — also when the sidebar is collapsed
           <div className="mt-3 border-t hairline pt-2" data-testid="sidebar-open-docs">
@@ -252,6 +229,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <MenuHost />
       <AskHost />
       <HelpHost />
+      {!shell.active && !shellWait && <WalkHost />}
     </div>
   )
 }

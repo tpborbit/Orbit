@@ -632,6 +632,9 @@ final class ToolPanels {
         return h;
     }
 
-    void tape(View anchor) { washi(anchor, s.pages.washiStyle(), w -> { s.pages.setWashiStyle(w); s.rebuild(); }); }
+    void tape(View anchor) {
+        washi(anchor, s.pages.washiStyle(), w -> { s.pages.setWashiStyle(w); s.rebuild(); });
+        Walk.arrived(s, "tape");
+    }
     void washi(View anchor, Washi st, Consumer<Washi> save) { new Tape(s).panel(anchor, st, save); }
 }
