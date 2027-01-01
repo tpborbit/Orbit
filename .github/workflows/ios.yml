@@ -63,7 +63,7 @@ jobs:
 
   compile:
     if: ${{ inputs.check_only && !inputs.setup }}
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -90,7 +90,7 @@ jobs:
 
   testflight:
     if: ${{ !inputs.check_only && !inputs.setup }}
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     permissions:
       contents: read
