@@ -508,12 +508,16 @@ public final class EditorScreen extends FrameLayout {
         EdConfig.Page p = pages.pageAt(e.getX(), e.getY(), at);
         if (p == null || e.getClipData() == null) return false;
         if (getContext() instanceof Activity) ((Activity) getContext()).requestDragAndDropPermissions(e);
-        for (int i = 0; i < e.getClipData().getItemCount(); i++) {
-            android.content.ClipData.Item it = e.getClipData().getItemAt(i);
+        drop(e.getClipData(), p, at);
+        return true;
+    }
+    /** what was dropped, at that place on the page */
+    void drop(android.content.ClipData c, EdConfig.Page p, double[] at) {
+        for (int i = 0; i < c.getItemCount(); i++) {
+            android.content.ClipData.Item it = c.getItemAt(i);
             if (it.getUri() != null) pictures.addAt(it.getUri(), p, at[0], at[1] + i * 30);
             else if (it.getText() != null) typing.put(p, at[0], at[1], it.getText().toString());
         }
-        return true;
     }
 
     // MARK: recording

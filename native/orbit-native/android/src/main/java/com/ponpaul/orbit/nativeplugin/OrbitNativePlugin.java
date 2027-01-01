@@ -164,7 +164,8 @@ public class OrbitNativePlugin extends Plugin {
             android.view.Window w = getActivity().getWindow();
             if (on) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            call.resolve();
+            // (what the window now says, for the self-test)
+            call.resolve(new JSObject().put("on", (w.getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0));
         });
     }
 

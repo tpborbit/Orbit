@@ -281,7 +281,10 @@ final class ExportSheet {
     }
     static void progress(EditorScreen s, double v) { if (bar != null) bar.set(v); }
 
+    /** self-test: takes the next made files instead of sharing them */
+    static java.util.function.Consumer<JSONObject> proofTake;
     static void exported(EditorScreen s, JSONObject d) {
+        if (proofTake != null) { java.util.function.Consumer<JSONObject> t = proofTake; proofTake = null; t.accept(d); return; }
         if (busy != null) { busy.close(); busy = null; }
         String err = d.optString("error", "");
         if (!err.isEmpty()) { s.ui.toast("Couldn't export: " + err); return; }
