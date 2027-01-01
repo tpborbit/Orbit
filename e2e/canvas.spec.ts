@@ -6,7 +6,7 @@ type Obj = { id: string; type: string; x: number; y: number; width: number; heig
 test('infinite canvas: create, draw, text, shape, move, zoom, undo/redo, persist', async ({ page }) => {
   const errors = await collectErrors(page)
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await expect(page.locator('[data-testid=canvas] canvas').first()).toBeVisible()
   await page.waitForTimeout(400)
@@ -83,7 +83,7 @@ test('infinite canvas: create, draw, text, shape, move, zoom, undo/redo, persist
 
 test('eraser: whole-stroke and partial erase edit the stroke model (not white paint)', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.waitForTimeout(500)
   await installPointer(page)
@@ -103,7 +103,7 @@ test('eraser: whole-stroke and partial erase edit the stroke model (not white pa
 
 test('pinch zoom with two fingers', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.waitForTimeout(500)
   await page.evaluate(() => {
@@ -124,7 +124,7 @@ test('pinch zoom with two fingers', async ({ page }) => {
 
 test('strokes can be selected by tap and by lasso, then deleted', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.waitForTimeout(500)
   await installPointer(page)

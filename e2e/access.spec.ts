@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { navItem } from './helpers'
 
 /** fake server with invite-only access; state lives in localStorage so it survives reloads */
 async function setup(page: Page, who: { email: string; access: string; admin?: boolean }) {
@@ -54,7 +55,7 @@ test('a new account waits for approval and gets in once approved', async ({ page
   await page.evaluate(() => localStorage.setItem('__access', 'approved'))
   await page.getByRole('button', { name: 'Check again' }).click()
   await expect(page.getByTestId('auth-gate')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Tasks' }).first()).toBeVisible()
+  await expect(navItem(page, 'Tasks')).toBeVisible()
 })
 
 test('a declined account sees a message and can only sign out', async ({ page }) => {

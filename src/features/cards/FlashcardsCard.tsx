@@ -7,7 +7,7 @@ import { format, parseISO } from 'date-fns'
 import { ArrowLeftRight, Bell, BellOff, BellRing, CircleCheck, FileText, Gauge, Layers, List, ListChecks, Package, Pencil, Play, Plus, RotateCcw, Share2, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { db } from '../../db/db'
 import type { Flashcard } from '../../db/types'
-import { PaperButton, PaperField, askText, openMenu, useHold, type MenuItem } from '../../app/paper'
+import { PaperButton, askText, openMenu, useHold, type MenuItem } from '../../app/paper'
 import { confirmDialog } from '../../components/glass'
 import { toast } from '../../components/glass/toast'
 import { useSettings } from '../../stores/settings'
@@ -284,7 +284,21 @@ function FirstDeck({ onAdd }: { onAdd: () => void }) {
         }}
       >
         <b>Make your first deck</b>
-        <PaperField value={text} onChange={(e) => setText(e.target.value)} placeholder="Atropine :: muscarinic antagonist" aria-label="Atropine :: muscarinic antagonist" data-testid="cards-first-input" />
+        {/* a textarea: a pasted list keeps its lines, one card each (Enter still makes the deck) */}
+        <textarea
+          className="pp-field resize-none"
+          rows={Math.min(5, Math.max(1, text.split('\n').length))}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.shiftKey || text.includes('\n') || e.nativeEvent.isComposing) return
+            e.preventDefault()
+            void make()
+          }}
+          placeholder="Atropine :: muscarinic antagonist"
+          aria-label="Atropine :: muscarinic antagonist"
+          data-testid="cards-first-input"
+        />
         <div>
           <PaperButton variant="primary" type="submit" data-testid="cards-first-make">
             Make deck

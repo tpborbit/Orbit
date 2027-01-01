@@ -4,34 +4,36 @@ import { freshApp } from './helpers'
 /** use the real first-run defaults (Cute mode + ginger cat) instead of the plain test look */
 const realFirstRun = (page: Page) => page.addInitScript(() => ((window as unknown as Record<string, unknown>).__orbitFirstRunDefaults = null))
 
-test('planner: the middle button names the day you are on and jumps back to today', async ({ page }) => {
+test('planner: the header names the day you are on and Today jumps back', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-10-21T09:00:00') })
   await freshApp(page, '/planner')
+  // (as on the iPad: the button says Today, the line above the title says where you are)
   const mid = page.getByTestId('planner-current')
+  const where = page.getByTestId('page-header').locator('.pp-eyebrow')
   await expect(mid).toHaveText('Today')
-  await page.getByRole('button', { name: 'Next' }).click()
-  await expect(mid).toHaveText('Tomorrow')
-  await page.getByRole('button', { name: 'Next' }).click()
-  await expect(mid).not.toHaveText(/Today|Tomorrow|Yesterday/)
-  await expect(mid).toHaveText(/^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}$/) // e.g. "Sat 24 Oct"
+  await expect(where).toHaveText('Wednesday 21 October 2026')
+  await page.getByRole('button', { name: 'Next day' }).click()
+  await expect(where).toHaveText('Thursday 22 October 2026')
   await mid.click()
-  await expect(mid).toHaveText('Today')
-  await page.getByRole('button', { name: 'Previous' }).click()
-  await expect(mid).toHaveText('Yesterday')
+  await expect(where).toHaveText('Wednesday 21 October 2026')
+  await page.getByRole('button', { name: 'Previous day' }).click()
+  await expect(where).toHaveText('Tuesday 20 October 2026')
   // week + month views
   await mid.click()
   await page.getByRole('radio', { name: 'Week' }).click()
-  await expect(mid).toHaveText('This week')
-  await page.getByRole('button', { name: 'Next' }).click()
-  await expect(mid).toHaveText('Next week')
+  await expect(where).toHaveText('19 Oct – 25 Oct 2026')
+  await page.getByRole('button', { name: 'Next week' }).click()
+  await expect(where).toHaveText('26 Oct – 1 Nov 2026')
   await page.getByRole('radio', { name: 'Month' }).click()
-  await expect(mid).not.toHaveText('This month')
+  await page.getByRole('button', { name: 'Next month' }).click()
+  await expect(where).toHaveText('November 2026')
   await mid.click()
-  await expect(mid).toHaveText('This month')
+  await expect(where).toHaveText('October 2026')
 })
 
 test('sidebar menu: Notebooks is second by default; order can be changed in Settings and reset', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 820 })
-  await freshApp(page, '/settings')
+  await freshApp(page, '/settings?section=menu')
   const side = page.getByRole('complementary', { name: 'Primary' })
   const labels = () => side.getByRole('link').evaluateAll((els) => els.map((e) => (e.getAttribute('title') ?? e.textContent ?? '').trim()))
   await expect.poll(async () => (await labels()).slice(0, 2).join('|')).toMatch(/Home.*\|.*Notebooks/)
@@ -63,7 +65,7 @@ test('pets congratulate when focus ends and encourage when the break ends', asyn
   await page.getByTestId('start').click()
   await page.clock.fastForward(25 * 60_000)
   await page.clock.runFor(2000)
-  await expect(page.getByTestId('timer-display')).toHaveText(/^0[45]:\d\d$/) // on the break now
+  await expect(page.getByTestId('focus-line')).toContainText('your break has started') // on the break now
   await expect(cat).toHaveAttribute('data-mode', 'proud')
   await expect(cat.getByTestId('pet-bubble')).toHaveText(/focus|did it|proud/i)
   await expect(cat.getByTestId('pet-confetti')).toBeVisible()

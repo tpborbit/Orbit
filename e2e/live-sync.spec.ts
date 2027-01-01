@@ -75,7 +75,7 @@ test('live notes: ink written on one device appears on the other while the note 
   const srv = fakeServer()
   const a = await device(browser, srv)
   await a.goto('/#/documents')
-  await a.getByRole('button', { name: 'New notebook' }).click()
+  await a.getByRole('button', { name: 'New notebook' }).first().click()
   await a.getByRole('button', { name: 'Create' }).click()
   await expect(a.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   const url = a.url()

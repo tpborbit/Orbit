@@ -440,21 +440,23 @@ export function DocumentsPage() {
           data-testid="library-search"
         />
         <PaperChips>
-          <PaperChip on={view === 'library' && !current} onClick={() => openFolder('')}>
-            <span data-drop-folder="" className="flex items-center gap-1.5">
-              <BookText size={14} /> Notebooks
-            </span>
-          </PaperChip>
-          {path.map((f) => (
-            <span key={f.id} className="flex items-center gap-1.5">
-              <ChevronRight size={13} className="text-[var(--text-3)]" />
-              <PaperChip on={f.id === current && view === 'library'} onClick={() => openFolder(f.id)}>
-                <span data-drop-folder={f.id} className="flex items-center gap-1.5" aria-label={`Folder ${f.name}`}>
-                  <Folder size={14} fill={f.color} color={f.color} /> {f.name}
-                </span>
-              </PaperChip>
-            </span>
-          ))}
+          <nav aria-label="Folder path" className="contents">
+            <PaperChip on={view === 'library' && !current} onClick={() => openFolder('')}>
+              <span data-drop-folder="" className="flex items-center gap-1.5">
+                <BookText size={14} /> Notebooks
+              </span>
+            </PaperChip>
+            {path.map((f) => (
+              <span key={f.id} className="flex items-center gap-1.5">
+                <ChevronRight size={13} className="text-[var(--text-3)]" />
+                <PaperChip on={f.id === current && view === 'library'} onClick={() => openFolder(f.id)}>
+                  <span data-drop-folder={f.id} className="flex items-center gap-1.5" aria-label={`Folder ${f.name}`}>
+                    <Folder size={14} fill={f.color} color={f.color} /> {f.name}
+                  </span>
+                </PaperChip>
+              </span>
+            ))}
+          </nav>
           <span className="w-2" />
           <PaperChip on={view === 'favourites'} onClick={() => setView(view === 'favourites' ? 'library' : 'favourites')}>
             <span className="flex items-center gap-1.5">

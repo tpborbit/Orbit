@@ -4,7 +4,7 @@ import { drawLocal, freshApp, installPointer, table, waitSaved } from './helpers
 type Doc = { pages: Array<{ id: string }> }
 test('removing a page can be undone (toolbar Undo or the notification), ink and all', async ({ page }) => {
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)

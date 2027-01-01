@@ -5,7 +5,7 @@ type Obj = { type: string; x: number; y: number; width: number; height: number; 
 
 test('rectangle shape: corner roundness from the shape options and on a selected rectangle', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
   await page.keyboard.press('s')
@@ -32,7 +32,7 @@ test('rectangle shape: corner roundness from the shape options and on a selected
 
 test('Rounded image crop: adjustable corners, kept when reopened', async ({ page }) => {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   const png = await page.evaluate(() => {
     const c = document.createElement('canvas')

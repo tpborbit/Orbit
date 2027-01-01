@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { freshApp, table } from './helpers'
+import { freshApp, table, navItem } from './helpers'
 
 /** a small PNG made in the browser */
 async function png(page: Page, color = '#ff66aa') {
@@ -17,12 +17,12 @@ async function png(page: Page, color = '#ff66aa') {
 }
 
 test('sidebar and toolbar icons: built-in icon, imported image, reset', async ({ page }) => {
-  await freshApp(page, '/settings')
+  await freshApp(page, '/settings?section=icons')
   // sidebar: Tasks → built-in study icon
   await page.getByRole('button', { name: 'Change icon for Tasks' }).click()
   await expect(page.getByTestId('icon-picker')).toBeVisible()
   await page.getByTestId('builtin-icon').first().click()
-  const nav = page.getByRole('link', { name: 'Tasks' }).first()
+  const nav = navItem(page, 'Tasks')
   await expect(nav.locator('img')).toHaveCount(1)
   // toolbar: Pen → my own picture
   await page.getByRole('button', { name: 'Change icon for Pen (fountain / ballpoint / brush)', exact: true }).click()
@@ -35,11 +35,11 @@ test('sidebar and toolbar icons: built-in icon, imported image, reset', async ({
   await expect.poll(async () => ((await table<{ customIcons?: Record<string, { kind: string }> }>(page, 'settings'))[0].customIcons?.['tool:pen']?.kind)).toBe('image')
   // used in the editor toolbar
   await page.goto('/#/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await expect(page.getByTestId('toolbar-tools').getByRole('button', { name: /^Pen/ }).first().locator('img')).toHaveCount(1)
   // reset
-  await page.goto('/#/settings')
+  await page.goto('/#/settings?section=icons')
   await page.getByRole('button', { name: 'Change icon for Tasks' }).click()
   await page.getByTestId('icon-reset').click()
   await expect(nav.locator('img')).toHaveCount(0)
@@ -48,14 +48,14 @@ test('sidebar and toolbar icons: built-in icon, imported image, reset', async ({
 
 test('folder icon and document cover (emoji and picture)', async ({ page }) => {
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
-  await page.getByPlaceholder('e.g. Physics notes').fill('Maths')
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
+  await page.getByPlaceholder('Title', { exact: true }).fill('Maths')
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page).toHaveURL(/#\/doc\//)
   await page.goBack()
   await page.getByTestId('new-folder').click()
   await page.getByLabel('Folder name').fill('Fun')
-  await page.getByTestId('create-folder').click()
+  await page.getByLabel('Folder name').press('Enter')
   // folder → emoji
   await page.getByRole('button', { name: 'Folder options' }).click()
   await page.getByRole('button', { name: 'Change icon…' }).click()
@@ -79,7 +79,7 @@ test('folder icon and document cover (emoji and picture)', async ({ page }) => {
 })
 
 test('imported icon: crop it to a heart (or circle, star…) before using it', async ({ page }) => {
-  await freshApp(page, '/settings')
+  await freshApp(page, '/settings?section=icons')
   await page.getByRole('button', { name: 'Change icon for Planner' }).click()
   const fc = page.waitForEvent('filechooser')
   await page.getByTestId('icon-import').click()
@@ -144,5 +144,5 @@ test('imported icon: crop it to a heart (or circle, star…) before using it', a
   expect(px.corner[3]).toBe(0) // outside the heart: see-through
   expect(px.bottomCorner[3]).toBe(0)
   // shown in the sidebar
-  await expect(page.getByRole('link', { name: 'Planner' }).first().locator('img')).toHaveCount(1)
+  await expect(navItem(page, 'Planner').locator('img')).toHaveCount(1)
 })

@@ -5,7 +5,7 @@ test.use({ viewport: { width: 384, height: 854 }, hasTouch: true, isMobile: true
 
 test('phone portrait (S22 Ultra): tools are reachable, top bar does not overlap, page starts below the toolbar', async ({ page }) => {
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   // every tool button is a real, tappable size (not squeezed to nothing)
@@ -37,10 +37,10 @@ test('phone toolbar size setting: Small / Medium / Large change the bars; page s
   await freshApp(page, '/settings')
   const heights: Record<string, number> = {}
   for (const size of ['Large', 'Medium', 'Small']) {
-    await page.goto('/#/settings')
+    await page.goto('/#/settings?section=bars')
     await page.getByRole('radio', { name: size, exact: true }).click()
     await page.goto('/#/documents')
-    await page.getByRole('button', { name: 'New notebook' }).click()
+    await page.getByRole('button', { name: 'New notebook' }).first().click()
     await page.getByRole('button', { name: 'Create' }).click()
     await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
     const bar = (await page.getByTestId('main-toolbar').boundingBox())!

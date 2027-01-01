@@ -4,7 +4,7 @@ import { freshApp } from './helpers'
 test('page sidebar shows the current page without scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 820 })
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   const list = page.getByTestId('page-sidebar')

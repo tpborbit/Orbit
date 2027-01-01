@@ -28,7 +28,7 @@ async function pen(page: Page, pts: Array<[number, number]>, holdMs = 0, type = 
 
 async function newBoard(page: Page) {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
 }
@@ -126,15 +126,15 @@ test('zoom controls sit in the top row (with the header buttons), not under the 
 test('library: select several documents → favourite, move to a folder, link to a task, delete', async ({ page }) => {
   await freshApp(page, '/documents')
   for (const t of ['Bio', 'Chem', 'Physics']) {
-    await page.getByRole('button', { name: 'New notebook' }).click()
-    await page.getByPlaceholder('e.g. Physics notes').fill(t)
+    await page.getByRole('button', { name: 'New notebook' }).first().click()
+    await page.getByPlaceholder('Title', { exact: true }).fill(t)
     await page.getByRole('button', { name: 'Create' }).click()
     await expect(page).toHaveURL(/#\/doc\//)
     await page.goto('/#/documents')
   }
   await page.getByTestId('new-folder').click()
   await page.getByLabel('Folder name').fill('Science')
-  await page.getByTestId('create-folder').click()
+  await page.getByLabel('Folder name').press('Enter')
   await page.getByTestId('select-docs').click()
   await page.getByRole('button', { name: 'Select Bio' }).click()
   await page.getByRole('button', { name: 'Select Chem' }).click()
@@ -185,7 +185,7 @@ test('pages: select several → link to a task, copy, delete; Open tab lists ope
 
   // the task opens its linked page
   await page.goto('/#/tasks')
-  await page.getByRole('tab', { name: /Inbox/ }).click()
+  await page.getByRole('button', { name: /^No date/ }).click()
   await page.getByText('Read pages 2 and 4', { exact: true }).click()
   await expect(page.getByTestId('task-links')).toContainText('removed page') // page 2 was deleted
   await expect(page.getByTestId('task-links')).toContainText('page 2') // old page 4 is now page 2

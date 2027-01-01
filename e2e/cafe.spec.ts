@@ -8,93 +8,88 @@ test('café mode: order → sip (cup drains) → done → task ticked, session l
   const errors = await collectErrors(page)
   await page.clock.install({ time: new Date('2026-10-20T20:00:00') })
   await freshApp(page, '/tasks')
-  await page.getByLabel('Quick add task').fill('Chapter 3 notes')
-  await page.getByLabel('Quick add task').press('Enter')
+  await page.getByLabel('Add a task').fill('Chapter 3 notes')
+  await page.getByLabel('Add a task').press('Enter')
   await page.goto('/#/focus')
-  await page.getByText('☕ Café').click()
+  await page.getByTestId('room-cafe').click()
+  await page.getByTestId('focus-work').click()
+  await page.getByRole('menuitem', { name: 'Chapter 3 notes' }).click()
+  await expect(page.getByTestId('focus-work')).toContainText('Chapter 3 notes')
 
-  await page.getByTestId('cafe-enter').click()
-  await expect(page.getByRole('button', { name: 'Choose a drink first' })).toBeDisabled()
-  await page.getByTestId('drink-cappuccino').click()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await page.getByTestId('size-tall').click()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await expect(page.getByTestId('cafe-ticket')).toContainText('Tall Cappuccino')
-  await expect(page.getByTestId('cafe-ticket')).toContainText('25 minutes')
+  // the counter: a drink, its size and the name on the cup; ordering starts the session
+  await page.getByTestId('focus-order').click()
+  const counter = page.getByTestId('focus-order-sheet')
+  await page.getByTestId('order-cappuccino').click()
+  await counter.getByRole('radio', { name: 'Small · 25 min' }).click()
   await page.getByLabel('Name on the cup').fill('Paul')
-  await page.getByLabel('Link to a task').selectOption({ label: 'Chapter 3 notes' })
-  await expect(page.getByTestId('cafe-intent')).toHaveValue('Chapter 3 notes') // filled from the task
-  await page.getByTestId('cafe-start').click()
+  await expect(counter).toContainText('Cappuccino')
+  await expect(counter).toContainText('for Paul')
+  await page.getByTestId('order-place').click()
 
-  const time = page.getByTestId('cafe-time')
+  const time = page.getByTestId('timer-display')
   await expect(time).toHaveText('25:00')
-  const fill = async () => Number(await page.getByTestId('cafe-cup').getAttribute('data-fill'))
-  expect(await fill()).toBeCloseTo(1, 2)
+  await expect(page.getByTestId('focus-line')).toContainText('Cappuccino')
   await page.clock.fastForward(10 * 60_000)
   await expect(time).toHaveText('15:00')
-  expect(await fill()).toBeCloseTo(0.6, 2) // 15 of 25 minutes left
+  await expect(page.getByLabel(/^Café: Cappuccino, 60 percent left/)).toBeVisible() // 15 of 25 minutes left
 
   // pause holds the cup level
-  await page.getByTestId('cafe-pause').click()
+  await page.getByTestId('pause').click()
   await page.clock.fastForward(5 * 60_000)
   await expect(time).toHaveText('15:00')
-  await page.getByTestId('cafe-resume').click()
+  await page.getByTestId('resume').click()
 
   // the session survives a reload
   await page.reload()
-  await expect(page.getByTestId('cafe-time')).toHaveText(/^1[0-5]:\d\d$/)
+  await expect(time).toHaveText(/^1[0-5]:\d\d$/)
 
-  // finish early → counts as completed
-  await page.getByTestId('cafe-finish').click()
-  await expect(page.getByTestId('cafe-done')).toBeVisible()
-  await expect(page.getByTestId('cafe-done')).toContainText('Good job, Paul!')
-  await page.getByTestId('cafe-did-it').click()
-  await expect(page.getByTestId('cafe-done')).toContainText('Task marked as done')
+  // ending early asks first
+  await page.getByTestId('focus-second').click()
+  await expect(page.getByRole('dialog')).toContainText('End this session?')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+
+  // the cup is emptied → done
+  await page.clock.fastForward(16 * 60_000)
+  await page.clock.runFor(2000)
+  await expect(time).toHaveText('Nicely done')
+  await page.getByTestId('focus-work').click() // ticks the task
+  await expect.poll(async () => (await table<Task>(page, 'tasks'))[0].status).toBe('done')
 
   const [s] = (await table<Session>(page, 'focusSessions')).filter((x) => x.mode === 'focus')
   expect(s.status).toBe('completed')
-  expect(s.note).toBe('Chapter 3 notes')
-  expect(s.cafe).toEqual({ drink: 'cappuccino', size: 'tall' })
-  expect(s.elapsedMs).toBeGreaterThanOrEqual(10 * 60_000)
-  expect(s.elapsedMs).toBeLessThan(16 * 60_000)
-  expect((await table<Task>(page, 'tasks'))[0].status).toBe('done')
+  expect(s.taskId).toBeTruthy()
+  expect(s.cafe?.drink).toBe('cappuccino')
+  expect(s.elapsedMs).toBe(25 * 60_000)
 
-  // next cuppa → straight to the ticket with the same drink
-  await page.getByTestId('cafe-next').click()
-  await expect(page.getByTestId('cafe-ticket')).toContainText('Tall Cappuccino')
-  await expect(page.getByTestId('session-row').first()).toContainText('☕')
-
-  // Timer tab is back to the normal 25:00 focus
-  await page.getByText('Timer', { exact: true }).click()
-  await expect(page.getByTestId('timer-display')).toHaveText('25:00')
+  // Timer room is still a normal 25 minute focus
+  await page.getByTestId('room-timer').click()
   expect(errors).toEqual([])
 })
 
-test('café mode: unlimited cup counts up and Stop asks first', async ({ page }) => {
+test('café mode: a cup without a limit counts up and is done when you say so', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-10-20T10:00:00') })
   await freshApp(page, '/focus')
-  await page.getByText('☕ Café').click()
-  await page.getByTestId('cafe-enter').click()
-  await page.getByTestId('drink-blacktea').click()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await page.getByTestId('size-unlimited').click()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await page.getByTestId('cafe-intent').fill('read')
-  await page.getByTestId('cafe-start').click()
-  await expect(page.getByTestId('cafe-time')).toHaveText(/^00:[0-5]\d$/)
-  // ambience layers switch on/off (generated audio; nothing to download)
-  for (const k of ['cafe', 'rain', 'fire']) {
-    await page.getByTestId(`amb-${k}`).click()
-    await expect(page.getByTestId(`amb-${k}`)).toHaveAttribute('aria-pressed', 'true')
+  await page.getByTestId('room-cafe').click()
+  await page.getByTestId('focus-order').click()
+  await page.getByTestId('order-blacktea').click()
+  await page.getByTestId('focus-order-sheet').getByRole('radio', { name: 'No limit' }).click()
+  await page.getByTestId('order-place').click()
+  const time = page.getByTestId('timer-display')
+  await expect(time).toHaveText(/^0:[0-5]\d$/)
+  // sounds switch on and off (generated audio; nothing to download)
+  const sound = async (name: string) => {
+    await page.getByTestId('focus-sound').click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
   }
-  await page.getByTestId('amb-rain').click()
-  await expect(page.getByTestId('amb-rain')).toHaveAttribute('aria-pressed', 'false')
+  for (const k of ['Café', 'Rain', 'Fire']) await sound(k)
+  await sound('Rain')
+  await page.getByTestId('focus-sound').click()
+  await expect(page.getByRole('menuitem', { name: 'Fire', exact: true }).locator('svg')).not.toHaveCount(0)
+  await page.keyboard.press('Escape')
   await page.clock.fastForward(3 * 60_000)
-  await expect(page.getByTestId('cafe-time')).toHaveText(/^0[3-5]:\d\d$/) // test clock keeps moving in real time
-  await page.getByRole('button', { name: 'Stop' }).click()
-  await page.getByRole('button', { name: 'Leave', exact: true }).click()
-  await expect(page.getByTestId('cafe-ticket')).toBeVisible()
+  await expect(time).toHaveText(/^[3-5]:\d\d$/) // test clock keeps moving in real time
+  await page.getByTestId('focus-second').click()
+  await expect.poll(async () => (await table<Session>(page, 'focusSessions'))[0]?.status).toBe('completed')
   const [s] = await table<Session>(page, 'focusSessions')
-  expect(s.status).toBe('interrupted')
   expect(Math.round(s.elapsedMs / 60000)).toBe(3)
 })

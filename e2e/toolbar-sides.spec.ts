@@ -5,7 +5,7 @@ const SHOTS = process.env.SHOTS
 
 async function newNotebook(page: Page) {
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
 }
@@ -126,7 +126,7 @@ test.describe('iPad', () => {
   })
 
   test('Settings → Toolbar position', async ({ page }) => {
-    await freshApp(page, '/settings')
+    await freshApp(page, '/settings?section=bars')
     await page.getByRole('radiogroup', { name: 'Toolbar position' }).getByRole('radio', { name: 'Bottom' }).click()
     expect(await page.evaluate(() => localStorage.getItem('orbit-toolbar-side'))).toBe('bottom')
   })

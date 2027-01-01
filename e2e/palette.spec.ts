@@ -3,7 +3,7 @@ import { freshApp } from './helpers'
 
 async function newBoard(page: Page) {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await page.keyboard.press('p')
 }

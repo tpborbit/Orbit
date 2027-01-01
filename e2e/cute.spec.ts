@@ -13,7 +13,7 @@ test('Cute mode: rounded font, chunky icons, pill buttons, pastel accent; off re
   await expect.poll(() => accent(page)).toBe('#8ee0c0')
   const look = await page.evaluate(() => {
     const icon = document.querySelector('svg.lucide')!
-    const btn = document.querySelector('.glass-btn')!
+    const btn = document.querySelector('.set-pill, .pp-btn')!
     return {
       font: getComputedStyle(document.body).fontFamily,
       stroke: getComputedStyle(icon).strokeWidth,

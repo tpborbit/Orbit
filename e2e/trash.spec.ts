@@ -6,8 +6,8 @@ type Doc = { id: string; title: string; folderId?: string }
 type Trash = { id: string; kind: string; name: string; deletedAt: string }
 
 async function newNotebook(page: Page, title: string) {
-  await page.getByRole('button', { name: 'New notebook' }).click()
-  await page.getByPlaceholder('e.g. Physics notes').fill(title)
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
+  await page.getByPlaceholder('Title', { exact: true }).fill(title)
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page).toHaveURL(/#\/doc\//)
   await page.goto('/#/documents')
@@ -38,7 +38,7 @@ test('delete → Recycle Bin → restore; delete for good; folder goes with its 
   await page.goto('/#/documents')
   await page.getByTestId('new-folder').click()
   await page.getByLabel('Folder name').fill('Science')
-  await page.getByTestId('create-folder').click()
+  await page.getByLabel('Folder name').press('Enter')
   await page.getByTestId('select-docs').click()
   await page.getByRole('button', { name: 'Select Chem' }).click()
   await page.getByTestId('doc-select-bar').getByRole('button', { name: 'Move' }).click()

@@ -3,7 +3,7 @@ import { freshApp, settled, table } from './helpers'
 
 async function notebook(page: Page) {
   await freshApp(page, '/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   const list = page.getByTestId('page-sidebar')

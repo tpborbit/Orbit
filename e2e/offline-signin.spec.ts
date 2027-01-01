@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { navItem } from './helpers'
 
 /* Real Supabase client (no fake backend): the saved sign-in must open Orbit without internet. */
 const KEY = 'sb-xxpwplhjtanrtpxlfsnd-auth-token'
@@ -28,7 +29,7 @@ test('no internet (requests fail): signed-in device opens straight into Samut', 
   await setup(page, { savedSignIn: true })
   await page.route('**/*.supabase.co/**', (r) => r.abort('internetdisconnected'))
   await page.reload()
-  await expect(page.getByRole('link', { name: 'Tasks' }).first()).toBeVisible({ timeout: 4000 })
+  await expect(navItem(page, 'Tasks')).toBeVisible({ timeout: 4000 })
   await expect(page.getByTestId('auth-gate')).toHaveCount(0)
   // still there a while later (no late lock-out)
   await page.waitForTimeout(2000)
@@ -41,7 +42,7 @@ test('Wi-Fi without internet (requests hang): still opens straight away', async 
     /* never answers */
   })
   await page.reload()
-  await expect(page.getByRole('link', { name: 'Tasks' }).first()).toBeVisible({ timeout: 4000 })
+  await expect(navItem(page, 'Tasks')).toBeVisible({ timeout: 4000 })
   await page.waitForTimeout(9000) // past the 8 s check timeout
   await expect(page.getByTestId('auth-gate')).toHaveCount(0)
 })

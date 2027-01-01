@@ -558,7 +558,10 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
               c.title,
               <div className="set-row set-indent">
                 <span className="set-cal-dot" style={{ background: c.color }} />
-                <span className="set-label set-grow">{c.title}</span>
+                <span className="set-label set-grow">
+                  {c.title}
+                  {!c.writable && <span className="set-sub"> · read-only</span>}
+                </span>
                 <PaperToggle label={c.title} on={!cal.hidden.includes(c.id)} onChange={(v) => setCalendarShown(c.id, v)} />
               </div>,
             ),

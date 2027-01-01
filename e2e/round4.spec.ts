@@ -53,7 +53,7 @@ const fingerTap = async (page: Page, x: number, y: number, si = 0) => {
 
 async function newBoard(page: Page) {
   await freshApp(page, '/workspace')
-  await page.getByRole('button', { name: 'New board' }).click()
+  await page.getByRole('button', { name: 'New board' }).first().click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
   await installPointer(page)
 }
@@ -296,8 +296,8 @@ test('pages: copy a PDF page with its ink and paste it into another notebook; ex
 
   // new notebook (3 pages) and paste after page 1
   await page.goto('/#/documents')
-  await page.getByRole('button', { name: 'New notebook' }).click()
-  await page.getByPlaceholder('e.g. Physics notes').fill('Target')
+  await page.getByRole('button', { name: 'New notebook' }).first().click()
+  await page.getByPlaceholder('Title', { exact: true }).fill('Target')
   await page.locator('input[type=number]').fill('3')
   await page.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByTestId('editor')).toHaveAttribute('data-ready', 'true')
