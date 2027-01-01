@@ -916,6 +916,34 @@ extension EditorViewController {
                     SelfTest.log(ok ? "shell settings account & calendars PASS" : "shell settings account & calendars FAIL")
                 }
             }),
+            ("native shell: import Word and PowerPoint, docx", {
+                guard let r = OrbitShell.root else { return }
+                let src = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("thai.docx")
+                guard FileManager.default.fileExists(atPath: src.path) else { SelfTest.log("own reader SKIP (no sample)"); return }
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Thai docx.docx")
+                try? FileManager.default.removeItem(at: tmp)
+                try? FileManager.default.copyItem(at: src, to: tmp)
+                r.go("/documents")
+                OrbitShell.command("importPaths", ["paths": [tmp.path], "names": ["Thai docx.docx"], "folderId": ""])
+                SelfTest.busy += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 20) { // (it says PASS or FAIL itself: office.ts)
+                    SelfTest.picture("own-reader-docx"); SelfTest.busy -= 1
+                }
+            }),
+            ("native shell: import Word and PowerPoint, pptx", {
+                guard let r = OrbitShell.root else { return }
+                let src = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("thai.pptx")
+                guard FileManager.default.fileExists(atPath: src.path) else { SelfTest.log("own reader SKIP (no sample)"); return }
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Thai pptx.pptx")
+                try? FileManager.default.removeItem(at: tmp)
+                try? FileManager.default.copyItem(at: src, to: tmp)
+                r.go("/documents")
+                OrbitShell.command("importPaths", ["paths": [tmp.path], "names": ["Thai pptx.pptx"], "folderId": ""])
+                SelfTest.busy += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 20) { // (it says PASS or FAIL itself: office.ts)
+                    SelfTest.picture("own-reader-pptx"); SelfTest.busy -= 1
+                }
+            }),
             ("native shell: import and open a Thai PDF", {
                 guard let r = OrbitShell.root else { return }
                 let src = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest-thai.pdf")

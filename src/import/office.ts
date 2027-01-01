@@ -1,7 +1,8 @@
 import { OrbitNative, isIosApp } from '../native'
 
-/** Word and PowerPoint files: turned into a PDF on the device, then imported like any PDF. On iPad and iPhone iPadOS's own
- * Office viewer draws them (Samut's own reader when it can't); elsewhere Samut's own reader does (officeWorker.ts). */
+/** Word and PowerPoint files: turned into a PDF on the device, then imported like any PDF. Samut's own
+ * reader does it (officeWorker.ts). On iPad and iPhone Apple's Office viewer is there for a file it can't read: it draws
+ * most, but without table colours, and Thai in other fonts that run out of their boxes. */
 export const OFFICE_EXT = /\.(docx?|pptx?|txt)$/i
 export const isTextFile = (f: File) => /\.txt$/i.test(f.name) || f.type === 'text/plain'
 export const isOfficeFile = (f: File) =>
@@ -20,15 +21,17 @@ function toB64(bytes: Uint8Array) {
 /** the Office file as a PDF file with the same name (….pdf) */
 export async function officeToPdf(f: File): Promise<File> {
   if (isTextFile(f)) return textToPdf(f)
-  if (appleViewer) {
+  try {
+    return asPdf(await ownReader(f), f)
+  } catch (e) {
+    if (!appleViewer || /password/.test(String(e))) throw e
     try {
       const { data } = await OrbitNative.officeToPdf({ data: toB64(new Uint8Array(await f.arrayBuffer())), name: f.name })
       return asPdf(fromB64(data), f)
     } catch {
-      /* Samut's own reader below */
+      throw e
     }
   }
-  return asPdf(await ownReader(f), f)
 }
 
 const asPdf = (bytes: Uint8Array, f: File) => new File([bytes as BlobPart], f.name.replace(OFFICE_EXT, '') + '.pdf', { type: 'application/pdf' })
@@ -55,16 +58,23 @@ export function officeTrouble(raw: string): string {
 const LONGEST = 120_000
 async function ownReader(f: File): Promise<Uint8Array> {
   const bytes = await f.arrayBuffer()
+  const start = performance.now()
+  const test = (window as unknown as { __orbitSelfTest?: boolean }).__orbitSelfTest
   const worker = new Worker(new URL('./officeWorker.ts', import.meta.url), { type: 'module' })
   let timer = 0
   try {
     return await new Promise<Uint8Array>((done, fail) => {
       const no = (raw: string) => {
         console.warn('office:', raw)
+        if (test) console.log(`ORBITTEST own reader ${f.name} FAIL (${raw})`)
         fail(new Error(officeTrouble(raw)))
       }
       timer = window.setTimeout(() => no('took too long'), LONGEST)
-      worker.onmessage = (e: MessageEvent<{ pdf?: Uint8Array; error?: string }>) => (e.data.pdf ? done(e.data.pdf) : no(e.data.error ?? ''))
+      worker.onmessage = (e: MessageEvent<{ pdf?: Uint8Array; error?: string }>) => {
+        if (!e.data.pdf) return no(e.data.error ?? '')
+        if (test) console.log(`ORBITTEST own reader ${f.name} PASS (${Math.round(e.data.pdf.length / 1024)} KB in ${Math.round(performance.now() - start)} ms)`)
+        done(e.data.pdf)
+      }
       worker.onerror = (e) => no(e.message || 'the reader stopped')
       worker.postMessage({ base: new URL('office/', document.baseURI.split('#')[0]).href, kind: officeKind(f.name, f.type), name: f.name, bytes }, [bytes])
     })
