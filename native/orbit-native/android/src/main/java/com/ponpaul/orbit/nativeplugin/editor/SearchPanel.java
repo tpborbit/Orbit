@@ -32,6 +32,9 @@ final class SearchPanel {
     private int at = -1;
     /** what the handwriting on a page says (read once, again after it changes) */
     private static final Map<String, String> read = new HashMap<>();
+    /** the words in each picture, by its file */
+    private static final Map<String, String> pictured = new HashMap<>();
+    private static String file(EdObj o) { return "image".equals(o.type) ? o.data().optString("fileId") : ""; }
     SearchPanel(EditorScreen s) { this.s = s; ui = s.ui; }
 
     boolean close() {
@@ -111,6 +114,8 @@ final class SearchPanel {
             for (EdObj o : s.model.on(p.owner)) {
                 String t = "text".equals(o.type) || "comment".equals(o.type) ? words(o) : "";
                 if (t.toLowerCase().contains(q)) add(p, i, t, "comment".equals(o.type) ? "Comment" : "Typed", o.pageBounds(), q);
+                String in = pictured.get(file(o));
+                if (in != null && in.toLowerCase().contains(q)) { add(p, i, in, "Picture", o.pageBounds(), q); hits.get(hits.size() - 1).what = "pic"; }
             }
             String w = read.get(key(p));
             if (w != null && w.toLowerCase().contains(q)) { RectF b = null; for (EdObj o : s.model.on(p.owner)) if (o.isStroke()) { if (b == null) b = o.pageBounds(); else b.union(o.pageBounds()); } add(p, i, w, "Handwriting", b, q); }
@@ -209,7 +214,8 @@ final class SearchPanel {
         if (!all && !ink) {
             boolean unread = false;
             for (EdConfig.Page p : s.cfg.pages) { String k = key(p); if (!k.isEmpty() && !read.containsKey(k)) unread = true; }
-            if (unread) list.addView(ui.menuRow(new Ui.Item("scan-text", "Search my handwriting too", this::readInk).sub("Reads this notebook's writing on the device"), null));
+            boolean pics = !unreadPictures().isEmpty();
+            if (unread || pics) list.addView(ui.menuRow(new Ui.Item("scan-text", unread ? "Search my handwriting too" : "Search pictures too", this::readInk).sub(unread ? "Reads this notebook's writing" + (pics ? " and pictures" : "") + " on the device" : "Reads the words in this notebook's pictures (not Thai)"), null));
         }
         for (int i = 0; i < Math.min(120, l.size()); i++) {
             Hit h = l.get(i);
@@ -217,17 +223,28 @@ final class SearchPanel {
             list.addView(ui.menuRow(new Ui.Item(null, h.text, () -> to(k)).sub(h.kind + (h.number > 0 ? " · page " + h.number : "")), null));
         }
     }
+    private List<String> unreadPictures() {
+        List<String> l = new ArrayList<>();
+        for (EdConfig.Page p : s.cfg.pages) for (EdObj o : s.model.on(p.owner)) { String f = file(o); if (!f.isEmpty() && !pictured.containsKey(f) && !l.contains(f)) l.add(f); }
+        return l;
+    }
     private void readInk() {
         ink = true;
-        ui.toast("Reading your handwriting…");
-        HandRead.reader(s.prefs.getString("read-lang", "en-US"), r -> next(r, 0), no -> { ink = false; ui.toast(no); });
+        ui.toast("Reading this notebook…");
+        pictures(unreadPictures(), 0);
     }
-    private void next(com.google.mlkit.vision.digitalink.DigitalInkRecognizer r, int i) {
+    /** the pictures first (no download needed), then the writing */
+    private void pictures(List<String> files, int i) {
+        if (i >= files.size()) { next(0); return; }
+        s.pictures.words(files.get(i), t -> { pictured.put(files.get(i), t); pictures(files, i + 1); });
+    }
+    private void next(int i) {
         if (i >= s.cfg.pages.size()) { ink = false; go(); return; }
         EdConfig.Page p = s.cfg.pages.get(i);
         String k = key(p);
-        if (k.isEmpty() || read.containsKey(k)) { next(r, i + 1); return; }
-        HandRead.words(r, HandRead.lines(s.model.on(p.owner)), 0, new StringBuilder(), t -> { read.put(k, t); next(r, i + 1); });
+        if (k.isEmpty() || read.containsKey(k)) { next(i + 1); return; }
+        // Thai and English both, so either is found
+        HandRead.readBoth(s, HandRead.lines(s.model.on(p.owner)), t -> { read.put(k, t); next(i + 1); }, no -> { ink = false; ui.toast(no); });
     }
     void typeForTest(String t) { field.setText(t); }
 }

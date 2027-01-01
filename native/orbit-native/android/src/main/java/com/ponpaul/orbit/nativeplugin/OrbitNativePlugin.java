@@ -892,6 +892,137 @@ public class OrbitNativePlugin extends Plugin {
         call.resolve(r);
     }
 
+    // ---- the sync folder (src/features/sync/folderSync.ts; off until a folder is chosen)
+
+    private static final java.util.concurrent.ExecutorService SYNC = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    @PluginMethod
+    public void syncSlots(PluginCall call) {
+        Context c = getContext().getApplicationContext();
+        SYNC.execute(() -> {
+            boolean on = OrbitSyncFolder.on(c);
+            com.getcapacitor.JSArray slots = new com.getcapacitor.JSArray(), ons = new com.getcapacitor.JSArray(), wanted = new com.getcapacitor.JSArray();
+            slots.put(new JSObject().put("id", OrbitSyncFolder.SLOT).put("name", "A folder").put("folder", OrbitSyncFolder.name(c)).put("on", on));
+            if (on) ons.put(OrbitSyncFolder.SLOT);
+            if (OrbitSyncFolder.wanted(c)) wanted.put(OrbitSyncFolder.SLOT);
+            call.resolve(new JSObject().put("slots", slots).put("on", ons).put("wanted", wanted));
+        });
+    }
+
+    /** { slot, on, home? } — on: the folder picked before, or (home: "choose another") the system's folder picker */
+    @PluginMethod
+    public void syncSet(PluginCall call) {
+        Context c = getContext().getApplicationContext();
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", true));
+        if (!OrbitSyncFolder.SLOT.equals(call.getString("slot"))) {
+            call.resolve(new JSObject().put("on", false));
+            return;
+        }
+        if (!on) {
+            OrbitSyncFolder.set(c, false);
+            call.resolve(new JSObject().put("on", false));
+            return;
+        }
+        if (!Boolean.TRUE.equals(call.getBoolean("home", false))) {
+            OrbitSyncFolder.set(c, true);
+            if (OrbitSyncFolder.on(c)) {
+                call.resolve(new JSObject().put("on", true));
+                return;
+            }
+            OrbitSyncFolder.set(c, false);
+        }
+        startActivityForResult(call, new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), "syncPicked");
+    }
+
+    @com.getcapacitor.annotation.ActivityCallback
+    private void syncPicked(PluginCall call, androidx.activity.result.ActivityResult result) {
+        if (call == null) return;
+        Uri tree = result.getData() == null ? null : result.getData().getData();
+        boolean ok = result.getResultCode() == android.app.Activity.RESULT_OK && tree != null;
+        if (ok) {
+            try {
+                OrbitSyncFolder.picked(getContext(), tree);
+            } catch (SecurityException e) {
+                ok = false;
+            }
+        }
+        call.resolve(new JSObject().put("on", ok));
+    }
+
+    @PluginMethod
+    public void syncRead(PluginCall call) {
+        String path = OrbitSyncFolder.safePath(call.getString("path"));
+        if (path == null) { call.reject("Bad path"); return; }
+        Context c = getContext().getApplicationContext();
+        SYNC.execute(() -> {
+            OrbitSyncFolder.Read r = OrbitSyncFolder.read(c, path);
+            JSObject o = new JSObject().put("exists", r.exists);
+            if (r.pending) o.put("pending", true);
+            if (r.error != null) o.put("error", r.error);
+            if (r.text != null) o.put("text", r.text).put("modified", r.modified);
+            call.resolve(o);
+        });
+    }
+
+    @PluginMethod
+    public void syncWrite(PluginCall call) {
+        String path = OrbitSyncFolder.safePath(call.getString("path")), text = call.getString("text");
+        if (path == null || text == null) { call.reject("Bad path"); return; }
+        Context c = getContext().getApplicationContext();
+        SYNC.execute(() -> call.resolve(new JSObject().put("ok", OrbitSyncFolder.write(c, path, text.getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
+    }
+
+    @PluginMethod
+    public void syncList(PluginCall call) {
+        String dir = call.getString("dir"), safe = OrbitSyncFolder.safePath(dir);
+        if (dir != null && safe == null) { call.reject("Bad path"); return; }
+        Context c = getContext().getApplicationContext();
+        SYNC.execute(() -> {
+            java.util.List<String> names = OrbitSyncFolder.list(c, safe);
+            if (names == null) { call.reject("The folder can't be reached"); return; }
+            com.getcapacitor.JSArray a = new com.getcapacitor.JSArray();
+            for (String n : names) a.put(n);
+            call.resolve(new JSObject().put("names", a));
+        });
+    }
+
+    @PluginMethod
+    public void syncStat(PluginCall call) {
+        com.getcapacitor.JSArray paths = call.getArray("paths");
+        Context c = getContext().getApplicationContext();
+        SYNC.execute(() -> {
+            JSObject at = new JSObject();
+            for (int i = 0; paths != null && i < paths.length(); i++) {
+                String p = OrbitSyncFolder.safePath(paths.optString(i));
+                if (p != null) at.put(paths.optString(i), OrbitSyncFolder.modified(c, p));
+            }
+            call.resolve(new JSObject().put("at", at));
+        });
+    }
+
+    /** what the folder's own sync app has sent on isn't known here */
+    @PluginMethod
+    public void syncHealth(PluginCall call) {
+        call.resolve(new JSObject().put("full", false).put("uploading", 0));
+    }
+
+    /** { slot, path, fileId, toFolder } — a PDF or picture, file to file (never through the web view) */
+    @PluginMethod
+    public void syncCopy(PluginCall call) {
+        String path = OrbitSyncFolder.safePath(call.getString("path")), id = call.getString("fileId", "");
+        if (path == null || id.isEmpty()) { call.reject("Bad path"); return; }
+        boolean out = Boolean.TRUE.equals(call.getBoolean("toFolder", false));
+        Context c = getContext().getApplicationContext();
+        SYNC.execute(() -> {
+            java.io.File local = OrbitPdf.pdfFile(c, id);
+            boolean ok = out ? OrbitSyncFolder.toFolder(c, path, local) : OrbitSyncFolder.fromFolder(c, path, local);
+            JSObject o = new JSObject().put("ok", ok);
+            if (ok && !out) o.put("path", local.getAbsolutePath());
+            call.resolve(o);
+        });
+    }
+
     // ---- automatic backup into a folder
 
     @PluginMethod

@@ -30,16 +30,47 @@ final class HandRead {
 
     private String lang() { return s.prefs.getString("read-lang", "en-US"); }
 
-    static void reader(String lang, Consumer<DigitalInkRecognizer> then, Consumer<String> no) {
+    static String langName(String lang) { for (String[] l : LANGS) if (l[0].equals(lang)) return l[1]; return lang; }
+    static final String OFFLINE = "Connect to the internet once, so Samut can fetch the handwriting reader. After that it works without internet";
+
+    private static boolean online(android.content.Context c) {
+        android.net.ConnectivityManager m = (android.net.ConnectivityManager) c.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
+        android.net.NetworkCapabilities n = m == null || m.getActiveNetwork() == null ? null : m.getNetworkCapabilities(m.getActiveNetwork());
+        return n != null && n.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+
+    /** the reader of one language: fetched once (about 20 MB); without internet the first time it says so */
+    static void reader(EditorScreen s, String lang, Consumer<DigitalInkRecognizer> then, Consumer<String> no) {
         if (ready.containsKey(lang)) { then.accept(ready.get(lang)); return; }
         try {
             DigitalInkRecognitionModelIdentifier id = DigitalInkRecognitionModelIdentifier.fromLanguageTag(lang);
             if (id == null) { no.accept("That language can't be read"); return; }
             DigitalInkRecognitionModel m = DigitalInkRecognitionModel.builder(id).build();
-            RemoteModelManager.getInstance().download(m, new DownloadConditions.Builder().build())
-                .addOnSuccessListener(v -> { DigitalInkRecognizer r = DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(m).build()); ready.put(lang, r); then.accept(r); })
-                .addOnFailureListener(e -> no.accept("Connect to the internet once, so Samut can fetch the handwriting reader"));
+            Runnable open = () -> { DigitalInkRecognizer r = DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(m).build()); ready.put(lang, r); then.accept(r); };
+            RemoteModelManager.getInstance().isModelDownloaded(m).addOnCompleteListener(have -> {
+                if (have.isSuccessful() && Boolean.TRUE.equals(have.getResult())) { open.run(); return; }
+                if (!online(s.getContext())) { no.accept(OFFLINE); return; }
+                s.ui.toast("Fetching the " + langName(lang) + " handwriting reader (once, about 20 MB)…");
+                RemoteModelManager.getInstance().download(m, new DownloadConditions.Builder().build())
+                    .addOnSuccessListener(v -> open.run())
+                    .addOnFailureListener(e -> no.accept(OFFLINE));
+            });
         } catch (Throwable e) { no.accept("This device can't read handwriting"); }
+    }
+
+    /** tests stand in for the reader (there's none on the build machine): language and lines → words */
+    static java.util.function.BiFunction<String, List<List<EdObj>>, String> pretend;
+
+    /** what these lines of writing say, in the chosen language */
+    static void read(EditorScreen s, List<List<EdObj>> lines, Consumer<String> done, Consumer<String> no) { read(s, s.prefs.getString("read-lang", "en-US"), lines, done, no); }
+    static void read(EditorScreen s, String lang, List<List<EdObj>> lines, Consumer<String> done, Consumer<String> no) {
+        if (pretend != null) { String t = pretend.apply(lang, lines); if (t == null) no.accept(OFFLINE); else done.accept(t); return; }
+        reader(s, lang, r -> words(r, lines, 0, new StringBuilder(), done), no);
+    }
+    /** both languages, one after the other (for search: a page's writing is found by either) */
+    static void readBoth(EditorScreen s, List<List<EdObj>> lines, Consumer<String> done, Consumer<String> no) {
+        String first = s.prefs.getString("read-lang", "en-US"), other = first.equals(LANGS[0][0]) ? LANGS[1][0] : LANGS[0][0];
+        read(s, first, lines, a -> read(s, other, lines, b -> done.accept(a + "\n" + b), x -> done.accept(a)), no);
     }
 
     /** strokes gathered into lines, top to bottom */
@@ -113,7 +144,7 @@ final class HandRead {
         for (int i = 0; i < n.length; i++) { n[i] = LANGS[i][1]; if (LANGS[i][0].equals(lang())) at = i; }
         c.addView(ui.segments(n, at, i -> { s.prefs.edit().putString("read-lang", LANGS[i][0]).apply(); go[0].run(); }), ui.m(Ui.full(), 0, 4, 0, 10));
         c.addView(e, Ui.full());
-        go[0] = () -> { e.setText("Reading…"); reader(lang(), r -> words(r, ls, 0, new StringBuilder(), t -> e.setText(t.isEmpty() ? "" : t)), no -> { e.setText(""); e.setHint(no); }); };
+        go[0] = () -> { e.setText("Reading…"); read(s, lang(), ls, e::setText, no -> { e.setText(""); e.setHint(no); }); };
         Ui.Flow f = ui.flow(8);
         Ui.Pop[] pop = new Ui.Pop[1];
         java.util.function.Supplier<String> t = () -> { String x = e.getText().toString(); return x.equals("Reading…") ? "" : x.trim(); };

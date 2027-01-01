@@ -2,6 +2,7 @@
  * Aa styles (Title / Heading / Subheading / Body / Monospaced), bold-italic-underline-strike,
  * bulleted / numbered lists, tap-to-tick checklists, tables, indent;
  * Markup: handwrite anywhere on the note, or in drawing boxes between paragraphs. */
+import { isAndroidApp } from '../../native'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -318,7 +319,7 @@ function MarkupButton() {
   const on = useNoteInk((x) => x.on)
   const set = useNoteInk((x) => x.set)
   return (
-    <GlassButton size="sm" className="shrink-0" icon={<PenLine size={17} />} active={on} aria-pressed={on} aria-label="Markup (handwriting)" title="Write with Pencil anywhere on the note" onMouseDown={(e) => e.preventDefault()} onClick={() => set({ on: !on })} data-testid="note-markup">
+    <GlassButton size="sm" className="shrink-0" icon={<PenLine size={17} />} active={on} aria-pressed={on} aria-label="Markup (handwriting)" title={isAndroidApp ? 'Write with the S Pen anywhere on the note' : 'Write with Pencil anywhere on the note'} onMouseDown={(e) => e.preventDefault()} onClick={() => set({ on: !on })} data-testid="note-markup">
       Markup
     </GlassButton>
   )

@@ -1,4 +1,4 @@
-import { OrbitNative, isIosApp } from '../native'
+import { OrbitNative, isAndroidApp, isIosApp } from '../native'
 
 /** Word and PowerPoint files: on iPad they're turned into a PDF (iPadOS's own Office viewer draws them),
  * then imported like any PDF. In a browser they can't be read — save them as PDF first. */
@@ -20,7 +20,7 @@ function toB64(bytes: Uint8Array) {
 /** the Office file as a PDF file with the same name (….pdf) */
 export async function officeToPdf(f: File): Promise<File> {
   if (isTextFile(f)) return textToPdf(f)
-  if (!canConvertOffice) throw new Error('Word and PowerPoint files can be imported in the iPad app. Here, save them as PDF first.')
+  if (!canConvertOffice) throw new Error(isAndroidApp ? 'Word and PowerPoint files can’t be imported here yet. Save them as PDF first.' : 'Word and PowerPoint files can be imported in the iPad app. Here, save them as PDF first.')
   const { data } = await OrbitNative.officeToPdf({ data: toB64(new Uint8Array(await f.arrayBuffer())), name: f.name })
   const bin = atob(data)
   const out = new Uint8Array(bin.length)

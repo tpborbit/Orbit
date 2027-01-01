@@ -43,18 +43,18 @@ export function ColorSheet({ start, title, onDone, onClose }: { start: string; t
     setText(v)
   }
   const slider = (label: string, value: number, max: number, onChange: (v: number) => void, bg: string) => (
-    <label className="st-slider">
+    <label className="set-slider">
       <span>{label}</span>
       <input type="range" min={0} max={max} value={value} onChange={(e) => onChange(+e.target.value)} style={{ background: bg }} />
     </label>
   )
   return (
     <PaperSheet open onClose={onClose} title={title} confirm={{ label: 'Done', onClick: () => (onDone(hex), onClose()), testid: 'color-done' }} width={440} testid="color-sheet">
-      <div className="st-color">
-        <div className="st-color-now" style={{ background: hex }} />
-        <div className="st-color-grid">
+      <div className="set-color">
+        <div className="set-color-now" style={{ background: hex }} />
+        <div className="set-color-grid">
           {PRESETS.map((c) => (
-            <button key={c} type="button" className={`st-dot${c === hex ? ' st-on' : ''}`} style={{ background: c }} aria-label={`Colour ${c}`} onClick={() => (pick(c), setHue(toHsl(c)[0]))} />
+            <button key={c} type="button" className={`set-dot${c === hex ? ' set-on' : ''}`} style={{ background: c }} aria-label={`Colour ${c}`} onClick={() => (pick(c), setHue(toHsl(c)[0]))} />
           ))}
         </div>
         {slider('Hue', hue, 359, (v) => (setHue(v), pick(hsl(v, s || 70, l < 8 || l > 92 ? 50 : l))), `linear-gradient(to right, ${[0, 60, 120, 180, 240, 300, 360].map((d) => hsl(d, 80, 55)).join(',')})`)}
@@ -89,14 +89,14 @@ export function PenColors({ kind, title, changed }: { kind: 'ink' | 'highlighter
     changed()
   }
   return (
-    <div className="st-block" data-testid={`pen-colors-${kind}`}>
-      <div className="st-block-head">
-        <span className="st-label">{title}</span>
-        <button type="button" className="st-reset" onClick={() => save(null)}>
+    <div className="set-block" data-testid={`pen-colors-${kind}`}>
+      <div className="set-block-head">
+        <span className="set-label">{title}</span>
+        <button type="button" className="set-reset" onClick={() => save(null)}>
           Reset
         </button>
       </div>
-      <div className="st-dots">
+      <div className="set-dots">
         {colors.map((c, i) => (
           <PenDot
             key={`${c}-${i}`}
@@ -121,7 +121,7 @@ export function PenColors({ kind, title, changed }: { kind: 'ink' | 'highlighter
             }
           />
         ))}
-        <button type="button" className="st-dot st-plus" aria-label={`Add a colour to ${title}`} onClick={() => setPicking(colors.length)}>
+        <button type="button" className="set-dot set-plus" aria-label={`Add a colour to ${title}`} onClick={() => setPicking(colors.length)}>
           <Plus size={18} />
         </button>
       </div>
@@ -143,7 +143,7 @@ export function PenColors({ kind, title, changed }: { kind: 'ink' | 'highlighter
 
 function PenDot({ color, label, onTap, onHold }: { color: string; label: string; onTap: () => void; onHold: (el: HTMLElement) => void }) {
   const hold = useHold(({ el }) => onHold(el))
-  return <button type="button" className="st-dot" style={{ background: color }} aria-label={label} onClick={onTap} {...hold} />
+  return <button type="button" className="set-dot" style={{ background: color }} aria-label={label} onClick={onTap} {...hold} />
 }
 
 // ---- bar colours
@@ -168,14 +168,14 @@ function inkOver(bg: string | undefined) {
 function Choices({ title, list, cur, s, onPick }: { title: string; list: Array<[string, string]>; cur: string; s: Settings; onPick: (hex: string) => void }) {
   const all: Array<[string, string]> = [...list.slice(0, 2), ...THEME_NAMES, ['|', ''], ...list.slice(2)]
   return (
-    <div className="st-choices">
-      <span className="st-sub">{title}</span>
-      <div className="st-dots st-scroll">
+    <div className="set-choices">
+      <span className="set-sub">{title}</span>
+      <div className="set-dots set-scroll">
         {all.map(([hex, name]) =>
           hex === '|' ? (
-            <span key="|" className="st-gap" />
+            <span key="|" className="set-gap" />
           ) : (
-            <button key={hex || 'auto'} type="button" className={`st-dot${hex === cur ? ' st-on' : ''}`} aria-pressed={hex === cur} aria-label={`${title} ${name}`} style={{ background: hex === '' ? '#4d4550' : hex === 'theme' ? 'var(--accent)' : css(hex, false, s) }} onClick={() => onPick(hex)}>
+            <button key={hex || 'auto'} type="button" className={`set-dot${hex === cur ? ' set-on' : ''}`} aria-pressed={hex === cur} aria-label={`${title} ${name}`} style={{ background: hex === '' ? '#4d4550' : hex === 'theme' ? 'var(--accent)' : css(hex, false, s) }} onClick={() => onPick(hex)}>
               {hex === '' ? <Sparkles size={13} color="#fff" /> : hex === 'theme' ? <Palette size={13} color="#fff" /> : null}
             </button>
           ),
@@ -212,8 +212,8 @@ export function useBarRows(s: Settings, changed: () => void): { rows: Row[]; she
   }
   const style = o.barStyle || (o.toolbarColor || o.headerColor || o.toolbarInk || o.headerInk ? 'own' : uiStyleOf(s) === 'paper' ? 'paper' : 'auto')
   const whole = (title: string, bgKey: string, inkKey: string) => (
-    <div className="st-block">
-      <span className="st-label">{title}</span>
+    <div className="set-block">
+      <span className="set-label">{title}</span>
       <Choices title="Background" list={BAR_BACKGROUNDS} cur={(bgKey === 'headerColor' ? o.headerColor : o.toolbarColor) ?? ''} s={s} onPick={(h) => act(() => setBarColor(bgKey, h))} />
       <Choices title="Icons" list={BAR_INKS} cur={(inkKey === 'headerInk' ? o.headerInk : o.toolbarInk) ?? ''} s={s} onPick={(h) => act(() => setBarColor(inkKey, h))} />
     </div>
@@ -228,13 +228,13 @@ export function useBarRows(s: Settings, changed: () => void): { rows: Row[]; she
     viewRow(
       'bar-preview',
       '',
-      <div className="st-preview" aria-label="Preview of the bars">
-        <div className="st-preview-top" style={{ background: headerBg }}>
+      <div className="set-preview" aria-label="Preview of the bars">
+        <div className="set-preview-top" style={{ background: headerBg }}>
           <button type="button" style={part('bar:nav')} onClick={() => open('Back, pages and title', [['bar:nav', 'Back, pages and title']])} aria-label="Back, pages and title">‹</button>
           {tabs.map((c, i) => {
             const bg = o.tabMode === 'paper' ? c : o.tabMode === 'one' ? (css('theme', false, s) as string) : headerBg
             return (
-              <span key={i} className="st-tab" style={{ background: bg, color: o.tabMode === 'paper' ? inkOver(c) : part('bar:nav').color }}>
+              <span key={i} className="set-tab" style={{ background: bg, color: o.tabMode === 'paper' ? inkOver(c) : part('bar:nav').color }}>
                 Note {i + 1}
               </span>
             )
@@ -244,7 +244,7 @@ export function useBarRows(s: Settings, changed: () => void): { rows: Row[]; she
           </button>
           <button type="button" style={part('bar:more')} onClick={() => open('⋯ menu', [['bar:more', '⋯ menu']])} aria-label="⋯ menu">⋯</button>
         </div>
-        <div className="st-preview-tools" style={{ background: barBg ?? 'transparent', color: barInk }}>
+        <div className="set-preview-tools" style={{ background: barBg ?? 'transparent', color: barInk }}>
           {s.toolbar.slice(0, 7).map((k) => (
             <button key={k} type="button" style={{ background: css(items[`tool:${k}`]?.bg ?? '', false, s), color: css(items[`tool:${k}`]?.ink ?? '', true, s) ?? barInk }} onClick={() => open(TOOLBAR_ITEM_LABEL[k], [[`tool:${k}`, TOOLBAR_ITEM_LABEL[k]]])}>
               {TOOLBAR_ITEM_LABEL[k].split(' ')[0]}
@@ -256,10 +256,10 @@ export function useBarRows(s: Settings, changed: () => void): { rows: Row[]; she
     viewRow(
       'bar-styles',
       '',
-      <div className="st-block">
-        <div className="st-styles" role="radiogroup" aria-label="Bar style">
+      <div className="set-block">
+        <div className="set-styles" role="radiogroup" aria-label="Bar style">
           {[['paper', 'Paper theme'], ['accent', 'Theme accent'], ['auto', 'Clear (Auto)'], ['own', 'My own']].map(([k, label]) => (
-            <button key={k} type="button" role="radio" aria-checked={style === k} className={`st-style${style === k ? ' st-on' : ''}`} onClick={() => act(() => setBarStyle(k))}>
+            <button key={k} type="button" role="radio" aria-checked={style === k} className={`set-style${style === k ? ' set-on' : ''}`} onClick={() => act(() => setBarStyle(k))}>
               {label}
             </button>
           ))}
@@ -269,11 +269,11 @@ export function useBarRows(s: Settings, changed: () => void): { rows: Row[]; she
     viewRow(
       'bar-tabs',
       '',
-      <div className="st-block">
-        <span className="st-label">Notebook tabs</span>
-        <div className="st-styles" role="radiogroup" aria-label="Notebook tabs">
+      <div className="set-block">
+        <span className="set-label">Notebook tabs</span>
+        <div className="set-styles" role="radiogroup" aria-label="Notebook tabs">
           {[['', 'Auto'], ['paper', 'Paper theme, in turn'], ['one', 'One colour']].map(([k, label]) => (
-            <button key={k || 'auto'} type="button" role="radio" aria-checked={(o.tabMode ?? '') === k} className={`st-style${(o.tabMode ?? '') === k ? ' st-on' : ''}`} onClick={() => act(() => setTabMode(k))}>
+            <button key={k || 'auto'} type="button" role="radio" aria-checked={(o.tabMode ?? '') === k} className={`set-style${(o.tabMode ?? '') === k ? ' set-on' : ''}`} onClick={() => act(() => setTabMode(k))}>
               {label}
             </button>
           ))}
@@ -287,11 +287,11 @@ export function useBarRows(s: Settings, changed: () => void): { rows: Row[]; she
   ]
   const sheet = target && (
     <PaperSheet open onClose={() => setTarget(null)} title={target.title} testid="bar-part-sheet">
-      <div className="st-part-sheet">
+      <div className="set-part-sheet">
         {target.items.length > 1 && (
-          <div className="st-styles">
+          <div className="set-styles">
             {target.items.map(([k, label]) => (
-              <button key={k} type="button" className={`st-style${item === k ? ' st-on' : ''}`} onClick={() => setItem(k)}>
+              <button key={k} type="button" className={`set-style${item === k ? ' set-on' : ''}`} onClick={() => setItem(k)}>
                 {label}
               </button>
             ))}

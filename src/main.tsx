@@ -16,8 +16,8 @@ const render = () =>
 // iPad: sync folders (iCloud Drive, Google Drive, OneDrive…): the library is read from them at start
 // writing the iPad's editor kept because the web app was ended before storing it: stored now, before anything else
 if (isIosApp || isAndroidApp) void import('./features/nativeEditor/journal').then((m) => m.replayEditorJournal()).catch((e) => console.warn('[orbit] editor journal', e))
-// (what changes before that is noted from the start)
-if (isIosApp)
+// (what changes before that is noted from the start; Android: the one folder chosen, off until then)
+if (isIosApp || isAndroidApp)
   void import('./features/sync/folderSync').then((m) => {
     m.watchChanges()
     setTimeout(() => void m.startFolderSync(), 2500)

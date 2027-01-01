@@ -19,15 +19,15 @@ export function AppIcons() {
   ]
   const custom = s.customIcons ?? {}
   return (
-    <div className="st-block">
+    <div className="set-block">
       {groups.map((g) => (
         <div key={g.title}>
           <div className="pp-group-title">{g.title}</div>
-          <div className="st-icons">
+          <div className="set-icons">
             {g.items.map((it) => (
               <button key={it.k} type="button" onClick={() => setEditing({ k: it.k, label: it.label })} aria-label={`Change icon for ${it.label}`} data-testid="app-icon-row">
                 <span>{custom[it.k] ? <IconView choice={custom[it.k]} size={24} /> : it.icon}</span>
-                <span className="st-label">{it.label}</span>
+                <span className="set-label">{it.label}</span>
               </button>
             ))}
           </div>

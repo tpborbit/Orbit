@@ -195,7 +195,8 @@ final class ToolBar extends FrameLayout {
         String t = s.pages.tool, icon = a[2], name = a[1];
         boolean on = isOn(k);
         if (k.equals("select") && s.pages.boxSelect()) icon = "square-dashed-mouse-pointer";
-        if (k.equals("pen")) icon = penIcon(cfg.penType);
+        if (k.equals("pen")) icon = WriteText.on(getContext()) ? "text-cursor-input" : penIcon(cfg.penType);
+        if (k.equals("pen") && WriteText.on(getContext())) name = "Pen: Write to text";
         if (k.equals("record") && s.recording) icon = "square-stop";
         FrameLayout f = ui.icon(icon, name + (on && !k.equals("hand") ? " (tap again for options)" : ""), 21, k.equals("record") && s.recording ? ui.red : ui.ink, null);
         if (k.equals("record") && s.recording) ((Icon) f.getChildAt(0).getBackground()).keep = true;

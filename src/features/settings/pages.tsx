@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
 import { ArrowDown, ArrowUp, Bell, BookOpen, CalendarDays, Cloud, CloudAlert, CloudCheck, FileText, Lock, PanelLeft, Palette, PawPrint, PencilLine, RefreshCw, Signature, SlidersHorizontal, Smartphone, Sparkles, UserRound, WifiOff, HardDrive } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { NavCustomizer } from '../../app/NavCustomizer'
 import { useHiddenNav } from '../../app/hiddenNav'
 import { NAV } from '../../app/nav'
@@ -18,6 +18,8 @@ import { updateSettings } from '../../db/repo'
 import type { AccentName, CuteAccentName, InputMode, PaperColor, PaperPattern, PhoneUiSize, Settings, ThemePref, ToolbarItem } from '../../db/types'
 import { ACCENTS, ALWAYS_DARK, CUTE_ACCENTS, uiStyleOf } from '../../lib/accent'
 import { backupFileName, deleteAllData, exportBackup, importBackup } from '../../lib/backup'
+import { notebooksInCloud, setNotebooksInCloud } from '../../sync/held'
+import { checkFolders, chooseFolder, fillFolders, foldersOff, forgetFolderNotes, useFolders } from '../sync/folderSync'
 import { FONT_CHOICES, loadFont, normalizeFont } from '../../lib/fonts'
 import { pickFile } from '../../lib/files'
 import { downloadBlob, formatBytes } from '../../lib/util'
@@ -93,7 +95,14 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
   const [ask, setAsk] = useState<null | 'account' | 'all'>(null)
   const [typed, setTyped] = useState('')
   const [report, setReport] = useState<string | null>(null)
-  const [grid, setGrid] = useState<{ id: string | null } | null>(null)
+  const [grid, setGrid] = useState<{ id: string | null; learn?: boolean } | null>(null)
+  // the Android notebook's "Edit letters…" and "Learn from my words" come here with the handwriting
+  const [asked] = useSearchParams()
+  useEffect(() => {
+    const id = asked.get('hw')
+    if (id) setGrid({ id, learn: asked.get('learn') === '1' })
+    else if (asked.get('new') === '1') setGrid({ id: null })
+  }, [asked])
   const [fontPick, setFontPick] = useState(false)
   const [plans, setPlans] = useState(false)
   const [tryFree, setTryFree] = useState(() => localStorage.getItem('samut-try-free') === '1')
@@ -108,6 +117,15 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
   }
   const [desk, setDesk] = useState<null | 'deskLight' | 'deskDark'>(null)
   const bars = useBarRows(s, changed)
+  // Android: the one sync folder (features/sync/folderSync.ts)
+  const folders = useFolders()
+  const [folder, setFolder] = useState({ name: '', on: false })
+  useEffect(() => {
+    if (!isAndroidApp) return
+    void OrbitNative.syncSlots()
+      .then((r) => setFolder({ name: r.slots[0]?.folder ?? '', on: (r.wanted ?? r.on).length > 0 }))
+      .catch(() => {})
+  }, [tick, folders.on.length, folders.phase])
 
   useEffect(() => {
     FONT_CHOICES.forEach((f) => void loadFont(f.id))
@@ -162,19 +180,19 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
           ...(admin ? [viewRow('access', 'Access requests People asking to join', <AccessRequestsSection />)] : []),
           ...(ACCOUNT_DELETE_READY && getBackend()?.deleteAccount ? [linkRow('Delete my account…', `Everything in Samut’s cloud goes; this ${device} keeps its notes`, () => (setTyped(''), setAsk('account')))] : []),
         ]
-  if (signedIn && sync.state === 'choose') account.unshift(viewRow('choose', 'different account', <div className="st-block"><AccountChoice /></div>))
-  if (sync.notice) account.push(viewRow('notice', sync.notice, <p className="st-block st-sub" data-testid="sync-notice">{sync.notice}</p>))
+  if (signedIn && sync.state === 'choose') account.unshift(viewRow('choose', 'different account', <div className="set-block"><AccountChoice /></div>))
+  if (sync.notice) account.push(viewRow('notice', sync.notice, <p className="set-block set-sub" data-testid="sync-notice">{sync.notice}</p>))
 
   // ---- theme & fonts
   const swatches = <K extends string>(title: string, all: Record<K, { label: string; accent: string }>, cur: K, set: (k: K) => void) =>
     viewRow(
       title,
       `${title} ${(Object.values(all) as Array<{ label: string }>).map((a) => a.label).join(' ')}`,
-      <div className="st-block">
-        <span className="st-label">{title}</span>
-        <div className="st-dots" role="radiogroup" aria-label={title}>
+      <div className="set-block">
+        <span className="set-label">{title}</span>
+        <div className="set-dots" role="radiogroup" aria-label={title}>
           {(Object.keys(all) as K[]).map((k) => (
-            <button key={k} type="button" role="radio" aria-checked={cur === k} aria-label={all[k].label} className={`st-dot st-big${cur === k ? ' st-on' : ''}`} style={{ background: all[k].accent }} onClick={() => set(k)} />
+            <button key={k} type="button" role="radio" aria-checked={cur === k} aria-label={all[k].label} className={`set-dot set-big${cur === k ? ' set-on' : ''}`} style={{ background: all[k].accent }} onClick={() => set(k)} />
           ))}
         </div>
       </div>,
@@ -183,7 +201,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     viewRow(
       'theme',
       'Theme Original Cute Minimal Midnight Paper Classic Muted Sage Blush Pink Ocean',
-      <div className="st-block">
+      <div className="set-block">
         <StylePicker value={style} onChange={(v) => patch({ uiStyle: v, cute: v === 'cute' })} paper={s.paperPalette} onPaper={(p) => patch({ paperPalette: p, uiStyle: 'paper', cute: false })} />
       </div>,
     ),
@@ -214,14 +232,14 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     viewRow(
       `tool-${k}`,
       `${TOOLBAR_ITEM_LABEL[k]} tool`,
-      <div className={`st-row${i < 0 ? ' st-off' : ''}`} data-testid="toolbar-setting-row">
-        <span className="st-label st-grow">{TOOLBAR_ITEM_LABEL[k]}</span>
+      <div className={`set-row${i < 0 ? ' set-off' : ''}`} data-testid="toolbar-setting-row">
+        <span className="set-label set-grow">{TOOLBAR_ITEM_LABEL[k]}</span>
         {i >= 0 && (
           <>
-            <button type="button" className="st-arrow" aria-label={`Move ${TOOLBAR_ITEM_LABEL[k]} up`} disabled={i === 0} onClick={() => swap(i, i - 1)}>
+            <button type="button" className="set-arrow" aria-label={`Move ${TOOLBAR_ITEM_LABEL[k]} up`} disabled={i === 0} onClick={() => swap(i, i - 1)}>
               <ArrowUp size={17} />
             </button>
-            <button type="button" className="st-arrow" aria-label={`Move ${TOOLBAR_ITEM_LABEL[k]} down`} disabled={i === items.length - 1} onClick={() => swap(i, i + 1)}>
+            <button type="button" className="set-arrow" aria-label={`Move ${TOOLBAR_ITEM_LABEL[k]} down`} disabled={i === items.length - 1} onClick={() => swap(i, i + 1)}>
               <ArrowDown size={17} />
             </button>
           </>
@@ -317,7 +335,9 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
   // ---- sync & backup
   const left = sync.pending
   const card: { title: string; long: string; good: boolean; icon: ReactNode } = !signedIn
-    ? { title: `Only on this ${device}`, long: 'Sign in below to have your notes on your other devices too.', good: true, icon: <Smartphone size={22} /> }
+    ? folder.on
+      ? { title: 'Syncing with your folder', long: `On this ${device} and in “${folder.name}”.`, good: true, icon: <RefreshCw size={22} /> }
+      : { title: `Only on this ${device}`, long: 'Sign in below to have your notes on your other devices too.', good: true, icon: <Smartphone size={22} /> }
     : sync.state === 'syncing'
       ? { title: 'Syncing…', long: 'With your Samut account. You can go on working.', good: true, icon: <RefreshCw size={22} className="animate-spin" /> }
       : sync.state === 'offline'
@@ -335,14 +355,14 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
         viewRow(
           'sync-card',
           `${card.title} Sync now`,
-          <div className="st-card" data-testid="sync-card">
-            <span className={`st-card-icon${card.good ? '' : ' st-warn'}`}>{card.icon}</span>
-            <span className="st-text">
-              <span className="st-card-title">{card.title}</span>
-              <span className="st-sub">{card.long}</span>
+          <div className="set-card" data-testid="sync-card">
+            <span className={`set-card-icon${card.good ? '' : ' set-warn'}`}>{card.icon}</span>
+            <span className="set-text">
+              <span className="set-card-title">{card.title}</span>
+              <span className="set-sub">{card.long}</span>
             </span>
             {signedIn && (
-              <button type="button" className="st-pill st-act" onClick={() => void syncNow()}>
+              <button type="button" className="set-pill set-act" onClick={() => void syncNow()}>
                 Sync now
               </button>
             )}
@@ -359,10 +379,10 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     const words = `Samut cloud: ${gb(used)} of ${gb(cap)} used${part >= 1 ? ' · full' : part >= 0.8 ? ' · almost full' : ''}`
     keepGroups[0].rows.push(
       viewRow('space', words, (
-        <div className="st-block" data-testid="cloud-space">
-          <span className="st-label">{words}</span>
-          <div className="st-bar">
-            <span className={part >= 0.8 ? 'st-warn' : ''} style={{ width: `${used ? Math.max(1, part * 100) : 0}%` }} />
+        <div className="set-block" data-testid="cloud-space">
+          <span className="set-label">{words}</span>
+          <div className="set-bar">
+            <span className={part >= 0.8 ? 'set-warn' : ''} style={{ width: `${used ? Math.max(1, part * 100) : 0}%` }} />
           </div>
         </div>
       )),
@@ -372,7 +392,10 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     title: 'Notebooks are kept in',
     footer: `Notebooks are always saved on this ${device} first, also without internet.`,
     rows: [
-      signedIn && cap !== 0 ? choiceRow('Samut cloud', 'Also for the website', <BookOpen size={20} />, true, () => {}) : choiceRow(`Only this ${device}`, 'No syncing', <Smartphone size={20} />, true, () => {}),
+      ...(folder.on ? [choiceRow('Your folder', folder.name, <RefreshCw size={20} />, true, () => {})] : []),
+      ...(folder.on && (!signedIn || !notebooksInCloud())
+        ? []
+        : [signedIn && cap !== 0 ? choiceRow('Samut cloud', 'Also for the website', <BookOpen size={20} />, true, () => {}) : choiceRow(`Only this ${device}`, 'No syncing', <Smartphone size={20} />, true, () => {})]),
     ],
   })
   keepGroups.push({
@@ -409,6 +432,45 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
       ],
     })
 
+  if (isAndroidApp) {
+    const pick = async (on: boolean, another = false) => {
+      const got = await chooseFolder('other', on, another).catch(() => false)
+      if (on) toast(got ? 'Copying your notebooks. You can go on working.' : 'No folder chosen, so nothing changed')
+      changed()
+    }
+    const status =
+      folders.problem === 'folder'
+        ? 'Samut can’t reach the folder. Choose it again.'
+        : folders.phase === 'working'
+          ? `Copying… ${folders.done} of ${folders.total}`
+          : folders.phase === 'done'
+            ? 'Everything is in the folder'
+            : folders.out || folders.in
+              ? `${folders.out} to go to the folder, ${folders.in} to come`
+              : 'On'
+    keepGroups.push({
+      title: 'Sync folder',
+      footer: 'Samut never deletes a file in the folder. What you delete in Samut is also deleted on your other devices that use the folder. Pick a folder that another app keeps the same on your devices; some cloud apps don’t let a folder be picked. An iPad that opens the same folder can read it.',
+      rows: [
+        toggleRow('Sync with a folder', folder.on ? folder.name : 'Your notebooks, kept in a folder you choose', folder.on, (v) => void pick(v)),
+        ...(folder.name ? [buttonRow('Another folder', folder.name, 'Choose', () => void pick(true, true))] : []),
+        ...(folder.on ? [buttonRow('In the folder', status, 'Check now', () => void fillFolders().then(checkFolders).catch(() => {}))] : []),
+        ...(folder.on && signedIn
+          ? [
+              toggleRow('Keep notebooks out of your Samut account', 'Only once everything is in the folder', !notebooksInCloud(), (v) => {
+                if (!v) return void (setNotebooksInCloud(true), changed())
+                void checkFolders().then((r) => {
+                  if (r.phase !== 'done') return toast('Not everything is in your folder yet. Try again when it is.', 'error')
+                  setNotebooksInCloud(false)
+                  changed()
+                })
+              }),
+            ]
+          : []),
+      ],
+    })
+  }
+
   const doBackupAll = async () => {
     try {
       setBusy('Preparing backup…')
@@ -428,9 +490,17 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     if (!(await confirmDialog({ title: 'Replace all data with this backup?', body: `Everything currently in Samut on this ${device} will be replaced.`, confirmLabel: 'Restore', danger: true }))) return
     try {
       setBusy('Restoring…')
-      await importBackup(f)
+      // Android's sync folder waits until it is switched on again: then what was restored stays
+      const was = isAndroidApp ? await foldersOff(true) : []
+      try {
+        await importBackup(f)
+        if (was.length) await forgetFolderNotes()
+      } catch (e) {
+        for (const slot of was) await chooseFolder(slot, true)
+        throw e
+      }
       await flushNotes()
-      toast('Backup restored', 'success')
+      toast(was.length ? 'Backup restored. Your sync folder is off until you switch it on again.' : 'Backup restored', 'success')
       setTimeout(() => location.reload(), 600)
     } catch (e) {
       toast(`Restore failed: ${(e as Error).message}`, 'error')
@@ -486,9 +556,9 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
             viewRow(
               `cal-${c.id}`,
               c.title,
-              <div className="st-row st-indent">
-                <span className="st-cal-dot" style={{ background: c.color }} />
-                <span className="st-label st-grow">{c.title}</span>
+              <div className="set-row set-indent">
+                <span className="set-cal-dot" style={{ background: c.color }} />
+                <span className="set-label set-grow">{c.title}</span>
                 <PaperToggle label={c.title} on={!cal.hidden.includes(c.id)} onChange={(v) => setCalendarShown(c.id, v)} />
               </div>,
             ),
@@ -575,7 +645,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
     <>
       {bars.sheet}
       {desk && <ColorSheet title={desk === 'deskDark' ? 'Around the pages · dark theme' : 'Around the pages · light theme'} start={prefs[desk] || (desk === 'deskDark' ? '#121217' : '#f6f6f6')} onDone={(hex) => setPref({ [desk]: hex })} onClose={() => setDesk(null)} />}
-      {grid && <HandwritingGrid id={grid.id} onClose={() => setGrid(null)} />}
+      {grid && <HandwritingGrid id={grid.id} learn={grid.learn} onClose={() => setGrid(null)} />}
       <PaperSheet open={fontPick} onClose={() => setFontPick(false)} title="Which handwriting?" width={420}>
         <PaperGroup>
           {hands.map((h) => (
@@ -599,7 +669,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
         width={440}
         testid="delete-sheet"
       >
-        <div className="st-ask">
+        <div className="set-ask">
           <p>
             {ask === 'account'
               ? `Everything in Samut’s cloud for ${email} is deleted for good: notebooks, files, tasks and the account itself. What is on this ${device} stays here. Other devices stop syncing. A subscription is stopped in Google Play, not here: Google Play › your picture › Payments & subscriptions.`
@@ -631,7 +701,7 @@ export function useSettingsPages(s: Settings, go: (id: string) => void): { pages
         </div>
       </PaperSheet>
       <PaperSheet open={report !== null} onClose={() => setReport(null)} title="Last crash report">
-        <pre className="st-report">{report}</pre>
+        <pre className="set-report">{report}</pre>
       </PaperSheet>
     </>
   )

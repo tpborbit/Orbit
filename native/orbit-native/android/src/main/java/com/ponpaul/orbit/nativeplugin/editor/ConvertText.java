@@ -52,9 +52,9 @@ final class ConvertText {
         preview = new Preview();
         preview.setContentDescription("In your handwriting");
         c.addView(preview, new LinearLayout.LayoutParams(-1, 0, 1));
-        c.addView(ui.slider("Messiness", mess(), 0, 1, Ui::percent, v -> { s.prefs.edit().putFloat("hand-mess", (float) v).apply(); ask(); }), Ui.full());
-        c.addView(ui.slider("Letter spacing", space(), -10, 30, v -> Math.round(v) + "", v -> { s.prefs.edit().putFloat("hand-space", (float) v).apply(); ask(); }), Ui.full());
-        c.addView(ui.toggle("Sit on the page’s lines", null, s.prefs.getBoolean("hand-lines", true), v -> s.prefs.edit().putBoolean("hand-lines", v).apply()));
+        c.addView(ui.slider("Messiness", mess(), 0, 1, Ui::percent, v -> { ToolOptions.put(s.cfg.text, "hwMess", Math.round(v * 100) / 100.0); ask(); }), Ui.full());
+        c.addView(ui.slider("Letter spacing", space(), -10, 30, v -> Math.round(v) + "", v -> { ToolOptions.put(s.cfg.text, "hwSpace", Math.round(v)); ask(); }), Ui.full());
+        c.addView(ui.toggle("Sit on the page’s lines", null, s.hand.lines(), v -> ToolOptions.put(s.cfg.text, "hwLines", v)));
         Ui.Pop[] pop = new Ui.Pop[1];
         c.addView(ui.button(replace == null ? "Put on this page" : "Write", true, () -> {
             String t = words.getText().toString().trim();
@@ -71,8 +71,8 @@ final class ConvertText {
         show();
     }
 
-    private double mess() { return s.prefs.getFloat("hand-mess", 0.35f); }
-    private double space() { return s.prefs.getFloat("hand-space", 0); }
+    private double mess() { return s.hand.mess(); }
+    private double space() { return s.hand.space(); }
     private void show() {
         preview.setVisibility(view == 0 ? View.GONE : View.VISIBLE);
         words.setVisibility(view == 1 ? View.GONE : View.VISIBLE);
@@ -85,7 +85,7 @@ final class ConvertText {
         String t = words.getText().toString().trim();
         if (t.isEmpty()) { preview.set(null); return; }
         asked = EdObj.newId();
-        s.cmd("handwrite", "requestId", asked, "preview", true, "pageId", s.pageId(), "x", 0, "y", 0, "width", 420, "text", t, "size", 24, "color", "#1d1d1f", "messiness", mess(), "spacing", space() / 100, "seed", 1, "tool", "ballpoint");
+        s.cmd("handwrite", "requestId", asked, "preview", true, "handwritingId", s.hand.id(), "pageId", s.pageId(), "x", 0, "y", 0, "width", 420, "text", t, "size", 24, "color", "#1d1d1f", "messiness", mess(), "spacing", space() / 100, "seed", 1, "tool", "ballpoint");
     }
     void answer(JSONObject o) {
         if (!o.optString("requestId").equals(asked)) return;
@@ -120,7 +120,7 @@ final class ConvertText {
             x = Math.max(30, at[0] - width / 2); y = Math.max(20, at[1] - 40);
         }
         s.pages.clearSelection();
-        s.cmd("handwrite", "requestId", rid, "text", t, "pageId", p.id, "x", x, "y", y, "width", width, "size", size, "color", colour, "messiness", mess(), "spacing", space() / 100, "fitLines", s.prefs.getBoolean("hand-lines", true), "replaceIds", gone);
+        s.cmd("handwrite", "requestId", rid, "handwritingId", s.hand.id(), "text", t, "pageId", p.id, "x", x, "y", y, "width", width, "size", size, "color", colour, "messiness", mess(), "spacing", space() / 100, "fitLines", s.hand.lines(), "replaceIds", gone);
         ui.toast("Writing it in your hand…");
     }
 

@@ -425,7 +425,7 @@ export function MainToolbar({
             ref={settingsRef}
             iconOnly
             aria-label="Toolbar settings"
-            title="Customise toolbar & Pencil input"
+            title={isAndroidApp ? 'Customise toolbar & S Pen input' : 'Customise toolbar & Pencil input'}
             icon={<SlidersHorizontal size={19} />}
             active={settingsOpen}
             onClick={() => setSettingsOpen((o) => !o)}
@@ -538,7 +538,7 @@ export function MainToolbar({
           onChange={setSettingsTab}
           options={[
             { value: 'toolbar', label: 'Toolbar' },
-            { value: 'input', label: 'Pencil & touch' },
+            { value: 'input', label: isAndroidApp ? 'S Pen & touch' : 'Pencil & touch' },
           ]}
         />
         {settingsTab === 'toolbar' ? (
@@ -564,7 +564,7 @@ export function MainToolbar({
                 <span className="text-[12px] text-[var(--text-2)]">{hint}</span>
               </button>
             ))}
-            <p className="mt-2 text-[11px] leading-snug text-[var(--text-3)]">Apple Pencil double‑tap isn’t available to web apps.</p>
+            {!isAndroidApp && <p className="mt-2 text-[11px] leading-snug text-[var(--text-3)]">Apple Pencil double‑tap isn’t available to web apps.</p>}
           </>
         )}
       </TbPopover>
@@ -1118,7 +1118,7 @@ function ToolOptionsInline({ store }: { store: EditorStore }) {
             { value: 'stay', label: 'Stay' },
           ]}
         />
-        <span className="min-w-0 truncate text-[12px] text-[var(--text-2)]">{opts.laser.mode === 'stay' ? 'Stays while you keep pointing' : 'Fades as you go'} · Pencil only</span>
+        <span className="min-w-0 truncate text-[12px] text-[var(--text-2)]">{opts.laser.mode === 'stay' ? 'Stays while you keep pointing' : 'Fades as you go'} · {isAndroidApp ? 'Pen only' : 'Pencil only'}</span>
       </div>
     )
   }

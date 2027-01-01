@@ -4,7 +4,7 @@
  * - A different account on a device holding someone else's notebooks chooses before seeing anything.
  * Note: this is a web app running on the user's device — the gate stops normal use; the data itself
  * is protected by the database (each account can only read its own records and files). */
-import { isNativeApp } from '../native'
+import { isAndroidApp, isNativeApp } from '../native'
 import { setNoAccount, useNoAccount } from './noAccount'
 import { useEffect, useState, type ReactNode } from 'react'
 import { LogOut } from 'lucide-react'
@@ -103,7 +103,7 @@ function useNativeGate(kind: GateKind | 'app', email: string | undefined, online
             }
             case 'link':
               await sendMagicLink(email)
-              setMsg({ ok: true, text: `We sent a sign-in link to ${email}. Open it on this iPad.` })
+              setMsg({ ok: true, text: `We sent a sign-in link to ${email}. Open it on this ${isAndroidApp ? 'device' : 'iPad'}.` })
               break
             case 'reset':
               await sendPasswordReset(email)
