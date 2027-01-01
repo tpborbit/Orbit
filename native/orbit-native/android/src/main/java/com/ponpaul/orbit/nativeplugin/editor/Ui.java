@@ -374,7 +374,8 @@ final class Ui {
             if (closed) return;
             closed = true;
             open.remove(this);
-            keyboard(scrim, false);
+            // only a keyboard this opened itself goes: someone typing on the page types on
+            if (scrim.findFocus() != null) { keyboard(scrim, false); if (root instanceof EditorScreen) ((EditorScreen) root).typing.again(); }
             if (onClose != null) onClose.run();
             if (scrim.isAttachedToWindow() && card != null) scrim.animate().alpha(0).setDuration(110).withEndAction(() -> root.removeView(scrim)).start();
             else root.removeView(scrim);

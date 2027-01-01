@@ -58,7 +58,7 @@ public final class EditorScreen extends FrameLayout {
     final PdfText pdfText;
     final SharedPreferences prefs;
     ToolBar bar;
-    private final FrameLayout top;
+    final FrameLayout top;
     private LinearLayout topRow;
     private TextView counter, recTime, timerText;
     private View timerPill, recPill, searchBtn, fullBtn;
@@ -178,17 +178,40 @@ public final class EditorScreen extends FrameLayout {
                 ime = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom;
                 b = ins.getInsets(android.view.WindowInsets.Type.systemBars()).bottom;
             } else if (b > ui.px(150)) { ime = b; b = ui.px(24); }
-            boolean moved = ime != imeBottom;
-            navBottom = b;
-            imeBottom = ime;
-            layoutBars();
-            if (moved) typing.keyboard(ime);
+            rawNav = b;
+            rawIme = ime;
+            room();
+            // (the window may get shorter for the keyboard just after this: measured again when it has)
+            post(this::room);
             return ins;
         });
         setOnDragListener((v, e) -> dropped(e));
         requestApplyInsets();
     }
 
+    private int rawNav, rawIme;
+    /** How much of the editor the keyboard and the navigation bar really cover. Many phones (Android 15 and later, Samsung)
+     *  end the editor at the keyboard's top already; counting its height once more put the text bar half way up the page
+     *  and pushed what's being typed out of sight. */
+    private void room() {
+        int below = 0;
+        if (isAttachedToWindow() && getHeight() > 0) {
+            int[] at = new int[2];
+            getLocationInWindow(at);
+            below = Math.max(0, getRootView().getHeight() - at[1] - getHeight());
+        }
+        int ime = Math.max(0, rawIme - below), nav = Math.max(0, rawNav - below);
+        boolean moved = ime != imeBottom;
+        if (!moved && nav == navBottom && sized == getHeight()) return;
+        sized = getHeight();
+        imeBottom = ime;
+        navBottom = nav;
+        layoutBars();
+        typing.keyboard(ime);
+    }
+    private int sized;
+    /** up, whether it covers the editor or the window made way for it */
+    boolean keyboardUp() { return rawIme > 0; }
     int keyboardOrNav() { return Math.max(navBottom, imeBottom); }
     int topBarBottom() { return full ? topInsetPx : topInsetPx + ui.px(56); }
 
@@ -196,7 +219,7 @@ public final class EditorScreen extends FrameLayout {
         super.onSizeChanged(w, h, ow, oh);
         if (w != ow) post(() -> { buildTop(); layoutBars(); ui.closeAll(); });
         // (some keyboards make the window shorter instead of covering it)
-        else post(() -> { layoutBars(); typing.keyboard(imeBottom); });
+        else post(this::room);
     }
 
     /** the bars in their places, and the pages between them */

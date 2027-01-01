@@ -215,18 +215,19 @@ final class EditorProof {
             p.after(500, () -> {
                 press("Bigger"); press("Bigger");
                 View dot = labelled("Text colour ", true);
-                if (dot == null) throw new IllegalStateException("no colour dots");
-                dot.performClick();
-                String colour = dot.getContentDescription().toString().substring("Text colour ".length());
-                press("Alignment: left");
-                press("Kind of text");
+                // (a phone's row has one dot, which opens the colours)
+                if (dot != null) dot.performClick();
+                String colour = dot == null ? "" : dot.getContentDescription().toString().substring("Text colour ".length());
+                press("More text settings");
                 p.after(400, () -> {
                     press("Heading");
+                    press("Middle");
                     p.snap(() -> {
+                        s.ui.closeAll();
                         s.typing.finish();
                         EdObj o = fresh(had, "text");
                         JSONObject d = o == null ? new JSONObject() : o.data();
-                        p.check(d.optDouble("fontSize") >= 24 && colour.equalsIgnoreCase(d.optString("color")) && "center".equals(d.optString("align")) && "heading".equals(d.optString("variant")),
+                        p.check(d.optDouble("fontSize") >= 24 && (colour.isEmpty() || colour.equalsIgnoreCase(d.optString("color"))) && "center".equals(d.optString("align")) && "heading".equals(d.optString("variant")),
                             "size " + d.optDouble("fontSize") + ", colour " + d.optString("color") + ", " + d.optString("align") + ", " + d.optString("variant"));
                         remove(had);
                     });

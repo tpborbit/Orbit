@@ -104,6 +104,10 @@ final class Typing {
         return false;
     }
     boolean on() { return et != null; }
+    /** a panel with its own field closed: back to typing here */
+    void again() { if (et != null) ui.keyboard(et, true); }
+    View barForTest() { return bar; }
+    View boxForTest() { return et; }
     private JSONObject d() { return obj.data(); }
     private void put(String k, Object v) { try { obj.j.getJSONObject("data").put(k, v); } catch (Exception ignored) {} }
 
@@ -239,12 +243,12 @@ final class Typing {
                 if (!mine) liveSync();
             }
         });
-        s.addView(et, new FrameLayout.LayoutParams(10, FrameLayout.LayoutParams.WRAP_CONTENT));
+        s.addView(et, s.indexOfChild(s.top), new FrameLayout.LayoutParams(10, FrameLayout.LayoutParams.WRAP_CONTENT));
         live = new LiveInk(s);
         live.setVisibility(View.GONE);
         live.caretShown(true);
         live.changed = this::liveCover;
-        s.addView(live, new FrameLayout.LayoutParams(10, 10));
+        s.addView(live, s.indexOfChild(s.top), new FrameLayout.LayoutParams(10, 10));
         if (s.hand.open != null && s.hand.open.boxId.equals(obj.id) && s.hand.writes(obj)) live.showOld(s.hand.open.old, obj.x, obj.y);
         follow();
         et.setSelection(et.getText().length());
@@ -308,7 +312,7 @@ final class Typing {
         if (bar != null) placeBar();
         if (et == null) return;
         s.pages.typingRoom = ime;
-        if (ime == 0) s.pages.nudge(0);
+        if (!s.keyboardUp()) s.pages.nudge(0);
         inSight();
         // (the bars may move with the keyboard; once more when all is still)
         et.postDelayed(this::inSight, 380);
@@ -322,7 +326,8 @@ final class Typing {
             int sel = Math.max(0, et.getSelectionStart());
             int low = l == null ? 0 : l.getLineBottom(l.getLineForOffset(sel)), high = l == null ? 0 : l.getLineTop(l.getLineForOffset(sel));
             float top = ((FrameLayout.LayoutParams) et.getLayoutParams()).topMargin + et.getPaddingTop();
-            float most = s.getHeight() - Math.max(s.imeBottom, s.navBottom) - ui.px(76), least = (s.bar.getVisibility() == android.view.View.GONE ? s.topBarBottom() : s.pages.topInset) + ui.px(8);
+            float most = s.getHeight() - s.keyboardOrNav() - ui.px(strip == null ? 72 : 124), least = (s.bar.getVisibility() == View.GONE ? s.topBarBottom() : s.pages.topInset) + ui.px(8);
+            if (most < least + (low - high)) return; // (no room between the bars: leave the page where it is)
             if (top + low > most) s.pages.nudge(Math.max(most - top - low, least - top - high));
             else if (top + high < least) s.pages.nudge(least - top - high);
         });
@@ -516,7 +521,7 @@ final class Typing {
         if (strip == null || bar == null) return;
         FrameLayout.LayoutParams b = (FrameLayout.LayoutParams) bar.getLayoutParams();
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(ui.phone() ? -1 : Math.min(s.getWidth() - ui.px(24), ui.px(680)), ui.px(48), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        p.setMargins(ui.px(8), 0, ui.px(8), b.bottomMargin + ui.px(58));
+        p.setMargins(ui.px(8), 0, ui.px(8), b.bottomMargin + ui.px(56));
         strip.setLayoutParams(p);
     }
     /** the chosen characters, or else what's typed next (until a space or Return) */
@@ -531,22 +536,22 @@ final class Typing {
         et.setSelection(a, b);
     }
 
+    /** one short row with what's used most, all in sight; the rest is behind ••• (as on iPhone). On a phone it sits on the
+     *  keyboard from edge to edge. */
     private void openBar() {
         LinearLayout o = ui.row();
-        o.setBackground(ui.round(ui.panel, 16, true));
+        boolean ph = ui.phone();
+        o.setBackground(ui.round(ui.panel, ph ? 0 : 16, true));
         o.setElevation(ui.px(12));
         o.setClickable(true);
         barRow = ui.row();
-        barRow.setPadding(ui.px(6), 0, ui.px(6), 0);
-        HorizontalScrollView h = new HorizontalScrollView(s.getContext());
-        h.setHorizontalScrollBarEnabled(false);
-        h.setHorizontalFadingEdgeEnabled(true);
-        h.setFadingEdgeLength(ui.px(24));
-        h.addView(barRow, new FrameLayout.LayoutParams(-2, ui.px(52)));
-        o.addView(h, ui.grow(52));
-        View done = ui.button("Done", true, this::finish);
-        o.addView(done, ui.m(ui.size(-2, 40), 4, 0, 6, 0));
+        barRow.setPadding(ui.px(6), 0, ui.px(2), 0);
+        o.addView(barRow, ui.grow(52));
+        TextView done = ui.button("Done", true, this::finish);
         done.setMinimumHeight(0);
+        done.setMinimumWidth(0);
+        done.setPadding(ui.px(13), 0, ui.px(13), 0);
+        o.addView(done, ui.m(ui.size(-2, 40), 2, 0, 6, 0));
         bar = o;
         s.addView(o);
         placeBar();
@@ -555,10 +560,12 @@ final class Typing {
         o.setAlpha(0);
         o.animate().alpha(1).setDuration(150).start();
     }
+    private int barWidth() { return ui.phone() ? s.getWidth() : Math.min(s.getWidth() - ui.px(24), ui.px(860)); }
     private void placeBar() {
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(ui.phone() ? -1 : Math.min(s.getWidth() - ui.px(24), ui.px(860)), ui.px(52), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        boolean under = s.imeBottom == 0 && !ui.phone() && s.bar.side.equals("bottom") && !s.bar.mini && !s.full;
-        p.setMargins(ui.px(8), 0, ui.px(8), s.keyboardOrNav() + ui.px(8) + (under ? s.bar.size() : 0));
+        boolean ph = ui.phone();
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(ph ? -1 : barWidth(), ui.px(52), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        boolean under = !s.keyboardUp() && !ph && s.bar.side.equals("bottom") && !s.bar.mini && !s.full;
+        p.setMargins(ph ? 0 : ui.px(8), 0, ph ? 0 : ui.px(8), s.keyboardOrNav() + (ph ? 0 : ui.px(8)) + (under ? s.bar.size() : 0));
         bar.setLayoutParams(p);
         placeSymbols();
     }
@@ -568,53 +575,104 @@ final class Typing {
         LinearLayout r = barRow;
         r.removeAllViews();
         ToolPanels tp = new ToolPanels(s);
-        String kind = d().optString("variant", "text");
-        TextView k = ui.chip(ToolPanels.kindName(kind) + " ▾", false, null);
-        k.setContentDescription("Kind of text");
-        k.setOnClickListener(v -> kinds(k));
-        chip(r, k);
-        TextView f = ui.chip(ToolPanels.fontName(d().optString("font", "sans")) + " ▾", false, null);
+        float room = barWidth() / ui.dp;
+        boolean ph = ui.phone();
+        if (!ph) {
+            TextView k = ui.chip(ToolPanels.kindName(d().optString("variant", "text")) + " ▾", false, null);
+            k.setContentDescription("Kind of text");
+            k.setOnClickListener(v -> kinds(k));
+            r.addView(k, ui.m(ui.size(-2, 38), 2, 0, 2, 0));
+        }
+        TextView f = ui.chip(ToolPanels.fontName(d().optString("font", "sans")) + (ph ? "" : " ▾"), false, null);
         f.setContentDescription("Font");
+        f.setSingleLine(true);
+        f.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        f.setPadding(ui.px(8), 0, ui.px(8), 0);
         f.setOnClickListener(v -> tp.fonts(f, d().optString("font", "sans"), x -> { put("font", x); if (fresh) ToolOptions.put(s.cfg.text, "font", x); dress(); fillBar(); }));
-        chip(r, f);
-        r.addView(ui.icon("minus", "Smaller", 18, ui.ink, () -> size(sizeNow() - 2)), ui.size(36, 42));
-        TextView z = ui.chip(Ui.one(sizeNow()), false, null);
+        r.addView(f, ui.m(ph ? ui.grow(38) : ui.size(-2, 38), 2, 0, 2, 0));
+        r.addView(ui.icon("minus", "Smaller", 18, ui.ink, () -> size(sizeNow() - 2)), ui.size(34, 44));
+        TextView z = ui.text(Ui.one(sizeNow()), 15, ui.ink);
+        z.setGravity(Gravity.CENTER);
         z.setContentDescription("Text size");
         z.setOnClickListener(v -> tp.textSizes(z, sizeNow(), this::size));
-        chip(r, z);
-        r.addView(ui.icon("plus", "Bigger", 18, ui.ink, () -> size(sizeNow() + 2)), ui.size(36, 42));
-        for (String[] a : new String[][] {{"bold", "Bold"}, {"italic", "Italic"}, {"underline", "Underline"}}) { FrameLayout b = ui.icon(a[0], a[1], 18, ui.ink, () -> style(a[0])); ui.lit(b, hasIn(a[0])); r.addView(b, ui.size(40, 40)); }
+        r.addView(z, ui.size(32, 44));
+        r.addView(ui.icon("plus", "Bigger", 18, ui.ink, () -> size(sizeNow() + 2)), ui.size(34, 44));
+        styleButton(r, "bold", "Bold");
+        if (!ph) { styleButton(r, "italic", "Italic"); styleButton(r, "underline", "Underline"); }
         ColorPanel cp = new ColorPanel(s, "ink");
         String now = d().optString("color", "#1d1d1f");
-        FrameLayout pal = ui.icon("palette", "More colours", 19, ui.ink, null);
-        List<String> cs = cp.palette();
-        for (String c : cs.subList(0, Math.min(8, cs.size()))) r.addView(ui.dot(c, 22, c.equalsIgnoreCase(now) && !part(), "Text colour " + c, () -> colour(c)), ui.size(33, 42));
-        pal.setOnClickListener(v -> cp.open(pal, now, -1, this::colour));
-        r.addView(pal, ui.size(40, 42));
-        if (!lists) {
-            String al = d().optString("align", "left");
-            r.addView(ui.icon("align-" + al, "Alignment: " + al, 18, ui.ink, () -> { put("align", al.equals("left") ? "center" : al.equals("center") ? "right" : "left"); dress(); fillBar(); }), ui.size(40, 42));
-            r.addView(ui.icon("list", "Bullet list", 18, ui.ink, () -> toggleList(false)), ui.size(40, 42));
-            r.addView(ui.icon("list-ordered", "Numbered list", 18, ui.ink, () -> toggleList(true)), ui.size(40, 42));
+        if (room >= 840) {
+            List<String> cs = cp.palette();
+            for (String c : cs.subList(0, Math.min(5, cs.size()))) r.addView(ui.dot(c, 22, c.equalsIgnoreCase(now) && !part(), "Text colour " + c, () -> colour(c)), ui.size(33, 44));
         }
-        r.addView(symbol("x²", "Symbols", this::toggleSymbols), ui.size(44, 42));
-        FrameLayout fl = ui.icon("paint-bucket", "Box colour", 18, ui.ink, null);
-        fl.setOnClickListener(v -> fills(fl));
-        r.addView(fl, ui.size(40, 42));
-        FrameLayout fav = ui.icon("star", "Favourite looks", 18, ui.ink, null);
-        fav.setOnClickListener(v -> {
-            LinearLayout c = ui.col();
-            c.addView(ui.head("Favourite looks (hold one to remove it)"));
-            Ui.Pop[] p = new Ui.Pop[1];
-            c.addView(tp.favourites(x -> { for (String q : ToolPanels.FAV) if (x.has(q) && !q.equals("variant")) put(q, x.opt(q)); p[0].close(); dress(); fillBar(); }, this::d));
-            p[0] = ui.pop(c, fav, 320);
-        });
-        r.addView(fav, ui.size(40, 42));
-        if (!lists && s.hand.list().length() > 0 && s.hand.id() == null) r.addView(ui.icon("signature", "Write it in my handwriting", 18, ui.ink, () -> { EdObj o = obj; finish(); if (s.model.objs.containsKey(o.id)) s.hand.turnInto(java.util.Collections.singletonList(s.model.objs.get(o.id))); }), ui.size(40, 42));
-        r.addView(ui.icon("trash-2", "Delete text box", 18, ui.red, () -> { et.setText(""); finish(); }), ui.size(40, 42));
+        View dot = room >= 840 ? ui.icon("palette", "Text colour", 19, ui.ink, null) : ui.dot(now, 22, false, "Text colour", null);
+        dot.setOnClickListener(v -> cp.open(dot, now, -1, this::colour));
+        r.addView(dot, ui.size(38, 44));
+        if (!lists && room >= 400) r.addView(ui.icon("list", "Bullet list", 18, ui.ink, () -> toggleList(false)), ui.size(38, 44));
+        if (!ph) {
+            if (!lists) r.addView(ui.icon("list-ordered", "Numbered list", 18, ui.ink, () -> toggleList(true)), ui.size(38, 44));
+            r.addView(symbol("x²", "Symbols", this::toggleSymbols), ui.size(44, 44));
+            r.addView(new View(s.getContext()), ui.grow(1));
+        }
+        FrameLayout m = ui.icon("ellipsis", "More text settings", 20, ui.ink, null);
+        m.setOnClickListener(v -> more(m));
+        r.addView(m, ui.size(38, 44));
     }
-    private void chip(LinearLayout r, View v) { r.addView(v, ui.m(ui.size(-2, 36), 3, 0, 3, 0)); }
+    private void styleButton(LinearLayout r, String k, String label) {
+        FrameLayout b = ui.icon(k, label, 18, ui.ink, () -> style(k));
+        ui.lit(b, hasIn(k));
+        r.addView(b, ui.size(38, 40));
+    }
 
+    /** ••• : everything else about the text, with names; it stays open so several things can be changed, and shows on the page at once */
+    private void more(View at) {
+        LinearLayout c = ui.col();
+        Ui.Pop[] p = new Ui.Pop[1];
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            if (et == null) return;
+            c.removeAllViews();
+            Ui.Flow kinds = ui.flow(8);
+            for (String[] a : ToolPanels.KINDS) kinds.put(ui.chip(a[1], a[0].equals(d().optString("variant", "text")), () -> { toKind(a[0]); fill[0].run(); }), -2, ui.px(40));
+            c.addView(kinds);
+            LinearLayout looks = ui.row();
+            for (String[] a : new String[][] {{"bold", "Bold"}, {"italic", "Italic"}, {"underline", "Underline"}}) {
+                TextView t = ui.chip(a[1], hasIn(a[0]), () -> { style(a[0]); fill[0].run(); });
+                t.setGravity(Gravity.CENTER);
+                t.setPadding(0, 0, 0, 0);
+                looks.addView(t, ui.m(ui.grow(42), 0, 0, a[0].equals("underline") ? 0 : 8, 0));
+            }
+            c.addView(looks, ui.m(Ui.full(), 0, 12, 0, 0));
+            if (!lists) {
+                String[] al = {"left", "center", "right"};
+                int on = Math.max(0, java.util.Arrays.asList(al).indexOf(d().optString("align", "left")));
+                c.addView(ui.segments(new String[] {"Left", "Middle", "Right"}, on, i -> { put("align", al[i]); if (fresh) ToolOptions.put(s.cfg.text, "align", al[i]); dress(); fillBar(); }), ui.m(Ui.full(), 0, 12, 0, 0));
+                LinearLayout ls = ui.row();
+                String[] names = {"• List", "1. List", "x² Symbols"};
+                Runnable[] does = {() -> toggleList(false), () -> toggleList(true), this::toggleSymbols};
+                for (int i = 0; i < 3; i++) {
+                    final int k = i;
+                    TextView t = ui.chip(names[i], false, () -> { p[0].close(); does[k].run(); });
+                    t.setGravity(Gravity.CENTER);
+                    t.setPadding(0, 0, 0, 0);
+                    ls.addView(t, ui.m(ui.grow(42), 0, 0, i == 2 ? 0 : 8, 0));
+                }
+                c.addView(ls, ui.m(Ui.full(), 0, 12, 0, 0));
+            }
+            c.addView(ui.head("Box colour"));
+            Ui.Flow f = ui.flow(4);
+            for (String x : FILLS) f.put(ui.dot(x, 28, x.equalsIgnoreCase(d().optString("fill")), x.isEmpty() ? "No box colour" : "Box colour " + x, () -> { put("fill", x); dress(); fill[0].run(); }), ui.px(42), ui.px(42));
+            c.addView(f);
+            c.addView(ui.head("Favourites"));
+            c.addView(new ToolPanels(s).favourites(x -> { for (String q : ToolPanels.FAV) if (x.has(q) && !q.equals("variant")) put(q, x.opt(q)); dress(); fillBar(); fill[0].run(); }, this::d));
+            if (!lists && s.hand.list().length() > 0 && s.hand.id() == null)
+                c.addView(ui.menuRow(new Ui.Item("signature", "Write it in my handwriting", () -> { EdObj o = obj; finish(); if (s.model.objs.containsKey(o.id)) s.hand.turnInto(java.util.Collections.singletonList(s.model.objs.get(o.id))); }), () -> p[0].close()), ui.m(Ui.full(), 0, 8, 0, 0));
+            c.addView(ui.menuRow(new Ui.Item("trash-2", "Delete text box", () -> { et.setText(""); finish(); }).danger(), () -> p[0].close()), ui.m(Ui.full(), 0, 8, 0, 0));
+        };
+        fill[0].run();
+        p[0] = ui.pop(c, at, 344);
+    }
+    private static final String[] FILLS = {"", "#ffe680", "#fff3a3", "#ffd1dc", "#ffe0b5", "#c9f2c7", "#bfe6ff", "#e6f0ff", "#e3d2ff", "#f1f1f4", "#ffffff", "#1d1d1f"};
     private void kinds(View at) {
         List<Ui.Item> l = new ArrayList<>();
         for (String[] a : ToolPanels.KINDS) l.add(new Ui.Item(null, a[1], () -> toKind(a[0])).on(a[0].equals(d().optString("variant"))));
@@ -633,16 +691,6 @@ final class Typing {
         dress();
         fillBar();
     }
-    private void fills(View at) {
-        LinearLayout c = ui.col();
-        c.addView(ui.head("Box colour"));
-        Ui.Flow f = ui.flow(4);
-        Ui.Pop[] p = new Ui.Pop[1];
-        for (String x : new String[] {"", "#ffe680", "#fff3a3", "#ffd1dc", "#ffe0b5", "#c9f2c7", "#bfe6ff", "#e6f0ff", "#e3d2ff", "#f1f1f4", "#ffffff", "#1d1d1f"}) f.put(ui.dot(x, 30, x.equalsIgnoreCase(d().optString("fill")), x.isEmpty() ? "No box colour" : "Box colour " + x, () -> { put("fill", x); p[0].close(); dress(); }), ui.px(40), ui.px(40));
-        c.addView(f);
-        p[0] = ui.pop(c, at, 290);
-    }
-
     // MARK: done
 
     /** what's typed goes into the item (kept as you leave Orbit too) */
